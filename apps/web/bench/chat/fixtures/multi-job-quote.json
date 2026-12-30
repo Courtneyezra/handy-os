@@ -1,0 +1,4440 @@
+{
+  "source": "scripted journey 01-two-jobs-has-parts, main path, trimmed to what the turn view reads",
+  "checkpoints": [
+    {
+      "n": 1,
+      "spanCursor": 4,
+      "state": {
+        "cases": [],
+        "messages": [
+          {
+            "id": "7c949938-d57d-448a-8bee-9bf75218a29b",
+            "at": "2026-10-23T09:15:00.000Z",
+            "direction": "inbound",
+            "body": "Hi",
+            "status": "received"
+          },
+          {
+            "id": "dd6a1752-4be5-4e7f-bc1c-840cf17d1948",
+            "at": "2026-10-23T09:15:09.000Z",
+            "direction": "outbound",
+            "body": "Hi, how can we help?",
+            "status": "sent"
+          }
+        ],
+        "quotes": []
+      }
+    },
+    {
+      "n": 2,
+      "spanCursor": 23,
+      "state": {
+        "cases": [
+          {
+            "decisions": [
+              {
+                "decisionId": "c928470c-f534-4ab3-9db9-54d1c5943088",
+                "agent": "router",
+                "action": "communication.classified",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "0e7392c4-dc47-4c2c-9dee-96c3c5ad7c11",
+                "agent": "router",
+                "action": "communication.classified",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "a08bd497-4487-4362-96f8-8e0c013c9fb3",
+                "agent": "router",
+                "action": "route.new_enquiry",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "3c62fbcf-a497-430c-a9d2-c81dac52639f",
+                "agent": "lead",
+                "action": "update_brief",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "d08d12bc-6fc0-418c-b55a-a22a5b41d581",
+                "agent": "lead",
+                "action": "send_message",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "eabd7de3-5ee8-49dc-a23a-abefedb016ca",
+                "agent": "lead",
+                "action": "turn.replied",
+                "skill": "scoping"
+              }
+            ]
+          }
+        ],
+        "messages": [
+          {
+            "id": "7c949938-d57d-448a-8bee-9bf75218a29b",
+            "at": "2026-10-23T09:15:00.000Z",
+            "direction": "inbound",
+            "body": "Hi",
+            "status": "received"
+          },
+          {
+            "id": "dd6a1752-4be5-4e7f-bc1c-840cf17d1948",
+            "at": "2026-10-23T09:15:09.000Z",
+            "direction": "outbound",
+            "body": "Hi, how can we help?",
+            "status": "sent"
+          },
+          {
+            "id": "787f1385-d5a7-42ae-a628-e1be6a2d18c1",
+            "at": "2026-10-23T09:16:09.000Z",
+            "direction": "inbound",
+            "body": "Can I get a quote for a few jobs please",
+            "status": "received"
+          },
+          {
+            "id": "3fd046fd-5cd3-46aa-a5be-a2833fde1d91",
+            "at": "2026-10-23T09:16:11.000Z",
+            "direction": "inbound",
+            "body": "I need a tv putting on a wall and a ring doorbell fitting",
+            "status": "received"
+          },
+          {
+            "id": "1785ab13-231c-4a14-832b-eef6f7aadea1",
+            "at": "2026-10-23T09:16:20.000Z",
+            "direction": "outbound",
+            "body": "We can sort both of those in one visit.\n\nHave you already got the TV bracket and the Ring doorbell?",
+            "status": "sent"
+          }
+        ],
+        "quotes": []
+      }
+    },
+    {
+      "n": 3,
+      "spanCursor": 40,
+      "state": {
+        "cases": [
+          {
+            "decisions": [
+              {
+                "decisionId": "c928470c-f534-4ab3-9db9-54d1c5943088",
+                "agent": "router",
+                "action": "communication.classified",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "0e7392c4-dc47-4c2c-9dee-96c3c5ad7c11",
+                "agent": "router",
+                "action": "communication.classified",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "a08bd497-4487-4362-96f8-8e0c013c9fb3",
+                "agent": "router",
+                "action": "route.new_enquiry",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "3c62fbcf-a497-430c-a9d2-c81dac52639f",
+                "agent": "lead",
+                "action": "update_brief",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "d08d12bc-6fc0-418c-b55a-a22a5b41d581",
+                "agent": "lead",
+                "action": "send_message",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "eabd7de3-5ee8-49dc-a23a-abefedb016ca",
+                "agent": "lead",
+                "action": "turn.replied",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "032b7e93-86e2-4e9b-91be-702820676423",
+                "agent": "router",
+                "action": "communication.classified",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "b802726c-0e24-406e-9ff7-b42873bcf355",
+                "agent": "router",
+                "action": "route.new_enquiry",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "9262a42b-24a0-43ff-abad-98dffbab1cd1",
+                "agent": "lead",
+                "action": "update_brief",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "3678b390-396f-4e95-943a-7c0d18b0e7e3",
+                "agent": "lead",
+                "action": "send_message",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "18aa5f18-0dd8-452e-a6b9-a8f570c1c844",
+                "agent": "lead",
+                "action": "turn.replied",
+                "skill": "scoping"
+              }
+            ]
+          }
+        ],
+        "messages": [
+          {
+            "id": "7c949938-d57d-448a-8bee-9bf75218a29b",
+            "at": "2026-10-23T09:15:00.000Z",
+            "direction": "inbound",
+            "body": "Hi",
+            "status": "received"
+          },
+          {
+            "id": "dd6a1752-4be5-4e7f-bc1c-840cf17d1948",
+            "at": "2026-10-23T09:15:09.000Z",
+            "direction": "outbound",
+            "body": "Hi, how can we help?",
+            "status": "sent"
+          },
+          {
+            "id": "787f1385-d5a7-42ae-a628-e1be6a2d18c1",
+            "at": "2026-10-23T09:16:09.000Z",
+            "direction": "inbound",
+            "body": "Can I get a quote for a few jobs please",
+            "status": "received"
+          },
+          {
+            "id": "3fd046fd-5cd3-46aa-a5be-a2833fde1d91",
+            "at": "2026-10-23T09:16:11.000Z",
+            "direction": "inbound",
+            "body": "I need a tv putting on a wall and a ring doorbell fitting",
+            "status": "received"
+          },
+          {
+            "id": "1785ab13-231c-4a14-832b-eef6f7aadea1",
+            "at": "2026-10-23T09:16:20.000Z",
+            "direction": "outbound",
+            "body": "We can sort both of those in one visit.\n\nHave you already got the TV bracket and the Ring doorbell?",
+            "status": "sent"
+          },
+          {
+            "id": "38e58710-245c-47b3-b219-731638a911d8",
+            "at": "2026-10-23T09:17:20.000Z",
+            "direction": "inbound",
+            "body": "I have the bracket and the doorbell",
+            "status": "received"
+          },
+          {
+            "id": "1e43f3b3-f110-4d0e-b81b-6ef01b7c2fbe",
+            "at": "2026-10-23T09:17:29.000Z",
+            "direction": "outbound",
+            "body": "Thanks.\n\nIf you can send a quick video of the TV wall and the door frame, talking us through it, that helps us price it.",
+            "status": "sent"
+          }
+        ],
+        "quotes": []
+      }
+    },
+    {
+      "n": 4,
+      "spanCursor": 58,
+      "state": {
+        "cases": [
+          {
+            "decisions": [
+              {
+                "decisionId": "c928470c-f534-4ab3-9db9-54d1c5943088",
+                "agent": "router",
+                "action": "communication.classified",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "0e7392c4-dc47-4c2c-9dee-96c3c5ad7c11",
+                "agent": "router",
+                "action": "communication.classified",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "a08bd497-4487-4362-96f8-8e0c013c9fb3",
+                "agent": "router",
+                "action": "route.new_enquiry",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "3c62fbcf-a497-430c-a9d2-c81dac52639f",
+                "agent": "lead",
+                "action": "update_brief",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "d08d12bc-6fc0-418c-b55a-a22a5b41d581",
+                "agent": "lead",
+                "action": "send_message",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "eabd7de3-5ee8-49dc-a23a-abefedb016ca",
+                "agent": "lead",
+                "action": "turn.replied",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "032b7e93-86e2-4e9b-91be-702820676423",
+                "agent": "router",
+                "action": "communication.classified",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "b802726c-0e24-406e-9ff7-b42873bcf355",
+                "agent": "router",
+                "action": "route.new_enquiry",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "9262a42b-24a0-43ff-abad-98dffbab1cd1",
+                "agent": "lead",
+                "action": "update_brief",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "3678b390-396f-4e95-943a-7c0d18b0e7e3",
+                "agent": "lead",
+                "action": "send_message",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "18aa5f18-0dd8-452e-a6b9-a8f570c1c844",
+                "agent": "lead",
+                "action": "turn.replied",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "46d2a191-add4-451d-b5a6-15a36c7659ef",
+                "agent": "router",
+                "action": "communication.classified",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "3a4dc030-ab38-4e88-a0e5-fe7fd7cee888",
+                "agent": "router",
+                "action": "route.new_enquiry",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "204919ea-4f2d-48de-bcb6-0d0ea4cda5b2",
+                "agent": "lead",
+                "action": "update_brief",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "110335fc-8d98-4bb7-ab4a-124249a53c90",
+                "agent": "lead",
+                "action": "send_message",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "faffdf16-aaf7-4fb2-90e5-6109581fee44",
+                "agent": "lead",
+                "action": "turn.replied",
+                "skill": "scoping"
+              }
+            ]
+          }
+        ],
+        "messages": [
+          {
+            "id": "7c949938-d57d-448a-8bee-9bf75218a29b",
+            "at": "2026-10-23T09:15:00.000Z",
+            "direction": "inbound",
+            "body": "Hi",
+            "status": "received"
+          },
+          {
+            "id": "dd6a1752-4be5-4e7f-bc1c-840cf17d1948",
+            "at": "2026-10-23T09:15:09.000Z",
+            "direction": "outbound",
+            "body": "Hi, how can we help?",
+            "status": "sent"
+          },
+          {
+            "id": "787f1385-d5a7-42ae-a628-e1be6a2d18c1",
+            "at": "2026-10-23T09:16:09.000Z",
+            "direction": "inbound",
+            "body": "Can I get a quote for a few jobs please",
+            "status": "received"
+          },
+          {
+            "id": "3fd046fd-5cd3-46aa-a5be-a2833fde1d91",
+            "at": "2026-10-23T09:16:11.000Z",
+            "direction": "inbound",
+            "body": "I need a tv putting on a wall and a ring doorbell fitting",
+            "status": "received"
+          },
+          {
+            "id": "1785ab13-231c-4a14-832b-eef6f7aadea1",
+            "at": "2026-10-23T09:16:20.000Z",
+            "direction": "outbound",
+            "body": "We can sort both of those in one visit.\n\nHave you already got the TV bracket and the Ring doorbell?",
+            "status": "sent"
+          },
+          {
+            "id": "38e58710-245c-47b3-b219-731638a911d8",
+            "at": "2026-10-23T09:17:20.000Z",
+            "direction": "inbound",
+            "body": "I have the bracket and the doorbell",
+            "status": "received"
+          },
+          {
+            "id": "1e43f3b3-f110-4d0e-b81b-6ef01b7c2fbe",
+            "at": "2026-10-23T09:17:29.000Z",
+            "direction": "outbound",
+            "body": "Thanks.\n\nIf you can send a quick video of the TV wall and the door frame, talking us through it, that helps us price it.",
+            "status": "sent"
+          },
+          {
+            "id": "ecc9d4d0-8d9e-4b1d-9be4-9cc9fb4d284c",
+            "at": "2026-10-23T09:18:29.000Z",
+            "direction": "inbound",
+            "body": "",
+            "status": "received"
+          },
+          {
+            "id": "3a0e2189-efe8-42be-aac1-20d6d617cc98",
+            "at": "2026-10-23T09:18:38.000Z",
+            "direction": "outbound",
+            "body": "Got the photos, thank you.\n\nDo you know what the wall is? If you give it a knock, hollow usually means plasterboard and solid means brick.",
+            "status": "sent"
+          }
+        ],
+        "quotes": []
+      }
+    },
+    {
+      "n": 5,
+      "spanCursor": 75,
+      "state": {
+        "cases": [
+          {
+            "decisions": [
+              {
+                "decisionId": "c928470c-f534-4ab3-9db9-54d1c5943088",
+                "agent": "router",
+                "action": "communication.classified",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "0e7392c4-dc47-4c2c-9dee-96c3c5ad7c11",
+                "agent": "router",
+                "action": "communication.classified",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "a08bd497-4487-4362-96f8-8e0c013c9fb3",
+                "agent": "router",
+                "action": "route.new_enquiry",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "3c62fbcf-a497-430c-a9d2-c81dac52639f",
+                "agent": "lead",
+                "action": "update_brief",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "d08d12bc-6fc0-418c-b55a-a22a5b41d581",
+                "agent": "lead",
+                "action": "send_message",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "eabd7de3-5ee8-49dc-a23a-abefedb016ca",
+                "agent": "lead",
+                "action": "turn.replied",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "032b7e93-86e2-4e9b-91be-702820676423",
+                "agent": "router",
+                "action": "communication.classified",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "b802726c-0e24-406e-9ff7-b42873bcf355",
+                "agent": "router",
+                "action": "route.new_enquiry",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "9262a42b-24a0-43ff-abad-98dffbab1cd1",
+                "agent": "lead",
+                "action": "update_brief",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "3678b390-396f-4e95-943a-7c0d18b0e7e3",
+                "agent": "lead",
+                "action": "send_message",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "18aa5f18-0dd8-452e-a6b9-a8f570c1c844",
+                "agent": "lead",
+                "action": "turn.replied",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "46d2a191-add4-451d-b5a6-15a36c7659ef",
+                "agent": "router",
+                "action": "communication.classified",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "3a4dc030-ab38-4e88-a0e5-fe7fd7cee888",
+                "agent": "router",
+                "action": "route.new_enquiry",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "204919ea-4f2d-48de-bcb6-0d0ea4cda5b2",
+                "agent": "lead",
+                "action": "update_brief",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "110335fc-8d98-4bb7-ab4a-124249a53c90",
+                "agent": "lead",
+                "action": "send_message",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "faffdf16-aaf7-4fb2-90e5-6109581fee44",
+                "agent": "lead",
+                "action": "turn.replied",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "4e143947-5a17-47e0-ae63-2e36707f97ac",
+                "agent": "router",
+                "action": "communication.classified",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "5f83b471-4903-40a9-a86d-3861936ccc3c",
+                "agent": "router",
+                "action": "route.new_enquiry",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "e5312f24-582a-4d7f-93db-00820f605198",
+                "agent": "lead",
+                "action": "update_brief",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "78790d33-a878-41be-8f35-4857f4e71176",
+                "agent": "lead",
+                "action": "send_message",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "58cd670b-f6a8-43d6-894f-ad30c7da7d86",
+                "agent": "lead",
+                "action": "turn.replied",
+                "skill": "scoping"
+              }
+            ]
+          }
+        ],
+        "messages": [
+          {
+            "id": "7c949938-d57d-448a-8bee-9bf75218a29b",
+            "at": "2026-10-23T09:15:00.000Z",
+            "direction": "inbound",
+            "body": "Hi",
+            "status": "received"
+          },
+          {
+            "id": "dd6a1752-4be5-4e7f-bc1c-840cf17d1948",
+            "at": "2026-10-23T09:15:09.000Z",
+            "direction": "outbound",
+            "body": "Hi, how can we help?",
+            "status": "sent"
+          },
+          {
+            "id": "787f1385-d5a7-42ae-a628-e1be6a2d18c1",
+            "at": "2026-10-23T09:16:09.000Z",
+            "direction": "inbound",
+            "body": "Can I get a quote for a few jobs please",
+            "status": "received"
+          },
+          {
+            "id": "3fd046fd-5cd3-46aa-a5be-a2833fde1d91",
+            "at": "2026-10-23T09:16:11.000Z",
+            "direction": "inbound",
+            "body": "I need a tv putting on a wall and a ring doorbell fitting",
+            "status": "received"
+          },
+          {
+            "id": "1785ab13-231c-4a14-832b-eef6f7aadea1",
+            "at": "2026-10-23T09:16:20.000Z",
+            "direction": "outbound",
+            "body": "We can sort both of those in one visit.\n\nHave you already got the TV bracket and the Ring doorbell?",
+            "status": "sent"
+          },
+          {
+            "id": "38e58710-245c-47b3-b219-731638a911d8",
+            "at": "2026-10-23T09:17:20.000Z",
+            "direction": "inbound",
+            "body": "I have the bracket and the doorbell",
+            "status": "received"
+          },
+          {
+            "id": "1e43f3b3-f110-4d0e-b81b-6ef01b7c2fbe",
+            "at": "2026-10-23T09:17:29.000Z",
+            "direction": "outbound",
+            "body": "Thanks.\n\nIf you can send a quick video of the TV wall and the door frame, talking us through it, that helps us price it.",
+            "status": "sent"
+          },
+          {
+            "id": "ecc9d4d0-8d9e-4b1d-9be4-9cc9fb4d284c",
+            "at": "2026-10-23T09:18:29.000Z",
+            "direction": "inbound",
+            "body": "",
+            "status": "received"
+          },
+          {
+            "id": "3a0e2189-efe8-42be-aac1-20d6d617cc98",
+            "at": "2026-10-23T09:18:38.000Z",
+            "direction": "outbound",
+            "body": "Got the photos, thank you.\n\nDo you know what the wall is? If you give it a knock, hollow usually means plasterboard and solid means brick.",
+            "status": "sent"
+          },
+          {
+            "id": "2bd5e55d-9663-4c17-9536-0d56d3a30ee4",
+            "at": "2026-10-23T09:19:38.000Z",
+            "direction": "inbound",
+            "body": "Sounds hollow when I knock",
+            "status": "received"
+          },
+          {
+            "id": "cd8b898e-8b81-4350-9c26-ed603f295ea9",
+            "at": "2026-10-23T09:19:47.000Z",
+            "direction": "outbound",
+            "body": "We'll fix it into the studs then.\n\nHow big is the TV, roughly?",
+            "status": "sent"
+          }
+        ],
+        "quotes": []
+      }
+    },
+    {
+      "n": 6,
+      "spanCursor": 92,
+      "state": {
+        "cases": [
+          {
+            "decisions": [
+              {
+                "decisionId": "c928470c-f534-4ab3-9db9-54d1c5943088",
+                "agent": "router",
+                "action": "communication.classified",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "0e7392c4-dc47-4c2c-9dee-96c3c5ad7c11",
+                "agent": "router",
+                "action": "communication.classified",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "a08bd497-4487-4362-96f8-8e0c013c9fb3",
+                "agent": "router",
+                "action": "route.new_enquiry",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "3c62fbcf-a497-430c-a9d2-c81dac52639f",
+                "agent": "lead",
+                "action": "update_brief",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "d08d12bc-6fc0-418c-b55a-a22a5b41d581",
+                "agent": "lead",
+                "action": "send_message",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "eabd7de3-5ee8-49dc-a23a-abefedb016ca",
+                "agent": "lead",
+                "action": "turn.replied",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "032b7e93-86e2-4e9b-91be-702820676423",
+                "agent": "router",
+                "action": "communication.classified",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "b802726c-0e24-406e-9ff7-b42873bcf355",
+                "agent": "router",
+                "action": "route.new_enquiry",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "9262a42b-24a0-43ff-abad-98dffbab1cd1",
+                "agent": "lead",
+                "action": "update_brief",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "3678b390-396f-4e95-943a-7c0d18b0e7e3",
+                "agent": "lead",
+                "action": "send_message",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "18aa5f18-0dd8-452e-a6b9-a8f570c1c844",
+                "agent": "lead",
+                "action": "turn.replied",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "46d2a191-add4-451d-b5a6-15a36c7659ef",
+                "agent": "router",
+                "action": "communication.classified",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "3a4dc030-ab38-4e88-a0e5-fe7fd7cee888",
+                "agent": "router",
+                "action": "route.new_enquiry",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "204919ea-4f2d-48de-bcb6-0d0ea4cda5b2",
+                "agent": "lead",
+                "action": "update_brief",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "110335fc-8d98-4bb7-ab4a-124249a53c90",
+                "agent": "lead",
+                "action": "send_message",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "faffdf16-aaf7-4fb2-90e5-6109581fee44",
+                "agent": "lead",
+                "action": "turn.replied",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "4e143947-5a17-47e0-ae63-2e36707f97ac",
+                "agent": "router",
+                "action": "communication.classified",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "5f83b471-4903-40a9-a86d-3861936ccc3c",
+                "agent": "router",
+                "action": "route.new_enquiry",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "e5312f24-582a-4d7f-93db-00820f605198",
+                "agent": "lead",
+                "action": "update_brief",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "78790d33-a878-41be-8f35-4857f4e71176",
+                "agent": "lead",
+                "action": "send_message",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "58cd670b-f6a8-43d6-894f-ad30c7da7d86",
+                "agent": "lead",
+                "action": "turn.replied",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "e28ef27f-fd50-443c-8db3-7a375883dd30",
+                "agent": "router",
+                "action": "communication.classified",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "716bcd1f-8e37-4832-b03d-43a51ff35afb",
+                "agent": "router",
+                "action": "route.new_enquiry",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "82e4de42-1547-4bb9-a23d-3bd104279c3b",
+                "agent": "lead",
+                "action": "update_brief",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "2c094af8-2a68-45ab-9df7-916bdd9fd6fb",
+                "agent": "lead",
+                "action": "send_message",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "a663fc3e-f9b3-444b-8196-d7427cf9c3b6",
+                "agent": "lead",
+                "action": "turn.replied",
+                "skill": "scoping"
+              }
+            ]
+          }
+        ],
+        "messages": [
+          {
+            "id": "7c949938-d57d-448a-8bee-9bf75218a29b",
+            "at": "2026-10-23T09:15:00.000Z",
+            "direction": "inbound",
+            "body": "Hi",
+            "status": "received"
+          },
+          {
+            "id": "dd6a1752-4be5-4e7f-bc1c-840cf17d1948",
+            "at": "2026-10-23T09:15:09.000Z",
+            "direction": "outbound",
+            "body": "Hi, how can we help?",
+            "status": "sent"
+          },
+          {
+            "id": "787f1385-d5a7-42ae-a628-e1be6a2d18c1",
+            "at": "2026-10-23T09:16:09.000Z",
+            "direction": "inbound",
+            "body": "Can I get a quote for a few jobs please",
+            "status": "received"
+          },
+          {
+            "id": "3fd046fd-5cd3-46aa-a5be-a2833fde1d91",
+            "at": "2026-10-23T09:16:11.000Z",
+            "direction": "inbound",
+            "body": "I need a tv putting on a wall and a ring doorbell fitting",
+            "status": "received"
+          },
+          {
+            "id": "1785ab13-231c-4a14-832b-eef6f7aadea1",
+            "at": "2026-10-23T09:16:20.000Z",
+            "direction": "outbound",
+            "body": "We can sort both of those in one visit.\n\nHave you already got the TV bracket and the Ring doorbell?",
+            "status": "sent"
+          },
+          {
+            "id": "38e58710-245c-47b3-b219-731638a911d8",
+            "at": "2026-10-23T09:17:20.000Z",
+            "direction": "inbound",
+            "body": "I have the bracket and the doorbell",
+            "status": "received"
+          },
+          {
+            "id": "1e43f3b3-f110-4d0e-b81b-6ef01b7c2fbe",
+            "at": "2026-10-23T09:17:29.000Z",
+            "direction": "outbound",
+            "body": "Thanks.\n\nIf you can send a quick video of the TV wall and the door frame, talking us through it, that helps us price it.",
+            "status": "sent"
+          },
+          {
+            "id": "ecc9d4d0-8d9e-4b1d-9be4-9cc9fb4d284c",
+            "at": "2026-10-23T09:18:29.000Z",
+            "direction": "inbound",
+            "body": "",
+            "status": "received"
+          },
+          {
+            "id": "3a0e2189-efe8-42be-aac1-20d6d617cc98",
+            "at": "2026-10-23T09:18:38.000Z",
+            "direction": "outbound",
+            "body": "Got the photos, thank you.\n\nDo you know what the wall is? If you give it a knock, hollow usually means plasterboard and solid means brick.",
+            "status": "sent"
+          },
+          {
+            "id": "2bd5e55d-9663-4c17-9536-0d56d3a30ee4",
+            "at": "2026-10-23T09:19:38.000Z",
+            "direction": "inbound",
+            "body": "Sounds hollow when I knock",
+            "status": "received"
+          },
+          {
+            "id": "cd8b898e-8b81-4350-9c26-ed603f295ea9",
+            "at": "2026-10-23T09:19:47.000Z",
+            "direction": "outbound",
+            "body": "We'll fix it into the studs then.\n\nHow big is the TV, roughly?",
+            "status": "sent"
+          },
+          {
+            "id": "65632abe-b4db-42e1-a56b-4e7e3670fd52",
+            "at": "2026-10-23T09:20:47.000Z",
+            "direction": "inbound",
+            "body": "55 inch",
+            "status": "received"
+          },
+          {
+            "id": "20255234-6ced-421f-bcdd-f5981e0e5c33",
+            "at": "2026-10-23T09:20:56.000Z",
+            "direction": "outbound",
+            "body": "Perfect, that's everything on the jobs.\n\nWhat's your postcode?",
+            "status": "sent"
+          }
+        ],
+        "quotes": []
+      }
+    },
+    {
+      "n": 7,
+      "spanCursor": 126,
+      "state": {
+        "cases": [
+          {
+            "decisions": [
+              {
+                "decisionId": "c928470c-f534-4ab3-9db9-54d1c5943088",
+                "agent": "router",
+                "action": "communication.classified",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "0e7392c4-dc47-4c2c-9dee-96c3c5ad7c11",
+                "agent": "router",
+                "action": "communication.classified",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "a08bd497-4487-4362-96f8-8e0c013c9fb3",
+                "agent": "router",
+                "action": "route.new_enquiry",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "3c62fbcf-a497-430c-a9d2-c81dac52639f",
+                "agent": "lead",
+                "action": "update_brief",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "d08d12bc-6fc0-418c-b55a-a22a5b41d581",
+                "agent": "lead",
+                "action": "send_message",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "eabd7de3-5ee8-49dc-a23a-abefedb016ca",
+                "agent": "lead",
+                "action": "turn.replied",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "032b7e93-86e2-4e9b-91be-702820676423",
+                "agent": "router",
+                "action": "communication.classified",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "b802726c-0e24-406e-9ff7-b42873bcf355",
+                "agent": "router",
+                "action": "route.new_enquiry",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "9262a42b-24a0-43ff-abad-98dffbab1cd1",
+                "agent": "lead",
+                "action": "update_brief",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "3678b390-396f-4e95-943a-7c0d18b0e7e3",
+                "agent": "lead",
+                "action": "send_message",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "18aa5f18-0dd8-452e-a6b9-a8f570c1c844",
+                "agent": "lead",
+                "action": "turn.replied",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "46d2a191-add4-451d-b5a6-15a36c7659ef",
+                "agent": "router",
+                "action": "communication.classified",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "3a4dc030-ab38-4e88-a0e5-fe7fd7cee888",
+                "agent": "router",
+                "action": "route.new_enquiry",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "204919ea-4f2d-48de-bcb6-0d0ea4cda5b2",
+                "agent": "lead",
+                "action": "update_brief",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "110335fc-8d98-4bb7-ab4a-124249a53c90",
+                "agent": "lead",
+                "action": "send_message",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "faffdf16-aaf7-4fb2-90e5-6109581fee44",
+                "agent": "lead",
+                "action": "turn.replied",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "4e143947-5a17-47e0-ae63-2e36707f97ac",
+                "agent": "router",
+                "action": "communication.classified",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "5f83b471-4903-40a9-a86d-3861936ccc3c",
+                "agent": "router",
+                "action": "route.new_enquiry",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "e5312f24-582a-4d7f-93db-00820f605198",
+                "agent": "lead",
+                "action": "update_brief",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "78790d33-a878-41be-8f35-4857f4e71176",
+                "agent": "lead",
+                "action": "send_message",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "58cd670b-f6a8-43d6-894f-ad30c7da7d86",
+                "agent": "lead",
+                "action": "turn.replied",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "e28ef27f-fd50-443c-8db3-7a375883dd30",
+                "agent": "router",
+                "action": "communication.classified",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "716bcd1f-8e37-4832-b03d-43a51ff35afb",
+                "agent": "router",
+                "action": "route.new_enquiry",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "82e4de42-1547-4bb9-a23d-3bd104279c3b",
+                "agent": "lead",
+                "action": "update_brief",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "2c094af8-2a68-45ab-9df7-916bdd9fd6fb",
+                "agent": "lead",
+                "action": "send_message",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "a663fc3e-f9b3-444b-8196-d7427cf9c3b6",
+                "agent": "lead",
+                "action": "turn.replied",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "c9fbcf64-379c-4725-8dfb-20e9dffc9bc5",
+                "agent": "router",
+                "action": "communication.classified",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "42174bf7-c2f2-4b7b-aaf7-4ce3efa96729",
+                "agent": "router",
+                "action": "route.new_enquiry",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "04518368-f379-4aba-bc01-b999aae205fb",
+                "agent": "lead",
+                "action": "update_brief",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "121f0383-3c44-4dca-a829-add8e7e796e1",
+                "agent": "lead",
+                "action": "transition.ready",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "54c780b4-f7cc-4f72-8203-15c884ee21f9",
+                "agent": "lead",
+                "action": "send_message",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "14e38671-2daf-4976-bdfc-0344706243bd",
+                "agent": "lead",
+                "action": "turn.replied",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "d1b0db40-cb4c-48f4-8f30-3f05e8e724a8",
+                "agent": "lead",
+                "action": "gate.pass",
+                "skill": "scoping"
+              }
+            ]
+          }
+        ],
+        "messages": [
+          {
+            "id": "7c949938-d57d-448a-8bee-9bf75218a29b",
+            "at": "2026-10-23T09:15:00.000Z",
+            "direction": "inbound",
+            "body": "Hi",
+            "status": "received"
+          },
+          {
+            "id": "dd6a1752-4be5-4e7f-bc1c-840cf17d1948",
+            "at": "2026-10-23T09:15:09.000Z",
+            "direction": "outbound",
+            "body": "Hi, how can we help?",
+            "status": "sent"
+          },
+          {
+            "id": "787f1385-d5a7-42ae-a628-e1be6a2d18c1",
+            "at": "2026-10-23T09:16:09.000Z",
+            "direction": "inbound",
+            "body": "Can I get a quote for a few jobs please",
+            "status": "received"
+          },
+          {
+            "id": "3fd046fd-5cd3-46aa-a5be-a2833fde1d91",
+            "at": "2026-10-23T09:16:11.000Z",
+            "direction": "inbound",
+            "body": "I need a tv putting on a wall and a ring doorbell fitting",
+            "status": "received"
+          },
+          {
+            "id": "1785ab13-231c-4a14-832b-eef6f7aadea1",
+            "at": "2026-10-23T09:16:20.000Z",
+            "direction": "outbound",
+            "body": "We can sort both of those in one visit.\n\nHave you already got the TV bracket and the Ring doorbell?",
+            "status": "sent"
+          },
+          {
+            "id": "38e58710-245c-47b3-b219-731638a911d8",
+            "at": "2026-10-23T09:17:20.000Z",
+            "direction": "inbound",
+            "body": "I have the bracket and the doorbell",
+            "status": "received"
+          },
+          {
+            "id": "1e43f3b3-f110-4d0e-b81b-6ef01b7c2fbe",
+            "at": "2026-10-23T09:17:29.000Z",
+            "direction": "outbound",
+            "body": "Thanks.\n\nIf you can send a quick video of the TV wall and the door frame, talking us through it, that helps us price it.",
+            "status": "sent"
+          },
+          {
+            "id": "ecc9d4d0-8d9e-4b1d-9be4-9cc9fb4d284c",
+            "at": "2026-10-23T09:18:29.000Z",
+            "direction": "inbound",
+            "body": "",
+            "status": "received"
+          },
+          {
+            "id": "3a0e2189-efe8-42be-aac1-20d6d617cc98",
+            "at": "2026-10-23T09:18:38.000Z",
+            "direction": "outbound",
+            "body": "Got the photos, thank you.\n\nDo you know what the wall is? If you give it a knock, hollow usually means plasterboard and solid means brick.",
+            "status": "sent"
+          },
+          {
+            "id": "2bd5e55d-9663-4c17-9536-0d56d3a30ee4",
+            "at": "2026-10-23T09:19:38.000Z",
+            "direction": "inbound",
+            "body": "Sounds hollow when I knock",
+            "status": "received"
+          },
+          {
+            "id": "cd8b898e-8b81-4350-9c26-ed603f295ea9",
+            "at": "2026-10-23T09:19:47.000Z",
+            "direction": "outbound",
+            "body": "We'll fix it into the studs then.\n\nHow big is the TV, roughly?",
+            "status": "sent"
+          },
+          {
+            "id": "65632abe-b4db-42e1-a56b-4e7e3670fd52",
+            "at": "2026-10-23T09:20:47.000Z",
+            "direction": "inbound",
+            "body": "55 inch",
+            "status": "received"
+          },
+          {
+            "id": "20255234-6ced-421f-bcdd-f5981e0e5c33",
+            "at": "2026-10-23T09:20:56.000Z",
+            "direction": "outbound",
+            "body": "Perfect, that's everything on the jobs.\n\nWhat's your postcode?",
+            "status": "sent"
+          },
+          {
+            "id": "cb82026d-2832-4bea-9318-c06adc04de38",
+            "at": "2026-10-23T09:21:56.000Z",
+            "direction": "inbound",
+            "body": "NG7 2AB",
+            "status": "received"
+          },
+          {
+            "id": "a05bbdce-1a84-4276-a170-0fe732dd6109",
+            "at": "2026-10-23T09:22:05.000Z",
+            "direction": "outbound",
+            "body": "Test, your quote for the *mount tv; Fit video doorbell* is ready.\n\nIt's a *fixed price* you can book now, earliest start Tue 27 Oct. No visit needed.\n\n👉 See your quote: https://conversations.example.invalid/q/vlYXI7cGQaO67CFQq7ta_gHl8y_zeAChtlk6O9",
+            "status": "sent"
+          }
+        ],
+        "quotes": [
+          {
+            "version": {
+              "id": "272e1424-8019-46f3-8dbe-1069e78fc7d4",
+              "versionNo": 1,
+              "status": "approved",
+              "totalPence": 12900
+            }
+          }
+        ]
+      }
+    },
+    {
+      "n": 8,
+      "spanCursor": 139,
+      "state": {
+        "cases": [
+          {
+            "decisions": [
+              {
+                "decisionId": "c928470c-f534-4ab3-9db9-54d1c5943088",
+                "agent": "router",
+                "action": "communication.classified",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "0e7392c4-dc47-4c2c-9dee-96c3c5ad7c11",
+                "agent": "router",
+                "action": "communication.classified",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "a08bd497-4487-4362-96f8-8e0c013c9fb3",
+                "agent": "router",
+                "action": "route.new_enquiry",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "3c62fbcf-a497-430c-a9d2-c81dac52639f",
+                "agent": "lead",
+                "action": "update_brief",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "d08d12bc-6fc0-418c-b55a-a22a5b41d581",
+                "agent": "lead",
+                "action": "send_message",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "eabd7de3-5ee8-49dc-a23a-abefedb016ca",
+                "agent": "lead",
+                "action": "turn.replied",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "032b7e93-86e2-4e9b-91be-702820676423",
+                "agent": "router",
+                "action": "communication.classified",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "b802726c-0e24-406e-9ff7-b42873bcf355",
+                "agent": "router",
+                "action": "route.new_enquiry",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "9262a42b-24a0-43ff-abad-98dffbab1cd1",
+                "agent": "lead",
+                "action": "update_brief",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "3678b390-396f-4e95-943a-7c0d18b0e7e3",
+                "agent": "lead",
+                "action": "send_message",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "18aa5f18-0dd8-452e-a6b9-a8f570c1c844",
+                "agent": "lead",
+                "action": "turn.replied",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "46d2a191-add4-451d-b5a6-15a36c7659ef",
+                "agent": "router",
+                "action": "communication.classified",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "3a4dc030-ab38-4e88-a0e5-fe7fd7cee888",
+                "agent": "router",
+                "action": "route.new_enquiry",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "204919ea-4f2d-48de-bcb6-0d0ea4cda5b2",
+                "agent": "lead",
+                "action": "update_brief",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "110335fc-8d98-4bb7-ab4a-124249a53c90",
+                "agent": "lead",
+                "action": "send_message",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "faffdf16-aaf7-4fb2-90e5-6109581fee44",
+                "agent": "lead",
+                "action": "turn.replied",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "4e143947-5a17-47e0-ae63-2e36707f97ac",
+                "agent": "router",
+                "action": "communication.classified",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "5f83b471-4903-40a9-a86d-3861936ccc3c",
+                "agent": "router",
+                "action": "route.new_enquiry",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "e5312f24-582a-4d7f-93db-00820f605198",
+                "agent": "lead",
+                "action": "update_brief",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "78790d33-a878-41be-8f35-4857f4e71176",
+                "agent": "lead",
+                "action": "send_message",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "58cd670b-f6a8-43d6-894f-ad30c7da7d86",
+                "agent": "lead",
+                "action": "turn.replied",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "e28ef27f-fd50-443c-8db3-7a375883dd30",
+                "agent": "router",
+                "action": "communication.classified",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "716bcd1f-8e37-4832-b03d-43a51ff35afb",
+                "agent": "router",
+                "action": "route.new_enquiry",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "82e4de42-1547-4bb9-a23d-3bd104279c3b",
+                "agent": "lead",
+                "action": "update_brief",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "2c094af8-2a68-45ab-9df7-916bdd9fd6fb",
+                "agent": "lead",
+                "action": "send_message",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "a663fc3e-f9b3-444b-8196-d7427cf9c3b6",
+                "agent": "lead",
+                "action": "turn.replied",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "c9fbcf64-379c-4725-8dfb-20e9dffc9bc5",
+                "agent": "router",
+                "action": "communication.classified",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "42174bf7-c2f2-4b7b-aaf7-4ce3efa96729",
+                "agent": "router",
+                "action": "route.new_enquiry",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "04518368-f379-4aba-bc01-b999aae205fb",
+                "agent": "lead",
+                "action": "update_brief",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "121f0383-3c44-4dca-a829-add8e7e796e1",
+                "agent": "lead",
+                "action": "transition.ready",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "54c780b4-f7cc-4f72-8203-15c884ee21f9",
+                "agent": "lead",
+                "action": "send_message",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "14e38671-2daf-4976-bdfc-0344706243bd",
+                "agent": "lead",
+                "action": "turn.replied",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "d1b0db40-cb4c-48f4-8f30-3f05e8e724a8",
+                "agent": "lead",
+                "action": "gate.pass",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "7dc7b067-826e-4a4f-aeac-fea03e2b6573",
+                "agent": "router",
+                "action": "communication.classified",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "7a756db0-eefa-4e92-bb92-e230e42044d3",
+                "agent": "router",
+                "action": "route.new_enquiry",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "2b1fe3ca-f3a8-48a2-8eaa-5898f27da53a",
+                "agent": "lead",
+                "action": "send_message",
+                "skill": "quoted"
+              },
+              {
+                "decisionId": "55e4b95c-f2a1-4082-b29b-8f794a557386",
+                "agent": "lead",
+                "action": "turn.replied",
+                "skill": "quoted"
+              }
+            ]
+          }
+        ],
+        "messages": [
+          {
+            "id": "7c949938-d57d-448a-8bee-9bf75218a29b",
+            "at": "2026-10-23T09:15:00.000Z",
+            "direction": "inbound",
+            "body": "Hi",
+            "status": "received"
+          },
+          {
+            "id": "dd6a1752-4be5-4e7f-bc1c-840cf17d1948",
+            "at": "2026-10-23T09:15:09.000Z",
+            "direction": "outbound",
+            "body": "Hi, how can we help?",
+            "status": "sent"
+          },
+          {
+            "id": "787f1385-d5a7-42ae-a628-e1be6a2d18c1",
+            "at": "2026-10-23T09:16:09.000Z",
+            "direction": "inbound",
+            "body": "Can I get a quote for a few jobs please",
+            "status": "received"
+          },
+          {
+            "id": "3fd046fd-5cd3-46aa-a5be-a2833fde1d91",
+            "at": "2026-10-23T09:16:11.000Z",
+            "direction": "inbound",
+            "body": "I need a tv putting on a wall and a ring doorbell fitting",
+            "status": "received"
+          },
+          {
+            "id": "1785ab13-231c-4a14-832b-eef6f7aadea1",
+            "at": "2026-10-23T09:16:20.000Z",
+            "direction": "outbound",
+            "body": "We can sort both of those in one visit.\n\nHave you already got the TV bracket and the Ring doorbell?",
+            "status": "sent"
+          },
+          {
+            "id": "38e58710-245c-47b3-b219-731638a911d8",
+            "at": "2026-10-23T09:17:20.000Z",
+            "direction": "inbound",
+            "body": "I have the bracket and the doorbell",
+            "status": "received"
+          },
+          {
+            "id": "1e43f3b3-f110-4d0e-b81b-6ef01b7c2fbe",
+            "at": "2026-10-23T09:17:29.000Z",
+            "direction": "outbound",
+            "body": "Thanks.\n\nIf you can send a quick video of the TV wall and the door frame, talking us through it, that helps us price it.",
+            "status": "sent"
+          },
+          {
+            "id": "ecc9d4d0-8d9e-4b1d-9be4-9cc9fb4d284c",
+            "at": "2026-10-23T09:18:29.000Z",
+            "direction": "inbound",
+            "body": "",
+            "status": "received"
+          },
+          {
+            "id": "3a0e2189-efe8-42be-aac1-20d6d617cc98",
+            "at": "2026-10-23T09:18:38.000Z",
+            "direction": "outbound",
+            "body": "Got the photos, thank you.\n\nDo you know what the wall is? If you give it a knock, hollow usually means plasterboard and solid means brick.",
+            "status": "sent"
+          },
+          {
+            "id": "2bd5e55d-9663-4c17-9536-0d56d3a30ee4",
+            "at": "2026-10-23T09:19:38.000Z",
+            "direction": "inbound",
+            "body": "Sounds hollow when I knock",
+            "status": "received"
+          },
+          {
+            "id": "cd8b898e-8b81-4350-9c26-ed603f295ea9",
+            "at": "2026-10-23T09:19:47.000Z",
+            "direction": "outbound",
+            "body": "We'll fix it into the studs then.\n\nHow big is the TV, roughly?",
+            "status": "sent"
+          },
+          {
+            "id": "65632abe-b4db-42e1-a56b-4e7e3670fd52",
+            "at": "2026-10-23T09:20:47.000Z",
+            "direction": "inbound",
+            "body": "55 inch",
+            "status": "received"
+          },
+          {
+            "id": "20255234-6ced-421f-bcdd-f5981e0e5c33",
+            "at": "2026-10-23T09:20:56.000Z",
+            "direction": "outbound",
+            "body": "Perfect, that's everything on the jobs.\n\nWhat's your postcode?",
+            "status": "sent"
+          },
+          {
+            "id": "cb82026d-2832-4bea-9318-c06adc04de38",
+            "at": "2026-10-23T09:21:56.000Z",
+            "direction": "inbound",
+            "body": "NG7 2AB",
+            "status": "received"
+          },
+          {
+            "id": "a05bbdce-1a84-4276-a170-0fe732dd6109",
+            "at": "2026-10-23T09:22:05.000Z",
+            "direction": "outbound",
+            "body": "Test, your quote for the *mount tv; Fit video doorbell* is ready.\n\nIt's a *fixed price* you can book now, earliest start Tue 27 Oct. No visit needed.\n\n👉 See your quote: https://conversations.example.invalid/q/vlYXI7cGQaO67CFQq7ta_gHl8y_zeAChtlk6O9",
+            "status": "sent"
+          },
+          {
+            "id": "46a9a7d9-ceb2-442b-9fb1-fe86cf3ef22c",
+            "at": "2026-10-23T09:25:05.001Z",
+            "direction": "inbound",
+            "body": "Is the doorbell on that same price?",
+            "status": "received"
+          },
+          {
+            "id": "8e4c14a9-2b17-4a0a-9b8b-dc4961f08fa7",
+            "at": "2026-10-23T09:25:14.001Z",
+            "direction": "outbound",
+            "body": "Yes, both jobs are on the one quote, the TV and the Ring.",
+            "status": "sent"
+          }
+        ],
+        "quotes": [
+          {
+            "version": {
+              "id": "272e1424-8019-46f3-8dbe-1069e78fc7d4",
+              "versionNo": 1,
+              "status": "approved",
+              "totalPence": 12900
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "spans": [
+    {
+      "id": "de7175269db8e28c",
+      "seq": 1,
+      "kind": "door",
+      "name": "synthetic customer turn",
+      "parentId": null,
+      "error": null,
+      "flag": null,
+      "metadata": {}
+    },
+    {
+      "id": "c457be72db4d2c07",
+      "seq": 2,
+      "kind": "model",
+      "name": "chat claude-haiku-5-5",
+      "parentId": "de7175269db8e28c",
+      "error": null,
+      "flag": null,
+      "metadata": {
+        "handy.cost_pence": 0
+      }
+    },
+    {
+      "id": "8424811af313ef4c",
+      "seq": 3,
+      "kind": "router",
+      "name": "case_router",
+      "parentId": "de7175269db8e28c",
+      "error": null,
+      "flag": null,
+      "metadata": {}
+    },
+    {
+      "id": "1a50a0e450643b4d",
+      "seq": 4,
+      "kind": "model",
+      "name": "chat claude-haiku-5-5",
+      "parentId": "8424811af313ef4c",
+      "error": null,
+      "flag": null,
+      "metadata": {
+        "handy.cost_pence": 0
+      }
+    },
+    {
+      "id": "2369d0d84d80a7e7",
+      "seq": 5,
+      "kind": "door",
+      "name": "synthetic customer turn",
+      "parentId": null,
+      "error": null,
+      "flag": null,
+      "metadata": {}
+    },
+    {
+      "id": "e875114f3d9703c1",
+      "seq": 6,
+      "kind": "model",
+      "name": "chat claude-haiku-5-5",
+      "parentId": "2369d0d84d80a7e7",
+      "error": null,
+      "flag": null,
+      "metadata": {
+        "handy.cost_pence": 0
+      }
+    },
+    {
+      "id": "c927c2286e483955",
+      "seq": 7,
+      "kind": "model",
+      "name": "chat claude-haiku-5-5",
+      "parentId": "2369d0d84d80a7e7",
+      "error": null,
+      "flag": null,
+      "metadata": {
+        "handy.cost_pence": 0
+      }
+    },
+    {
+      "id": "2366fd0c42880adb",
+      "seq": 8,
+      "kind": "router",
+      "name": "case_router",
+      "parentId": "2369d0d84d80a7e7",
+      "error": null,
+      "flag": null,
+      "metadata": {}
+    },
+    {
+      "id": "cfa8e6a0c6b80fbe",
+      "seq": 9,
+      "kind": "model",
+      "name": "chat claude-haiku-5-5",
+      "parentId": "2366fd0c42880adb",
+      "error": null,
+      "flag": null,
+      "metadata": {
+        "handy.cost_pence": 0
+      }
+    },
+    {
+      "id": "41530b96b765808a",
+      "seq": 10,
+      "kind": "turn",
+      "name": "turn: text on whatsapp",
+      "parentId": "2369d0d84d80a7e7",
+      "error": null,
+      "flag": null,
+      "input": {
+        "body": "Can I get a quote for a few jobs please\nI need a tv putting on a wall and a ring doorbell fitting",
+        "media": [],
+        "stage": "first_contact"
+      },
+      "output": {
+        "decision": "send",
+        "delivered": true,
+        "channel": "whatsapp",
+        "windowState": "open",
+        "bubbles": [
+          "We can sort both of those in one visit.",
+          "Have you already got the TV bracket and the Ring doorbell?"
+        ],
+        "held": [],
+        "stageAfter": "first_contact",
+        "summary": "lead agent: update_brief, send_message",
+        "note": "lead agent: The scripted desk answered the turn."
+      },
+      "metadata": {}
+    },
+    {
+      "id": "8da9973fbfc18032",
+      "seq": 11,
+      "kind": "router",
+      "name": "router",
+      "parentId": "41530b96b765808a",
+      "error": null,
+      "flag": null,
+      "metadata": {}
+    },
+    {
+      "id": "c73434cae922a441",
+      "seq": 12,
+      "kind": "model",
+      "name": "chat claude-haiku-5-5",
+      "parentId": "8da9973fbfc18032",
+      "error": null,
+      "flag": null,
+      "metadata": {
+        "handy.cost_pence": 0
+      }
+    },
+    {
+      "id": "f0dfe6e6b31368e8",
+      "seq": 13,
+      "kind": "model",
+      "name": "chat claude-sonnet-5-5",
+      "parentId": "41530b96b765808a",
+      "error": null,
+      "flag": null,
+      "metadata": {
+        "handy.cost_pence": 0
+      }
+    },
+    {
+      "id": "212e0f42a02bcc60",
+      "seq": 14,
+      "kind": "model",
+      "name": "chat claude-sonnet-5-5",
+      "parentId": "41530b96b765808a",
+      "error": null,
+      "flag": null,
+      "metadata": {
+        "handy.cost_pence": 0
+      }
+    },
+    {
+      "id": "bc5dd283b2e037b6",
+      "seq": 15,
+      "kind": "tool",
+      "name": "update_brief",
+      "parentId": "41530b96b765808a",
+      "error": null,
+      "flag": null,
+      "input": {
+        "category": "odd_jobs",
+        "fields": [
+          {
+            "key": "job_type",
+            "value": "mount tv; fit video doorbell",
+            "confidence": 0.95,
+            "evidence_message": 2
+          }
+        ],
+        "settled_questions": []
+      },
+      "output": {
+        "name": "update_brief",
+        "args": {
+          "category": "odd_jobs",
+          "fields": [
+            {
+              "key": "job_type",
+              "value": "mount tv; fit video doorbell",
+              "confidence": 0.95,
+              "evidence_message": 2
+            }
+          ],
+          "settled_questions": []
+        },
+        "preconditions": ["contact_identity"],
+        "result": {
+          "dropped": [],
+          "dropped_count": 0,
+          "recorded": ["job_type"],
+          "notes": [],
+          "category": "odd_jobs"
+        }
+      },
+      "metadata": {}
+    },
+    {
+      "id": "1c4ee8cb17e4f3a0",
+      "seq": 16,
+      "kind": "guards",
+      "name": "lead tool checks: update_brief",
+      "parentId": "bc5dd283b2e037b6",
+      "error": null,
+      "flag": null,
+      "output": {
+        "accepted": true,
+        "preconditions": ["contact_identity"],
+        "reason": null
+      },
+      "metadata": {}
+    },
+    {
+      "id": "1f8c1e375efc10d3",
+      "seq": 17,
+      "kind": "tool",
+      "name": "send_message",
+      "parentId": "41530b96b765808a",
+      "error": null,
+      "flag": null,
+      "input": {
+        "text": "We can sort both of those in one visit.\n\nHave you already got the TV bracket and the Ring doorbell?",
+        "template": null
+      },
+      "output": {
+        "name": "send_message",
+        "args": {
+          "text": "We can sort both of those in one visit.\n\nHave you already got the TV bracket and the Ring doorbell?",
+          "template": null
+        },
+        "preconditions": ["contact_identity"],
+        "result": {
+          "staged": "reply",
+          "bubbles": 2,
+          "questions": 1
+        }
+      },
+      "metadata": {}
+    },
+    {
+      "id": "d39b0a5bdfb53eda",
+      "seq": 18,
+      "kind": "guards",
+      "name": "lead tool checks: send_message",
+      "parentId": "1f8c1e375efc10d3",
+      "error": null,
+      "flag": null,
+      "output": {
+        "accepted": true,
+        "preconditions": ["contact_identity"],
+        "reason": null
+      },
+      "metadata": {}
+    },
+    {
+      "id": "20717957c92c76ed",
+      "seq": 19,
+      "kind": "model",
+      "name": "chat claude-sonnet-5-5",
+      "parentId": "41530b96b765808a",
+      "error": null,
+      "flag": null,
+      "metadata": {
+        "handy.cost_pence": 0
+      }
+    },
+    {
+      "id": "a238c3e878819e38",
+      "seq": 20,
+      "kind": "model",
+      "name": "chat claude-sonnet-5-5",
+      "parentId": "41530b96b765808a",
+      "error": null,
+      "flag": null,
+      "metadata": {
+        "handy.cost_pence": 0
+      }
+    },
+    {
+      "id": "b63ba840c782b717",
+      "seq": 21,
+      "kind": "tool",
+      "name": "transition",
+      "parentId": "41530b96b765808a",
+      "error": "the reply this turn still asks the customer something: the case is not ready while a question is open",
+      "flag": null,
+      "input": {
+        "to_stage": "ready"
+      },
+      "output": {
+        "name": "transition",
+        "args": {
+          "to_stage": "ready"
+        },
+        "preconditions": ["contact_identity"],
+        "refused": "the reply this turn still asks the customer something: the case is not ready while a question is open",
+        "result": null
+      },
+      "metadata": {}
+    },
+    {
+      "id": "4d5098877066f5e5",
+      "seq": 22,
+      "kind": "guards",
+      "name": "lead tool checks: transition",
+      "parentId": "b63ba840c782b717",
+      "error": "the reply this turn still asks the customer something: the case is not ready while a question is open",
+      "flag": null,
+      "output": {
+        "accepted": false,
+        "preconditions": ["contact_identity"],
+        "reason": "the reply this turn still asks the customer something: the case is not ready while a question is open"
+      },
+      "metadata": {}
+    },
+    {
+      "id": "17665427e00eac8d",
+      "seq": 23,
+      "kind": "sender",
+      "name": "gate",
+      "parentId": "41530b96b765808a",
+      "error": null,
+      "flag": null,
+      "input": {
+        "channel": "whatsapp",
+        "bubbles": [
+          "We can sort both of those in one visit.",
+          "Have you already got the TV bracket and the Ring doorbell?"
+        ]
+      },
+      "output": {
+        "delivered": true,
+        "turnId": "1785ab13-231c-4a14-832b-eef6f7aadea1"
+      },
+      "metadata": {}
+    },
+    {
+      "id": "83e486597f6ccec7",
+      "seq": 24,
+      "kind": "door",
+      "name": "synthetic customer turn",
+      "parentId": null,
+      "error": null,
+      "flag": null,
+      "metadata": {}
+    },
+    {
+      "id": "89ffc4f6f5a7dc13",
+      "seq": 25,
+      "kind": "model",
+      "name": "chat claude-haiku-5-5",
+      "parentId": "83e486597f6ccec7",
+      "error": null,
+      "flag": null,
+      "metadata": {
+        "handy.cost_pence": 0
+      }
+    },
+    {
+      "id": "bb1e291ee002f3a2",
+      "seq": 26,
+      "kind": "router",
+      "name": "case_router",
+      "parentId": "83e486597f6ccec7",
+      "error": null,
+      "flag": null,
+      "metadata": {}
+    },
+    {
+      "id": "4257b045a194de7f",
+      "seq": 27,
+      "kind": "model",
+      "name": "chat claude-haiku-5-5",
+      "parentId": "bb1e291ee002f3a2",
+      "error": null,
+      "flag": null,
+      "metadata": {
+        "handy.cost_pence": 0
+      }
+    },
+    {
+      "id": "dc04bf17cc6ca86c",
+      "seq": 28,
+      "kind": "turn",
+      "name": "turn: text on whatsapp",
+      "parentId": "83e486597f6ccec7",
+      "error": null,
+      "flag": null,
+      "input": {
+        "body": "I have the bracket and the doorbell",
+        "media": [],
+        "stage": "first_contact"
+      },
+      "output": {
+        "decision": "send",
+        "delivered": true,
+        "channel": "whatsapp",
+        "windowState": "open",
+        "bubbles": [
+          "Thanks.",
+          "If you can send a quick video of the TV wall and the door frame, talking us through it, that helps us price it."
+        ],
+        "held": [],
+        "stageAfter": "first_contact",
+        "summary": "lead agent: update_brief, send_message",
+        "note": "lead agent: The scripted desk answered the turn."
+      },
+      "metadata": {}
+    },
+    {
+      "id": "a3d5c068412fad2f",
+      "seq": 29,
+      "kind": "router",
+      "name": "router",
+      "parentId": "dc04bf17cc6ca86c",
+      "error": null,
+      "flag": null,
+      "metadata": {}
+    },
+    {
+      "id": "aef110dc523a303b",
+      "seq": 30,
+      "kind": "model",
+      "name": "chat claude-haiku-5-5",
+      "parentId": "a3d5c068412fad2f",
+      "error": null,
+      "flag": null,
+      "metadata": {
+        "handy.cost_pence": 0
+      }
+    },
+    {
+      "id": "dc915b925119ac96",
+      "seq": 31,
+      "kind": "model",
+      "name": "chat claude-sonnet-5-5",
+      "parentId": "dc04bf17cc6ca86c",
+      "error": null,
+      "flag": null,
+      "metadata": {
+        "handy.cost_pence": 0
+      }
+    },
+    {
+      "id": "acc33e93535ed010",
+      "seq": 32,
+      "kind": "model",
+      "name": "chat claude-sonnet-5-5",
+      "parentId": "dc04bf17cc6ca86c",
+      "error": null,
+      "flag": null,
+      "metadata": {
+        "handy.cost_pence": 0
+      }
+    },
+    {
+      "id": "587d572b54312c5d",
+      "seq": 33,
+      "kind": "tool",
+      "name": "update_brief",
+      "parentId": "dc04bf17cc6ca86c",
+      "error": null,
+      "flag": null,
+      "input": {
+        "category": "odd_jobs",
+        "fields": [
+          {
+            "key": "job_type",
+            "value": "mount tv; fit video doorbell",
+            "confidence": 0.95,
+            "evidence_message": 4
+          }
+        ],
+        "settled_questions": ["q3.1"]
+      },
+      "output": {
+        "name": "update_brief",
+        "args": {
+          "category": "odd_jobs",
+          "fields": [
+            {
+              "key": "job_type",
+              "value": "mount tv; fit video doorbell",
+              "confidence": 0.95,
+              "evidence_message": 4
+            }
+          ],
+          "settled_questions": ["q3.1"]
+        },
+        "preconditions": ["contact_identity"],
+        "result": {
+          "dropped": [],
+          "dropped_count": 0,
+          "recorded": ["job_type"],
+          "notes": [],
+          "category": "odd_jobs",
+          "settled_questions": ["q3.1"]
+        }
+      },
+      "metadata": {}
+    },
+    {
+      "id": "45cb041c1e48d9a1",
+      "seq": 34,
+      "kind": "guards",
+      "name": "lead tool checks: update_brief",
+      "parentId": "587d572b54312c5d",
+      "error": null,
+      "flag": null,
+      "output": {
+        "accepted": true,
+        "preconditions": ["contact_identity"],
+        "reason": null
+      },
+      "metadata": {}
+    },
+    {
+      "id": "c8e049a0f1a7828d",
+      "seq": 35,
+      "kind": "tool",
+      "name": "send_message",
+      "parentId": "dc04bf17cc6ca86c",
+      "error": null,
+      "flag": null,
+      "input": {
+        "text": "Thanks.\n\nIf you can send a quick video of the TV wall and the door frame, talking us through it, that helps us price it.",
+        "template": null
+      },
+      "output": {
+        "name": "send_message",
+        "args": {
+          "text": "Thanks.\n\nIf you can send a quick video of the TV wall and the door frame, talking us through it, that helps us price it.",
+          "template": null
+        },
+        "preconditions": ["contact_identity"],
+        "result": {
+          "staged": "reply",
+          "bubbles": 2,
+          "questions": 0
+        }
+      },
+      "metadata": {}
+    },
+    {
+      "id": "4014d0513ccc8a48",
+      "seq": 36,
+      "kind": "guards",
+      "name": "lead tool checks: send_message",
+      "parentId": "c8e049a0f1a7828d",
+      "error": null,
+      "flag": null,
+      "output": {
+        "accepted": true,
+        "preconditions": ["contact_identity"],
+        "reason": null
+      },
+      "metadata": {}
+    },
+    {
+      "id": "cd99eddcfbc34a51",
+      "seq": 37,
+      "kind": "model",
+      "name": "chat claude-sonnet-5-5",
+      "parentId": "dc04bf17cc6ca86c",
+      "error": null,
+      "flag": null,
+      "metadata": {
+        "handy.cost_pence": 0
+      }
+    },
+    {
+      "id": "ba518b17b82951f3",
+      "seq": 38,
+      "kind": "tool",
+      "name": "transition",
+      "parentId": "dc04bf17cc6ca86c",
+      "error": "the gate does not pass yet: missing customer_supplies_materials, tv_size_in__8321521afd3d3a08, wall_type__8321521afd3d3a08, job_details__93a8e74655b248fc. If your reading of the latest customer message is an explicit inability to answer after an earlier question, cite that latest message and record the missing field as \"not known\" with update_brief for the handyman to check on arrival, then move to ready",
+      "flag": null,
+      "input": {
+        "to_stage": "ready"
+      },
+      "output": {
+        "name": "transition",
+        "args": {
+          "to_stage": "ready"
+        },
+        "preconditions": ["contact_identity"],
+        "refused": "the gate does not pass yet: missing customer_supplies_materials, tv_size_in__8321521afd3d3a08, wall_type__8321521afd3d3a08, job_details__93a8e74655b248fc. If your reading of the latest customer message is an explicit inability to answer after an earlier question, cite that latest message and record the missing field as \"not known\" with update_brief for the handyman to check on arrival, then move to ready",
+        "result": null
+      },
+      "metadata": {}
+    },
+    {
+      "id": "b42bf37336649c7b",
+      "seq": 39,
+      "kind": "guards",
+      "name": "lead tool checks: transition",
+      "parentId": "ba518b17b82951f3",
+      "error": "the gate does not pass yet: missing customer_supplies_materials, tv_size_in__8321521afd3d3a08, wall_type__8321521afd3d3a08, job_details__93a8e74655b248fc. If your reading of the latest customer message is an explicit inability to answer after an earlier question, cite that latest message and record the missing field as \"not known\" with update_brief for the handyman to check on arrival, then move to ready",
+      "flag": null,
+      "output": {
+        "accepted": false,
+        "preconditions": ["contact_identity"],
+        "reason": "the gate does not pass yet: missing customer_supplies_materials, tv_size_in__8321521afd3d3a08, wall_type__8321521afd3d3a08, job_details__93a8e74655b248fc. If your reading of the latest customer message is an explicit inability to answer after an earlier question, cite that latest message and record the missing field as \"not known\" with update_brief for the handyman to check on arrival, then move to ready"
+      },
+      "metadata": {}
+    },
+    {
+      "id": "0da52f12664d80dd",
+      "seq": 40,
+      "kind": "sender",
+      "name": "gate",
+      "parentId": "dc04bf17cc6ca86c",
+      "error": null,
+      "flag": null,
+      "input": {
+        "channel": "whatsapp",
+        "bubbles": [
+          "Thanks.",
+          "If you can send a quick video of the TV wall and the door frame, talking us through it, that helps us price it."
+        ]
+      },
+      "output": {
+        "delivered": true,
+        "turnId": "1e43f3b3-f110-4d0e-b81b-6ef01b7c2fbe"
+      },
+      "metadata": {}
+    },
+    {
+      "id": "5e9f1e6cebec92cb",
+      "seq": 41,
+      "kind": "door",
+      "name": "synthetic customer turn",
+      "parentId": null,
+      "error": null,
+      "flag": null,
+      "metadata": {}
+    },
+    {
+      "id": "88803f677259020d",
+      "seq": 42,
+      "kind": "model",
+      "name": "chat claude-haiku-5-5",
+      "parentId": "5e9f1e6cebec92cb",
+      "error": null,
+      "flag": null,
+      "metadata": {
+        "handy.cost_pence": 0
+      }
+    },
+    {
+      "id": "0dfe6038bd1947bc",
+      "seq": 43,
+      "kind": "router",
+      "name": "case_router",
+      "parentId": "5e9f1e6cebec92cb",
+      "error": null,
+      "flag": null,
+      "metadata": {}
+    },
+    {
+      "id": "72ad5d84b090d012",
+      "seq": 44,
+      "kind": "model",
+      "name": "chat claude-haiku-5-5",
+      "parentId": "0dfe6038bd1947bc",
+      "error": null,
+      "flag": null,
+      "metadata": {
+        "handy.cost_pence": 0
+      }
+    },
+    {
+      "id": "4a34d6a7900553ea",
+      "seq": 45,
+      "kind": "turn",
+      "name": "turn: media on whatsapp",
+      "parentId": "5e9f1e6cebec92cb",
+      "error": null,
+      "flag": null,
+      "input": {
+        "body": "",
+        "media": [
+          {
+            "id": "8fff8df3-597c-44ec-bc76-a1f7462e4f9d",
+            "kind": "image"
+          },
+          {
+            "id": "cab87f87-691f-4f51-9ac0-35d9f36767a8",
+            "kind": "image"
+          }
+        ],
+        "stage": "first_contact"
+      },
+      "output": {
+        "decision": "send",
+        "delivered": true,
+        "channel": "whatsapp",
+        "windowState": "open",
+        "bubbles": [
+          "Got the photos, thank you.",
+          "Do you know what the wall is? If you give it a knock, hollow usually means plasterboard and solid means brick."
+        ],
+        "held": [],
+        "stageAfter": "first_contact",
+        "summary": "lead agent: update_brief, send_message",
+        "note": "lead agent: The scripted desk answered the turn."
+      },
+      "metadata": {}
+    },
+    {
+      "id": "a56bd0c0f8585bc6",
+      "seq": 46,
+      "kind": "router",
+      "name": "router",
+      "parentId": "4a34d6a7900553ea",
+      "error": null,
+      "flag": null,
+      "metadata": {}
+    },
+    {
+      "id": "5e69dd2a74a4b9ec",
+      "seq": 47,
+      "kind": "model",
+      "name": "chat claude-haiku-5-5",
+      "parentId": "a56bd0c0f8585bc6",
+      "error": null,
+      "flag": null,
+      "metadata": {
+        "handy.cost_pence": 0
+      }
+    },
+    {
+      "id": "99cf9b07d655c49d",
+      "seq": 48,
+      "kind": "tool",
+      "name": "describe_media",
+      "parentId": "4a34d6a7900553ea",
+      "error": null,
+      "flag": null,
+      "input": {
+        "caseFileId": "2371367e-4747-4415-b27f-544a5e235064",
+        "turnId": "ecc9d4d0-8d9e-4b1d-9be4-9cc9fb4d284c"
+      },
+      "output": {
+        "described": [
+          {
+            "mediaId": "8fff8df3-597c-44ec-bc76-a1f7462e4f9d",
+            "kind": "image",
+            "description": "painted wall at TV height, a socket below it",
+            "confidence": "high",
+            "model": "scenario-vision"
+          },
+          {
+            "mediaId": "cab87f87-691f-4f51-9ac0-35d9f36767a8",
+            "kind": "image",
+            "description": "front door frame",
+            "confidence": "high",
+            "model": "scenario-vision"
+          }
+        ],
+        "failures": [],
+        "calls": [
+          {
+            "role": "vision",
+            "model": "scenario-vision",
+            "effort": null,
+            "inputTokens": 0,
+            "outputTokens": 0,
+            "cacheReadTokens": 0,
+            "cacheWriteTokens": 0,
+            "costPence": null,
+            "durationMs": 2
+          },
+          {
+            "role": "vision",
+            "model": "scenario-vision",
+            "effort": null,
+            "inputTokens": 0,
+            "outputTokens": 0,
+            "cacheReadTokens": 0,
+            "cacheWriteTokens": 0,
+            "costPence": null,
+            "durationMs": 2
+          }
+        ],
+        "fresh": [
+          {
+            "mediaId": "8fff8df3-597c-44ec-bc76-a1f7462e4f9d",
+            "kind": "image",
+            "description": "painted wall at TV height, a socket below it",
+            "confidence": "high",
+            "model": "scenario-vision",
+            "at": "2026-10-23T09:18:38.000Z"
+          },
+          {
+            "mediaId": "cab87f87-691f-4f51-9ac0-35d9f36767a8",
+            "kind": "image",
+            "description": "front door frame",
+            "confidence": "high",
+            "model": "scenario-vision",
+            "at": "2026-10-23T09:18:38.000Z"
+          }
+        ],
+        "source": {
+          "caseFileId": "2371367e-4747-4415-b27f-544a5e235064",
+          "turnId": "ecc9d4d0-8d9e-4b1d-9be4-9cc9fb4d284c"
+        }
+      },
+      "metadata": {}
+    },
+    {
+      "id": "b7040115c25bcd44",
+      "seq": 49,
+      "kind": "model",
+      "name": "chat claude-sonnet-5-5",
+      "parentId": "4a34d6a7900553ea",
+      "error": null,
+      "flag": null,
+      "metadata": {
+        "handy.cost_pence": 0
+      }
+    },
+    {
+      "id": "c73e4d87799ddd19",
+      "seq": 50,
+      "kind": "model",
+      "name": "chat claude-sonnet-5-5",
+      "parentId": "4a34d6a7900553ea",
+      "error": null,
+      "flag": null,
+      "metadata": {
+        "handy.cost_pence": 0
+      }
+    },
+    {
+      "id": "1671dd480740c0c5",
+      "seq": 51,
+      "kind": "tool",
+      "name": "update_brief",
+      "parentId": "4a34d6a7900553ea",
+      "error": null,
+      "flag": null,
+      "input": {
+        "category": "odd_jobs",
+        "fields": [
+          {
+            "key": "job_type",
+            "value": "mount tv; fit video doorbell",
+            "confidence": 0.95,
+            "evidence_message": 6
+          }
+        ],
+        "settled_questions": []
+      },
+      "output": {
+        "name": "update_brief",
+        "args": {
+          "category": "odd_jobs",
+          "fields": [
+            {
+              "key": "job_type",
+              "value": "mount tv; fit video doorbell",
+              "confidence": 0.95,
+              "evidence_message": 6
+            }
+          ],
+          "settled_questions": []
+        },
+        "preconditions": ["contact_identity"],
+        "result": {
+          "dropped": [],
+          "dropped_count": 0,
+          "recorded": ["job_type"],
+          "notes": [],
+          "category": "odd_jobs"
+        }
+      },
+      "metadata": {}
+    },
+    {
+      "id": "4d03cb6ac6b42f02",
+      "seq": 52,
+      "kind": "guards",
+      "name": "lead tool checks: update_brief",
+      "parentId": "1671dd480740c0c5",
+      "error": null,
+      "flag": null,
+      "output": {
+        "accepted": true,
+        "preconditions": ["contact_identity"],
+        "reason": null
+      },
+      "metadata": {}
+    },
+    {
+      "id": "dedc5b4a8b9fd529",
+      "seq": 53,
+      "kind": "tool",
+      "name": "send_message",
+      "parentId": "4a34d6a7900553ea",
+      "error": null,
+      "flag": null,
+      "input": {
+        "text": "Got the photos, thank you.\n\nDo you know what the wall is? If you give it a knock, hollow usually means plasterboard and solid means brick.",
+        "template": null
+      },
+      "output": {
+        "name": "send_message",
+        "args": {
+          "text": "Got the photos, thank you.\n\nDo you know what the wall is? If you give it a knock, hollow usually means plasterboard and solid means brick.",
+          "template": null
+        },
+        "preconditions": ["contact_identity"],
+        "result": {
+          "staged": "reply",
+          "bubbles": 2,
+          "questions": 1
+        }
+      },
+      "metadata": {}
+    },
+    {
+      "id": "017bc0a57aee4a05",
+      "seq": 54,
+      "kind": "guards",
+      "name": "lead tool checks: send_message",
+      "parentId": "dedc5b4a8b9fd529",
+      "error": null,
+      "flag": null,
+      "output": {
+        "accepted": true,
+        "preconditions": ["contact_identity"],
+        "reason": null
+      },
+      "metadata": {}
+    },
+    {
+      "id": "d72188bc523bcb6c",
+      "seq": 55,
+      "kind": "model",
+      "name": "chat claude-sonnet-5-5",
+      "parentId": "4a34d6a7900553ea",
+      "error": null,
+      "flag": null,
+      "metadata": {
+        "handy.cost_pence": 0
+      }
+    },
+    {
+      "id": "20a4b6c5b3f6fbb3",
+      "seq": 56,
+      "kind": "tool",
+      "name": "transition",
+      "parentId": "4a34d6a7900553ea",
+      "error": "the reply this turn still asks the customer something: the case is not ready while a question is open",
+      "flag": null,
+      "input": {
+        "to_stage": "ready"
+      },
+      "output": {
+        "name": "transition",
+        "args": {
+          "to_stage": "ready"
+        },
+        "preconditions": ["contact_identity"],
+        "refused": "the reply this turn still asks the customer something: the case is not ready while a question is open",
+        "result": null
+      },
+      "metadata": {}
+    },
+    {
+      "id": "0bad9e4ffe7fb0c3",
+      "seq": 57,
+      "kind": "guards",
+      "name": "lead tool checks: transition",
+      "parentId": "20a4b6c5b3f6fbb3",
+      "error": "the reply this turn still asks the customer something: the case is not ready while a question is open",
+      "flag": null,
+      "output": {
+        "accepted": false,
+        "preconditions": ["contact_identity"],
+        "reason": "the reply this turn still asks the customer something: the case is not ready while a question is open"
+      },
+      "metadata": {}
+    },
+    {
+      "id": "1d6f9c587cc911bb",
+      "seq": 58,
+      "kind": "sender",
+      "name": "gate",
+      "parentId": "4a34d6a7900553ea",
+      "error": null,
+      "flag": null,
+      "input": {
+        "channel": "whatsapp",
+        "bubbles": [
+          "Got the photos, thank you.",
+          "Do you know what the wall is? If you give it a knock, hollow usually means plasterboard and solid means brick."
+        ]
+      },
+      "output": {
+        "delivered": true,
+        "turnId": "3a0e2189-efe8-42be-aac1-20d6d617cc98"
+      },
+      "metadata": {}
+    },
+    {
+      "id": "38f84470eb5ba6ef",
+      "seq": 59,
+      "kind": "door",
+      "name": "synthetic customer turn",
+      "parentId": null,
+      "error": null,
+      "flag": null,
+      "metadata": {}
+    },
+    {
+      "id": "1c53828e045b3f50",
+      "seq": 60,
+      "kind": "model",
+      "name": "chat claude-haiku-5-5",
+      "parentId": "38f84470eb5ba6ef",
+      "error": null,
+      "flag": null,
+      "metadata": {
+        "handy.cost_pence": 0
+      }
+    },
+    {
+      "id": "8cc474c9f38b7115",
+      "seq": 61,
+      "kind": "router",
+      "name": "case_router",
+      "parentId": "38f84470eb5ba6ef",
+      "error": null,
+      "flag": null,
+      "metadata": {}
+    },
+    {
+      "id": "56f4e5d9931b3e20",
+      "seq": 62,
+      "kind": "model",
+      "name": "chat claude-haiku-5-5",
+      "parentId": "8cc474c9f38b7115",
+      "error": null,
+      "flag": null,
+      "metadata": {
+        "handy.cost_pence": 0
+      }
+    },
+    {
+      "id": "5565aa3e90cc33e1",
+      "seq": 63,
+      "kind": "turn",
+      "name": "turn: text on whatsapp",
+      "parentId": "38f84470eb5ba6ef",
+      "error": null,
+      "flag": null,
+      "input": {
+        "body": "Sounds hollow when I knock",
+        "media": [],
+        "stage": "first_contact"
+      },
+      "output": {
+        "decision": "send",
+        "delivered": true,
+        "channel": "whatsapp",
+        "windowState": "open",
+        "bubbles": ["We'll fix it into the studs then.", "How big is the TV, roughly?"],
+        "held": [],
+        "stageAfter": "first_contact",
+        "summary": "lead agent: update_brief, send_message",
+        "note": "lead agent: The scripted desk answered the turn."
+      },
+      "metadata": {}
+    },
+    {
+      "id": "92e423ce1ad79859",
+      "seq": 64,
+      "kind": "router",
+      "name": "router",
+      "parentId": "5565aa3e90cc33e1",
+      "error": null,
+      "flag": null,
+      "metadata": {}
+    },
+    {
+      "id": "8bd7880721679e5d",
+      "seq": 65,
+      "kind": "model",
+      "name": "chat claude-haiku-5-5",
+      "parentId": "92e423ce1ad79859",
+      "error": null,
+      "flag": null,
+      "metadata": {
+        "handy.cost_pence": 0
+      }
+    },
+    {
+      "id": "7db89fafc909e137",
+      "seq": 66,
+      "kind": "model",
+      "name": "chat claude-sonnet-5-5",
+      "parentId": "5565aa3e90cc33e1",
+      "error": null,
+      "flag": null,
+      "metadata": {
+        "handy.cost_pence": 0
+      }
+    },
+    {
+      "id": "4d3f83fb020590f3",
+      "seq": 67,
+      "kind": "model",
+      "name": "chat claude-sonnet-5-5",
+      "parentId": "5565aa3e90cc33e1",
+      "error": null,
+      "flag": null,
+      "metadata": {
+        "handy.cost_pence": 0
+      }
+    },
+    {
+      "id": "0e0a094d2ff42647",
+      "seq": 68,
+      "kind": "tool",
+      "name": "update_brief",
+      "parentId": "5565aa3e90cc33e1",
+      "error": null,
+      "flag": null,
+      "input": {
+        "category": "odd_jobs",
+        "fields": [
+          {
+            "key": "job_type",
+            "value": "mount tv; fit video doorbell",
+            "confidence": 0.95,
+            "evidence_message": 8
+          },
+          {
+            "key": "wall_type",
+            "job": 1,
+            "value": "plasterboard",
+            "confidence": 0.95,
+            "evidence_message": 8
+          }
+        ],
+        "settled_questions": ["q7.1"]
+      },
+      "output": {
+        "name": "update_brief",
+        "args": {
+          "category": "odd_jobs",
+          "fields": [
+            {
+              "key": "job_type",
+              "value": "mount tv; fit video doorbell",
+              "confidence": 0.95,
+              "evidence_message": 8
+            },
+            {
+              "key": "wall_type",
+              "job": 1,
+              "value": "plasterboard",
+              "confidence": 0.95,
+              "evidence_message": 8
+            }
+          ],
+          "settled_questions": ["q7.1"]
+        },
+        "preconditions": ["contact_identity"],
+        "result": {
+          "dropped": [],
+          "dropped_count": 0,
+          "recorded": ["job_type", "wall_type__8321521afd3d3a08"],
+          "notes": [],
+          "category": "odd_jobs",
+          "settled_questions": ["q7.1"]
+        }
+      },
+      "metadata": {}
+    },
+    {
+      "id": "9d8d39082ec2ec7e",
+      "seq": 69,
+      "kind": "guards",
+      "name": "lead tool checks: update_brief",
+      "parentId": "0e0a094d2ff42647",
+      "error": null,
+      "flag": null,
+      "output": {
+        "accepted": true,
+        "preconditions": ["contact_identity"],
+        "reason": null
+      },
+      "metadata": {}
+    },
+    {
+      "id": "aa7ce6052115230b",
+      "seq": 70,
+      "kind": "tool",
+      "name": "send_message",
+      "parentId": "5565aa3e90cc33e1",
+      "error": null,
+      "flag": null,
+      "input": {
+        "text": "We'll fix it into the studs then.\n\nHow big is the TV, roughly?",
+        "template": null
+      },
+      "output": {
+        "name": "send_message",
+        "args": {
+          "text": "We'll fix it into the studs then.\n\nHow big is the TV, roughly?",
+          "template": null
+        },
+        "preconditions": ["contact_identity"],
+        "result": {
+          "staged": "reply",
+          "bubbles": 2,
+          "questions": 1
+        }
+      },
+      "metadata": {}
+    },
+    {
+      "id": "8f2889d235985a71",
+      "seq": 71,
+      "kind": "guards",
+      "name": "lead tool checks: send_message",
+      "parentId": "aa7ce6052115230b",
+      "error": null,
+      "flag": null,
+      "output": {
+        "accepted": true,
+        "preconditions": ["contact_identity"],
+        "reason": null
+      },
+      "metadata": {}
+    },
+    {
+      "id": "30bdd7146e4626e6",
+      "seq": 72,
+      "kind": "model",
+      "name": "chat claude-sonnet-5-5",
+      "parentId": "5565aa3e90cc33e1",
+      "error": null,
+      "flag": null,
+      "metadata": {
+        "handy.cost_pence": 0
+      }
+    },
+    {
+      "id": "f51e4a719c594224",
+      "seq": 73,
+      "kind": "tool",
+      "name": "transition",
+      "parentId": "5565aa3e90cc33e1",
+      "error": "the reply this turn still asks the customer something: the case is not ready while a question is open",
+      "flag": null,
+      "input": {
+        "to_stage": "ready"
+      },
+      "output": {
+        "name": "transition",
+        "args": {
+          "to_stage": "ready"
+        },
+        "preconditions": ["contact_identity"],
+        "refused": "the reply this turn still asks the customer something: the case is not ready while a question is open",
+        "result": null
+      },
+      "metadata": {}
+    },
+    {
+      "id": "d01271d18ac43a96",
+      "seq": 74,
+      "kind": "guards",
+      "name": "lead tool checks: transition",
+      "parentId": "f51e4a719c594224",
+      "error": "the reply this turn still asks the customer something: the case is not ready while a question is open",
+      "flag": null,
+      "output": {
+        "accepted": false,
+        "preconditions": ["contact_identity"],
+        "reason": "the reply this turn still asks the customer something: the case is not ready while a question is open"
+      },
+      "metadata": {}
+    },
+    {
+      "id": "4c6ab1232de48b54",
+      "seq": 75,
+      "kind": "sender",
+      "name": "gate",
+      "parentId": "5565aa3e90cc33e1",
+      "error": null,
+      "flag": null,
+      "input": {
+        "channel": "whatsapp",
+        "bubbles": ["We'll fix it into the studs then.", "How big is the TV, roughly?"]
+      },
+      "output": {
+        "delivered": true,
+        "turnId": "cd8b898e-8b81-4350-9c26-ed603f295ea9"
+      },
+      "metadata": {}
+    },
+    {
+      "id": "dedebf90bd801d3b",
+      "seq": 76,
+      "kind": "door",
+      "name": "synthetic customer turn",
+      "parentId": null,
+      "error": null,
+      "flag": null,
+      "metadata": {}
+    },
+    {
+      "id": "f1767885af8b5175",
+      "seq": 77,
+      "kind": "model",
+      "name": "chat claude-haiku-5-5",
+      "parentId": "dedebf90bd801d3b",
+      "error": null,
+      "flag": null,
+      "metadata": {
+        "handy.cost_pence": 0
+      }
+    },
+    {
+      "id": "04f2ddb2e14cb728",
+      "seq": 78,
+      "kind": "router",
+      "name": "case_router",
+      "parentId": "dedebf90bd801d3b",
+      "error": null,
+      "flag": null,
+      "metadata": {}
+    },
+    {
+      "id": "60fa6309cb9e3998",
+      "seq": 79,
+      "kind": "model",
+      "name": "chat claude-haiku-5-5",
+      "parentId": "04f2ddb2e14cb728",
+      "error": null,
+      "flag": null,
+      "metadata": {
+        "handy.cost_pence": 0
+      }
+    },
+    {
+      "id": "061b1bba5aeea9be",
+      "seq": 80,
+      "kind": "turn",
+      "name": "turn: text on whatsapp",
+      "parentId": "dedebf90bd801d3b",
+      "error": null,
+      "flag": null,
+      "input": {
+        "body": "55 inch",
+        "media": [],
+        "stage": "first_contact"
+      },
+      "output": {
+        "decision": "send",
+        "delivered": true,
+        "channel": "whatsapp",
+        "windowState": "open",
+        "bubbles": ["Perfect, that's everything on the jobs.", "What's your postcode?"],
+        "held": [],
+        "stageAfter": "first_contact",
+        "summary": "lead agent: update_brief, send_message",
+        "note": "lead agent: The scripted desk answered the turn."
+      },
+      "metadata": {}
+    },
+    {
+      "id": "31d1a2c69df0396e",
+      "seq": 81,
+      "kind": "router",
+      "name": "router",
+      "parentId": "061b1bba5aeea9be",
+      "error": null,
+      "flag": null,
+      "metadata": {}
+    },
+    {
+      "id": "64a62a0f6e5b838d",
+      "seq": 82,
+      "kind": "model",
+      "name": "chat claude-haiku-5-5",
+      "parentId": "31d1a2c69df0396e",
+      "error": null,
+      "flag": null,
+      "metadata": {
+        "handy.cost_pence": 0
+      }
+    },
+    {
+      "id": "ebfb9e39160646af",
+      "seq": 83,
+      "kind": "model",
+      "name": "chat claude-sonnet-5-5",
+      "parentId": "061b1bba5aeea9be",
+      "error": null,
+      "flag": null,
+      "metadata": {
+        "handy.cost_pence": 0
+      }
+    },
+    {
+      "id": "8c5cbcc3807c13cc",
+      "seq": 84,
+      "kind": "model",
+      "name": "chat claude-sonnet-5-5",
+      "parentId": "061b1bba5aeea9be",
+      "error": null,
+      "flag": null,
+      "metadata": {
+        "handy.cost_pence": 0
+      }
+    },
+    {
+      "id": "613d7d25664383b4",
+      "seq": 85,
+      "kind": "tool",
+      "name": "update_brief",
+      "parentId": "061b1bba5aeea9be",
+      "error": null,
+      "flag": null,
+      "input": {
+        "category": "odd_jobs",
+        "fields": [
+          {
+            "key": "job_type",
+            "value": "mount tv; fit video doorbell",
+            "confidence": 0.95,
+            "evidence_message": 10
+          },
+          {
+            "key": "customer_supplies_materials",
+            "value": "yes",
+            "confidence": 0.95,
+            "evidence_message": 10
+          },
+          {
+            "key": "tv_size_in",
+            "job": 1,
+            "value": 55,
+            "confidence": 0.95,
+            "evidence_message": 10
+          },
+          {
+            "key": "wall_type",
+            "job": 1,
+            "value": "plasterboard",
+            "confidence": 0.95,
+            "evidence_message": 10
+          },
+          {
+            "key": "job_details",
+            "job": 2,
+            "value": "fit video doorbell",
+            "confidence": 0.95,
+            "evidence_message": 10
+          }
+        ],
+        "settled_questions": ["q9.1"]
+      },
+      "output": {
+        "name": "update_brief",
+        "args": {
+          "category": "odd_jobs",
+          "fields": [
+            {
+              "key": "job_type",
+              "value": "mount tv; fit video doorbell",
+              "confidence": 0.95,
+              "evidence_message": 10
+            },
+            {
+              "key": "customer_supplies_materials",
+              "value": "yes",
+              "confidence": 0.95,
+              "evidence_message": 10
+            },
+            {
+              "key": "tv_size_in",
+              "job": 1,
+              "value": 55,
+              "confidence": 0.95,
+              "evidence_message": 10
+            },
+            {
+              "key": "wall_type",
+              "job": 1,
+              "value": "plasterboard",
+              "confidence": 0.95,
+              "evidence_message": 10
+            },
+            {
+              "key": "job_details",
+              "job": 2,
+              "value": "fit video doorbell",
+              "confidence": 0.95,
+              "evidence_message": 10
+            }
+          ],
+          "settled_questions": ["q9.1"]
+        },
+        "preconditions": ["contact_identity"],
+        "result": {
+          "dropped": [],
+          "dropped_count": 0,
+          "recorded": [
+            "job_type",
+            "customer_supplies_materials",
+            "tv_size_in__8321521afd3d3a08",
+            "wall_type__8321521afd3d3a08",
+            "job_details__93a8e74655b248fc"
+          ],
+          "notes": [],
+          "category": "odd_jobs",
+          "settled_questions": ["q9.1"]
+        }
+      },
+      "metadata": {}
+    },
+    {
+      "id": "da2f9edc5ba443b8",
+      "seq": 86,
+      "kind": "guards",
+      "name": "lead tool checks: update_brief",
+      "parentId": "613d7d25664383b4",
+      "error": null,
+      "flag": null,
+      "output": {
+        "accepted": true,
+        "preconditions": ["contact_identity"],
+        "reason": null
+      },
+      "metadata": {}
+    },
+    {
+      "id": "c561b576e7c114f4",
+      "seq": 87,
+      "kind": "tool",
+      "name": "send_message",
+      "parentId": "061b1bba5aeea9be",
+      "error": null,
+      "flag": null,
+      "input": {
+        "text": "Perfect, that's everything on the jobs.\n\nWhat's your postcode?",
+        "template": null
+      },
+      "output": {
+        "name": "send_message",
+        "args": {
+          "text": "Perfect, that's everything on the jobs.\n\nWhat's your postcode?",
+          "template": null
+        },
+        "preconditions": ["contact_identity"],
+        "result": {
+          "staged": "reply",
+          "bubbles": 2,
+          "questions": 1
+        }
+      },
+      "metadata": {}
+    },
+    {
+      "id": "4b023e505402d562",
+      "seq": 88,
+      "kind": "guards",
+      "name": "lead tool checks: send_message",
+      "parentId": "c561b576e7c114f4",
+      "error": null,
+      "flag": null,
+      "output": {
+        "accepted": true,
+        "preconditions": ["contact_identity"],
+        "reason": null
+      },
+      "metadata": {}
+    },
+    {
+      "id": "759b9056d45f1569",
+      "seq": 89,
+      "kind": "model",
+      "name": "chat claude-sonnet-5-5",
+      "parentId": "061b1bba5aeea9be",
+      "error": null,
+      "flag": null,
+      "metadata": {
+        "handy.cost_pence": 0
+      }
+    },
+    {
+      "id": "5413256a0dacf11c",
+      "seq": 90,
+      "kind": "tool",
+      "name": "transition",
+      "parentId": "061b1bba5aeea9be",
+      "error": "the reply this turn still asks the customer something: the case is not ready while a question is open",
+      "flag": null,
+      "input": {
+        "to_stage": "ready"
+      },
+      "output": {
+        "name": "transition",
+        "args": {
+          "to_stage": "ready"
+        },
+        "preconditions": ["contact_identity"],
+        "refused": "the reply this turn still asks the customer something: the case is not ready while a question is open",
+        "result": null
+      },
+      "metadata": {}
+    },
+    {
+      "id": "a470485ac3bbbc56",
+      "seq": 91,
+      "kind": "guards",
+      "name": "lead tool checks: transition",
+      "parentId": "5413256a0dacf11c",
+      "error": "the reply this turn still asks the customer something: the case is not ready while a question is open",
+      "flag": null,
+      "output": {
+        "accepted": false,
+        "preconditions": ["contact_identity"],
+        "reason": "the reply this turn still asks the customer something: the case is not ready while a question is open"
+      },
+      "metadata": {}
+    },
+    {
+      "id": "63279487f4ade6b1",
+      "seq": 92,
+      "kind": "sender",
+      "name": "gate",
+      "parentId": "061b1bba5aeea9be",
+      "error": null,
+      "flag": null,
+      "input": {
+        "channel": "whatsapp",
+        "bubbles": ["Perfect, that's everything on the jobs.", "What's your postcode?"]
+      },
+      "output": {
+        "delivered": true,
+        "turnId": "20255234-6ced-421f-bcdd-f5981e0e5c33"
+      },
+      "metadata": {}
+    },
+    {
+      "id": "703d83a00f555720",
+      "seq": 93,
+      "kind": "door",
+      "name": "synthetic customer turn",
+      "parentId": null,
+      "error": null,
+      "flag": null,
+      "metadata": {}
+    },
+    {
+      "id": "b4d88dd9d19235b1",
+      "seq": 94,
+      "kind": "model",
+      "name": "chat claude-haiku-5-5",
+      "parentId": "703d83a00f555720",
+      "error": null,
+      "flag": null,
+      "metadata": {
+        "handy.cost_pence": 0
+      }
+    },
+    {
+      "id": "ee94aba34e496c5c",
+      "seq": 95,
+      "kind": "router",
+      "name": "case_router",
+      "parentId": "703d83a00f555720",
+      "error": null,
+      "flag": null,
+      "metadata": {}
+    },
+    {
+      "id": "bbf1a148d29f1745",
+      "seq": 96,
+      "kind": "model",
+      "name": "chat claude-haiku-5-5",
+      "parentId": "ee94aba34e496c5c",
+      "error": null,
+      "flag": null,
+      "metadata": {
+        "handy.cost_pence": 0
+      }
+    },
+    {
+      "id": "d91a9c795f45beb2",
+      "seq": 97,
+      "kind": "turn",
+      "name": "turn: text on whatsapp",
+      "parentId": "703d83a00f555720",
+      "error": null,
+      "flag": null,
+      "input": {
+        "body": "NG7 2AB",
+        "media": [],
+        "stage": "first_contact"
+      },
+      "output": {
+        "decision": "send",
+        "delivered": true,
+        "channel": "whatsapp",
+        "windowState": "open",
+        "bubbles": [
+          "Test, your quote for the *mount tv; Fit video doorbell* is ready.\n\nIt's a *fixed price* you can book now, earliest start Tue 27 Oct. No visit needed.\n\n👉 See your quote: https://conversations.example.invalid/q/vlYXI7cGQaO67CFQq7ta_gHl8y_zeAChtlk6O9"
+        ],
+        "held": [],
+        "stageAfter": "ready",
+        "summary": "lead agent: update_brief, transition, send_message",
+        "note": "lead agent: the quote went as the reply"
+      },
+      "metadata": {}
+    },
+    {
+      "id": "81329e0a4b3281b2",
+      "seq": 98,
+      "kind": "router",
+      "name": "router",
+      "parentId": "d91a9c795f45beb2",
+      "error": null,
+      "flag": null,
+      "metadata": {}
+    },
+    {
+      "id": "7cbd57a927e927ef",
+      "seq": 99,
+      "kind": "model",
+      "name": "chat claude-haiku-5-5",
+      "parentId": "81329e0a4b3281b2",
+      "error": null,
+      "flag": null,
+      "metadata": {
+        "handy.cost_pence": 0
+      }
+    },
+    {
+      "id": "bff50fd66d553f55",
+      "seq": 100,
+      "kind": "model",
+      "name": "chat claude-sonnet-5-5",
+      "parentId": "d91a9c795f45beb2",
+      "error": null,
+      "flag": null,
+      "metadata": {
+        "handy.cost_pence": 0
+      }
+    },
+    {
+      "id": "37a70b14f9aebba0",
+      "seq": 101,
+      "kind": "model",
+      "name": "chat claude-sonnet-5-5",
+      "parentId": "d91a9c795f45beb2",
+      "error": null,
+      "flag": null,
+      "metadata": {
+        "handy.cost_pence": 0
+      }
+    },
+    {
+      "id": "1cf88d515a7d4991",
+      "seq": 102,
+      "kind": "tool",
+      "name": "update_brief",
+      "parentId": "d91a9c795f45beb2",
+      "error": null,
+      "flag": null,
+      "input": {
+        "category": "odd_jobs",
+        "fields": [
+          {
+            "key": "job_type",
+            "value": "mount tv; fit video doorbell",
+            "confidence": 0.95,
+            "evidence_message": 12
+          },
+          {
+            "key": "postcode",
+            "value": "NG7 2AB",
+            "confidence": 0.95,
+            "evidence_message": 12
+          },
+          {
+            "key": "customer_supplies_materials",
+            "value": "yes",
+            "confidence": 0.95,
+            "evidence_message": 12
+          },
+          {
+            "key": "tv_size_in",
+            "job": 1,
+            "value": 55,
+            "confidence": 0.95,
+            "evidence_message": 12
+          },
+          {
+            "key": "wall_type",
+            "job": 1,
+            "value": "plasterboard",
+            "confidence": 0.95,
+            "evidence_message": 12
+          },
+          {
+            "key": "job_details",
+            "job": 2,
+            "value": "fit video doorbell",
+            "confidence": 0.95,
+            "evidence_message": 12
+          }
+        ],
+        "settled_questions": ["q11.1"]
+      },
+      "output": {
+        "name": "update_brief",
+        "args": {
+          "category": "odd_jobs",
+          "fields": [
+            {
+              "key": "job_type",
+              "value": "mount tv; fit video doorbell",
+              "confidence": 0.95,
+              "evidence_message": 12
+            },
+            {
+              "key": "postcode",
+              "value": "NG7 2AB",
+              "confidence": 0.95,
+              "evidence_message": 12
+            },
+            {
+              "key": "customer_supplies_materials",
+              "value": "yes",
+              "confidence": 0.95,
+              "evidence_message": 12
+            },
+            {
+              "key": "tv_size_in",
+              "job": 1,
+              "value": 55,
+              "confidence": 0.95,
+              "evidence_message": 12
+            },
+            {
+              "key": "wall_type",
+              "job": 1,
+              "value": "plasterboard",
+              "confidence": 0.95,
+              "evidence_message": 12
+            },
+            {
+              "key": "job_details",
+              "job": 2,
+              "value": "fit video doorbell",
+              "confidence": 0.95,
+              "evidence_message": 12
+            }
+          ],
+          "settled_questions": ["q11.1"]
+        },
+        "preconditions": ["contact_identity"],
+        "result": {
+          "dropped": [],
+          "dropped_count": 0,
+          "recorded": [
+            "job_type",
+            "postcode",
+            "customer_supplies_materials",
+            "tv_size_in__8321521afd3d3a08",
+            "wall_type__8321521afd3d3a08",
+            "job_details__93a8e74655b248fc"
+          ],
+          "notes": [],
+          "category": "odd_jobs",
+          "settled_questions": ["q11.1"]
+        }
+      },
+      "metadata": {}
+    },
+    {
+      "id": "2d68e9a0eeb40e37",
+      "seq": 103,
+      "kind": "guards",
+      "name": "lead tool checks: update_brief",
+      "parentId": "1cf88d515a7d4991",
+      "error": null,
+      "flag": null,
+      "output": {
+        "accepted": true,
+        "preconditions": ["contact_identity"],
+        "reason": null
+      },
+      "metadata": {}
+    },
+    {
+      "id": "c60e3ffa854c848c",
+      "seq": 104,
+      "kind": "tool",
+      "name": "transition",
+      "parentId": "d91a9c795f45beb2",
+      "error": null,
+      "flag": null,
+      "input": {
+        "to_stage": "ready"
+      },
+      "output": {
+        "name": "transition",
+        "args": {
+          "to_stage": "ready"
+        },
+        "preconditions": ["contact_identity"],
+        "result": {
+          "moved": "ready"
+        }
+      },
+      "metadata": {}
+    },
+    {
+      "id": "3a1862f5bc2e7a08",
+      "seq": 105,
+      "kind": "guards",
+      "name": "lead tool checks: transition",
+      "parentId": "c60e3ffa854c848c",
+      "error": null,
+      "flag": null,
+      "output": {
+        "accepted": true,
+        "preconditions": ["contact_identity"],
+        "reason": null
+      },
+      "metadata": {}
+    },
+    {
+      "id": "89529400b0a63217",
+      "seq": 106,
+      "kind": "tool",
+      "name": "send_message",
+      "parentId": "d91a9c795f45beb2",
+      "error": null,
+      "flag": null,
+      "input": {
+        "text": "That's everything we need.",
+        "template": null
+      },
+      "output": {
+        "name": "send_message",
+        "args": {
+          "text": "That's everything we need.",
+          "template": null
+        },
+        "preconditions": ["contact_identity"],
+        "result": {
+          "staged": "reply",
+          "bubbles": 1,
+          "questions": 0
+        }
+      },
+      "metadata": {}
+    },
+    {
+      "id": "37882a205e649e52",
+      "seq": 107,
+      "kind": "guards",
+      "name": "lead tool checks: send_message",
+      "parentId": "89529400b0a63217",
+      "error": null,
+      "flag": null,
+      "output": {
+        "accepted": true,
+        "preconditions": ["contact_identity"],
+        "reason": null
+      },
+      "metadata": {}
+    },
+    {
+      "id": "ac02354c678690ac",
+      "seq": 108,
+      "kind": "model",
+      "name": "chat claude-sonnet-5-5",
+      "parentId": "d91a9c795f45beb2",
+      "error": null,
+      "flag": null,
+      "metadata": {
+        "handy.cost_pence": 0
+      }
+    },
+    {
+      "id": "8097f6763861a7c0",
+      "seq": 109,
+      "kind": "specialist",
+      "name": "quoting",
+      "parentId": "d91a9c795f45beb2",
+      "error": null,
+      "flag": null,
+      "input": {
+        "turnId": "cb82026d-2832-4bea-9318-c06adc04de38",
+        "kind": "text",
+        "channel": "whatsapp",
+        "body": "NG7 2AB",
+        "media": 0
+      },
+      "output": {
+        "factIds": [],
+        "proposal": {
+          "nextQuestion": null,
+          "offerCall": false,
+          "mentionPhotos": false,
+          "thankForMedia": false,
+          "ready": true,
+          "holds": []
+        },
+        "notes": [
+          {
+            "kind": "quote_unpriced",
+            "drafted": true
+          }
+        ],
+        "note": "quoting: drafted 706de9d3-0e91-4648-90c4-83452a616976 for the assigned handyman",
+        "tools": ["quoting.named_jobs"]
+      },
+      "metadata": {}
+    },
+    {
+      "id": "3ba684179edd46d7",
+      "seq": 110,
+      "kind": "model",
+      "name": "chat claude-sonnet-5-5",
+      "parentId": "8097f6763861a7c0",
+      "error": null,
+      "flag": null,
+      "metadata": {
+        "handy.cost_pence": 0
+      }
+    },
+    {
+      "id": "bc7bc251ad6ed91e",
+      "seq": 111,
+      "kind": "tool",
+      "name": "named_jobs",
+      "parentId": "8097f6763861a7c0",
+      "error": null,
+      "flag": null,
+      "input": {
+        "caseFileId": "2371367e-4747-4415-b27f-544a5e235064"
+      },
+      "output": {
+        "jobs": ["mount tv", "fit video doorbell"],
+        "source": {
+          "caseFileId": "2371367e-4747-4415-b27f-544a5e235064"
+        }
+      },
+      "metadata": {}
+    },
+    {
+      "id": "710ccefeec679059",
+      "seq": 112,
+      "kind": "model",
+      "name": "chat claude-sonnet-5-5",
+      "parentId": "8097f6763861a7c0",
+      "error": null,
+      "flag": null,
+      "metadata": {
+        "handy.cost_pence": 0
+      }
+    },
+    {
+      "id": "2fdee68ba098233a",
+      "seq": 113,
+      "kind": "guards",
+      "name": "quoting.contribution",
+      "parentId": "8097f6763861a7c0",
+      "error": null,
+      "flag": null,
+      "output": {
+        "grandfathered": false,
+        "costConfigurationValid": true,
+        "agreedContractorPayPence": 2400,
+        "contractorVatCostPence": 0,
+        "contractorVatRegistered": null,
+        "netSalesPence": 10750,
+        "accountingAssumptionVersion": "contribution:v1:c7b380e3d5fa57c2",
+        "costs": {
+          "contractorPayPence": 2400,
+          "materialsPence": 0,
+          "travelPence": 0,
+          "providerFeesPence": 234,
+          "reservePence": 0
+        },
+        "variableCostsPence": 2634,
+        "contributionPence": 8116,
+        "positiveNetSales": true,
+        "amountFloorPassed": true,
+        "percentageFloorPassed": true,
+        "passed": true,
+        "grossPence": 12900,
+        "invoiceVatPence": 2150,
+        "vatDuePence": 2150,
+        "assumptions": {
+          "version": 2,
+          "providerFeeBps": 150,
+          "providerFixedPence": 20,
+          "additionalTravelPence": 0,
+          "reserveBps": 0,
+          "unprofiledHandymanVat": "not_registered"
+        },
+        "accounting": {
+          "scheme": "standard"
+        },
+        "paymentOption": "deposit_then_balance",
+        "chargesPence": [3900, 9000]
+      },
+      "metadata": {}
+    },
+    {
+      "id": "d9e8bb2d751aa1b0",
+      "seq": 114,
+      "kind": "guards",
+      "name": "quoting.contribution",
+      "parentId": "8097f6763861a7c0",
+      "error": null,
+      "flag": null,
+      "output": {
+        "grandfathered": false,
+        "costConfigurationValid": true,
+        "agreedContractorPayPence": 2400,
+        "contractorVatCostPence": 0,
+        "contractorVatRegistered": null,
+        "netSalesPence": 10428,
+        "accountingAssumptionVersion": "contribution:v1:c7b380e3d5fa57c2",
+        "costs": {
+          "contractorPayPence": 2400,
+          "materialsPence": 0,
+          "travelPence": 0,
+          "providerFeesPence": 208,
+          "reservePence": 0
+        },
+        "variableCostsPence": 2608,
+        "contributionPence": 7820,
+        "positiveNetSales": true,
+        "amountFloorPassed": true,
+        "percentageFloorPassed": true,
+        "passed": true,
+        "grossPence": 12513,
+        "invoiceVatPence": 2085,
+        "vatDuePence": 2085,
+        "assumptions": {
+          "version": 2,
+          "providerFeeBps": 150,
+          "providerFixedPence": 20,
+          "additionalTravelPence": 0,
+          "reserveBps": 0,
+          "unprofiledHandymanVat": "not_registered"
+        },
+        "accounting": {
+          "scheme": "standard"
+        },
+        "paymentOption": "pay_in_full",
+        "chargesPence": [12513]
+      },
+      "metadata": {}
+    },
+    {
+      "id": "14c66519726983a9",
+      "seq": 115,
+      "kind": "guards",
+      "name": "quoting.contribution",
+      "parentId": "8097f6763861a7c0",
+      "error": null,
+      "flag": null,
+      "output": {
+        "grandfathered": false,
+        "costConfigurationValid": true,
+        "agreedContractorPayPence": 2400,
+        "contractorVatCostPence": 0,
+        "contractorVatRegistered": null,
+        "netSalesPence": 10428,
+        "accountingAssumptionVersion": "contribution:v1:c7b380e3d5fa57c2",
+        "costs": {
+          "contractorPayPence": 2400,
+          "materialsPence": 0,
+          "travelPence": 0,
+          "providerFeesPence": 208,
+          "reservePence": 0
+        },
+        "variableCostsPence": 2608,
+        "contributionPence": 7820,
+        "positiveNetSales": true,
+        "amountFloorPassed": true,
+        "percentageFloorPassed": true,
+        "passed": true,
+        "grossPence": 12513,
+        "invoiceVatPence": 2085,
+        "vatDuePence": 2085,
+        "assumptions": {
+          "version": 2,
+          "providerFeeBps": 150,
+          "providerFixedPence": 20,
+          "additionalTravelPence": 0,
+          "reserveBps": 0,
+          "unprofiledHandymanVat": "not_registered"
+        },
+        "accounting": {
+          "scheme": "standard"
+        },
+        "paymentOption": "pay_in_full",
+        "chargesPence": [12513]
+      },
+      "metadata": {}
+    },
+    {
+      "id": "0fa41a631da5f0ff",
+      "seq": 116,
+      "kind": "guards",
+      "name": "quoting.contribution",
+      "parentId": "8097f6763861a7c0",
+      "error": null,
+      "flag": null,
+      "output": {
+        "grandfathered": false,
+        "costConfigurationValid": true,
+        "agreedContractorPayPence": 2400,
+        "contractorVatCostPence": 0,
+        "contractorVatRegistered": null,
+        "netSalesPence": 14000,
+        "accountingAssumptionVersion": "contribution:v1:c7b380e3d5fa57c2",
+        "costs": {
+          "contractorPayPence": 2400,
+          "materialsPence": 0,
+          "travelPence": 0,
+          "providerFeesPence": 292,
+          "reservePence": 0
+        },
+        "variableCostsPence": 2692,
+        "contributionPence": 11308,
+        "positiveNetSales": true,
+        "amountFloorPassed": true,
+        "percentageFloorPassed": true,
+        "passed": true,
+        "grossPence": 16800,
+        "invoiceVatPence": 2800,
+        "vatDuePence": 2800,
+        "assumptions": {
+          "version": 2,
+          "providerFeeBps": 150,
+          "providerFixedPence": 20,
+          "additionalTravelPence": 0,
+          "reserveBps": 0,
+          "unprofiledHandymanVat": "not_registered"
+        },
+        "accounting": {
+          "scheme": "standard"
+        },
+        "paymentOption": "deposit_then_balance",
+        "chargesPence": [5000, 11800]
+      },
+      "metadata": {}
+    },
+    {
+      "id": "02b23425f3c553de",
+      "seq": 117,
+      "kind": "guards",
+      "name": "quoting.contribution",
+      "parentId": "8097f6763861a7c0",
+      "error": null,
+      "flag": null,
+      "output": {
+        "grandfathered": false,
+        "costConfigurationValid": true,
+        "agreedContractorPayPence": 2400,
+        "contractorVatCostPence": 0,
+        "contractorVatRegistered": null,
+        "netSalesPence": 13580,
+        "accountingAssumptionVersion": "contribution:v1:c7b380e3d5fa57c2",
+        "costs": {
+          "contractorPayPence": 2400,
+          "materialsPence": 0,
+          "travelPence": 0,
+          "providerFeesPence": 264,
+          "reservePence": 0
+        },
+        "variableCostsPence": 2664,
+        "contributionPence": 10916,
+        "positiveNetSales": true,
+        "amountFloorPassed": true,
+        "percentageFloorPassed": true,
+        "passed": true,
+        "grossPence": 16296,
+        "invoiceVatPence": 2716,
+        "vatDuePence": 2716,
+        "assumptions": {
+          "version": 2,
+          "providerFeeBps": 150,
+          "providerFixedPence": 20,
+          "additionalTravelPence": 0,
+          "reserveBps": 0,
+          "unprofiledHandymanVat": "not_registered"
+        },
+        "accounting": {
+          "scheme": "standard"
+        },
+        "paymentOption": "pay_in_full",
+        "chargesPence": [16296]
+      },
+      "metadata": {}
+    },
+    {
+      "id": "fc3177e999a9a29d",
+      "seq": 118,
+      "kind": "guards",
+      "name": "quoting.contribution",
+      "parentId": "8097f6763861a7c0",
+      "error": null,
+      "flag": null,
+      "output": {
+        "grandfathered": false,
+        "costConfigurationValid": true,
+        "agreedContractorPayPence": 2400,
+        "contractorVatCostPence": 0,
+        "contractorVatRegistered": null,
+        "netSalesPence": 10750,
+        "accountingAssumptionVersion": "contribution:v1:c7b380e3d5fa57c2",
+        "costs": {
+          "contractorPayPence": 2400,
+          "materialsPence": 0,
+          "travelPence": 0,
+          "providerFeesPence": 234,
+          "reservePence": 0
+        },
+        "variableCostsPence": 2634,
+        "contributionPence": 8116,
+        "positiveNetSales": true,
+        "amountFloorPassed": true,
+        "percentageFloorPassed": true,
+        "passed": true,
+        "grossPence": 12900,
+        "invoiceVatPence": 2150,
+        "vatDuePence": 2150,
+        "assumptions": {
+          "version": 2,
+          "providerFeeBps": 150,
+          "providerFixedPence": 20,
+          "additionalTravelPence": 0,
+          "reserveBps": 0,
+          "unprofiledHandymanVat": "not_registered"
+        },
+        "accounting": {
+          "scheme": "standard"
+        },
+        "paymentOption": "deposit_then_balance",
+        "chargesPence": [3900, 9000]
+      },
+      "metadata": {}
+    },
+    {
+      "id": "4af29662d5862a48",
+      "seq": 119,
+      "kind": "guards",
+      "name": "quoting.contribution",
+      "parentId": "8097f6763861a7c0",
+      "error": null,
+      "flag": null,
+      "output": {
+        "grandfathered": false,
+        "costConfigurationValid": true,
+        "agreedContractorPayPence": 2400,
+        "contractorVatCostPence": 0,
+        "contractorVatRegistered": null,
+        "netSalesPence": 10428,
+        "accountingAssumptionVersion": "contribution:v1:c7b380e3d5fa57c2",
+        "costs": {
+          "contractorPayPence": 2400,
+          "materialsPence": 0,
+          "travelPence": 0,
+          "providerFeesPence": 208,
+          "reservePence": 0
+        },
+        "variableCostsPence": 2608,
+        "contributionPence": 7820,
+        "positiveNetSales": true,
+        "amountFloorPassed": true,
+        "percentageFloorPassed": true,
+        "passed": true,
+        "grossPence": 12513,
+        "invoiceVatPence": 2085,
+        "vatDuePence": 2085,
+        "assumptions": {
+          "version": 2,
+          "providerFeeBps": 150,
+          "providerFixedPence": 20,
+          "additionalTravelPence": 0,
+          "reserveBps": 0,
+          "unprofiledHandymanVat": "not_registered"
+        },
+        "accounting": {
+          "scheme": "standard"
+        },
+        "paymentOption": "pay_in_full",
+        "chargesPence": [12513]
+      },
+      "metadata": {}
+    },
+    {
+      "id": "c47d26b2cfd8bb40",
+      "seq": 120,
+      "kind": "guards",
+      "name": "quoting.contribution",
+      "parentId": "8097f6763861a7c0",
+      "error": null,
+      "flag": null,
+      "output": {
+        "grandfathered": false,
+        "costConfigurationValid": true,
+        "agreedContractorPayPence": 2400,
+        "contractorVatCostPence": 0,
+        "contractorVatRegistered": null,
+        "netSalesPence": 9667,
+        "accountingAssumptionVersion": "contribution:v1:c7b380e3d5fa57c2",
+        "costs": {
+          "contractorPayPence": 2400,
+          "materialsPence": 0,
+          "travelPence": 0,
+          "providerFeesPence": 215,
+          "reservePence": 0
+        },
+        "variableCostsPence": 2615,
+        "contributionPence": 7052,
+        "positiveNetSales": true,
+        "amountFloorPassed": true,
+        "percentageFloorPassed": true,
+        "passed": true,
+        "grossPence": 11600,
+        "invoiceVatPence": 1933,
+        "vatDuePence": 1933,
+        "assumptions": {
+          "version": 2,
+          "providerFeeBps": 150,
+          "providerFixedPence": 20,
+          "additionalTravelPence": 0,
+          "reserveBps": 0,
+          "unprofiledHandymanVat": "not_registered"
+        },
+        "accounting": {
+          "scheme": "standard"
+        },
+        "paymentOption": "deposit_then_balance",
+        "chargesPence": [3500, 8100]
+      },
+      "metadata": {}
+    },
+    {
+      "id": "946b72d2198ab126",
+      "seq": 121,
+      "kind": "guards",
+      "name": "quoting.contribution",
+      "parentId": "8097f6763861a7c0",
+      "error": null,
+      "flag": null,
+      "output": {
+        "grandfathered": false,
+        "costConfigurationValid": true,
+        "agreedContractorPayPence": 2400,
+        "contractorVatCostPence": 0,
+        "contractorVatRegistered": null,
+        "netSalesPence": 9377,
+        "accountingAssumptionVersion": "contribution:v1:c7b380e3d5fa57c2",
+        "costs": {
+          "contractorPayPence": 2400,
+          "materialsPence": 0,
+          "travelPence": 0,
+          "providerFeesPence": 189,
+          "reservePence": 0
+        },
+        "variableCostsPence": 2589,
+        "contributionPence": 6788,
+        "positiveNetSales": true,
+        "amountFloorPassed": true,
+        "percentageFloorPassed": true,
+        "passed": true,
+        "grossPence": 11252,
+        "invoiceVatPence": 1875,
+        "vatDuePence": 1875,
+        "assumptions": {
+          "version": 2,
+          "providerFeeBps": 150,
+          "providerFixedPence": 20,
+          "additionalTravelPence": 0,
+          "reserveBps": 0,
+          "unprofiledHandymanVat": "not_registered"
+        },
+        "accounting": {
+          "scheme": "standard"
+        },
+        "paymentOption": "pay_in_full",
+        "chargesPence": [11252]
+      },
+      "metadata": {}
+    },
+    {
+      "id": "8e8c060d5d3317ef",
+      "seq": 122,
+      "kind": "guards",
+      "name": "quoting.contribution",
+      "parentId": "8097f6763861a7c0",
+      "error": null,
+      "flag": null,
+      "output": {
+        "grandfathered": false,
+        "costConfigurationValid": true,
+        "agreedContractorPayPence": 2400,
+        "contractorVatCostPence": 0,
+        "contractorVatRegistered": null,
+        "netSalesPence": 9167,
+        "accountingAssumptionVersion": "contribution:v1:c7b380e3d5fa57c2",
+        "costs": {
+          "contractorPayPence": 2400,
+          "materialsPence": 0,
+          "travelPence": 0,
+          "providerFeesPence": 206,
+          "reservePence": 0
+        },
+        "variableCostsPence": 2606,
+        "contributionPence": 6561,
+        "positiveNetSales": true,
+        "amountFloorPassed": true,
+        "percentageFloorPassed": true,
+        "passed": true,
+        "grossPence": 11000,
+        "invoiceVatPence": 1833,
+        "vatDuePence": 1833,
+        "assumptions": {
+          "version": 2,
+          "providerFeeBps": 150,
+          "providerFixedPence": 20,
+          "additionalTravelPence": 0,
+          "reserveBps": 0,
+          "unprofiledHandymanVat": "not_registered"
+        },
+        "accounting": {
+          "scheme": "standard"
+        },
+        "paymentOption": "deposit_then_balance",
+        "chargesPence": [3300, 7700]
+      },
+      "metadata": {}
+    },
+    {
+      "id": "04739794a2931bfa",
+      "seq": 123,
+      "kind": "guards",
+      "name": "quoting.contribution",
+      "parentId": "8097f6763861a7c0",
+      "error": null,
+      "flag": null,
+      "output": {
+        "grandfathered": false,
+        "costConfigurationValid": true,
+        "agreedContractorPayPence": 2400,
+        "contractorVatCostPence": 0,
+        "contractorVatRegistered": null,
+        "netSalesPence": 8891,
+        "accountingAssumptionVersion": "contribution:v1:c7b380e3d5fa57c2",
+        "costs": {
+          "contractorPayPence": 2400,
+          "materialsPence": 0,
+          "travelPence": 0,
+          "providerFeesPence": 180,
+          "reservePence": 0
+        },
+        "variableCostsPence": 2580,
+        "contributionPence": 6311,
+        "positiveNetSales": true,
+        "amountFloorPassed": true,
+        "percentageFloorPassed": true,
+        "passed": true,
+        "grossPence": 10670,
+        "invoiceVatPence": 1779,
+        "vatDuePence": 1779,
+        "assumptions": {
+          "version": 2,
+          "providerFeeBps": 150,
+          "providerFixedPence": 20,
+          "additionalTravelPence": 0,
+          "reserveBps": 0,
+          "unprofiledHandymanVat": "not_registered"
+        },
+        "accounting": {
+          "scheme": "standard"
+        },
+        "paymentOption": "pay_in_full",
+        "chargesPence": [10670]
+      },
+      "metadata": {}
+    },
+    {
+      "id": "28613515c916e39b",
+      "seq": 124,
+      "kind": "model",
+      "name": "chat claude-sonnet-5-5",
+      "parentId": "d91a9c795f45beb2",
+      "error": null,
+      "flag": null,
+      "metadata": {
+        "handy.cost_pence": 0
+      }
+    },
+    {
+      "id": "8fd2f55e8bee6875",
+      "seq": 125,
+      "kind": "workflow",
+      "name": "feed.post_job",
+      "parentId": "703d83a00f555720",
+      "error": null,
+      "flag": null,
+      "metadata": {}
+    },
+    {
+      "id": "bc1fe27f19ff295b",
+      "seq": 126,
+      "kind": "workflow",
+      "name": "quote.send_link",
+      "parentId": "703d83a00f555720",
+      "error": null,
+      "flag": null,
+      "metadata": {}
+    },
+    {
+      "id": "63db7f8184c2c26d",
+      "seq": 127,
+      "kind": "door",
+      "name": "synthetic customer turn",
+      "parentId": null,
+      "error": null,
+      "flag": null,
+      "metadata": {}
+    },
+    {
+      "id": "cc735929e4b043a2",
+      "seq": 128,
+      "kind": "model",
+      "name": "chat claude-haiku-5-5",
+      "parentId": "63db7f8184c2c26d",
+      "error": null,
+      "flag": null,
+      "metadata": {
+        "handy.cost_pence": 0
+      }
+    },
+    {
+      "id": "5f8b3673fdece0fe",
+      "seq": 129,
+      "kind": "router",
+      "name": "case_router",
+      "parentId": "63db7f8184c2c26d",
+      "error": null,
+      "flag": null,
+      "metadata": {}
+    },
+    {
+      "id": "d5be7f91c1258ad5",
+      "seq": 130,
+      "kind": "model",
+      "name": "chat claude-haiku-5-5",
+      "parentId": "5f8b3673fdece0fe",
+      "error": null,
+      "flag": null,
+      "metadata": {
+        "handy.cost_pence": 0
+      }
+    },
+    {
+      "id": "8449e5d1001d2d76",
+      "seq": 131,
+      "kind": "turn",
+      "name": "turn: text on whatsapp",
+      "parentId": "63db7f8184c2c26d",
+      "error": null,
+      "flag": null,
+      "input": {
+        "body": "Is the doorbell on that same price?",
+        "media": [],
+        "stage": "ready"
+      },
+      "output": {
+        "decision": "send",
+        "delivered": true,
+        "channel": "whatsapp",
+        "windowState": "open",
+        "bubbles": ["Yes, both jobs are on the one quote, the TV and the Ring."],
+        "held": [],
+        "stageAfter": "ready",
+        "summary": "lead agent: send_message",
+        "note": "lead agent: The scripted desk answered the turn."
+      },
+      "metadata": {}
+    },
+    {
+      "id": "1556fccd9b87c10a",
+      "seq": 132,
+      "kind": "router",
+      "name": "router",
+      "parentId": "8449e5d1001d2d76",
+      "error": null,
+      "flag": null,
+      "metadata": {}
+    },
+    {
+      "id": "841dd7f4ffe99db2",
+      "seq": 133,
+      "kind": "model",
+      "name": "chat claude-haiku-5-5",
+      "parentId": "1556fccd9b87c10a",
+      "error": null,
+      "flag": null,
+      "metadata": {
+        "handy.cost_pence": 0
+      }
+    },
+    {
+      "id": "dff26337f15f57dc",
+      "seq": 134,
+      "kind": "model",
+      "name": "chat claude-sonnet-5-5",
+      "parentId": "8449e5d1001d2d76",
+      "error": null,
+      "flag": null,
+      "metadata": {
+        "handy.cost_pence": 0
+      }
+    },
+    {
+      "id": "b571ad37f8a98f8a",
+      "seq": 135,
+      "kind": "model",
+      "name": "chat claude-sonnet-5-5",
+      "parentId": "8449e5d1001d2d76",
+      "error": null,
+      "flag": null,
+      "metadata": {
+        "handy.cost_pence": 0
+      }
+    },
+    {
+      "id": "3541a61c9638b22f",
+      "seq": 136,
+      "kind": "tool",
+      "name": "send_message",
+      "parentId": "8449e5d1001d2d76",
+      "error": null,
+      "flag": null,
+      "input": {
+        "text": "Yes, both jobs are on the one quote, the TV and the Ring.",
+        "template": null
+      },
+      "output": {
+        "name": "send_message",
+        "args": {
+          "text": "Yes, both jobs are on the one quote, the TV and the Ring.",
+          "template": null
+        },
+        "preconditions": ["contact_identity"],
+        "result": {
+          "staged": "reply",
+          "bubbles": 1,
+          "questions": 0
+        }
+      },
+      "metadata": {}
+    },
+    {
+      "id": "0b0e82a2478deca6",
+      "seq": 137,
+      "kind": "guards",
+      "name": "lead tool checks: send_message",
+      "parentId": "3541a61c9638b22f",
+      "error": null,
+      "flag": null,
+      "output": {
+        "accepted": true,
+        "preconditions": ["contact_identity"],
+        "reason": null
+      },
+      "metadata": {}
+    },
+    {
+      "id": "ce6776deb5b29699",
+      "seq": 138,
+      "kind": "model",
+      "name": "chat claude-sonnet-5-5",
+      "parentId": "8449e5d1001d2d76",
+      "error": null,
+      "flag": null,
+      "metadata": {
+        "handy.cost_pence": 0
+      }
+    },
+    {
+      "id": "dd918a648536631d",
+      "seq": 139,
+      "kind": "sender",
+      "name": "gate",
+      "parentId": "8449e5d1001d2d76",
+      "error": null,
+      "flag": null,
+      "input": {
+        "channel": "whatsapp",
+        "bubbles": ["Yes, both jobs are on the one quote, the TV and the Ring."]
+      },
+      "output": {
+        "delivered": true,
+        "turnId": "8e4c14a9-2b17-4a0a-9b8b-dc4961f08fa7"
+      },
+      "metadata": {}
+    }
+  ]
+}

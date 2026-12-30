@@ -273,6 +273,84 @@
         font-size: 12px;
         color: var(--mut);
       }
+      /* The staff Headline band look: a dark band says the screen in one line over white cards, amber pill buttons. */
+      .modes {
+        display: flex;
+        gap: 6px;
+        margin: 8px 0;
+      }
+      button.amber {
+        border-radius: 999px;
+        background: transparent;
+        color: var(--ink);
+        border: 1px solid #f5a623;
+        font-weight: 600;
+      }
+      button.amber[aria-pressed='true'] {
+        background: #f5a623;
+        color: #1a1a1a;
+      }
+      .turn-band {
+        display: flex;
+        justify-content: space-between;
+        gap: 8px;
+        flex-wrap: wrap;
+        background: #14213d;
+        color: #fff;
+        padding: 14px 14px 22px;
+        border-radius: 10px 10px 0 0;
+      }
+      .turn {
+        background: #fff;
+        color: #111b21;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        padding: 10px 12px;
+        margin: -12px 0 10px;
+        position: relative;
+      }
+      .turn .turn-head {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      .turn .cost {
+        margin-left: auto;
+        font-variant-numeric: tabular-nums;
+      }
+      .pill {
+        background: #fef3c7;
+        color: #7c4a03;
+        border-radius: 999px;
+        padding: 1px 9px;
+        font-size: 12px;
+        font-weight: 600;
+      }
+      .pill.none {
+        background: #eceff1;
+        color: #546e7a;
+      }
+      .turn ul {
+        margin: 6px 0;
+        padding-left: 18px;
+      }
+      .turn li.bad small,
+      .turn .refused {
+        color: #b3261e;
+      }
+      .turn .refused {
+        border-left: 3px solid #b3261e;
+        padding-left: 8px;
+        margin: 6px 0;
+      }
+      .turn .said {
+        font-weight: 600;
+      }
+      .turn .reply,
+      .turn small {
+        color: #546e7a;
+      }
       .mobile-only {
         display: none;
       }
@@ -355,6 +433,12 @@
               </select></label
             >
             <p id="journeyStatus">Synthetic customers only. Expand any step to see the full record.</p>
+            <div class="modes" role="group" aria-label="Inspector view">
+              <button type="button" class="amber" data-trace-mode="turns" aria-pressed="true">Turns</button>
+              <button type="button" class="amber" data-trace-mode="full" aria-pressed="false">
+                Full trace
+              </button>
+            </div>
             <a id="export-json" download>Export JSON</a> ·
             <a id="export-markdown" download>Export Markdown</a>
           </div>
