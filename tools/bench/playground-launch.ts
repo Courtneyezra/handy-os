@@ -9,7 +9,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { checkoutRef, readStagingKey, supervise, takeLock, type Child } from './playground';
+import { checkoutRef, readStagingKey, supervise, takeLock, whenGroupGone, type Child } from './playground';
 
 const { values } = parseArgs({
   options: {
@@ -87,7 +87,9 @@ const run = (bin: string, args: string[], childEnv: NodeJS.ProcessEnv): Child =>
         // already gone
       }
     },
-    on: (event, listener) => child.on(event, listener),
+    // The API drains after SIGTERM in a process under tsx, so the child has stopped only when its whole group has.
+    on: (event, listener) =>
+      child.on(event, (code) => void whenGroupGone(child.pid!).then(() => listener(code))),
   };
 };
 const up = async (url: string) => {

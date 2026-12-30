@@ -16,6 +16,18 @@ import type { VoiceNoteTranscriber } from '@handy-os/comms';
 import type { SpendGuard } from '@handy-os/evals';
 import { modelCallAttributes, span } from '@handy-os/telemetry';
 
+/** Runs one provider call at a time, each after the last has been booked against the ledger. */
+export function oneAtATime(): <T>(run: () => Promise<T>) => Promise<T> {
+  let tail: Promise<unknown> = Promise.resolve();
+  return (run) => {
+    const result = tail.then(run, run);
+    tail = result.catch(() => undefined);
+    return result;
+  };
+}
+type Gate = ReturnType<typeof oneAtATime>;
+const open: Gate = (run) => run();
+
 export interface BenchAccounting {
   failure: string | null;
   stopping?: boolean;
@@ -26,8 +38,9 @@ export function benchClient(
   spend: Pick<SpendGuard, 'add'>,
   keep: (value: unknown) => void,
   accounting: BenchAccounting,
+  gate: Gate = open,
 ): ModelClient {
-  const guarded = async <R extends { output?: unknown; error: string | null }>(
+  const admitted = async <R extends { output?: unknown; error: string | null }>(
     call: { role: string; model: string; query?: string },
     run: () => Promise<R>,
     extra: (r: R) => object = () => ({}),
@@ -87,6 +100,12 @@ export function benchClient(
     }
     return result;
   };
+  // The cap is read before each call and the call's cost booked after it, so calls run through the gate one at a time.
+  const guarded = <R extends { output?: unknown; error: string | null }>(
+    call: { role: string; model: string; query?: string },
+    run: () => Promise<R>,
+    extra?: (r: R) => object,
+  ): Promise<R> => gate(() => admitted(call, run, extra));
   return {
     structured: <T>(call: StructuredCall<T>): Promise<StructuredResult<T>> =>
       guarded(call, () => inner.structured(call)),
@@ -155,34 +174,36 @@ export function guardedDescribe(
   spend: Pick<SpendGuard, 'add'>,
   keep: (value: unknown) => void,
   accounting: BenchAccounting,
+  gate: Gate = open,
 ) {
-  return async (call: DescribeCall): Promise<DescribeResult> => {
-    if (accounting.stopping) return { ok: false, reason: 'Bench stopping' };
-    if (accounting.failure || spend.add(0).stop)
-      return { ok: false, reason: accounting.failure ?? 'bench spend cap reached' };
-    const result = await withProviderSpendGuard(
-      {
-        before: () => {
-          if (accounting.stopping) throw new Error('Bench stopping');
-          if (accounting.failure || spend.add(0).stop)
-            throw new Error(accounting.failure ?? 'Bench spend cap reached');
+  return (call: DescribeCall): Promise<DescribeResult> =>
+    gate(async () => {
+      if (accounting.stopping) return { ok: false, reason: 'Bench stopping' };
+      if (accounting.failure || spend.add(0).stop)
+        return { ok: false, reason: accounting.failure ?? 'bench spend cap reached' };
+      const result = await withProviderSpendGuard(
+        {
+          before: () => {
+            if (accounting.stopping) throw new Error('Bench stopping');
+            if (accounting.failure || spend.add(0).stop)
+              throw new Error(accounting.failure ?? 'Bench spend cap reached');
+          },
+          after: (measured) => {
+            spend.add(measured.costPence ?? 0);
+            if (measured.costPence === null) accounting.failure = 'Unpriced model call';
+            keep({ role: 'media', model: measured.model, measured });
+          },
         },
-        after: (measured) => {
-          spend.add(measured.costPence ?? 0);
-          if (measured.costPence === null) accounting.failure = 'Unpriced model call';
-          keep({ role: 'media', model: measured.model, measured });
-        },
-      },
-      () => describe(call),
-    );
-    keep({
-      role: 'media',
-      model: result.ok ? result.model : 'media',
-      output: result.ok ? { confidence: result.confidence } : null,
-      error: result.ok ? null : result.reason,
+        () => describe(call),
+      );
+      keep({
+        role: 'media',
+        model: result.ok ? result.model : 'media',
+        output: result.ok ? { confidence: result.confidence } : null,
+        error: result.ok ? null : result.reason,
+      });
+      return result;
     });
-    return result;
-  };
 }
 
 export function guardedTranscribe(
@@ -190,16 +211,18 @@ export function guardedTranscribe(
   spend: Pick<SpendGuard, 'add'>,
   keep: (value: unknown) => void,
   accounting: BenchAccounting,
+  gate: Gate = open,
 ): VoiceNoteTranscriber {
-  return async (audio) => {
-    if (accounting.stopping) return { ok: false, reason: 'Bench stopping' };
-    if (accounting.failure || spend.add(0).stop) return { ok: false, reason: 'bench spend cap reached' };
-    const result = await transcribe(audio);
-    if (result.ok) {
-      const pence = transcriptionCostPence(result.seconds);
-      spend.add(pence);
-      keep({ role: 'voice-note', model: result.model, seconds: result.seconds, pence });
-    } else keep({ role: 'voice-note', error: result.reason });
-    return result;
-  };
+  return (audio) =>
+    gate(async () => {
+      if (accounting.stopping) return { ok: false, reason: 'Bench stopping' };
+      if (accounting.failure || spend.add(0).stop) return { ok: false, reason: 'bench spend cap reached' };
+      const result = await transcribe(audio);
+      if (result.ok) {
+        const pence = transcriptionCostPence(result.seconds);
+        spend.add(pence);
+        keep({ role: 'voice-note', model: result.model, seconds: result.seconds, pence });
+      } else keep({ role: 'voice-note', error: result.reason });
+      return result;
+    });
 }

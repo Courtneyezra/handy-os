@@ -187,11 +187,20 @@ async function refresh() {
 async function send(body: string, media?: { base64: string; contentType: string }) {
   $<HTMLButtonElement>('send').disabled = true;
   try {
-    await fetch('/__bench/send', {
+    const res = await fetch('/__bench/send', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ phone, body, ...(media ? { media } : {}) }),
-    });
+    }).catch(() => null);
+    // A turn the playground refused (a cap, or a reset under way) is shown and given back, never dropped.
+    if (!res?.ok) {
+      const reason =
+        ((await res?.json().catch(() => null)) as { error?: string } | null)?.error ??
+        'the playground is not answering (it may be restarting)';
+      $('journeyStatus').textContent = `Not sent: ${reason}`;
+      const box = $<HTMLTextAreaElement>('text');
+      if (!box.value) box.value = body;
+    } else $('journeyStatus').textContent = '';
   } finally {
     $<HTMLButtonElement>('send').disabled = false;
   }

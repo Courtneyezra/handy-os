@@ -4,7 +4,7 @@
  * processes are kept. The launcher (playground-launch.ts) and the bench server use them.
  */
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmdirSync, writeFileSync } from 'node:fs';
 
 export const IDLE_STOP_MS = 2 * 60 * 60 * 1000;
 /** The exit code that asks the launcher for a freshly seeded database before it starts the API again. */
@@ -74,29 +74,58 @@ export class IdleWatch {
   }
 }
 
+const processAlive = (pid: number): boolean => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    // EPERM: the process exists but belongs to someone else.
+    return (error as NodeJS.ErrnoException).code === 'EPERM';
+  }
+};
+
 /**
  * One playground at a time: an exclusive file holding the launcher's process number. A second launch
- * is refused while that process lives; the file of a process that has gone is replaced.
+ * is refused while that process lives. The file of a process that has gone is taken over only while
+ * holding a second exclusive directory, so two launches cannot both decide it is theirs.
  */
 export function takeLock(
   file: string,
   pid = process.pid,
-  isAlive: (pid: number) => boolean = (p) => {
-    try {
-      process.kill(p, 0);
-      return true;
-    } catch {
-      return false;
-    }
-  },
+  isAlive: (pid: number) => boolean = processAlive,
 ): void {
   try {
     writeFileSync(file, String(pid), { flag: 'wx' });
+    return;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+  }
+  const turn = `${file}.takeover`;
+  try {
+    mkdirSync(turn);
   } catch {
+    throw new Error(`another launch is taking the playground lock; if none is, remove ${turn}`);
+  }
+  try {
     const holder = Number(readFileSync(file, 'utf8'));
-    if (isAlive(holder))
-      throw new Error(`a playground is already running (process ${holder}); stop it first`);
+    // An empty file is a holder still writing its number: treated as alive.
+    if (!(holder > 0) || isAlive(holder))
+      throw new Error(`a playground is already running (process ${holder || 'starting'}); stop it first`);
     writeFileSync(file, String(pid));
+  } finally {
+    rmdirSync(turn);
+  }
+}
+
+/** Resolves once no process is left in the group, so a shutdown has waited for the drain the API does after SIGTERM. */
+export async function whenGroupGone(leader: number, pollMs = 200): Promise<void> {
+  for (;;) {
+    try {
+      process.kill(-leader, 0);
+    } catch {
+      return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, pollMs));
   }
 }
 

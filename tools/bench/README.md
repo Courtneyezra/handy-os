@@ -72,11 +72,11 @@ The playground's checkout, data and run output live under `eval-results/playgrou
   on loopback and the web page on the Tailscale address. Anything else is refused at start.
 - Live models use staging's OpenRouter key, read from the Railway sign-in (project handy-os-staging, environment
   staging, service worker; the CLI must be signed in) into the API's environment only: never printed or written. Every call goes through `beginGuard`. The cap is
-  `--month-gbp` (default 100) per 30 days over the machine's spend ledger, and a day cap of a fifth of it. At a cap the
-  page refuses new turns and says why.
+  `--month-gbp` (default 100) per 30 days over the machine's spend ledger, and a day cap of a fifth of it. Provider calls run one at a time through one gate, so parallel calls cannot pass a cap. At a cap the
+  page refuses new turns and says why; a refused turn is shown and kept in the box.
 - Only invented contacts are stored: the channel parsers get an allowlist of the `+447700900xxx` range and no emails.
   Browser changes need the playground's own origin (`BENCH_ALLOWED_HOST` adds a MagicDNS name).
-  Direct and forwarded intake both pass the same parsers.
+  Staff, landlord and channel writers read the same list, and direct and forwarded intake pass the same parsers.
 - **New customer** restarts the bench on a freshly seeded database; customers are `+447700900xxx` numbers only.
 - With no request for 2 hours the bench stops itself and drains spend as on SIGTERM.
 

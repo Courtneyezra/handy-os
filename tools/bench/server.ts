@@ -38,7 +38,13 @@ import {
   inspectionTimeline,
   type JourneyInspection,
 } from '../conversations/inspection';
-import { benchClient, guardedDescribe, guardedTranscribe, type BenchAccounting } from './model-client';
+import {
+  benchClient,
+  guardedDescribe,
+  guardedTranscribe,
+  oneAtATime,
+  type BenchAccounting,
+} from './model-client';
 import { drainBench, startBenchDatabase } from './shutdown';
 import { tracedDeskPass, tracedQueue } from './traced-queue';
 import { journeyScenarios, playScriptedJourney } from './journeys';
@@ -181,6 +187,8 @@ const guard = (realGuard ?? {
   add: () => ({ spentPence: 0, dayPence: 0, stop: refusedAtStart }),
   finish: () => undefined,
 }) as NonNullable<typeof realGuard>;
+/** One provider call at a time, so parallel calls cannot each pass a cap the others are about to use up. */
+const gate = PLAYGROUND ? oneAtATime() : undefined;
 /** The one admission seam for provider calls: the guard's run and day caps, then the monthly cap. */
 const capped = withMonthlyCap(
   guard,
@@ -199,7 +207,7 @@ const client: ModelClient = SCRIPTED
         throw new Error('Use a scripted golden journey in this mode');
       },
     }
-  : benchClient(modelLayer(), capped, keep, accounting);
+  : benchClient(modelLayer(), capped, keep, accounting, gate);
 
 // ---- database and seed -------------------------------------------------------------------------
 // With BENCH_PERSIST=1 the cluster, the files and the chat page's record outlive the process
@@ -343,7 +351,13 @@ const auth = {
   clerkWebhookSigningSecret: null,
 };
 const onError = (error: unknown, route: string) => log(`api error on ${route}: ${String(error)}`);
+/** The playground stores only invented contacts: staff, landlord and channel writers all read this one list. */
+const FIXTURE_CONTACTS = {
+  phones: [HANDYMAN_PHONE, ...Array.from({ length: 299 }, (_, i) => syntheticPhone(701 + i))],
+  emails: [],
+};
 const app = createApp({
+  ...(PLAYGROUND ? { stagingAllowlist: FIXTURE_CONTACTS } : {}),
   auth,
   photos,
   payments,
@@ -363,14 +377,7 @@ const app = createApp({
   },
   channels: {
     // The playground stores only invented contacts: the channel parsers behind every webhook and form refuse any other sender, phone and email.
-    ...(PLAYGROUND
-      ? {
-          stagingAllowlist: {
-            phones: [HANDYMAN_PHONE, ...Array.from({ length: 299 }, (_, i) => syntheticPhone(701 + i))],
-            emails: [],
-          },
-        }
-      : {}),
+    ...(PLAYGROUND ? { stagingAllowlist: FIXTURE_CONTACTS } : {}),
     publicBaseUrl: ORIGIN,
     webBaseUrl: ORIGIN,
     secretsFor: (id) => (id === business.businessId ? { twilioAuthToken: TWILIO_TOKEN } : null),
@@ -423,6 +430,7 @@ const voiceNotes = DEEPGRAM_LOADED
         capped,
         keep,
         accounting,
+        gate,
       ),
       onFailure: (about: { turnId: string; stage: string; status?: number; reason?: string }) =>
         log(`voice note not transcribed ${JSON.stringify(about)}`),
@@ -453,6 +461,7 @@ const deskDeps: DeskWorkerDeps = {
         capped,
         keep,
         accounting,
+        gate,
       ),
     },
   },

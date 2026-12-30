@@ -1,12 +1,12 @@
 /** The playground's rules, from the captain's acceptance list for the private playground (HAO-1855 plan). */
 import { execFileSync, spawn } from 'node:child_process';
-import { appendFileSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { enableSpendMeter, resetSpendMeterForTests, type ModelClient } from '@handy-os/agents';
 import { SpendGuard } from '@handy-os/evals';
-import { benchClient, type BenchAccounting } from './model-client';
+import { benchClient, oneAtATime, type BenchAccounting } from './model-client';
 import {
   IDLE_STOP_MS,
   IdleWatch,
@@ -16,6 +16,7 @@ import {
   readStagingKey,
   supervise,
   takeLock,
+  whenGroupGone,
   withMonthlyCap,
   type Child,
 } from './playground';
@@ -183,6 +184,83 @@ describe('one playground at a time', () => {
     expect(() => takeLock(file, 4343, () => true)).toThrow(/already running \(process 4242\)/);
     takeLock(file, 4343, () => false);
     expect(readFileSync(file, 'utf8')).toBe('4343');
+  });
+});
+
+describe('the lock takeover', () => {
+  it('lets only one of two launches take a lock whose holder has gone', () => {
+    const file = join(tmp(), 'launcher.pid');
+    takeLock(file, 4242, () => true);
+    // The first launch is mid-takeover when the second arrives: the second is refused, not allowed to overwrite.
+    mkdirSync(`${file}.takeover`);
+    expect(() => takeLock(file, 4444, () => false)).toThrow(/another launch is taking/);
+    expect(readFileSync(file, 'utf8')).toBe('4242');
+  });
+});
+
+describe('one spend gate', () => {
+  it('runs provider calls one at a time, each after the last was booked, so parallel calls cannot share one cap', async () => {
+    const gate = oneAtATime();
+    const log: string[] = [];
+    const call = (name: string, ms: number) =>
+      gate(async () => {
+        log.push(`${name} start`);
+        await new Promise((r) => setTimeout(r, ms));
+        log.push(`${name} end`);
+        if (name === 'b') throw new Error('provider failed');
+      });
+    const results = await Promise.allSettled([call('a', 30), call('b', 5), call('c', 5)]);
+    expect(log).toEqual(['a start', 'a end', 'b start', 'b end', 'c start', 'c end']);
+    expect(results.map((r) => r.status)).toEqual(['fulfilled', 'rejected', 'fulfilled']);
+  });
+});
+
+describe('parallel calls at the cap', () => {
+  it('admits only the call the cap leaves room for when two arrive together', async () => {
+    let used = false;
+    const structured = vi.fn(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+      used = true;
+      return { output: { ok: true }, error: null };
+    });
+    const spend = { add: () => ({ spentPence: 0, dayPence: 0, stop: used ? 'cap reached' : null }) };
+    const call = { role: 'lead', model: 'claude-haiku-5-5' } as never;
+    const make = (gate?: ReturnType<typeof oneAtATime>) =>
+      benchClient(
+        { structured } as unknown as ModelClient,
+        spend,
+        vi.fn(),
+        { failure: null, stopping: false },
+        gate,
+      );
+    used = false;
+    const gated = make(oneAtATime());
+    const outcomes = await Promise.allSettled([gated.structured(call), gated.structured(call)]);
+    expect(outcomes.map((o) => o.status)).toEqual(['fulfilled', 'rejected']);
+    expect(structured).toHaveBeenCalledOnce();
+    used = false;
+    structured.mockClear();
+    const open = make();
+    await Promise.allSettled([open.structured(call), open.structured(call)]);
+    expect(structured).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('waiting for the whole process group', () => {
+  it('resolves only after a grandchild that outlives its parent has gone', async () => {
+    const dir = tmp();
+    const file = join(dir, 'p.js');
+    writeFileSync(
+      file,
+      "const { spawn } = require('child_process'); const c = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 600)'], { stdio: 'ignore' }); require('fs').writeFileSync(process.argv[2], String(c.pid)); process.exit(0);",
+    );
+    const pidFile = join(dir, 'grandchild.pid');
+    const parent = spawn(process.execPath, [file, pidFile], { stdio: 'ignore', detached: true });
+    await new Promise((r) => parent.on('exit', r));
+    const grandchild = Number(readFileSync(pidFile, 'utf8'));
+    expect(() => process.kill(grandchild, 0)).not.toThrow();
+    await whenGroupGone(parent.pid!, 50);
+    expect(() => process.kill(grandchild, 0)).toThrow();
   });
 });
 
