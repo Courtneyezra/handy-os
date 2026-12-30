@@ -214,4 +214,4 @@ export async function shutdownTelemetry(): Promise<void> {
   await started?.shutdown();
 }
 
-export { langfuseConfig, type LangfuseConfig } from './langfuse';
+export { langfuseConfig, reportLangfuseConfigProblem, type LangfuseConfig } from './langfuse';

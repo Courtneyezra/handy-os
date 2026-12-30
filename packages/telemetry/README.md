@@ -2,14 +2,15 @@
 
 OpenTelemetry for both processes (TECHNICAL-DECISIONS.md, decision 20).
 
-| Here               | What it is                                                                                                                                               |
-| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/spans.ts`     | The span API every step of the desk is recorded through: `span`, `note`, `traceLabel`, `withTraceAttributes`. A no-op until a provider is installed      |
-| `src/gen-ai.ts`    | The hand-written `gen_ai.*` attributes of a model call and a tool execution: operation, provider, models, tokens, cache reads and writes, cost           |
-| `src/collector.ts` | `TraceCollector` and `withTrace`: the spans of one run in memory, in the shape the journey readers keep. The eval runners and the tests use it           |
-| `src/node.ts`      | `startTelemetry`: the Node SDK with auto-instrumentation and OTLP/HTTP exporters for traces, logs and metrics, from `OTEL_EXPORTER_OTLP_*`               |
-| `src/langfuse.ts`  | The Langfuse span processor beside the OTLP exporter, from `LANGFUSE_*`: our own spans, each given its Langfuse observation type, session and metadata   |
-| `src/preload.ts`   | The process preload (`node --import dist/telemetry.js dist/worker.js`): the ESM instrumentation hook, then the SDK for the service the environment names |
+| Here                  | What it is                                                                                                                                                  |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/spans.ts`        | The span API every step of the desk is recorded through: `span`, `note`, `traceLabel`, `withTraceAttributes`. A no-op until a provider is installed         |
+| `src/gen-ai.ts`       | The hand-written `gen_ai.*` attributes of a model call and a tool execution: operation, provider, models, tokens, cache reads and writes, cost              |
+| `src/collector.ts`    | `TraceCollector` and `withTrace`: the spans of one run in memory, in the shape the journey readers keep. The eval runners and the tests use it              |
+| `src/node.ts`         | `startTelemetry`: the Node SDK with auto-instrumentation and OTLP/HTTP exporters for traces, logs and metrics, from `OTEL_EXPORTER_OTLP_*`                  |
+| `src/langfuse.ts`     | The Langfuse span processor beside the OTLP exporter, from `LANGFUSE_*`: our own spans, each given its Langfuse observation type, session and metadata      |
+| `src/export-watch.ts` | The exporter wrapper that writes an error line when a destination starts refusing spans, hourly while it refuses, and an info line when it takes them again |
+| `src/preload.ts`      | The process preload (`node --import dist/telemetry.js dist/worker.js`): the ESM instrumentation hook, then the SDK for the service the environment names    |
 
 ## What leaves the process
 
@@ -69,6 +70,25 @@ Before enabling export, the no-training processor agreement must be in place; se
 words are dropped, a credential-bearing path is cut to `:token`, and an email address or a phone
 number in any string is masked. There is no setting that sends a prompt, a reply or a person's
 details; a later need for one is a processor-register change first. `src/langfuse.test.ts` proves it.
+
+## When Langfuse stops taking spans
+
+Langfuse's allowance is per organisation and counts every observation and score, from production
+and from the evaluation harness alike. On the free plan (50,000 a month, renewed monthly) it ran
+out on 7 Dec 2026; Langfuse then answered every export with 403 until the allowance renewed, and
+nothing in production's logs said so. Now the processes say so themselves, as lines the
+[production error sweep](../../docs/error-sweep.md) reads, each with `about: "langfuse export"`:
+
+| Line                                                    | When                                                                                                     |
+| ------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| error, `Langfuse refused spans: HTTP 403 Forbidden`     | The first export Langfuse refuses, then once an hour while it keeps refusing, with the spans lost so far |
+| info, `Langfuse took spans again after refusing them …` | The first export that lands after a refusal                                                              |
+| info, `Langfuse took this process's first spans`        | The first export that lands after the process starts: a release's proof that export works                |
+| error, `Langfuse export is off: …`                      | At start, when some `LANGFUSE_*` variables are set but not a working set; names variables, never values  |
+
+403 is Langfuse's answer when the organisation's allowance has run out (its organisation billing page
+shows the usage) and 401 when the keys are wrong. `src/export-watch.test.ts` proves each line through
+the real exporter against a local server.
 
 For WP0's deferred Railway verification, follow the
 [staging sign-off checklist](../../docs/staging.md#iphone-and-end-to-end-sign-off).
