@@ -440,6 +440,29 @@ that suit the handyman's route, each with a plain-English route reason and no pr
 The sidecar's build and Railway configuration are documented in
 [the routing sidecar guide](../../deploy/vroom/README.md).
 
+## The one placer (`places.ts`, HAO-1822 part 3)
+
+`placesFor(scope, jobId, { now, handymen?, only?, limit?, holder?, window?, packer? })` is the one place
+a handyman and a day are chosen for a job. Switched off: while `allocation.strategy` is `as_built` it
+answers null and every caller keeps the order it had; setting `as_built` again is the way back.
+
+- **Layers.** Who may (`eligibleHandymen`: vetted, insured, his skills, in radius), what is open (the
+  resolver through the booking check, `window.accept`, which holds the same-day cut-offs at 12:00 and
+  15:00, business-only evenings of three hours at most and a long job's visits within its length plus
+  four days; and the day timeline), then the packer's order (`packerOrder`). It writes nothing: callers
+  commit through the diary, the price card and the gate, and the price never changes with a place.
+- **The day timeline** (`@handy-os/domain` `walkDay`, `insertOrdered`, `src/day-timeline.ts`) walks a
+  day in order with the drive from the stop before, a merchant stop, the arrival window the customer
+  was told and the real finish of each visit. A new job goes in by ordered insertion, pinned to the
+  half asked for (`window.slot`); a position that moves a paid visit or takes a told visit out of its
+  window is refused. A booked job's told window is read from its newest paid checkout.
+- **Callers through it today.** A claim's day (`holdClaimDay`), a sick-day hand-on (`handOnShutDay`)
+  and the quote's dates (`suggestPackedTierDays`, up to ten nearest, each date's band from the best
+  eligible handyman for it). The other packer callers in `picks.ts` still read `packerFits`,
+  `packedOrder` and `packedPlaceOrder` directly, the layers `placesFor` is built on.
+- **Proved in** `src/places.test.ts`, `src/allocation.test.ts`, `src/day-packer.test.ts` and
+  `packages/domain/src/day-timeline.test.ts`.
+
 ## Night make-safe visits (`night-make-safe.ts`, `night-notices.ts`)
 
 HAO-765, piece 3. A tenant's danger-now emergency at a landlord-plan home with a saved card in good

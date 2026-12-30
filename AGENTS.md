@@ -64,6 +64,7 @@ Each of these happens in exactly one place. Do not add a second.
 - **One gate**: `sendMessage` in `packages/comms`. A message leaves only through it. Enforced by the lint.
 - **One price writer**: `packages/quoting`'s `price-writer.ts`. Enforced by the lint.
 - **One resolver**: `dayCapacity` and `capacityOverDays` in `packages/scheduling`. Built.
+- **One placer**: `placesFor` in `packages/orchestration` (`places.ts`) chooses every handyman and day at booking, over the resolver and the day timeline (`insertOrdered` in `packages/domain`); callers commit through today's writers. Built, switched off: it answers null while `allocation.strategy` is `as_built`.
 - **One agreed pay**: `agreePay` in `packages/money` writes a handyman's pay, and `liveAgreedPay` reads it. Built.
 - **One ledger**: `postEntry` in `packages/money`. Money moves only as postings. Enforced by the database.
 - **One settings writer**: `writeSetting` in `packages/db`, for a key in `SETTINGS_REGISTRY`, with its history in `setting_versions`. Enforced by the lint and the database.
