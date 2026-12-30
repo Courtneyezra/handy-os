@@ -1598,7 +1598,7 @@ export function createV1Door(
     // A burst is read as one: the scripted readings see its messages as the router and the desk join them.
     currentText = [text, ...burst].join('\n');
     // An email is read back from the provider by its id, attachments included, as Resend's webhook is.
-    const emailId = channel === 'email' ? `em_${randomUUID()}` : null;
+    const emailId = `em_${randomUUID()}`;
     const inbound = attachments.map((name, index) => {
       const contentType = name.endsWith('.jpg')
         ? 'image/jpeg'
@@ -1607,9 +1607,10 @@ export function createV1Door(
           : name.endsWith('.ogg')
             ? 'audio/ogg'
             : 'image/png';
-      const ref = emailId
-        ? `resend/emails/${emailId}/attachments/a${index + 1}`
-        : `scripted/${randomUUID()}/${name}`;
+      const ref =
+        channel === 'email'
+          ? `resend/emails/${emailId}/attachments/a${index + 1}`
+          : `scripted/${randomUUID()}/${name}`;
       const bytes = new Uint8Array(
         readFileSync(join(existsSync(join(V1_MEDIA_DIR, name)) ? V1_MEDIA_DIR : JOURNEY_MEDIA_DIR, name)),
       );
@@ -1625,7 +1626,7 @@ export function createV1Door(
             { submissionId: randomUUID(), phone: play.phone, message: text },
             { now },
           )
-        : emailId
+        : channel === 'email'
           ? await emailFromCustomer(emailId, text, inbound)
           : await recordInbound(
               db,
