@@ -201,6 +201,7 @@ import {
   instantCheckoutTakes,
   instantPageFlexible,
   orderPlacesByStrategy,
+  packerSettings,
   startInstantBooking,
   paidDayPicker,
   openTenantPicks,
@@ -2134,9 +2135,10 @@ async function startCheckout(
     // Handy's price: the first of her places an eligible handyman can start is taken as the claim;
     // a flexible booking names none, and a place is found for it.
     // Priority names no day: its places in reach go in the packer's order. A day she chose is never reordered.
+    const packer = instant ? await packerSettings(scope) : null;
     const inOrder =
       instant && !choice.flexible && priority && choice.priorityThrough
-        ? await orderPlacesByStrategy(scope, standing.jobId, choice.places, now)
+        ? await orderPlacesByStrategy(scope, standing.jobId, choice.places, now, packer)
         : choice.places;
     if (instant)
       for (const place of choice.flexible ? [null] : inOrder) {
@@ -2155,6 +2157,7 @@ async function startCheckout(
                 evenings,
                 quoteVersionId: version.id,
                 tier: choice.tier,
+                packer,
               },
               now,
             )

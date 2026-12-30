@@ -104,6 +104,13 @@ export interface PackedHandyman {
   miles: number | null;
 }
 
+/** What a ranking reads besides the fits (home history, fairness, bars); a caller ranking many dates for one handyman set keeps it. */
+export type PackedContext = {
+  atHome?: string | null;
+  lastGiven?: Map<string, Date | null>;
+  bars?: Map<string, Date | null>;
+};
+
 /**
  * The handymen in the packer's order for a job. `fits` is each one's best day for it
  * (`packerFits`), `holder` the handyman already holding the job's place. Null while the packer is off.
@@ -117,46 +124,54 @@ export async function packedOrder<T extends PackedHandyman>(
   now: Date,
   /** The caller's own read of the settings, so one choice sees one snapshot. */
   known?: NonNullable<Awaited<ReturnType<typeof packerSettings>>>,
+  context?: PackedContext,
 ): Promise<T[] | null> {
   const settings = known ?? (await packerSettings(scope));
   if (!settings) return null;
-  const atHome = await lastAtProperty(scope, jobId);
-  const lastGiven = new Map(
-    (
-      await scope.tx
-        .select({ partyId: assignments.contractorPartyId, last: max(assignments.assignedAt) })
-        .from(assignments)
-        .where(
-          and(
-            eq(assignments.businessId, scope.businessId),
-            eq(assignments.role, 'lead'),
-            inArray(
-              assignments.contractorPartyId,
-              handymen.map((h) => h.partyId),
+  const atHome = context?.atHome !== undefined ? context.atHome : await lastAtProperty(scope, jobId);
+  if (context) context.atHome = atHome;
+  const lastGiven =
+    context?.lastGiven ??
+    new Map(
+      (
+        await scope.tx
+          .select({ partyId: assignments.contractorPartyId, last: max(assignments.assignedAt) })
+          .from(assignments)
+          .where(
+            and(
+              eq(assignments.businessId, scope.businessId),
+              eq(assignments.role, 'lead'),
+              inArray(
+                assignments.contractorPartyId,
+                handymen.map((h) => h.partyId),
+              ),
             ),
-          ),
-        )
-        .groupBy(assignments.contractorPartyId)
-    ).map((row) => [row.partyId, row.last]),
-  );
-  const bars = new Map(
-    (
-      await scope.tx
-        .select({ partyId: jobClaims.contractorPartyId, until: max(jobClaims.barsUntil) })
-        .from(jobClaims)
-        .where(
-          and(
-            eq(jobClaims.businessId, scope.businessId),
-            inArray(
-              jobClaims.contractorPartyId,
-              handymen.map((h) => h.partyId),
+          )
+          .groupBy(assignments.contractorPartyId)
+      ).map((row) => [row.partyId, row.last]),
+    );
+  if (context) context.lastGiven = lastGiven;
+  const bars =
+    context?.bars ??
+    new Map(
+      (
+        await scope.tx
+          .select({ partyId: jobClaims.contractorPartyId, until: max(jobClaims.barsUntil) })
+          .from(jobClaims)
+          .where(
+            and(
+              eq(jobClaims.businessId, scope.businessId),
+              inArray(
+                jobClaims.contractorPartyId,
+                handymen.map((h) => h.partyId),
+              ),
+              gt(jobClaims.barsUntil, now),
             ),
-            gt(jobClaims.barsUntil, now),
-          ),
-        )
-        .groupBy(jobClaims.contractorPartyId)
-    ).map((row) => [row.partyId, row.until]),
-  );
+          )
+          .groupBy(jobClaims.contractorPartyId)
+      ).map((row) => [row.partyId, row.until]),
+    );
+  if (context) context.bars = bars;
   const rows = new Map<string, T>(handymen.map((h) => [h.partyId, h]));
   const candidates: Array<PackerCandidate> = [];
   for (const handyman of handymen) {

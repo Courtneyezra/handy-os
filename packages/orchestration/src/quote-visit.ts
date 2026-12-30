@@ -9,7 +9,7 @@ import type { FlexTierRule } from '@handy-os/domain';
 import { loadFlexConfig, priorityReachEnds, type FlexDays, type ManualQuoteVisit } from '@handy-os/quoting';
 import { addDays, capacityOverDays, diaryMinutes, distanceMiles, ukDay } from '@handy-os/scheduling';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
-import { packedOrder, packerSettings } from './allocation';
+import { packedOrder, packerSettings, type PackedContext } from './allocation';
 import { firstToPrice, packerFits, type BestFit } from './day';
 import { eligibleHandymen } from './picks';
 import { suggestSlots } from './suggest-slots';
@@ -196,6 +196,10 @@ export async function suggestPackedTierDays(
         }
       : fit && { ...fit, bandRank: null, firstDay: null, places: [] };
   };
+  // Home history, fairness and bars are read once for the handymen routed, not once per offered date.
+  // Warmed for every routed handyman, since a date's candidates are a subset of them.
+  const context: PackedContext = {};
+  await packedOrder(scope, input.jobId, handymen, new Map(), null, now, packer, context);
   for (const entry of offered.values()) {
     const candidates = handymen.filter((h) => entry.by.has(h.partyId));
     const perDate = new Map<string, BestFit>();
@@ -203,7 +207,7 @@ export async function suggestPackedTierDays(
       const fit = onDate(h.partyId, entry.day.date);
       if (fit) perDate.set(h.partyId, fit);
     }
-    const ordered = await packedOrder(scope, input.jobId, candidates, perDate, null, now, packer);
+    const ordered = await packedOrder(scope, input.jobId, candidates, perDate, null, now, packer, context);
     const pick = ordered?.[0]?.partyId ?? candidates[0]!.partyId;
     out.push({ ...entry.by.get(pick)!, handyman: pick } as Day);
   }

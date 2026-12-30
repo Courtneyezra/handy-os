@@ -1128,6 +1128,8 @@ export async function startInstantBooking(
     anyDay?: boolean;
     /** The quote offers evenings, so a booking may name one. */
     evenings?: boolean;
+    /** The allocation settings the caller ordered its places with, so one choice is held under the rules it was ranked by. */
+    packer?: Awaited<ReturnType<typeof packerSettings>>;
   },
   now: Date,
 ): Promise<{ claimId: string; minutes: number }> {
@@ -1166,6 +1168,8 @@ export async function startInstantBooking(
       input.by,
       () => until,
       now,
+      false,
+      input.packer,
     );
   else if (
     !(await holdClaimDay(
@@ -1181,6 +1185,9 @@ export async function startInstantBooking(
       input.by,
       until,
       now,
+      false,
+      undefined,
+      input.packer,
     ))
   )
     place = null;
@@ -2665,8 +2672,10 @@ export async function orderPlacesByStrategy<P extends { day: string }>(
   jobId: string,
   places: readonly P[],
   now: Date,
+  /** The settings the caller will hold the chosen place under; read here only when not given. */
+  snapshot?: Awaited<ReturnType<typeof packerSettings>>,
 ): Promise<P[]> {
-  const packer = await packerSettings(scope);
+  const packer = snapshot === undefined ? await packerSettings(scope) : snapshot;
   if (!packer || places.length < 2) return [...places];
   const handymen = await eligibleHandymen(scope, jobId, now);
   return packedPlaceOrder(
