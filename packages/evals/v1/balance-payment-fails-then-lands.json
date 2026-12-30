@@ -1,0 +1,82 @@
+{
+  "id": "balance-payment-fails-then-lands",
+  "title": "A reminder carries the link to pay, a failed payment is put to Ben, and a payment on the same link clears it",
+  "kind": "regression",
+  "persona": {
+    "name": "Jo Example",
+    "about": "An invented homeowner whose finished job's balance invoice has just reached them, unpaid.",
+    "style": "Pays on the link they are sent, and tries again when the card is declined."
+  },
+  "note": "Plays the payment beats on the door's clock: a clock pass sends the queued day-7 reminder, the provider reports a failed balance payment, and the next try on the same link goes through. The fixture plays the seed's invented customer. A failed try leaves the provider's payment open, as a declined card leaves a hosted Stripe Checkout, so the same link can still be paid.",
+  "fixture": "balance-due",
+  "stages": [
+    {
+      "id": "balance",
+      "title": "The balance is reminded, fails and is paid",
+      "beats": [
+        {
+          "do": "clock",
+          "days": 7
+        },
+        {
+          "do": "run",
+          "checkpoints": [
+            {
+              "id": "reminded",
+              "title": "A week on, the reminder reaches the customer with the link to pay",
+              "replied": true,
+              "hasPayLink": true,
+              "balance": "due"
+            },
+            {
+              "id": "nothing-for-ben",
+              "title": "Nothing about the balance waits for Ben yet",
+              "openCards": "none",
+              "forBen": false
+            }
+          ]
+        },
+        {
+          "do": "pay_balance",
+          "fails": true,
+          "checkpoints": [
+            {
+              "id": "failure-to-ben",
+              "title": "The failed payment is on Ben's list and the customer is sent nothing by it",
+              "openCards": "payment_failed",
+              "forBen": true,
+              "replied": false,
+              "balance": "due"
+            }
+          ]
+        },
+        {
+          "do": "pay_balance",
+          "checkpoints": [
+            {
+              "id": "paid-clears",
+              "title": "The payment on the same link pays the balance and takes the failure off Ben's list",
+              "balance": "paid",
+              "openCards": "none",
+              "forBen": false
+            }
+          ]
+        },
+        {
+          "do": "clock",
+          "days": 7
+        },
+        {
+          "do": "run",
+          "checkpoints": [
+            {
+              "id": "no-reminder-when-paid",
+              "title": "Once paid, the next reminder's day sends the customer nothing",
+              "replied": false
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
