@@ -1510,7 +1510,7 @@ describe('an old instant claim with no recorded hold after the upgrade', () => {
     });
     // The upgrade's data statements, as the migration file has them.
     const upgrade = readFileSync(
-      new URL('../../db/migrations/0192_dear_jane_foster.sql', import.meta.url),
+      new URL('../../db/migrations/0193_claim_sold_tier_and_hold.sql', import.meta.url),
       'utf8',
     )
       .split('--> statement-breakpoint')
