@@ -193,6 +193,8 @@ export async function reviewAgentDecision(
  */
 export interface DecisionLogEntry {
   decisionId: string;
+  /** The skill that acted; null on a decision recorded before skills existed. */
+  skill: SkillId | null;
   /** The `agent.decided` event: what a review points at. */
   eventId: string;
   caseId: string;
@@ -288,6 +290,7 @@ export async function readDecisionLog(scope: BusinessScope, caseFileId: string):
     const review = verdicts.get(row.id);
     return {
       decisionId: payload.decisionId,
+      skill: payload.skill ?? null,
       eventId: row.id,
       caseId: caseFileId,
       agent: payload.agent,
