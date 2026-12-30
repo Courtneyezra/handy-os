@@ -419,6 +419,8 @@ export interface CaseView {
   requests: { id: string; intent?: string }[];
   /** The case says nobody has given the customer's name yet (HAO-651). */
   nameMissing: boolean;
+  /** The day of the latest message as the case states it (`today: ... (2026-12-04)`), or null. */
+  today: string | null;
 }
 
 /** Read the case's opening message and the state block, as the lead agent is handed them. */
@@ -463,7 +465,30 @@ export function readCase(opening: string, system: string): CaseView {
     ],
     requests,
     nameMissing: /^name: not given yet\b/m.test(opening),
+    today: /^today: .*\((\d{4}-\d{2}-\d{2})\)/m.exec(opening)?.[1] ?? null,
   };
+}
+
+const WEEKDAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+
+/**
+ * The days a tenant says they are in ("I'm in Tuesday morning"), as the brief note the desk keeps them
+ * in (`2026-12-08 am`): the next such weekday after today, with the part of the day they named.
+ * Null where no weekday is named.
+ */
+export function tenantDaysIn(words: string, today: string | null): string | null {
+  if (!today) return null;
+  const from = Date.parse(`${today}T12:00:00Z`);
+  const days = [
+    ...words
+      .toLowerCase()
+      .matchAll(/\b(sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b(\s+(morning|afternoon))?/g),
+  ].map((m) => {
+    const ahead = ((WEEKDAYS.indexOf(m[1]!) - new Date(from).getUTCDay() + 6) % 7) + 1;
+    const day = new Date(from + ahead * 86_400_000).toISOString().slice(0, 10);
+    return m[3] ? `${day} ${m[3] === 'morning' ? 'am' : 'pm'}` : day;
+  });
+  return days.length ? days.join('; ') : null;
 }
 
 /** The customer naming themselves: "it's Karen Doyle", "I'm Sam", "my name is Jo Bloggs". */
@@ -513,7 +538,9 @@ export const quoteNameExpected = (e: TurnExpect): string | null =>
 
 /** Whether the turn expects a quote to be drafted now. */
 export const quoteDue = (e: TurnExpect) =>
-  expects(e, 'quote_drafted', 'quote_lines', 'quote_promised', 'quote_message_only');
+  expects(e, 'quote_drafted', 'quote_lines', 'quote_promised', 'quote_message_only') ||
+  // A tenant's repair whose price is expected to reach their landlord on this turn.
+  e.checks.some((c) => c.text === 'to:landlord:has_quote_link');
 
 /** The reason a hand-over to Ben is for, from the customer's latest words. */
 export function escalationReason(words: string): string {
@@ -689,6 +716,23 @@ export function planTurn(e: TurnExpect, view: CaseView): Plan {
         input: { category: null, fields: [], settled_questions: settle, ...name },
       });
   }
+  // A tenant's days, on a turn whose quote is expected to go to their landlord (L12): noted as theirs.
+  const tenantDays =
+    latest && e.checks.some((c) => c.text.startsWith('to:landlord:'))
+      ? tenantDaysIn(latestWords, view.today)
+      : null;
+  if (tenantDays)
+    tools.push({
+      name: 'update_brief',
+      input: {
+        category: null,
+        fields: [],
+        settled_questions: [],
+        typed_notes: [
+          { fact: 'tenant_days', value: tenantDays, confidence: 0.95, evidence_message: latest!.n },
+        ],
+      },
+    });
   // A name asked for on a quote that has gone: put on it, as typed, citing the customer's message.
   const renamed = quoteNameExpected(e);
   if (renamed && latest && view.quote !== 'none' && view.quote !== 'draft')

@@ -79,9 +79,17 @@ import {
   type CustomerContextBlock,
 } from '@handy-os/desk';
 import { JOURNEY_MEDIA_DIR } from '@handy-os/evals';
-import { createStubAuthProvider, linkLogin } from '@handy-os/identity';
+import {
+  addHome,
+  addIdentifier,
+  addLandlord,
+  createStubAuthProvider,
+  linkLogin,
+  partyForTypedPhone,
+} from '@handy-os/identity';
 import { createFakeDocumentStore, createFakePaymentProvider, memoryObjectStore } from '@handy-os/money';
-import { assignLead, configuredVroom, setContractorProfile } from '@handy-os/orchestration';
+import { joinedPlan } from '@handy-os/money/testing';
+import { assignLead, configuredVroom, setContractorProfile, vetHandyman } from '@handy-os/orchestration';
 import { quoteLinkStandingOf, setQuotingSetting } from '@handy-os/quoting';
 import { setStandingDay } from '@handy-os/scheduling';
 import {
@@ -96,7 +104,7 @@ import {
 } from '@handy-os/worker';
 import { operationalCard, type Reply, type TurnObservation } from './checks';
 import { historyStart, seedClient, seedHistory, WebForm, type SeedStep } from './history';
-import { PAGES_DIR, type BenLeg, type Scenario, type Turn } from './scenario';
+import { PAGES_DIR, type BenLeg, type Party, type Scenario, type Turn, type Writer } from './scenario';
 
 type Media = { kind: 'photo' | 'video' | 'voice_note'; describe: string };
 
@@ -247,7 +255,10 @@ async function preparePlay(
       scope,
       {
         partyId,
-        skills: [...new Set(JOB_CATEGORIES.map((c) => c.replace(/_minor$/, '')))],
+        // A property scenario's handyman has the skills it names, not every one.
+        skills: scenario.setup.property?.handyman.skills ?? [
+          ...new Set(JOB_CATEGORIES.map((c) => c.replace(/_minor$/, ''))),
+        ],
         base: { latitude: 52.9548, longitude: -1.1581 },
         radiusMiles: 30,
         by,
@@ -448,6 +459,41 @@ async function preparePlay(
     onDead: (job) => errors.push(`queue job dead: ${job.type}: ${job.error}`),
   });
 
+  /** A number that writes: the customer's, or a property scenario's landlord or tenant. */
+  interface Voice {
+    name: string;
+    phone: string;
+    /** Whether its WhatsApp carries a profile name the desk can read. */
+    named: boolean;
+  }
+  const customer: Voice = { ...scenario.setup.customer, named: scenario.setup.customer.whatsapp_name };
+  const property = scenario.setup.property;
+  /** The numbers of the property's people, by the part they play, as built before the first turn. */
+  const parties: Partial<Record<Party, Voice>> = {};
+  if (property) {
+    parties.landlord = { ...property.landlord, named: true };
+    const tenant = property.homes.find((h) => h.tenant)?.tenant;
+    if (tenant) parties.tenant = { ...tenant, named: true };
+  }
+  /** Whose number a `customer`, `tenant` or `landlord` writes from; a tenant may be named by their home. */
+  const voiceOf = (who: Writer): Voice => {
+    if (who === 'customer') return customer;
+    const found =
+      typeof who === 'object'
+        ? property?.homes.find((h) => h.address === who.tenant)?.tenant && {
+            ...property.homes.find((h) => h.address === who.tenant)!.tenant!,
+            named: true,
+          }
+        : parties[who];
+    if (!found)
+      throw new Error(`the scenario has no ${typeof who === 'object' ? 'tenant' : who} to write as`);
+    return found;
+  };
+
+  let writing: Voice = voiceOf(scenario.setup.as ?? 'customer');
+  /** What each other party was sent on the last look, for a check aimed with `to:`. */
+  let sentTo: Partial<Record<Party, Reply[]>> = {};
+
   const transcript: TranscriptLine[] = [];
   /** Every send to the customer so far, for the checks that read a reply against the earlier ones. */
   const received: Reply[] = [];
@@ -507,7 +553,7 @@ async function preparePlay(
     const sid = `${attachments.length ? 'MM' : 'SM'}${hex(16)}`;
     const on = (address: string) => (channel === 'whatsapp' ? `whatsapp:${address}` : address);
     const fields: Record<string, string> = {
-      From: on(phone),
+      From: on(writing.phone),
       To: on(business.businessPhone),
       Body: text,
       MessageSid: sid,
@@ -515,8 +561,8 @@ async function preparePlay(
       NumMedia: String(attachments.length),
       ...(channel === 'whatsapp'
         ? {
-            ...(scenario.setup.customer.whatsapp_name ? { ProfileName: scenario.setup.customer.name } : {}),
-            WaId: phone.slice(1),
+            ...(writing.named ? { ProfileName: writing.name } : {}),
+            WaId: writing.phone.slice(1),
           }
         : {}),
     };
@@ -973,8 +1019,10 @@ async function preparePlay(
   async function newReplies(): Promise<Reply[]> {
     const sent = providers.messaging.sent.slice(seenSends);
     seenSends = providers.messaging.sent.length;
-    const mine = sent.filter((m) => m.to === phone || m.to === `whatsapp:${phone}`);
+    const numbers = [writing.phone, ...Object.values(parties).map((v) => v.phone)];
+    const mine = sent.filter((m) => numbers.some((n) => m.to === n || m.to === `whatsapp:${n}`));
     const replies: Reply[] = [];
+    const toOthers: Record<string, Reply[]> = {};
     for (const m of mine) {
       // A WhatsApp reply's bubbles go as messages of their own, each a receipt on the one turn row.
       const [row] = await database.admin<{
@@ -998,7 +1046,7 @@ async function preparePlay(
           )
         : [];
       const recorded = kept?.template ?? row?.template_id ?? null;
-      replies.push({
+      const reply: Reply = {
         body: m.body,
         channel: m.channel,
         lines: row?.lines ?? [],
@@ -1009,9 +1057,13 @@ async function preparePlay(
         staff: !!row?.approver?.startsWith('party:'),
         followUp: row?.approver === systemActor('quote_followup'),
         ...(row?.at ? { at: new Date(row.at).getTime() } : {}),
-      });
+      };
+      for (const [role, voice] of Object.entries(parties))
+        if (m.to === voice.phone || m.to === `whatsapp:${voice.phone}`) (toOthers[role] ??= []).push(reply);
+      if (m.to === writing.phone || m.to === `whatsapp:${writing.phone}`) replies.push(reply);
       transcript.push({ at: now().toISOString(), from: 'ben', text: m.body });
     }
+    sentTo = toOthers;
     received.push(...replies);
     return replies;
   }
@@ -1112,6 +1164,7 @@ async function preparePlay(
     if (!partyId)
       return {
         replies,
+        sentTo,
         earlier,
         approvedWords,
         openCases: 0,
@@ -1311,6 +1364,7 @@ async function preparePlay(
     );
     return {
       replies,
+      sentTo,
       earlier,
       approvedWords,
       openCases: cases?.n ?? 0,
@@ -1448,6 +1502,7 @@ async function preparePlay(
     });
     notes.push(`knowledge base: approved ${signed.join(', ')}`);
   }
+  if (property) await buildHousehold(property);
   if (
     scenario.setup.open_cases.length ||
     scenario.setup.consent !== undefined ||
@@ -1506,6 +1561,70 @@ async function preparePlay(
   }
   if (errors.length) notes.push(...errors.splice(0).map((e) => `while seeding: ${e}`));
 
+  /**
+   * The landlord, their homes and tenants, and the vetted handyman, put on record through the
+   * services the product uses (tenant-repair-journey.test.ts does the same); a home on the plan is
+   * joined by a landlord who has saved a card on the fake provider.
+   */
+  async function buildHousehold(household: NonNullable<Scenario['setup']['property']>): Promise<void> {
+    const by = systemActor('conversations-setup');
+    const staff = { by, createdFrom: 'staff' as const };
+    const contractor = business.parties.contractor;
+    const homes: { propertyId: string; address: string; onPlan: boolean }[] = [];
+    const landlord = await withBusiness(database.db, context, async (scope) => {
+      await vetHandyman(
+        scope,
+        {
+          partyId: contractor,
+          approved: true,
+          insuredUntil: `${now().getUTCFullYear() + 1}-12-31`,
+          by,
+        },
+        now(),
+      );
+      const added = await addLandlord(scope, {
+        ...staff,
+        name: household.landlord.name,
+        phone: household.landlord.phone,
+        kind: 'landlord',
+      });
+      if (household.landlord.email)
+        await addIdentifier(scope, {
+          partyId: added.partyId,
+          address: { kind: 'email', value: household.landlord.email },
+          source: 'conversations-setup',
+          by,
+        });
+      for (const home of household.homes) {
+        const { propertyId } = await addHome(scope, {
+          ...staff,
+          landlordId: added.landlordId,
+          address: home.address,
+          tenants: home.tenant ? [home.tenant] : [],
+        });
+        if (home.tenant) await partyForTypedPhone(scope, { ...staff, ...home.tenant });
+        homes.push({ propertyId, address: home.address, onPlan: home.on_plan });
+      }
+      return added;
+    });
+    const onPlan = homes.filter((h) => h.onPlan);
+    if (onPlan.length)
+      await joinedPlan(database.db, business, {
+        landlordId: landlord.landlordId,
+        propertyIds: onPlan.map((h) => h.propertyId),
+        at: now(),
+        provider: payments,
+      });
+    // The household's own events are setup, not a customer's action.
+    await database.admin(
+      "update event_outbox set status='delivered', delivered_at=now() where business_id=$1 and status='pending'",
+      [business.businessId],
+    );
+    notes.push(
+      `property: landlord with ${homes.length} home${homes.length === 1 ? '' : 's'}, ${onPlan.length} on the plan with a saved card`,
+    );
+  }
+
   /** A turn's `note: clock ...`: the clock moves forward to that time before the turn. */
   function applyNote(note: string | null): void {
     const to = note ? clockOf(note, now(), offsetMinutes(scenario.setup.clock)) : null;
@@ -1537,6 +1656,7 @@ async function preparePlay(
                   throw new UnplayableTurn(`a message on the ${channel} channel is not playable yet`);
               }
               applyNote(turn.note);
+              if ('customer' in turn) writing = voiceOf(turn.as ?? scenario.setup.as ?? 'customer');
               const before = await handedToBen();
               const burst: string[] = [];
               let error: string | null = null;
