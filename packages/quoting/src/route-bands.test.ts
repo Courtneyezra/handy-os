@@ -271,6 +271,21 @@ describe("the price writer and Pick a Day's route bands", () => {
     expect(pickDays((await load(versionId)).flexOptions).map(([date]) => date)).toEqual([DAYS[0]]);
   });
 
+  // Intent: HAO-1369 price-each-day-for-its-picker: a date keeps its band and its handyman together, so a
+  // renewal that now prefers someone else for the date still checks and records the handyman it was priced for.
+  it('keeps the handyman a day was priced for when a renewal prefers another for that date', async () => {
+    const priced = business.parties.contractor;
+    const { versionId } = await drafted({
+      pick_a_day: [{ ...day(DAYS[0]!, 1, 18), handyman: priced }],
+    });
+    const nobody = '00000000-0000-4000-8000-000000000001';
+    await renew(versionId, [{ ...day(DAYS[0]!, 1, 18), handyman: nobody }]);
+    const pick = await pickADay(versionId);
+    expect(pick.days.map((d) => d.date)).toEqual([DAYS[0]]);
+    expect(pick.pricedHandymen).toEqual({ [DAYS[0]!]: priced });
+    expect(pick.pricedBands?.[DAYS[0]!]).toEqual({ kind: 'worked', pence: 1000 });
+  });
+
   it('stays banded with no Pick a Day day offered when a renewal leaves it none', async () => {
     const { versionId } = await drafted({ pick_a_day: [day(DAYS[0]!, 1, 18)] });
     expect(await renew(versionId, [])).toBe(true);

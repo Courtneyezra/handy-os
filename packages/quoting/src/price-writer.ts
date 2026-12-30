@@ -590,11 +590,21 @@ async function writeQuoteFlexDays(
           return verified ? [{ ...day, slot: verified.slot }] : [];
         });
       }
+    // A date already priced keeps its band and its handyman together, so a renewal checks that
+    // handyman's diary, never the replacement the planner now prefers for the date.
+    const storedOptions = flexOptionsOf(version.flexOptions);
+    const pinned: FlexDays = {};
+    for (const [tier, offered] of Object.entries(input.days)) {
+      const was = storedOptions?.tiers.find((t) => t.tier === tier)?.pricedHandymen;
+      pinned[tier as keyof FlexDays] = (offered ?? []).map((day) =>
+        was?.[day.date] ? { ...day, handyman: was[day.date] } : day,
+      );
+    }
     const days = retainInherited
       ? filtered
       : await fittingFlexDays(
           scope,
-          input.days,
+          pinned,
           input.pricedFor,
           await diaryMinutes(scope, input.minutes, [...version.lines, ...version.alternatives]),
           now,
