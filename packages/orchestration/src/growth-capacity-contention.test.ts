@@ -434,9 +434,10 @@ describe('a draft is saved only for room that stands when it is saved', () => {
     });
     const [low, high] = [first, second].sort() as [string, string];
     const added = [low, high];
+    // The higher diary is cleared at the plan's own clock; the lower one only by the time the locks are held.
     await withBusiness(t.db, business, async (scope) => {
-      for (const partyId of added)
-        await vetHandyman(scope, { partyId, approved: true, insuredUntil: '2027-12-31', by }, clearedAt);
+      await vetHandyman(scope, { partyId: high, approved: true, insuredUntil: '2027-12-31', by }, MONDAY);
+      await vetHandyman(scope, { partyId: low, approved: true, insuredUntil: '2027-12-31', by }, clearedAt);
     });
     const before = await waitingDrafts(business);
     try {
