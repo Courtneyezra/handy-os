@@ -809,28 +809,34 @@ export async function sendClaimQuestion(
       },
       deps,
     );
+  // The gate keeps every receipt a provider gave for the turn, though a failure after acceptance clears the current
+  // delivery id before an approved email fallback goes, so only the receipts say whether any provider ever took it.
   const providerTook = (turnId: string) =>
     withBusiness(db, context, async (scope) => {
       const [row] = await scope.tx
-        .select({ deliveryId: schema.turns.deliveryId })
+        .select({ deliveryId: schema.turns.deliveryId, receipts: schema.turns.deliveryReceipts })
         .from(schema.turns)
         .where(and(eq(schema.turns.businessId, scope.businessId), eq(schema.turns.id, turnId)));
-      return !!row?.deliveryId;
+      return !!row && (!!row.deliveryId || row.receipts.length > 0);
     });
+  const clearUnsent = (turnId: string) =>
+    withBusiness(db, context, (scope) =>
+      resolveException(scope, {
+        key: exceptionKey.messageUnsent(turnId),
+        resolution: 'cleared',
+        by: systemActor('case_router'),
+      }),
+    );
   let result = await send('');
   if (result.outcome === 'failed') {
     if (await providerTook(result.turnId)) return 'undelivered';
     if (result.duplicate) {
       const first = result.turnId;
       result = await send(':again');
-      if (result.outcome === 'sent')
-        await withBusiness(db, context, (scope) =>
-          resolveException(scope, {
-            key: exceptionKey.messageUnsent(first),
-            resolution: 'cleared',
-            by: systemActor('case_router'),
-          }),
-        );
+      // The replacement is on its way once it is sent or still in flight: the first try's card is closed then,
+      // for a replacement that settles later closes only its own card, and a failing one raises its own.
+      if (result.outcome === 'sent' || result.outcome === 'pending' || result.outcome === 'unknown')
+        await clearUnsent(first);
     }
   }
   if (result.outcome === 'sent') return 'sent';

@@ -9,7 +9,9 @@
  */
 import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { deliveryReported, receiveMessage, sendMessage } from '@handy-os/comms';
+import { CASE_ROUTER_SYSTEM } from '@handy-os/agents';
+import { FakeModelClient, callRepliesRead, routerReading } from '@handy-os/agents/testing';
+import { deliveryReported, receiveMessage, sendHandymanMessage, sendMessage } from '@handy-os/comms';
 import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
 import { CLAIM_QUESTION, partyActor, systemActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
@@ -34,7 +36,7 @@ import { setReviewUrl } from '@handy-os/orchestration';
 import { and, eq } from 'drizzle-orm';
 import { awaitingCheckAnswer, awaitingClaimAnswer, runAftercare } from './aftercare';
 import { claimQuestionUnsent } from './desk-intake';
-import { sendClaimQuestion } from './desk-worker';
+import { sendClaimQuestion, workDeskQueue } from './desk-worker';
 
 const HOUR = 60 * 60_000;
 const BY = systemActor('test');
@@ -182,7 +184,8 @@ async function handymanWrites(body: string, at: Date, status: 'sent' | 'failed' 
 }
 
 /**
- * His reply to the complaint as the job thread sends it: the gate's own send, carrying the complaint it answers. A failed one is what the provider reports after it went.
+ * His reply as the job thread sends it, through its own sender so that the sender decides whether the complaint it
+ * names is answerable. A failed one is what the provider reports after it went.
  */
 async function handymanAnswers(
   body: string,
@@ -193,19 +196,14 @@ async function handymanAnswers(
 ) {
   // Free text goes only inside her 24 hours: she has just written.
   await writesIn('Thanks', new Date(at.getTime() - 60_000));
-  const key = `contractor.message:${business.jobId}:${business.parties.contractor}:test:${randomUUID()}`;
-  const approver = partyActor(business.parties.contractor);
-  const result = await sendMessage(
+  const result = await sendHandymanMessage(
     t.db,
     business,
     {
-      sender: 'contractor.message',
-      approver,
-      toPartyId: business.parties.customer,
       jobId: business.jobId,
-      channel: 'whatsapp',
-      body,
-      idempotencyKey: key,
+      contractorPartyId: business.parties.contractor,
+      text: body,
+      idempotencyKey: randomUUID(),
       ...(linked ? { answersComplaint: business.inboundTurnId } : {}),
     },
     { providers, now: () => at },
@@ -227,7 +225,7 @@ async function outbound(
   approver: string,
   at: Date,
   status: 'sent' | 'failed' = 'sent',
-  recorded: { claimQuestionFor?: string; jobId?: string } = {},
+  recorded: { claimQuestionFor?: string; jobId?: string; inboundSequence?: number } = {},
 ) {
   const id = randomUUID();
   await withBusiness(t.db, business, async (scope) => {
@@ -254,6 +252,7 @@ async function outbound(
         channel: 'whatsapp',
         jobId: business.jobId,
         ...(recorded.claimQuestionFor ? { claimQuestionFor: recorded.claimQuestionFor } : {}),
+        ...(recorded.inboundSequence !== undefined ? { inboundSequence: recorded.inboundSequence } : {}),
       },
       idempotencyKey: `test:aftercare:turn:${id}`,
       partyId: business.parties.customer,
@@ -438,6 +437,57 @@ describe('the check after a job is done', () => {
       providers.messaging.stopFailing('whatsapp', phone);
       expect(await ask(since(0.2))).toBe('sent');
       expect((await unsentCards()).map((c) => c.resolution)).toEqual(['cleared']);
+    });
+
+    describe('when the gate settles a WhatsApp failure by an approved email', () => {
+      let email: string;
+      beforeEach(async () => {
+        email = (
+          await t.admin<{ value: string }>(
+            `select value from party_identifiers where business_id = $1 and party_id = $2 and kind = 'email'`,
+            [business.businessId, business.parties.customer],
+          )
+        )[0]!.value;
+        await writesIn('Could you open a claim for the bath seal?', since(0));
+      });
+      const report = (deliveryId: string, status: 'delivered' | 'failed', code: number) =>
+        deliveryReported(t.db, business, { deliveryId, status, code }, { providers, now: () => since(0.15) });
+
+      it('never sends again a question whose approved email was accepted and then failed, and waits for no answer', async () => {
+        expect(await ask(since(0.1))).toBe('sent');
+        const whatsapp = questionWires().at(-1)!;
+        expect(await report(whatsapp.id, 'failed', 63024)).toMatchObject({ outcome: 'fell_back' });
+        const letter = providers.email.sent.at(-1)!;
+        expect(letter.to).toBe(email);
+        expect(await report(letter.id, 'failed', 30006)).toMatchObject({ outcome: 'failed' });
+        const before = providers.messaging.sent.length + providers.email.sent.length;
+        expect(await ask(since(0.2))).toBe('undelivered');
+        expect(providers.messaging.sent.length + providers.email.sent.length).toBe(before);
+        expect(await waiting(since(1))).toBe(false);
+      });
+
+      it('never sends again a question whose approved email failed before any provider accepted it', async () => {
+        expect(await ask(since(0.1))).toBe('sent');
+        const whatsapp = questionWires().at(-1)!;
+        providers.email.failNext(email);
+        await report(whatsapp.id, 'failed', 63024);
+        expect(providers.email.sent).toEqual([]);
+        const before = providers.messaging.sent.length;
+        expect(await ask(since(0.2))).toBe('undelivered');
+        expect(providers.messaging.sent.length).toBe(before);
+        expect(await waiting(since(1))).toBe(false);
+      });
+    });
+
+    it("closes the first try's unsent card whichever way the second try settles, and the question reaches her once", async () => {
+      await writesIn('Could you open a claim for the bath seal?', since(0));
+      providers.messaging.failNext('whatsapp', phone, 131049);
+      expect(await ask(since(0.1))).toBe('failed');
+      providers.messaging.stopFailing('whatsapp', phone);
+      const both = await Promise.all([ask(since(0.2)), ask(since(0.2))]);
+      expect(both.every((outcome) => outcome === 'sent' || outcome === 'in_flight')).toBe(true);
+      expect((await unsentCards()).map((c) => c.resolution)).toEqual(['cleared']);
+      expect(questionWires()).toHaveLength(1);
     });
 
     it('never sends again a question the provider took and then reported failed, and leaves no answer waiting', async () => {
@@ -752,7 +802,7 @@ describe('a complaint passed to the handyman', () => {
 
   it('is left with the handyman once he has answered the customer', async () => {
     await complaintPassed();
-    await handymanAnswers('I will pop back on Thursday', since(0.5));
+    await handymanAnswers('Seen your message about the shelf', since(0.5));
     expect(await run(since(5))).toEqual(nothing);
     expect(await kinds()).toEqual(['held:complaint_with_handyman']);
   });
@@ -767,7 +817,7 @@ describe('a complaint passed to the handyman', () => {
 
   it('is not answered by a linked reply the gate failed to send', async () => {
     await complaintPassed();
-    await handymanAnswers('I will pop back on Thursday', since(0.5), 'failed');
+    await handymanAnswers('Seen your message about the shelf', since(0.5), 'failed');
     expect(await run(since(1.1))).toEqual({ ...nothing, chased: 1 });
   });
 
@@ -828,8 +878,7 @@ describe('a complaint passed to the handyman', () => {
     expect((await kinds()).sort()).toEqual(['complaint:handyman_silent', 'held:complaint_with_handyman']);
   });
 
-  it('is answered by a linked reply on a job with no desk file, and by neither an unlinked one nor a linked one that failed', async () => {
-    await complaintPassed();
+  async function detachFromFile(tag: string) {
     await withBusiness(t.db, business, async (scope) => {
       const held = (await caseFileOfJob(scope, business.jobId))!;
       await scope.tx
@@ -841,23 +890,45 @@ describe('a complaint passed to the handyman', () => {
         actor: BY,
         subjectId: held.file.id,
         payload: { revision: held.revision + 1, stage: held.file.stage, open: false },
-        idempotencyKey: `test:aftercare:detached-linked:${held.file.id}`,
+        idempotencyKey: `test:aftercare:${tag}:${held.file.id}`,
       });
     });
-    // His unlinked message, sent as the job thread sends it, leaves the clock running: the reminder goes at one hour.
+  }
+
+  it('is answered by neither an unlinked message nor a linked reply that failed on a job with no desk file', async () => {
+    await complaintPassed();
+    await detachFromFile('detached-failed');
+    // His ordinary message, sent as the job thread sends it, leaves the clock running: the reminder goes at one hour.
     await handymanAnswers('Invoice attached', since(0.2), 'sent', false);
     expect(await run(since(1.1))).toEqual({ ...nothing, chased: 1 });
     // His linked reply fails at the provider after it went: the clock is still due at the two working hours.
-    await handymanAnswers('I will pop back on Thursday', since(1.5), 'failed');
+    await handymanAnswers('Seen your message about the shelf', since(1.5), 'failed');
     expect(await run(since(2.1))).toEqual({ ...nothing, chased: 1 });
     expect((await kinds()).sort()).toEqual([
       'complaint:handyman_silent',
       'held:complaint_with_handyman',
       'message_unsent:message_unsent',
     ]);
-    // The replacement reaches her and the clock has nothing more to do.
-    await handymanAnswers('I will pop back on Thursday', since(2.5));
-    expect(await run(since(3.1))).toEqual(nothing);
+  });
+
+  it('is answered by a replacement that kept its link, sent before the two hours, where one that lost it would reach Ben', async () => {
+    await complaintPassed();
+    await detachFromFile('detached-replaced');
+    await handymanAnswers('Seen your message about the shelf', since(0.5), 'failed');
+    expect(await run(since(1.1))).toEqual({ ...nothing, chased: 1 });
+    await handymanAnswers('Seen your message about the shelf', since(1.6));
+    expect(await run(since(2.1))).toEqual(nothing);
+    expect((await kinds()).sort()).toEqual(['held:complaint_with_handyman', 'message_unsent:message_unsent']);
+  });
+
+  it('reaches the complaints seat at two hours when the replacement lost its link', async () => {
+    await complaintPassed();
+    await detachFromFile('detached-unlinked');
+    await handymanAnswers('Seen your message about the shelf', since(0.5), 'failed');
+    expect(await run(since(1.1))).toEqual({ ...nothing, chased: 1 });
+    await handymanAnswers('Seen your message about the shelf', since(1.6), 'sent', false);
+    expect(await run(since(2.1))).toEqual({ ...nothing, chased: 1 });
+    expect((await kinds()).sort()).toContain('complaint:handyman_silent');
   });
 
   describe('whether a question about a claim is still awaiting her answer', () => {
@@ -865,19 +936,37 @@ describe('a complaint passed to the handyman', () => {
       withBusiness(t.db, business, (scope) =>
         awaitingClaimAnswer(scope, business.jobId, business.conversationId, before),
       );
-    /** The one question as the case router's gate record has it: its own turn carries the job and the message it asks about. */
+    /** Her messages, newest recorded first: the event record's order, which two messages of one second share. */
     const newestOfHers = async () =>
       (
-        await t.admin<{ id: string }>(
-          `select id from turns where business_id = $1 and conversation_id = $2 and direction = 'inbound'
-            order by occurred_at desc limit 1`,
+        await t.admin<{ id: string; seq: number }>(
+          `select t.id, e.seq::int as seq from turns t
+             join events e on e.business_id = t.business_id and e.subject_id = t.id and e.type = 'turn.recorded'
+            where t.business_id = $1 and t.conversation_id = $2 and t.direction = 'inbound'
+            order by e.seq desc limit 1`,
           [business.businessId, business.conversationId],
         )
-      )[0]!.id;
-    const questionSent = async (at: Date, status: 'sent' | 'failed' = 'sent', source?: string) =>
-      outbound(CLAIM_QUESTION, systemActor('case_router'), at, status, {
-        claimQuestionFor: source ?? (await newestOfHers()),
+      )[0]!;
+    const seqOf = async (turnId: string) =>
+      (
+        await t.admin<{ seq: number }>(
+          `select seq::int as seq from events where business_id = $1 and subject_id = $2 and type = 'turn.recorded'`,
+          [business.businessId, turnId],
+        )
+      )[0]?.seq;
+    /** The one question as the gate's record has it: its own turn names her message and that message's place on the record. */
+    const questionSent = async (
+      at: Date,
+      status: 'sent' | 'failed' = 'sent',
+      source?: string,
+      inboundSequence?: number,
+    ) => {
+      const named = source ?? (await newestOfHers()).id;
+      return outbound(CLAIM_QUESTION, systemActor('case_router'), at, status, {
+        claimQuestionFor: named,
+        inboundSequence: inboundSequence ?? (await seqOf(named)) ?? 0,
       });
+    };
 
     it('holds once the question went and she has not answered', async () => {
       await questionSent(since(0.1));
@@ -898,7 +987,7 @@ describe('a complaint passed to the handyman', () => {
 
     it('does not hold when the record names a message that is not the one the question answers', async () => {
       await writesIn('The bath seal has started peeling', since(0.05));
-      const first = await newestOfHers();
+      const first = (await newestOfHers()).id;
       await writesIn('Also, are you free on Friday?', since(0.08));
       // It names her older message although a newer one of hers came before the question went.
       await questionSent(since(0.1), 'sent', first);
@@ -918,10 +1007,90 @@ describe('a complaint passed to the handyman', () => {
     it('does not hold when the record names a message of hers that came after the question', async () => {
       const later = await (async () => {
         await writesIn('Yes it has', since(0.5));
-        return newestOfHers();
+        return (await newestOfHers()).id;
       })();
       await questionSent(since(0.1), 'sent', later);
       expect(await asked(since(1))).toBe(false);
+    });
+
+    it('tells two messages of hers sent in the same instant by their place on the record, never by their time', async () => {
+      await writesIn('Could you open a claim for the bath seal?', since(0));
+      const first = await newestOfHers();
+      await writesIn('Does the guarantee cover parts too?', since(0));
+      const second = await newestOfHers();
+      expect(second.seq).toBeGreaterThan(first.seq);
+      // It names the first of the two and records the first's place: the second came after it and before the question.
+      await questionSent(since(0.1), 'sent', first.id, first.seq);
+      expect(await asked(since(1))).toBe(false);
+      // It names the second but records the first's place, or the place of nothing she wrote.
+      await questionSent(since(0.2), 'sent', second.id, first.seq);
+      expect(await asked(since(1))).toBe(false);
+      await questionSent(since(0.3), 'sent', second.id, second.seq + 1000);
+      expect(await asked(since(1))).toBe(false);
+      // It names the second and records the second's place.
+      await questionSent(since(0.4), 'sent', second.id, second.seq);
+      expect(await asked(since(1))).toBe(true);
+    });
+
+    describe('her short yes through the desk', () => {
+      /** How many of her messages the router read as a complaint: her yes is one only as the answer to the question. */
+      const readAsComplaint = async () =>
+        (
+          await t.admin<{ n: number }>(
+            `select count(*)::int as n from events
+              where business_id = $1 and type = 'router.decided' and payload->>'action' = 'route.complaint'`,
+            [business.businessId],
+          )
+        )[0]!.n;
+      const work = async (at: Date) => {
+        const client = new FakeModelClient({
+          router: callRepliesRead({}, (call) =>
+            call.system === CASE_ROUTER_SYSTEM
+              ? {
+                  intent: 'post_job',
+                  case_id: `case:${business.jobId}`,
+                  urgency: 'none',
+                  confidence: 0.9,
+                  entities: { job: null, location: null, when: null },
+                }
+              : routerReading(),
+          ),
+        });
+        await workDeskQueue(t.db, business, {
+          providers,
+          now: () => at,
+          quietMs: 0,
+          desk: { client },
+          caseRouter: true,
+        });
+      };
+      /** Two harmless messages of hers in one instant, read and answered before the question goes. */
+      const twoInOneInstant = async () => {
+        await writesIn('Thanks for sorting the bath', since(0));
+        const first = await newestOfHers();
+        await writesIn('Hello again', since(0));
+        await work(since(0.05));
+        return first;
+      };
+      const yesAt = async (at: Date) => {
+        await writesIn('Yes, it has.', at);
+        await work(at);
+      };
+
+      it('is a claim only when the question named her newest message by its place on the record, sent in the same instant as another', async () => {
+        const first = await twoInOneInstant();
+        // The record names the first of her two same-instant messages: the second came between it and the question.
+        await questionSent(since(0.1), 'sent', first.id, first.seq);
+        await yesAt(since(0.5));
+        expect(await readAsComplaint()).toBe(0);
+      });
+
+      it('is a claim when the question named her newest message and its place', async () => {
+        await twoInOneInstant();
+        await questionSent(since(0.1));
+        await yesAt(since(0.5));
+        expect(await readAsComplaint()).toBe(1);
+      });
     });
 
     it('does not hold when the question never went, or after she answered, or after three days', async () => {

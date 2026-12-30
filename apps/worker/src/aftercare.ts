@@ -435,7 +435,9 @@ export async function awaitingClaimAnswer(
     .select({
       turnId: events.subjectId,
       at: turns.occurredAt,
+      seq: events.seq,
       source: sql<string>`${events.payload}->>'claimQuestionFor'`,
+      prepared: sql<number | null>`(${events.payload}->>'inboundSequence')::bigint`,
     })
     .from(events)
     .innerJoin(turns, and(eq(turns.businessId, events.businessId), eq(turns.id, events.subjectId)))
@@ -452,34 +454,40 @@ export async function awaitingClaimAnswer(
         gt(turns.occurredAt, new Date(before.getTime() - CLAIM_QUESTION_LAPSES_AFTER_DAYS * DAY_MS)),
       ),
     )
-    .orderBy(desc(turns.occurredAt))
+    .orderBy(desc(events.seq))
     .limit(1);
   if (!asked) return false;
-  // The marker only counts when it names the message the question answers: an inbound turn of this
-  // conversation that was the newest of hers when the question went. A marker naming anything else is no wait.
+  // The marker only counts when it names the message the question answers. The gate recorded that message's place
+  // on the event record (`inboundSequence`) when it let the question go, so the source is the inbound turn of this
+  // conversation recorded at exactly that place, with no inbound of hers recorded between it and the question:
+  // order is the record's own sequence, never timestamps, which two messages can share.
   const [source] = await scope.tx
-    .select({ at: turns.occurredAt })
-    .from(turns)
+    .select({ seq: events.seq })
+    .from(events)
+    .innerJoin(turns, and(eq(turns.businessId, events.businessId), eq(turns.id, events.subjectId)))
     .where(
       and(
-        eq(turns.businessId, scope.businessId),
-        eq(turns.id, asked.source),
+        eq(events.businessId, scope.businessId),
+        eq(events.type, 'turn.recorded'),
+        eq(events.subjectId, asked.source),
         eq(turns.conversationId, conversationId),
         eq(turns.direction, 'inbound'),
-        lt(turns.occurredAt, asked.at),
+        lt(events.seq, asked.seq),
       ),
     );
-  if (!source) return false;
+  if (!source || asked.prepared === null || Number(asked.prepared) !== source.seq) return false;
   const [newerInbound] = await scope.tx
     .select({ id: turns.id })
-    .from(turns)
+    .from(events)
+    .innerJoin(turns, and(eq(turns.businessId, events.businessId), eq(turns.id, events.subjectId)))
     .where(
       and(
-        eq(turns.businessId, scope.businessId),
+        eq(events.businessId, scope.businessId),
+        eq(events.type, 'turn.recorded'),
         eq(turns.conversationId, conversationId),
         eq(turns.direction, 'inbound'),
-        gt(turns.occurredAt, source.at),
-        lt(turns.occurredAt, asked.at),
+        gt(events.seq, source.seq),
+        lt(events.seq, asked.seq),
       ),
     )
     .limit(1);

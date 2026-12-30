@@ -249,7 +249,7 @@ const RE_RECURRENCE_ENDED = /\b(?:since|again|any\s?more|any longer|now)\b/i;
 
 /** Wording that makes a fault something that may happen, not something that has: "it may leak tomorrow". */
 const RE_FAULT_POSSIBLE =
-  /\b(?:may|might|could|can|will|would|should|going to|about to|likely to|worried|afraid|tomorrow|next (?:week|winter|time)|later|soon)\b|['’]ll\b/i;
+  /\b(?:may|might|could|can|will|would|should|going to|about to|likely to|worried|afraid|tomorrow|next (?:week|month|year|winter|spring|summer|autumn|fall|time)|in (?:the )?future|later|soon)\b|['’]ll\b/i;
 
 const RE_HAPPENED = /\bhappen(?:ed|s|ing)?\b/i;
 
@@ -269,6 +269,8 @@ interface FaultReading {
 
 const CLAUSE_SPLIT = /[,;]|\b(?:and|but|so|though|although|while|because)\b/i;
 const CONDITION = /\b(?:if|in case|should|unless|whenever)\b[^,;.?]*/gi;
+/** Words that may sit beside a fault word in a list without being a report of their own. */
+const RE_LIST_FILLER = /\b(?:the|a|an|any|some|other|small|minor|slight|heavy|bad)\b|[^\w\s]/gi;
 const FAULT_PHRASES = new RegExp(RE_FINISHED_WORK_FAULT.source, 'gi');
 
 /** A clause that names a fault to ask about it: its words say what she wants to know, not what happened. */
@@ -286,8 +288,16 @@ function faultReadingOf(text: string): FaultReading {
   const reading: FaultReading = { reported: false, possible: false, negated: false, asked: false };
   for (const sentence of sentencesOf(text)) {
     if (isHypotheticalFault(sentence)) reading.possible = true;
+    // What she only asks about stays asked across its list ("asking about leaks and peeling"): a clause that
+    // is nothing but more fault words is another item of the list, while one with words of its own reports.
+    let listing = false;
     for (const clause of sentence.replace(CONDITION, ' ').split(CLAUSE_SPLIT)) {
       const naming = RE_FINISHED_WORK_FAULT.test(clause);
+      if (listing && naming && !clause.replace(FAULT_PHRASES, ' ').replace(RE_LIST_FILLER, ' ').trim()) {
+        reading.asked = true;
+        continue;
+      }
+      listing = naming && RE_ASKS_ABOUT.test(clause);
       const notHappened =
         RE_FAULT_NOT_HAPPENED.test(clause.replace(FAULT_PHRASES, ' ')) && !RE_RECURRENCE_ENDED.test(clause);
       if (!naming) {

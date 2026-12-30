@@ -2796,6 +2796,30 @@ describe('finished jobs under guarantee beside the open cases', () => {
     expect(route).not.toHaveProperty('claimClarify');
   });
 
+  it.each(['next summer', 'next spring', 'next year', 'next month'])(
+    'starts neither a question nor a handoff when the request puts the fault in the future ("leaks heavily again %s")',
+    async (when) => {
+      const route = await routeOf(
+        `Could you open a workmanship claim if the tap is covered for parts and leaks heavily again ${when}?`,
+      );
+      expect(route).toMatchObject({ intent: 'post_job', caseId: 'case:finished' });
+      expect(route).not.toHaveProperty('claimClarify');
+    },
+  );
+
+  it('keeps an enquiry an enquiry across its whole list, while a fault she reports in the same message still goes to the handyman', async () => {
+    const no = await routeOf('No, I was just asking about leaks and peeling', { awaitsClaimAnswer: true });
+    expect(no).toMatchObject({ intent: 'post_job', caseId: 'case:finished' });
+    const listed = await routeOf('No, I was only wondering about leaks, peeling and cracks', {
+      awaitsClaimAnswer: true,
+    });
+    expect(listed).toMatchObject({ intent: 'post_job', caseId: 'case:finished' });
+    const reported = await routeOf('I was just asking about leaks and the seal is peeling now', {
+      awaitsClaimAnswer: true,
+    });
+    expect(reported).toMatchObject({ intent: 'complaint', caseId: 'case:finished' });
+  });
+
   it('asks once, on the finished job, when the fault word has no wording that dates it ("leaks heavily again")', async () => {
     expect(
       await routeOf(
