@@ -143,7 +143,7 @@ describe('one running playground', () => {
           JSON.stringify({ submissionId: id, message: 'hello', phone }),
         );
       expect((await form('+447911123456', '11111111-1111-4111-8111-111111111111')).status).toBe(403);
-      expect((await form('+447700900703', '22222222-2222-4222-8222-222222222222')).status).toBe(200);
+      expect((await form('+447700900703', '22222222-2222-4222-8222-222222222222')).status).toBe(201);
 
       // Private reach: another host name (a rebound DNS name), or a change from another site's page, is refused.
       expect((await send(port, 'GET', '/__bench/fixture', { host: 'evil.example' })).status).toBe(421);
