@@ -828,11 +828,13 @@ export async function sendClaimQuestion(
       }),
     );
   let result = await send('');
+  let replaced = false;
   if (result.outcome === 'failed') {
     if (await providerTook(result.turnId)) return 'undelivered';
     if (result.duplicate) {
       const first = result.turnId;
       result = await send(':again');
+      replaced = true;
       // One recovery stays for the question. Once the replacement went, is in flight (it settles later and
       // closes only its own card) or failed (it raised its own card), the first try's card is closed; a refused
       // replacement raised none, so the first stays.
@@ -840,7 +842,10 @@ export async function sendClaimQuestion(
     }
   }
   if (result.outcome === 'sent') return 'sent';
-  if (result.outcome === 'failed') return (await providerTook(result.turnId)) ? 'undelivered' : 'failed';
+  // A replacement that failed has used both keys: another replay would only find them failed and exhaust the
+  // inbound, so its holding line and recovery card would sit beside the unsent card that already owns it.
+  if (result.outcome === 'failed')
+    return replaced || (await providerTook(result.turnId)) ? 'undelivered' : 'failed';
   return result.outcome === 'pending' || result.outcome === 'unknown' ? 'in_flight' : 'held';
 }
 

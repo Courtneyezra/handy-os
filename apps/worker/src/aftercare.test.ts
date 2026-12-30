@@ -483,7 +483,16 @@ describe('the check after a job is done', () => {
       await writesIn('Could you open a claim for the bath seal?', since(0));
       providers.messaging.failNext('whatsapp', phone, 131049);
       expect(await ask(since(0.1))).toBe('failed');
-      expect(await ask(since(0.2))).toBe('failed');
+      // Both keys are spent: this is terminal, not another try for the queue to throw at until it gives up.
+      expect(await ask(since(0.2))).toBe('undelivered');
+      expect(claimQuestionUnsent({ claimQuestion: 'undelivered' })).toEqual({
+        outcome: 'skipped',
+        reason: 'claim_unsent',
+      });
+      // A replay finds both keys failed and sends nothing: still terminal, still one recovery card.
+      const sends = providers.messaging.sent.length;
+      expect(await ask(since(0.3))).toBe('undelivered');
+      expect(providers.messaging.sent.length).toBe(sends);
       expect((await unsentCards()).map((c) => c.resolution ?? 'open').sort()).toEqual(['cleared', 'open']);
       expect(await waiting(since(1))).toBe(false);
     });

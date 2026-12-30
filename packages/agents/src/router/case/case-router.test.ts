@@ -2835,6 +2835,85 @@ describe('finished jobs under guarantee beside the open cases', () => {
     expect(await route('Yes, it has.', null)).toMatchObject({ intent: 'complaint', caseId: 'case:finished' });
   });
 
+  it('leaves new and open work alone while a question waits, and still asks once on a different named finished job', async () => {
+    const waiting = { ...finished, awaitsClaimAnswer: true as const };
+    const tap = open('case:tap', 'fit kitchen tap', 'done', 2);
+    const kitchen = open('case:kitchen', 'quote kitchen tap', 'enquiry', 1);
+    const text = 'The kitchen tap is leaking. Can you quote for replacing it?';
+    const route = (
+      read: Partial<ReturnType<typeof reading>>,
+      over: Partial<CaseRouterInput> = {},
+      said = text,
+    ) =>
+      routeCase(
+        input(said, { finishedCases: [waiting, tap], ...over }),
+        new FakeModelClient({ router: () => reading(read) }),
+      );
+    // Named open job: it stays on that job, never the bath handyman.
+    expect(
+      await route({ intent: 'quote_followup', case_id: 'case:kitchen' }, { openCases: [kitchen] }),
+    ).toMatchObject({
+      caseId: 'case:kitchen',
+    });
+    // A new enquiry naming no job is not an answer either.
+    const fresh = await route({ intent: 'new_enquiry', case_id: null });
+    expect(fresh.intent).toBe('new_enquiry');
+    expect(fresh.caseId).not.toBe('case:finished');
+    // The same message read as a short yes stays with the job asked about.
+    expect(await route({ intent: 'post_job', case_id: null }, {}, 'Yes, the tap is leaking')).toMatchObject({
+      intent: 'complaint',
+      caseId: 'case:finished',
+    });
+    // Unclear wording on another finished job is asked about once there while the bath question waits.
+    expect(
+      await route(
+        { intent: 'post_job', case_id: 'case:tap' },
+        {},
+        'Could you open a workmanship claim if the tap is covered for parts and leaks heavily again this year?',
+      ),
+    ).toMatchObject({ caseId: 'case:tap', claimClarify: true });
+    // A denial about the other job is no denial of the bath's question: it still starts its claim there.
+    expect(
+      await route(
+        { intent: 'post_job', case_id: 'case:tap' },
+        {},
+        'The tap you fitted is leaking',
+      ),
+    ).toMatchObject({ intent: 'complaint', caseId: 'case:tap' });
+  });
+
+  it('keeps a whole enquiry list, in either path, with a determiner or commas, and still hands off an independent report', async () => {
+    const waiting = { awaitsClaimAnswer: true as const };
+    for (const text of [
+      'No, I was just asking about leaks and the peeling',
+      'No, I was just asking about leaks, peeling and cracks',
+    ])
+      expect(await routeOf(text, waiting), text).toMatchObject({ intent: 'post_job' });
+    for (const text of [
+      'I was just asking about leaks and the peeling',
+      'I was just asking about leaks, peeling and cracks',
+    ])
+      expect(await intentOf(text), text).toBe('post_job');
+    expect(await intentOf('I was just asking about leaks, and the seal is peeling now')).toBe('complaint');
+    expect(
+      await routeOf('No, I was just asking about leaks and the seal is peeling now', waiting),
+    ).toMatchObject({
+      intent: 'complaint',
+    });
+  });
+
+  it('binds timing to the fault it dates, and keeps a report across a semicolon', async () => {
+    expect(await intentOf('The cracked seal you are coming to inspect next month is already peeling')).toBe(
+      'complaint',
+    );
+    expect(await intentOf('The cracked seal might peel next month')).toBe('post_job');
+    const both = await routeOf(
+      'The tap is already leaking; could you open a workmanship claim if the tap is covered for parts and leaks heavily again this year?',
+    );
+    expect(both).toMatchObject({ intent: 'complaint', caseId: 'case:finished' });
+    expect(both).not.toHaveProperty('claimClarify');
+  });
+
   it('keeps an enquiry an enquiry across its list with or without a waiting question, and an item with a predicate of its own reports', async () => {
     const waiting = { awaitsClaimAnswer: true as const };
     for (const text of [
