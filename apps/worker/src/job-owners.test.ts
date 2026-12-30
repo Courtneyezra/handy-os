@@ -12,7 +12,10 @@ import {
   type SeededBusinesses,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { sweepJobOwners } from './job-owners';
+import { raiseException, resolveException } from '@handy-os/desk';
+import { exceptionKey } from '@handy-os/contracts';
+import { readCommitments } from '@handy-os/orchestration';
+import { sweepCommitments, sweepJobOwners } from './job-owners';
 
 let t: TestDatabase;
 let seeded: SeededBusinesses;
@@ -160,5 +163,53 @@ describe('the job owner sweep', () => {
       [seeded.second.businessId, job!.id],
     );
     expect(counted!.n).toBe(last!.n + 1);
+  });
+});
+
+describe('the commitment sweep', () => {
+  it("opens one commitment for a card on Ben's queue, once, and closes it when the card is resolved", async () => {
+    const jobId = seeded.second.jobId;
+    const at = new Date('2026-12-01T09:00:00Z');
+    const card = await withBusiness(t.db, seeded.second, (scope) =>
+      raiseException(scope, {
+        jobId,
+        kind: 'unassigned',
+        reason: 'offers_ran_out',
+        context: {},
+        key: exceptionKey.unassigned(jobId),
+        by: systemActor('test'),
+        at,
+      }),
+    );
+    const opened = await sweepCommitments(t.db, seeded.second, { now: at });
+    expect(opened.opened).toBeGreaterThanOrEqual(1);
+    expect(await sweepCommitments(t.db, seeded.second, { now: at })).toEqual({
+      opened: 0,
+      held: 0,
+      closed: 0,
+    });
+    const mine = async () =>
+      (await withBusiness(t.db, seeded.second, (scope) => readCommitments(scope))).filter(
+        (row) => row.sourceKey === `card:${card.id}`,
+      );
+    expect(await mine()).toHaveLength(1);
+    expect((await mine())[0]!.state).not.toBe('closed');
+    await withBusiness(t.db, seeded.second, (scope) =>
+      resolveException(scope, {
+        key: exceptionKey.unassigned(jobId),
+        resolution: 'cleared',
+        by: systemActor('test'),
+        at,
+      }),
+    );
+    expect(await sweepCommitments(t.db, seeded.second, { now: at })).toEqual({
+      opened: 0,
+      held: 0,
+      closed: 1,
+    });
+    expect((await mine())[0]).toMatchObject({
+      state: 'closed',
+      closingEvidence: expect.stringMatching(/^card:[0-9a-f-]{36}:resolved:cleared$/),
+    });
   });
 });

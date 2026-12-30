@@ -648,6 +648,8 @@ export const EXCEPTION_CONTEXT = {
         followUp: z.strictObject({ dueAt: z.iso.datetime(), afterBridgeId: id }).optional(),
       })
       .optional(),
+    /** The booked callback's card this one replaces because its time was missed: the same promise, carried on. */
+    replaces: id.optional(),
     /** The call turn a call card is about (a withheld caller, a call on a handyman's job): its words are read from it. */
     callTurnId: id.optional(),
     /**

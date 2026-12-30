@@ -486,6 +486,24 @@ checked card lapsed at any time, and closing a card's queue item without checkin
 lapsed card's booked job stays on the queue until it leaves him, is cancelled or a new card covers him. Proved in `src/gas-card.test.ts`, and the refusal on close in
 `apps/api/src/held-close.test.ts`.
 
+## Commitments (`commitments.ts`, `commitment-sync.ts`)
+
+One record, `commitments`, holds every promise or duty somebody must keep: who holds it now (a job
+owner's name, from `job.owner_set`), the role accountable, when it is due, the next step, the evidence that
+closed it, who acknowledged it, and its state: the fields of `ScreenObligation`. Ben's exceptions queue is
+folded in, not copied: each card that asks something of a person has one commitment (`card:<id>`), opened,
+revised, handed over and closed by the worker's sweep (`sweepCommitments`) after the job-owner sweep, and
+only through `openCommitment`, `holdCommitment`, `acknowledgeCommitment`, `reviseCommitment` and
+`closeCommitment`, each with its typed event. A due time is labelled: `agreed` when somebody promised it
+(a booked callback's slot only), `review_target` for the desk's own look-again time on any
+other card, a call task's target included (60 minutes when urgent, a day otherwise), which is never shown or sent as a promise. A missed
+callback's replacement card (it names the booked card it replaces) carries the one commitment, its agreed
+time and its holder on. A closing is evidence by reference: the commitment's own card and its resolution, or the exact call
+that closed the card (kept on the card as `resolved_call_id`). The sweep folds every card still standing, however old, and every card that resolved at or after
+`COMMITMENTS_ACTIVE_FROM`, however late it runs, so a card raised and resolved between two sweeps is
+opened and closed with its evidence; a card resolved before that moment is history and gets a commitment only
+if it already had one. Proved in `src/commitments.test.ts`, `apps/worker/src/job-owners.test.ts`.
+
 ## Growth drafts (`growth-drafts.ts`)
 
 The Handy agent's growth drafts (a page or an offer, with the figures and jobs that chose it) wait in

@@ -4,6 +4,7 @@
  */
 import { liveJobIds, recordJobOwner } from '@handy-os/desk';
 import { withBusiness, type BusinessContext, type Database } from '@handy-os/db';
+import { syncCommitments, type CommitmentSyncResult } from '@handy-os/orchestration';
 
 export const JOB_OWNER_SWEEP_INTERVAL_MS = 5 * 60 * 1000;
 
@@ -24,4 +25,17 @@ export async function sweepJobOwners(
     }
   }
   return changed;
+}
+
+/**
+ * Brings the commitments in line with Ben's queue after the owners are recorded: a card opens one
+ * held by its job's owner, a changed owner takes its commitments over, a resolved card closes its own.
+ * One transaction, so the commitments never show half a sweep.
+ */
+export async function sweepCommitments(
+  db: Database,
+  context: BusinessContext,
+  options: { now?: Date },
+): Promise<CommitmentSyncResult> {
+  return withBusiness(db, context, (scope) => syncCommitments(scope, options.now ?? new Date()));
 }
