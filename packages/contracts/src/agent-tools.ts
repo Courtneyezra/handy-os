@@ -54,6 +54,11 @@ export const AGENT_TOOLS = [
   'check_in_after_job',
   'ask_for_review',
   'chase_complaint',
+  // The outreach prep skill's: it takes up a prospect, messages them, hands a ready one to a person's call and closes a file.
+  'add_prospect',
+  'message_prospect',
+  'hand_over_call',
+  'close_prospect',
 ] as const;
 export type AgentTool = (typeof AGENT_TOOLS)[number];
 
@@ -148,6 +153,11 @@ export const LAUNCH_AUTONOMY = {
   check_in_after_job: 'approve',
   ask_for_review: 'approve',
   chase_complaint: 'approve',
+  // The outreach prep skill's tools start at approve for the same reason.
+  add_prospect: 'approve',
+  message_prospect: 'approve',
+  hand_over_call: 'approve',
+  close_prospect: 'approve',
 } as const satisfies Record<string, AutonomyLevel>;
 export type LadderAction = keyof typeof LAUNCH_AUTONOMY;
 

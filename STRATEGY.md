@@ -78,6 +78,7 @@ For a landlord on the plan, the property record also keeps the home's safety pap
 It serves Nottingham first and opens a new town only when enough handymen there can keep its promises, vetting outside tradesmen on the Feed first.
 Other firms may run on Handy OS once Handy Services runs itself; until then nothing is built only for them.
 The agent drafts the website's pages and dated offers from the paid jobs they bring, and none reaches a customer until the founder approves it.
+The agent does outreach itself, emailing past customers, partners such as letting agents and friends a customer asked us to contact, and a person gets the call only once the prospect has answered and is ready for one.
 Every number the founder sees opens the jobs behind it.
 
 A change aligns when it names the person it serves and what they see, leaves the pounds to the price card, keeps contact on the job, keeps Ben's queue to decisions, raises the share of jobs nobody touches, and is proved by a journey or an eval.

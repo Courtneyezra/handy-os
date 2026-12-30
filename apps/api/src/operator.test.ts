@@ -340,6 +340,7 @@ describe('setting-set', () => {
         'https://reviews.example.invalid/handy',
         'https://reviews.example.invalid/handy',
       ],
+      'outreach.enabled': ['true', true],
       'matching.offer_timeout_minutes': ['10', 10],
       'picks.hand_back_minutes': ['90', 90],
       'allocation.strategy': ['as_built', 'as_built'],

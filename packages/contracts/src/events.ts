@@ -132,6 +132,7 @@ import {
   CommitmentOpenedPayload,
 } from './commitments';
 import { GROWTH_DRAFT_KINDS } from './growth-drafts';
+import { OUTREACH_CLOSE_REASONS, OUTREACH_KINDS } from './outreach';
 import { SEARCH_CONSOLE_STATES } from './search-console';
 import type { Actor } from './actors';
 
@@ -364,6 +365,27 @@ export const EVENT_REGISTRY = {
     payload: z.strictObject({ kind: z.enum(PARTY_KINDS), createdFrom: z.enum(PARTY_SOURCES) }),
   },
   'party.name_confirmed': { subject: 'parties', version: 1, payload: none },
+  /**
+   * The outreach skill's record of a prospect (HAO-1113 piece 7), on the party. A prospect's stage is
+   * read from these and the record around them, never stored: a prospect was taken up, a message went,
+   * the file was handed to a person's call, or it closed. Ids and closed words only.
+   */
+  'outreach.prospect_added': {
+    subject: 'parties',
+    version: 1,
+    payload: z.strictObject({ kind: z.enum(OUTREACH_KINDS), referredByPartyId: id.optional() }),
+  },
+  'outreach.messaged': {
+    subject: 'parties',
+    version: 1,
+    payload: z.strictObject({ step: z.union([z.literal(1), z.literal(2)]) }),
+  },
+  'outreach.call_handed': { subject: 'parties', version: 1, payload: z.strictObject({ exceptionId: id }) },
+  'outreach.closed': {
+    subject: 'parties',
+    version: 1,
+    payload: z.strictObject({ reason: z.enum(OUTREACH_CLOSE_REASONS) }),
+  },
   'party.identifier_added': {
     subject: 'party_identifiers',
     version: 1,

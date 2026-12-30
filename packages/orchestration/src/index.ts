@@ -229,6 +229,9 @@ export {
   readReviewUrl,
   setReviewUrl,
   REVIEW_URL_SETTING,
+  readOutreachEnabled,
+  setOutreachEnabled,
+  OUTREACH_SETTING,
 } from './settings';
 export {
   confirmJobFile,
@@ -590,6 +593,7 @@ export {
 } from './commitment-sync';
 export * from './growth-drafts';
 export * from './growth-skill';
+export * from './outreach';
 export * from './page-records';
 export * from './search-console';
 export {

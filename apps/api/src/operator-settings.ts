@@ -29,6 +29,7 @@ import { MoneySettingError, setMoneySetting } from '@handy-os/money';
 import {
   MatchingSettingError,
   setUpkeepScoreEnabled,
+  setOutreachEnabled,
   QuoteWaitSettingError,
   setAllocationSetting,
   setHandBackMinutes,
@@ -312,6 +313,17 @@ export const OPERATOR_SETTINGS: readonly SettingRule[] = [
       'the https link the aftercare skill sends once to a customer whose job went well, to leave a review; empty clears it and the ask stands down',
     blank: true,
     write: (scope, value, by) => setReviewUrl(scope, value, by),
+  },
+  {
+    key: 'outreach.enabled',
+    kind: 'switch',
+    about:
+      'the outreach skill on (true) or off (false): it emails past customers, partners and referred friends from its own clock',
+    write: (scope, value, by) => setOutreachEnabled(scope, value, by),
+    warning: (value) =>
+      value === true
+        ? 'On, the agent emails past customers whose last job ended long ago, and anyone a person adds as a partner or a referral, five new people a day at most. Each message goes through the marketing gate, which refuses anyone who stopped us or never agreed.'
+        : null,
   },
   {
     key: 'matching.offer_timeout_minutes',
