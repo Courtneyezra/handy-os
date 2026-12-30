@@ -1597,7 +1597,9 @@
       "parentId": null,
       "error": null,
       "flag": null,
-      "metadata": {}
+      "metadata": {},
+      "startedAt": "2026-12-30T21:08:14.243Z",
+      "endedAt": "2026-12-30T21:08:14.982Z"
     },
     {
       "id": "c457be72db4d2c07",
@@ -1609,7 +1611,9 @@
       "flag": null,
       "metadata": {
         "handy.cost_pence": 0
-      }
+      },
+      "startedAt": "2026-12-30T21:08:14.495Z",
+      "endedAt": "2026-12-30T21:08:14.501Z"
     },
     {
       "id": "8424811af313ef4c",
@@ -1619,7 +1623,9 @@
       "parentId": "de7175269db8e28c",
       "error": null,
       "flag": null,
-      "metadata": {}
+      "metadata": {},
+      "startedAt": "2026-12-30T21:08:14.650Z",
+      "endedAt": "2026-12-30T21:08:14.784Z"
     },
     {
       "id": "1a50a0e450643b4d",
@@ -1631,7 +1637,9 @@
       "flag": null,
       "metadata": {
         "handy.cost_pence": 0
-      }
+      },
+      "startedAt": "2026-12-30T21:08:14.652Z",
+      "endedAt": "2026-12-30T21:08:14.664Z"
     },
     {
       "id": "2369d0d84d80a7e7",
@@ -1641,7 +1649,9 @@
       "parentId": null,
       "error": null,
       "flag": null,
-      "metadata": {}
+      "metadata": {},
+      "startedAt": "2026-12-30T21:08:15.031Z",
+      "endedAt": "2026-12-30T21:08:16.563Z"
     },
     {
       "id": "e875114f3d9703c1",
@@ -1653,7 +1663,9 @@
       "flag": null,
       "metadata": {
         "handy.cost_pence": 0
-      }
+      },
+      "startedAt": "2026-12-30T21:08:15.193Z",
+      "endedAt": "2026-12-30T21:08:15.194Z"
     },
     {
       "id": "c927c2286e483955",
@@ -1665,7 +1677,9 @@
       "flag": null,
       "metadata": {
         "handy.cost_pence": 0
-      }
+      },
+      "startedAt": "2026-12-30T21:08:15.286Z",
+      "endedAt": "2026-12-30T21:08:15.286Z"
     },
     {
       "id": "2366fd0c42880adb",
@@ -1675,7 +1689,9 @@
       "parentId": "2369d0d84d80a7e7",
       "error": null,
       "flag": null,
-      "metadata": {}
+      "metadata": {},
+      "startedAt": "2026-12-30T21:08:15.433Z",
+      "endedAt": "2026-12-30T21:08:15.452Z"
     },
     {
       "id": "cfa8e6a0c6b80fbe",
@@ -1687,7 +1703,9 @@
       "flag": null,
       "metadata": {
         "handy.cost_pence": 0
-      }
+      },
+      "startedAt": "2026-12-30T21:08:15.433Z",
+      "endedAt": "2026-12-30T21:08:15.435Z"
     },
     {
       "id": "41530b96b765808a",
@@ -1716,7 +1734,9 @@
         "summary": "lead agent: update_brief, send_message",
         "note": "lead agent: The scripted desk answered the turn."
       },
-      "metadata": {}
+      "metadata": {},
+      "startedAt": "2026-12-30T21:08:15.548Z",
+      "endedAt": "2026-12-30T21:08:16.303Z"
     },
     {
       "id": "8da9973fbfc18032",
@@ -1726,7 +1746,9 @@
       "parentId": "41530b96b765808a",
       "error": null,
       "flag": null,
-      "metadata": {}
+      "metadata": {},
+      "startedAt": "2026-12-30T21:08:15.566Z",
+      "endedAt": "2026-12-30T21:08:15.617Z"
     },
     {
       "id": "c73434cae922a441",
@@ -1738,7 +1760,9 @@
       "flag": null,
       "metadata": {
         "handy.cost_pence": 0
-      }
+      },
+      "startedAt": "2026-12-30T21:08:15.602Z",
+      "endedAt": "2026-12-30T21:08:15.605Z"
     },
     {
       "id": "f0dfe6e6b31368e8",
@@ -1750,7 +1774,9 @@
       "flag": null,
       "metadata": {
         "handy.cost_pence": 0
-      }
+      },
+      "startedAt": "2026-12-30T21:08:15.846Z",
+      "endedAt": "2026-12-30T21:08:15.847Z"
     },
     {
       "id": "212e0f42a02bcc60",
@@ -1762,7 +1788,9 @@
       "flag": null,
       "metadata": {
         "handy.cost_pence": 0
-      }
+      },
+      "startedAt": "2026-12-30T21:08:15.881Z",
+      "endedAt": "2026-12-30T21:08:15.916Z"
     },
     {
       "id": "bc5dd283b2e037b6",
@@ -1807,7 +1835,9 @@
           "category": "odd_jobs"
         }
       },
-      "metadata": {}
+      "metadata": {},
+      "startedAt": "2026-12-30T21:08:15.917Z",
+      "endedAt": "2026-12-30T21:08:15.923Z"
     },
     {
       "id": "1c4ee8cb17e4f3a0",
@@ -1822,7 +1852,9 @@
         "preconditions": ["contact_identity"],
         "reason": null
       },
-      "metadata": {}
+      "metadata": {},
+      "startedAt": "2026-12-30T21:08:15.924Z",
+      "endedAt": "2026-12-30T21:08:15.924Z"
     },
     {
       "id": "1f8c1e375efc10d3",
@@ -1849,7 +1881,9 @@
           "questions": 1
         }
       },
-      "metadata": {}
+      "metadata": {},
+      "startedAt": "2026-12-30T21:08:15.927Z",
+      "endedAt": "2026-12-30T21:08:16.075Z"
     },
     {
       "id": "d39b0a5bdfb53eda",
@@ -1864,7 +1898,9 @@
         "preconditions": ["contact_identity"],
         "reason": null
       },
-      "metadata": {}
+      "metadata": {},
+      "startedAt": "2026-12-30T21:08:16.076Z",
+      "endedAt": "2026-12-30T21:08:16.076Z"
     },
     {
       "id": "20717957c92c76ed",
@@ -1876,7 +1912,9 @@
       "flag": null,
       "metadata": {
         "handy.cost_pence": 0
-      }
+      },
+      "startedAt": "2026-12-30T21:08:16.076Z",
+      "endedAt": "2026-12-30T21:08:16.079Z"
     },
     {
       "id": "a238c3e878819e38",
@@ -1888,7 +1926,9 @@
       "flag": null,
       "metadata": {
         "handy.cost_pence": 0
-      }
+      },
+      "startedAt": "2026-12-30T21:08:16.082Z",
+      "endedAt": "2026-12-30T21:08:16.083Z"
     },
     {
       "id": "b63ba840c782b717",
@@ -1910,7 +1950,9 @@
         "refused": "the reply this turn still asks the customer something: the case is not ready while a question is open",
         "result": null
       },
-      "metadata": {}
+      "metadata": {},
+      "startedAt": "2026-12-30T21:08:16.088Z",
+      "endedAt": "2026-12-30T21:08:16.090Z"
     },
     {
       "id": "4d5098877066f5e5",
@@ -1925,7 +1967,9 @@
         "preconditions": ["contact_identity"],
         "reason": "the reply this turn still asks the customer something: the case is not ready while a question is open"
       },
-      "metadata": {}
+      "metadata": {},
+      "startedAt": "2026-12-30T21:08:16.090Z",
+      "endedAt": "2026-12-30T21:08:16.090Z"
     },
     {
       "id": "17665427e00eac8d",
@@ -1946,7 +1990,9 @@
         "delivered": true,
         "turnId": "1785ab13-231c-4a14-832b-eef6f7aadea1"
       },
-      "metadata": {}
+      "metadata": {},
+      "startedAt": "2026-12-30T21:08:16.157Z",
+      "endedAt": "2026-12-30T21:08:16.274Z"
     },
     {
       "id": "83e486597f6ccec7",
@@ -1956,7 +2002,9 @@
       "parentId": null,
       "error": null,
       "flag": null,
-      "metadata": {}
+      "metadata": {},
+      "startedAt": "2026-12-30T21:08:16.622Z",
+      "endedAt": "2026-12-30T21:08:17.683Z"
     },
     {
       "id": "89ffc4f6f5a7dc13",
@@ -1968,7 +2016,9 @@
       "flag": null,
       "metadata": {
         "handy.cost_pence": 0
-      }
+      },
+      "startedAt": "2026-12-30T21:08:16.817Z",
+      "endedAt": "2026-12-30T21:08:16.817Z"
     },
     {
       "id": "bb1e291ee002f3a2",
@@ -1978,7 +2028,9 @@
       "parentId": "83e486597f6ccec7",
       "error": null,
       "flag": null,
-      "metadata": {}
+      "metadata": {},
+      "startedAt": "2026-12-30T21:08:17.038Z",
+      "endedAt": "2026-12-30T21:08:17.040Z"
     },
     {
       "id": "4257b045a194de7f",
@@ -1990,7 +2042,9 @@
       "flag": null,
       "metadata": {
         "handy.cost_pence": 0
-      }
+      },
+      "startedAt": "2026-12-30T21:08:17.038Z",
+      "endedAt": "2026-12-30T21:08:17.038Z"
     },
     {
       "id": "dc04bf17cc6ca86c",
@@ -2019,7 +2073,9 @@
         "summary": "lead agent: update_brief, send_message",
         "note": "lead agent: The scripted desk answered the turn."
       },
-      "metadata": {}
+      "metadata": {},
+      "startedAt": "2026-12-30T21:08:17.120Z",
+      "endedAt": "2026-12-30T21:08:17.572Z"
     },
     {
       "id": "a3d5c068412fad2f",
@@ -2029,7 +2085,9 @@
       "parentId": "dc04bf17cc6ca86c",
       "error": null,
       "flag": null,
-      "metadata": {}
+      "metadata": {},
+      "startedAt": "2026-12-30T21:08:17.128Z",
+      "endedAt": "2026-12-30T21:08:17.141Z"
     },
     {
       "id": "aef110dc523a303b",
@@ -2041,7 +2099,9 @@
       "flag": null,
       "metadata": {
         "handy.cost_pence": 0
-      }
+      },
+      "startedAt": "2026-12-30T21:08:17.137Z",
+      "endedAt": "2026-12-30T21:08:17.138Z"
     },
     {
       "id": "dc915b925119ac96",
@@ -2053,7 +2113,9 @@
       "flag": null,
       "metadata": {
         "handy.cost_pence": 0
-      }
+      },
+      "startedAt": "2026-12-30T21:08:17.233Z",
+      "endedAt": "2026-12-30T21:08:17.234Z"
     },
     {
       "id": "acc33e93535ed010",
@@ -2065,7 +2127,9 @@
       "flag": null,
       "metadata": {
         "handy.cost_pence": 0
-      }
+      },
+      "startedAt": "2026-12-30T21:08:17.250Z",
+      "endedAt": "2026-12-30T21:08:17.276Z"
     },
     {
       "id": "587d572b54312c5d",
@@ -2111,7 +2175,9 @@
           "settled_questions": ["q3.1"]
         }
       },
-      "metadata": {}
+      "metadata": {},
+      "startedAt": "2026-12-30T21:08:17.277Z",
+      "endedAt": "2026-12-30T21:08:17.279Z"
     },
     {
       "id": "45cb041c1e48d9a1",
@@ -2126,7 +2192,9 @@
         "preconditions": ["contact_identity"],
         "reason": null
       },
-      "metadata": {}
+      "metadata": {},
+      "startedAt": "2026-12-30T21:08:17.279Z",
+      "endedAt": "2026-12-30T21:08:17.279Z"
     },
     {
       "id": "c8e049a0f1a7828d",
@@ -2153,7 +2221,9 @@
           "questions": 0
         }
       },
-      "metadata": {}
+      "metadata": {},
+      "startedAt": "2026-12-30T21:08:17.280Z",
+      "endedAt": "2026-12-30T21:08:17.305Z"
     },
     {
       "id": "4014d0513ccc8a48",
@@ -2168,7 +2238,9 @@
         "preconditions": ["contact_identity"],
         "reason": null
       },
-      "metadata": {}
+      "metadata": {},
+      "startedAt": "2026-12-30T21:08:17.306Z",
+      "endedAt": "2026-12-30T21:08:17.306Z"
     },
     {
       "id": "cd99eddcfbc34a51",
@@ -2180,7 +2252,9 @@
       "flag": null,
       "metadata": {
         "handy.cost_pence": 0
-      }
+      },
+      "startedAt": "2026-12-30T21:08:17.307Z",
+      "endedAt": "2026-12-30T21:08:17.308Z"
     },
     {
       "id": "ba518b17b82951f3",
@@ -2202,7 +2276,9 @@
         "refused": "the gate does not pass yet: missing customer_supplies_materials, tv_size_in__8321521afd3d3a08, wall_type__8321521afd3d3a08, job_details__93a8e74655b248fc. If your reading of the latest customer message is an explicit inability to answer after an earlier question, cite that latest message and record the missing field as \"not known\" with update_brief for the handyman to check on arrival, then move to ready",
         "result": null
       },
-      "metadata": {}
+      "metadata": {},
+      "startedAt": "2026-12-30T21:08:17.308Z",
+      "endedAt": "2026-12-30T21:08:17.310Z"
     },
     {
       "id": "b42bf37336649c7b",
@@ -2217,7 +2293,9 @@
         "preconditions": ["contact_identity"],
         "reason": "the gate does not pass yet: missing customer_supplies_materials, tv_size_in__8321521afd3d3a08, wall_type__8321521afd3d3a08, job_details__93a8e74655b248fc. If your reading of the latest customer message is an explicit inability to answer after an earlier question, cite that latest message and record the missing field as \"not known\" with update_brief for the handyman to check on arrival, then move to ready"
       },
-      "metadata": {}
+      "metadata": {},
+      "startedAt": "2026-12-30T21:08:17.310Z",
+      "endedAt": "2026-12-30T21:08:17.310Z"
     },
     {
       "id": "0da52f12664d80dd",
@@ -2238,7 +2316,9 @@
         "delivered": true,
         "turnId": "1e43f3b3-f110-4d0e-b81b-6ef01b7c2fbe"
       },
-      "metadata": {}
+      "metadata": {},
+      "startedAt": "2026-12-30T21:08:17.375Z",
+      "endedAt": "2026-12-30T21:08:17.527Z"
     },
     {
       "id": "5e9f1e6cebec92cb",
@@ -2248,7 +2328,9 @@
       "parentId": null,
       "error": null,
       "flag": null,
-      "metadata": {}
+      "metadata": {},
+      "startedAt": "2026-12-30T21:08:17.719Z",
+      "endedAt": "2026-12-30T21:08:18.774Z"
     },
     {
       "id": "88803f677259020d",
@@ -2260,7 +2342,9 @@
       "flag": null,
       "metadata": {
         "handy.cost_pence": 0
-      }
+      },
+      "startedAt": "2026-12-30T21:08:18.040Z",
+      "endedAt": "2026-12-30T21:08:18.040Z"
     },
     {
       "id": "0dfe6038bd1947bc",
@@ -2270,7 +2354,9 @@
       "parentId": "5e9f1e6cebec92cb",
       "error": null,
       "flag": null,
-      "metadata": {}
+      "metadata": {},
+      "startedAt": "2026-12-30T21:08:18.175Z",
+      "endedAt": "2026-12-30T21:08:18.177Z"
     },
     {
       "id": "72ad5d84b090d012",
@@ -2282,7 +2368,9 @@
       "flag": null,
       "metadata": {
         "handy.cost_pence": 0
-      }
+      },
+      "startedAt": "2026-12-30T21:08:18.175Z",
+      "endedAt": "2026-12-30T21:08:18.175Z"
     },
     {
       "id": "4a34d6a7900553ea",
@@ -2320,7 +2408,9 @@
         "summary": "lead agent: update_brief, send_message",
         "note": "lead agent: The scripted desk answered the turn."
       },
-      "metadata": {}
+      "metadata": {},
+      "startedAt": "2026-12-30T21:08:18.256Z",
+      "endedAt": "2026-12-30T21:08:18.677Z"
     },
     {
       "id": "a56bd0c0f8585bc6",
@@ -2330,7 +2420,9 @@
       "parentId": "4a34d6a7900553ea",
       "error": null,
       "flag": null,
-      "metadata": {}
+      "metadata": {},
+      "startedAt": "2026-12-30T21:08:18.263Z",
+      "endedAt": "2026-12-30T21:08:18.266Z"
     },
     {
       "id": "5e69dd2a74a4b9ec",
@@ -2342,7 +2434,9 @@
       "flag": null,
       "metadata": {
         "handy.cost_pence": 0
-      }
+      },
+      "startedAt": "2026-12-30T21:08:18.264Z",
+      "endedAt": "2026-12-30T21:08:18.264Z"
     },
     {
       "id": "99cf9b07d655c49d",
@@ -2421,7 +2515,9 @@
           "turnId": "ecc9d4d0-8d9e-4b1d-9be4-9cc9fb4d284c"
         }
       },
-      "metadata": {}
+      "metadata": {},
+      "startedAt": "2026-12-30T21:08:18.318Z",
+      "endedAt": "2026-12-30T21:08:18.329Z"
     },
     {
       "id": "b7040115c25bcd44",
@@ -2433,7 +2529,9 @@
       "flag": null,
       "metadata": {
         "handy.cost_pence": 0
-      }
+      },
+      "startedAt": "2026-12-30T21:08:18.394Z",
+      "endedAt": "2026-12-30T21:08:18.394Z"
     },
     {
       "id": "c73e4d87799ddd19",
@@ -2445,7 +2543,9 @@
       "flag": null,
       "metadata": {
         "handy.cost_pence": 0
-      }
+      },
+      "startedAt": "2026-12-30T21:08:18.405Z",
+      "endedAt": "2026-12-30T21:08:18.413Z"
     },
     {
       "id": "1671dd480740c0c5",
@@ -2490,7 +2590,9 @@
           "category": "odd_jobs"
         }
       },
-      "metadata": {}
+      "metadata": {},
+      "startedAt": "2026-12-30T21:08:18.415Z",
+      "endedAt": "2026-12-30T21:08:18.416Z"
     },
     {
       "id": "4d03cb6ac6b42f02",
@@ -2505,7 +2607,9 @@
         "preconditions": ["contact_identity"],
         "reason": null
       },
-      "metadata": {}
+      "metadata": {},
+      "startedAt": "2026-12-30T21:08:18.416Z",
+      "endedAt": "2026-12-30T21:08:18.416Z"
     },
     {
       "id": "dedc5b4a8b9fd529",
@@ -2532,7 +2636,9 @@
           "questions": 1
         }
       },
-      "metadata": {}
+      "metadata": {},
+      "startedAt": "2026-12-30T21:08:18.417Z",
+      "endedAt": "2026-12-30T21:08:18.448Z"
     },
     {
       "id": "017bc0a57aee4a05",
@@ -2547,7 +2653,9 @@
         "preconditions": ["contact_identity"],
         "reason": null
       },
-      "metadata": {}
+      "metadata": {},
+      "startedAt": "2026-12-30T21:08:18.448Z",
+      "endedAt": "2026-12-30T21:08:18.448Z"
     },
     {
       "id": "d72188bc523bcb6c",
@@ -2559,7 +2667,9 @@
       "flag": null,
       "metadata": {
         "handy.cost_pence": 0
-      }
+      },
+      "startedAt": "2026-12-30T21:08:18.449Z",
+      "endedAt": "2026-12-30T21:08:18.450Z"
     },
     {
       "id": "20a4b6c5b3f6fbb3",
@@ -2581,7 +2691,9 @@
         "refused": "the reply this turn still asks the customer something: the case is not ready while a question is open",
         "result": null
       },
-      "metadata": {}
+      "metadata": {},
+      "startedAt": "2026-12-30T21:08:18.451Z",
+      "endedAt": "2026-12-30T21:08:18.451Z"
     },
     {
       "id": "0bad9e4ffe7fb0c3",
@@ -2596,7 +2708,9 @@
         "preconditions": ["contact_identity"],
         "reason": "the reply this turn still asks the customer something: the case is not ready while a question is open"
       },
-      "metadata": {}
+      "metadata": {},
+      "startedAt": "2026-12-30T21:08:18.451Z",
+      "endedAt": "2026-12-30T21:08:18.451Z"
     },
     {
       "id": "1d6f9c587cc911bb",
@@ -2617,7 +2731,9 @@
         "delivered": true,
         "turnId": "3a0e2189-efe8-42be-aac1-20d6d617cc98"
       },
-      "metadata": {}
+      "metadata": {},
+      "startedAt": "2026-12-30T21:08:18.530Z",
+      "endedAt": "2026-12-30T21:08:18.650Z"
     },
     {
       "id": "38f84470eb5ba6ef",
@@ -2627,7 +2743,9 @@
       "parentId": null,
       "error": null,
       "flag": null,
-      "metadata": {}
+      "metadata": {},
+      "startedAt": "2026-12-30T21:08:18.799Z",
+      "endedAt": "2026-12-30T21:08:19.635Z"
     },
     {
       "id": "1c53828e045b3f50",
@@ -2639,7 +2757,9 @@
       "flag": null,
       "metadata": {
         "handy.cost_pence": 0
-      }
+      },
+      "startedAt": "2026-12-30T21:08:18.962Z",
+      "endedAt": "2026-12-30T21:08:18.962Z"
     },
     {
       "id": "8cc474c9f38b7115",
@@ -2649,7 +2769,9 @@
       "parentId": "38f84470eb5ba6ef",
       "error": null,
       "flag": null,
-      "metadata": {}
+      "metadata": {},
+      "startedAt": "2026-12-30T21:08:19.135Z",
+      "endedAt": "2026-12-30T21:08:19.136Z"
     },
     {
       "id": "56f4e5d9931b3e20",
@@ -2661,7 +2783,9 @@
       "flag": null,
       "metadata": {
         "handy.cost_pence": 0
-      }
+      },
+      "startedAt": "2026-12-30T21:08:19.136Z",
+      "endedAt": "2026-12-30T21:08:19.136Z"
     },
     {
       "id": "5565aa3e90cc33e1",
@@ -2687,7 +2811,9 @@
         "summary": "lead agent: update_brief, send_message",
         "note": "lead agent: The scripted desk answered the turn."
       },
-      "metadata": {}
+      "metadata": {},
+      "startedAt": "2026-12-30T21:08:19.209Z",
+      "endedAt": "2026-12-30T21:08:19.540Z"
     },
     {
       "id": "92e423ce1ad79859",
@@ -2697,7 +2823,9 @@
       "parentId": "5565aa3e90cc33e1",
       "error": null,
       "flag": null,
-      "metadata": {}
+      "metadata": {},
+      "startedAt": "2026-12-30T21:08:19.217Z",
+      "endedAt": "2026-12-30T21:08:19.218Z"
     },
     {
       "id": "8bd7880721679e5d",
@@ -2709,7 +2837,9 @@
       "flag": null,
       "metadata": {
         "handy.cost_pence": 0
-      }
+      },
+      "startedAt": "2026-12-30T21:08:19.217Z",
+      "endedAt": "2026-12-30T21:08:19.217Z"
     },
     {
       "id": "7db89fafc909e137",
@@ -2721,7 +2851,9 @@
       "flag": null,
       "metadata": {
         "handy.cost_pence": 0
-      }
+      },
+      "startedAt": "2026-12-30T21:08:19.295Z",
+      "endedAt": "2026-12-30T21:08:19.295Z"
     },
     {
       "id": "4d3f83fb020590f3",
@@ -2733,7 +2865,9 @@
       "flag": null,
       "metadata": {
         "handy.cost_pence": 0
-      }
+      },
+      "startedAt": "2026-12-30T21:08:19.309Z",
+      "endedAt": "2026-12-30T21:08:19.315Z"
     },
     {
       "id": "0e0a094d2ff42647",
@@ -2793,7 +2927,9 @@
           "settled_questions": ["q7.1"]
         }
       },
-      "metadata": {}
+      "metadata": {},
+      "startedAt": "2026-12-30T21:08:19.317Z",
+      "endedAt": "2026-12-30T21:08:19.319Z"
     },
     {
       "id": "9d8d39082ec2ec7e",
@@ -2808,7 +2944,9 @@
         "preconditions": ["contact_identity"],
         "reason": null
       },
-      "metadata": {}
+      "metadata": {},
+      "startedAt": "2026-12-30T21:08:19.319Z",
+      "endedAt": "2026-12-30T21:08:19.319Z"
     },
     {
       "id": "aa7ce6052115230b",
@@ -2835,7 +2973,9 @@
           "questions": 1
         }
       },
-      "metadata": {}
+      "metadata": {},
+      "startedAt": "2026-12-30T21:08:19.321Z",
+      "endedAt": "2026-12-30T21:08:19.347Z"
     },
     {
       "id": "8f2889d235985a71",
@@ -2850,7 +2990,9 @@
         "preconditions": ["contact_identity"],
         "reason": null
       },
-      "metadata": {}
+      "metadata": {},
+      "startedAt": "2026-12-30T21:08:19.347Z",
+      "endedAt": "2026-12-30T21:08:19.347Z"
     },
     {
       "id": "30bdd7146e4626e6",
@@ -2862,7 +3004,9 @@
       "flag": null,
       "metadata": {
         "handy.cost_pence": 0
-      }
+      },
+      "startedAt": "2026-12-30T21:08:19.348Z",
+      "endedAt": "2026-12-30T21:08:19.349Z"
     },
     {
       "id": "f51e4a719c594224",
@@ -2884,7 +3028,9 @@
         "refused": "the reply this turn still asks the customer something: the case is not ready while a question is open",
         "result": null
       },
-      "metadata": {}
+      "metadata": {},
+      "startedAt": "2026-12-30T21:08:19.350Z",
+      "endedAt": "2026-12-30T21:08:19.350Z"
     },
     {
       "id": "d01271d18ac43a96",
@@ -2899,7 +3045,9 @@
         "preconditions": ["contact_identity"],
         "reason": "the reply this turn still asks the customer something: the case is not ready while a question is open"
       },
-      "metadata": {}
+      "metadata": {},
+      "startedAt": "2026-12-30T21:08:19.350Z",
+      "endedAt": "2026-12-30T21:08:19.350Z"
     },
     {
       "id": "4c6ab1232de48b54",
@@ -2917,7 +3065,9 @@
         "delivered": true,
         "turnId": "cd8b898e-8b81-4350-9c26-ed603f295ea9"
       },
-      "metadata": {}
+      "metadata": {},
+      "startedAt": "2026-12-30T21:08:19.401Z",
+      "endedAt": "2026-12-30T21:08:19.516Z"
     },
     {
       "id": "dedebf90bd801d3b",
@@ -2927,7 +3077,9 @@
       "parentId": null,
       "error": null,
       "flag": null,
-      "metadata": {}
+      "metadata": {},
+      "startedAt": "2026-12-30T21:08:19.669Z",
+      "endedAt": "2026-12-30T21:08:20.580Z"
     },
     {
       "id": "f1767885af8b5175",
@@ -2939,7 +3091,9 @@
       "flag": null,
       "metadata": {
         "handy.cost_pence": 0
-      }
+      },
+      "startedAt": "2026-12-30T21:08:19.837Z",
+      "endedAt": "2026-12-30T21:08:19.837Z"
     },
     {
       "id": "04f2ddb2e14cb728",
@@ -2949,7 +3103,9 @@
       "parentId": "dedebf90bd801d3b",
       "error": null,
       "flag": null,
-      "metadata": {}
+      "metadata": {},
+      "startedAt": "2026-12-30T21:08:20.006Z",
+      "endedAt": "2026-12-30T21:08:20.007Z"
     },
     {
       "id": "60fa6309cb9e3998",
@@ -2961,7 +3117,9 @@
       "flag": null,
       "metadata": {
         "handy.cost_pence": 0
-      }
+      },
+      "startedAt": "2026-12-30T21:08:20.006Z",
+      "endedAt": "2026-12-30T21:08:20.006Z"
     },
     {
       "id": "061b1bba5aeea9be",
@@ -2987,7 +3145,9 @@
         "summary": "lead agent: update_brief, send_message",
         "note": "lead agent: The scripted desk answered the turn."
       },
-      "metadata": {}
+      "metadata": {},
+      "startedAt": "2026-12-30T21:08:20.085Z",
+      "endedAt": "2026-12-30T21:08:20.465Z"
     },
     {
       "id": "31d1a2c69df0396e",
@@ -2997,7 +3157,9 @@
       "parentId": "061b1bba5aeea9be",
       "error": null,
       "flag": null,
-      "metadata": {}
+      "metadata": {},
+      "startedAt": "2026-12-30T21:08:20.095Z",
+      "endedAt": "2026-12-30T21:08:20.096Z"
     },
     {
       "id": "64a62a0f6e5b838d",
@@ -3009,7 +3171,9 @@
       "flag": null,
       "metadata": {
         "handy.cost_pence": 0
-      }
+      },
+      "startedAt": "2026-12-30T21:08:20.095Z",
+      "endedAt": "2026-12-30T21:08:20.095Z"
     },
     {
       "id": "ebfb9e39160646af",
@@ -3021,7 +3185,9 @@
       "flag": null,
       "metadata": {
         "handy.cost_pence": 0
-      }
+      },
+      "startedAt": "2026-12-30T21:08:20.187Z",
+      "endedAt": "2026-12-30T21:08:20.187Z"
     },
     {
       "id": "8c5cbcc3807c13cc",
@@ -3033,7 +3199,9 @@
       "flag": null,
       "metadata": {
         "handy.cost_pence": 0
-      }
+      },
+      "startedAt": "2026-12-30T21:08:20.199Z",
+      "endedAt": "2026-12-30T21:08:20.205Z"
     },
     {
       "id": "613d7d25664383b4",
@@ -3139,7 +3307,9 @@
           "settled_questions": ["q9.1"]
         }
       },
-      "metadata": {}
+      "metadata": {},
+      "startedAt": "2026-12-30T21:08:20.209Z",
+      "endedAt": "2026-12-30T21:08:20.211Z"
     },
     {
       "id": "da2f9edc5ba443b8",
@@ -3154,7 +3324,9 @@
         "preconditions": ["contact_identity"],
         "reason": null
       },
-      "metadata": {}
+      "metadata": {},
+      "startedAt": "2026-12-30T21:08:20.211Z",
+      "endedAt": "2026-12-30T21:08:20.211Z"
     },
     {
       "id": "c561b576e7c114f4",
@@ -3181,7 +3353,9 @@
           "questions": 1
         }
       },
-      "metadata": {}
+      "metadata": {},
+      "startedAt": "2026-12-30T21:08:20.214Z",
+      "endedAt": "2026-12-30T21:08:20.244Z"
     },
     {
       "id": "4b023e505402d562",
@@ -3196,7 +3370,9 @@
         "preconditions": ["contact_identity"],
         "reason": null
       },
-      "metadata": {}
+      "metadata": {},
+      "startedAt": "2026-12-30T21:08:20.244Z",
+      "endedAt": "2026-12-30T21:08:20.244Z"
     },
     {
       "id": "759b9056d45f1569",
@@ -3208,7 +3384,9 @@
       "flag": null,
       "metadata": {
         "handy.cost_pence": 0
-      }
+      },
+      "startedAt": "2026-12-30T21:08:20.244Z",
+      "endedAt": "2026-12-30T21:08:20.246Z"
     },
     {
       "id": "5413256a0dacf11c",
@@ -3230,7 +3408,9 @@
         "refused": "the reply this turn still asks the customer something: the case is not ready while a question is open",
         "result": null
       },
-      "metadata": {}
+      "metadata": {},
+      "startedAt": "2026-12-30T21:08:20.248Z",
+      "endedAt": "2026-12-30T21:08:20.249Z"
     },
     {
       "id": "a470485ac3bbbc56",
@@ -3245,7 +3425,9 @@
         "preconditions": ["contact_identity"],
         "reason": "the reply this turn still asks the customer something: the case is not ready while a question is open"
       },
-      "metadata": {}
+      "metadata": {},
+      "startedAt": "2026-12-30T21:08:20.249Z",
+      "endedAt": "2026-12-30T21:08:20.249Z"
     },
     {
       "id": "63279487f4ade6b1",
@@ -3263,7 +3445,9 @@
         "delivered": true,
         "turnId": "20255234-6ced-421f-bcdd-f5981e0e5c33"
       },
-      "metadata": {}
+      "metadata": {},
+      "startedAt": "2026-12-30T21:08:20.307Z",
+      "endedAt": "2026-12-30T21:08:20.428Z"
     },
     {
       "id": "703d83a00f555720",
@@ -3273,7 +3457,9 @@
       "parentId": null,
       "error": null,
       "flag": null,
-      "metadata": {}
+      "metadata": {},
+      "startedAt": "2026-12-30T21:08:20.613Z",
+      "endedAt": "2026-12-30T21:08:22.729Z"
     },
     {
       "id": "b4d88dd9d19235b1",
@@ -3285,7 +3471,9 @@
       "flag": null,
       "metadata": {
         "handy.cost_pence": 0
-      }
+      },
+      "startedAt": "2026-12-30T21:08:20.797Z",
+      "endedAt": "2026-12-30T21:08:20.797Z"
     },
     {
       "id": "ee94aba34e496c5c",
@@ -3295,7 +3483,9 @@
       "parentId": "703d83a00f555720",
       "error": null,
       "flag": null,
-      "metadata": {}
+      "metadata": {},
+      "startedAt": "2026-12-30T21:08:20.984Z",
+      "endedAt": "2026-12-30T21:08:20.985Z"
     },
     {
       "id": "bbf1a148d29f1745",
@@ -3307,7 +3497,9 @@
       "flag": null,
       "metadata": {
         "handy.cost_pence": 0
-      }
+      },
+      "startedAt": "2026-12-30T21:08:20.984Z",
+      "endedAt": "2026-12-30T21:08:20.984Z"
     },
     {
       "id": "d91a9c795f45beb2",
@@ -3335,7 +3527,9 @@
         "summary": "lead agent: update_brief, transition, send_message",
         "note": "lead agent: the quote went as the reply"
       },
-      "metadata": {}
+      "metadata": {},
+      "startedAt": "2026-12-30T21:08:21.075Z",
+      "endedAt": "2026-12-30T21:08:22.406Z"
     },
     {
       "id": "81329e0a4b3281b2",
@@ -3345,7 +3539,9 @@
       "parentId": "d91a9c795f45beb2",
       "error": null,
       "flag": null,
-      "metadata": {}
+      "metadata": {},
+      "startedAt": "2026-12-30T21:08:21.084Z",
+      "endedAt": "2026-12-30T21:08:21.086Z"
     },
     {
       "id": "7cbd57a927e927ef",
@@ -3357,7 +3553,9 @@
       "flag": null,
       "metadata": {
         "handy.cost_pence": 0
-      }
+      },
+      "startedAt": "2026-12-30T21:08:21.085Z",
+      "endedAt": "2026-12-30T21:08:21.085Z"
     },
     {
       "id": "bff50fd66d553f55",
@@ -3369,7 +3567,9 @@
       "flag": null,
       "metadata": {
         "handy.cost_pence": 0
-      }
+      },
+      "startedAt": "2026-12-30T21:08:21.165Z",
+      "endedAt": "2026-12-30T21:08:21.166Z"
     },
     {
       "id": "37a70b14f9aebba0",
@@ -3381,7 +3581,9 @@
       "flag": null,
       "metadata": {
         "handy.cost_pence": 0
-      }
+      },
+      "startedAt": "2026-12-30T21:08:21.185Z",
+      "endedAt": "2026-12-30T21:08:21.194Z"
     },
     {
       "id": "1cf88d515a7d4991",
@@ -3500,7 +3702,9 @@
           "settled_questions": ["q11.1"]
         }
       },
-      "metadata": {}
+      "metadata": {},
+      "startedAt": "2026-12-30T21:08:21.201Z",
+      "endedAt": "2026-12-30T21:08:21.217Z"
     },
     {
       "id": "2d68e9a0eeb40e37",
@@ -3515,7 +3719,9 @@
         "preconditions": ["contact_identity"],
         "reason": null
       },
-      "metadata": {}
+      "metadata": {},
+      "startedAt": "2026-12-30T21:08:21.218Z",
+      "endedAt": "2026-12-30T21:08:21.218Z"
     },
     {
       "id": "c60e3ffa854c848c",
@@ -3538,7 +3744,9 @@
           "moved": "ready"
         }
       },
-      "metadata": {}
+      "metadata": {},
+      "startedAt": "2026-12-30T21:08:21.226Z",
+      "endedAt": "2026-12-30T21:08:21.237Z"
     },
     {
       "id": "3a1862f5bc2e7a08",
@@ -3553,7 +3761,9 @@
         "preconditions": ["contact_identity"],
         "reason": null
       },
-      "metadata": {}
+      "metadata": {},
+      "startedAt": "2026-12-30T21:08:21.237Z",
+      "endedAt": "2026-12-30T21:08:21.237Z"
     },
     {
       "id": "89529400b0a63217",
@@ -3580,7 +3790,9 @@
           "questions": 0
         }
       },
-      "metadata": {}
+      "metadata": {},
+      "startedAt": "2026-12-30T21:08:21.245Z",
+      "endedAt": "2026-12-30T21:08:21.283Z"
     },
     {
       "id": "37882a205e649e52",
@@ -3595,7 +3807,9 @@
         "preconditions": ["contact_identity"],
         "reason": null
       },
-      "metadata": {}
+      "metadata": {},
+      "startedAt": "2026-12-30T21:08:21.283Z",
+      "endedAt": "2026-12-30T21:08:21.283Z"
     },
     {
       "id": "ac02354c678690ac",
@@ -3607,7 +3821,9 @@
       "flag": null,
       "metadata": {
         "handy.cost_pence": 0
-      }
+      },
+      "startedAt": "2026-12-30T21:08:21.284Z",
+      "endedAt": "2026-12-30T21:08:21.285Z"
     },
     {
       "id": "8097f6763861a7c0",
@@ -3643,7 +3859,9 @@
         "note": "quoting: drafted 706de9d3-0e91-4648-90c4-83452a616976 for the assigned handyman",
         "tools": ["quoting.named_jobs"]
       },
-      "metadata": {}
+      "metadata": {},
+      "startedAt": "2026-12-30T21:08:21.318Z",
+      "endedAt": "2026-12-30T21:08:21.830Z"
     },
     {
       "id": "3ba684179edd46d7",
@@ -3655,7 +3873,9 @@
       "flag": null,
       "metadata": {
         "handy.cost_pence": 0
-      }
+      },
+      "startedAt": "2026-12-30T21:08:21.333Z",
+      "endedAt": "2026-12-30T21:08:21.336Z"
     },
     {
       "id": "bc7bc251ad6ed91e",
@@ -3674,7 +3894,9 @@
           "caseFileId": "2371367e-4747-4415-b27f-544a5e235064"
         }
       },
-      "metadata": {}
+      "metadata": {},
+      "startedAt": "2026-12-30T21:08:21.337Z",
+      "endedAt": "2026-12-30T21:08:21.341Z"
     },
     {
       "id": "710ccefeec679059",
@@ -3686,7 +3908,9 @@
       "flag": null,
       "metadata": {
         "handy.cost_pence": 0
-      }
+      },
+      "startedAt": "2026-12-30T21:08:21.495Z",
+      "endedAt": "2026-12-30T21:08:21.503Z"
     },
     {
       "id": "2fdee68ba098233a",
@@ -3734,7 +3958,9 @@
         "paymentOption": "deposit_then_balance",
         "chargesPence": [3900, 9000]
       },
-      "metadata": {}
+      "metadata": {},
+      "startedAt": "2026-12-30T21:08:21.639Z",
+      "endedAt": "2026-12-30T21:08:21.639Z"
     },
     {
       "id": "d9e8bb2d751aa1b0",
@@ -3782,7 +4008,9 @@
         "paymentOption": "pay_in_full",
         "chargesPence": [12513]
       },
-      "metadata": {}
+      "metadata": {},
+      "startedAt": "2026-12-30T21:08:21.640Z",
+      "endedAt": "2026-12-30T21:08:21.640Z"
     },
     {
       "id": "14c66519726983a9",
@@ -3830,7 +4058,9 @@
         "paymentOption": "pay_in_full",
         "chargesPence": [12513]
       },
-      "metadata": {}
+      "metadata": {},
+      "startedAt": "2026-12-30T21:08:21.641Z",
+      "endedAt": "2026-12-30T21:08:21.641Z"
     },
     {
       "id": "0fa41a631da5f0ff",
@@ -3878,7 +4108,9 @@
         "paymentOption": "deposit_then_balance",
         "chargesPence": [5000, 11800]
       },
-      "metadata": {}
+      "metadata": {},
+      "startedAt": "2026-12-30T21:08:21.642Z",
+      "endedAt": "2026-12-30T21:08:21.642Z"
     },
     {
       "id": "02b23425f3c553de",
@@ -3926,7 +4158,9 @@
         "paymentOption": "pay_in_full",
         "chargesPence": [16296]
       },
-      "metadata": {}
+      "metadata": {},
+      "startedAt": "2026-12-30T21:08:21.643Z",
+      "endedAt": "2026-12-30T21:08:21.643Z"
     },
     {
       "id": "fc3177e999a9a29d",
@@ -3974,7 +4208,9 @@
         "paymentOption": "deposit_then_balance",
         "chargesPence": [3900, 9000]
       },
-      "metadata": {}
+      "metadata": {},
+      "startedAt": "2026-12-30T21:08:21.644Z",
+      "endedAt": "2026-12-30T21:08:21.644Z"
     },
     {
       "id": "4af29662d5862a48",
@@ -4022,7 +4258,9 @@
         "paymentOption": "pay_in_full",
         "chargesPence": [12513]
       },
-      "metadata": {}
+      "metadata": {},
+      "startedAt": "2026-12-30T21:08:21.645Z",
+      "endedAt": "2026-12-30T21:08:21.645Z"
     },
     {
       "id": "c47d26b2cfd8bb40",
@@ -4070,7 +4308,9 @@
         "paymentOption": "deposit_then_balance",
         "chargesPence": [3500, 8100]
       },
-      "metadata": {}
+      "metadata": {},
+      "startedAt": "2026-12-30T21:08:21.646Z",
+      "endedAt": "2026-12-30T21:08:21.646Z"
     },
     {
       "id": "946b72d2198ab126",
@@ -4118,7 +4358,9 @@
         "paymentOption": "pay_in_full",
         "chargesPence": [11252]
       },
-      "metadata": {}
+      "metadata": {},
+      "startedAt": "2026-12-30T21:08:21.646Z",
+      "endedAt": "2026-12-30T21:08:21.646Z"
     },
     {
       "id": "8e8c060d5d3317ef",
@@ -4166,7 +4408,9 @@
         "paymentOption": "deposit_then_balance",
         "chargesPence": [3300, 7700]
       },
-      "metadata": {}
+      "metadata": {},
+      "startedAt": "2026-12-30T21:08:21.647Z",
+      "endedAt": "2026-12-30T21:08:21.647Z"
     },
     {
       "id": "04739794a2931bfa",
@@ -4214,7 +4458,9 @@
         "paymentOption": "pay_in_full",
         "chargesPence": [10670]
       },
-      "metadata": {}
+      "metadata": {},
+      "startedAt": "2026-12-30T21:08:21.647Z",
+      "endedAt": "2026-12-30T21:08:21.648Z"
     },
     {
       "id": "28613515c916e39b",
@@ -4226,7 +4472,9 @@
       "flag": null,
       "metadata": {
         "handy.cost_pence": 0
-      }
+      },
+      "startedAt": "2026-12-30T21:08:22.078Z",
+      "endedAt": "2026-12-30T21:08:22.080Z"
     },
     {
       "id": "8fd2f55e8bee6875",
@@ -4236,7 +4484,9 @@
       "parentId": "703d83a00f555720",
       "error": null,
       "flag": null,
-      "metadata": {}
+      "metadata": {},
+      "startedAt": "2026-12-30T21:08:22.489Z",
+      "endedAt": "2026-12-30T21:08:22.518Z"
     },
     {
       "id": "bc1fe27f19ff295b",
@@ -4246,7 +4496,9 @@
       "parentId": "703d83a00f555720",
       "error": null,
       "flag": null,
-      "metadata": {}
+      "metadata": {},
+      "startedAt": "2026-12-30T21:08:22.560Z",
+      "endedAt": "2026-12-30T21:08:22.636Z"
     },
     {
       "id": "63db7f8184c2c26d",
@@ -4256,7 +4508,9 @@
       "parentId": null,
       "error": null,
       "flag": null,
-      "metadata": {}
+      "metadata": {},
+      "startedAt": "2026-12-30T21:08:22.759Z",
+      "endedAt": "2026-12-30T21:08:23.971Z"
     },
     {
       "id": "cc735929e4b043a2",
@@ -4268,7 +4522,9 @@
       "flag": null,
       "metadata": {
         "handy.cost_pence": 0
-      }
+      },
+      "startedAt": "2026-12-30T21:08:22.920Z",
+      "endedAt": "2026-12-30T21:08:22.920Z"
     },
     {
       "id": "5f8b3673fdece0fe",
@@ -4278,7 +4534,9 @@
       "parentId": "63db7f8184c2c26d",
       "error": null,
       "flag": null,
-      "metadata": {}
+      "metadata": {},
+      "startedAt": "2026-12-30T21:08:23.109Z",
+      "endedAt": "2026-12-30T21:08:23.112Z"
     },
     {
       "id": "d5be7f91c1258ad5",
@@ -4290,7 +4548,9 @@
       "flag": null,
       "metadata": {
         "handy.cost_pence": 0
-      }
+      },
+      "startedAt": "2026-12-30T21:08:23.110Z",
+      "endedAt": "2026-12-30T21:08:23.111Z"
     },
     {
       "id": "8449e5d1001d2d76",
@@ -4316,7 +4576,9 @@
         "summary": "lead agent: send_message",
         "note": "lead agent: The scripted desk answered the turn."
       },
-      "metadata": {}
+      "metadata": {},
+      "startedAt": "2026-12-30T21:08:23.229Z",
+      "endedAt": "2026-12-30T21:08:23.742Z"
     },
     {
       "id": "1556fccd9b87c10a",
@@ -4326,7 +4588,9 @@
       "parentId": "8449e5d1001d2d76",
       "error": null,
       "flag": null,
-      "metadata": {}
+      "metadata": {},
+      "startedAt": "2026-12-30T21:08:23.235Z",
+      "endedAt": "2026-12-30T21:08:23.305Z"
     },
     {
       "id": "841dd7f4ffe99db2",
@@ -4338,7 +4602,9 @@
       "flag": null,
       "metadata": {
         "handy.cost_pence": 0
-      }
+      },
+      "startedAt": "2026-12-30T21:08:23.236Z",
+      "endedAt": "2026-12-30T21:08:23.302Z"
     },
     {
       "id": "dff26337f15f57dc",
@@ -4350,7 +4616,9 @@
       "flag": null,
       "metadata": {
         "handy.cost_pence": 0
-      }
+      },
+      "startedAt": "2026-12-30T21:08:23.464Z",
+      "endedAt": "2026-12-30T21:08:23.465Z"
     },
     {
       "id": "b571ad37f8a98f8a",
@@ -4362,7 +4630,9 @@
       "flag": null,
       "metadata": {
         "handy.cost_pence": 0
-      }
+      },
+      "startedAt": "2026-12-30T21:08:23.472Z",
+      "endedAt": "2026-12-30T21:08:23.475Z"
     },
     {
       "id": "3541a61c9638b22f",
@@ -4389,7 +4659,9 @@
           "questions": 0
         }
       },
-      "metadata": {}
+      "metadata": {},
+      "startedAt": "2026-12-30T21:08:23.476Z",
+      "endedAt": "2026-12-30T21:08:23.510Z"
     },
     {
       "id": "0b0e82a2478deca6",
@@ -4404,7 +4676,9 @@
         "preconditions": ["contact_identity"],
         "reason": null
       },
-      "metadata": {}
+      "metadata": {},
+      "startedAt": "2026-12-30T21:08:23.511Z",
+      "endedAt": "2026-12-30T21:08:23.511Z"
     },
     {
       "id": "ce6776deb5b29699",
@@ -4416,7 +4690,9 @@
       "flag": null,
       "metadata": {
         "handy.cost_pence": 0
-      }
+      },
+      "startedAt": "2026-12-30T21:08:23.512Z",
+      "endedAt": "2026-12-30T21:08:23.513Z"
     },
     {
       "id": "dd918a648536631d",
@@ -4434,7 +4710,9 @@
         "delivered": true,
         "turnId": "8e4c14a9-2b17-4a0a-9b8b-dc4961f08fa7"
       },
-      "metadata": {}
+      "metadata": {},
+      "startedAt": "2026-12-30T21:08:23.557Z",
+      "endedAt": "2026-12-30T21:08:23.618Z"
     }
   ]
 }

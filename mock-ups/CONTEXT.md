@@ -4,13 +4,15 @@ The shelf of Handy OS's mock-ups and design drawings, each saved as a file here 
 
 ## Where things live
 
-| Folder                           | What it holds                                              |
-| -------------------------------- | ---------------------------------------------------------- |
-| `stages/01_build-map/`           | the HAO-1403 build map, three drawings in one page         |
-| `stages/02_design-directions/`   | the Astra and Fable design sets and the side-by-side pairs |
-| `stages/03_generative-ui/`       | the generative-UI mock-ups inside the Headline band        |
-| `stages/04_r15-screens/`         | the playable Revision 15 screens page                      |
-| `stages/05_desk-agents-at-work/` | the playable Desk showing the agent, its skills and runs   |
+| Folder                                 | What it holds                                                   |
+| -------------------------------------- | --------------------------------------------------------------- |
+| `stages/01_build-map/`                 | the HAO-1403 build map, three drawings in one page              |
+| `stages/02_design-directions/`         | the Astra and Fable design sets and the side-by-side pairs      |
+| `stages/03_generative-ui/`             | the generative-UI mock-ups inside the Headline band             |
+| `stages/04_r15-screens/`               | the playable Revision 15 screens page                           |
+| `stages/05_desk-agents-at-work/`       | the playable Desk showing the agent, its skills and runs        |
+| `stages/06_playground-turn-view/`      | the playground's turn view, quote and STOP journeys             |
+| `stages/07_playground-trace-timeline/` | the playground's trace timeline: strip, lanes, waterfall, story |
 
 ## Saving a new mock-up
 
