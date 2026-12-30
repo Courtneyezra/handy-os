@@ -115,8 +115,9 @@ Proved by
 
 Every test drives the desk through the stub door or a scripted client. No key is read and no
 
-[Structured-output regressions](src/models/structured-output.test.ts) cover the
+The text-model boundary renders schemas to the same strict form on both routes: the direct route with the SDK's `zodOutputFormat`, the gateway route with `schema-render.ts` (zod's own JSON Schema export plus the same strict pass), pinned equal in `request-bodies.test.ts`. Effort has an `extra-high` level only for models whose company defines one (`effortFor`); cache marks go only to models whose price row says `takesCacheMarks`.
 
+[Structured-output regressions](src/models/structured-output.test.ts) cover the
 [provider-tool tests](src/models/provider-tools.test.ts) cover schema normalization.
 
 [Structured-output regressions](src/models/structured-output.test.ts)

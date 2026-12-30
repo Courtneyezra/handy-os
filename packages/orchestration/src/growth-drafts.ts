@@ -2,7 +2,7 @@
  * The growth drafts' record (HAO-1300): the pages and offers the Handy agent drafts, waiting for the
  * founder's yes. This file saves, lists, answers and lapses them; it drafts nothing. An approved
  * offer draft goes into the Offers record through the Offers page's own save, which the caller passes in;
- * an approved page changes nothing yet.
+ * an approved page draft is published as a page record (`page-records.ts`) in the approval's own transaction.
  *
  * Every save and every edit passes the content checks of `checkGrowthDraft` (@handy-os/contracts)
  * against the business's own service area and trades. At most three drafts wait at once, and one
@@ -24,11 +24,11 @@ import {
   offerGiftRevision,
   roleGrants,
   OfferDraftFields,
-  type PageDraftFields,
   FOUNDER_SAVED_REASON,
   type OfferWordField,
   OffersSetting,
   MAX_WAITING_GROWTH_DRAFTS,
+  PageDraftFields,
   systemActor,
   type Actor,
   type GrowthCoverage,
@@ -43,6 +43,7 @@ import { loadWelcomeGiftConfig, lockOffers } from '@handy-os/quoting';
 import { addDays, ukInstant, vettedHandymen } from '@handy-os/scheduling';
 import { and, asc, eq, inArray, lte, sql } from 'drizzle-orm';
 import { readServiceAreas } from '@handy-os/desk';
+import { publishApprovedPage } from './page-records';
 
 const { growthDrafts, decisionRationales, jobs, settingVersions, roleAssignments } = schema;
 
@@ -152,7 +153,7 @@ export async function growthOfferGift(scope: BusinessScope): Promise<OfferGift> 
 async function lapseOne(scope: BusinessScope, id: string, now: Date): Promise<boolean> {
   const moved = await scope.tx
     .update(growthDrafts)
-    .set({ state: 'lapsed', decidedAt: now, decidedBy: LAPSER })
+    .set({ state: 'lapsed', decidedAt: now, decidedBy: LAPSER, previewEdit: null })
     .where(
       and(
         eq(growthDrafts.businessId, scope.businessId),
@@ -174,8 +175,41 @@ async function lapseOne(scope: BusinessScope, id: string, now: Date): Promise<bo
   return true;
 }
 
+/**
+ * Delete the kept words of every preview link that has expired, whatever the draft's state; with `only`, of
+ * that draft alone. A copy a newer preview link replaced has a later expiry and stays.
+ */
+async function clearExpiredPreviews(scope: BusinessScope, now: Date, only?: string): Promise<void> {
+  const cleared = await scope.tx
+    .update(growthDrafts)
+    .set({ previewEdit: null })
+    .where(
+      and(
+        eq(growthDrafts.businessId, scope.businessId),
+        ...(only ? [eq(growthDrafts.id, only)] : []),
+        sql`${growthDrafts.previewEdit} is not null and (${growthDrafts.previewEdit}->>'expiresAt')::timestamptz <= ${now.toISOString()}::timestamptz`,
+      ),
+    )
+    .returning({ id: growthDrafts.id });
+  for (const { id } of cleared)
+    await appendEvent(scope, {
+      type: 'growth_draft.preview_cleared',
+      actor: LAPSER,
+      subjectId: id,
+      payload: {},
+      idempotencyKey: `growth_draft.preview_cleared:${id}:${now.getTime()}`,
+      occurredAt: now,
+    });
+}
+
+/** The queue's clock at a preview link's expiry: the unsaved words kept for it go, the saved draft stays. */
+export async function clearGrowthPreview(scope: BusinessScope, draftId: string, now: Date): Promise<void> {
+  await clearExpiredPreviews(scope, now, draftId);
+}
+
 /** Close every waiting draft whose fourteen days are up. Returns how many lapsed. */
 export async function lapseGrowthDrafts(scope: BusinessScope, now: Date): Promise<number> {
+  await clearExpiredPreviews(scope, now);
   const due = await scope.tx
     .select({ id: growthDrafts.id })
     .from(growthDrafts)
@@ -399,6 +433,32 @@ export interface GrowthApproval {
   giftRevision?: string;
 }
 
+/**
+ * The words a preview may show for a waiting page draft: the founder's unsaved edit, held to the checks a
+ * saved edit meets, or the stored draft when there is none. Null when no such draft waits.
+ */
+export async function pageDraftForPreview(
+  scope: BusinessScope,
+  id: string,
+  now: Date,
+  edit?: GrowthDraftInput,
+): Promise<PageDraftFields | null> {
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return null;
+  const [row] = await scope.tx
+    .select({ kind: growthDrafts.kind, state: growthDrafts.state, fields: growthDrafts.fields })
+    .from(growthDrafts)
+    .where(and(eq(growthDrafts.businessId, scope.businessId), eq(growthDrafts.id, id)));
+  if (!row || row.kind !== 'page' || row.state !== 'waiting') return null;
+  if (!edit) return PageDraftFields.parse(row.fields);
+  if (edit.kind !== 'page')
+    throw new GrowthDraftRefusedError('content', [
+      { check: 'shape', message: 'a draft keeps its kind when changed' },
+    ]);
+  const problems = checkGrowthDraft(edit, await growthCoverage(scope, now));
+  if (problems.length) throw new GrowthDraftRefusedError('content', problems);
+  return edit.fields;
+}
+
 async function decide(
   scope: BusinessScope,
   id: string,
@@ -427,6 +487,14 @@ async function decide(
         { check: 'shape', message: 'a draft keeps its kind when changed' },
       ]);
     const problems = checkGrowthDraft(edit, await growthCoverage(scope, now));
+    if (problems.length) throw new GrowthDraftRefusedError('content', problems);
+  } else if (verdict === 'approved' && row.kind === 'page') {
+    // A page goes live on approval, so what was drafted is checked again against today's coverage and
+    // the thin-content bar, which can have moved since the draft was saved.
+    const problems = checkGrowthDraft(
+      { kind: row.kind, fields: row.fields },
+      await growthCoverage(scope, now),
+    );
     if (problems.length) throw new GrowthDraftRefusedError('content', problems);
   }
   if (verdict !== 'rejected' && row.kind === 'offer') {
@@ -474,9 +542,13 @@ async function decide(
       state: verdict,
       decidedBy: by,
       decidedAt: now,
+      // The unsaved words a preview kept leave with the question they were for.
+      previewEdit: null,
       ...(edit ? { fields: edit.fields, originalFields: row.fields } : {}),
     })
     .where(and(eq(growthDrafts.businessId, scope.businessId), eq(growthDrafts.id, id)));
+  if (verdict !== 'rejected' && row.kind === 'page')
+    await publishApprovedPage(scope, id, PageDraftFields.parse(edit ? edit.fields : row.fields), by, now);
   await appendEvent(scope, {
     type: 'agent.rationale_recorded',
     actor: by,

@@ -26,6 +26,34 @@ const coverage: GrowthCoverage = {
   coversTrade: (trade) => GROWTH_TRADES.includes(trade),
 };
 
+// Well over the thin-content bar of its own words, as a page the Handy agent drafts is.
+const SHELF_SECTIONS = [
+  {
+    heading: 'How a shelf visit goes',
+    body: 'We start by looking at the wall you have, because the fixing that suits plasterboard is not the one that suits brick or old lath and plaster. We find the studs or the solid parts, mark the line with a spirit level, and check for cables and pipes before a drill touches the surface. Then we fix the brackets, hang the shelf, load it a little to be sure, and clear away every scrap of dust before we leave.',
+  },
+  {
+    heading: 'What we need from you',
+    body: 'A photo of the wall and the shelf or the brackets you bought is enough for us to give you a fixed price. If you have not bought anything yet, tell us what you want to put on the shelf, because books, plants and a television ask different things of a fixing. We will suggest the right brackets and bring them with us, so you do not have to guess.',
+  },
+  {
+    heading: 'Why a straight shelf matters',
+    body: 'A shelf that leans looks careless, and one that is fixed badly can pull out of the wall under its own load. Doing the job properly once costs less than patching a ruined wall later. Our handymen are vetted before they work in your home, they arrive in the window they gave you, and they send photos of the finished job so you can see it is level and secure.',
+  },
+  {
+    heading: 'Several jobs in one visit',
+    body: 'Many people have a small list waiting: a mirror to hang, a curtain pole to put up, a loose handle, a picture ledge in the hall. Tell us about each one when you ask for the price and we will usually deal with them on the same visit, which saves the cost of coming back.',
+  },
+];
+const SHELF_FAQ = [
+  {
+    q: 'Do you bring fixings for the wall I have?',
+    a: 'Yes. We carry plugs, anchors and screws for plasterboard, brick, block and timber, and we choose the right one once we have seen the wall.',
+  },
+  { q: 'Can you put up several shelves in one visit?', a: 'Yes, and we price the whole visit together.' },
+  { q: 'Who does the work?', a: 'A vetted handyman from {brand}, covered by {guarantee}.' },
+];
+
 const page = (patch: Record<string, unknown> = {}): GrowthDraftInput => ({
   kind: 'page',
   fields: {
@@ -37,12 +65,8 @@ const page = (patch: Record<string, unknown> = {}): GrowthDraftInput => ({
     metaDescription: 'Shelves put up straight and fixed to the wall properly, with {insuredAmount} cover.',
     intro: 'We put up shelves in Beeston homes, with the right fixings for the wall.',
     benefits: ['Fixings chosen for your wall', 'Tidy finish', 'Covered by {guarantee}'],
-    sections: [{ heading: 'How a visit goes', body: 'We measure, mark, fix and clear up before we leave.' }],
-    faq: [
-      { q: 'Do you bring fixings?', a: 'Yes, for the wall you have.' },
-      { q: 'Can you do several shelves?', a: 'Yes, in one visit.' },
-      { q: 'Who does the work?', a: 'A vetted handyman from {brand}.' },
-    ],
+    sections: SHELF_SECTIONS,
+    faq: SHELF_FAQ,
     ...patch,
   },
 });
@@ -118,6 +142,54 @@ describe('the growth content checks', () => {
     ['two trades in one page', { trade: 'shelving and painting' }, 'multi_trade'],
   ])('refuse %s', (_name, patch, check) => {
     expect(checks(page(patch))).toContain(check);
+  });
+
+  it('refuse a page too thin to be indexed, on its own words, and a {minimum} no page fills', () => {
+    const thin = checkGrowthDraft(
+      page({ sections: [{ heading: 'How a visit goes', body: 'We measure, mark and fix.' }] }),
+      coverage,
+    );
+    expect(thin.map((p) => p.check)).toEqual(['thin_content', 'thin_content']);
+    expect(thin[0]!.message).toMatch(/^the page says \d+ words of its own; a page needs 250/);
+    // Padding is not depth: one word repeated counts as many words but few different ones.
+    const base = (page() as Extract<GrowthDraftInput, { kind: 'page' }>).fields;
+    const repeated = checkGrowthDraft(
+      page({
+        intro: 'tap',
+        benefits: base.benefits.map(() => 'tap'),
+        faq: base.faq.map(() => ({ q: 'tap', a: 'tap' })),
+        sections: [
+          { heading: 'tap', body: 'tap '.repeat(250) },
+          { heading: 'tap', body: 'tap '.repeat(250) },
+        ],
+      }),
+      coverage,
+    );
+    expect(repeated.map((p) => p.message)).toEqual([
+      expect.stringMatching(/^the page uses \d+ different words/),
+    ]);
+    // Punctuation on its own is no word.
+    const dashes = checkGrowthDraft(
+      page({ sections: [{ heading: 'Short', body: '- '.repeat(600) }], intro: 'Short.' }),
+      coverage,
+    );
+    expect(dashes.map((p) => p.message)).toEqual(
+      expect.arrayContaining([expect.stringMatching(/^the page says \d+ words of its own/)]),
+    );
+    expect(checks(page({ intro: 'Shelves in Beeston from {minimum}.' }))).toContain('unknown_token');
+  });
+
+  it('refuse a page for a city the website has no pages for, or whose address cannot be written', () => {
+    const elsewhere: GrowthCoverage = {
+      ...coverage,
+      areas: [{ name: 'Leicester', places: ['Oadby'] }],
+    };
+    const problems = checkGrowthDraft(
+      page({ city: 'Leicester', suburb: 'Oadby', pageKind: 'trade_suburb' }),
+      elsewhere,
+    );
+    expect(problems.map((p) => p.message)).toContain('Leicester is not a city the website has pages for');
+    expect(checks(page({ trade: '***' }))).toContain('shape');
   });
 
   it('refuse an offer that types a pound sign, names AI, or ends before it starts', () => {

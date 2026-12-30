@@ -615,6 +615,12 @@ export const QUEUE_REGISTRY = {
    * The measuring agent's weekly run, named for its Monday. It reads how the running page tests have
    * booked and shifts their splits; the handler enqueues the next Monday's run.
    */
+  /**
+   * The nightly count of the desk's real chats for one UTC day (HAO-952 part 2), named for the day
+   * counted. It also draws the month's chats for Ben to mark when the month has none; the handler
+   * puts the next night's run on the queue.
+   */
+  'desk_score.nightly': { payload: z.strictObject({ day: z.iso.date() }), maxAttempts: 3 },
   'measuring_agent.weekly': { payload: z.strictObject({ runOn: z.iso.date() }), maxAttempts: 3 },
   /**
    * The growth skill's weekly wake, named for the Monday of the measuring agent's run it follows: the
@@ -624,6 +630,8 @@ export const QUEUE_REGISTRY = {
   'growth.weekly': { payload: z.strictObject({ runOn: z.iso.date() }), maxAttempts: 3 },
   /** A growth draft's fourteen days are up: it lapses unless the founder answered it. Queued at the draft's deadline. */
   'growth.draft_lapse': { payload: z.strictObject({ draftId: id }) },
+  /** A founder's preview link has expired: the unsaved words kept for it are deleted. Queued at the link's expiry. */
+  'growth.preview_clear': { payload: z.strictObject({ draftId: id }) },
   /**
    * The weekly Screwfix import: a crawl of the allowlisted Screwfix categories and the top-up
    * keywords through Apify, read onto the price list a page at a time. The run day's first slice

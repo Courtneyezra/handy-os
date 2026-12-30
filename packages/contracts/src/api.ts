@@ -67,8 +67,10 @@ import { OPS_LADDER_ROUTES } from './api-ops-ladder';
 import { OPS_MONEY_ROUTES } from './api-ops-money';
 import { OPS_THREAD_ROUTES } from './api-ops-threads';
 import { KNOWLEDGE_ROUTES } from './api-knowledge';
+import { DESK_SCORE_ROUTES } from './api-desk-score';
 import { OFFERS_ROUTES } from './api-offers';
 import { GROWTH_ROUTES } from './growth-drafts';
+import { PAGE_RECORD_ROUTES } from './page-records';
 import { DESK_HOME_ROUTES } from './api-desk-home';
 import { DESK_TEAM_ROUTES } from './api-desk-team';
 import { FEED_ROUTES } from './api-feed';
@@ -5526,8 +5528,11 @@ export const API_ROUTES = {
   ...OPS_INSIGHT_ROUTES,
   // Ben's knowledge base (rulings 11, 182, 267).
   ...KNOWLEDGE_ROUTES,
+  // The nightly score over real chats and Ben's monthly marks (HAO-952 part 2).
+  ...DESK_SCORE_ROUTES,
   ...OFFERS_ROUTES,
   ...GROWTH_ROUTES,
+  ...PAGE_RECORD_ROUTES,
   // Ben's home: the report, then the team board.
   ...DESK_HOME_ROUTES,
   ...DESK_TEAM_ROUTES,

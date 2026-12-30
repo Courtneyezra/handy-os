@@ -66,6 +66,7 @@ import {
   GAS_CARD_STATUSES,
   GROWTH_DRAFT_KINDS,
   GROWTH_DRAFT_STATES,
+  PAGE_RECORD_STATES,
   type GasWorkKind,
   DOMAIN_TABLES,
   SPAM_TAG_STATUSES,
@@ -4677,6 +4678,66 @@ export const spamTags = pgTable(
 );
 
 /**
+ * One night's counts over the desk's real chats for one UTC day (@handy-os/orchestration,
+ * `recordDeskScore`). Numbers only: no message, name or id of a customer is kept, so erasure has
+ * nothing to reach and retention does not apply.
+ */
+export const deskScoreDays = pgTable(
+  'desk_score_days',
+  {
+    id: id(),
+    businessId: businessId(),
+    /** The UTC day counted, `YYYY-MM-DD`. */
+    day: text('day').notNull(),
+    /** `DeskScoreCounts` (@handy-os/contracts): one number per count. */
+    counts: jsonb('counts').$type<Record<string, number>>().notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    unique('desk_score_days_day_key').on(t.businessId, t.day),
+    check('desk_score_days_day_check', sql`${t.day} ~ '^\\d{4}-\\d{2}-\\d{2}$'`),
+  ],
+);
+
+/**
+ * One chat drawn for Ben to mark good or not good in a month (@handy-os/orchestration, `drawChatMarks`):
+ * 30 a month, to check the model judge. Holds the chat's id and two verdicts, never its words.
+ */
+export const deskChatMarks = pgTable(
+  'desk_chat_marks',
+  {
+    id: id(),
+    businessId: businessId(),
+    /** The month drawn for, `YYYY-MM`. */
+    month: text('month').notNull(),
+    conversationId: uuid('conversation_id').notNull(),
+    /** Ben's verdict and who gave it. Both null until he marks it. */
+    mark: text('mark', { enum: ['good', 'not_good'] }),
+    markedBy: text('marked_by'),
+    markedAt: at('marked_at'),
+    /** The judge's verdict on the same chat. Null until one is stored. */
+    judge: text('judge', { enum: ['good', 'not_good'] }),
+    judgedAt: at('judged_at'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within(
+      'desk_chat_marks_conversation_fk',
+      [t.businessId, t.conversationId],
+      [conversations.businessId, conversations.id],
+    ),
+    unique('desk_chat_marks_chat_key').on(t.businessId, t.month, t.conversationId),
+    check('desk_chat_marks_month_check', sql`${t.month} ~ '^\\d{4}-\\d{2}$'`),
+    oneOf('desk_chat_marks_mark_check', t.mark, ['good', 'not_good']),
+    oneOf('desk_chat_marks_judge_check', t.judge, ['good', 'not_good']),
+    isActor('desk_chat_marks_marked_by_check', t.markedBy),
+    check('desk_chat_marks_marked_check', sql`(${t.mark} is null) = (${t.markedAt} is null)`),
+  ],
+);
+
+/**
  * One thing that needs a person (@handy-os/desk, `raiseException`). Open rows are Ben's queue,
  * ranked by urgency and then by age. Resolving closes the row; the same public key may be raised
  * again afterwards. A refund Ben chooses to give that takes a job past £250 has assignee `founder`:
@@ -4812,6 +4873,8 @@ export const growthDrafts = pgTable(
     kind: text('kind', { enum: GROWTH_DRAFT_KINDS }).notNull(),
     fields: jsonb('fields').notNull(),
     originalFields: jsonb('original_fields'),
+    /** The founder's unsaved words behind the newest preview link: `{ hash, fields, expiresAt }`, used until `expiresAt`. */
+    previewEdit: jsonb('preview_edit'),
     reason: jsonb('reason').notNull(),
     state: text('state', { enum: GROWTH_DRAFT_STATES }).notNull().default('waiting'),
     decidedBy: text('decided_by'),
@@ -4828,6 +4891,51 @@ export const growthDrafts = pgTable(
     check('growth_drafts_decided_check', sql`(${t.state} = 'waiting') = (${t.decidedAt} is null)`),
     check('growth_drafts_original_check', sql`(${t.state} = 'changed') = (${t.originalFields} is not null)`),
     index('growth_drafts_state_idx').on(t.businessId, t.state, t.createdAt),
+  ],
+);
+
+/**
+ * A page the founder approved, drawn by the web service with the website's renderer (HAO-1300). `fields`
+ * is the approved draft's page fields (the founder's edit included) and `path` the address they are
+ * served at, derived from them. At most one record is `published` and one `held` (a revision, version B
+ * of a page test) per address: a newer approval takes the older one's place. The words of a record are
+ * the founder's own approved page copy, not personal data.
+ */
+export const pageRecords = pgTable(
+  'page_records',
+  {
+    id: id(),
+    businessId: businessId(),
+    growthDraftId: uuid('growth_draft_id').notNull(),
+    path: text('path').notNull(),
+    fields: jsonb('fields').notNull(),
+    state: text('state', { enum: PAGE_RECORD_STATES }).notNull(),
+    publishedBy: text('published_by').notNull(),
+    unpublishedBy: text('unpublished_by'),
+    unpublishedAt: at('unpublished_at'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    oneOf('page_records_state_check', t.state, PAGE_RECORD_STATES),
+    isActor('page_records_published_by_check', t.publishedBy),
+    isActor('page_records_unpublished_by_check', t.unpublishedBy),
+    check(
+      'page_records_unpublished_check',
+      sql`(${t.state} = 'unpublished') = (${t.unpublishedAt} is not null)`,
+    ),
+    within(
+      'page_records_growth_draft_fk',
+      [t.businessId, t.growthDraftId],
+      [growthDrafts.businessId, growthDrafts.id],
+    ),
+    uniqueIndex('page_records_one_published_idx')
+      .on(t.businessId, t.path)
+      .where(sql`${t.state} = 'published'`),
+    uniqueIndex('page_records_one_held_idx')
+      .on(t.businessId, t.path)
+      .where(sql`${t.state} = 'held'`),
+    index('page_records_state_idx').on(t.businessId, t.state),
   ],
 );
 

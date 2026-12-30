@@ -14,13 +14,21 @@ import { BRAND_FACTS, BRAND_CITIES, brandSummary } from '../facts';
 import { SEO_BRAND, type SeoCity, type SeoServiceContent } from './contract';
 import { firstSentence, pageFaqs, subst } from './render';
 import { ROLLOUT } from './rollout';
-import { audiencePages, absUrl, cityPageTitle, launchedCityPages, type CityPages } from './site-pages';
+import {
+  audiencePages,
+  absUrl,
+  cityPageTitle,
+  launchedCityPages,
+  type CityPages,
+  type PageOverlay,
+  type PageOverlayEntry,
+} from './site-pages';
 import { whatsappUrl as businessWhatsAppUrl } from '../facts';
 
 const home = (): string => absUrl('');
 
-function tokens(city: SeoCity, service: SeoServiceContent) {
-  return { service: service.label, place: city.name, city: city.name };
+function tokens(city: SeoCity, service: SeoServiceContent, place: string = city.name) {
+  return { service: service.label, place, city: city.name };
 }
 
 function cityHubLine(city: SeoCity): string {
@@ -53,13 +61,23 @@ function contactLines(): string[] {
   ];
 }
 
-function cityLinkSection(cp: CityPages): string[] {
+function overlayLine(entry: PageOverlayEntry): string {
+  const v = tokens(entry.city, entry.service, entry.place);
+  return `- [${subst(entry.service.h1Template, v)}](${absUrl(entry.path)}): ${firstSentence(subst(entry.service.intro, v))}`;
+}
+
+function cityLinkSection(cp: CityPages, overlay?: PageOverlay): string[] {
   const lines = [
     `## ${cp.city.name}`,
     '',
     `- [${cityPageTitle(cp.city)}](${absUrl(cp.hubPath)}): ${cityHubLine(cp.city)}`,
   ];
   for (const sp of cp.services) {
+    const taken = overlay?.get(sp.path);
+    if (taken) {
+      lines.push(overlayLine(taken));
+      continue;
+    }
     const v = tokens(cp.city, sp.service);
     lines.push(
       `- [${subst(sp.service.h1Template, v)}](${absUrl(sp.path)}): ${firstSentence(subst(sp.service.intro, v))}`,
@@ -68,8 +86,18 @@ function cityLinkSection(cp: CityPages): string[] {
   return lines;
 }
 
-/** The llms.txt document for the pages currently published. */
-export function renderLlmsTxt(publishedByCity?: Map<string, Set<string>>): string {
+/** The overlay's pages the built catalogue has no entry for, in the overlay's order. */
+function unlisted(cities: CityPages[], overlay?: PageOverlay): PageOverlayEntry[] {
+  if (!overlay) return [];
+  const listed = new Set(cities.flatMap((cp) => [cp.hubPath, ...cp.services.map((sp) => sp.path)]));
+  return [...overlay.values()].filter((entry) => !listed.has(entry.path));
+}
+
+/**
+ * The llms.txt document for the pages currently published. A published record takes the place of the
+ * catalogue's entry at its address and one with no entry is listed under More pages (see `PageOverlay`).
+ */
+export function renderLlmsTxt(publishedByCity?: Map<string, Set<string>>, overlay?: PageOverlay): string {
   const cities = launchedCityPages(publishedByCity);
   const out: string[] = [
     `# ${BRAND_FACTS.name}`,
@@ -81,7 +109,9 @@ export function renderLlmsTxt(publishedByCity?: Map<string, Set<string>>): strin
     ...factLines(),
     '',
   ];
-  for (const cp of cities) out.push(...cityLinkSection(cp), '');
+  for (const cp of cities) out.push(...cityLinkSection(cp, overlay), '');
+  const more = unlisted(cities, overlay);
+  if (more.length) out.push('## More pages', '', ...more.map(overlayLine), '');
   out.push('## For landlords and businesses', '');
   for (const p of audiencePages()) out.push(`- [${p.title}](${absUrl(p.path)}): ${p.summary}`);
   out.push('', '## Contact and quotes', '', ...contactLines(), '');
@@ -95,9 +125,13 @@ export function renderLlmsTxt(publishedByCity?: Map<string, Set<string>>): strin
   return out.join('\n');
 }
 
-function servicePageText(cp: CityPages, service: SeoServiceContent): string[] {
-  const v = tokens(cp.city, service);
-  const path = `${cp.city.slug}/${service.slug}`;
+function servicePageText(
+  city: SeoCity,
+  path: string,
+  service: SeoServiceContent,
+  taken?: PageOverlayEntry,
+): string[] {
+  const v = tokens(city, service, taken?.place);
   const lines = [
     `### ${subst(service.h1Template, v)}`,
     '',
@@ -105,6 +139,7 @@ function servicePageText(cp: CityPages, service: SeoServiceContent): string[] {
     '',
     subst(service.intro, v),
     '',
+    ...(taken?.sections ?? []).flatMap((s) => [`${subst(s.heading, v)}: ${subst(s.body, v)}`, '']),
   ];
   if (service.priceFrom) {
     lines.push(`Price: from ${service.priceFrom}, fixed in writing before work starts.`);
@@ -120,8 +155,8 @@ function servicePageText(cp: CityPages, service: SeoServiceContent): string[] {
   return lines;
 }
 
-/** The llms-full.txt document: the text of every page llms.txt links to. */
-export function renderLlmsFullTxt(publishedByCity?: Map<string, Set<string>>): string {
+/** The llms-full.txt document: the text of every page llms.txt links to, a published record's words in place of the code's. */
+export function renderLlmsFullTxt(publishedByCity?: Map<string, Set<string>>, overlay?: PageOverlay): string {
   const cities = launchedCityPages(publishedByCity);
   const out: string[] = [
     `# ${BRAND_FACTS.name}: full site text`,
@@ -152,8 +187,13 @@ export function renderLlmsFullTxt(publishedByCity?: Map<string, Set<string>>): s
       cityHubLine(cp.city),
       '',
     );
-    for (const sp of cp.services) out.push(...servicePageText(cp, sp.service));
+    for (const sp of cp.services) {
+      const taken = overlay?.get(sp.path);
+      out.push(...servicePageText(cp.city, sp.path, taken?.service ?? sp.service, taken));
+    }
   }
   for (const p of audiencePages()) out.push(`## ${p.title}`, '', `URL: ${absUrl(p.path)}`, '', p.body, '');
+  for (const entry of unlisted(cities, overlay))
+    out.push(...servicePageText(entry.city, entry.path, entry.service, entry));
   return out.join('\n');
 }

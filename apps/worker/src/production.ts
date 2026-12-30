@@ -97,6 +97,7 @@ import { runHomeVisitClock } from './home-visit-clock';
 import { scheduleWeeklyPayoutRun } from './payout-run';
 import { startAgreedPayBackfill } from './agreed-pay-backfill';
 import { scheduleMeasuringAgent } from './measuring-agent-run';
+import { scheduleDeskScore } from './desk-score-run';
 import { scheduleMaterialsImport } from './materials-import';
 import { deskFor, workDeskQueue, PRODUCTION_DESK_FLAGS, type DeskWorkerDeps } from './desk-worker';
 import { STALL_WATCH_INTERVAL_MS, watchCustomerWaiting } from './customer-waiting';
@@ -337,6 +338,7 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
   startAgreedPayBackfill(handle.db, { businessId: config.businessId }, (error) =>
     reportFailure({ about: 'agreed pay backfill' }, error),
   );
+  await scheduleDeskScore(handle.db, { businessId: config.businessId }, new Date());
   await scheduleBookingReminders(handle.db, { businessId: config.businessId }, new Date());
   await scheduleWeekNudges(handle.db, { businessId: config.businessId }, new Date());
   // Production only: staging keeps no real person's mail. Once per business, off the critical path;

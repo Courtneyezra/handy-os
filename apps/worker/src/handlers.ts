@@ -81,6 +81,7 @@ import {
   sendHomePaperNotice,
   sendLandlordPlanNotice,
   sendGasCardRenewal,
+  clearGrowthPreview,
   lapseGrowthDraft,
   runGrowthWeek,
 } from '@handy-os/orchestration';
@@ -132,6 +133,7 @@ import { sendBalanceNotices } from './balance-notice';
 import { benMissed, lineNotice, ringCallback } from './call-first';
 import { weeklyPayoutRun } from './payout-run';
 import { weeklyMeasuringAgent } from './measuring-agent-run';
+import { nightlyDeskScore } from './desk-score-run';
 import { materialsImportRun } from './materials-import';
 import { restartQuoteDraft } from './restart-quote';
 import { priceNightVisitRest } from './night-visit-rest';
@@ -847,6 +849,12 @@ export function queueHandlers({
       // A week that drafted nothing, or was switched off, did nothing the decision record should show.
       return { ...week, outcome: week.drafted.length ? ('drafted' as const) : ('nothing' as const) };
     },
+    'desk_score.nightly': (work, now) =>
+      nightlyDeskScore(db, { businessId: work.businessId }, now, work.payload.day),
+    'growth.preview_clear': (work, now) =>
+      withBusiness(db, { businessId: work.businessId }, (scope) =>
+        clearGrowthPreview(scope, work.payload.draftId, now),
+      ),
     'measuring_agent.weekly': (work, now) =>
       weeklyMeasuringAgent(db, { businessId: work.businessId }, now, work.payload.runOn),
     'payout.weekly_run': (work, now) =>

@@ -1085,6 +1085,39 @@ describe('the call offer (rulings 250, 258, 259)', () => {
     expect(result.received).not.toContain(CALL_IN_CHAT_LINE);
   });
 
+  // HAO-952 part 7: after a call that did not connect, the reopened offer has "ring now" cleared, so a
+  // plain yes used to get the no-times line. The missed call says what the yes means: ring again.
+  it('rings again on a plain yes after a missed call, with no no-times line', async () => {
+    const ringNow = vi.fn(async () => ({ ok: true as const, bridgeId: 'b2' }));
+    const door = offerDoor({ callOffer: callFirst({ ringNow }), now: () => NOW }, { 'Yes please': 'now' });
+    const first = await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap drips' });
+    const offer = recordOffer(first.file, { at: NOW, turnId: null, nowOffered: true });
+    offer.state = 'taken';
+    offer.takenAs = 'now';
+    offer.bridgeId = 'b1';
+    recordCustomerMissed(offer, NOW, 'b1');
+    door.store.put(first.file);
+    const result = await door.message({ from: DRAMA_PHONE, text: 'Yes please' });
+    expect(ringNow).toHaveBeenCalledTimes(1);
+    expect(result.received).not.toContain(CALL_IN_CHAT_LINE);
+  });
+
+  // HAO-952 part 7: "we don't book times" is said once, and only to a customer who names a time.
+  it('says the no-times line once, and owes the callback when no time was named', async () => {
+    const ringNow = vi.fn(async () => ({ ok: true as const, bridgeId: 'must-not-ring' }));
+    const door = offerDoor(
+      { callOffer: callFirst({ ringNow }), now: () => NOW },
+      { 'Yes, at 3pm': atTime('at 3pm'), 'Yes, at 5pm': atTime('at 5pm') },
+    );
+    await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap is leaking.' });
+    await door.message({ from: DRAMA_PHONE, text: "It's a mixer, dripping from the spout" });
+    const first = await door.message({ from: DRAMA_PHONE, text: 'Yes, at 3pm' });
+    expect(first.received).toContain(CALL_IN_CHAT_LINE);
+    expect(first.file.callbackOwedAt).toBeUndefined();
+    const again = await door.message({ from: DRAMA_PHONE, text: 'Yes, at 5pm' });
+    expect(again.received).not.toContain(CALL_IN_CHAT_LINE);
+  });
+
   // The captain unticked callbacks as a reason to hold for Ben (5 Dec 2026): no call time is booked.
   it.each(['2', 'the second one', 'tomorrow at 2pm', 'Wednesday at 2pm'])(
     'carries on in the chat on call time %s, booking nothing, with no card for a person',

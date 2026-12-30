@@ -203,6 +203,7 @@ export const DOMAIN_TABLES = [
   'erasure_requests',
   'decision_rationales',
   'growth_drafts',
+  'page_records',
   'state_config',
   'masked_sessions',
   'material_imports',
@@ -236,6 +237,8 @@ export const DOMAIN_TABLES = [
   'landlord_charges',
   'notes',
   'spam_tags',
+  'desk_score_days',
+  'desk_chat_marks',
   'merchant_branches',
   'supplier_orders',
   'supplier_order_lines',
@@ -1305,11 +1308,43 @@ export const EVENT_REGISTRY = {
       state: z.enum(['approved', 'changed', 'rejected']),
     }),
   },
+  /** The founder's unsaved words for a page draft were kept for its preview link, until the link expires. */
+  'growth_draft.preview_saved': {
+    subject: 'growth_drafts',
+    version: 1,
+    payload: z.strictObject({}),
+  },
+  /** The kept unsaved words of a page draft were deleted once their preview link had expired. */
+  'growth_draft.preview_cleared': {
+    subject: 'growth_drafts',
+    version: 1,
+    payload: z.strictObject({}),
+  },
   /** A growth draft nobody answered for the lapse period was closed. */
   'growth_draft.lapsed': {
     subject: 'growth_drafts',
     version: 1,
     payload: z.strictObject({}),
+  },
+  /**
+   * An approved page draft became a record the website draws. `state` is `published` (the page at its
+   * path) or `held` (a revision: version B of a page test, shown only by a running test). `replacedId`
+   * is the record of the same state this one took the place of.
+   */
+  'page_record.published': {
+    subject: 'page_records',
+    version: 1,
+    payload: z.strictObject({
+      growthDraftId: id,
+      state: z.enum(['published', 'held']),
+      replacedId: id.optional(),
+    }),
+  },
+  /** A record went down: the founder pressed Unpublish, or a newer approval took its place. */
+  'page_record.unpublished': {
+    subject: 'page_records',
+    version: 1,
+    payload: z.strictObject({ reason: z.enum(['unpublished', 'replaced']) }),
   },
   /** A person's verdict on a decision, after the fact. The reviewer is the actor, the review time is `occurredAt`. */
   'agent.decision_reviewed': {
@@ -1810,6 +1845,26 @@ export const EVENT_REGISTRY = {
   'turn.call_facts_confirmed': { subject: 'turns', version: 1, payload: none, outbox: [DESK_INBOUND_TOPIC] },
   /** Ben unticked its sender's spam tag: the desk reads the turn again, as from a customer. */
   'turn.spam_released': { subject: 'turns', version: 1, payload: none, outbox: [DESK_INBOUND_TOPIC] },
+  /** A night's counts over the day's real chats were stored. Numbers only; the day is on the row. */
+  'desk_score.recorded': { subject: 'desk_score_days', version: 1, payload: z.strictObject({ day }) },
+  /** The month's chats were drawn for Ben to mark. */
+  'desk_marks.drawn': {
+    subject: 'desk_chat_marks',
+    version: 1,
+    payload: z.strictObject({ month: z.string().regex(/^\d{4}-\d{2}$/) }),
+  },
+  /** Ben marked a drawn chat good or not good. */
+  'desk_marks.marked': {
+    subject: 'desk_chat_marks',
+    version: 1,
+    payload: z.strictObject({ mark: z.enum(['good', 'not_good']) }),
+  },
+  /** The judge's verdict on a drawn chat was stored beside Ben's. */
+  'desk_marks.judged': {
+    subject: 'desk_chat_marks',
+    version: 1,
+    payload: z.strictObject({ verdict: z.enum(['good', 'not_good']) }),
+  },
   'spam_tag.added': {
     subject: 'spam_tags',
     version: 1,

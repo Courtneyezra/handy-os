@@ -5,6 +5,8 @@ import {
   nextPictureQuestion,
   whosePlaceSaid,
   writingStyleOf,
+  callSituation,
+  callSituationWords,
 } from '@handy-os/desk';
 /**
  * The desk's conversation record as the lead agent reads it, and the agent's brief written back.
@@ -172,7 +174,12 @@ export function leadBriefOf(file: CaseFile, byTurn: Map<string, number>): LeadBr
         : fact.key;
     const rule = rules.find((field) => field.key === key);
     value = listedValue(rule, value);
-    const target = allowed.has(key) && rule?.values?.includes(String(value)) !== false ? fields : notes;
+    // "Not known" is no listed value but is an answer to every listed field, as `update_brief` takes it;
+    // filing it as a note reopens the gate on a field the customer could not answer.
+    const target =
+      allowed.has(key) && (value === NOT_KNOWN || rule?.values?.includes(String(value)) !== false)
+        ? fields
+        : notes;
     target[key] = {
       value,
       confidence: fact.confidence ?? RECORDED_CONFIDENCE,
@@ -476,6 +483,7 @@ export function leadCaseOf(
     ...callStartOf(file, byTurn),
     customerName: knownName(party.name),
     callDeclined: file.callOffer?.state === 'declined',
+    ...callSituationOf(file),
     ...(opts.callFirst === undefined ? {} : { callFirst: opts.callFirst }),
     prefersText:
       party.prefersText || messages.some((m) => m.from === 'customer' && /\btext only\b/i.test(m.text)),
@@ -611,4 +619,9 @@ export function recordLeadBrief(
   if (brief.category && lastCustomer) put('category', brief.category, lastCustomer.n, 1);
   rememberCompletion();
   return refused;
+}
+
+function callSituationOf(file: CaseFile): { callSituation?: string } {
+  const situation = callSituation(file);
+  return situation.kind === 'none' ? {} : { callSituation: callSituationWords(situation) };
 }

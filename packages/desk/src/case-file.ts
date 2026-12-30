@@ -737,7 +737,7 @@ export interface ModelCallRecord {
   role: 'router' | 'specialist' | 'composer' | 'vision' | 'lead' | 'transcribe';
   model: string;
   /** The effort the call was asked for; Haiku 4.5 has no effort control, so it is the intent only. */
-  effort: 'low' | 'medium' | 'high' | null;
+  effort: 'low' | 'medium' | 'high' | 'extra-high' | null;
   inputTokens: number;
   outputTokens: number;
   cacheReadTokens: number;
@@ -1080,6 +1080,11 @@ export interface CaseFile {
    * quote over the ring line (packages/quoting/src/ring-list.ts). Absent until they do.
    */
   callAskedAt?: string;
+  /**
+   * When a call became owed (ISO): we missed a call they asked for, or they asked for one when none
+   * could ring. Ben's callback list reads it until a call connects (`callbackOwedAt` in ./call-situation).
+   */
+  callbackOwedAt?: string;
   /**
    * The quoter's questions put back on the gate (WP4, `reopenCaseGate` in ./gate.ts): the quote
    * agent's draft that asked them, and the fields it put back. Absent or null while nothing is reopened.

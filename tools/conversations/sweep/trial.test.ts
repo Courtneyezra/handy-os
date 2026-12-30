@@ -54,7 +54,7 @@ describe('parseTrial: one setting from MODEL_SETTINGS and a model the product se
   });
   it('refuses a name that is not a model setting, and a model the product cannot reach or price', () => {
     expect(() => parseTrial('HANDY_MODEL_NOPE=claude-opus-5-5', {})).toThrow(/not a model setting/);
-    expect(() => parseTrial('HANDY_MODEL_LEAD=gemini-4-hydrogen', {})).toThrow(
+    expect(() => parseTrial('HANDY_MODEL_LEAD=gpt-6-luna', {})).toThrow(
       /cannot reach and price|can reach and price/,
     );
     expect(() => parseTrial('HANDY_MODEL_LEAD', {})).toThrow(/NAME=model/);

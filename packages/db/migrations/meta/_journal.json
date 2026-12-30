@@ -1310,6 +1310,34 @@
       "when": 1798486288630,
       "tag": "0186_guard_agreed_pay",
       "breakpoints": true
+    },
+    {
+      "idx": 187,
+      "version": "7",
+      "when": 1798547598178,
+      "tag": "0187_desk_score",
+      "breakpoints": true
+    },
+    {
+      "idx": 188,
+      "version": "7",
+      "when": 1798547609275,
+      "tag": "0188_guard_desk_score",
+      "breakpoints": true
+    },
+    {
+      "idx": 189,
+      "version": "7",
+      "when": 1798577604249,
+      "tag": "0189_page_records",
+      "breakpoints": true
+    },
+    {
+      "idx": 190,
+      "version": "7",
+      "when": 1798577621745,
+      "tag": "0190_guard_page_records",
+      "breakpoints": true
     }
   ]
 }

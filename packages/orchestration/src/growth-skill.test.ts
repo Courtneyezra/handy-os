@@ -56,6 +56,8 @@ const founder = (business: SeededBusinesses['first']) => partyActor(business.par
 
 let t: TestDatabase;
 let seeded: SeededBusinesses;
+/** Drafts the seed itself holds (an approved page), which no case here made. */
+const seededDrafts = new Set<string>();
 
 beforeAll(async () => {
   t = await createTestDatabase();
@@ -66,6 +68,11 @@ beforeAll(async () => {
       await setOffers(scope, { offers: [] }, systemActor('test'));
       // The seed's own waiting draft lapses, so each test starts from none.
       await lapseGrowthDrafts(scope, new Date(MONDAY.getTime() + 400 * DAY));
+      const held = await scope.tx
+        .select({ id: schema.growthDrafts.id })
+        .from(schema.growthDrafts)
+        .where(eq(schema.growthDrafts.businessId, scope.businessId));
+      for (const row of held) seededDrafts.add(row.id);
     });
   }
 });
@@ -207,7 +214,7 @@ const draftRows = (business: SeededBusinesses['first']) =>
       .where(
         and(eq(schema.growthDrafts.businessId, scope.businessId), ne(schema.growthDrafts.state, 'lapsed')),
       ),
-  );
+  ).then((rows) => rows.filter((row) => !seededDrafts.has(row.id)));
 
 /** A job paid at `at`, tagged with the touch and offer it came from. */
 async function paidJob(
@@ -677,7 +684,11 @@ describe('the growth skill’s weekly run', () => {
     const read = await withBusiness(t.db, business, (scope) =>
       readGrowth(scope, new Date(MONDAY.getTime() + 244 * DAY)),
     );
-    expect(read.verdicts.map((v) => v.reason)).toEqual(lines);
+    // The seed's own approved page is the oldest verdict, after the two noes made here.
+    expect(read.verdicts.map((v) => v.reason)).toEqual([
+      ...lines,
+      'The founder approved the page for guttering in Nottingham',
+    ]);
     for (const word of ['Okafor', 'Elm Road', 'pushy'])
       expect(JSON.stringify(calls.page) + JSON.stringify(read), word).not.toContain(word);
   });

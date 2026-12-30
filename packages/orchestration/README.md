@@ -492,7 +492,7 @@ The Handy agent's growth drafts (a page or an offer, with the figures and jobs t
 `growth_drafts` for the founder's yes in the panel Waiting for your yes (`growth.approve`, the owner's alone).
 At most three wait, and one unanswered for 14 days lapses through the delayed job `growth.draft_lapse`. Every
 save and edit passes the content checks in `@handy-os/contracts` (no typed figure, no AI words, no gas work, no
-multi-trade project, a place and trade the business covers). A verdict is kept on the decision record with skill
+multi-trade project, a place and trade the business covers, and for a page enough words of its own to rank). A verdict is kept on the decision record with skill
 `growth` (`readGrowthDecisions` in `@handy-os/desk`) and never feeds the autonomy ladder. The weekly run below drafts them. An approved offer
 draft is added to the Offers page through `setOffers` (the API passes its save in), so overlap, a past start and too many
 offers refuse it and a started offer never changes. It carries words, dates and snow only. Its gift terms are copied by
@@ -501,8 +501,7 @@ than the marker, its writer held a role granting `growth.approve` at that moment
 `quoting.welcome_gift`; Ben's edits, later role changes and End now never count. The only placeholder in an offer's words
 is `{minimum}`, filled from the gift, and the setting `marketing.offer_filled_words` records the text and minimum it last filled into each offer's words, so only words still exactly so follow a
 later change of the minimum. A draft's snow is read beside its fields, not inside them, so a browser from before snow still parses them. Approve and Change carry the gift revision the founder saw (`offerGiftRevision`); a
-different gift now refuses with `gift_changed` and records no verdict. A draft not approved by the end of its start day lapses. An approved page publishes
-nothing yet. Proved in `src/growth-drafts.test.ts` and `apps/worker/src/growth-draft-lapse.test.ts`.
+different gift now refuses with `gift_changed` and records no verdict. A draft not approved by the end of its start day lapses. An approved page publishes its page record (`page-records.ts`). Proved in `src/growth-drafts.test.ts` and `apps/worker/src/growth-draft-lapse.test.ts`.
 
 ## The growth skill's weekly run (`growth-skill.ts`)
 

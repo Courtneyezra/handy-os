@@ -5,7 +5,13 @@
  * Old customer links were sent on both the bare address and `www.`, so each old path is passed to
  * the old app, with its method and query kept. The old app stays on `www.` until it is turned off.
  */
-import { PUBLIC_OFFER_PATH, publicWebsiteTestsPath, type WebsitePageTest } from '@handy-os/contracts';
+import {
+  PAGE_PREVIEW_URL_PREFIX,
+  PUBLIC_OFFER_PATH,
+  pageRecordsFeedPath,
+  publicWebsiteTestsPath,
+  type WebsitePageTest,
+} from '@handy-os/contracts';
 import { site } from './config';
 
 export interface SiteRoutes {
@@ -29,7 +35,18 @@ export interface SiteRoutes {
    * `<folder>/standard/…` and `<folder>/price-first/…`. The service sends those once the close has passed.
    */
   offerClose?: { endsAt: string; folder: string; pages: string[] };
+  /**
+   * The page records the service draws (HAO-1300): the server bundle that draws one (a file under the web
+   * root that is never served), the API address of the published records, and the website path of a
+   * founder's preview link. A build from before page records has none.
+   */
+  records?: { renderer: string; read: string; previewPrefix: string };
 }
+
+/** The folder of the server bundle: built beside the pages and never served. */
+export const SERVER_FOLDER = '_server';
+/** The page renderer the web service loads. */
+export const RECORD_RENDERER = `${SERVER_FOLDER}/records.mjs`;
 
 export const PASSTHROUGH = [
   '/quote',
@@ -96,5 +113,10 @@ export function siteRoutes(
       pages: testedPages,
     },
     ...(offerClose ? { offerClose } : {}),
+    records: {
+      renderer: RECORD_RENDERER,
+      read: pageRecordsFeedPath(site().businessId),
+      previewPrefix: PAGE_PREVIEW_URL_PREFIX,
+    },
   };
 }

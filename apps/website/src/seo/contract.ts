@@ -46,6 +46,10 @@ export interface SeoServiceContent {
 
 export interface RenderResult {
   html: string;
+  /** Whether a search engine may index the page: not thin, not held back, and the deployment is live. */
+  indexable: boolean;
+  /** The thin-content guard failed: too few words, questions or internal links. */
+  thin: boolean;
 }
 
 // ---- Authoritative constants (single source of truth) -------------------
@@ -89,9 +93,5 @@ export const SEO_BRAND = {
   sameAs: BRAND_FACTS.sameAs as readonly string[],
 };
 
-/** Thin-content guard: a rendered page must clear these to be indexable. */
-export const SEO_THIN_CONTENT = {
-  minVisibleWords: 250,
-  minFaqItems: 3,
-  minInternalLinks: 4,
-} as const;
+/** Thin-content guard: a rendered page must clear these to be indexable (owned by contracts, which a page record's draft is checked against). */
+export { SEO_THIN_CONTENT } from '@handy-os/contracts';
