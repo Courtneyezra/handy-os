@@ -38,6 +38,12 @@ export {
   type StartDoor,
 } from './journey-schema';
 export {
+  FIXTURE_CLOCK_DATE_REJECTED,
+  preflightHarnessDate,
+  type HarnessPreflight,
+  type PreflightResult,
+} from './harness-preflight';
+export {
   figuresIn,
   playJourney,
   scoreCheckpoint,

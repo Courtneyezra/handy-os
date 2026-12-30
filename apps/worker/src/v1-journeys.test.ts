@@ -60,6 +60,14 @@ const PLAYED = [
   'ben-lifts-a-stop-messages-flow-again',
   'ben-marks-case-scoped',
   'two-small-jobs-one-visit',
+  // Revision 15's cases Q01 to Q05 (apps/worker/src/r15-q-journeys.test.ts reads their door beat by beat).
+  'r15-q01-complete',
+  'r15-q02-incomplete',
+  'r15-q03-truncated',
+  'r15-q04-harness-date',
+  'r15-q04-no-invented-date',
+  'r15-q05-race-customer-first',
+  'r15-q05-race-call-first',
 ];
 
 let t: TestDatabase;
@@ -345,6 +353,6 @@ describe('the V1 journeys on the stub door', { concurrent: false }, () => {
         : [];
       expect(failures, JSON.stringify(held)).toEqual([]);
     },
-    30_000,
+    120_000,
   );
 });

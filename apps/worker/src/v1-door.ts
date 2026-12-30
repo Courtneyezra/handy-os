@@ -15,6 +15,7 @@ import {
   COMMUNICATION_SYSTEM,
   EXTRACTION_SYSTEM,
   QUOTE_AGENT_SYSTEM,
+  QUOTING_INTAKE_SYSTEM,
 } from '@handy-os/agents';
 import type { AgentMessage, QuoteAgentOutput } from '@handy-os/agents';
 import {
@@ -54,6 +55,7 @@ import {
   HANDYMAN_NOTICE_TEMPLATE,
   USE_THE_APP_CALL_LINE,
   USE_THE_APP_LINE,
+  callbackFollowUpRun,
 } from '@handy-os/comms';
 import {
   createFakeProviders,
@@ -83,6 +85,7 @@ import {
   checkPersonMessage,
   landPersonMessage,
   listOpenExceptions,
+  resolveException,
   markCaseScoped,
   openCaseFileOf,
   raiseAddressMissing,
@@ -145,9 +148,13 @@ import {
 import { addTestHandyman, milesNorth } from '@handy-os/orchestration/testing';
 import type { IntakeLine } from '@handy-os/quoting';
 import {
+  acceptedPriceOf,
+  acceptOfferedQuote,
   loadQuoteVersion,
+  loadQuoteVersions,
   QUOTE_LINK_RETRY_DELAY_MS,
   recordQuoteOpened,
+  redraftAcceptedQuote,
   setQuotingSetting,
 } from '@handy-os/quoting';
 import { createFakeModel, createFakeRunner, priceTestJob } from '@handy-os/quoting/testing';
@@ -160,8 +167,10 @@ import {
   setStandingDay,
   dateChangePicker,
   holdDateChange,
+  bookCallback,
   confirmDateChange,
   loadJobBooking,
+  nextCallbackSlots,
   outOfCallHours,
 } from '@handy-os/scheduling';
 import { deskFor, workDeskQueue, PRODUCTION_DESK_FLAGS, type DeskWorkerDeps } from './desk-worker';
@@ -170,6 +179,7 @@ import { leadScopedTurn } from './lead-agent';
 import { runAftercare } from './aftercare';
 import { sendBalanceNotices } from './balance-notice';
 import { queueHandlers } from './handlers';
+import { ringCallback } from './call-first';
 import { draftScopedQuote } from './quote-draft';
 import { createWorker, type Worker } from './queue';
 
@@ -222,6 +232,42 @@ interface Play {
   messageText: string | null;
   /** The handyman's request on the last beat was refused, with the reasons he was given. */
   refused: string[] | null;
+  /** When the callback the journey agreed starts, as the booking recorded it. */
+  agreedCallbackAt: string | null;
+  /** The last call the bridge placed in this play, whose outcome each beat reads. */
+  lastCallId: string | null;
+  /** The calls Ben placed in this play, by the run's name in the journey. */
+  placedCalls: Record<
+    string,
+    {
+      bridgeId: string;
+      parentCallSid: string;
+      placedAt: number;
+      conversationId: string;
+      jobId: string | null;
+    }
+  >;
+  /** The next model calls that fail, as a gateway failure does: which calls, the status it answered with (none for an answer that did not parse), and how many are left. */
+  modelFailure: { on: 'draft' | 'reading'; status: number | null; error: string; left: number } | null;
+  /** The model calls the door has failed so far. */
+  modelFailuresTaken: number;
+  /** The quote versions the customer's jobs held when the case began, and the approved one among them. */
+  seeded: { versionId: string; versionIds: string[]; scopeVersion: number } | null;
+  /** Ben's redraft of the accepted quote, as far as the journey has taken it. */
+  redraft: {
+    decision: string | null;
+    previewKey: string | null;
+    offeredId: string | null;
+    offeredPence: number | null;
+  };
+  /** The booked callback's card, which the worker rings at its time. */
+  callbackId: string | null;
+  /** How many callbacks the business had booked when the journey began: an earlier journey's, never this one's. */
+  bookingsBefore: number;
+  /** The provider ids a recorded call was given in this play, by run, so a recording played in parts stays one call. */
+  replayedSids: Record<string, Map<string, string>>;
+  /** What Ben's answer returned, by run: a recording played in parts dials the customer in its first part. */
+  answered: Record<string, string>;
 }
 
 interface Wire {
@@ -241,8 +287,9 @@ type CallSeen = Pick<
 interface RecordedTwilio {
   parentCallSid: string;
   callbacks: Array<{ at: number; route: string; fields: Record<string, string | undefined> }>;
-  transcribedAt: number;
-  handedToDeskAt: number;
+  /** Absent when the customer never answered: there is no recording to read. */
+  transcribedAt?: number;
+  handedToDeskAt?: number;
 }
 
 /** Ben's handset in the plays: a drama-range landline, as the call settings hold it. */
@@ -259,6 +306,17 @@ const fresh = (): Play => ({
   linkSent: false,
   messageText: null,
   refused: null,
+  agreedCallbackAt: null,
+  lastCallId: null,
+  placedCalls: {},
+  modelFailure: null,
+  modelFailuresTaken: 0,
+  seeded: null,
+  redraft: { decision: null, previewKey: null, offeredId: null, offeredPence: null },
+  callbackId: null,
+  bookingsBefore: 0,
+  replayedSids: {},
+  answered: {},
 });
 
 const scriptRouter = (text: string) => {
@@ -298,7 +356,7 @@ const scriptRouter = (text: string) => {
 const HAGGLE = /best you can|discount|cheaper|for less/i;
 
 /** Scoping detail before any quote that the live classifiers read as an amendment (the local messaging bench, 22 Oct 2026). */
-const PRE_QUOTE_CORRECTION = /two shelves not three/i;
+const PRE_QUOTE_CORRECTION = /two shelves not three|bathroom basin tap as well/i;
 
 /** The burst answering the scoping question on the bench (22 Oct 2026): what the shelves are and where they go. */
 const SCOPING_BURST = /They're oak\nabout 90cm each/;
@@ -1110,15 +1168,36 @@ export function createV1Door(
   let finishedPartyId: string | null = null;
   let completionConfirmed = false;
   let handymanMessages = 0;
+  /**
+   * Whether this model call is one the journey armed to fail: the quoting specialist's calls for a
+   * `draft`, or the desk's reading of what the customer's message asks for `reading`.
+   */
+  const failsHere = (on: 'draft' | 'reading', system: string) =>
+    !!play.modelFailure &&
+    play.modelFailure.left > 0 &&
+    play.modelFailure.on === on &&
+    (on === 'reading'
+      ? system === COMMUNICATION_SYSTEM
+      : system.startsWith(QUOTING_INTAKE_SYSTEM.slice(0, 40)) || system.startsWith(QUOTE_AGENT_SYSTEM));
+  /** The armed call fails as the model gateway's do: with its HTTP status, or none for an answer that did not parse. */
+  const takeFailure = () => {
+    const failure = play.modelFailure!;
+    failure.left -= 1;
+    play.modelFailuresTaken += 1;
+    return { error: failure.error, status: failure.status };
+  };
   const client = new FakeModelClient({
     router: callRepliesRead({}, (call) =>
-      call.system === CASE_ROUTER_SYSTEM
-        ? scriptCaseReading(currentText, call.user)
-        : call.system === COMMUNICATION_SYSTEM && PRE_QUOTE_CORRECTION.test(currentText)
-          ? { communication: { kind: 'none', confidence: 1 }, scopeAmendment: true }
-          : scriptRouter(currentText),
+      failsHere('reading', call.system)
+        ? takeFailure()
+        : call.system === CASE_ROUTER_SYSTEM
+          ? scriptCaseReading(currentText, call.user)
+          : call.system === COMMUNICATION_SYSTEM && PRE_QUOTE_CORRECTION.test(currentText)
+            ? { communication: { kind: 'none', confidence: 1 }, scopeAmendment: true }
+            : scriptRouter(currentText),
     ),
     specialist: (call) => {
+      if (failsHere('draft', call.system)) return takeFailure();
       // The mistaken-STOP fixture must answer the brief extraction separately from scoping.
       if (call.system === EXTRACTION_SYSTEM && call.user.includes('Hi, my kitchen tap drips all the time.')) {
         if (call.user.startsWith('Choose the job category')) return { category: 'tap_replacement' };
@@ -1725,6 +1804,79 @@ export function createV1Door(
     play.lines = view.lines.map((line) => ({ lineKey: line.lineKey, description: line.description }));
   };
 
+  /** How the bridge's own row ends the call: its status and end time, as the table holds them. */
+  const bridgeOutcome = async (bridgeId: string) => {
+    const [row] = await admin<{ status: string; ended_at: Date | null }>(
+      'select status, ended_at from bridge_calls where business_id = $1 and id = $2',
+      [business.businessId, bridgeId],
+    );
+    return row ? { status: row.status, endedAt: row.ended_at ? row.ended_at.toISOString() : null } : null;
+  };
+
+  /** The quote versions the customer's jobs hold that the case did not begin with, and the seeded one as it stands. */
+  const quoteReading = async () => {
+    const versions = play.partyId ? await customerVersions() : [];
+    const mine = play.seeded ? versions.find((row) => row.id === play.seeded?.versionId) : undefined;
+    return {
+      seededQuote:
+        play.seeded && mine
+          ? { versionNo: mine.version_no, status: mine.status, totalPence: mine.total_pence }
+          : null,
+      quoteVersionsWritten: versions.filter((row) => !(play.seeded?.versionIds ?? []).includes(row.id))
+        .length,
+    };
+  };
+
+  /**
+   * A case that begins with an approved quote (Revision 15's Q01 to Q05 begin with an earlier accepted
+   * price). The customer's scope and their answer to the quoter's one question go through the desk as they
+   * do live, so the quote is the one the desk priced and approved on the customer's case; the journey's
+   * own beats then carry on that case.
+   */
+  const prepareApprovedQuote = async (accepted: boolean): Promise<void> => {
+    await customer(
+      'It is the kitchen mixer tap, dripping even when closed. The job is at NG9 2AB. There is clear access under the sink.',
+      'whatsapp',
+    );
+    await customer("Yes, there's a little valve with a screw slot on each pipe under the sink.", 'whatsapp');
+    const ran = await worker.runDue();
+    if (ran.dead) throw new Error(`the worker left ${ran.dead} jobs dead`);
+    if (!play.jobId || !play.partyId) throw new Error('the earlier scope opened no case');
+    const versions = await customerVersions();
+    const approved = versions.find((row) => row.status === 'approved' && row.job_id === play.jobId);
+    if (!approved) throw new Error('the earlier scope left no approved quote to begin the case with');
+    // The customer's acceptance is the job's stage, on the evidence of the version they accepted.
+    if (accepted)
+      await withBusiness(db, business, (scope) =>
+        transitionJobStage(scope, {
+          jobId: play.jobId!,
+          to: 'accepted',
+          by: FIXTURE,
+          evidence: `quote.version_accepted:${approved.id}`,
+          at: now(),
+        }),
+      );
+    const [job] = await admin<{ scope_version: number }>(
+      'select scope_version from jobs where business_id = $1 and id = $2',
+      [business.businessId, play.jobId],
+    );
+    play.seeded = {
+      versionId: approved.id,
+      versionIds: versions.map((row) => row.id),
+      scopeVersion: Number(job!.scope_version),
+    };
+  };
+
+  /** Every quote version on the customer's jobs, by the table's own rows. */
+  const customerVersions = async () =>
+    admin<{ id: string; job_id: string; status: string; version_no: number; total_pence: number }>(
+      `select v.id, q.job_id, v.status, v.version_no, v.total_pence
+         from quotes q join quote_versions v on v.business_id = q.business_id and v.quote_id = q.id
+         join jobs j on j.business_id = q.business_id and j.id = q.job_id
+        where q.business_id = $1 and j.customer_party_id = $2`,
+      [business.businessId, play.partyId],
+    );
+
   /** A person who sent STOP to a campaign long ago (old-stop-new-enquiry): her number carries a marketing stop. */
   const prepareMarketingStop = async (journey: Journey): Promise<void> => {
     play.partyId = await withBusiness(db, business, async (scope) => {
@@ -2199,6 +2351,123 @@ export function createV1Door(
     return !!state?.approved && state.waiting === 0 && state.posted;
   };
 
+  /** The price the customer accepted, the redraft Ben offered beside it, and what Ben's last redraft decided. */
+  const acceptedReading = async () => {
+    if (!play.jobId || !play.seeded) return {};
+    const accepted = await withBusiness(db, business, (scope) => acceptedPriceOf(scope, play.jobId!));
+    const offered = (await customerVersions()).filter((row) => row.status === 'offered');
+    return {
+      acceptedPrice: accepted
+        ? { versionNo: accepted.versionNo, totalPence: accepted.totalPence, versionId: accepted.versionId }
+        : null,
+      offeredVersions: offered.length,
+      redraftDecision: play.redraft.decision,
+      redraftOffered: play.redraft.offeredId
+        ? { versionId: play.redraft.offeredId, totalPence: play.redraft.offeredPence ?? 0 }
+        : null,
+    };
+  };
+
+  /** Every callback the business has booked, whoever for: a stranger's missed call must add none. */
+  const bookingsMade = async () => {
+    const [row] = await admin<{ n: number }>(
+      `select count(*)::int as n from exceptions where business_id = $1 and reason = 'callback_booked'`,
+      [business.businessId],
+    );
+    return Number(row?.n ?? 0);
+  };
+
+  /**
+   * The booked callback as the desk's booking, the queue and the bridge hold it: whether the booking is
+   * open, the time it holds, who closed it and when, its one follow-up, and every call placed for it.
+   */
+  const callbackReading = async () => {
+    const id = play.callbackId;
+    if (!id || !play.agreedCallbackAt) return {};
+    const [card] = await admin<{
+      starts_at: string | null;
+      resolved_at: Date | null;
+      resolved_by: string | null;
+      follow: { dueAt: string; afterBridgeId: string } | null;
+    }>(
+      `select context->'callback'->>'startsAt' as starts_at, resolved_at, resolved_by,
+              context->'callback'->'followUp' as follow
+         from exceptions where business_id = $1 and id = $2`,
+      [business.businessId, id],
+    );
+    const [queued] = await admin<{ n: number }>(
+      `select count(*)::int as n from queue.jobs where business_id = $1 and type = 'call.follow_up'
+          and dedupe_key = $2`,
+      [business.businessId, `call.follow_up:${id}`],
+    );
+    const calls = await admin<{ id: string; run_id: string; occurred_at: Date }>(
+      `select id, run_id, occurred_at from bridge_calls where business_id = $1 and run_id like $2`,
+      [business.businessId, `ben:callback:${id}%`],
+    );
+    const booked = await bookingsMade();
+    const first = play.placedCalls['callback'];
+    const followUpCall = calls.find((row) => row.run_id === `ben:${callbackFollowUpRun(id)}`);
+    const last = play.lastCallId ? await bridgeOutcome(play.lastCallId) : null;
+    const follow = card?.follow ?? null;
+    const sinceFirst = (at: number) => (first ? (at - first.placedAt) / 1000 : null);
+    return {
+      callback: {
+        open: !!card && !card.resolved_at,
+        startsAt: card?.starts_at ? new Date(card.starts_at).toISOString() : null,
+        agreedAt: play.agreedCallbackAt,
+        closedBy: card?.resolved_by ?? null,
+        closedAt: card?.resolved_at ? card.resolved_at.toISOString() : null,
+        lastCallEndedAt: last?.endedAt ?? null,
+        followUpDueSeconds: follow ? sinceFirst(Date.parse(follow.dueAt)) : null,
+        followUpAfterFirstCall: !!first && follow?.afterBridgeId === first.bridgeId,
+        followUpRangSeconds: followUpCall ? sinceFirst(followUpCall.occurred_at.getTime()) : null,
+        followUpsQueued: Number(queued?.n ?? 0),
+        callsPlaced: calls.length,
+        bookedInJourney: booked - play.bookingsBefore,
+      },
+    };
+  };
+
+  /**
+   * The version that stands on the job, read through the quote reader: a draft or approved version of
+   * the job's current scope, the newest. Not `loadCurrentQuoteVersions`, which also withholds a version
+   * while a customer's message waits on it: that hold is for what a screen shows, and a call that
+   * brings new facts raises it without touching the price.
+   */
+  const standingQuote = async (jobId: string) =>
+    withBusiness(db, business, async (scope) => {
+      const [job] = await scope.tx
+        .select({ scopeVersion: schema.jobs.scopeVersion })
+        .from(schema.jobs)
+        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+      const ids = await scope.tx
+        .select({ id: schema.quoteVersions.id })
+        .from(schema.quoteVersions)
+        .innerJoin(
+          schema.quotes,
+          and(
+            eq(schema.quotes.businessId, schema.quoteVersions.businessId),
+            eq(schema.quotes.id, schema.quoteVersions.quoteId),
+          ),
+        )
+        .where(and(eq(schema.quoteVersions.businessId, scope.businessId), eq(schema.quotes.jobId, jobId)));
+      const stands = [
+        ...(
+          await loadQuoteVersions(
+            scope,
+            ids.map((row) => row.id),
+          )
+        ).values(),
+      ]
+        .filter(
+          (view) =>
+            (view.status === 'draft' || view.status === 'approved') &&
+            view.scopeVersion === job?.scopeVersion,
+        )
+        .sort((a, b) => b.versionNo - a.versionNo)[0];
+      return stands ? { versionNo: stands.versionNo, totalPence: stands.totalPence } : null;
+    });
+
   /**
    * The customer books Handy's price on their price page as the first available handyman and pays the
    * deposit, as the page's instant route and the payment webhook do: the claim waits for the payment
@@ -2412,9 +2681,46 @@ export function createV1Door(
         });
         return;
       }
-      case 'customer':
+      case 'customer': {
+        // The armed calls fail as the gateway's do (model-retry.test.ts), so the desk's and the worker's own
+        // failure paths run on the real lanes.
+        if (beat.modelFails)
+          play.modelFailure = {
+            on: beat.modelFails.on ?? 'draft',
+            status: beat.modelFails.status,
+            error: beat.modelFails.error,
+            left: beat.modelFails.calls,
+          };
         await customer(beat.text ?? '', beat.channel ?? 'whatsapp', beat.media, beat.burst);
         return;
+      }
+      case 'stranger_missed_call': {
+        const deps = { publicBaseUrl: 'https://api.handy.example.invalid', now, providers };
+        const callSid = `CA${randomUUID().replaceAll('-', '')}`;
+        await beginInboundCall(
+          db,
+          business,
+          { callSid, from: STRANGER_PHONE, to: business.businessPhone },
+          deps,
+        );
+        const [call] = await admin<{ id: string; conversation_id: string }>(
+          'select id, conversation_id from bridge_calls where business_id = $1 and parent_call_sid = $2',
+          [business.businessId, callSid],
+        );
+        if (!call) throw new Error('the stranger’s call was not stored');
+        await onInboundDialEnded(
+          db,
+          business,
+          call.id,
+          'business',
+          { dialStatus: 'no-answer', dialCallSid: null, durationSeconds: 0 },
+          deps,
+        );
+        const pass = await workDeskQueue(db, business, deskDeps);
+        if (pass.turns.some((turn) => turn.outcome.outcome === 'failed'))
+          throw new Error('the stranger’s call failed the desk');
+        return;
+      }
       case 'ben_reply':
         await replyAsBen(journey.id, beat.text);
         return;
@@ -2427,6 +2733,166 @@ export function createV1Door(
         if (!marked?.ok) throw new Error(`the mark was refused: ${marked ? marked.reason : 'no case'}`);
         const ran = await worker.runDue();
         if (ran.dead) throw new Error(`the worker left ${ran.dead} jobs dead`);
+        return;
+      }
+      case 'book_callback': {
+        const partyId = play.partyId;
+        if (!partyId) throw new Error('there is nobody to agree a callback with');
+        const at = now();
+        const booked = await withBusiness(db, business, async (scope) => {
+          const conversation = await conversationOf(scope, partyId);
+          if (!conversation) throw new Error('the customer has no conversation');
+          const [slot] = await nextCallbackSlots(
+            scope,
+            new Date(at.getTime() + (beat.afterMinutes ?? 30) * 60_000),
+            1,
+          );
+          if (!slot) throw new Error('no callback time is free');
+          return bookCallback(scope, conversation.conversationId, slot, at, play.jobId);
+        });
+        if (!booked.ok) throw new Error(`the callback was refused: ${booked.reason}`);
+        play.agreedCallbackAt = new Date(booked.slot.startsAt).toISOString();
+        play.callbackId = booked.exceptionId;
+        return;
+      }
+      case 'ben_decides_change': {
+        // The change to the accepted work waits on a card for Ben: his close of it is his decision that the
+        // quote opens again as it stands, and only then can he price the new work.
+        const partyId = play.partyId;
+        if (!partyId) throw new Error('there is no customer whose change Ben decides');
+        const held = await withBusiness(db, business, async (scope) => {
+          const conversation = await conversationOf(scope, partyId);
+          return (await listOpenExceptions(scope)).find(
+            (item) =>
+              item.kind === 'held' &&
+              item.conversationId === conversation?.conversationId &&
+              item.reason === 'communication_unresolved_hold',
+          );
+        });
+        if (!held) throw new Error('no card waits on Ben to decide the change');
+        const closed = await withBusiness(db, business, (scope) =>
+          resolveException(scope, {
+            key: held.key,
+            resolution: 'cleared',
+            by: partyActor(business.parties.operator),
+            at: now(),
+            note: 'The second tap is part of the work now',
+          }),
+        );
+        if (!closed) throw new Error('the card was not closed');
+        return;
+      }
+      case 'ben_redraft': {
+        // Ben prices the change by hand from the price list on the scope his screen read: the stale one
+        // is refused, the current one previewed, and the preview he approves is offered beside the
+        // accepted price.
+        const jobId = play.jobId;
+        const was = play.seeded;
+        if (!jobId || !was) throw new Error('there is no accepted quote for Ben to redraft');
+        const [accepted] = await admin<{ total_pence: number }>(
+          'select total_pence from quote_versions where business_id = $1 and id = $2',
+          [business.businessId, was.versionId],
+        );
+        const [job] = await admin<{ scope_version: number }>(
+          'select scope_version from jobs where business_id = $1 and id = $2',
+          [business.businessId, jobId],
+        );
+        const request = {
+          jobs: [
+            {
+              lineKey: 'tap',
+              title: 'Replace the kitchen mixer tap',
+              category: 'plumbing_minor' as const,
+              minutes: 60,
+              materials: [],
+              steps: [],
+              assumptions: ['There is clear access under the sink'],
+              notIncluded: [],
+              typedPricePence: Number(accepted!.total_pence) + beat.morePence,
+            },
+          ],
+        };
+        const redraft = await redraftAcceptedQuote(db, business, {
+          jobId,
+          byPartyId: business.parties.operator,
+          request,
+          scopeVersion: beat.phase === 'stale' ? was.scopeVersion : Number(job!.scope_version),
+          ...(beat.phase === 'offer' && play.redraft.previewKey
+            ? { previewKey: play.redraft.previewKey }
+            : {}),
+        });
+        play.redraft.decision = redraft.decision;
+        if (redraft.decision === 'previewed') {
+          if (!redraft.preview.canSend)
+            throw new Error(`the redraft cannot be sent: ${redraft.preview.held ?? 'it is under the floor'}`);
+          play.redraft.previewKey = redraft.preview.previewKey;
+        }
+        if (redraft.decision === 'offered') {
+          play.redraft.offeredId = redraft.versionId;
+          play.redraft.offeredPence = redraft.totalPence;
+        }
+        return;
+      }
+      case 'customer_accepts_offer': {
+        const versionId = play.redraft.offeredId;
+        if (!versionId || !play.partyId) throw new Error('no redraft was offered to the customer');
+        const customerId = play.partyId;
+        await acceptOfferedQuote(db, business, { versionId, byPartyId: customerId });
+        return;
+      }
+      case 'callback_rings':
+      case 'callback_follow_up_rings': {
+        // The worker's own job for the booked callback rings Ben at its time, then once more a minute
+        // after a call the customer did not answer: the clock walks to each due time as a worker's would.
+        const followUp = beat.do === 'callback_follow_up_rings';
+        const callbackId = play.callbackId;
+        if (!callbackId) throw new Error('no callback was booked for Ben to ring');
+        if (beat.do === 'callback_rings' && beat.again) {
+          const ringsThen = voice.placed.length;
+          await ringCallback(db, business, callbackId, { ...bridge, now }, now);
+          if (voice.placed.length !== ringsThen)
+            throw new Error('the call asked for again rang a second time');
+          return;
+        }
+        const runId = followUp ? `ben:${callbackFollowUpRun(callbackId)}` : `ben:callback:${callbackId}`;
+        const [due] = await admin<{ at: string }>(
+          followUp
+            ? `select context->'callback'->'followUp'->>'dueAt' as at from exceptions where business_id = $1 and id = $2`
+            : `select context->'callback'->>'startsAt' as at from exceptions where business_id = $1 and id = $2`,
+          [business.businessId, callbackId],
+        );
+        if (!due?.at) throw new Error(`the booked callback has no ${followUp ? 'follow-up' : 'time'} due`);
+        clock.ms = Math.max(clock.ms, Date.parse(due.at));
+        const ringsBefore = voice.placed.length;
+        for (let waited = 0; waited < 120; waited += 5) {
+          const ran = await worker.runDue();
+          if (ran.dead) throw new Error(`the worker left ${ran.dead} jobs dead`);
+          if (voice.placed.slice(ringsBefore).some((call) => call.to === BEN_PHONE && call.machineDetection))
+            break;
+          clock.ms += 5_000;
+        }
+        const [recorded] = await admin<{
+          id: string;
+          parent_call_sid: string;
+          occurred_at: Date;
+          conversation_id: string;
+          job_id: string | null;
+        }>(
+          `select id, parent_call_sid, occurred_at, conversation_id, job_id from bridge_calls
+            where business_id = $1 and run_id = $2`,
+          [business.businessId, runId],
+        );
+        if (followUp && !recorded) return;
+        if (!recorded?.parent_call_sid) throw new Error(`the worker rang Ben for no call of run ${runId}`);
+        const name = followUp ? 'follow-up' : 'callback';
+        play.placedCalls[name] = {
+          bridgeId: recorded.id,
+          parentCallSid: recorded.parent_call_sid,
+          placedAt: recorded.occurred_at.getTime(),
+          conversationId: recorded.conversation_id,
+          jobId: recorded.job_id,
+        };
+        play.lastCallId = recorded.id;
         return;
       }
       case 'ben_take_thread':
@@ -2746,8 +3212,20 @@ export function createV1Door(
         if (afterHim.includes('<Dial')) throw new Error('the inbound call rang someone after the assignee');
         return;
       }
-      case 'ben_call':
-        lastCall = await benCall(beat.recording, journey);
+      case 'ben_call': {
+        const run = `call-${randomUUID()}`;
+        await placeCall(run, journey);
+        lastCall = await recordCall(beat.recording, run);
+        return;
+      }
+      case 'ben_place_call':
+        await placeCall(beat.run, journey);
+        return;
+      case 'ben_record_call':
+        lastCall = await recordCall(beat.recording, beat.run, {
+          ...(beat.from !== undefined ? { from: beat.from } : {}),
+          ...(beat.until !== undefined ? { until: beat.until } : {}),
+        });
         return;
       case 'ben_lift_stop': {
         // Ben lifts the stop from her thread, naming every address it shows (ruling 131).
@@ -2922,48 +3400,90 @@ export function createV1Door(
   };
 
   /**
-   * Ben's call to the lead, played back from a recorded exchange (v1/recorded/<name>): the bridge's own
-   * handlers are called with Twilio's recorded fields, each at its recorded second on the door's clock,
-   * and the recording is read through the Deepgram adapter answering with Deepgram's recorded body.
+   * Ben places a call to the lead: the bridge rings his handset first. The run id is the journey's and
+   * the run's name, so a run named again is the same run and the bridge answers it as the one call it
+   * already has; nothing is recorded of how the call went (`recordCall` does that).
    */
-  const benCall = async (name: string, journey: Journey): Promise<CallSeen> => {
-    const twilio = JSON.parse(
-      readFileSync(join(V1_RECORDED_DIR, name, 'twilio.json'), 'utf8'),
-    ) as RecordedTwilio;
-    const deepgram = JSON.parse(readFileSync(join(V1_RECORDED_DIR, name, 'deepgram.json'), 'utf8')) as {
-      response: unknown;
-    };
+  const placeCall = async (run: string, journey: Journey) => {
     if (!play.partyId) throw new Error('there is no lead for Ben to call');
     const stored = await withBusiness(db, business, (scope) => openCaseFileOf(scope, play.partyId!));
     if (!stored) throw new Error('the lead has no open case');
     const deps = { ...bridge, now };
     const placedAt = clock.ms;
+    const runId = `v1:${journey.id}:${run}`;
+    const ringsBefore = voice.placed.length;
     const placed = await placeBenCall(
       db,
       business,
       {
         conversationId: stored.conversationId,
-        runId: `v1:${journey.id}:${randomUUID()}`,
+        runId,
         jobId: stored.jobId,
         // Ben rings from the conversation by his own click: no heads-up wait.
         immediate: true,
       },
       deps,
     );
-    if (!placed.ok || placed.duplicate)
-      throw new Error(`Ben's call was not placed: ${JSON.stringify(placed)}`);
+    if (!placed.ok) throw new Error(`Ben's call was not placed: ${JSON.stringify(placed)}`);
+    if (play.placedCalls[run] && !placed.duplicate)
+      throw new Error('a run named again was placed as a new call');
+    if (placed.duplicate) {
+      if (voice.placed.length !== ringsBefore) throw new Error('a run named again rang a second time');
+      const known = play.placedCalls[run];
+      if (!known) throw new Error(`run ${run} is the bridge's, but this play never placed it`);
+      return known;
+    }
+    // Each beat reads this call's outcome from the bridge's own row for the run, so that row is the one
+    // kept, read back rather than taken from the placing call's answer.
+    const [recorded] = await admin<{ id: string; parent_call_sid: string }>(
+      'select id, parent_call_sid from bridge_calls where business_id = $1 and run_id = $2',
+      [business.businessId, `ben:${runId}`],
+    );
     const benLeg = voice.placed.at(-1);
     // A handset may have a voicemail and there is no key to press: its leg carries detection, and
     // only a person's answer dials the customer.
     if (!benLeg || benLeg.to !== BEN_PHONE || !benLeg.machineDetection)
       throw new Error('Ben was not rung first, with answering-machine detection on his handset');
-    const [row] = await admin<{ parent_call_sid: string }>(
-      'select parent_call_sid from bridge_calls where business_id = $1 and id = $2',
-      [business.businessId, placed.bridgeId],
-    );
+    const call = {
+      bridgeId: recorded!.id,
+      parentCallSid: recorded!.parent_call_sid,
+      placedAt,
+      conversationId: stored.conversationId,
+      jobId: stored.jobId,
+    };
+    play.placedCalls[run] = call;
+    play.lastCallId = call.bridgeId;
+    return call;
+  };
+
+  /**
+   * How a placed call went, played back from a recorded exchange (v1/recorded/<name>): the bridge's own
+   * handlers are called with Twilio's recorded fields, each at its recorded second on the door's clock,
+   * and the recording is read through the Deepgram adapter answering with Deepgram's recorded body.
+   */
+  const recordCall = async (
+    name: string,
+    run: string,
+    window: { from?: number; until?: number } = {},
+  ): Promise<CallSeen> => {
+    const twilio = JSON.parse(
+      readFileSync(join(V1_RECORDED_DIR, name, 'twilio.json'), 'utf8'),
+    ) as RecordedTwilio;
+    const deepgramFile = join(V1_RECORDED_DIR, name, 'deepgram.json');
+    const deepgram = existsSync(deepgramFile)
+      ? (JSON.parse(readFileSync(deepgramFile, 'utf8')) as { response: unknown })
+      : null;
+    const call = play.placedCalls[run];
+    if (!call) throw new Error(`no call was placed for run ${run}`);
+    const deps = { ...bridge, now };
+    const placed = { bridgeId: call.bridgeId };
+    const stored = { conversationId: call.conversationId, jobId: call.jobId };
+    const placedAt = call.placedAt;
+    const row = { parent_call_sid: call.parentCallSid };
+    play.lastCallId = call.bridgeId;
     // The recorded parent call stands for the call the fake provider placed, and each other recorded
     // id for a fresh one, so a second play on the same database is a second call.
-    const replayed = new Map<string, string>();
+    const replayed = (play.replayedSids[run] ??= new Map<string, string>());
     const sid = (value: string | undefined) =>
       value === undefined
         ? null
@@ -2971,13 +3491,16 @@ export function createV1Door(
           ? row!.parent_call_sid
           : (replayed.get(value) ??
             replayed.set(value, `${value.slice(0, 2)}${randomUUID().replaceAll('-', '')}`).get(value)!);
-    let dial = '';
+    let dial = play.answered[run] ?? '';
     let notice = '';
     for (const callback of twilio.callbacks) {
+      // A recording may be played in parts: the second part carries on from the second the first reached.
+      if (window.from !== undefined && callback.at <= window.from) continue;
+      if (window.until !== undefined && callback.at > window.until) continue;
       clock.ms = placedAt + callback.at * 1000;
       const f = callback.fields;
       if (callback.route === 'answer')
-        dial = await onAssigneeAnswered(
+        dial = play.answered[run] = await onAssigneeAnswered(
           db,
           business,
           placed.bridgeId,
@@ -3024,12 +3547,20 @@ export function createV1Door(
           recordingId: sid(f.RecordingSid) ?? '',
         });
     }
+    if (
+      window.until !== undefined ||
+      twilio.transcribedAt === undefined ||
+      twilio.handedToDeskAt === undefined
+    ) {
+      play.jobId = stored.jobId;
+      return { recordingNotice: false, pressOneToConnect: false, briefSeeded: false, afterCallSeconds: null };
+    }
     clock.ms = placedAt + twilio.transcribedAt * 1000;
     await noteBridgeRecording(db, business, row!.parent_call_sid, {
       ...deps,
       transcriber: createDeepgramCallTranscriber({
         apiKey: 'invented-replay-key',
-        fetch: async () => Response.json(deepgram.response),
+        fetch: async () => Response.json(deepgram?.response),
         readAudio: async () => ({
           bytes: new Uint8Array([0x52, 0x49, 0x46, 0x46]),
           contentType: 'audio/wav',
@@ -3141,6 +3672,20 @@ export function createV1Door(
     ),
   });
 
+  /**
+   * What the beat left on the record beyond what the customer saw: Ben's last call as the bridge holds
+   * it, the model calls the door failed, the quote versions and the accepted price, and the booked
+   * callback. Each is read from its own table, apart from the others.
+   */
+  const withReadings = async (observed: BeatObservation): Promise<BeatObservation> => ({
+    ...observed,
+    lastCallBridge: play.lastCallId ? await bridgeOutcome(play.lastCallId) : null,
+    modelCallsFailed: play.modelFailuresTaken,
+    ...(await quoteReading()),
+    ...(await acceptedReading()),
+    ...(await callbackReading()),
+  });
+
   const observe = async (
     journey: Journey,
     started: number,
@@ -3186,6 +3731,7 @@ export function createV1Door(
     const quotes = play.jobId
       ? await admin<{
           status: string;
+          version_no: number;
           total_pence: number;
           deposit_pence: number;
           description: string | null;
@@ -3193,7 +3739,7 @@ export function createV1Door(
           materials_pence: number | null;
           adjustment_pence: number | null;
         }>(
-          `select v.status, v.total_pence, v.deposit_pence, l.description,
+          `select v.status, v.version_no, v.total_pence, v.deposit_pence, l.description,
                   l.labour_pence, l.materials_pence, l.adjustment_pence
            from quotes q
            join quote_versions v on v.business_id = q.business_id and v.quote_id = q.id
@@ -3462,6 +4008,12 @@ export function createV1Door(
       notices,
       quoteLines,
       quoteAmounts,
+      currentQuote: play.jobId ? await standingQuote(play.jobId) : null,
+      quoteVersions: [...new Map(quotes.map((row) => [row.version_no, row])).values()].map((row) => ({
+        versionNo: Number(row.version_no),
+        status: row.status,
+        totalPence: Number(row.total_pence),
+      })),
       hasQuoteLink: mine.some((wire) => /\/q\/|handy\.example\.invalid/i.test(wire.body)),
       recordedOnJob,
       ...(play.jobId ? { openCards: openCards || 'none', payUrl: invoice?.pay_url ?? null } : {}),
@@ -3470,8 +4022,10 @@ export function createV1Door(
   };
 
   return {
+    standing: async () => (play.jobId ? standingQuote(play.jobId) : null),
     prepare: async (journey) => {
       play = fresh();
+      play.bookingsBefore = await bookingsMade();
       journeyId = journey.id;
       // This recovery scenario exercises messaging without the optional routine call-first task.
       await setTestSetting(
@@ -3511,6 +4065,8 @@ export function createV1Door(
           now(),
         );
       if (journey.start?.seed?.optOut === 'marketing') await prepareMarketingStop(journey);
+      if (journey.start?.seed?.standingQuote)
+        await prepareApprovedQuote(journey.start.seed.standingQuote === 'accepted');
       if (PICKS_JOURNEYS.includes(journey.id)) await preparePicks();
       // The call reaches Ben only while his line is open, a weekday that is no bank holiday: play it
       // at 10:00 on the next such day, whatever the time the test runs (10:00 UTC is 10:00 or 11:00
@@ -3557,7 +4113,8 @@ export function createV1Door(
           'e2e-call-answered-by-ben-to-diary',
           'ben-call-missing-transcript',
           'inbound-call-routed-to-assignee-then-missed-call-text',
-        ].includes(journey.id)
+        ].includes(journey.id) ||
+        journey.id.startsWith('r15-')
       )
         await withBusiness(db, business, async (scope) => {
           const benPhone =
@@ -3626,7 +4183,7 @@ export function createV1Door(
             `the requested call did not ring Ben from the pool number: ${JSON.stringify(voice.placed.slice(voiceAt))}`,
           );
       }
-      return observe(journey, started, sentAt, emailAt, before);
+      return withReadings(await observe(journey, started, sentAt, emailAt, before));
     },
   };
 }

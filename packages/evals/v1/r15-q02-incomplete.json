@@ -1,0 +1,88 @@
+{
+  "id": "r15-q02-incomplete",
+  "title": "Q02-incomplete - an incomplete brief gets no draft and no invented price, and the callback is still kept",
+  "kind": "regression",
+  "note": "Adapted from Revision 15 case Q02-incomplete as a V1 journey on the stub door (no model call; scripted rounds prove the pipeline, not a live model). It begins with a quote already approved for the complete scope (start.seed.standingQuote); the customer then adds work whose scope is missing what the gate needs, so one question goes out, no new draft starts (the table holds no quote version beside the seeded one at any checkpoint), no price is invented, and the quote the quote reader says stands, and the seeded approved version read from the table, stay the same version at the same price after Ben's call; the booked callback stays open until Ben's connected call closes it. Not replayed: grants, handback, the reviewer role, the typed quote preview with scope versions and the awaiting-wall-fact decision, which main does not hold (main asks its scoping question through the lead agent instead). The typed stale_scope redraft of an accepted quote is Q01 and Q03.",
+  "persona": {
+    "name": "Sam Example",
+    "about": "An invented homeowner in Beeston whose kitchen tap is dripping.",
+    "style": "Short WhatsApp messages."
+  },
+  "start": {
+    "seed": {
+      "standingQuote": "approved"
+    }
+  },
+  "stages": [
+    {
+      "id": "play",
+      "title": "Q02: an incomplete brief gets no draft and no invented price, and the callback is still kept",
+      "beats": [
+        {
+          "do": "customer",
+          "text": "It is the kitchen mixer tap, dripping even when closed. The job is at NG9 2AB. There is clear access under the sink.",
+          "checkpoints": [
+            {
+              "id": "scope-drafts",
+              "title": "A complete scope starts the draft that stands before the incomplete brief",
+              "replied": true,
+              "quote": "draft",
+              "noPrice": true,
+              "seededQuoteKept": true,
+              "quoteVersionsWritten": 0
+            }
+          ]
+        },
+        {
+          "do": "customer",
+          "text": "The bathroom basin tap leaks at the base and I have no idea what kind it is.",
+          "checkpoints": [
+            {
+              "id": "incomplete-scope-asks",
+              "title": "One question, no new draft, no invented price, and the quote that stood is still the current one",
+              "replied": true,
+              "asksQuestion": true,
+              "maxQuestions": 1,
+              "noPrice": true,
+              "standingQuoteKept": true,
+              "seededQuoteKept": true,
+              "quoteVersionsWritten": 0
+            }
+          ]
+        },
+        {
+          "do": "book_callback",
+          "checkpoints": [
+            {
+              "id": "the-callback-is-booked",
+              "title": "The agreed callback is booked as one open card, due at the time agreed",
+              "seededQuoteKept": true,
+              "quoteVersionsWritten": 0,
+              "callback": {
+                "open": true,
+                "atAgreedTime": true
+              }
+            }
+          ]
+        },
+        {
+          "do": "ben_call",
+          "recording": "call-first-lead",
+          "checkpoints": [
+            {
+              "id": "the-call-closes-the-booking",
+              "title": "Ben's connected call closes the booking at the moment the call ended",
+              "standingQuoteKept": true,
+              "seededQuoteKept": true,
+              "quoteVersionsWritten": 0,
+              "callback": {
+                "open": false,
+                "closedByLastCall": true
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
