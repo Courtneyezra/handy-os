@@ -4026,6 +4026,29 @@ describe('three ways to book', () => {
     expect(within(bar()).getByRole('button', { name: 'Book' })).toBeInTheDocument();
   });
 
+  // Intent: HAO-1288 engineering call, while pricing is pending or has failed no date is known to be bookable:
+  // the card shows no way to book, so no Pick a day, and Book names none.
+  it.each([
+    ['is still pending', () => new Promise<never>(() => undefined)],
+    ['has failed', async () => Promise.reject(new QuoteFailure(500, 'internal'))],
+  ] as const)('shows no way to book and a plain Book while pricing %s', async (_state, price) => {
+    const view = expressView({ welcomeGift: undefined }, { ways: 'three_ways', sheet: {} });
+    const api = fakeApi(view);
+    const { user } = show(view, { api });
+    await ready();
+    expect(waysGroup()).toBeInTheDocument();
+    // Adding an extra is what asks the API to price the visit again.
+    const priced = api.client.price!;
+    api.client.price = (request) => (request.options?.length ? price() : priced(request));
+    await user.click(screen.getByRole('button', { name: 'Add Photo report' }));
+    await waitFor(() =>
+      expect(screen.queryByRole('radiogroup', { name: 'How would you like to book?' })).toBeNull(),
+    );
+    expect(
+      within(bar()).queryByRole('button', { name: /^Book (Priority|Pick a day|Let us pick)/ }),
+    ).toBeNull();
+  });
+
   // Intent: HAO-1285, where Priority is the only visit, Book names it and shows its own amount first.
   it('names Priority and its amount on Book where it is the only visit', async () => {
     show(emptied(false));

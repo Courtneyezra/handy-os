@@ -367,10 +367,10 @@ describe('the three ways to book', () => {
     ]);
   });
 
-  it('prices a way as unknown, and keeps its place, while the API is pricing', () => {
+  // Intent: HAO-1288 engineering call, Pick a day appears only once the live quote confirms a day, so not while repricing is unresolved.
+  it('prices the other ways as unknown, and holds Pick a day back, while the API is pricing', () => {
     expect(waysToBook(input({ tiers: [], duePence: null })).map((w) => [w.id, w.pricePence])).toEqual([
       ['relax', null],
-      ['day', null],
       ['priority', null],
     ]);
   });

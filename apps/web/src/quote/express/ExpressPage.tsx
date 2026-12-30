@@ -504,10 +504,14 @@ export function ExpressPage({
           tiers: state.availability.tiers.map((t) => (t.tier === 'priority' ? { ...t, days: [] } : t)),
         }
       : state.availability;
+  // While the live quote is being priced, or could not be, no date is known to be bookable: the card
+  // shows no way to book and Book names none.
+  const unresolved = state.pricing || state.priceFailed !== null;
   // Where Priority is the only visit free (Today is its own row, so it is no sole visit), Book takes it:
   // the bar and the headline already show Priority's own amounts, named, before the press.
   const soleVisit =
     sheetSettings &&
+    !unresolved &&
     state.choice.kind === 'none' &&
     !view.checkout &&
     !handyPrice?.today &&
@@ -521,7 +525,7 @@ export function ExpressPage({
   // The three ways to book on the price card, where the business has them on. With fewer than two
   // the quote can book there is no choice to show, and the page is the one-Book page.
   const ways =
-    view.express?.ways === 'three_ways' && !rangeOnly && !view.checkout && !noDays
+    view.express?.ways === 'three_ways' && !rangeOnly && !view.checkout && !noDays && !unresolved
       ? waysToBook({
           // The card shows the way Book takes: a priced sole Priority visit stands chosen before the press.
           choice: barState.choice,
