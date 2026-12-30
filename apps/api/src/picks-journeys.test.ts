@@ -1294,6 +1294,13 @@ describe('the offer’s gift under customer picks', () => {
     // The job goes on to the end with the second handyman alone: his pay, with the gift's in it, is what
     // is signed off, paid out and put on his statement; the one who handed it back is owed nothing.
     const successor = nameOf(other!);
+    await scoped((scope) =>
+      recordEarlyStartRequest(
+        scope,
+        { jobId, how: 'message', wording: 'Yes, start as booked', by: BY },
+        new Date(),
+      ),
+    );
     for (const step of ['on_my_way', 'arrived'] as const)
       expect((await command(successor, 'jobProgress', { step })).status).toBe(200);
     const png = Uint8Array.from(
