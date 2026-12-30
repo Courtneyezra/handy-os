@@ -42,7 +42,7 @@ test('the desk bar leads the content, and metrics and autonomy are reached from 
   await expect(
     values.getByRole('listitem', { name: 'Exceptions per week', exact: true }).locator('.v'),
   ).toHaveText('0');
-  await expect(page.getByRole('region', { name: 'Week by week' })).toContainText('Time to quote sent');
+  await expect(page.getByRole('region', { name: 'Week by week', exact: true })).toContainText('Time to quote sent');
   // Back on the desk, Settings is where the next tool is found.
   await page.goto('/desk/settings');
   await business.getByRole('link', { name: 'Autonomy', exact: true }).tap();
