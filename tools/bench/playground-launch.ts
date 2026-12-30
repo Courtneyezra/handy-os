@@ -11,7 +11,15 @@ import { existsSync, mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { checkoutRef, lockHolder, supervise, whenGroupGone, type Child } from './playground';
+import {
+  checkoutRef,
+  lockHolder,
+  releaseLock,
+  supervise,
+  takeLock,
+  whenGroupGone,
+  type Child,
+} from './playground';
 
 const { values } = parseArgs({
   options: {
@@ -35,9 +43,12 @@ if (!tailnet.includes(host))
   throw new Error('BENCH_TAILSCALE_ADDR is not an address Tailscale reports for this machine');
 
 const lockFile = process.env.BENCH_LOCK_FILE ?? join(homedir(), '.handy-playground.lock');
-// An early answer before the checkout is touched; the serving process takes the real, atomic lock.
+// A second launch is refused before it can touch the checkout or the built page the first is using:
+// this launcher holds its own claim for its whole life, and the serving process holds the real lock.
 const running = lockHolder(lockFile);
 if (running) throw new Error(`a playground is already running (process ${running}); stop it first`);
+takeLock(`${lockFile}.launch`);
+process.on('exit', () => releaseLock(`${lockFile}.launch`));
 
 const folder = resolve(values.folder ?? join(repo, 'eval-results', 'playground'));
 const [checkout, dataDir, webDir] = [join(folder, 'src'), join(folder, 'data'), join(folder, 'web')];
@@ -121,5 +132,6 @@ const supervisor = supervise({
     console.log(`playground: ${values.ref} at ${commit.slice(0, 9)} on http://${host}:${port}/chat/`);
   },
 });
-for (const signal of ['SIGTERM', 'SIGINT'] as const) process.on(signal, () => void supervisor.stop());
+for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP'] as const)
+  process.on(signal, () => void supervisor.stop());
 process.exit(await supervisor.done);

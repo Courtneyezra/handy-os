@@ -5,15 +5,33 @@
  */
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, rmdirSync, statSync, writeFileSync } from 'node:fs';
+import { networkInterfaces } from 'node:os';
 import { extname, resolve, sep } from 'node:path';
 
 export const IDLE_STOP_MS = 2 * 60 * 60 * 1000;
 
-/** Loopback or the one Tailscale address the launcher verified (BENCH_TAILSCALE_ADDR); nothing else may be bound. */
-export function checkBind(host: string, tailscaleAddr = process.env.BENCH_TAILSCALE_ADDR): string {
-  if (host === '127.0.0.1' || host === 'localhost' || (tailscaleAddr && host === tailscaleAddr)) return host;
+const isLoopback = (host: string) => host === '127.0.0.1' || host === 'localhost';
+/** Tailscale's own address range, 100.64.0.0/10. */
+export const inTailnetRange = (host: string): boolean => {
+  const [a, b, ...rest] = host.split('.').map(Number);
+  return rest.length === 2 && rest.every((n) => n >= 0 && n <= 255) && a === 100 && b! >= 64 && b! <= 127;
+};
+const localAddresses = (): string[] =>
+  Object.values(networkInterfaces()).flatMap((list) => (list ?? []).map((entry) => entry.address));
+
+/**
+ * Loopback, or the one Tailscale address named in BENCH_TAILSCALE_ADDR when it is in Tailscale's own
+ * range and assigned to this machine; nothing else may be bound, whatever the environment says.
+ */
+export function checkBind(
+  host: string,
+  tailscaleAddr = process.env.BENCH_TAILSCALE_ADDR,
+  local: () => string[] = localAddresses,
+): string {
+  if (isLoopback(host)) return host;
+  if (tailscaleAddr && host === tailscaleAddr && inTailnetRange(host) && local().includes(host)) return host;
   throw new Error(
-    `refusing to listen on ${host}: only loopback or the configured Tailscale address is allowed`,
+    `refusing to listen on ${host}: only loopback or this machine's Tailscale address is allowed`,
   );
 }
 
@@ -34,6 +52,25 @@ export const LIVE_PROVIDER_VARIABLES = [
 /** The name of the first live provider the environment configures, or null. */
 export function liveProviderIn(env: NodeJS.ProcessEnv): string | null {
   return LIVE_PROVIDER_VARIABLES.find((name) => !!env[name]?.trim()) ?? null;
+}
+
+/**
+ * Who may talk to the playground. A request must name the playground's own host, so a page that
+ * rebinds its name to this address cannot read it. A change made from a browser must come from the
+ * playground's own page: one carrying any other Origin is refused whatever its path, and the page's
+ * own routes accept no change without the right Origin. Webhooks carry no Origin and pass on their
+ * signature. Returns the refusal, or null.
+ */
+export function reachRefusal(
+  request: { host: string | null; origin: string | null; method: string; path: string },
+  allowed: { hosts: string[]; origins: string[] },
+): { status: number; error: string } | null {
+  if (!request.host || !allowed.hosts.includes(request.host))
+    return { status: 421, error: 'this is not the playground host' };
+  if (request.method === 'GET' || request.method === 'HEAD') return null;
+  if (request.origin ? !allowed.origins.includes(request.origin) : request.path.startsWith('/__bench/'))
+    return { status: 403, error: 'this page is not the playground' };
+  return null;
 }
 
 /** A page poll is not use: only a request that does something keeps the playground up. */
@@ -82,10 +119,16 @@ export function lockHolder(file: string, isAlive: (pid: number) => boolean = pro
   }
 }
 
+/** A claim still being written, or a takeover still running, is younger than this; an older one was left by a process that died. */
+export const CLAIM_STALE_MS = 10_000;
+const ageOf = (path: string): number => Date.now() - statSync(path).mtimeMs;
+
 /**
  * One playground at a time: an exclusive file holding the serving process's number, taken by that
- * process itself and removed when it exits. A second start is refused while that process lives. The file of a process that has gone is taken over only while
- * holding a second exclusive directory, so two starts cannot both decide it is theirs.
+ * process itself and removed when it exits. A second start is refused while that process lives. The
+ * file of a process that has gone is taken over only while holding a second exclusive directory, so
+ * two starts cannot both decide it is theirs. A file or directory a dying process left half-made (an
+ * empty claim, an unfinished takeover) stops blocking once it is older than `CLAIM_STALE_MS`.
  */
 export function takeLock(
   file: string,
@@ -102,12 +145,20 @@ export function takeLock(
   try {
     mkdirSync(turn);
   } catch {
-    throw new Error(`another start is taking the playground lock; if none is, remove ${turn}`);
+    let stale = false;
+    try {
+      stale = ageOf(turn) > CLAIM_STALE_MS;
+      if (stale) rmdirSync(turn);
+    } catch {
+      // another start finished or took it meanwhile
+    }
+    if (!stale) throw new Error(`another start is taking the playground lock; try again in a moment`);
+    return takeLock(file, pid, isAlive);
   }
   try {
     const holder = Number(readFileSync(file, 'utf8'));
-    // An empty file is a holder still writing its number: treated as alive.
-    if (!(holder > 0) || isAlive(holder))
+    const starting = !(holder > 0) && ageOf(file) <= CLAIM_STALE_MS;
+    if (starting || (holder > 0 && isAlive(holder)))
       throw new Error(`a playground is already running (process ${holder || 'starting'}); stop it first`);
     writeFileSync(file, String(pid));
   } finally {
@@ -124,14 +175,25 @@ export function releaseLock(file: string, pid = process.pid): void {
   }
 }
 
-/** Resolves once no process is left in the group, so a shutdown has waited for the drain the API does after SIGTERM. */
-export async function whenGroupGone(leader: number, pollMs = 200): Promise<void> {
+/**
+ * Resolves once no process is left in the group, so a shutdown has waited for the drain the server
+ * does after SIGTERM. A group still alive after `graceMs` is killed: a stuck process must not keep the
+ * launch, and so the playground's port and data, held for ever.
+ */
+export async function whenGroupGone(leader: number, graceMs = 30_000, pollMs = 200): Promise<void> {
+  const deadline = Date.now() + graceMs;
   for (;;) {
     try {
       process.kill(-leader, 0);
     } catch {
       return;
     }
+    if (Date.now() > deadline)
+      try {
+        process.kill(-leader, 'SIGKILL');
+      } catch {
+        // gone meanwhile
+      }
     await new Promise((resolve) => setTimeout(resolve, pollMs));
   }
 }

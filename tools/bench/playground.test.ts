@@ -1,6 +1,14 @@
 /** The playground's rules, from the captain's acceptance list for the private playground (HAO-1855 plan). */
 import { execFileSync, spawn } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { createServer } from 'node:net';
 import { dirname, join, resolve } from 'node:path';
@@ -15,6 +23,7 @@ import {
   countsAsActivity,
   liveProviderIn,
   lockHolder,
+  reachRefusal,
   releaseLock,
   supervise,
   takeLock,
@@ -66,11 +75,25 @@ describe('checkout from a named ref', () => {
 });
 
 describe('where it may listen', () => {
-  it.each(['127.0.0.1', 'localhost', '100.101.177.1'])('accepts %s', (host) => {
-    expect(checkBind(host, '100.101.177.1')).toBe(host);
+  const local = () => ['127.0.0.1', '192.168.1.20', '100.101.177.1'];
+  it.each(['127.0.0.1', 'localhost'])('accepts loopback %s', (host) => {
+    expect(checkBind(host, undefined, local)).toBe(host);
   });
-  it.each(['0.0.0.0', '::', '192.168.1.20', '100.101.177.2', '10.0.0.5'])('refuses %s', (host) => {
-    expect(() => checkBind(host, '100.101.177.1')).toThrow(/refusing to listen/);
+  it('accepts the named Tailscale address when it is in Tailscale range and on this machine', () => {
+    expect(checkBind('100.101.177.1', '100.101.177.1', local)).toBe('100.101.177.1');
+  });
+  it.each([
+    ['0.0.0.0', '0.0.0.0'],
+    ['::', '::'],
+    ['192.168.1.20', '192.168.1.20'],
+    ['100.101.177.2', '100.101.177.2'],
+    ['100.101.177.1', undefined],
+    ['100.200.0.1', '100.200.0.1'],
+    ['10.0.0.5', '10.0.0.5'],
+  ])('refuses %s named as %s: not loopback, or not a local address in Tailscale range', (host, named) => {
+    expect(() => checkBind(host, named, () => [...local(), '100.200.0.1', '10.0.0.5'])).toThrow(
+      /refusing to listen/,
+    );
   });
 });
 
@@ -95,6 +118,18 @@ describe('the lock takeover', () => {
   });
 });
 
+describe('a process group that will not go', () => {
+  it('is killed after the grace period instead of holding the launch for ever', async () => {
+    const dir = tmp();
+    const file = join(dir, 'stubborn.js');
+    writeFileSync(file, "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000);");
+    const stubborn = spawn(process.execPath, [file], { detached: true, stdio: 'ignore' });
+    process.kill(stubborn.pid!, 'SIGTERM');
+    await whenGroupGone(stubborn.pid!, 300, 50);
+    expect(() => process.kill(-stubborn.pid!, 0)).toThrow();
+  });
+});
+
 describe('waiting for the whole process group', () => {
   it('resolves only after a grandchild that outlives its parent has gone', async () => {
     const dir = tmp();
@@ -108,7 +143,7 @@ describe('waiting for the whole process group', () => {
     await new Promise((r) => parent.on('exit', r));
     const grandchild = Number(readFileSync(pidFile, 'utf8'));
     expect(() => process.kill(grandchild, 0)).not.toThrow();
-    await whenGroupGone(parent.pid!, 50);
+    await whenGroupGone(parent.pid!, 30_000, 50);
     expect(() => process.kill(grandchild, 0)).toThrow();
   });
 });
@@ -240,6 +275,46 @@ describe('the playground refuses a live provider', () => {
   });
   it('passes an environment with none, and an empty one', () => {
     expect(liveProviderIn({ PATH: '/bin', OPENROUTER_API_KEY: '  ' })).toBeNull();
+  });
+});
+
+describe('a lock left half-made by a dying process', () => {
+  const old = (path: string) =>
+    utimesSync(path, new Date(Date.now() - 60_000), new Date(Date.now() - 60_000));
+  it('is not held by an empty claim once it is old, but is while it is fresh', () => {
+    const file = join(tmp(), 'lock');
+    writeFileSync(file, '');
+    expect(() => takeLock(file, 4242)).toThrow(/already running/);
+    old(file);
+    takeLock(file, 4242);
+    expect(readFileSync(file, 'utf8')).toBe('4242');
+  });
+  it('is not blocked for ever by an unfinished takeover', () => {
+    const file = join(tmp(), 'lock');
+    writeFileSync(file, '99999999');
+    mkdirSync(`${file}.takeover`);
+    expect(() => takeLock(file, 4242, () => false)).toThrow(/another start is taking/);
+    old(`${file}.takeover`);
+    takeLock(file, 4242, () => false);
+    expect(readFileSync(file, 'utf8')).toBe('4242');
+  });
+});
+
+describe('who may reach the playground', () => {
+  const allowed = { hosts: ['100.101.177.1:4396'], origins: ['http://100.101.177.1:4396'] };
+  const ask = (o: Partial<Parameters<typeof reachRefusal>[0]>) =>
+    reachRefusal({ host: '100.101.177.1:4396', origin: null, method: 'GET', path: '/chat/', ...o }, allowed)
+      ?.status ?? null;
+  it('answers its own host, and nothing under another name', () => {
+    expect(ask({})).toBeNull();
+    expect(ask({ host: 'rebound.example:4396' })).toBe(421);
+    expect(ask({ host: null })).toBe(421);
+  });
+  it('takes a change from its own page, a webhook with no Origin, and nothing from another page', () => {
+    expect(ask({ method: 'POST', path: '/__bench/send', origin: allowed.origins[0] })).toBeNull();
+    expect(ask({ method: 'POST', path: '/webhooks/twilio/x/messages' })).toBeNull();
+    expect(ask({ method: 'POST', path: '/__bench/send' })).toBe(403);
+    expect(ask({ method: 'POST', path: '/v1/anything', origin: 'http://evil.example' })).toBe(403);
   });
 });
 

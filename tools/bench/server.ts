@@ -74,6 +74,7 @@ import {
   checkBind,
   countsAsActivity,
   liveProviderIn,
+  reachRefusal,
   syntheticPhone,
   releaseLock,
   takeLock,
@@ -591,12 +592,16 @@ function spend() {
   };
 }
 
-const ALLOWED_ORIGINS = [
-  ORIGIN,
-  ...(process.env.BENCH_ALLOWED_HOST
-    ? [`http://${process.env.BENCH_ALLOWED_HOST}:${process.env.BENCH_WEB_PORT ?? 4396}`]
-    : []),
-];
+const ALLOWED = {
+  hosts: [
+    new URL(ORIGIN).host,
+    ...(process.env.BENCH_ALLOWED_HOST ? [`${process.env.BENCH_ALLOWED_HOST}:${PORT}`] : []),
+  ],
+  origins: [
+    ORIGIN,
+    ...(process.env.BENCH_ALLOWED_HOST ? [`http://${process.env.BENCH_ALLOWED_HOST}:${PORT}`] : []),
+  ],
+};
 const idle = new IdleWatch(() => {
   log('no request for 2 hours: stopping');
   void stop('idle');
@@ -610,13 +615,18 @@ const server = serve({
     const url = new URL(request.url);
     const p = url.pathname;
     try {
-      if (
-        PLAYGROUND &&
-        p.startsWith('/__bench/') &&
-        request.method !== 'GET' &&
-        !ALLOWED_ORIGINS.includes(request.headers.get('origin') ?? '')
-      )
-        return Response.json({ error: 'this page is not the playground' }, { status: 403 });
+      const refused = PLAYGROUND
+        ? reachRefusal(
+            {
+              host: request.headers.get('host'),
+              origin: request.headers.get('origin'),
+              method: request.method,
+              path: p,
+            },
+            ALLOWED,
+          )
+        : null;
+      if (refused) return Response.json({ error: refused.error }, { status: refused.status });
       if (p === '/__bench/fixture' || p === '/__e2e/fixture')
         return Response.json({ businessId: business.businessId, businessPhone: business.businessPhone });
       if (p === '/__bench/journeys/export') {
