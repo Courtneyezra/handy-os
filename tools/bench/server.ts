@@ -748,6 +748,8 @@ const fetchBench = async (request: Request): Promise<Response> => {
           '<meta name="viewport" content="width=device-width, initial-scale=1"><h3>Local fake card payment</h3><p>No real payment. Stands in for Stripe test card 4242.</p><form method="post"><button>Pay with fake provider</button></form>',
           { headers: { 'content-type': 'text/html' } },
         );
+      // Settling is a change: only the page's own POST, which the Origin rule has checked, may make it.
+      if (request.method !== 'POST') return new Response(null, { status: 405 });
       fakePayments.settlePayment(reference, new Date());
       const webhook = fakePayments.webhookFor(reference, PAYMENT_SECRET, new Date());
       const response = await app.fetch(
