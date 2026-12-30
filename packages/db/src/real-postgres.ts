@@ -45,6 +45,8 @@ const LOG_LINES_KEPT = 30;
 /** What PostgreSQL logs, under the English messages the package forces, when its port is taken. */
 const PORT_TAKEN = 'could not create any TCP/IP sockets';
 const PASSWORD = 'fixture-only';
+/** Where a cluster's data folder goes unless its starter names another. */
+const dataRootHere = () => join(process.cwd(), 'eval-results', 'postgres');
 
 /** A loopback port nothing listens on at the moment of asking. */
 export function freeLoopbackPort(): Promise<number> {
@@ -76,7 +78,7 @@ export async function startPostgres(
   choosePort: () => Promise<number> = freeLoopbackPort,
 ): Promise<RealPostgres> {
   refuseProductionHost('the real test Postgres');
-  const cluster = await startCluster(choosePort);
+  const cluster = await startCluster(choosePort, dataRootHere());
   try {
     await onServer(cluster.url('postgres'), `CREATE DATABASE ${escapeIdentifier(databaseName)}`);
     await runMigrations(cluster.url(databaseName));
@@ -98,12 +100,17 @@ export interface RunPostgres {
  * The test run's one server: a cluster with a migrated template database and nothing connected to
  * it, since PostgreSQL clones only a database no session is using.
  */
-export async function startRunPostgres(): Promise<RunPostgres> {
+export async function startRunPostgres(dataRoot = dataRootHere()): Promise<RunPostgres> {
   refuseProductionHost('the real test Postgres');
   const template = 'handy_template';
   // A disposable server: losing its data in a crash loses nothing, and skipping flushes spares the
   // shared disk.
-  const cluster = await startCluster(freeLoopbackPort, ['-c', 'fsync=off', '-c', 'full_page_writes=off']);
+  const cluster = await startCluster(freeLoopbackPort, dataRoot, [
+    '-c',
+    'fsync=off',
+    '-c',
+    'full_page_writes=off',
+  ]);
   try {
     const url = cluster.url('postgres');
     await onServer(url, `CREATE DATABASE ${template}`);
@@ -178,10 +185,13 @@ interface Cluster {
   stop(): Promise<void>;
 }
 
-async function startCluster(choosePort: () => Promise<number>, flags: string[] = []): Promise<Cluster> {
-  const base = join(process.cwd(), 'eval-results', 'postgres');
-  await mkdir(base, { recursive: true });
-  const dir = await mkdtemp(join(base, 'cluster-'));
+async function startCluster(
+  choosePort: () => Promise<number>,
+  dataRoot: string,
+  flags: string[] = [],
+): Promise<Cluster> {
+  await mkdir(dataRoot, { recursive: true });
+  const dir = await mkdtemp(join(dataRoot, 'cluster-'));
   // Loaded only here: on import the package hooks `beforeExit` to call `process.exit(0)`, which
   // would turn a failed run into a passing one in any process that merely imports this module, as
   // the test runner's global setup does.

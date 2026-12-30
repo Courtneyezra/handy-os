@@ -13,6 +13,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import { realpathSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { join } from 'node:path';
 import type { AddressInfo, Socket } from 'node:net';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { RUN_POSTGRES, startRunPostgres } from '@handy-os/db/testing';
@@ -20,13 +21,19 @@ import { RUN_POSTGRES, startRunPostgres } from '@handy-os/db/testing';
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const OWNER = fileURLToPath(import.meta.url);
 
-/** Serves the run's server to its test files; returns what stops the server, if it started. */
-export async function serveRunPostgres(env: NodeJS.ProcessEnv = process.env): Promise<() => Promise<void>> {
+/**
+ * Serves the run's server to its test files; returns what stops the server, if it started.
+ * @param dataRoot the folder the server's data goes in.
+ */
+export async function serveRunPostgres(
+  env: NodeJS.ProcessEnv = process.env,
+  dataRoot = join(ROOT, 'eval-results', 'postgres'),
+): Promise<() => Promise<void>> {
   let owner: ChildProcess | undefined;
   let answer: Promise<string> | undefined;
   const start = () =>
     new Promise<string>((resolve, reject) => {
-      const child = spawn(process.execPath, ['--import', 'tsx', OWNER], {
+      const child = spawn(process.execPath, ['--import', 'tsx', OWNER, dataRoot], {
         cwd: ROOT,
         detached: true,
         // Its errors join the run's own output, which outlives the run where a pipe to it would not.
@@ -74,13 +81,18 @@ export async function serveRunPostgres(env: NodeJS.ProcessEnv = process.env): Pr
   };
 }
 
-async function own(): Promise<void> {
+async function own(dataRoot: string): Promise<void> {
   const released = once(process.stdin, 'end');
   process.stdin.resume();
-  const server = await startRunPostgres();
+  // The run can end at any moment, closing the pipes this process writes to. A write then fails
+  // with EPIPE, which must not stop the cleanup the run's end calls for.
+  for (const output of [process.stdout, process.stderr]) output.on('error', () => undefined);
+  const server = await startRunPostgres(dataRoot);
   process.stdout.write(`${JSON.stringify({ url: server.url, template: server.template })}\n`);
   await released;
   await server.stop();
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) await own();
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
+  await own(process.argv[2]!);
+}
