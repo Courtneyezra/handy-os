@@ -7,7 +7,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { getRequestListener } from '@hono/node-server';
-import { extname, resolve, sep } from 'node:path';
+import { extname, join, resolve, sep } from 'node:path';
 
 export const IDLE_STOP_MS = 2 * 60 * 60 * 1000;
 
@@ -39,6 +39,22 @@ export function claimPort(
       }),
     );
   });
+}
+
+/**
+ * Kills the embedded PostgreSQL of a data folder, once the time to close it cleanly has run out. The
+ * kept data recovers from its log on the next start. The process named in the pid file is killed only
+ * if it is a postgres, since a file left by a crash can name a number that has been reused.
+ */
+export function killPostmaster(pgDir: string): void {
+  try {
+    const pid = Number(readFileSync(join(pgDir, 'postmaster.pid'), 'utf8').split('\n')[0]);
+    if (!(pid > 0)) return;
+    const name = execFileSync('ps', ['-p', String(pid), '-o', 'comm='], { encoding: 'utf8' }).trim();
+    if (name.startsWith('postgres')) process.kill(pid, 'SIGKILL');
+  } catch {
+    // no pid file, or the process has already gone
+  }
 }
 
 /** A synthetic customer number, always in Ofcom's drama range. */

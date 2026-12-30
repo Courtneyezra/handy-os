@@ -1,13 +1,14 @@
 /** The scripted playground's guarantees, played against the real server process: one instance by the port bind, loopback only, synthetic data only, private reach, a shutdown that always ends. */
 import { spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { request as httpRequest } from 'node:http';
 import { createServer, connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { signTwilio } from '@handy-os/comms/testing';
-import { formEnquiryPath } from '@handy-os/contracts';
+import { randomUUID } from 'node:crypto';
+import { formEnquiryPath, landlordOfferPath } from '@handy-os/contracts';
 
 const root = resolve(import.meta.dirname, '..', '..');
 const freePort = () =>
@@ -67,6 +68,35 @@ const send = (port: number, method: string, path: string, headers: Record<string
     req.on('error', fail);
     req.end(body);
   });
+
+const waitUp = async (port: number) => {
+  for (let i = 0; i < 240; i++) {
+    const up = await send(port, 'GET', '/__bench/fixture', { host: `127.0.0.1:${port}` }).then(
+      (r) => r.status === 200,
+      () => false,
+    );
+    if (up) return true;
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  return false;
+};
+const customersOf = async (port: number) =>
+  (
+    JSON.parse((await send(port, 'GET', '/__bench/state', { host: `127.0.0.1:${port}` })).text) as {
+      customers: string[];
+    }
+  ).customers;
+const addCustomer = async (port: number) =>
+  (
+    JSON.parse(
+      (
+        await send(port, 'POST', '/__bench/new-customer', {
+          host: `127.0.0.1:${port}`,
+          origin: `http://127.0.0.1:${port}`,
+        })
+      ).text,
+    ) as { phone: string }
+  ).phone;
 
 describe('refused at start', () => {
   it('names the live provider it will not run beside', async () => {
@@ -147,6 +177,46 @@ describe('one running playground', () => {
       expect((await form('+447911123456', '11111111-1111-4111-8111-111111111111')).status).toBe(403);
       expect((await form('+447700900703', '22222222-2222-4222-8222-222222222222')).status).toBe(201);
 
+      // The voice webhook hangs up on a non-fixture caller, and the landlord offer form refuses their number.
+      const voice = (from: string) => {
+        const path = `/webhooks/twilio/${businessId}/voice`;
+        const body = new URLSearchParams({
+          From: from,
+          To: businessPhone,
+          CallSid: `CA${'2'.repeat(30)}${from.slice(-2)}`,
+        }).toString();
+        return send(
+          port,
+          'POST',
+          path,
+          {
+            host,
+            'content-type': 'application/x-www-form-urlencoded',
+            'x-twilio-signature': signTwilio('bench-local-twilio-token', `${origin}${path}`, body),
+          },
+          body,
+        );
+      };
+      expect((await voice('+447911123456')).text).toContain('<Hangup');
+      const landlord = (mobile: string) =>
+        send(
+          port,
+          'POST',
+          landlordOfferPath(businessId),
+          { host, 'content-type': 'application/json' },
+          JSON.stringify({
+            submissionId: randomUUID(),
+            name: 'Pat Example',
+            mobile,
+            kind: 'landlord',
+            homes: 3,
+            callFirst: true,
+            elapsedMs: 9000,
+          }),
+        );
+      expect((await landlord('07911 123456')).status).toBe(422);
+      expect((await landlord('07700 900704')).status).toBe(200);
+
       // Private reach: another host name (a rebound DNS name), or a change from another site's page, is refused.
       expect((await send(port, 'GET', '/__bench/fixture', { host: 'evil.example' })).status).toBe(421);
       expect(
@@ -164,48 +234,73 @@ describe('one running playground', () => {
           )
         ).status,
       ).toBe(403);
-      expect((await send(port, 'POST', '/__bench/new-customer', { host, origin })).status).toBe(200);
+      // Every change the page can make needs the playground's own Origin.
+      for (const path of ['/__bench/new-customer', '/__bench/send', '/__bench/journeys/run']) {
+        expect((await send(port, 'POST', path, { host })).status, path).toBe(403);
+        expect((await send(port, 'POST', path, { host, origin: 'http://evil.example' })).status, path).toBe(
+          403,
+        );
+      }
+      const added = await addCustomer(port);
 
       // Clean shutdown: SIGTERM drains, closes the database and frees the port.
       process.kill(first.child.pid!, 'SIGTERM');
       expect(await first.exit).toBe(0);
       expect(first.output()).toContain('stopped on SIGTERM');
       await expect(send(port, 'GET', '/__bench/fixture', { host })).rejects.toThrow();
+
+      // The kept data reopens cleanly: the same folder starts again and still holds the customer.
+      const again = start(port, 'a');
+      try {
+        expect(await waitUp(port), again.output()).toBe(true);
+        expect(await customersOf(port)).toContain(added);
+        process.kill(again.child.pid!, 'SIGTERM');
+        expect(await again.exit).toBe(0);
+      } finally {
+        killGroup(again.child.pid!);
+      }
     } finally {
       killGroup(first.child.pid!);
     }
   }, 300_000);
 
-  it('exits after the stop timeout when a connection never ends', async () => {
+  it('kills the database and exits after the stop timeout when a connection never ends, and the kept data reopens', async () => {
     const port = await freePort();
+    const host = `127.0.0.1:${port}`;
     const run = start(port, 'hang', { BENCH_STOP_TIMEOUT_MS: '3000' });
     try {
-      for (let i = 0; i < 240; i++) {
-        if (
-          await send(port, 'GET', '/__bench/fixture', { host: `127.0.0.1:${port}` }).then(
-            (r) => r.status === 200,
-            () => false,
-          )
-        )
-          break;
-        await new Promise((r) => setTimeout(r, 500));
-      }
+      expect(await waitUp(port), run.output()).toBe(true);
+      const added = await addCustomer(port);
       // A form post whose body never arrives is a request in flight that never ends.
-      const { businessId } = JSON.parse(
-        (await send(port, 'GET', '/__bench/fixture', { host: `127.0.0.1:${port}` })).text,
-      ) as { businessId: string };
+      const { businessId } = JSON.parse((await send(port, 'GET', '/__bench/fixture', { host })).text) as {
+        businessId: string;
+      };
       const hung = connect(port, '127.0.0.1');
       hung.on('error', () => undefined);
       hung.write(
-        `POST ${formEnquiryPath(businessId)} HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nContent-Type: application/json\r\nContent-Length: 500\r\n\r\n{"submissionId"`,
+        `POST ${formEnquiryPath(businessId)} HTTP/1.1\r\nHost: ${host}\r\nContent-Type: application/json\r\nContent-Length: 500\r\n\r\n{"submissionId"`,
       );
       await new Promise((r) => setTimeout(r, 500));
       run.child.kill('SIGTERM');
       expect(await run.exit).toBe(1);
       expect(run.output()).toContain('shutdown timed out');
       hung.destroy();
+      const pidFile = join(dir, 'data-hang', 'pg', 'postmaster.pid');
+      if (existsSync(pidFile)) {
+        const pid = Number(readFileSync(pidFile, 'utf8').split('\n')[0]);
+        expect(() => process.kill(pid, 0), 'the database was left running').toThrow();
+      }
+      const again = start(port, 'hang');
+      try {
+        expect(await waitUp(port), again.output()).toBe(true);
+        expect(await customersOf(port)).toContain(added);
+        process.kill(again.child.pid!, 'SIGTERM');
+        expect(await again.exit).toBe(0);
+      } finally {
+        killGroup(again.child.pid!);
+      }
     } finally {
       killGroup(run.child.pid!);
     }
-  }, 300_000);
+  }, 600_000);
 });

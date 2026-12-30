@@ -72,6 +72,7 @@ import {
   builtPage,
   claimPort,
   countsAsActivity,
+  killPostmaster,
   liveProviderIn,
   reachRefusal,
   syntheticPhone,
@@ -774,10 +775,12 @@ log(`bench API on http://${HOST}:${PORT}, public origin ${ORIGIN}, evidence ${ou
 
 const stop = async (signal: string) => {
   if (accounting.stopping) return;
-  // A connection that never ends must not keep the playground up: it ends after the grace period either way.
+  // The drain and the database close have the grace period; only after it is the database killed, so a
+  // connection that never ends cannot keep the playground up.
   if (PLAYGROUND)
     setTimeout(() => {
-      log('shutdown timed out: exiting');
+      log('shutdown timed out: killing the database and exiting');
+      killPostmaster(join(DATA_DIR, 'pg'));
       process.exit(1);
     }, STOP_TIMEOUT_MS);
   await drainBench(

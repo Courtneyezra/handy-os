@@ -3,11 +3,11 @@
  *   pnpm bench:playground --ref <branch|commit> [--port 4396]
  * One foreground process: the bench API listens on 127.0.0.1 only and serves the page, which is built
  * once from the checkout. It plays scripted journeys only: no model key reaches it. Only one runs at a
- * time because the port can be bound once; the server takes that bind before it touches any data.
+ * time: the whole launch runs under an operating-system file lock on the playground's folder, taken
+ * before anything is prepared, covering every port, and released by the system when the process ends.
  */
 import { execFileSync, spawn } from 'node:child_process';
 import { mkdirSync, existsSync } from 'node:fs';
-import { createServer } from 'node:net';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { checkoutRef } from './playground';
@@ -25,23 +25,23 @@ if (!Number.isInteger(port) || port < 1024 || port >= 65536)
   throw new Error('--port must be a port from 1024 to 65535');
 const host = '127.0.0.1';
 
-// A running playground is found before the checkout or the built page it serves is touched; the
-// server's own bind remains the lock.
-await new Promise<void>((done, fail) => {
-  const probe = createServer();
-  probe.once('error', (error: NodeJS.ErrnoException) =>
-    fail(
-      error.code === 'EADDRINUSE'
-        ? new Error(`a playground is already running on ${host}:${port}; stop it first`)
-        : error,
-    ),
-  );
-  probe.listen({ host, port, exclusive: true }, () => probe.close(() => done()));
-});
-
 const folder = resolve(values.folder ?? join(repo, 'eval-results', 'playground'));
 const [checkout, dataDir, webDir] = [join(folder, 'src'), join(folder, 'data'), join(folder, 'web')];
 mkdirSync(folder, { recursive: true });
+// `flock -F` runs this same command in place of itself, so the lock belongs to this process and to
+// whatever it starts, and the system frees it when the last of them is gone. A held lock exits 75.
+if (process.env.BENCH_LOCKED_FOLDER !== folder) {
+  const locked = spawn(
+    'flock',
+    ['-n', '-F', '-E', '75', folder, process.execPath, ...process.execArgv, ...process.argv.slice(1)],
+    { stdio: 'inherit', env: { ...process.env, BENCH_LOCKED_FOLDER: folder } },
+  );
+  for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP'] as const)
+    process.on(signal, () => locked.kill(signal));
+  const code = await new Promise<number>((done) => locked.on('exit', (c) => done(c ?? 1)));
+  if (code === 75) throw new Error(`a playground is already running on ${folder}; stop it first`);
+  process.exit(code);
+}
 const commit = checkoutRef(repo, values.ref!, checkout);
 if (!existsSync(join(checkout, 'node_modules')))
   execFileSync('pnpm', ['install', '--frozen-lockfile', '--prefer-offline'], {

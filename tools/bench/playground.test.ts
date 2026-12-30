@@ -15,6 +15,7 @@ import {
   liveProviderIn,
   reachRefusal,
   claimPort,
+  killPostmaster,
 } from './playground';
 
 const git = (cwd: string, ...args: string[]) =>
@@ -80,6 +81,38 @@ describe('one playground per port', () => {
       (server ?? first.serveWith(async () => new Response('x'))).close();
     }
     await expect(fetch(`http://127.0.0.1:${port}/`)).rejects.toThrow();
+  });
+});
+
+describe('killing a database that will not close', () => {
+  const pidFile = (pid: number) => {
+    const dir = tmp();
+    writeFileSync(join(dir, 'postmaster.pid'), `${pid}\n/data\n`);
+    return dir;
+  };
+  const alive = (pid: number) => {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  it('kills the postgres its pid file names, and nothing else that has taken the number', async () => {
+    const bin = tmp();
+    copyFileSync(execFileSync('which', ['sleep'], { encoding: 'utf8' }).trim(), join(bin, 'postgres-test'));
+    const database = spawn(join(bin, 'postgres-test'), ['60']);
+    const other = spawn('sleep', ['60']);
+    try {
+      killPostmaster(pidFile(other.pid!));
+      expect(alive(other.pid!)).toBe(true);
+      killPostmaster(pidFile(database.pid!));
+      await new Promise((done) => database.on('exit', done));
+      expect(alive(database.pid!)).toBe(false);
+    } finally {
+      other.kill('SIGKILL');
+      database.kill('SIGKILL');
+    }
   });
 });
 
@@ -180,7 +213,7 @@ describe('the real launcher, started and stopped', () => {
     });
     const env: NodeJS.ProcessEnv = { ...process.env };
     for (const name of LIVE_PROVIDER_VARIABLES) delete env[name];
-    const launch = () =>
+    const launch = (onPort = port) =>
       spawn(
         join(root, 'node_modules', '.bin', 'tsx'),
         [
@@ -188,7 +221,7 @@ describe('the real launcher, started and stopped', () => {
           '--ref',
           commit,
           '--port',
-          String(port),
+          String(onPort),
           '--folder',
           join(dir, 'pg'),
         ],
@@ -225,7 +258,8 @@ describe('the real launcher, started and stopped', () => {
       expect(phone).toMatch(/^\+447700900\d{3}$/);
       const after = (await (await fetch(`${origin}/__bench/state`)).json()) as { customers: string[] };
       expect(after.customers).toContain(phone);
-      const second = launch();
+      // The lock is on the folder, so a launch on another port is refused too, before it prepares anything.
+      const second = launch(port + 1);
       const secondOutput: string[] = [];
       second.stderr!.on('data', (chunk) => secondOutput.push(String(chunk)));
       expect(await new Promise((resolve) => second.on('exit', resolve))).not.toBe(0);
