@@ -5,8 +5,9 @@
  *
  * The app has no way for a customer to cancel a booked job, so no cancellation is played.
  */
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { createApp, PAYMENT_SIGNATURE_HEADER } from '@handy-os/api';
+import { receiveMessage } from '@handy-os/comms';
 import { createFakeProviders } from '@handy-os/comms/testing';
 import {
   API_ROUTES,
@@ -25,6 +26,9 @@ import type { SeededBusiness, TestDatabase } from '@handy-os/db/testing';
 import { addIdentifier, assignRole, createStubAuthProvider, linkLogin } from '@handy-os/identity';
 import { createFakeDocumentStore, createFakePaymentProvider } from '@handy-os/money';
 import {
+  confirmJobFile,
+  prepareJobFile,
+  recordFoundPrice,
   estimateTravelTime,
   memoryObjectStore,
   nobodyEligible,
@@ -43,7 +47,9 @@ import {
   type FlexDays,
 } from '@handy-os/quoting';
 import {
+  extraVisitsOfJob,
   jobNeeds,
+  lateDay,
   setStandingDay,
   SLOT_HOLD_MINUTES,
   ukDay,
@@ -54,7 +60,7 @@ import { createWorker, queueHandlers } from '@handy-os/worker';
 import { BENCH_DISTRICTS } from '../bench/postcodes';
 import type { ScenarioClock } from './clock';
 import { addDays, draws, weekdayOf, type Month, type PlayedJob } from './scenario';
-import { walkDay, type WalkVisit } from './day-walk';
+import { SLOT_HOURS, walkDay, type WalkVisit } from './day-walk';
 import { LATE_REPORT_MINUTES, noChanges, type Cause, type Outcome, type Visit } from './score';
 import type { Variant } from './variants';
 
@@ -103,12 +109,13 @@ export async function playMonth(input: {
   const { scenario, seed } = month;
   const scoped = <T>(work: (scope: BusinessScope) => Promise<T>) => withBusiness(t.db, business, work);
   /** Every message a customer or handyman was sent, with the moment, so who was told can be read back. */
-  const sent: Array<{ at: number; to: string }> = [];
+  const sent: Array<{ at: number; to: string; body: string }> = [];
   const providers = createFakeProviders('', (message) => {
-    sent.push({ at: Date.now(), to: message.to });
+    sent.push({ at: Date.now(), to: message.to, body: message.body });
   });
   const payments = createFakePaymentProvider({ now: () => new Date() });
   const documents = createFakeDocumentStore();
+  const photos = memoryObjectStore();
 
   const outcome: Outcome = {
     enquiries: 0,
@@ -130,6 +137,7 @@ export async function playMonth(input: {
   const { changes } = outcome;
   /** Jobs Ben cancelled, which are neither placed nor unplaced at the end. */
   const cancelled = new Set<string>();
+  const sickTodayNotices: Array<{ jobId: string; at: number }> = [];
   const booked = new Map<string, Booked>();
   const handymen = new Map<string, string>();
   const nameOf = new Map<string, string>();
@@ -158,13 +166,23 @@ export async function playMonth(input: {
 
   const worker = createWorker({
     db: t.db,
-    handlers: queueHandlers({
-      db: t.db,
-      providers,
-      payments,
-      comms: { providers, now: () => new Date() },
-      webBaseUrl: WEB,
-    }),
+    handlers: {
+      ...queueHandlers({
+        db: t.db,
+        providers,
+        payments,
+        comms: { providers, now: () => new Date() },
+        webBaseUrl: WEB,
+      }),
+      // The bench supplies the drawn reading to the real price writer, never a model.
+      'extra.price': async (work) => {
+        const [row] = await t.admin<{ status: string }>('select status from extra_work where id = $1', [
+          work.payload.extraWorkId,
+        ]);
+        if (!row || row.status === 'pricing')
+          throw new Error('the bench did not supply the found-work reading');
+      },
+    },
     clock: () => new Date(),
     onDead: (job) => outcome.problems.push(`queued ${job.type} failed for good: ${job.error}`),
     onError: (error) => outcome.problems.push(`queue: ${String(error)}`),
@@ -300,7 +318,7 @@ export async function playMonth(input: {
       clerkWebhookSigningSecret: null,
       now: () => new Date(),
     },
-    photos: memoryObjectStore(),
+    photos,
     notices: { providers, now: () => new Date() },
     payments,
     quotePage: {
@@ -574,6 +592,11 @@ export async function playMonth(input: {
       headers: { 'content-type': 'application/json', [PAYMENT_SIGNATURE_HEADER]: webhook.signature },
     });
     if (!paid.ok) return refused('payment', paid);
+    const [checkout] = await t.admin<{
+      terms: { price?: { routeBandPence?: number; discountPence?: number } };
+    }>('select terms from checkouts where provider_reference = $1 and status = $2', [reference, 'paid']);
+    changes.routeBandsPence += checkout?.terms.price?.routeBandPence ?? 0;
+    changes.flexibleSavingsPence += checkout?.terms.price?.discountPence ?? 0;
     const entry = { job, jobId, token, minutes: 0 };
     booked.set(jobId, entry);
     if (job.ask !== 'normal') changes.sameDaySold += 1;
@@ -604,6 +627,11 @@ export async function playMonth(input: {
           const current = await still();
           if (!current) return;
           const name = nameOf.get(current.contractor_party_id)!;
+          const [claim] = await t.admin(
+            `select 1 from job_claims where job_id = $1 and status = 'claimed' and contractor_party_id = $2`,
+            [jobId, current.contractor_party_id],
+          );
+          if (!claim) return;
           const [post] = await t.admin<{ id: string }>('select id from feed_posts where job_id = $1', [
             jobId,
           ]);
@@ -626,6 +654,27 @@ export async function playMonth(input: {
             outcome.movedByCustomer += 1;
             await afterBooking(jobId);
           }
+        },
+        'customer',
+      );
+    }
+    if (job.benMoves && dayStarts - now > 4 * 24 * HOUR) {
+      schedule(
+        new Date(dayStarts - 3 * 24 * HOUR),
+        async () => {
+          if (!(await still())) return;
+          job.benMoves = false;
+          const moved = await asHandyman(
+            'Ben',
+            'deskMoveJob',
+            { jobId },
+            { to: job.benMoveTo, reason: 'desk' },
+          );
+          if (!moved.ok) return refused('Ben move', moved);
+          changes.benMoves += 1;
+          await runClocks(now);
+          if (job.benMoveTo === 'handyman') watchFeed(jobId);
+          else if (await moveDay(jobId)) await afterBooking(jobId);
         },
         'customer',
       );
@@ -742,13 +791,33 @@ export async function playMonth(input: {
     await afterBooking(jobId);
   }
 
-  /** Taken ill: the day is shut the evening before, and each customer on it picks another. */
-  async function fallIll(name: string, on: string): Promise<void> {
+  /** Illness shuts the day; jobs without same-day cover need the customer to pick another. */
+  async function fallIll(name: string, on: string, today = false): Promise<void> {
     const partyId = handymen.get(name)!;
     const theirs = await t.admin<{ job_id: string }>(
       `select job_id from bookings where contractor_party_id = $1 and status = 'confirmed' and $2::date between first_day and last_day`,
       [partyId, on],
     );
+    if (today) {
+      sickTodayNotices.push(...theirs.map(({ job_id: jobId }) => ({ jobId, at: now })));
+      for (const { job_id: jobId } of theirs) {
+        const entry = booked.get(jobId);
+        if (!entry?.job.sickRecentMessage) continue;
+        const received = await receiveMessage(
+          t.db,
+          business,
+          {
+            channel: 'whatsapp',
+            from: phoneOf(entry.job),
+            to: business.businessPhone,
+            body: 'Hello, is the visit still going ahead?',
+            providerMessageId: `bench:sick:${jobId}`,
+          },
+          { now: () => new Date() },
+        );
+        if (received.outcome !== 'recorded') throw new Error(`sick-day message: ${received.outcome}`);
+      }
+    }
     const shut = await asHandyman(
       name,
       'setHandymanAvailability',
@@ -767,6 +836,7 @@ export async function playMonth(input: {
       const after = await bookingOf(jobId);
       if (after && after.first_day === on && after.contractor_party_id !== partyId) {
         changes.qualifiedCoverUsed += 1;
+        if (today) changes.sickTodayCovered += 1;
         continue;
       }
       schedule(
@@ -774,6 +844,7 @@ export async function playMonth(input: {
         async () => {
           if (await moveDay(jobId)) {
             outcome.movedAfterSickness += 1;
+            if (today) changes.sickTodayMoved += 1;
             await afterBooking(jobId);
           }
         },
@@ -843,6 +914,14 @@ export async function playMonth(input: {
           const lead = await leadOf(entry.jobId);
           const current = await bookingOf(entry.jobId);
           if (!lead || current?.first_day !== day) return;
+          const visits = await scoped((scope) =>
+            lateDay(
+              scope,
+              { contractorPartyId: handymen.get(lead)!, jobId: entry.jobId, lateMinutes: minutes },
+              new Date(),
+            ),
+          );
+          if (!visits.length) return;
           const before = sent.length;
           const told = await asHandyman(lead, 'jobRunningLate', { jobId: entry.jobId }, { minutes });
           if (!told.ok) return refused('running late', told);
@@ -855,6 +934,11 @@ export async function playMonth(input: {
             .filter((m) => m.to.endsWith(phoneOf(entry.job).slice(-12))).length;
         });
       }
+      if (entry.job.foundWork) {
+        schedule(new Date(Math.max(ukInstant(day, clockWords(w.arrival)).getTime(), now)), () =>
+          playFoundWork(name, day, entry),
+        );
+      }
       const asks = draws(scenario.name, seed, 'earlyAsk', name, day)() < scenario.events.handymanAsksShare;
       if (w.earlyBy >= scenario.events.earlyFinishMinutes && asks && !earlyOffered.has(`${name}\n${day}`)) {
         earlyOffered.add(`${name}\n${day}`);
@@ -863,6 +947,170 @@ export async function playMonth(input: {
         );
       }
     });
+  }
+
+  /** Plays a drawn find through the handyman, price writer and customer's existing routes. */
+  async function playFoundWork(name: string, day: string, entry: Booked): Promise<void> {
+    const found = entry.job.foundWork;
+    if (!found) return;
+    const booking = await bookingOf(entry.jobId);
+    if (!booking || booking.first_day !== day || nameOf.get(booking.contractor_party_id) !== name) return;
+    if ((await leadOf(entry.jobId)) !== name) return;
+    entry.job.foundWork = null;
+    for (const step of ['on_my_way', 'arrived']) {
+      const progress = await asHandyman(name, 'jobProgress', { jobId: entry.jobId }, { step });
+      if (!progress.ok) return refused('job progress', progress);
+    }
+    const bytes = Buffer.from('A handyman records a loose shelf that needs fixing.');
+    const file = await prepareJobFile(
+      t.db,
+      business,
+      {
+        jobId: entry.jobId,
+        byPartyId: handymen.get(name)!,
+        kind: 'extra_work_video',
+        taskId: null,
+        contentType: 'video/mp4',
+        byteLength: bytes.length,
+        sha256: createHash('sha256').update(bytes).digest('hex'),
+      },
+      photos,
+    );
+    if ('durability' in file) throw new Error('the found-work video was already filed');
+    if (!(await photos.receive(file.url.slice('/object-uploads/'.length), bytes, 'video/mp4')))
+      throw new Error('the found-work video was not received');
+    await confirmJobFile(
+      t.db,
+      business,
+      { jobId: entry.jobId, byPartyId: handymen.get(name)!, documentId: file.documentId },
+      photos,
+    );
+    const reported = await asHandyman(
+      name,
+      'jobExtraWork',
+      { jobId: entry.jobId },
+      { videoId: file.documentId, description: 'A loose shelf needs fixing.' },
+    );
+    if (!reported.ok) return refused('found work', reported);
+    const { extraWorkId } = (await reported.json()) as { extraWorkId: string };
+    const standing = await recordFoundPrice(
+      t.db,
+      business,
+      {
+        extraWorkId,
+        round: 0,
+        lines: [
+          {
+            lineKey: 'shelf',
+            description: 'Fix the loose shelf',
+            category: 'general_fixing',
+            minutes: found.minutes,
+            materials: [],
+            confidence: 0.9,
+            assumptions: [],
+          },
+        ],
+      },
+      new Date(),
+    );
+    if (standing === 'held') {
+      changes.extraHeldForBen += 1;
+      await runClocks(now);
+      return;
+    }
+    if (standing !== 'checking') throw new Error(`unexpected found-work price status: ${standing}`);
+    const offered = await asHandyman(name, 'jobExtraWorkSend', { jobId: entry.jobId }, { extraWorkId });
+    if (!offered.ok) return refused('send found work', offered);
+    const offerStatus = ((await offered.json()) as { status: string }).status;
+    if (offerStatus === 'held') {
+      changes.extraHeldForBen += 1;
+      await runClocks(now);
+      return;
+    }
+    if (offerStatus !== 'proposed') throw new Error(`unexpected found-work offer status: ${offerStatus}`);
+    const before = await t.admin<{ job_id: string; starts_at: string | null; slot: Visit['slot'] }>(
+      `select job_id, starts_at, slot from bookings where contractor_party_id = $1 and status = 'confirmed' and $2::date = any(days) and job_id <> $3`,
+      [booking.contractor_party_id, day, entry.jobId],
+    );
+    const shown = await page(entry.token, 'view');
+    if (!shown.ok) return refused('read found work', shown);
+    const proposal = QuotePageView.parse(await shown.json()).extraWork;
+    if (!proposal || proposal.extraWorkId !== extraWorkId)
+      throw new Error('the offered find is not on the page');
+    if (found.answer === 'yes' && proposal.noDay) {
+      changes.extraNoDay += 1;
+      await runClocks(now);
+      return;
+    }
+    const answer = await page(entry.token, found.answer === 'yes' ? 'acceptExtraWork' : 'declineExtraWork', {
+      extraWorkId,
+      ...(found.answer === 'yes' && proposal.later ? { later: proposal.later } : {}),
+    });
+    if (!answer.ok) return refused('answer found work', answer);
+    if (found.answer === 'yes') {
+      const [extra] = await t.admin<{ visit_days: Array<string | Date> | null }>(
+        'select visit_days from extra_work where id = $1',
+        [extraWorkId],
+      );
+      if (extra?.visit_days) {
+        changes.extraReturnVisits += 1;
+        const first = extra.visit_days[0]!;
+        const later = typeof first === 'string' ? first.slice(0, 10) : first.toISOString().slice(0, 10);
+        changes.extraWaitDays.push((Date.parse(later) - Date.parse(day)) / (24 * HOUR));
+      } else {
+        changes.extraSameDay += 1;
+        const rows = [{ job_id: entry.jobId, slot: booking.slot }, ...before];
+        const visits: WalkVisit[] = rows.flatMap((row) => {
+          const other = booked.get(row.job_id);
+          return other
+            ? [
+                {
+                  jobIndex: other.job.index,
+                  slot: row.slot,
+                  place: { latitude: other.job.latitude, longitude: other.job.longitude },
+                  minutes: other.minutes,
+                  overrun: other.job.overrun,
+                  counterDelay: other.job.counterDelay,
+                },
+              ]
+            : [];
+        });
+        const home = outcome.homes[name]!;
+        const drive = await benchDrive([home, ...visits.map((visit) => visit.place)]);
+        const beforeWalk = walkDay(home, visits, drive).walked;
+        const afterWalk = walkDay(
+          home,
+          visits.map((visit) =>
+            visit.jobIndex === entry.job.index ? { ...visit, minutes: visit.minutes + found.minutes } : visit,
+          ),
+          drive,
+        ).walked;
+        const position = beforeWalk.findIndex((visit) => visit.visit.jobIndex === entry.job.index);
+        changes.extraWindowsBroken += beforeWalk.slice(position + 1).filter((old, i) => {
+          const after = afterWalk[position + i + 1]!;
+          return (
+            old.arrival <= SLOT_HOURS[old.visit.slot][1] && after.arrival > SLOT_HOURS[after.visit.slot][1]
+          );
+        }).length;
+        entry.minutes += found.minutes;
+      }
+      const after = await t.admin<{ job_id: string; starts_at: string | null }>(
+        `select job_id, starts_at from bookings where contractor_party_id = $1 and status = 'confirmed' and $2::date = any(days) and job_id <> $3`,
+        [booking.contractor_party_id, day, entry.jobId],
+      );
+      changes.extraRetimed += before.filter((old) => {
+        const other = booked.get(old.job_id);
+        if (!other) return false;
+        const later =
+          SLOT_HOURS[old.slot][0] > SLOT_HOURS[booking.slot][0] ||
+          (SLOT_HOURS[old.slot][0] === SLOT_HOURS[booking.slot][0] && other.job.index > entry.job.index);
+        return (
+          later &&
+          after.some((next) => next.job_id === old.job_id && String(next.starts_at) !== String(old.starts_at))
+        );
+      }).length;
+    }
+    await runClocks(now);
   }
 
   /** He has finished early and offers a free time that starts soon to a flexible job's customer. */
@@ -1004,7 +1252,11 @@ export async function playMonth(input: {
         schedule(ukInstant(on, '07:00'), () => planDay(handyman.name, on));
   }
   for (const [name, ill] of month.sick)
-    for (const on of ill) schedule(ukInstant(addDays(on, -1), '18:00'), () => fallIll(name, on));
+    for (const on of ill)
+      if (!month.sickToday.get(name)?.has(on))
+        schedule(ukInstant(addDays(on, -1), '18:00'), () => fallIll(name, on));
+  for (const [name, ill] of month.sickToday)
+    for (const on of ill) schedule(ukInstant(on, '06:45'), () => fallIll(name, on, true), 'illness');
 
   const end = ukInstant(addDays(scenario.start, days), '06:00').getTime();
   for (;;) {
@@ -1040,11 +1292,12 @@ export async function playMonth(input: {
       outcome.unplacedJobs.push(job.index);
       continue;
     }
-    const { guide, needs, version } = await scoped(async (scope) => {
+    const { guide, needs, version, extras } = await scoped(async (scope) => {
       const guide = await guideRangeOf(scope, jobId);
       return {
         guide,
         needs: await jobNeeds(scope, jobId),
+        extras: await extraVisitsOfJob(scope, jobId),
         version: guide && (await loadQuoteVersion(scope, guide.versionId)),
       };
     });
@@ -1053,20 +1306,52 @@ export async function playMonth(input: {
     const dates = (booking.days as Array<string | Date>).map((d) =>
       typeof d === 'string' ? d.slice(0, 10) : d.toISOString().slice(0, 10),
     );
+    const returnMinutes = extras.reduce((total, extra) => total + extra.minutes, 0);
+    const mainMinutes = Math.max(0, needs.minutes - returnMinutes);
     for (const on of dates)
       outcome.visits.push({
         handyman: nameOf.get(booking.contractor_party_id)!,
         day: on,
         slot: booking.slot,
         place: { latitude: job.latitude, longitude: job.longitude },
-        minutes: needs.minutes / dates.length,
+        minutes: mainMinutes / dates.length,
         overrun: job.overrun,
         counterDelay: job.counterDelay,
-        payPence: Math.round(guide!.handyPayPence / dates.length),
+        payPence: Math.round((guide!.handyPayPence * mainMinutes) / needs.minutes / dates.length),
         premiumPence: Math.round(premiumPence / dates.length),
         jobIndex: job.index,
       });
+    for (const extra of extras) {
+      if (extra.slot === 'evening')
+        throw new Error('the allocation bench cannot walk an evening extra visit');
+      for (const on of extra.days)
+        outcome.visits.push({
+          handyman: nameOf.get(booking.contractor_party_id)!,
+          day: on,
+          slot: extra.slot,
+          place: { latitude: job.latitude, longitude: job.longitude },
+          minutes: extra.minutes / extra.days.length,
+          overrun: 1,
+          counterDelay: 0,
+          payPence: Math.round((guide!.handyPayPence * extra.minutes) / needs.minutes / extra.days.length),
+          premiumPence: 0,
+          jobIndex: job.index,
+        });
+    }
   }
+  changes.sickTodayTold = sickTodayNotices.filter(({ jobId, at }) => {
+    const entry = booked.get(jobId);
+    return (
+      entry &&
+      sent.some(
+        (message) =>
+          message.at >= at &&
+          message.at <= at + 12 * HOUR &&
+          message.to.endsWith(phoneOf(entry.job).slice(-12)) &&
+          (message.body.includes('#change-date') || message.body.startsWith('Your handyman is now ')),
+      )
+    );
+  }).length;
   await checkRecord();
   return outcome;
 

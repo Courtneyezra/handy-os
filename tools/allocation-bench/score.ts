@@ -46,6 +46,19 @@ export interface DayChanges {
   paidMoves: number;
   /** A booking whose day an illness shut kept its day with another handyman. */
   qualifiedCoverUsed: number;
+  sickTodayCovered: number;
+  sickTodayMoved: number;
+  sickTodayTold: number;
+  benMoves: number;
+  extraHeldForBen: number;
+  extraNoDay: number;
+  extraSameDay: number;
+  extraReturnVisits: number;
+  extraWaitDays: number[];
+  extraWindowsBroken: number;
+  extraRetimed: number;
+  routeBandsPence: number;
+  flexibleSavingsPence: number;
   /** Visits that ended well before the diary said, in the world; whether or not anyone used the time. */
   earlyFinishes: number;
   gapsOffered: number;
@@ -83,6 +96,19 @@ export const noChanges = (): DayChanges => ({
   feeFreeMoves: 0,
   paidMoves: 0,
   qualifiedCoverUsed: 0,
+  sickTodayCovered: 0,
+  sickTodayMoved: 0,
+  sickTodayTold: 0,
+  benMoves: 0,
+  extraHeldForBen: 0,
+  extraNoDay: 0,
+  extraSameDay: 0,
+  extraReturnVisits: 0,
+  extraWaitDays: [],
+  extraWindowsBroken: 0,
+  extraRetimed: 0,
+  routeBandsPence: 0,
+  flexibleSavingsPence: 0,
   earlyFinishes: 0,
   gapsOffered: 0,
   gapsFilled: 0,
@@ -125,7 +151,14 @@ export interface Outcome {
   homes: Record<string, LatLng>;
 }
 
+/** The known route-band floor failure is a real worker outcome, not a playback refusal. */
+export const flexRefreshFailed = (problem: string): boolean =>
+  problem.startsWith(
+    'queued quote.refresh_flex failed for good: QuoteEconomicsError: Quote economics exception: contribution_floor',
+  );
+
 export interface Scores {
+  flexRefreshFailures: number;
   jobsBooked: number;
   nobodyCouldTake: number;
   heldForBen: number;
@@ -151,6 +184,20 @@ export interface Scores {
   feeFreeMoves: number;
   paidMoves: number;
   qualifiedCoverUsed: number;
+  sickTodayCovered: number;
+  sickTodayMoved: number;
+  sickTodayTold: number;
+  benMoves: number;
+  extraHeldForBen: number;
+  extraNoDay: number;
+  extraSameDay: number;
+  extraReturnVisits: number;
+  daysToExtraVisit: number | null;
+  extraLaterRetimed: number;
+  extraWindowsBroken: number;
+  routeBandsPounds: number;
+  flexibleSavingsPounds: number;
+  jobsOnQuietDaysShare: number | null;
   earlyFinishes: number;
   gapsOffered: number;
   gapsFilled: number;
@@ -243,6 +290,7 @@ export function score(outcome: Outcome, period: { start: string; weeks: number }
     ...changes.changes.filter((c) => c.cause !== 'customer' && c.dayChanged).map((c) => c.jobIndex),
   ]);
   return {
+    flexRefreshFailures: outcome.problems.filter(flexRefreshFailed).length,
     jobsBooked: outcome.booked,
     nobodyCouldTake: outcome.nobodyCouldTake.length,
     heldForBen: outcome.heldForBen.length,
@@ -268,6 +316,22 @@ export function score(outcome: Outcome, period: { start: string; weeks: number }
     feeFreeMoves: changes.feeFreeMoves,
     paidMoves: changes.paidMoves,
     qualifiedCoverUsed: changes.qualifiedCoverUsed,
+    sickTodayCovered: changes.sickTodayCovered,
+    sickTodayMoved: changes.sickTodayMoved,
+    sickTodayTold: changes.sickTodayTold,
+    benMoves: changes.benMoves,
+    extraHeldForBen: changes.extraHeldForBen,
+    extraNoDay: changes.extraNoDay,
+    extraSameDay: changes.extraSameDay,
+    extraReturnVisits: changes.extraReturnVisits,
+    daysToExtraVisit: round(mean(changes.extraWaitDays)),
+    extraLaterRetimed: changes.extraRetimed,
+    routeBandsPounds: round(changes.routeBandsPence / 100)!,
+    flexibleSavingsPounds: round(changes.flexibleSavingsPence / 100)!,
+    jobsOnQuietDaysShare: jobsDriven
+      ? Math.round((10_000 * new Set(lone.flat().map((visit) => visit.jobIndex)).size) / jobsDriven) / 10_000
+      : null,
+    extraWindowsBroken: changes.extraWindowsBroken,
     earlyFinishes: changes.earlyFinishes,
     gapsOffered: changes.gapsOffered,
     gapsFilled: changes.gapsFilled,
