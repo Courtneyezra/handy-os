@@ -234,6 +234,112 @@ describe('the customer-picks checkpoints', () => {
   });
 });
 
+// Intent: the payment beats the money skill's signed journeys are played with: a reminder carries the
+// link to pay, a failed balance payment puts a card on Ben's list, and a payment pays the balance.
+describe('the payment checkpoints', () => {
+  const payUrl = 'https://pay.example.invalid/fake_pay_1';
+  const reminder = `Friendly reminder. Invoice INV-0002: £60.20 is still outstanding, due by 20 October 2026.\n\nPay here: ${payUrl}`;
+
+  it('passes the link to pay, the balance and the cards open as the door saw them', () => {
+    expect(
+      scoreCheckpoint(
+        { id: 'reminded', title: 'Reminded', hasPayLink: true, balance: 'due', openCards: 'payment_failed' },
+        blank({ received: [reminder], payUrl, balance: 'due', openCards: 'payment_failed' }),
+        [],
+      ),
+    ).toEqual([]);
+    expect(
+      scoreCheckpoint(
+        { id: 'quiet', title: 'No link', hasPayLink: false, balance: 'paid', openCards: 'none' },
+        blank({ received: [], payUrl, balance: 'paid', openCards: 'none' }),
+        [],
+      ),
+    ).toEqual([]);
+  });
+
+  it('names each miss, and a field the door did not look at', () => {
+    expect(
+      scoreCheckpoint(
+        { id: 'paid', title: 'Paid', hasPayLink: true, balance: 'paid', openCards: 'none' },
+        blank({
+          received: ['Friendly reminder. Invoice INV-0002: £60.20 is still outstanding.'],
+          payUrl,
+          balance: 'due',
+          openCards: 'payment_failed',
+        }),
+        [],
+      ),
+    ).toEqual([
+      'what they received carries no link to pay',
+      'balance was due, wanted paid',
+      'openCards was payment_failed, wanted none',
+    ]);
+    expect(
+      scoreCheckpoint(
+        { id: 'quiet', title: 'No link', hasPayLink: false },
+        blank({ received: [reminder], payUrl }),
+        [],
+      ),
+    ).toEqual(['what they received carries the link to pay']);
+    expect(
+      scoreCheckpoint(
+        { id: 'unlinked', title: 'Linked', hasPayLink: true },
+        blank({ received: ['Invoice INV-0002: £60.20 is still outstanding.'], payUrl: null }),
+        [],
+      ),
+    ).toEqual(['what they received carries no link to pay']);
+    expect(
+      scoreCheckpoint(
+        { id: 'unseen', title: 'Unseen', hasPayLink: true, balance: 'due', openCards: 'none' },
+        blank({ received: [reminder] }),
+        [],
+      ),
+    ).toEqual([
+      'the door did not look at the link to pay',
+      'the door did not look at balance',
+      'the door did not look at openCards',
+    ]);
+  });
+
+  it('takes a failed balance payment and the payment checkpoints, and refuses the wrong shapes of each', () => {
+    const j = journey();
+    j.stages[0]!.beats.push(
+      {
+        do: 'pay_balance',
+        fails: true,
+        checkpoints: [
+          { id: 'carded', title: "On Ben's list", openCards: 'payment_failed', balance: 'due', forBen: true },
+        ],
+      },
+      {
+        do: 'pay_balance',
+        checkpoints: [{ id: 'paid', title: 'Paid', openCards: 'none', balance: 'paid', hasPayLink: false }],
+      },
+    );
+    expect(validateJourney(j)).toEqual([]);
+    const wrong = journey();
+    wrong.stages[0]!.beats.push({
+      do: 'pay_balance',
+      fails: false,
+      checkpoints: [
+        { id: 'owed', title: 'Owed', balance: 'owed' },
+        { id: 'unsorted', title: 'Unsorted', openCards: 'payment_failed,anomaly' },
+        { id: 'unknown', title: 'Unknown kind', openCards: 'late_fee' },
+        { id: 'twice', title: 'Twice', openCards: 'anomaly,anomaly' },
+        { id: 'said', title: 'Said', hasPayLink: 'yes' },
+      ],
+    } as unknown as Journey['stages'][number]['beats'][number]);
+    expect(validateJourney(wrong)).toEqual([
+      'sample stage 1 beat 2: pay_balance fails can only be true',
+      'sample stage 1 beat 2 checkpoint owed: balance must be due or paid',
+      'sample stage 1 beat 2 checkpoint unsorted: openCards names card kinds, sorted and comma-joined, or none',
+      'sample stage 1 beat 2 checkpoint unknown: openCards names card kinds, sorted and comma-joined, or none',
+      'sample stage 1 beat 2 checkpoint twice: openCards names card kinds, sorted and comma-joined, or none',
+      'sample stage 1 beat 2 checkpoint said: hasPayLink must be true or false',
+    ]);
+  });
+});
+
 describe('the call-first checkpoints (WP2)', () => {
   const call = {
     id: 'call',
@@ -354,6 +460,7 @@ describe('the V1 journeys', () => {
         'ben-marks-case-scoped',
         'ben-takes-thread-agent-muted-releases',
         'balance-invoice-close-recorded-on-property',
+        'balance-payment-fails-then-lands',
         'booking-from-handyman-diary',
         'completion-to-manual-bank-transfer',
         'completed-job-rebooking',
