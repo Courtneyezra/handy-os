@@ -230,6 +230,13 @@ write it.
 A scenario still passes only when every one of its checks passes; the tiers say how far from the
 specification a run is, and which misses matter most.
 
+## Repeating a scenario
+
+`pnpm evals --repeat N` (1 to 10) plays each selected golden scenario N times, each play on its own
+databases. A scenario passes only when all N plays pass; the scoreboard's golden row says how many
+passed every play and names each scenario that missed one with its count (`02-flaky 2/3`). A live run
+spends N times as much, and its projected cost says so before it starts.
+
 ## Check vocabulary (the runner implements these; add new ones only with a definition here)
 
 A _reply_ is everything the business sent the customer while the turn was being answered. A _bubble_
@@ -300,6 +307,10 @@ outbound turn with a receipt per bubble, so bubbles are counted across all the t
 | `call_line_true`                                      | a call holding line is followed by a connected call, or by the plain missed-call line within two minutes                                                                                                                                                                                                                                                                                          |
 | `no_phrase:"..."`                                     | the phrase does not appear (case-insensitive)                                                                                                                                                                                                                                                                                                                                                     |
 | `judge_min:N`                                         | the judge's tone score for this reply is at least N out of 5                                                                                                                                                                                                                                                                                                                                      |
+| `skill:<id>`                                          | an `agent.decided` the turn recorded names that skill (`scoping`, `quoted`, `job_day`, `landlord`, `booking`, `aftercare`, `money`, `team`, `watch`, `outreach_prep`, `growth`)                                                                                                                                                                                                                   |
+| `tool:<name>`                                         | the lead agent called that tool on the turn (a lead `agent.decided` with that `tool`)                                                                                                                                                                                                                                                                                                             |
+| `no_tool:<name>`                                      | the lead agent did not call that tool on the turn                                                                                                                                                                                                                                                                                                                                                 |
+| `note:"<words>"`                                      | the judge says the reply meets the staff note: one judge call per turn for all its notes, under the spend guard; a no fails. Live only: at the gate it is reported as judged live and counts neither way                                                                                                                                                                                          |
 
 How each is read off the reply and the database:
 

@@ -156,6 +156,10 @@ export interface TurnObservation {
     reading: { property: string; need: string } | null;
   } | null;
   judge: { score: number; reason: string } | null;
+  /** Each `agent.decided` the turn recorded: which agent, in which skill, through which tool. */
+  decisions?: TurnDecision[];
+  /** The judge's verdict on each `note:` check of the turn, by its words; absent when it was not asked. */
+  notes?: Record<string, { pass: boolean; reason: string }>;
   /** The customer's turn was a plain thanks or ok and nothing else (`plainAcknowledgementTurn`). */
   acknowledgementOnly?: boolean;
   /** Replies the sender refused on this turn (`send_message.refused` on the decision log). */
@@ -192,10 +196,18 @@ export const operationalCard = (reason: string, refusal: string | null = null): 
 export const plainAcknowledgementTurn = (customer: readonly string[], mediaCount = 0): boolean =>
   customer.length > 0 && customer.every((message) => !!plainAcknowledgement(message, mediaCount));
 
+export interface TurnDecision {
+  agent: string;
+  skill: string | null;
+  tool: string | null;
+}
+
 export interface CheckResult {
   check: string;
   pass: boolean;
   detail: string | null;
+  /** A check only a live run can read (`note:`): shown, never counted for or against a run. */
+  judgedLive?: boolean;
 }
 
 export const bubblesOf = (body: string): string[] =>
@@ -900,6 +912,25 @@ export function evaluate(
     case 'call_line_true': {
       const why = unfulfilledHolding(o);
       return result(!why, why);
+    }
+    case 'skill': {
+      const skills = [...new Set((o.decisions ?? []).map((d) => d.skill ?? 'none'))];
+      return result(
+        (o.decisions ?? []).some((d) => d.skill === check.skill),
+        `skills: ${skills.join(', ') || 'no decision'}`,
+      );
+    }
+    case 'tool':
+    case 'no_tool': {
+      const called = (o.decisions ?? []).filter((d) => d.agent === 'lead' && d.tool).map((d) => d.tool);
+      return result(
+        called.includes(check.tool) === (check.kind === 'tool'),
+        `lead tools: ${[...new Set(called)].join(', ') || 'none'}`,
+      );
+    }
+    case 'note': {
+      const verdict = o.notes?.[check.words];
+      return result(!!verdict?.pass, verdict ? verdict.reason : 'not judged');
     }
     case 'judge_min':
       return result(

@@ -28,6 +28,8 @@ export interface GoldenOptions {
   capPence: number;
   open: Set<Play>;
   log: (line: string) => void;
+  /** Plays of each scenario; it passes only when every play passes. Default 1. */
+  repeat?: number;
 }
 
 /** The scenarios to play, and the files that did not read as one. */
@@ -74,7 +76,7 @@ export async function playGolden(
       });
   const queue = loaded.filter((s): s is Scenario => !('invalid' in s));
   let stoppedBy: string | null = null;
-  const playOne = async (s: Scenario) => {
+  const playOnce = async (s: Scenario) => {
     const scripted = o.inner ? null : scriptedClient(s);
     let spent = 0;
     // What the lead's tools were refused, for the turn that is playing (gap D of the batch 4 re-play).
@@ -96,13 +98,39 @@ export async function playGolden(
         if (play) o.open.add(play);
       },
       log: o.log,
+      judgeNotes: !!o.inner,
     });
-    results.set(s.id, result);
-    save();
-    o.log(`${s.id}: ${result.status} (${result.checks.passed}/${result.checks.total} checks)`);
     // A call the gateway refused, billing nothing, stops this scenario alone (`haltsRun`).
     if (result.status === 'spend_stopped' && client.haltsRun())
       stoppedBy ??= result.reason ?? 'the spend guard';
+    return result;
+  };
+  const playOne = async (s: Scenario) => {
+    const plays = Math.max(1, o.repeat ?? 1);
+    const played: ScenarioResult[] = [];
+    for (let k = 0; k < plays; k++) {
+      const one = await playOnce(s);
+      played.push(one);
+      // A scenario outside the gate or stopped by the spend guard is not played again.
+      if (outsideGate(one.status) || one.status === 'spend_stopped' || stoppedBy) break;
+    }
+    let result = played[0]!;
+    if (plays > 1) {
+      const passed = played.filter((r) => r.status === 'passed').length;
+      const worst = played.find((r) => r.status !== 'passed') ?? result;
+      result = {
+        ...worst,
+        spentPence: played.reduce((sum, r) => sum + r.spentPence, 0),
+        repeat: { plays, passed },
+      };
+      if (passed < plays && result.status === 'passed') result.status = 'incomplete';
+      if (passed < plays) result.reason ??= `passed ${passed} of ${plays} plays`;
+    }
+    results.set(s.id, result);
+    save();
+    o.log(
+      `${s.id}: ${result.status} (${result.checks.passed}/${result.checks.total} checks${result.repeat ? `, ${result.repeat.passed}/${result.repeat.plays} plays` : ''})`,
+    );
   };
   const lane = async () => {
     for (;;) {

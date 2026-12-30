@@ -14,6 +14,7 @@ finish line:
 pnpm evals                                   # the gate: scripted models, free, deterministic
 pnpm evals --only 01,s001,scoping-tap        # ids or prefixes, across the sets
 pnpm evals --sets golden,scoping --concurrency 4
+pnpm evals --only 01 --repeat 3              # each selected golden scenario 3 times; it passes only when all 3 do
 pnpm evals --only-failed eval-results/harness/<run>/scoreboard.json    # what that run left failing
 # Produce all six parts before merging (CI runs the parts in parallel).
 for k in 1 2 3 4 5 6; do pnpm evals --shard "$k/6" --out "parts/$k"; done

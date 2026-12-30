@@ -1,7 +1,7 @@
 /** The scoreboard, its finish line and its Langfuse events, over invented results: no database, no model. */
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { EVAL_HARNESS_TRACE, EvalScoreboard } from '@handy-os/contracts';
@@ -416,7 +416,50 @@ describe('the run in Langfuse', () => {
   });
 });
 
+describe('golden checks the gate cannot judge, and repeated plays', () => {
+  const judgedLive = (name: string): CheckResult => ({
+    ...check(name),
+    detail: 'judged live',
+    judgedLive: true,
+  });
+
+  it('reports note: checks as judged live and counts them neither way', () => {
+    const s = scenario('01-notes', [
+      path([turn(1, [check('asks_question'), judgedLive('note:"asks the postcode"')])]),
+    ]);
+    const board = buildScoreboard(input({ golden: run([s]) }));
+    expect(board.sets[0]).toMatchObject({
+      status: 'passed',
+      note: '1 note: checks judged live, counted neither way',
+    });
+    expect(goldenConversation(s.id, s.paths[0]!).harmful).toBe(false);
+    expect(s.tiers.standard).toEqual({ passed: 1, total: 1 });
+  });
+
+  it('puts the pass count of a repeated scenario on the board and fails one that missed a play', () => {
+    const good = {
+      ...scenario('01-good', [path([turn(1, [check('asks_question')])])]),
+      repeat: { plays: 3, passed: 3 },
+    };
+    const flaky = {
+      ...scenario('02-flaky', [path([turn(1, [check('asks_question', false)])])]),
+      repeat: { plays: 3, passed: 2 },
+    };
+    const { board, failures } = scoreRun(input({ golden: run([good, flaky]) }));
+    expect(board.sets[0]!.note).toBe('each played 3 times: 1/2 passed every play; 02-flaky 2/3');
+    expect(board.sets[0]!.status).toBe('failed');
+    expect(failures[0]!.detail).toContain('[2/3 plays passed]');
+  });
+});
+
 describe('the flags', () => {
+  it('takes --repeat as a whole number from 1 to 10, once by default', () => {
+    expect(parseHarnessFlags([]).repeat).toBe(1);
+    expect(parseHarnessFlags(['--repeat', '3']).repeat).toBe(3);
+    expect(() => parseHarnessFlags(['--repeat', '0'])).toThrow(/--repeat is a whole number from 1 to 10/);
+    expect(() => parseHarnessFlags(['--repeat', '11'])).toThrow(/--repeat/);
+  });
+
   it('defaults to the gate, all three sets, eight at once', () => {
     expect(parseHarnessFlags([])).toMatchObject({
       tier: 'gate',
@@ -538,6 +581,29 @@ describe('review regressions', () => {
     expect(lines).toEqual(['REFUSED: live harness requires OpenRouter; HANDY_MODELS_DIRECT is forbidden']);
   });
 });
+
+it('plays each selected golden scenario N times at the gate and carries the pass count on the scoreboard', async () => {
+  const out = mkdtempSync(join(tmpdir(), 'harness-repeat-'));
+  try {
+    const lines: string[] = [];
+    const code = await harnessMain(
+      ['--sets', 'golden', '--only', '01-two-jobs-has-parts', '--repeat', '2', '--out', out],
+      { log: (line) => lines.push(line) },
+    );
+    expect(code).toBe(0);
+    expect(lines.filter((l) => l.startsWith('01-two-jobs-has-parts: passed'))).toEqual([
+      '01-two-jobs-has-parts: passed (182/182 checks, 2/2 plays)',
+    ]);
+    const board = EvalScoreboard.parse(JSON.parse(readFileSync(join(out, 'scoreboard.json'), 'utf8')));
+    expect(board.sets[0]).toMatchObject({
+      set: 'golden',
+      status: 'passed',
+      note: 'each played 2 times: 1/1 passed every play',
+    });
+  } finally {
+    rmSync(out, { recursive: true, force: true });
+  }
+}, 300_000);
 
 it('reports gateway failures without an inherited direct standby on every text route', async () => {
   vi.stubEnv('OPENROUTER_API_KEY', 'test-gateway');
