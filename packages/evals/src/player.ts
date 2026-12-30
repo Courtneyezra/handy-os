@@ -145,6 +145,12 @@ export interface BeatObservation {
   guaranteeQuestions?: number;
   /** The fixed guarantee questions the provider was asked to send; when the door looks. */
   guaranteeQuestionSends?: number;
+  /** The balance of the job's invoice after the beat; when the door looks. */
+  balance?: 'due' | 'paid';
+  /** The kinds of Ben's cards open on the job after the beat, sorted and comma-joined, or none; when the door looks. */
+  openCards?: string;
+  /** The link the job's invoice asks the customer to pay at, or null when it has none; when the door looks. */
+  payUrl?: string | null;
   /** The handyman, by first name, the visit is offered to now, or null; when the door looks. */
   askedNow?: string | null;
   growthDrafted?: Array<'page' | 'offer'>;
@@ -360,6 +366,13 @@ export function scoreCheckpoint(
   const linked = observed.hasQuoteLink || QUOTE_LINK.test(text);
   if (checkpoint.hasQuoteLink !== undefined && linked !== checkpoint.hasQuoteLink)
     fail(checkpoint.hasQuoteLink ? 'the reply carries no quote link' : 'the reply carries a quote link');
+
+  if (checkpoint.hasPayLink !== undefined) {
+    if (observed.payUrl === undefined) fail('the door did not look at the link to pay');
+    else if (!!observed.payUrl && text.includes(observed.payUrl)) {
+      if (!checkpoint.hasPayLink) fail('what they received carries the link to pay');
+    } else if (checkpoint.hasPayLink) fail('what they received carries no link to pay');
+  }
 
   for (const source of checkpoint.quoteLines ?? []) {
     const re = compiles(source);
@@ -613,6 +626,8 @@ export function scoreCheckpoint(
     'handymanSends',
     'guaranteeQuestions',
     'guaranteeQuestionSends',
+    'balance',
+    'openCards',
   ] as const) {
     if (checkpoint[key] === undefined) continue;
     if (observed[key] === undefined) fail(`the door did not look at ${key}`);

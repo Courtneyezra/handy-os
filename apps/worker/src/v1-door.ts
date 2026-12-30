@@ -77,6 +77,7 @@ import {
   postcodeLocations,
   CaseFileConflictError,
   allContactStops,
+  clearPaymentFailed,
   createCaseFile,
   liftStop,
   checkPersonMessage,
@@ -85,6 +86,7 @@ import {
   markCaseScoped,
   openCaseFileOf,
   raiseAddressMissing,
+  raisePaymentFailed,
   raiseAddressOutsideQuote,
   raiseNoBookableDates,
   openEnquiryJob,
@@ -104,16 +106,28 @@ import {
   type ObservedFeedPost,
   type ObservedPricePage,
 } from '@handy-os/evals';
-import { addIdentifier, createParty, loadPrincipal, recordOptOut } from '@handy-os/identity';
+import { addIdentifier, createParty, liftOptOut, loadPrincipal, recordOptOut } from '@handy-os/identity';
 import {
+  completeJob,
+  createFakeDocumentStore,
+  invoiceBalance,
   invoiceFeePence,
+  issueInvoice,
   openCheckout,
   pricedLinesOfQuote,
   recordPaymentRequested,
+  settleBalancePayment,
   settleCheckout,
   createFakePaymentProvider,
   memoryObjectStore,
 } from '@handy-os/money';
+import {
+  addCompletionPhoto,
+  addValidatedCompletion,
+  newJob,
+  pay,
+  REPAIR_LINES,
+} from '@handy-os/money/testing';
 import {
   assignLead,
   attachClaimCheckout,
@@ -154,6 +168,7 @@ import { deskFor, workDeskQueue, PRODUCTION_DESK_FLAGS, type DeskWorkerDeps } fr
 import type { LeadNudges } from './dbos/lead-nudges';
 import { leadScopedTurn } from './lead-agent';
 import { runAftercare } from './aftercare';
+import { sendBalanceNotices } from './balance-notice';
 import { queueHandlers } from './handlers';
 import { draftScopedQuote } from './quote-draft';
 import { createWorker, type Worker } from './queue';
@@ -1065,6 +1080,8 @@ export function createV1Door(
   const clock = { ms: TUESDAY };
   const now = () => new Date(clock.ms);
   const bridge = { publicBaseUrl: 'https://api.handy.example.invalid', voice, providers };
+  /** One provider for the queue's work and the payment beats, so a balance asked for is the one paid. */
+  const payments = createFakePaymentProvider({ now });
   const mediaStore = memoryObjectStore({ durability: 'stored' });
   const providerMedia = new Map<string, { bytes: Uint8Array; contentType: string }>();
   const media = {
@@ -1423,7 +1440,7 @@ export function createV1Door(
         )(caseFileId, releasedItemId),
       providers,
       comms: { providers },
-      payments: createFakePaymentProvider(),
+      payments,
       bridge,
       // The plays run no reminder clock: a schedule a follow-up asks for starts and never falls due.
       leadNudges: () => ({
@@ -1980,6 +1997,84 @@ export function createV1Door(
     clock.ms = Math.max(clock.ms, Date.now());
     await openHandymanSession(business.contractorPhone);
     clock.ms = fixtureClock;
+  };
+
+  /**
+   * The balance-due fixture: the seeded customer's finished job, deposit paid, whose balance invoice
+   * the completion check has just sent with its link to pay, through the door's gate. The desk's chat
+   * with them is on the job, as it is for every customer who came through the desk.
+   */
+  const prepareBalanceDue = async (): Promise<void> => {
+    play.phone = business.customerPhone;
+    play.partyId = business.parties.customer;
+    play.conversationId = business.conversationId;
+    const at = now();
+    play.jobId = await withBusiness(db, business, async (scope) => {
+      // The seed's customer stopped marketing, and after a stop the invoice goes by email alone
+      // (ruling 227), where no beat of the customer's phone sees it.
+      await liftOptOut(scope, { consentId: business.consentId, by: FIXTURE, at });
+      const jobId = await newJob(scope, business);
+      const invoice = await issueInvoice(scope, {
+        jobId,
+        lines: REPAIR_LINES,
+        paymentOption: 'deposit_then_balance',
+        by: FIXTURE,
+      });
+      await pay(scope, invoice.invoiceId, invoice.dueOnAcceptancePence, at);
+      await addCompletionPhoto(scope, jobId);
+      await addValidatedCompletion(scope, jobId);
+      await scope.tx
+        .update(schema.jobs)
+        .set({ stage: 'done', progressStep: 'complete' })
+        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+      await appendEvent(scope, {
+        type: 'job.progress_reported',
+        actor: FIXTURE,
+        subjectId: jobId,
+        payload: { step: 'complete' },
+        idempotencyKey: `v1:balance-due:complete:${jobId}`,
+        jobId,
+      });
+      const { file } = openConversation(
+        { personId: business.parties.customer, text: 'Thanks, all done', at: at.toISOString() },
+        { now, newId: () => randomUUID() },
+      );
+      // The opening message is a fixture's invention: no turn row stands behind it.
+      file.turns = [];
+      file.stage = 'done';
+      await createCaseFile(scope, {
+        file,
+        conversationId: business.conversationId,
+        partyId: business.parties.customer,
+        jobId,
+        by: FIXTURE,
+      });
+      return jobId;
+    });
+    await completeJob(
+      db,
+      business,
+      { jobId: play.jobId, by: FIXTURE },
+      {
+        provider: payments,
+        pdf: { documents: createFakeDocumentStore(), publicBaseUrl: 'https://api.example.invalid' },
+        at,
+        deliver: (notices) => sendBalanceNotices(db, business, notices, { providers, now }),
+      },
+    );
+  };
+
+  /**
+   * The job's live invoice (a job has one that is not void) as the payment beats and checkpoints read
+   * it: its id, the provider's reference for its balance, and its link to pay.
+   */
+  const invoiceOfJob = async (jobId: string) => {
+    const [invoice] = await admin<{ id: string; reference: string | null; pay_url: string | null }>(
+      `select id, balance_provider_reference as reference, balance_pay_url as pay_url
+       from invoices where business_id = $1 and job_id = $2 and status <> 'void'`,
+      [business.businessId, jobId],
+    );
+    return invoice ?? null;
   };
 
   const prepareBooked = async (journey: Journey): Promise<void> => {
@@ -2719,6 +2814,46 @@ export function createV1Door(
         });
         return;
       }
+      case 'pay_balance': {
+        const jobId = play.jobId;
+        const invoice = jobId ? await invoiceOfJob(jobId) : null;
+        if (!jobId || !invoice?.reference)
+          throw new Error('there is no balance asked of the provider to pay');
+        const reference = invoice.reference;
+        // The provider's webhook route in apps/api records what it reports; an app cannot import
+        // another, so the door calls the same money and desk services that route calls.
+        if (beat.fails) {
+          // The provider's payment stays pending, as Stripe's does after a declined try, so the same
+          // link can still be paid: only the report of the failure arrives.
+          await withBusiness(db, business, async (scope) => {
+            const { outstandingPence } = await invoiceBalance(scope, invoice.id);
+            if (outstandingPence === 0) throw new Error('nothing is owed on the invoice to fail to pay');
+            await raisePaymentFailed(scope, {
+              jobId,
+              stage: 'balance',
+              amountPence: outstandingPence,
+              paymentKey: reference,
+              by: PAYMENT_PROVIDER,
+              at: now(),
+            });
+          });
+          return;
+        }
+        payments.settlePayment(reference, now());
+        const payment = await payments.getPayment(reference);
+        await withBusiness(db, business, async (scope) => {
+          const settled = await settleBalancePayment(scope, {
+            invoiceId: invoice.id,
+            by: PAYMENT_PROVIDER,
+            provider: payments.name,
+            payment,
+          });
+          if (settled.outcome !== 'recorded') throw new Error(`the balance was ${settled.outcome}`);
+          if (settled.payment.invoicePaid)
+            await clearPaymentFailed(scope, { jobId, stage: 'balance', by: PAYMENT_PROVIDER, at: now() });
+        });
+        return;
+      }
       case 'run': {
         // Customer picks: the price writer queues the link and the Feed post on the real clock.
         const picks = PICKS_JOURNEYS.includes(journey.id);
@@ -3034,6 +3169,20 @@ export function createV1Door(
             (!!(stored?.conversationId ?? play.conversationId) &&
               item.conversationId === (stored?.conversationId ?? play.conversationId))),
       );
+    // The job's invoice and Ben's cards on the job, for the payment beats' checkpoints.
+    const invoice = play.jobId ? await invoiceOfJob(play.jobId) : null;
+    const owed = invoice
+      ? await withBusiness(
+          db,
+          business,
+          async (scope) => (await invoiceBalance(scope, invoice.id)).outstandingPence,
+        )
+      : null;
+    const openCards = [
+      ...new Set(open.filter((item) => !!play.jobId && item.jobId === play.jobId).map((item) => item.kind)),
+    ]
+      .sort()
+      .join(',');
     const quotes = play.jobId
       ? await admin<{
           status: string;
@@ -3315,6 +3464,8 @@ export function createV1Door(
       quoteAmounts,
       hasQuoteLink: mine.some((wire) => /\/q\/|handy\.example\.invalid/i.test(wire.body)),
       recordedOnJob,
+      ...(play.jobId ? { openCards: openCards || 'none', payUrl: invoice?.pay_url ?? null } : {}),
+      ...(owed === null ? {} : { balance: owed > 0 ? ('due' as const) : ('paid' as const) }),
     };
   };
 
@@ -3345,6 +3496,7 @@ export function createV1Door(
       if (journey.id === 'fresh-enquiry-unplaced-location') clock.ms = Date.now();
       if (journey.fixture === 'booked-job') await prepareBooked(journey);
       else if (journey.fixture === 'assigned-message') await prepareMessage(journey);
+      else if (journey.fixture === 'balance-due') await prepareBalanceDue();
       else play.phone = PHONE[journey.id] ?? nextPhone();
       finishedJobId = null;
       finishedPartyId = null;
