@@ -9,6 +9,8 @@
  *   --only <ids>           ids or prefixes, across the sets (scenarios, personas, fixtures)
  *   --only-failed <scoreboard.json>  only what that run left failing
  *   --concurrency N        conversations played at once (default 8); each keeps its own database
+ *   --repeat N             play each selected golden scenario N times (1 to 10, default 1); it
+ *                          passes only when all N plays pass, and the scoreboard carries the count
  *   --sweep-limit N        the first N sweep customers (default every one at the gate, the first
  *                          round of 31 live, which carries every twist once)
  *   --max-turns N          a sweep customer's turn bound (default 12)
@@ -80,7 +82,7 @@ const MODEL_KEYS = ['OPENROUTER_API_KEY'] as const;
 const LANGFUSE_KEYS = ['LANGFUSE_PUBLIC_KEY', 'LANGFUSE_SECRET_KEY', 'LANGFUSE_BASE_URL'] as const;
 
 export const USAGE =
-  'pnpm evals [--tier gate|live] [--sets golden,sweep,scoping] [--only <ids>] [--only-failed <scoreboard.json>] [--concurrency 8] [--sweep-limit N] [--max-turns 12] [--out <dir>] [--credentials <0600 env file>] [--langfuse-credentials <0600 env file>] [--max-run-gbp N] [--max-day-gbp N] [--shard K/N] | pnpm evals --merge <dir> [--out <dir>] [--langfuse-credentials <0600 env file>]';
+  'pnpm evals [--tier gate|live] [--sets golden,sweep,scoping] [--only <ids>] [--only-failed <scoreboard.json>] [--concurrency 8] [--repeat N] [--sweep-limit N] [--max-turns 12] [--out <dir>] [--credentials <0600 env file>] [--langfuse-credentials <0600 env file>] [--max-run-gbp N] [--max-day-gbp N] [--shard K/N] | pnpm evals --merge <dir> [--out <dir>] [--langfuse-credentials <0600 env file>]';
 /** Each run's sets, as the merge reads them back. */
 export const RESULTS_FILE = 'results.json';
 
@@ -97,6 +99,7 @@ export interface HarnessFlags {
   only: string[];
   onlyFailed: string | null;
   concurrency: number;
+  repeat: number;
   sweepLimit: number | null;
   maxTurns: number;
   out: string | null;
@@ -126,6 +129,7 @@ export function parseHarnessFlags(args: readonly string[]): HarnessFlags {
     only: [],
     onlyFailed: null,
     concurrency: DEFAULT_CONCURRENCY,
+    repeat: 1,
     sweepLimit: null,
     maxTurns: 12,
     out: null,
@@ -161,6 +165,7 @@ export function parseHarnessFlags(args: readonly string[]): HarnessFlags {
     } else if (k === '--only') f.only = list(value());
     else if (k === '--only-failed') f.onlyFailed = value();
     else if (k === '--concurrency') f.concurrency = whole('--concurrency', 1, 16);
+    else if (k === '--repeat') f.repeat = whole('--repeat', 1, 10);
     else if (k === '--sweep-limit') f.sweepLimit = whole('--sweep-limit', 1, 10_000);
     else if (k === '--max-turns') f.maxTurns = whole('--max-turns', 1, 30);
     else if (k === '--out') f.out = resolve(value());
@@ -421,7 +426,7 @@ export async function harnessMain(
     .flatMap(pathsOf)
     .reduce((n, path) => n + path.turns.length, 0);
   const projectedPence = live
-    ? turns * PROJECTED_PENCE_PER_TURN +
+    ? turns * flags.repeat * PROJECTED_PENCE_PER_TURN +
       personas.length * PROJECTED_PENCE_PER_PERSONA +
       fixtures.length * PROJECTED_PENCE_PER_FIXTURE
     : 0;
@@ -470,7 +475,7 @@ export async function harnessMain(
   // The conversations share the concurrency between them, by how long each set takes to play (at the
   // gate a golden turn takes about 5s, a sweep customer about 16s); the scoping fixtures need no
   // database.
-  const goldenWork = turns * SECONDS_PER_TURN;
+  const goldenWork = turns * flags.repeat * SECONDS_PER_TURN;
   const sweepWork = personas.length * SECONDS_PER_CUSTOMER;
   const goldenLanes = !personas.length
     ? flags.concurrency
@@ -500,6 +505,7 @@ export async function harnessMain(
           inner,
           only: scenarios.map((s) => s.id),
           concurrency: goldenLanes,
+          repeat: flags.repeat,
           out: dir,
           capPence,
           open,

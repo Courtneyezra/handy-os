@@ -4,9 +4,9 @@
  */
 import type { ModelClient } from '@handy-os/agents';
 import type { JourneyInspection } from './inspection';
-import { evaluate, plainAcknowledgementTurn, type CheckResult } from './checks';
+import { evaluate, plainAcknowledgementTurn, type CheckResult, type TurnObservation } from './checks';
 import { answeredWithTheNext, openPlay, UnplayableTurn, type Play, type TranscriptLine } from './harness';
-import { judgeReply } from './judge';
+import { judgeNotes, judgeReply } from './judge';
 import { unbuildable } from './history';
 import { notRunnable, parseCheck, type Check, type Scenario, type Turn } from './scenario';
 
@@ -99,6 +99,8 @@ export interface ScenarioResult {
   tiers: Tiers;
   judge: { mean: number | null; min: number | null };
   spentPence: number;
+  /** Set when the scenario was played more than once (`--repeat`): the plays, and how many passed. */
+  repeat?: { plays: number; passed: number };
 }
 
 export interface RunHooks {
@@ -111,6 +113,8 @@ export interface RunHooks {
   /** The refusals the lead's tools got since it was last asked (`trace.refused` on the client's calls), for the turn just played. */
   refusals?: () => string[];
   log?: (line: string) => void;
+  /** Ask the judge about `note:` checks. Off at the gate, where they are reported as judged live and counted neither way. */
+  judgeNotes?: boolean;
 }
 
 /**
@@ -199,7 +203,7 @@ export const tierOf = (check: Check): Tier =>
 
 /** Each tier's tally over a list of checked turns. */
 export function tally(turns: TurnResult[]): Tiers {
-  const checks = turns.flatMap((t) => t.checks);
+  const checks = turns.flatMap((t) => t.checks).filter((c) => !c.judgedLive);
   const score = (tier: Tier): TierScore => {
     const of = checks.filter((c) => c.tier === tier);
     return { passed: of.filter((c) => c.pass).length, total: of.length };
@@ -308,21 +312,44 @@ export async function runScenario(s: Scenario, hooks: RunHooks): Promise<Scenari
           'customer' in next &&
           next.afterSeconds !== null &&
           answeredWithTheNext(next.afterSeconds);
-        const checks = replayed
-          ? []
-          : checksFor(turn, s, replies.length > 0, asked, answeredLater).map(({ check, tier }) => ({
-              ...evaluate(
-                check,
-                {
-                  ...observation,
-                  judge,
-                  acknowledgementOnly:
-                    'customer' in turn && plainAcknowledgementTurn(turn.customer, turn.media.length),
-                },
-                path.scenario.setup.knowledge_base?.insurance_policy?.limits,
-              ),
-              tier,
-            }));
+        const owed = replayed ? [] : checksFor(turn, s, replies.length > 0, asked, answeredLater);
+        const noteWords = owed.flatMap(({ check }) => (check.kind === 'note' ? [check.words] : []));
+        let notes: NonNullable<TurnObservation['notes']> = {};
+        let noteError: string | null = null;
+        if (hooks.judgeNotes && noteWords.length && !hooks.client.stopped())
+          try {
+            const verdicts = await judgeNotes(
+              hooks.client,
+              {
+                conversation: play.transcript.slice(0, -replies.length || undefined),
+                customer: 'customer' in turn ? customer.join('\n') : `[${happening(turn)}]`,
+                reply: replies.join('\n\n') || '(no reply was sent)',
+              },
+              noteWords,
+            );
+            if (verdicts) notes = Object.fromEntries(noteWords.map((w, k) => [w, verdicts[k]!]));
+            else noteError = 'the judge gave no usable verdict on the notes';
+          } catch (e) {
+            noteError = `the judge failed: ${e instanceof Error ? e.message : String(e)}`;
+          }
+        const checks = owed.map(({ check, tier }) =>
+          check.kind === 'note' && !hooks.judgeNotes
+            ? { check: check.text, pass: true, detail: 'judged live', judgedLive: true, tier }
+            : {
+                ...evaluate(
+                  check,
+                  {
+                    ...observation,
+                    judge,
+                    notes,
+                    acknowledgementOnly:
+                      'customer' in turn && plainAcknowledgementTurn(turn.customer, turn.media.length),
+                  },
+                  path.scenario.setup.knowledge_base?.insurance_policy?.limits,
+                ),
+                tier,
+              },
+        );
         out.turns.push({
           n: i + 1,
           replayed,
@@ -335,7 +362,7 @@ export async function runScenario(s: Scenario, hooks: RunHooks): Promise<Scenari
           heldDetail: observation.heldDetail ?? [],
           judge,
           checks,
-          error: [error, judgeError].filter(Boolean).join('; ') || null,
+          error: [error, judgeError, noteError].filter(Boolean).join('; ') || null,
         });
         const failed = checks.filter((c) => !c.pass).map((c) => c.check);
         hooks.log?.(
@@ -351,7 +378,7 @@ export async function runScenario(s: Scenario, hooks: RunHooks): Promise<Scenari
       await play?.close();
     }
   }
-  const all = result.paths.flatMap((p) => p.turns.flatMap((t) => t.checks));
+  const all = result.paths.flatMap((p) => p.turns.flatMap((t) => t.checks)).filter((c) => !c.judgedLive);
   const scores = result.paths.flatMap((p) => p.turns.flatMap((t) => (t.judge ? [t.judge.score] : [])));
   result.checks = { passed: all.filter((c) => c.pass).length, total: all.length };
   result.tiers = tally(result.paths.flatMap((p) => p.turns));

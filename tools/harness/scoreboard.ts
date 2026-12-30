@@ -189,6 +189,28 @@ const MISS_RANK: Record<EvalMiss, number> = {
 const clip = (text: string | null | undefined) =>
   text ? (text.length > 240 ? `${text.slice(0, 237)}...` : text) : null;
 
+/**
+ * What a golden run reports beside its counts: the `note:` checks it could not judge (the gate
+ * judges none, and counts none), and how many of each scenario's plays passed when it was repeated.
+ */
+export function goldenNotes(results: readonly ScenarioResult[]): string[] {
+  const unjudged = results
+    .flatMap((s) => s.paths.flatMap((p) => p.turns.flatMap((t) => t.checks)))
+    .filter((c) => c.judgedLive).length;
+  const repeated = results.filter((s) => s.repeat);
+  return [
+    ...(unjudged ? [`${unjudged} note: checks judged live, counted neither way`] : []),
+    ...(repeated.length
+      ? [
+          `each played ${repeated[0]!.repeat!.plays} times: ${repeated.filter((s) => s.repeat!.passed === s.repeat!.plays).length}/${repeated.length} passed every play${repeated
+            .filter((s) => s.repeat!.passed < s.repeat!.plays)
+            .map((s) => `; ${s.id} ${s.repeat!.passed}/${s.repeat!.plays}`)
+            .join('')}`,
+        ]
+      : []),
+  ];
+}
+
 /** What one golden scenario missed, or nothing when it passed or is outside the gate. */
 export function goldenFailure(s: ScenarioResult, outside: boolean): EvalFailure | null {
   if (s.status === 'passed' || outsideGate(s.status) || outside) return null;
@@ -213,7 +235,8 @@ export function goldenFailure(s: ScenarioResult, outside: boolean): EvalFailure 
     s.status === 'failed' && first
       ? `${first.p.name} turn ${first.t.n}: ${first.c.check}${first.c.detail ? ` (${first.c.detail})` : ''}`
       : s.reason;
-  return { set: 'golden', id: s.id, misses: [...misses], detail: clip(detail) };
+  const plays = s.repeat ? ` [${s.repeat.passed}/${s.repeat.plays} plays passed]` : '';
+  return { set: 'golden', id: s.id, misses: [...misses], detail: clip(`${detail ?? ''}${plays}`) };
 }
 
 /** What one sweep customer missed of the finish line, or nothing. */
@@ -346,7 +369,10 @@ export function scoreRun(input: BoardInput): { board: EvalScoreboard; failures: 
       const f = goldenFailure(s, out);
       if (f) failures.push(f);
     }
-    sets.push(row('golden', golden, golden.results.length, passed, outside));
+    const goldenRow = row('golden', golden, golden.results.length, passed, outside);
+    const notes = [goldenRow.note, ...goldenNotes(golden.results)].filter(Boolean);
+    goldenRow.note = notes.length ? notes.join('; ') : null;
+    sets.push(goldenRow);
   } else sets.push(row('golden', null, 0, 0, 0));
 
   const sweep = input.sweep;

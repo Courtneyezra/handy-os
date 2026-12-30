@@ -265,3 +265,44 @@ it("records the lead's refusals and what was held for Ben on the turn they came 
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+it('passes a repeated scenario only when every play passes', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'golden-repeat-'));
+  const chosen = [{ id: 'flaky' }] as Scenario[];
+  const play = (status: ScenarioResult['status']): ScenarioResult => ({
+    id: 'flaky',
+    title: 'flaky',
+    status,
+    reason: null,
+    paths: [],
+    checks: { passed: 0, total: 0 },
+    judge: { mean: null, min: null },
+    tiers: tally([]),
+    spentPence: 0,
+  });
+  vi.mocked(loadScenarios).mockReturnValue(chosen);
+  vi.mocked(runScenario)
+    .mockResolvedValueOnce(play('passed'))
+    .mockResolvedValueOnce(play('failed'))
+    .mockResolvedValueOnce(play('passed'));
+  try {
+    const value = await playGolden({
+      runId: 'repeat',
+      guard: { spentPence: 0, add: () => ({ stop: null }) } as unknown as SpendGuard,
+      inner: {} as ModelClient,
+      only: ['flaky'],
+      concurrency: 1,
+      out: dir,
+      capPence: 100,
+      open: new Set(),
+      log: () => {},
+      repeat: 3,
+    });
+    expect(runScenario).toHaveBeenCalledTimes(3);
+    expect(value.results[0]).toMatchObject({ status: 'failed', repeat: { plays: 3, passed: 2 } });
+    expect(value.report.status).toBe('failed');
+  } finally {
+    vi.resetAllMocks();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
