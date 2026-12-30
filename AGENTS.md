@@ -108,7 +108,7 @@ Two businesses sit in every test database, so a missing filter returns someone e
 
 ## Running the checks
 
-Node 24 and pnpm (the version in `package.json`). No service, credential or network is needed: most tests use an embedded Postgres (PGlite), one per test file. The contact overlap tests start a private real PostgreSQL process from packaged binaries.
+Node 24 and pnpm (the version in `package.json`). No service, credential or network is needed: most tests use an embedded Postgres (PGlite), one per test file. Tests that need a real PostgreSQL share one private server per run, started from packaged binaries when a file first asks; each file gets its own database cloned from a migrated template, and the server and its data go when the run ends, however it ends (`tools/test-postgres.ts`). A run uses at most two workers, however it is started (`vitest.config.ts`).
 
 ```
 pnpm install

@@ -87,7 +87,11 @@ it('records the end of a call on the bridge’s row when the bridge commits that
     await expect
       .poll(
         async () =>
-          (await pg.admin<{ n: number }>('select count(*)::int as n from pg_locks where not granted'))[0]!.n,
+          (
+            await pg.admin<{ n: number }>(
+              'select count(*)::int as n from pg_locks where not granted and pid in (select pid from pg_stat_activity where datname = current_database())',
+            )
+          )[0]!.n,
       )
       .toBeGreaterThan(0);
   } finally {
