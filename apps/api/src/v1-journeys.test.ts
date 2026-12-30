@@ -885,6 +885,8 @@ it('plays the V1 payment, diary, visit, extra-work and close journeys through th
             break;
           }
           case 'pay_balance': {
+            // A failed payment is played by the worker's door, on its balance-due fixture.
+            if (beat.fails) throw new Error('the quote door does not play a failed balance payment');
             expect(balanceReference).not.toBeNull();
             payments.settlePayment(balanceReference!, NOW);
             const delivery = payments.webhookFor(balanceReference!, SECRET, NOW);

@@ -39,6 +39,7 @@
  */
 import {
   ERASURE_VERIFICATIONS,
+  EXCEPTION_KINDS,
   STOP_LIFT_REASONS,
   WATCH_HELD_REASONS,
   ManualQuoteRequest,
@@ -303,6 +304,12 @@ export interface Checkpoint {
   guaranteeQuestions?: number;
   /** The fixed guarantee questions the provider was asked to send, so far in the journey. */
   guaranteeQuestionSends?: number;
+  /** The balance of the job's invoice after the beat: still owed (`due`) or paid in full (`paid`). */
+  balance?: 'due' | 'paid';
+  /** The kinds of Ben's cards open on the job after the beat, such as `payment_failed`, sorted and comma-joined, or none. */
+  openCards?: string;
+  /** What the customer received on the beat carries the link to pay the job's invoice (true), or does not. */
+  hasPayLink?: boolean;
 }
 
 /** One line of a `handyman_approve` beat. */
@@ -422,7 +429,11 @@ export type Beat =
    */
   | (BeatBase & { do: 'ben_call'; recording: string })
   | (BeatBase & { do: 'handyman_extra' })
-  | (BeatBase & { do: 'pay_balance' })
+  /**
+   * The customer pays the balance on the invoice's link and the provider takes it; with `fails`, the
+   * provider reports the payment failed instead, and the link stays open for another try.
+   */
+  | (BeatBase & { do: 'pay_balance'; fails?: true })
   | (BeatBase & { do: 'ben_sign_off' })
   | (BeatBase & { do: 'ben_record_transfer'; reference: string; paidOn: string })
   /** Ben carries out the customer's request to be forgotten, saying how he knew it was them. */
@@ -580,6 +591,11 @@ export const JOURNEY_FIXTURES = [
   'ask-the-desk',
   /** The business's seeded diary and founder, with the growth skill's weekly clock and the Offers record empty. */
   'growth',
+  /**
+   * A finished job whose deposit is paid and whose balance invoice, with its link to pay, has just
+   * reached the customer, unpaid; the desk's chat with them is on the job.
+   */
+  'balance-due',
 ] as const;
 export type JourneyFixture = (typeof JOURNEY_FIXTURES)[number];
 
@@ -839,6 +855,9 @@ const FIELDS_OF_CHECKPOINT = new Set<keyof Checkpoint>([
   'handymanSends',
   'guaranteeQuestions',
   'guaranteeQuestionSends',
+  'balance',
+  'openCards',
+  'hasPayLink',
 ]);
 
 /**
@@ -1159,6 +1178,8 @@ export function validateJourney(j: unknown, mediaDir?: string | readonly string[
         problems.push(`${bat}: handyman_message answers can only be complaint`);
       if (b.do === 'handyman_message' && b.fails !== undefined && b.fails !== true)
         problems.push(`${bat}: handyman_message fails can only be true`);
+      if (b.do === 'pay_balance' && b.fails !== undefined && b.fails !== true)
+        problems.push(`${bat}: pay_balance fails can only be true`);
       if (b.do === 'masked_text' && (typeof b.text !== 'string' || !b.text.trim()))
         problems.push(`${bat}: masked_text needs text`);
       if ((b.do === 'masked_text' || b.do === 'masked_call') && !MASKED_SIDES.includes(b.from))
@@ -1354,7 +1375,21 @@ export function validateJourney(j: unknown, mediaDir?: string | readonly string[
           for (const f of ['guaranteeQuestions', 'guaranteeQuestionSends'] as const)
             if (c[f] !== undefined && (!Number.isInteger(c[f]) || c[f]! < 0))
               problems.push(`${cat}: ${f} must be a whole number from 0`);
-          for (const f of ['askCountsPile', 'threadHeldByBen', 'noWatchEvents'] as const)
+          if (c.balance !== undefined && !['due', 'paid'].includes(c.balance))
+            problems.push(`${cat}: balance must be due or paid`);
+          if (c.openCards !== undefined) {
+            const kinds = typeof c.openCards === 'string' ? c.openCards.split(',') : [];
+            const sorted = [...kinds].sort().join(',') === c.openCards;
+            if (
+              c.openCards !== 'none' &&
+              (!kinds.length ||
+                !sorted ||
+                new Set(kinds).size !== kinds.length ||
+                kinds.some((kind) => !(EXCEPTION_KINDS as readonly string[]).includes(kind)))
+            )
+              problems.push(`${cat}: openCards names card kinds, sorted and comma-joined, or none`);
+          }
+          for (const f of ['askCountsPile', 'threadHeldByBen', 'noWatchEvents', 'hasPayLink'] as const)
             if (c[f] !== undefined && typeof c[f] !== 'boolean')
               problems.push(`${cat}: ${f} must be true or false`);
           if (c.heldBy !== undefined && (typeof c.heldBy !== 'string' || !c.heldBy.trim()))
