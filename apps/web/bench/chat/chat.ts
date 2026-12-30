@@ -25,7 +25,6 @@ interface State {
     capPence: number;
     stopped: boolean;
     accountingFailure: string | null;
-    refusal: string | null;
     calls: number;
   };
   media?: { describing: boolean; transcribing?: boolean };
@@ -123,8 +122,7 @@ async function refresh() {
   const sp = $('spend');
   sp.textContent = `spend ${s.spend.spentPence.toFixed(1)}p of £${(s.spend.capPence / 100).toFixed(s.spend.capPence % 100 ? 2 : 0)} · ${s.spend.calls} calls`;
   sp.classList.toggle('stop', s.spend.stopped);
-  if (s.spend.refusal) sp.textContent += ` · NO NEW TURNS: ${s.spend.refusal}`;
-  else if (s.spend.stopped)
+  if (s.spend.stopped)
     sp.textContent += s.spend.accountingFailure
       ? ` · STOPPED: ${s.spend.accountingFailure}`
       : ' · CAP REACHED';
@@ -141,7 +139,7 @@ async function refresh() {
         }))
     : s.messages;
   $('me').textContent = selectedJourney?.paths[selectedPath]?.inspection?.customer ?? phone;
-  $<HTMLButtonElement>('send').disabled = s.mode === 'scripted' || !!selectedJourney || !!s.spend.refusal;
+  $<HTMLButtonElement>('send').disabled = s.mode === 'scripted' || !!selectedJourney;
   const lastMsg = shownMessages.at(-1);
   waiting = !!lastMsg && lastMsg.from === 'customer';
   const html =
@@ -187,20 +185,11 @@ async function refresh() {
 async function send(body: string, media?: { base64: string; contentType: string }) {
   $<HTMLButtonElement>('send').disabled = true;
   try {
-    const res = await fetch('/__bench/send', {
+    await fetch('/__bench/send', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ phone, body, ...(media ? { media } : {}) }),
-    }).catch(() => null);
-    // A turn the playground refused (a cap, or a reset under way) is shown and given back, never dropped.
-    if (!res?.ok) {
-      const reason =
-        ((await res?.json().catch(() => null)) as { error?: string } | null)?.error ??
-        'the playground is not answering (it may be restarting)';
-      $('journeyStatus').textContent = `Not sent: ${reason}`;
-      const box = $<HTMLTextAreaElement>('text');
-      if (!box.value) box.value = body;
-    } else $('journeyStatus').textContent = '';
+    });
   } finally {
     $<HTMLButtonElement>('send').disabled = false;
   }
@@ -232,24 +221,14 @@ $('text').addEventListener('keydown', (e) => {
   }
 });
 onAsync($('newCustomer'), 'click', async () => {
-  const r = (await (await fetch('/__bench/new-customer', { method: 'POST' })).json()) as {
-    phone?: string;
-    restarting?: boolean;
-  };
+  const res = await fetch('/__bench/new-customer', { method: 'POST' });
+  const r = (await res.json()) as { phone?: string; error?: string };
+  if (!res.ok || !r.phone) {
+    $('journeyStatus').textContent = `No new customer: ${r.error ?? 'the playground did not answer'}`;
+    return;
+  }
   selectedJourney = null;
-  if (r.restarting) {
-    // The playground restarts on a freshly seeded database; wait for it, then take its first customer.
-    await new Promise((done) => setTimeout(done, 3000));
-    for (let up = false; !up;) {
-      await new Promise((done) => setTimeout(done, 1500));
-      up = await fetch('/__bench/playground').then(
-        (x) => x.ok,
-        () => false,
-      );
-    }
-    phone = '';
-    localStorage.removeItem('bench-phone');
-  } else phone = r.phone!;
+  phone = r.phone;
   localStorage.setItem('bench-phone', phone);
   last = '';
   await refresh();
