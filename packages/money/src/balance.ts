@@ -21,7 +21,13 @@
  *   - the handyman's pay is an input here. Pay tiers are not built.
  */
 import { knownName } from '@handy-os/contracts';
-import { holdingExceptions, serviceAddressOf, transitionJobStage } from '@handy-os/desk';
+import {
+  clearPaymentFailed,
+  holdingExceptions,
+  raisePaymentFailed,
+  serviceAddressOf,
+  transitionJobStage,
+} from '@handy-os/desk';
 import { createHash, randomUUID } from 'node:crypto';
 import {
   INVOICE_REMINDER_STEPS,
@@ -73,7 +79,7 @@ import {
   type InvoicePdfParty,
 } from './invoice-pdf';
 import { readMoneySetting } from './settings';
-import { recordCustomerPayment, type RecordedPayment } from './invoices';
+import { invoiceBalance, recordCustomerPayment, type RecordedPayment } from './invoices';
 import { formatPounds } from './pence';
 import { approvePayout, type ApprovePayout, type ApprovedPayout } from './payouts';
 import type { PaymentProvider, ProviderPayment } from './provider';
@@ -872,6 +878,72 @@ export async function settleBalancePayment(
       by: input.by,
     }),
   };
+}
+
+/**
+ * A balance payment's outcome as the provider reports it. `succeeded` carries the provider's answer for
+ * the balance reference, asked before the transaction (`null` when it was not asked).
+ */
+export type BalanceProviderEvent =
+  | { kind: 'succeeded'; provider: string; payment: ProviderPayment | null }
+  | { kind: 'failed' }
+  | { kind: 'expired' };
+
+export type BalanceOutcome =
+  | { outcome: 'failed'; card: 'raised' | 'cleared' }
+  | { outcome: 'expired' }
+  | { outcome: 'settled'; settlement: BalanceSettlement };
+
+/**
+ * Apply a balance payment's outcome to its invoice. The payment webhook and the journey door both call
+ * it, so a journey plays what the provider's report does.
+ *
+ * A failure raises Ben's card for the balance still owed, or clears the card when nothing is owed (a late
+ * failure after the balance was paid). A success records the balance and clears the card once the invoice
+ * is paid. An expiry moves nothing. The invoice row is locked for the whole call.
+ */
+export async function applyBalanceOutcome(
+  scope: BusinessScope,
+  input: { invoiceId: string; by: Actor; at: Date; event: BalanceProviderEvent },
+): Promise<BalanceOutcome> {
+  const [invoice] = await scope.tx
+    .select({ jobId: invoices.jobId, reference: invoices.balanceProviderReference })
+    .from(invoices)
+    .where(and(eq(invoices.businessId, scope.businessId), eq(invoices.id, input.invoiceId)))
+    .for('update');
+  if (!invoice) throw new NotFoundError('invoice', input.invoiceId);
+  const { event, by, at } = input;
+  if (event.kind === 'expired') return { outcome: 'expired' };
+  if (event.kind === 'failed') {
+    if (!invoice.reference) throw new BalanceNotRequestedError(input.invoiceId);
+    const { outstandingPence } = await invoiceBalance(scope, input.invoiceId);
+    if (outstandingPence > 0) {
+      await raisePaymentFailed(scope, {
+        jobId: invoice.jobId,
+        stage: 'balance',
+        amountPence: outstandingPence,
+        paymentKey: invoice.reference,
+        by,
+        at,
+      });
+      return { outcome: 'failed', card: 'raised' };
+    }
+    await clearPaymentFailed(scope, { jobId: invoice.jobId, stage: 'balance', by, at });
+    return { outcome: 'failed', card: 'cleared' };
+  }
+  const settlement = await settleBalancePayment(scope, {
+    invoiceId: input.invoiceId,
+    by,
+    provider: event.provider,
+    payment: event.payment,
+  });
+  const [after] = await scope.tx
+    .select({ status: invoices.status })
+    .from(invoices)
+    .where(and(eq(invoices.businessId, scope.businessId), eq(invoices.id, input.invoiceId)));
+  if (after?.status === 'paid')
+    await clearPaymentFailed(scope, { jobId: invoice.jobId, stage: 'balance', by, at });
+  return { outcome: 'settled', settlement };
 }
 
 export interface ReminderResult {
