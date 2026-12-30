@@ -2139,7 +2139,7 @@ async function startCheckout(
     // Priority names no day: its places in reach go in the packer's order. A day she chose is never reordered.
     const packer = instant ? await packerSettings(scope) : null;
     const inOrder =
-      instant && !choice.flexible && priority && choice.priorityThrough
+      instant && !choice.flexible && choice.tier === 'priority' && choice.priorityThrough
         ? await orderPlacesByStrategy(scope, standing.jobId, choice.places, now, packer)
         : choice.places;
     if (instant)
