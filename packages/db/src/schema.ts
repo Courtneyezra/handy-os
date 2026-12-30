@@ -65,6 +65,7 @@ import {
   DOCUMENT_KINDS,
   GAS_CARD_STATUSES,
   GROWTH_DRAFT_KINDS,
+  SEARCH_CONSOLE_STATES,
   GROWTH_DRAFT_STATES,
   PAGE_RECORD_STATES,
   type GasWorkKind,
@@ -4936,6 +4937,36 @@ export const pageRecords = pgTable(
       .on(t.businessId, t.path)
       .where(sql`${t.state} = 'held'`),
     index('page_records_state_idx').on(t.businessId, t.state),
+  ],
+);
+
+/**
+ * One weekly read of Google Search Console for the growth skill (HAO-1300): the 28 days ending
+ * `window_end`. `figures` holds clicks, impressions and average position by website page and query,
+ * checked in @handy-os/contracts (`SearchConsoleFigures`) and free of personal data; a refused read has none.
+ * `shown_at` is when the founder's panel told them Google refused the key; it is set once.
+ */
+export const searchConsoleReads = pgTable(
+  'search_console_reads',
+  {
+    id: id(),
+    businessId: businessId(),
+    runOn: date('run_on').notNull(),
+    windowStart: date('window_start').notNull(),
+    windowEnd: date('window_end').notNull(),
+    state: text('state', { enum: SEARCH_CONSOLE_STATES }).notNull(),
+    figures: jsonb('figures')
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    shownAt: at('shown_at'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    oneOf('search_console_reads_state_check', t.state, SEARCH_CONSOLE_STATES),
+    check('search_console_reads_window_check', sql`${t.windowEnd} >= ${t.windowStart}`),
+    check('search_console_reads_refused_check', sql`${t.state} = 'read' or (${t.figures} = '[]'::jsonb)`),
+    uniqueIndex('search_console_reads_run_key').on(t.businessId, t.runOn),
   ],
 );
 

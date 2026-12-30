@@ -91,6 +91,20 @@ export const PROCESSORS: readonly Processor[] = [
       'Google Maps Platform terms (section 4.4) and its Controller-Controller Data Protection Terms: Google is a controller of what it receives, not our processor, may keep and use search terms to improve its services, and is not barred from training on them. The founder accepted these terms on 6 Dec 2026, and production has had GOOGLE_MAPS_API_KEY since then. The terms also say we give Google no UK end user’s personal data: whether a typed address with no name is personal data is still for an adviser to confirm',
   },
   {
+    id: 'google_search_console',
+    name: 'Google Search Console',
+    purpose:
+      'Reading how often the website’s pages show in Google searches and are clicked, once a week, to choose which pages to draft. Our server asks Google with a read-only key; nothing is sent to Google but the website’s address and the dates',
+    data: [
+      'none: only aggregate counts by page and search query come back, and a query that reads as a phone number, email address or postcode is dropped before it is kept',
+    ],
+    location: 'United States and global; UK International Data Transfer Addendum',
+    noTraining: true,
+    status: 'off',
+    agreement:
+      'Google API Services terms. The key is a Google service account with read-only access to the website’s Search Console property, held by the worker alone (SEARCH_CONSOLE_SERVICE_ACCOUNT), made once the founder has signed in to Google. Switched on by setting it on the production worker; staging never reads',
+  },
+  {
     id: 'openrouter',
     name: 'OpenRouter',
     purpose: 'Model gateway for every model call: the desk and quote agents, and photo and video description',

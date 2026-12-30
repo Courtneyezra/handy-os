@@ -16,7 +16,8 @@ import {
   type OfferGift,
 } from '@handy-os/contracts';
 import { withBusiness } from '@handy-os/db';
-import { saveGrowthDraft } from '@handy-os/orchestration';
+import { runSearchConsoleRead, saveGrowthDraft, searchConsoleFromEnv } from '@handy-os/orchestration';
+import { fakeGoogle, testServiceAccount } from '@handy-os/orchestration/testing';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -225,5 +226,22 @@ describe('the founder’s growth drafts', () => {
       growthDraftsWaiting: number;
     };
     expect(founder.growthDraftsWaiting).toBe(0);
+  });
+
+  it('tells the founder once that Google refused the Search Console key, and tells another business nothing', async () => {
+    const google = fakeGoogle({ token: 400 });
+    const client = searchConsoleFromEnv(
+      {
+        SEARCH_CONSOLE_SERVICE_ACCOUNT: testServiceAccount(),
+        SEARCH_CONSOLE_SITE: 'sc-domain:handy.example.invalid',
+      },
+      google.fetchImpl,
+    )!;
+    await runSearchConsoleRead(t.db, seeded.first, { client, now: NOW, runOn: '2026-12-14' });
+    const view = async (as: string, business = seeded.first) =>
+      (await (await ask('growthDrafts', as, {}, undefined, business)).json()) as GrowthDraftsView;
+    expect((await view('otherOwner', seeded.second)).searchConsoleRefused).toBeNull();
+    expect((await view('owner')).searchConsoleRefused).toEqual({ at: expect.any(String) });
+    expect((await view('owner')).searchConsoleRefused).toBeNull();
   });
 });

@@ -20,6 +20,7 @@ import { jobHref } from './HandymanWork';
 const DRAFT_ID = '5b1c0f4e-7d1e-4a55-9a52-1f6f3f1c2a10';
 const waiting: GrowthDraftsView = {
   max: 3,
+  searchConsoleRefused: null,
   jobs: [{ jobId: job(1).jobId, title: 'Hang a door' }],
   waiting: [
     {
@@ -80,12 +81,35 @@ describe('Waiting for your yes', () => {
     expect(within(panel).getByRole('link', { name: 'Hang a door' })).toBeInTheDocument();
   });
 
-  it('says so when nothing waits, and asks for no drafts', async () => {
+  it('says so when nothing waits', async () => {
     renderApp({
-      answers: { ...answer('me', meAs('owner', 'Test Owner')), ...answer('founderView', emptyFounderView()) },
+      answers: {
+        ...answer('me', meAs('owner', 'Test Owner')),
+        ...answer('founderView', emptyFounderView()),
+        ...answer('growthDrafts', { ...waiting, waiting: [] }),
+      },
     });
     const panel = await screen.findByRole('region', { name: 'Waiting for your yes' });
     expect(within(panel).getByText('No page or offer is waiting for you.')).toBeInTheDocument();
+    expect(within(panel).queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('says once that Google refused the Search Console key, even with nothing waiting', async () => {
+    renderApp({
+      answers: {
+        ...answer('me', meAs('owner', 'Test Owner')),
+        ...answer('founderView', emptyFounderView()),
+        ...answer('growthDrafts', {
+          ...waiting,
+          waiting: [],
+          searchConsoleRefused: { at: '2026-12-21T06:00:00.000Z' },
+        }),
+      },
+    });
+    const panel = await screen.findByRole('region', { name: 'Waiting for your yes' });
+    expect(await within(panel).findByRole('alert')).toHaveTextContent(
+      /Google refused the key the agent reads your website.s search figures with/,
+    );
   });
 
   it('approves, changes then approves, and rejects only with a reason', async () => {

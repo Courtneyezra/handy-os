@@ -561,3 +561,4 @@ export {
 export * from './growth-drafts';
 export * from './growth-skill';
 export * from './page-records';
+export * from './search-console';
