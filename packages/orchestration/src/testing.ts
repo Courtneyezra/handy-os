@@ -1,7 +1,7 @@
 /**
  * For tests only: invented handymen and jobs to match. Nobody here is real.
  */
-import { randomUUID } from 'node:crypto';
+import { generateKeyPairSync, randomUUID } from 'node:crypto';
 import { systemActor, type JobCategory } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness, type BusinessContext, type Database } from '@handy-os/db';
 import { priceTestJob } from '@handy-os/quoting/testing';
@@ -249,4 +249,116 @@ export async function sampleVideo(
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+}
+
+// ---------------------------------------------------------------- Search Console
+
+/**
+ * An answer in the shape Google's `searchAnalytics.query` returns (dimensions page, query), for an
+ * invented website: pages the website serves, one with a query string and one the website does not
+ * serve, a query that is a phone number, one that is a postcode, and a query repeated on both
+ * addresses of one page. No live call produced it and none is made.
+ */
+export const RECORDED_SEARCH_ANALYTICS = {
+  rows: [
+    {
+      keys: [
+        'https://www.handy.example.invalid/nottingham/painter-decorator',
+        'painter decorator nottingham',
+      ],
+      clicks: 14,
+      impressions: 420,
+      ctr: 0.0333,
+      position: 4.2,
+    },
+    {
+      keys: ['https://www.handy.example.invalid/', 'painting nottingham'],
+      clicks: 2,
+      impressions: 380,
+      ctr: 0.0053,
+      position: 11.6,
+    },
+    {
+      keys: ['https://www.handy.example.invalid/nottingham', 'Painting   Nottingham'],
+      clicks: 1,
+      impressions: 120,
+      ctr: 0.0083,
+      position: 14.1,
+    },
+    {
+      keys: ['https://www.handy.example.invalid/nottingham/', 'painting nottingham'],
+      clicks: 0,
+      impressions: 80,
+      ctr: 0,
+      position: 9.2,
+    },
+    {
+      keys: ['https://www.handy.example.invalid/nottingham/fencing?utm_source=x', 'fence panels'],
+      clicks: 1,
+      impressions: 60,
+      ctr: 0.0166,
+      position: 7,
+    },
+    {
+      keys: ['https://www.handy.example.invalid/blog/damp-walls', 'damp walls'],
+      clicks: 5,
+      impressions: 300,
+      ctr: 0.0166,
+      position: 5.5,
+    },
+    {
+      keys: ['https://www.handy.example.invalid/nottingham', 'handyman 07700 900123'],
+      clicks: 1,
+      impressions: 3,
+      ctr: 0.33,
+      position: 1.1,
+    },
+    {
+      keys: ['https://www.handy.example.invalid/nottingham', 'plumber ng1 5ab'],
+      clicks: 0,
+      impressions: 4,
+      ctr: 0,
+      position: 8,
+    },
+  ],
+  responseAggregationType: 'byPage',
+} as const;
+
+/**
+ * A `fetch` that plays Google for the Search Console client: the token endpoint and the analytics
+ * endpoint, the latter answering with `answer`. Records every request it was asked.
+ */
+export function fakeGoogle(options: {
+  answer?: unknown;
+  /** The status the token endpoint answers with. */
+  token?: number;
+  /** The status the analytics endpoint answers with. */
+  analytics?: number;
+}) {
+  const requests: { url: string; authorization: string | null; body: string }[] = [];
+  const fetchImpl: typeof fetch = async (input, init) => {
+    const url = String(input);
+    const headers = new Headers(init?.headers);
+    requests.push({ url, authorization: headers.get('authorization'), body: String(init?.body ?? '') });
+    if (url === 'https://oauth2.googleapis.com/token')
+      return options.token && options.token !== 200
+        ? Response.json({ error: 'invalid_grant' }, { status: options.token })
+        : Response.json({ access_token: 'test-access-token', expires_in: 3599 });
+    if (url.startsWith('https://www.googleapis.com/webmasters/v3/sites/'))
+      return options.analytics && options.analytics !== 200
+        ? Response.json({ error: { code: options.analytics } }, { status: options.analytics })
+        : Response.json(options.answer ?? RECORDED_SEARCH_ANALYTICS);
+    throw new Error(`the test reached ${url}, which Google's fake does not answer`);
+  };
+  return { fetchImpl, requests };
+}
+
+/** An invented service account key: a throwaway RSA key made for the test, naming no real account. */
+export function testServiceAccount(): string {
+  const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+  return JSON.stringify({
+    type: 'service_account',
+    client_email: 'reader@handy-test.iam.gserviceaccount.invalid',
+    private_key: privateKey.export({ type: 'pkcs8', format: 'pem' }).toString(),
+  });
 }

@@ -2103,6 +2103,18 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
     });
     await record('page_record.published', pageRecordId, { growthDraftId: pageDraftId, state: 'published' });
     await record('page_record.unpublished', pageRecordId, { reason: 'unpublished' });
+    const searchReadId = randomUUID();
+    await tx.insert(s.searchConsoleReads).values({
+      id: searchReadId,
+      businessId,
+      runOn: '2026-10-05',
+      windowStart: '2026-09-04',
+      windowEnd: '2026-10-01',
+      state: 'read',
+      figures: [{ page: 'home', query: 'handyman near me', clicks: 4, impressions: 120, position: 8.3 }],
+      createdAt: growthDraftAt,
+    });
+    await record('search_console.read', searchReadId, { state: 'read', rows: 1 });
     const offerHoldId = randomUUID();
     const pickOfferedAt = new Date('2026-10-03T10:00:00Z');
     await tx.insert(s.bookings).values({

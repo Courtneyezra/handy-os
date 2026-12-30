@@ -989,3 +989,19 @@ Contractor payouts are not implemented by this adapter; `sendPayout` refuses rat
 Tests use mocked SDK operations and the SDK's local webhook signature generator. Running `pnpm check` never calls Stripe and needs no Stripe credentials. Founder setup is the Stripe merchant account, live card processing approval, merchant bank account, restricted server secret key with Checkout, Payment Links, Products, Prices, Payment Intents, Charges and refund permissions, and the webhook endpoint above. Production boot refuses a test-mode key; it cannot tell whether a live key has those permissions.
 
 References: [Stripe webhook signing](https://github.com/stripe/stripe-node#webhook-signing), [Checkout expiry](https://docs.stripe.com/api/checkout/sessions/create), [Payment Link restrictions](https://docs.stripe.com/api/payment_links/payment_links/create), and [refund events](https://docs.stripe.com/api/events/types).
+
+## Search Console read
+
+The growth skill reads how the live website shows in Google searches (see
+[the orchestration guide](../packages/orchestration/README.md#the-growth-skills-weekly-run-growth-skillts)). The read is
+off until both variables are set on the **worker only**; the API never has them. Staging never reads, whatever it holds.
+
+| Variable                         | What it is                                                                                                                                                      |
+| -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SEARCH_CONSOLE_SERVICE_ACCOUNT` | The whole JSON key of a Google service account that has been added to the website's Search Console property with the restricted (read-only) permission. Secret. |
+| `SEARCH_CONSOLE_SITE`            | The property as Search Console names it: `sc-domain:example.co.uk` for a domain property, or the full address with a trailing slash for a URL-prefix one.       |
+
+Create the service account in a Google Cloud project with the Search Console API enabled, add its address under
+Settings, Users and permissions in Search Console as a restricted user, and set both variables on the production
+worker alone with `railway variables` (a production variable needs a person's yes). A weekly read runs on Sunday evening,
+before Monday's growth wake. When Google refuses the key the founder's panel says so once; nothing else changes.

@@ -84,6 +84,8 @@ import {
   clearGrowthPreview,
   lapseGrowthDraft,
   runGrowthWeek,
+  runSearchConsoleRead,
+  type SearchConsole,
 } from '@handy-os/orchestration';
 import {
   retryBookingConfirmation,
@@ -189,6 +191,8 @@ export interface HandlerDependencies {
   push?: PushProvider | null;
   /** The Apify client the weekly Screwfix crawl runs through. Null when `APIFY_TOKEN` is not set: the import is off. */
   screwfix?: ScrewfixApify | null;
+  /** The Search Console client the weekly read runs through. Null with no key, and always on staging: nothing is read. */
+  searchConsole?: SearchConsole | null;
 }
 
 export function queueHandlers({
@@ -213,6 +217,7 @@ export function queueHandlers({
   scopedCase,
   push = null,
   screwfix = null,
+  searchConsole = null,
 }: HandlerDependencies): QueueHandlers {
   return {
     'lead.nudges.start': async (work, now) => {
@@ -838,6 +843,19 @@ export function queueHandlers({
       withBusiness(db, { businessId: work.businessId }, (scope) =>
         lapseGrowthDraft(scope, work.payload.draftId, now),
       ),
+    'growth.search_console': async (work, now) => {
+      if (!searchConsole) return { outcome: 'skipped' as const };
+      return runSearchConsoleRead(
+        db,
+        { businessId: work.businessId },
+        {
+          client: searchConsole,
+          now,
+          runOn: work.payload.runOn,
+          ...(work.claim ? { assertCurrent: (scope) => work.claim!.assertCurrent(scope) } : {}),
+        },
+      );
+    },
     'growth.weekly': async (work, now) => {
       if (!growthDrafter) return { outcome: 'skipped' as const };
       const week = await runGrowthWeek(

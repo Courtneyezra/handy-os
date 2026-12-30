@@ -11,6 +11,7 @@
  */
 import { z } from 'zod';
 import { GrowthFigure, GROWTH_DRAFT_KINDS } from './growth-drafts';
+import { GrowthSearchConsole } from './search-console';
 
 /** How far back paid jobs are counted, in weeks. */
 export const GROWTH_PAID_WEEKS = 12;
@@ -81,8 +82,8 @@ export const GrowthRead = z.strictObject({
   paidByOffer: z.array(GrowthPaidGroup.extend({ label: z.string() })),
   liveOffer: GrowthOfferLine.nullable(),
   upcomingOffers: z.array(GrowthOfferLine),
-  /** Search Console figures arrive with their own part; until then there are none. */
-  searchConsole: z.null(),
+  /** The latest weekly Search Console read: clicks, impressions and position by page and query. Null until one has been read. */
+  searchConsole: GrowthSearchConsole.nullable(),
   verdicts: z.array(GrowthVerdictLine).max(GROWTH_VERDICTS_READ),
   room: z.array(GrowthRoom),
 });

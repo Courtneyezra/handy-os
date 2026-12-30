@@ -21,6 +21,7 @@ import {
   genericOfferFields,
   GROWTH_OFFER_COOLDOWN_DAYS,
   GROWTH_PAID_WEEKS,
+  SEARCH_CONSOLE_DAYS,
   GROWTH_ROOM_DAYS,
   GROWTH_ROOM_MINUTES,
   GROWTH_TRADES,
@@ -46,6 +47,7 @@ import {
   type GrowthVerdictLine,
   type OfferDraftFields,
   type PageDraftFields,
+  tradeClaimed,
   WEBSITE_SERVICE_SLUGS,
   websiteCampaignKey,
   websitePageKey,
@@ -63,6 +65,7 @@ import {
   type VettedHandyman,
 } from '@handy-os/scheduling';
 import { and, desc, eq, gte, inArray, lt, sql } from 'drizzle-orm';
+import { latestSearchConsole } from './search-console';
 import {
   GrowthDraftRefusedError,
   lockGrowth,
@@ -424,7 +427,7 @@ export async function readGrowth(
       .filter((offer) => Date.parse(offer.start) > now.getTime() && offerLastMoment(offer) > now.getTime())
       .sort((a, b) => Date.parse(a.start) - Date.parse(b.start))
       .map(line),
-    searchConsole: null,
+    searchConsole: await latestSearchConsole(scope),
     verdicts: options.verdicts === false ? [] : await recentVerdicts(scope),
     room: roomOf(eligible),
   };
@@ -443,6 +446,28 @@ const pageIdentity = (trade: string, city: string, suburb: string | null) =>
   `${norm(trade)}|${norm(city)}|${norm(suburb ?? '')}`;
 
 /**
+ * How often searches for a trade in a city showed one of our pages that is not the city's own page for
+ * that trade (impressions, from the latest Search Console read). A query counts when it names the trade
+ * and the city; a page showing for it counts only when it is not `<city>/<service>` or a suburb page of
+ * that service for the trade. Counts only; the query's words go no further than this function.
+ */
+function unservedSearches(read: GrowthRead, room: GrowthRoom): number {
+  const searched = read.searchConsole;
+  if (!searched) return 0;
+  const city = slug(room.area);
+  const own = (page: string) => {
+    const [c, service] = page.split('/');
+    return c === city && isService(service) && SERVICE_TRADES[service] === room.trade;
+  };
+  const cityWords = norm(room.area);
+  let impressions = 0;
+  for (const row of searched.rows)
+    if (norm(row.query).includes(cityWords) && tradeClaimed(row.query, room.trade) && !own(row.page))
+      impressions += row.impressions;
+  return impressions;
+}
+
+/**
  * The figures that chose a page, from exact identities: the read's service pages and campaigns of this
  * candidate's city whose service is for its trade, and the page-test versions only as far as the jobs
  * that landed on this candidate's pages. A job counts once.
@@ -450,7 +475,7 @@ const pageIdentity = (trade: string, city: string, suburb: string | null) =>
 export function pageFigures(
   read: GrowthRead,
   room: GrowthRoom,
-): { figures: GrowthFigure[]; distinct: number } {
+): { figures: GrowthFigure[]; distinct: number; searches: number } {
   const trade = room.trade.replace(/_/g, ' ');
   // The groups stay as the read keeps them; this candidate's trade is rolled up here, from its own city's pages.
   const city = slug(room.area);
@@ -487,13 +512,23 @@ export function pageFigures(
       value: test.ids.length,
       jobIds: test.ids,
     });
+  const searches = unservedSearches(read, room);
+  if (searches > 0)
+    figures.push({
+      source: 'search_console',
+      label: bounded(
+        `Searches for ${trade} in ${room.area} that showed our pages but not a ${trade} page for ${room.area}, last ${SEARCH_CONSOLE_DAYS} days`,
+      ),
+      value: searches,
+      jobIds: [],
+    });
   figures.push({
     source: 'diary_room',
     label: bounded(`Free ${trade} days in ${room.area} over the next ${GROWTH_ROOM_DAYS} days`),
     value: room.freeDays,
     jobIds: [],
   });
-  return { figures, distinct: new Set([...pageIds, ...campaignIds]).size };
+  return { figures, distinct: new Set([...pageIds, ...campaignIds]).size, searches };
 }
 
 /** The founder's own reasons for a no, as the models read them back. */
@@ -591,7 +626,7 @@ async function planGrowthWeek(
   );
   const turnedDown = founderReasons(read.verdicts);
 
-  // ---- a page: the trade and city with the most distinct paid jobs, then the most room
+  // ---- a page: the trade and city with the most searches that showed no page of its own, then the most distinct paid jobs, then the most room
   if (pageDone) plan.skipped.push('page: already drafted this week');
   else if (places <= 0) plan.skipped.push('page: three drafts already wait for the founder');
   else {
@@ -606,6 +641,7 @@ async function planGrowthWeek(
       .map((room) => ({ room, ...pageFigures(read, room) }))
       .sort(
         (a, b) =>
+          b.searches - a.searches ||
           b.distinct - a.distinct ||
           b.room.freeDays - a.room.freeDays ||
           a.room.trade.localeCompare(b.room.trade) ||

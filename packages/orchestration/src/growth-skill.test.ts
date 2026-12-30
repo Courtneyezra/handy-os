@@ -653,6 +653,56 @@ describe('the growth skill’s weekly run', () => {
     expect(JSON.stringify(brief.figures)).not.toContain(derby);
   });
 
+  it('drafts the trade people search for without a page of its own ahead of the trade with more paid jobs', async () => {
+    const business = seeded.second;
+    await switchOn(business);
+    const days = 240;
+    await giveSkills(business, ['plumbing', 'painting', 'fencing'], new Date(MONDAY.getTime() + days * DAY));
+    const before = new Date(MONDAY.getTime() + (days - 1) * DAY);
+    // Painting has two paid jobs; fencing has none but is searched for, on pages that are not its own.
+    for (let n = 0; n < 2; n++)
+      await paidJob(business, before, {
+        page: '/nottingham/painter-decorator',
+        campaign: 'painter-decorator-nottingham',
+      });
+    await withBusiness(t.db, business, async (scope) => {
+      const [read] = await scope.tx
+        .insert(schema.searchConsoleReads)
+        .values({
+          businessId: scope.businessId,
+          runOn: '2027-07-12',
+          windowStart: '2027-06-09',
+          windowEnd: '2027-07-06',
+          state: 'read',
+          figures: [
+            { page: 'home', query: 'fencing nottingham', clicks: 3, impressions: 900, position: 12 },
+            {
+              page: 'nottingham',
+              query: 'fence installer nottingham',
+              clicks: 0,
+              impressions: 50,
+              position: 15,
+            },
+          ],
+        })
+        .returning({ id: schema.searchConsoleReads.id });
+      await appendEvent(scope, {
+        type: 'search_console.read',
+        actor: systemActor('test'),
+        subjectId: read!.id,
+        payload: { state: 'read', rows: 2 },
+        idempotencyKey: 'test:search-console:ranking',
+      });
+    });
+    const { drafter, calls } = scripted();
+    await weekOn(business, drafter, days);
+    expect(calls.page[0]).toMatchObject({ trade: 'fencing', city: 'Nottingham' });
+    expect(calls.page[0]!.figures.find((f) => f.source === 'search_console')).toMatchObject({
+      value: 900,
+      jobIds: [],
+    });
+  });
+
   it('carries a different plain cause for each no, never the founder’s own words', async () => {
     const business = seeded.second;
     await switchOn(business);
@@ -1071,6 +1121,41 @@ describe('the figures that choose a page', () => {
     const guttering = pageFigures(input, room('guttering', 'Nottingham'));
     expect(source(guttering, 'paid_jobs_by_page')).toEqual([b]);
     expect(source(guttering, 'paid_jobs_by_campaign')).toBeUndefined();
+  });
+
+  it('counts the searches that showed our pages but not the candidate’s own page, from the Search Console read', () => {
+    const rows = [
+      // Painting in Nottingham, shown on the home page and the city page, never on its own service page: counts.
+      { page: 'home', query: 'painting nottingham', clicks: 2, impressions: 380, position: 11.6 },
+      { page: 'nottingham', query: 'painter nottingham', clicks: 1, impressions: 200, position: 12.1 },
+      // Shown on the city's own painter-decorator page: that page exists, so it does not count.
+      {
+        page: 'nottingham/painter-decorator',
+        query: 'painter decorator nottingham',
+        clicks: 14,
+        impressions: 420,
+        position: 4.2,
+      },
+      // Another city, and another trade in this city.
+      { page: 'home', query: 'painting derby', clicks: 0, impressions: 90, position: 9 },
+      { page: 'nottingham', query: 'fencing nottingham', clicks: 0, impressions: 70, position: 9 },
+    ];
+    const input = read({
+      searchConsole: { windowStart: '2026-11-13', windowEnd: '2026-12-10', rows },
+    });
+    const { figures, searches } = pageFigures(input, {
+      trade: 'painting',
+      area: 'Nottingham',
+      freeDays: 2,
+      handymen: 1,
+    });
+    expect(searches).toBe(580);
+    expect(figures.find((f) => f.source === 'search_console')).toMatchObject({ value: 580, jobIds: [] });
+    expect(
+      pageFigures(read({}), { trade: 'painting', area: 'Nottingham', freeDays: 2, handymen: 1 }).figures.some(
+        (f) => f.source === 'search_console',
+      ),
+    ).toBe(false);
   });
 
   it('counts a job once across sources and keeps only the candidate’s own page-test jobs', () => {

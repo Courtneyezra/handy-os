@@ -124,6 +124,7 @@ import { CARD_DECLINE_REASONS, QuotePageInteractionPayload } from './quote-expre
 import { LANDLORD_PLAN_END_REASONS } from './landlord-plan';
 import { ROLES } from './roles';
 import { GROWTH_DRAFT_KINDS } from './growth-drafts';
+import { SEARCH_CONSOLE_STATES } from './search-console';
 import type { Actor } from './actors';
 
 /**
@@ -204,6 +205,7 @@ export const DOMAIN_TABLES = [
   'decision_rationales',
   'growth_drafts',
   'page_records',
+  'search_console_reads',
   'state_config',
   'masked_sessions',
   'material_imports',
@@ -1333,6 +1335,18 @@ export const EVENT_REGISTRY = {
   /** The kept unsaved words of a page draft were deleted once their preview link had expired. */
   'growth_draft.preview_cleared': {
     subject: 'growth_drafts',
+    version: 1,
+    payload: z.strictObject({}),
+  },
+  /** The weekly Search Console read was kept (`read`) or refused by Google (`refused`). */
+  'search_console.read': {
+    subject: 'search_console_reads',
+    version: 1,
+    payload: z.strictObject({ state: z.enum(SEARCH_CONSOLE_STATES), rows: z.number().int().min(0) }),
+  },
+  /** The founder was shown that Google refused the Search Console key. */
+  'search_console.refusal_shown': {
+    subject: 'search_console_reads',
     version: 1,
     payload: z.strictObject({}),
   },

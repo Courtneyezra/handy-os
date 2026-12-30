@@ -505,6 +505,18 @@ different gift now refuses with `gift_changed` and records no verdict. A draft n
 
 ## The growth skill's weekly run (`growth-skill.ts`)
 
+Search Console (`search-console.ts`): the queue job `growth.search_console` is put on the clock by the measuring agent's
+scheduler for the Sunday evening before each Monday's growth wake, whether or not drafting is on. It asks Google's
+Search Console API, with a read-only service account key the worker alone holds (`SEARCH_CONSOLE_SERVICE_ACCOUNT`,
+`SEARCH_CONSOLE_SITE`), for the last 28 days (ending three days back) by page and query, and keeps clicks, impressions
+and average position in `search_console_reads` as one row per week: website pages only (`websitePageKey`), at most 500
+page-and-query rows, and a query that reads as a phone number, an email address or a postcode is dropped. With no key
+or on staging the worker reads nothing. A key Google refuses is kept as a `refused` read, not retried, and the
+founder's "Waiting for your yes" panel says so once (`takeSearchConsoleRefusal`, marked told in the same transaction); a
+refusal that follows another is not told again until a good read comes between. Any other failure throws, so the queue
+retries. `read_growth` returns the latest good read, and a page candidate's figures gain the impressions of searches
+for its trade in its city that showed our pages but not that city's own page for the trade, which rank candidates first.
+
 `growth` is the eleventh skill on the register (piece 8): no job stage, no card kind from Ben's pile, a clock as
 its one wake, the sign-offs as its seat. The queue job `growth.weekly` (`RULE_SKILL` growth) is put on the queue
 for a Monday by the measuring agent's handler once that run is on the record, and only while the setting
@@ -559,6 +571,6 @@ is free text and so reaches neither the read nor either model prompt, and an app
 reads the business's areas, handymen and diaries once; an offer's room is a slice of the same four-week read.
 `draft_page` and `draft_offer` stay at approve for good (`CLOSED_AT_APPROVE`): the ladder
 refuses to promote them (`closed_at_approve`) and shows these rows, and `read_growth`'s, as fixed levels with no
-control, and the ladder service refuses to demote them (`fixed_level`) and reads any stored level as the fixed one. Search Console figures join the read when that part lands. Proved in `src/growth-skill.test.ts`,
+control, and the ladder service refuses to demote them (`fixed_level`) and reads any stored level as the fixed one. Proved in `src/growth-skill.test.ts`,
 `apps/worker/src/growth-weekly.test.ts`, `packages/desk/src/ladder.test.ts` and the signed journey
 `growth-draft-to-paid` (`tools/v1/growth-draft-to-paid.test.ts`).
