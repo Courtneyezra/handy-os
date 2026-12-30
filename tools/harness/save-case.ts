@@ -125,8 +125,11 @@ export function replayOfJourney(raw: unknown, path: number, played: number[]): R
   const branch = path > 0 ? file.branches?.[path - 1] : undefined;
   if (path > 0 && !branch) throw new SaveRefused('no_turn', `the journey has no path ${path}`);
   const turns = branch ? [...file.turns.slice(0, branch.from_turn), ...branch.turns] : file.turns;
-  const prefix = played.map((n) => turns[n - 1]);
-  if (!prefix.length || prefix.some((t) => !t))
+  const prefix = played.flatMap((n): RawTurn[] => {
+    const t = turns[n - 1];
+    return t ? [t] : [];
+  });
+  if (!prefix.length || prefix.length !== played.length)
     throw new SaveRefused('no_turn', 'the journey has no such turn to save');
   const marked = prefix.at(-1)!;
   if (!marked.customer) throw new SaveRefused('no_turn', 'the marked turn has no customer message to save');
