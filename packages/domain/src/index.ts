@@ -56,6 +56,15 @@ export {
   type WorkPeriod,
 } from './day-plan';
 export {
+  insertOrdered,
+  walkDay,
+  type DayTimeline,
+  type OrderedInsertion,
+  type TimelineBreach,
+  type TimelineStop,
+  type TimelineVisit,
+} from './day-timeline';
+export {
   COMPLETION_SIGNOFF,
   completionGate,
   type CompletionInput,

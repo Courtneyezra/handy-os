@@ -9,13 +9,14 @@
  */
 import { liveAgreedPay } from '@handy-os/money';
 import type { CustomerTimeframe, DiarySlot, SuggestedDate, SuggestedDayView } from '@handy-os/contracts';
-import { JOB_STAGES } from '@handy-os/contracts';
+import { ARRIVAL_WINDOW_HOURS, JOB_STAGES } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import {
   estimatedPayPence,
   FULL_DAY_WORK_MINUTES,
   HOME_VISIT_PAY_PENCE,
   insertionScore,
+  insertOrdered,
   orderSuggestedDays,
   planDay,
   postcodeDistrict,
@@ -33,6 +34,7 @@ import {
   type DayShape,
   type DayStop,
   type DriveTable,
+  type TimelineStop,
 } from '@handy-os/domain';
 import {
   bookingFits,
@@ -107,6 +109,8 @@ interface OpenJob extends JobFacts {
   bookingStatus?: 'held' | 'confirmed' | null;
   bookedStartMinute?: number;
   bookedStartDay?: string;
+  /** The arrival window the customer paid for, on the day of its start; minutes from midnight. */
+  told?: { from: number; to: number };
   /** The later visits its accepted extra work was given: their time is not spread over the booked days. */
   extraVisits?: Pick<ExtraVisit, 'days' | 'slot' | 'minutes'>[];
   /** A home visit, which is not a job: `jobId` holds this id too, to place and drive to it. */
@@ -142,6 +146,18 @@ const toStop = (job: OpenJob): DayStop => ({
   kept: job.state === 'accepted' || job.bookedDays.length > 0,
   half: job.bookedHalf === 'evening' ? null : job.bookedHalf,
   bookedStartMinute: job.bookedStartMinute,
+});
+
+/** A booked job as the day timeline walks it: a confirmed booking is paid and never moves. */
+const toTimelineStop = (job: OpenJob, day?: string): TimelineStop => ({
+  id: job.jobId,
+  kind: 'job',
+  durationMinutes: job.durationMinutes,
+  payPence: job.payPence,
+  half: job.bookedHalf === 'evening' ? null : job.bookedHalf,
+  bookedStartMinute: job.bookedStartMinute,
+  paid: job.bookingStatus === 'confirmed',
+  told: day === undefined || job.bookedStartDay === day ? (job.told ?? null) : null,
 });
 
 const placesOf = (work: readonly OpenJob[]): TravelPlace[] =>
@@ -477,6 +493,27 @@ async function loadOpenWork(
       job.bookedHalf = row.slot === 'full_day' ? 'day' : row.slot;
       job.bookingStatus = row.status === 'held' ? 'held' : 'confirmed';
     }
+    const paidArrivals = await scope.tx
+      .select({ jobId: schema.checkouts.jobId, arrival: schema.checkouts.arrival })
+      .from(schema.checkouts)
+      .where(
+        and(
+          eq(schema.checkouts.businessId, scope.businessId),
+          inArray(schema.checkouts.jobId, ids),
+          eq(schema.checkouts.status, 'paid'),
+        ),
+      )
+      .orderBy(schema.checkouts.paidAt);
+    // The newest paid checkout is the one the customer was last told; a later row replaces an earlier.
+    for (const row of paidArrivals) {
+      const job = byJob.get(row.jobId);
+      if (!job || job.bookingStatus !== 'confirmed') continue;
+      if (row.arrival?.kind === 'window') {
+        const [hour, minute] = row.arrival.start.split(':').map(Number);
+        const from = hour! * 60 + minute!;
+        job.told = { from, to: from + ARRIVAL_WINDOW_HOURS * 60 };
+      } else job.told = undefined;
+    }
     for (const visit of await heldExtraVisits(scope, partyId)) {
       const job = byJob.get(visit.jobId);
       if (job) job.extraVisits = [...(job.extraVisits ?? []), visit];
@@ -746,8 +783,37 @@ async function bestFit(
     if (!canTake(day, candidate.durationMinutes, used.get(day.day) ?? 0)) continue;
     // The resolver's room in that half, after the work already booked or held in it.
     if (window.slot && day.freeMinutes[window.slot] < candidate.durationMinutes) continue;
-    const existing = packedDays.find((item) => item.day === day.day)?.jobs.map(toStop) ?? [];
-    const score = insertionScore(existing, toStop(candidate), drive, settings, shapeOf(day, now));
+    const packedDay = packedDays.find((item) => item.day === day.day);
+    // The packer's own order of the day. Under a strategy the job goes in by ordered insertion, pinned
+    // to the half it was asked for, so no paid or told visit on the day is moved to make room.
+    const order = packedDay
+      ? packedDay.plan.stops.flatMap((stop) => {
+          const job = packedDay.jobs.find((item) => item.jobId === stop.id);
+          return job ? [job] : [];
+        })
+      : [];
+    const existing = packedDay?.jobs.map(toStop) ?? [];
+    const placed = strategy
+      ? insertOrdered(
+          order.map((job) => toTimelineStop(job, day.day)),
+          {
+            ...toTimelineStop(candidate),
+            ...(window.slot ? { withinHalf: window.slot } : {}),
+          },
+          drive,
+          settings.maxDriveMinutes,
+          shapeOf(day, now),
+        )
+      : null;
+    const score = strategy
+      ? {
+          fits: placed !== null && order.length === existing.length,
+          addedDriveMinutes: placed?.addedDriveMinutes ?? 0,
+          aimGapPence: Math.abs(
+            order.reduce((sum, job) => sum + job.payPence, 0) + candidate.payPence - settings.dayAimPence,
+          ),
+        }
+      : insertionScore(existing, toStop(candidate), drive, settings, shapeOf(day, now));
     if (!score.fits) continue;
     if (
       strategy &&

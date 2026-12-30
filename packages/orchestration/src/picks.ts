@@ -130,6 +130,7 @@ import { daysFrom, flexibleDays, flexibleThrough, isWeekend, pickableDays } from
 import { gapViewFor, pendingGapOf, voidGapOffer } from './gap-offers';
 import { handBackBarEnds, packedOrder, packerSettings, pricedForOf } from './allocation';
 import { packedPlaceOrder, packerFits, resolverAccepts } from './day';
+import { eligibleHandymen, placesFor, type PicksHandyman } from './places';
 import { clearProgress } from './job-progress';
 import { readHandBackMinutes } from './settings';
 import { supplierPartsFor } from './supplier-orders';
@@ -173,31 +174,7 @@ export class PicksBookRefusal extends Error {
 
 // ---------------------------------------------------------------- who may
 
-export interface PicksHandyman {
-  partyId: string;
-  firstName: string;
-  rating: number | null;
-  /** How far the job is from his base; null for a job with no place yet. */
-  miles: number | null;
-}
-
-/**
- * The handymen who may claim this job: vetted on `now`'s day, covering every skill and
- * accreditation it needs, and with it inside their radius (`eligibleForJob` in @handy-os/scheduling,
- * which the price writer asks too).
- */
-export async function eligibleHandymen(
-  scope: BusinessScope,
-  jobId: string,
-  now: Date,
-): Promise<PicksHandyman[]> {
-  return (await eligibleForJob(scope, jobId, now)).map((handyman) => ({
-    partyId: handyman.partyId,
-    firstName: greetingFirstName(handyman.name) ?? 'Handyman',
-    rating: handyman.rating,
-    miles: handyman.miles,
-  }));
-}
+export { eligibleHandymen, type PicksHandyman };
 
 /** Whether a job still looking for a handyman has none who may claim it. */
 export async function nobodyEligible(scope: BusinessScope, jobId: string, now: Date): Promise<boolean> {
@@ -787,32 +764,22 @@ export async function holdClaimDay(
           tier: soldTier,
         })
       : null;
-  const packed = packer
-    ? await packedOrder(
-        scope,
-        jobId,
-        eligible,
-        await packerFits(
-          scope,
-          jobId,
-          eligible.map((h) => h.partyId),
-          now,
-          {
-            onDay: day,
-            persist: false,
-            strategy: packer.strategy,
-            minutes,
-            slot: slot === 'am' || slot === 'pm' ? slot : undefined,
-            accept: slot,
-          },
-        ),
-        // The handyman the sold version priced this day for comes before whoever holds the job: a
-        // hold from another checkout is not this payment's choice.
-        soldFor ?? own?.contractorPartyId ?? (await pricedForOf(scope, jobId, day)),
-        now,
-        packer,
-      )
-    : null;
+  const packed = (
+    await placesFor(scope, jobId, {
+      now,
+      handymen: eligible,
+      packer: packer ?? undefined,
+      // The handyman the sold version priced this day for comes before whoever holds the job: a
+      // hold from another checkout is not this payment's choice.
+      holder: soldFor ?? own?.contractorPartyId ?? (await pricedForOf(scope, jobId, day)),
+      window: {
+        onDay: day,
+        minutes,
+        slot: slot === 'am' || slot === 'pm' ? slot : undefined,
+        accept: slot,
+      },
+    })
+  )?.handymen;
   const candidates =
     packed ??
     eligible.sort(
@@ -2597,28 +2564,19 @@ export async function handOnShutDay(scope: BusinessScope, jobId: string, now: Da
   // Work that has begun, or a booking with no start, is never handed on: she is asked as built.
   if (!booking.startsAt || booking.startsAt <= now || STARTED_STAGES.includes(job.stage)) return none;
   if (!others.length) return none;
-  const ordered = await packedOrder(
-    scope,
-    jobId,
-    others,
-    await packerFits(
-      scope,
-      jobId,
-      others.map((h) => h.partyId),
+  const ordered = (
+    await placesFor(scope, jobId, {
       now,
-      {
+      handymen: others,
+      packer,
+      window: {
         onDay: booking.firstDay,
-        persist: false,
-        strategy: packer.strategy,
         // The booked half and length, so a handyman who cannot take that part of the day is not weighed.
         slot: booking.slot === 'am' || booking.slot === 'pm' ? booking.slot : undefined,
         minutes: booking.minutes,
       },
-    ),
-    null,
-    now,
-    packer,
-  );
+    })
+  )?.handymen;
   for (const { partyId } of ordered ?? []) {
     try {
       await transferBooking(scope, { bookingId: booking.id, toContractorPartyId: partyId, by: PICKS }, now);
