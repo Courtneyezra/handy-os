@@ -198,10 +198,13 @@ export async function closeMissedCallbackBooking(
   }));
 }
 
-/** The booked callback a call-first run rings for (`callback:<id>`, or its one retry), or null. */
+/**
+ * The booked callback a call-first run rings for (`callback:<id>`, its follow-up `callback:<id>:follow-up`,
+ * or either's one retry), or null.
+ */
 export function callbackOfRun(run: string): string | null {
   return (
-    /^(?:ben:)?callback:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?::retry)?$/i.exec(
+    /^(?:ben:)?callback:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?::follow-up)?(?::retry)?$/i.exec(
       run,
     )?.[1] ?? null
   );

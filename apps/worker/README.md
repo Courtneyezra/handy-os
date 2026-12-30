@@ -298,6 +298,13 @@ he could not be rung or missed the ring and its one retry (`benMissed`), the boo
 `callback_booked` card is closed in the same transaction. A callback that connects closes its
 booking, so no reminder follows. Proved by `src/call-first.test.ts`.
 
+A customer who does not answer Ben's call for the callback they booked is texted once and keeps the
+booking, and Ben is rung for it once more a minute after that call was placed (`call.follow_up`,
+`ringCallbackFollowUp`, desk rulebook C17). The follow-up waits its turn and is superseded as the
+first call is; a follow-up the customer misses sends no second text and has no follow-up of its own,
+and one Ben misses gets the one retry every call for a booked callback gets. Proved by `src/call-first.test.ts` ("rings Ben
+once more a minute after the customer does not answer his call for their booked callback").
+
 Post-call processing uses the shared call-file eligibility check: a handyman on a separate job does
 not block the selected enquiry’s transcript from seeding scoping. Proved by
 `src/call-first.test.ts` (tap callback beside a scheduled fence job).

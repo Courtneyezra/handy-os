@@ -8,6 +8,7 @@ import {
   customerWhatsappWindowOpen,
   benCallSuperseded,
   benRetryRun,
+  callbackFollowUpRun,
   conversationControl,
   isCallNowRun,
   loadCallSettings,
@@ -37,7 +38,13 @@ import {
   saveCaseFile,
 } from '@handy-os/desk';
 import { note } from '@handy-os/telemetry';
-import { dueCallback, isWithinClock, OFFICE_HOURS, remindCallback } from '@handy-os/scheduling';
+import {
+  dueCallback,
+  dueCallbackFollowUp,
+  isWithinClock,
+  OFFICE_HOURS,
+  remindCallback,
+} from '@handy-os/scheduling';
 import { and, eq } from 'drizzle-orm';
 import { StaleDeskInputError } from './desk-currentness';
 
@@ -507,15 +514,44 @@ export async function ringCallback(
   bridge: BridgeDeps | undefined,
   now: () => Date,
 ): Promise<void> {
-  const due = await withBusiness(db, context, (scope) => dueCallback(scope, exceptionId, now()));
+  await ringBooked(db, context, exceptionId, bridge, now, false);
+}
+
+/**
+ * The customer did not answer Ben's call for the callback they booked, and its follow-up is due (rule
+ * C17): Ben is rung for it once more, on a run of its own, so the call they missed is not placed again.
+ * Where he cannot be rung, it is on his desk, as a due callback is.
+ */
+export async function ringCallbackFollowUp(
+  db: Database,
+  context: BusinessContext,
+  exceptionId: string,
+  bridge: BridgeDeps | undefined,
+  now: () => Date,
+): Promise<void> {
+  await ringBooked(db, context, exceptionId, bridge, now, true);
+}
+
+async function ringBooked(
+  db: Database,
+  context: BusinessContext,
+  exceptionId: string,
+  bridge: BridgeDeps | undefined,
+  now: () => Date,
+  followUp: boolean,
+): Promise<void> {
+  const due = await withBusiness(db, context, (scope) =>
+    followUp ? dueCallbackFollowUp(scope, exceptionId, now()) : dueCallback(scope, exceptionId, now()),
+  );
   if (!due) return;
+  const runId = followUp ? callbackFollowUpRun(exceptionId) : `callback:${exceptionId}`;
   if (bridge?.voice) {
     // New input or an ownership change since booking leaves the callback on Ben's desk.
     const assertCurrent = async (scope: BusinessScope) => {
       if (
         await benCallSuperseded(scope, {
           id: due.id,
-          runId: `ben:callback:${exceptionId}`,
+          runId: `ben:${runId}`,
           conversationId: due.conversationId,
         })
       )
@@ -525,7 +561,7 @@ export async function ringCallback(
       const rung = await placeBenCall(
         db,
         context,
-        { conversationId: due.conversationId, jobId: due.jobId, runId: `callback:${exceptionId}` },
+        { conversationId: due.conversationId, jobId: due.jobId, runId },
         { ...bridge, now, assertCurrent },
       );
       if (rung.ok) return;

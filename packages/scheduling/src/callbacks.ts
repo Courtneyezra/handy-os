@@ -1,10 +1,11 @@
 /**
  * Ben's callback diary. Reservations live on the desk's exception rows, with their event. A booking
  * is open until the call happens (a connected call with the office closes it, `clearCallCardsOnConnect`)
- * or is missed (the "call back now" card replaces it); closing it frees its time.
+ * or is missed (the "call back now" card replaces it); closing it frees its time. A customer who does
+ * not answer Ben's call leaves it open, and he is rung for it once more a minute later (rule C17).
  */
-import { systemActor } from '@handy-os/contracts';
-import { enqueueJob, schema, type BusinessScope } from '@handy-os/db';
+import { systemActor, type ExceptionContext } from '@handy-os/contracts';
+import { appendEvent, enqueueJob, schema, type BusinessScope } from '@handy-os/db';
 import { closeMissedCallbackBooking, raiseException, resolveException } from '@handy-os/desk';
 import { and, eq, isNull, ne, or, sql } from 'drizzle-orm';
 import { isWithinClock, nextWorkingSlot, OFFICE_HOURS } from './working-hours';
@@ -13,6 +14,9 @@ const { businesses, exceptions } = schema;
 const CALLBACK = systemActor('call_first');
 const HOUR = 60 * 60_000;
 const HALF_HOUR = 30 * 60_000;
+/** How long after Ben's unanswered call for a booked callback he is rung for it again (rule C17; R15 Q05's next due). */
+const CALLBACK_FOLLOW_UP_MS = 60_000;
+type BookedCallback = NonNullable<ExceptionContext<'held'>['callback']>;
 export interface CallbackSlot {
   startsAt: string;
   endsAt: string;
@@ -179,7 +183,7 @@ export async function dueCallback(scope: BusinessScope, exceptionId: string, at:
       ),
     );
   if (!row || !row.conversationId) return null;
-  const callback = (row.context as { callback?: { startsAt: string; endsAt: string } }).callback;
+  const callback = (row.context as ExceptionContext<'held'>).callback;
   if (!callback) return null;
   if (Date.parse(callback.startsAt) > at.getTime()) throw new Error(`callback ${exceptionId} is not due yet`);
   return { id: row.id, jobId: row.jobId, conversationId: row.conversationId, callback };
@@ -204,4 +208,71 @@ export async function remindCallback(scope: BusinessScope, exceptionId: string, 
     at,
   });
   await closeMissedCallbackBooking(scope, { exceptionId: due.id, by: CALLBACK, at });
+}
+/**
+ * The customer did not answer Ben's call for the callback they booked (rule C17): the booking stays
+ * open and its one follow-up is queued, due a minute after the missed call was placed, or now where
+ * that minute has already gone. Returns when it is due; null where the booking is closed or already
+ * has its follow-up, so a follow-up they miss is not followed up again.
+ */
+export async function scheduleCallbackFollowUp(
+  scope: BusinessScope,
+  input: { exceptionId: string; bridgeId: string; placedAt: Date; at: Date },
+): Promise<{ dueAt: string } | null> {
+  const [row] = await scope.tx
+    .select({ id: exceptions.id, jobId: exceptions.jobId, context: exceptions.context })
+    .from(exceptions)
+    .where(
+      and(
+        eq(exceptions.businessId, scope.businessId),
+        eq(exceptions.id, input.exceptionId),
+        eq(exceptions.kind, 'held'),
+        eq(exceptions.reason, 'callback_booked'),
+        isNull(exceptions.resolvedAt),
+      ),
+    )
+    .for('update');
+  if (!row) return null;
+  const context = row.context as ExceptionContext<'held'>;
+  if (!context.callback || context.callback.followUp) return null;
+  const dueAt = new Date(
+    Math.max(input.placedAt.getTime() + CALLBACK_FOLLOW_UP_MS, input.at.getTime()),
+  ).toISOString();
+  const callback: BookedCallback = {
+    ...context.callback,
+    followUp: { dueAt, afterBridgeId: input.bridgeId },
+  };
+  await scope.tx
+    .update(exceptions)
+    .set({ context: { ...context, callback } })
+    .where(and(eq(exceptions.businessId, scope.businessId), eq(exceptions.id, row.id)));
+  await appendEvent(scope, {
+    type: 'exception.follow_up_scheduled',
+    actor: CALLBACK,
+    subjectId: row.id,
+    payload: { bridgeId: input.bridgeId, dueAt },
+    idempotencyKey: `exception.follow_up_scheduled:${row.id}`,
+    occurredAt: input.at,
+    ...(row.jobId ? { jobId: row.jobId } : {}),
+  });
+  await enqueueJob(
+    scope,
+    {
+      type: 'call.follow_up',
+      payload: { exceptionId: row.id },
+      dedupeKey: `call.follow_up:${row.id}`,
+      runAt: new Date(dueAt),
+    },
+    input.at,
+  );
+  return { dueAt };
+}
+/** A booked callback once its follow-up is due; null once it is closed or has none. Early, it throws, so the queue tries again. */
+export async function dueCallbackFollowUp(scope: BusinessScope, exceptionId: string, at: Date) {
+  const due = await dueCallback(scope, exceptionId, at);
+  const followUp = due?.callback.followUp;
+  if (!due || !followUp) return null;
+  if (Date.parse(followUp.dueAt) > at.getTime())
+    throw new Error(`callback ${exceptionId} follow-up is not due yet`);
+  return { ...due, followUp };
 }

@@ -88,7 +88,13 @@ import { customerInputSequence, hasNewerInbound } from './inbound-currentness';
  * connected and logged as a call, with no recording and no conversation.
  */
 import { randomUUID } from 'node:crypto';
-import { callHoursReopen, callTaskDue, outOfCallHours, raiseCallTask } from '@handy-os/scheduling';
+import {
+  callHoursReopen,
+  callTaskDue,
+  outOfCallHours,
+  raiseCallTask,
+  scheduleCallbackFollowUp,
+} from '@handy-os/scheduling';
 import {
   ensureBridgeTurn,
   noteHandymanCallOnFile,
@@ -127,6 +133,7 @@ import {
   type Principal,
 } from '@handy-os/identity';
 import {
+  callbackOfRun,
   CaseFileConflictError,
   clearCallCardsOnConnect,
   customerMissedLine,
@@ -138,8 +145,8 @@ import {
   saveCaseFile,
 } from '@handy-os/desk';
 import { and, asc, desc, eq, gt, gte, inArray, isNull, like, lt, ne, notInArray, or, sql } from 'drizzle-orm';
-import { benRetryRun, isCallNowRun } from './call-runs';
-export { benRetryRun, isCallNowRun };
+import { benRetryRun, callbackFollowUpRun, isCallbackFollowUpRun, isCallNowRun } from './call-runs';
+export { benRetryRun, callbackFollowUpRun, isCallNowRun };
 import { queueCallAlert, READY_POLL_SECONDS, startHeadsUp } from './call-alert';
 import { callContentAllowed } from './call-content';
 import {
@@ -527,7 +534,7 @@ export async function benCallSuperseded(
   if (!row.conversationId || !systemBenCall(row)) return false;
   if ((await conversationControl(scope, row.conversationId)).control === 'human') return true;
   const callbackId = row.runId?.startsWith('ben:callback:')
-    ? row.runId.slice('ben:callback:'.length).replace(/:retry$/, '')
+    ? row.runId.slice('ben:callback:'.length).replace(/(?::follow-up)?(?::retry)?$/, '')
     : null;
   const [opened] = await scope.tx
     .select({ seq: events.seq })
@@ -905,8 +912,19 @@ async function advance(
   // Ben's own softphone call is not one: he is on it.
   if (isBen(row) && !isDialled(row)) {
     if (to === 'assignee_missed') await queueCallAlert(scope, row.id, 'office_missed', now);
-    if (to === 'customer_missed' && patch.error !== ASSIGNEE_HUNG_UP)
+    if (to === 'customer_missed' && patch.error !== ASSIGNEE_HUNG_UP) {
       await queueCallAlert(scope, row.id, 'customer_no_answer', now);
+      // A callback they booked stays open, and Ben is rung for it once more a minute after this call
+      // was placed (rule C17). The booking holds one follow-up, so one they miss is not followed up.
+      const booked = row.runId ? callbackOfRun(row.runId) : null;
+      if (booked)
+        await scheduleCallbackFollowUp(scope, {
+          exceptionId: booked,
+          bridgeId: row.id,
+          placedAt: row.occurredAt,
+          at: now,
+        });
+    }
   }
   if (
     (to === 'assignee_missed' ||
@@ -2574,6 +2592,9 @@ async function ensureMissedText(
     const row = await lockBridge(scope, bridgeId);
     if (!row) return { send: false as const, sent: false };
     if (row.missedTextTurnId) return { send: false as const, sent: true };
+    // A booked callback's follow-up call: they were texted when they missed the call it follows, a
+    // minute ago, and the same text again would say nothing new (rule C17).
+    if (isCallbackFollowUpRun(row.runId)) return { send: false as const, sent: true };
     // Their voicemail answering is a miss like no answer: they are texted (`onCustomerMachine`).
     if (!textFollowsMiss(row) || !row.customerPartyId) return { send: false as const, sent: false };
     if (await isSpamParty(scope, row.customerPartyId)) return { send: false as const, sent: false };

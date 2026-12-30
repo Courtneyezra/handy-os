@@ -77,7 +77,9 @@ draftQuoteFromIntake      scoped lines -> estimator -> engine -> version 1, stat
 approveOrEditQuote        the operator approves it or changes the inputs; the handyman approves nothing
 priceFoundWorkWithin      extra work found on site: Handy's or Ben's price, held to be checked or sent
 decideHeldQuote           the operator approves or declines a held version
-acceptOfferedQuote        the customer accepts extra work found on site; it replaces the quote that stood
+acceptOfferedQuote        the customer accepts extra work found on site, or Ben's redraft of an accepted
+                          quote whose work changed; it replaces the quote that stood
+redraftAcceptedQuote      Ben's typed redraft of an accepted quote whose work changed, offered beside it
 declineOfferedQuote       the customer declines extra work; the quote that stood is untouched
 withdrawOfferWithin       extra work nobody answered is closed when the job is finished
 reissueQuote              a lapsed quote issued again: once at five per cent more, once renewed
@@ -709,6 +711,30 @@ it), the desk asks for a redraft from it with `keepIfUnchanged` (`draftAgentQuot
 customer to a link that will not let her book. Proved by `picks.test.ts` ("a re-price after the
 customer changed the work", "Ben's card for a quote frozen by a change held for a person") and the
 golden conversations 217 and 218 (`tools/conversations/play.test.ts`).
+
+### An accepted quote whose work changed
+
+Desk rulebook A13 (the captain, 30 Dec 2026). Once the customer has accepted a price, a change of the
+work is held for a person and the scope review moves the job to a new scope, so the quote as it
+stands (`loadQuoteForJob`) reads no price at all. `acceptedPriceOf` reads the price they accepted,
+whatever scope it describes. `redraftAcceptedQuote` is Ben's typed redraft of it, priced as
+[his manual quote](#bens-manual-quote) is, from Handy's price list with no model asked, against the
+scope revision his screen read:
+
+- **A scope the job has moved on from** is `stale_scope`, with the scope to price, before anything
+  is priced or written.
+- **The scope the customer accepted** is `scope_unchanged`: there is nothing to redraft.
+- **Without a preview key** it is `previewed`: priced as an offer would store it, in a savepoint it
+  then undoes.
+- **With the key of that preview** it is `offered`: written as the next version and offered in Ben's
+  name, with no message sent. It replaces only an earlier redraft nobody accepted; the accepted price
+  stands until the customer accepts the new one (`acceptOfferedQuote`). The same approval again
+  answers with the same version (`created: false`).
+
+Every answer carries the accepted price. The change held for a person is released first: while it
+is open the redraft is held (`change_held`) and refused. Proved by `src/review.test.ts` ("an accepted
+quote whose work changed"), which replays the R15 cases Q01 and Q03. No route or desk screen calls
+it yet, and nothing tells the customer of the offered redraft.
 
 ## The service options
 
