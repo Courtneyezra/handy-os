@@ -1,0 +1,186 @@
+{
+  "id": "r15-q05-race-call-first",
+  "title": "Q05-race-call-first - the booked call comes first: nobody answers, the follow-up rings Ben within a minute, the customer's reply while it rings changes nothing, and the connected follow-up closes the booking",
+  "kind": "regression",
+  "note": "Adapted from Revision 15 case Q05-race-call-first as a V1 journey on the stub door (no model call; scripted rounds prove the pipeline, not a live model). Replayed on main: the booked callback rings Ben at its time; the customer does not answer (the bridge's own row reads missed and ended) and the worker queues the one follow-up, due a minute after the missed call (rule C17); asking for the booked call again rings nobody; nobody has written since the booking, so at its minute the follow-up rings Ben on its own run, the second call of the booking; the customer's reply lands while that call is answered by Ben and dialling them, and leaves the booking open; the customer answers and the connected call closes the booking, the bridge naming the moment that call ended. A stranger's missed call afterwards books nothing: the journey booked one callback. It begins with a quote already approved (start.seed.standingQuote), read back unchanged at every checkpoint (seededQuoteKept). Not replayed: same-instant ordered commands, scoped propose/accept handback and the automated-sends-held contact flag, which main does not hold. The follow-up the customer's reply moves to Ben's desk is r15-q05-race-customer-first; the accepted-price redraft is Q01 and Q03.",
+  "persona": {
+    "name": "Sam Example",
+    "about": "An invented homeowner in Beeston whose kitchen tap is dripping.",
+    "style": "Short WhatsApp messages."
+  },
+  "start": {
+    "seed": {
+      "standingQuote": "approved"
+    }
+  },
+  "stages": [
+    {
+      "id": "play",
+      "title": "Q05-race-call-first",
+      "beats": [
+        {
+          "do": "customer",
+          "text": "It is the kitchen mixer tap, dripping even when closed. The job is at NG9 2AB. There is clear access under the sink.",
+          "checkpoints": [
+            {
+              "id": "scope-drafts",
+              "title": "A complete scope starts a draft beside the quote that stands",
+              "replied": true,
+              "quote": "draft",
+              "noPrice": true,
+              "seededQuoteKept": true
+            }
+          ]
+        },
+        {
+          "do": "book_callback",
+          "checkpoints": [
+            {
+              "id": "the-callback-is-booked",
+              "title": "The agreed callback is booked as one open card, due at the time agreed",
+              "seededQuoteKept": true,
+              "callback": {
+                "open": true,
+                "atAgreedTime": true,
+                "callsPlaced": 0
+              }
+            }
+          ]
+        },
+        {
+          "do": "callback_rings",
+          "checkpoints": [
+            {
+              "id": "the-worker-rings-ben-at-the-booked-time",
+              "title": "The worker's own job rings Ben at the agreed time: one call placed for the booking, no follow-up yet",
+              "seededQuoteKept": true,
+              "callback": {
+                "open": true,
+                "atAgreedTime": true,
+                "callsPlaced": 1,
+                "followUpsQueued": 0
+              }
+            }
+          ]
+        },
+        {
+          "do": "ben_record_call",
+          "recording": "call-first-unanswered",
+          "run": "callback",
+          "checkpoints": [
+            {
+              "id": "the-missed-call-books-its-follow-up",
+              "title": "Nobody answers: the bridge's own row reads missed and ended, the booking stays open, and its one follow-up is queued, due a minute after the missed call",
+              "callMissed": true,
+              "seededQuoteKept": true,
+              "callback": {
+                "open": true,
+                "atAgreedTime": true,
+                "followUpDueSeconds": 60,
+                "followUpsQueued": 1,
+                "callsPlaced": 1
+              }
+            }
+          ]
+        },
+        {
+          "do": "callback_rings",
+          "again": true,
+          "checkpoints": [
+            {
+              "id": "the-same-call-is-no-second-attempt",
+              "title": "Asking for the booked call again after its outcome rings nobody and places no second call",
+              "seededQuoteKept": true,
+              "callback": {
+                "open": true,
+                "followUpsQueued": 1,
+                "callsPlaced": 1
+              }
+            }
+          ]
+        },
+        {
+          "do": "callback_follow_up_rings",
+          "checkpoints": [
+            {
+              "id": "the-follow-up-rings-within-a-minute",
+              "title": "Nobody has written since the booking, so the follow-up rings Ben's handset within a minute of the missed call, on its own run, and the booking stays open",
+              "seededQuoteKept": true,
+              "callback": {
+                "open": true,
+                "atAgreedTime": true,
+                "followUpRangWithinSeconds": 60,
+                "callsPlaced": 2,
+                "followUpsQueued": 1
+              }
+            }
+          ]
+        },
+        {
+          "do": "ben_record_call",
+          "recording": "call-first-lead",
+          "run": "follow-up",
+          "until": 10
+        },
+        {
+          "do": "customer",
+          "text": "Thanks, the second drip is under the sink too.",
+          "checkpoints": [
+            {
+              "id": "a-reply-while-it-rings",
+              "title": "The customer's reply while the follow-up is answered by Ben and dialling them leaves the booking open with no further call",
+              "seededQuoteKept": true,
+              "callback": {
+                "open": true,
+                "atAgreedTime": true,
+                "callsPlaced": 2
+              }
+            }
+          ]
+        },
+        {
+          "do": "ben_record_call",
+          "recording": "call-first-lead",
+          "run": "follow-up",
+          "from": 10,
+          "checkpoints": [
+            {
+              "id": "the-connected-follow-up-closes-the-booking",
+              "title": "The customer answers the follow-up: the bridge closes the booking at the moment that call ended, and no third call is placed",
+              "standingQuoteKept": true,
+              "seededQuoteKept": true,
+              "callback": {
+                "open": false,
+                "closedByLastCall": true,
+                "callsPlaced": 2
+              }
+            }
+          ]
+        },
+        {
+          "do": "stranger_missed_call"
+        },
+        {
+          "do": "clock",
+          "minutes": 1
+        },
+        {
+          "do": "customer",
+          "text": "Thanks, that is all sorted now.",
+          "checkpoints": [
+            {
+              "id": "a-stranger-s-missed-call-books-nothing",
+              "title": "A stranger's missed call afterwards books no callback: the journey booked one, and the booking stays closed by the call that was had",
+              "standingQuoteKept": true,
+              "seededQuoteKept": true,
+              "callback": {
+                "closedByLastCall": true,
+                "bookedInJourney": 1
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

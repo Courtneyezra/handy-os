@@ -1,0 +1,139 @@
+{
+  "id": "r15-q05-race-customer-first",
+  "title": "Q05-race-customer-first - the customer writes before the follow-up rings: the follow-up is left to Ben's desk instead of ringing him, and Ben's own call afterwards is the one had",
+  "kind": "regression",
+  "note": "Adapted from Revision 15 case Q05-race-customer-first as a V1 journey on the stub door (no model call; scripted rounds prove the pipeline, not a live model). Replayed on main: the booked callback rings Ben at its time; the customer does not answer (the bridge's own row reads missed and ended) and the worker queues the one follow-up, due a minute after the missed call (rule C17); the customer writes before that minute is up; when the follow-up falls due, the reply since the booking leaves it to Ben's desk instead of ringing him, so the booking closes for the card that replaces it, with no second call; Ben then rings from his desk and the call is had. It begins with a quote already approved (start.seed.standingQuote), read back unchanged at every checkpoint (seededQuoteKept). Not replayed: same-instant ordered commands, scoped propose/accept handback and the automated-sends-held contact flag, which main does not hold. The follow-up that rings within a minute is r15-q05-race-call-first; the accepted-price redraft is Q01 and Q03.",
+  "persona": {
+    "name": "Sam Example",
+    "about": "An invented homeowner in Beeston whose kitchen tap is dripping.",
+    "style": "Short WhatsApp messages."
+  },
+  "start": {
+    "seed": {
+      "standingQuote": "approved"
+    }
+  },
+  "stages": [
+    {
+      "id": "play",
+      "title": "Q05-race-customer-first",
+      "beats": [
+        {
+          "do": "customer",
+          "text": "It is the kitchen mixer tap, dripping even when closed. The job is at NG9 2AB. There is clear access under the sink.",
+          "checkpoints": [
+            {
+              "id": "scope-drafts",
+              "title": "A complete scope starts a draft beside the quote that stands",
+              "replied": true,
+              "quote": "draft",
+              "noPrice": true,
+              "seededQuoteKept": true
+            }
+          ]
+        },
+        {
+          "do": "book_callback",
+          "checkpoints": [
+            {
+              "id": "the-callback-is-booked",
+              "title": "The agreed callback is booked as one open card, due at the time agreed",
+              "seededQuoteKept": true,
+              "callback": {
+                "open": true,
+                "atAgreedTime": true,
+                "callsPlaced": 0
+              }
+            }
+          ]
+        },
+        {
+          "do": "callback_rings",
+          "checkpoints": [
+            {
+              "id": "the-worker-rings-ben-at-the-booked-time",
+              "title": "The worker's own job rings Ben at the agreed time: one call placed for the booking, no follow-up yet",
+              "seededQuoteKept": true,
+              "callback": {
+                "open": true,
+                "atAgreedTime": true,
+                "callsPlaced": 1,
+                "followUpsQueued": 0
+              }
+            }
+          ]
+        },
+        {
+          "do": "ben_record_call",
+          "recording": "call-first-unanswered",
+          "run": "callback",
+          "checkpoints": [
+            {
+              "id": "the-missed-call-books-its-follow-up",
+              "title": "Nobody answers: the bridge's own row reads missed and ended, the booking stays open, and its one follow-up is queued, due a minute after the missed call",
+              "callMissed": true,
+              "seededQuoteKept": true,
+              "callback": {
+                "open": true,
+                "atAgreedTime": true,
+                "followUpDueSeconds": 60,
+                "followUpsQueued": 1,
+                "callsPlaced": 1
+              }
+            }
+          ]
+        },
+        {
+          "do": "customer",
+          "text": "Sorry I missed you, there is a second drip under the sink too.",
+          "checkpoints": [
+            {
+              "id": "the-customer-writes-before-the-follow-up",
+              "title": "The customer writes before the follow-up's minute is up: the booking is still open and no further call is placed",
+              "seededQuoteKept": true,
+              "callback": {
+                "open": true,
+                "atAgreedTime": true,
+                "callsPlaced": 1,
+                "followUpsQueued": 1
+              }
+            }
+          ]
+        },
+        {
+          "do": "callback_follow_up_rings",
+          "checkpoints": [
+            {
+              "id": "the-reply-moves-the-follow-up-to-ben-s-desk",
+              "title": "The follow-up falls due and the customer's reply since the booking leaves it to Ben's desk: it does not ring him, and the booking closes for the card that replaces it",
+              "seededQuoteKept": true,
+              "callback": {
+                "open": false,
+                "followUpRang": false,
+                "callsPlaced": 1
+              }
+            }
+          ]
+        },
+        {
+          "do": "ben_call",
+          "recording": "call-first-lead",
+          "checkpoints": [
+            {
+              "id": "ben-s-own-call-is-had",
+              "title": "Ben rings from his desk and the call is had; the booking stays closed and the follow-up never rang",
+              "standingQuoteKept": true,
+              "seededQuoteKept": true,
+              "callback": {
+                "open": false,
+                "followUpRang": false,
+                "callsPlaced": 1,
+                "bookedInJourney": 1
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

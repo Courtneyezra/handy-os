@@ -1,0 +1,165 @@
+{
+  "id": "r15-q03-truncated",
+  "title": "Q03-truncated - the customer changes the work after accepting a quote and the desk's first reading of the change fails: the reading is asked again, the accepted price stays readable, Ben's redraft is offered beside it and replaces it when accepted, and the booked callback stays open until Ben's call closes it",
+  "kind": "regression",
+  "note": "Adapted from Revision 15 case Q03 as a V1 journey on the stub door (no model call; scripted rounds prove the pipeline, not a live model). The case's armed model fault (a reply cut off before any parseable output) is consumed after acceptance: on main the only model call a change to an accepted quote makes is the desk's reading of the message, since a redraft is Ben's typed price and no model is asked (rule A13), so the fault is armed on that reading (modelFails.on: reading). Replayed on main: the standing quote is accepted (the job stage reads accepted on the evidence of the version the customer accepted); the customer's change arrives, the desk's reading of it fails once and is asked again, and the change is held for Ben (modelCallsFailed 1); the current quote reads no price while the accepted price stays readable at the same version and pence (acceptedPrice); Ben decides the change and his typed redraft is refused as stale_scope, previewed, then offered beside the accepted version (the one version written); the customer's acceptance of the offer makes the redraft the accepted price, the accepted price plus the extra; and the booked callback stays open at its agreed time through all of it until Ben's connected call closes it. Not replayed: scoped propose/accept handback, grants, the reviewer role and the automated-sends-held contact flag, which main does not hold. A fault on the first draft, before any quote stands, and its retry are played unseeded in apps/worker/src/r15-q-journeys.test.ts.",
+  "persona": {
+    "name": "Sam Example",
+    "about": "An invented homeowner in Beeston whose kitchen tap is dripping.",
+    "style": "Short WhatsApp messages."
+  },
+  "start": {
+    "seed": {
+      "standingQuote": "accepted"
+    }
+  },
+  "stages": [
+    {
+      "id": "play",
+      "title": "Q03-truncated",
+      "beats": [
+        {
+          "do": "customer",
+          "text": "Please change the quote to add the bathroom basin tap as well, so two taps to replace, not one.",
+          "modelFails": {
+            "status": null,
+            "error": "no parseable output (finish_reason length)",
+            "calls": 1,
+            "on": "reading"
+          },
+          "checkpoints": [
+            {
+              "id": "the-change-keeps-the-accepted-price",
+              "title": "The desk's reading of the change fails once and is asked again; the change writes no draft, the price they accepted still reads at the same version and pence, though the quote as it now stands reads no price",
+              "acceptedPrice": "seeded",
+              "currentQuoteReadsNoPrice": true,
+              "quoteVersionsWritten": 0,
+              "modelCallsFailed": 1
+            }
+          ]
+        },
+        {
+          "do": "book_callback",
+          "checkpoints": [
+            {
+              "id": "the-callback-is-booked",
+              "title": "The agreed callback is booked as one open card, due at the time agreed",
+              "acceptedPrice": "seeded",
+              "callback": {
+                "open": true,
+                "atAgreedTime": true
+              }
+            }
+          ]
+        },
+        {
+          "do": "run"
+        },
+        {
+          "do": "ben_decides_change",
+          "checkpoints": [
+            {
+              "id": "ben-decides-the-change",
+              "title": "Ben's close of the card for the change leaves the accepted price and the open callback as they were, and the quote as it stands still reads no price",
+              "acceptedPrice": "seeded",
+              "currentQuoteReadsNoPrice": true,
+              "quoteVersionsWritten": 0,
+              "callback": {
+                "open": true,
+                "atAgreedTime": true
+              }
+            }
+          ]
+        },
+        {
+          "do": "ben_redraft",
+          "phase": "stale",
+          "morePence": 1700,
+          "checkpoints": [
+            {
+              "id": "a-stale-scope-is-refused",
+              "title": "A redraft priced on the work the job has moved on from is refused as a stale scope: nothing is written and the accepted price still reads",
+              "redraftDecision": "stale_scope",
+              "acceptedPrice": "seeded",
+              "quoteVersionsWritten": 0,
+              "callback": {
+                "open": true,
+                "atAgreedTime": true
+              }
+            }
+          ]
+        },
+        {
+          "do": "ben_redraft",
+          "phase": "preview",
+          "morePence": 1700,
+          "checkpoints": [
+            {
+              "id": "the-preview-writes-nothing",
+              "title": "The redraft on the work now is previewed and nothing is written: the accepted price stands",
+              "redraftDecision": "previewed",
+              "acceptedPrice": "seeded",
+              "quoteVersionsWritten": 0,
+              "callback": {
+                "open": true,
+                "atAgreedTime": true
+              }
+            }
+          ]
+        },
+        {
+          "do": "ben_redraft",
+          "phase": "offer",
+          "morePence": 1700,
+          "checkpoints": [
+            {
+              "id": "the-redraft-is-offered-beside-it",
+              "title": "The preview Ben approves is offered as the one new version, £17 above the accepted price, and the accepted price still stands",
+              "redraftDecision": "offered",
+              "offeredVersions": 1,
+              "redraftMorePence": 1700,
+              "acceptedPrice": "seeded",
+              "quoteVersionsWritten": 1,
+              "callback": {
+                "open": true,
+                "atAgreedTime": true
+              }
+            }
+          ]
+        },
+        {
+          "do": "customer_accepts_offer",
+          "checkpoints": [
+            {
+              "id": "accepting-it-replaces-the-price",
+              "title": "The price they accept is now the redraft, nothing waits offered, and no model call failed beyond the one the reading recovered from",
+              "acceptedPrice": "redrafted",
+              "offeredVersions": 0,
+              "quoteVersionsWritten": 1,
+              "callback": {
+                "open": true,
+                "atAgreedTime": true
+              },
+              "modelCallsFailed": 1
+            }
+          ]
+        },
+        {
+          "do": "ben_call",
+          "recording": "call-first-lead",
+          "checkpoints": [
+            {
+              "id": "the-call-closes-the-booking",
+              "title": "Ben's connected call closes the booking at the moment the call ended",
+              "callback": {
+                "open": false,
+                "closedByLastCall": true
+              },
+              "modelCallsFailed": 1
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

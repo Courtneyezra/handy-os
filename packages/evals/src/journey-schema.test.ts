@@ -318,4 +318,94 @@ describe('validateJourney', () => {
     expect(problems).toMatch(/says holds a regex that does not compile/);
     expect(problems).toMatch(/quoteLines holds a regex that does not compile/);
   });
+
+  it('takes a call placed and then recorded under one run name, and refuses a nameless run or a missing recording', () => {
+    const ok = minimal();
+    beatsOf(ok).push(
+      { do: 'ben_place_call', run: 'attempt' },
+      { do: 'ben_record_call', run: 'attempt', recording: 'call-first-lead' },
+    );
+    expect(validateJourney(ok)).toEqual([]);
+    const bad = minimal();
+    beatsOf(bad).push(
+      { do: 'ben_place_call', run: 'Not A Slug' },
+      { do: 'ben_record_call', run: 'attempt', recording: 'no-such-recording' },
+    );
+    const problems = validateJourney(bad).join('\n');
+    expect(problems).toMatch(/ben_place_call needs the run's name/);
+    expect(problems).toMatch(/recording no-such-recording has no twilio.json/);
+  });
+
+  it('lets a beat that shows the customer nothing carry checks of the record alone, and no reply check', () => {
+    const ok = minimal();
+    beatsOf(ok).push({
+      do: 'book_callback',
+      checkpoints: [
+        {
+          id: 'kept',
+          title: 'Kept',
+          callback: { open: true, atAgreedTime: true },
+          seededQuoteKept: true,
+          quoteVersionsWritten: 0,
+        },
+      ],
+    });
+    expect(validateJourney(ok)).toEqual([]);
+    const bad = minimal();
+    beatsOf(bad).push({
+      do: 'book_callback',
+      checkpoints: [{ id: 'kept', title: 'Kept', seededQuoteKept: true, replied: true }],
+    });
+    expect(validateJourney(bad).join('\n')).toMatch(/book_callback shows the customer nothing/);
+  });
+
+  it('refuses a callback check that asks nothing or asks what it cannot read', () => {
+    const j = minimal();
+    beatsOf(j).push(
+      { do: 'book_callback', checkpoints: [{ id: 'empty', title: 'Empty', callback: {} }] },
+      {
+        do: 'callback_follow_up_rings',
+        checkpoints: [
+          {
+            id: 'wrong',
+            title: 'Wrong',
+            callback: { open: 'yes', followUpRang: true, callsPlaced: -1, followUpRangWithinSeconds: 1.5 },
+          } as unknown as Checkpoint,
+        ],
+      },
+    );
+    const problems = validateJourney(j).join('\n');
+    expect(problems).toMatch(/empty: callback must say what to check of the booked callback/);
+    for (const field of ['open', 'followUpRang', 'callsPlaced', 'followUpRangWithinSeconds'])
+      expect(problems).toContain(`callback.${field} is not a check of the booked callback`);
+  });
+
+  it('arms a model fault on the draft or on the desk’s reading, and refuses anything else', () => {
+    const armed = (on: string) => {
+      const j = minimal();
+      beatsOf(j)[0] = {
+        ...firstBeat(j),
+        modelFails: { status: 503, error: 'the gateway answered 503', calls: 1, on },
+      } as Beat;
+      return validateJourney(j).join('\n');
+    };
+    expect(armed('reading')).toBe('');
+    expect(armed('draft')).toBe('');
+    expect(armed('router')).toMatch(/modelFails needs .* the draft or the reading/);
+  });
+
+  it('diagnoses a null checkpoint beside a record check', () => {
+    const j = minimal();
+    beatsOf(j).push({
+      do: 'clock',
+      hours: 2,
+      checkpoints: [
+        null as unknown as Checkpoint,
+        { id: 'which', title: 'Some callback', callback: { open: true } },
+      ],
+    });
+    const problems = validateJourney(j).join('\n');
+    expect(problems).toMatch(/a checkpoint must be an object/);
+    expect(problems).toMatch(/clock shows the customer nothing/);
+  });
 });

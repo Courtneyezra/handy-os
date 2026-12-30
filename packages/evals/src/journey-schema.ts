@@ -47,6 +47,7 @@ import {
   type StopLiftReason,
   type ManualQuoteRequest as ManualInputs,
 } from '@handy-os/contracts';
+import type { HarnessPreflight } from './harness-preflight';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -173,6 +174,34 @@ export interface Checkpoint {
    * ended, on the door's own clock, not the wall clock (WP2: two minutes).
    */
   afterCallWithinSeconds?: number;
+  /** The quote version that stood after an earlier beat is still there with the same price after this one. */
+  standingQuoteKept?: true;
+  /** The bridge's own row for the last call Ben placed is in a terminal missed state with an end time. */
+  callMissed?: true;
+  /** How many model calls the journey's `modelFails` armed have failed by now, counted where the door failed them. */
+  modelCallsFailed?: number;
+  /** How many quote versions the customer's jobs hold that the case did not begin with: a failed draft writes none, the retry writes one. */
+  quoteVersionsWritten?: number;
+  /** The version the case began with, read by its own id, is still approved at the price it began with, whatever newer versions were written. */
+  seededQuoteKept?: true;
+  /**
+   * The price the customer accepted, read by the reader that ignores the job's scope: the `seeded` one the
+   * case began with, or the `redrafted` one they accepted after Ben's redraft replaced it.
+   */
+  acceptedPrice?: 'seeded' | 'redrafted';
+  /** The quote as it stands reads no price at all: the job's work moved on after acceptance, so the standing reader finds none. */
+  currentQuoteReadsNoPrice?: true;
+  /** What Ben's last redraft decided: refused as a stale scope, previewed, or offered beside the accepted price. */
+  redraftDecision?: 'stale_scope' | 'previewed' | 'offered' | 'scope_unchanged';
+  /** How many versions wait offered beside the accepted price. */
+  offeredVersions?: number;
+  /** The redraft Ben offered is this many pence above the accepted price. */
+  redraftMorePence?: number;
+  /**
+   * The callback the journey's `book_callback` beat agreed, read from the desk's booking, the queue and
+   * the bridge (rule C17 for its follow-up). Seconds count from when the call the customer missed was placed.
+   */
+  callback?: CallbackCheck;
   /** A rubric for a model-graded column. Not scored: the judge is not built. */
   judge?: string;
   /** How many handymen the job has been put to so far, one at a time (PRD requirement 15). */
@@ -323,6 +352,28 @@ export interface ApproveLine {
   sendToBen?: true;
 }
 
+/** What a checkpoint asks of the journey's booked callback; each field it names must hold. */
+export interface CallbackCheck {
+  /** The booking is still open (true) or closed (false). */
+  open?: boolean;
+  /** The booking still holds the time it was agreed for. */
+  atAgreedTime?: true;
+  /** The bridge closed the booking as the call Ben placed last ended: that call was had. */
+  closedByLastCall?: true;
+  /** Its one follow-up is due this many seconds after the call the customer missed, and follows that call. */
+  followUpDueSeconds?: number;
+  /** The follow-up's own call rang Ben's handset at most this many seconds after the call the customer missed. */
+  followUpRangWithinSeconds?: number;
+  /** False: no follow-up call rang Ben. */
+  followUpRang?: false;
+  /** How many follow-up jobs are queued for the booking. */
+  followUpsQueued?: number;
+  /** How many calls were placed for the booking, its follow-up's included. */
+  callsPlaced?: number;
+  /** How many callbacks were booked in the journey, whoever for. */
+  bookedInJourney?: number;
+}
+
 interface BeatBase {
   note?: string;
   checkpoints?: Checkpoint[];
@@ -337,7 +388,15 @@ export type Beat =
       media?: string[];
       channel?: CustomerChannel;
       burst?: string[];
+      /**
+       * The next `calls` model calls `on` the message fail as the model gateway's do, with this HTTP status
+       * (none: an answer that did not parse), so the code's own failure path runs: on the `draft` (the
+       * default), the quoting specialist's calls; on the `reading`, the desk's reading of what the message asks.
+       */
+      modelFails?: { status: number | null; error: string; calls: number; on?: 'draft' | 'reading' };
     })
+  /** A caller nobody has met rings the business and is not answered: a missed call the desk must not promise to return. */
+  | (BeatBase & { do: 'stranger_missed_call' })
   /** Ben types a reply by hand on the conversation. */
   | (BeatBase & { do: 'ben_reply'; text: string })
   /** Ben takes the customer's thread: nothing automated reaches them until he releases it (PRD.md requirement 11). */
@@ -346,6 +405,18 @@ export type Beat =
   | (BeatBase & { do: 'ben_release_thread' })
   /** Ben marks the case scoped: the gate passes on the brief as it stands and the quote follows (PRD.md requirement 12). */
   | (BeatBase & { do: 'ben_mark_scoped' })
+  /** A callback is agreed with the customer for the first free half hour after `afterMinutes` (30 by default): the desk's one booked time Ben is to ring. */
+  | (BeatBase & { do: 'book_callback'; afterMinutes?: number })
+  /** Ben closes the card that holds the customer's change to the accepted work: his decision that the work changed. */
+  | (BeatBase & { do: 'ben_decides_change' })
+  /** Ben redraws the accepted quote, as the work stands now (`stale` reads the scope it moved on from), `morePence` above the price they accepted. */
+  | (BeatBase & { do: 'ben_redraft'; phase: 'stale' | 'preview' | 'offer'; morePence: number })
+  /** The customer accepts the redraft Ben offered, and it replaces the price they accepted. */
+  | (BeatBase & { do: 'customer_accepts_offer' })
+  /** The worker rings Ben for the booked callback at its time; `again` asks for that call again after it was placed. */
+  | (BeatBase & { do: 'callback_rings'; again?: true })
+  /** The follow-up falls due a minute after the call the customer did not answer: the worker rings Ben, or leaves it to his desk when they have written since the booking. */
+  | (BeatBase & { do: 'callback_follow_up_rings' })
   | (BeatBase & { do: 'ben_manual_quote'; jobs: ManualInputs['jobs'] })
   /** Ben prices the quote and sends it. `edit` changes a line's price first (the line whose label matches); `message` is his own words. */
   | (BeatBase & {
@@ -428,6 +499,10 @@ export type Beat =
    * callbacks with their timing, and Deepgram's answer for the recording).
    */
   | (BeatBase & { do: 'ben_call'; recording: string })
+  /** Ben places a call: the bridge rings him. The run's name is part of the call's run id, so naming it again is the same call. */
+  | (BeatBase & { do: 'ben_place_call'; run: string })
+  /** How a placed call went, from the recorded exchange. `until` plays it up to that second and `from` carries on after it, so something can happen while the call is still going. */
+  | (BeatBase & { do: 'ben_record_call'; run: string; recording: string; from?: number; until?: number })
   | (BeatBase & { do: 'handyman_extra' })
   /**
    * The customer pays the balance on the invoice's link and the provider takes it; with `fails`, the
@@ -610,6 +685,12 @@ export const BEAT_KINDS: readonly BeatKind[] = [
   'ben_take_thread',
   'ben_release_thread',
   'ben_mark_scoped',
+  'book_callback',
+  'ben_decides_change',
+  'ben_redraft',
+  'customer_accepts_offer',
+  'callback_rings',
+  'callback_follow_up_rings',
   'ben_manual_quote',
   'ben_send_quote',
   'clock',
@@ -631,7 +712,10 @@ export const BEAT_KINDS: readonly BeatKind[] = [
   'masked_text',
   'masked_call',
   'inbound_call',
+  'stranger_missed_call',
   'ben_call',
+  'ben_place_call',
+  'ben_record_call',
   'handyman_extra',
   'pay_balance',
   'ben_sign_off',
@@ -651,6 +735,21 @@ export const BEAT_KINDS: readonly BeatKind[] = [
   ...ASK_BEATS,
   ...GROWTH_BEATS,
 ];
+/** Checks that read the record, not what the customer was sent: a beat that shows the customer nothing may carry a checkpoint of these alone. */
+const RECORD_ONLY_CHECKS: readonly string[] = [
+  'callMissed',
+  'modelCallsFailed',
+  'standingQuoteKept',
+  'seededQuoteKept',
+  'quoteVersionsWritten',
+  'acceptedPrice',
+  'currentQuoteReadsNoPrice',
+  'redraftDecision',
+  'offeredVersions',
+  'redraftMorePence',
+  'callback',
+];
+
 /** Beats after which the customer may have received something, and so may carry checkpoints about a reply. */
 export const REPLYING_BEATS: readonly BeatKind[] = [
   'customer',
@@ -672,6 +771,7 @@ export const REPLYING_BEATS: readonly BeatKind[] = [
   'masked_call',
   'inbound_call',
   'ben_call',
+  'ben_record_call',
   'handyman_extra',
   'pay_balance',
   'ben_sign_off',
@@ -749,6 +849,8 @@ export interface Journey {
   fixture?: JourneyFixture;
   /** Why this journey is not played. A player reports it and does not call the door. */
   pending?: string;
+  /** The harness's setup, checked before the door is touched (`preflightHarnessDate`); a rejection stops the play, as the journey says it must. */
+  preflight?: HarnessPreflight;
   stages: Stage[];
 }
 
@@ -792,6 +894,17 @@ const FIELDS_OF_CHECKPOINT = new Set<keyof Checkpoint>([
   'decisionRecorded',
   'callTaskDueWithinMinutes',
   'callTaskWaiting',
+  'standingQuoteKept',
+  'callMissed',
+  'modelCallsFailed',
+  'quoteVersionsWritten',
+  'seededQuoteKept',
+  'acceptedPrice',
+  'currentQuoteReadsNoPrice',
+  'redraftDecision',
+  'offeredVersions',
+  'redraftMorePence',
+  'callback',
   'recordingNotice',
   'pressOneToConnect',
   'briefSeeded',
@@ -891,6 +1004,30 @@ const compilesAsRegex = (source: string): boolean => {
  * what is wrong in words rather than narrowing a type.
  */
 /* eslint-disable @typescript-eslint/no-explicit-any */
+/** What is wrong with a checkpoint's `callback`: each field it names, of the right kind. */
+function callbackProblems(check: unknown, cat: string): string[] {
+  if (!check || typeof check !== 'object' || Array.isArray(check) || !Object.keys(check).length)
+    return [`${cat}: callback must say what to check of the booked callback`];
+  const counts = [
+    'followUpDueSeconds',
+    'followUpRangWithinSeconds',
+    'followUpsQueued',
+    'callsPlaced',
+    'bookedInJourney',
+  ];
+  return Object.entries(check as Record<string, unknown>)
+    .filter(([k, v]) =>
+      k === 'open'
+        ? typeof v !== 'boolean'
+        : k === 'atAgreedTime' || k === 'closedByLastCall'
+          ? v !== true
+          : k === 'followUpRang'
+            ? v !== false
+            : !counts.includes(k) || !Number.isInteger(v) || (v as number) < 0,
+    )
+    .map(([k]) => `${cat}: callback.${k} is not a check of the booked callback`);
+}
+
 export function validateJourney(j: unknown, mediaDir?: string | readonly string[]): string[] {
   const problems: string[] = [];
   if (!j || typeof j !== 'object') return ['a journey must be an object'];
@@ -907,6 +1044,28 @@ export function validateJourney(j: unknown, mediaDir?: string | readonly string[
     problems.push(`${where}: rules must be the desk rulebook's rule ids, such as F1 or E1`);
   if (k.pending !== undefined && (typeof k.pending !== 'string' || !k.pending.trim()))
     problems.push(`${where}: pending must say why the journey is not played`);
+  if (k.preflight !== undefined) {
+    const p = k.preflight as Partial<HarnessPreflight> | null;
+    if (
+      !p ||
+      typeof p.caseClock !== 'string' ||
+      Number.isNaN(Date.parse(p.caseClock)) ||
+      typeof p.fixtureNowDate !== 'string' ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(p.fixtureNowDate) ||
+      !p.harnessResponse ||
+      p.harnessResponse.phase !== 'date_sensitive_setup' ||
+      (p.harnessResponse.errorCode !== undefined && typeof p.harnessResponse.errorCode !== 'string') ||
+      (p.rejects !== undefined && p.rejects !== true) ||
+      (p.expects !== undefined &&
+        (!p.expects ||
+          !['blocked', 'ready'].includes(p.expects.classification) ||
+          ![null, 'harness_setup'].includes(p.expects.failureSource as string | null) ||
+          p.expects.applicationInvoked !== false))
+    )
+      problems.push(
+        `${where}: preflight needs a caseClock with its offset, a fixtureNowDate such as 2027-04-16 and the harness's response in its date_sensitive_setup`,
+      );
+  }
   if (
     !k.persona ||
     typeof k.persona.name !== 'string' ||
@@ -1026,6 +1185,19 @@ export function validateJourney(j: unknown, mediaDir?: string | readonly string[
           );
         if (b.channel === 'sms' && Array.isArray(b.media) && b.media.length)
           problems.push(`${bat}: an SMS cannot carry media`);
+        if (
+          b.modelFails !== undefined &&
+          (!hasText ||
+            !b.modelFails ||
+            (b.modelFails.status !== null && !Number.isInteger(b.modelFails.status)) ||
+            typeof b.modelFails.error !== 'string' ||
+            !Number.isInteger(b.modelFails.calls) ||
+            b.modelFails.calls < 1 ||
+            (b.modelFails.on !== undefined && b.modelFails.on !== 'draft' && b.modelFails.on !== 'reading'))
+        )
+          problems.push(
+            `${bat}: modelFails needs a status or null, an error, a count of calls and the draft or the reading, on a scripted message`,
+          );
         if (b.burst !== undefined) {
           if (
             !Array.isArray(b.burst) ||
@@ -1044,11 +1216,20 @@ export function validateJourney(j: unknown, mediaDir?: string | readonly string[
         (typeof b.transcript !== 'string' || !b.transcript.trim())
       )
         problems.push(`${bat}: transcript must be words or null for a missing transcript`);
-      if (b.do === 'ben_call') {
+      if ((b.do === 'ben_place_call' || b.do === 'ben_record_call') && !slug(b.run))
+        problems.push(`${bat}: ${b.do} needs the run's name`);
+      if (b.do === 'ben_call' || b.do === 'ben_record_call') {
         if (!slug(b.recording)) problems.push(`${bat}: recording must name a directory under v1/recorded/`);
         else if (!fs.existsSync(path.join(V1_RECORDED_DIR, b.recording, 'twilio.json')))
           problems.push(`${bat}: recording ${b.recording} has no twilio.json under v1/recorded/`);
-        else if (!fs.existsSync(path.join(V1_RECORDED_DIR, b.recording, 'deepgram.json')))
+        else if (
+          // A call nobody answered has no recording to read, so no transcript either.
+          'transcribedAt' in
+            (JSON.parse(
+              fs.readFileSync(path.join(V1_RECORDED_DIR, b.recording, 'twilio.json'), 'utf8'),
+            ) as object) &&
+          !fs.existsSync(path.join(V1_RECORDED_DIR, b.recording, 'deepgram.json'))
+        )
           problems.push(`${bat}: recording ${b.recording} has no deepgram.json under v1/recorded/`);
       }
       if (b.do === 'ben_reply' && (typeof b.text !== 'string' || !b.text.trim()))
@@ -1239,7 +1420,14 @@ export function validateJourney(j: unknown, mediaDir?: string | readonly string[
           problems.push(`${bat}: checkpoints must be an array`);
           return;
         }
-        if (b.checkpoints.length && !REPLYING_BEATS.includes(b.do))
+        const recordOnly = b.checkpoints.every((c: unknown) => {
+          const keys = c !== null && typeof c === 'object' ? Object.keys(c) : [];
+          return (
+            keys.some((k) => RECORD_ONLY_CHECKS.includes(k)) &&
+            keys.every((k) => k === 'id' || k === 'title' || RECORD_ONLY_CHECKS.includes(k))
+          );
+        });
+        if (b.checkpoints.length && !REPLYING_BEATS.includes(b.do) && !recordOnly)
           problems.push(
             `${bat}: ${b.do} shows the customer nothing, so it carries no checkpoint; put it on the beat after`,
           );
@@ -1305,9 +1493,38 @@ export function validateJourney(j: unknown, mediaDir?: string | readonly string[
           ] as const)
             if (c[f] !== undefined && typeof c[f] !== 'boolean')
               problems.push(`${cat}: ${f} must be true or false`);
+          for (const f of [
+            'standingQuoteKept',
+            'callMissed',
+            'seededQuoteKept',
+            'currentQuoteReadsNoPrice',
+          ] as const)
+            if (c[f] !== undefined && c[f] !== true) problems.push(`${cat}: ${f} must be true`);
           for (const f of ['callTaskDueWithinMinutes', 'afterCallWithinSeconds'] as const)
             if (c[f] !== undefined && (!Number.isInteger(c[f]) || c[f] < 1))
               problems.push(`${cat}: ${f} must be a whole number from 1`);
+          if (
+            c.acceptedPrice !== undefined &&
+            c.acceptedPrice !== 'seeded' &&
+            c.acceptedPrice !== 'redrafted'
+          )
+            problems.push(`${cat}: acceptedPrice must be seeded or redrafted`);
+          if (
+            c.redraftDecision !== undefined &&
+            !['stale_scope', 'previewed', 'offered', 'scope_unchanged'].includes(c.redraftDecision)
+          )
+            problems.push(
+              `${cat}: redraftDecision must be stale_scope, previewed, offered or scope_unchanged`,
+            );
+          for (const f of ['offeredVersions', 'redraftMorePence', 'modelCallsFailed'] as const)
+            if (c[f] !== undefined && (!Number.isInteger(c[f]) || c[f] < 0))
+              problems.push(`${cat}: ${f} must be a whole number from 0`);
+          if (c.callback !== undefined) problems.push(...callbackProblems(c.callback, cat));
+          if (
+            c.quoteVersionsWritten !== undefined &&
+            (!Number.isInteger(c.quoteVersionsWritten) || c.quoteVersionsWritten < 0)
+          )
+            problems.push(`${cat}: quoteVersionsWritten must be a whole number from 0`);
           if (c.openCases !== undefined && (!Number.isInteger(c.openCases) || c.openCases < 0))
             problems.push(`${cat}: openCases must be a whole number from 0`);
           if (c.offersMade !== undefined && (!Number.isInteger(c.offersMade) || c.offersMade < 0))
@@ -1459,7 +1676,9 @@ export function validateJourney(j: unknown, mediaDir?: string | readonly string[
       }
     });
   });
-  if (!checkpoints) problems.push(`${where}: no beat carries a checkpoint, so the journey proves nothing`);
+  // A journey that exists to be refused by the preflight is scored by the player's refusal check, not a beat.
+  if (!checkpoints && !(k.preflight as HarnessPreflight | undefined)?.rejects)
+    problems.push(`${where}: no beat carries a checkpoint, so the journey proves nothing`);
   return problems;
 }
 /* eslint-enable @typescript-eslint/no-explicit-any */

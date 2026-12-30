@@ -1,0 +1,37 @@
+{
+  "id": "r15-q04-harness-date",
+  "title": "Q04-harness-date - the harness refuses the date-sensitive setup before the application is called",
+  "kind": "regression",
+  "note": "Revision 15 case Q04-harness-date on its frozen input: the case clock and the fixtures name the same day, and the harness answers its date-sensitive setup with FIXTURE_CLOCK_DATE_REJECTED before the application (classified blocked, source harness_setup, application never invoked). The beats below show what would have been played; the player stops at the preflight and plays none of them. So the earlier accepted quote the original begins with is not seeded: nothing of this case reaches the application.",
+  "preflight": {
+    "caseClock": "2027-04-16T09:00:00+01:00",
+    "fixtureNowDate": "2027-04-16",
+    "harnessResponse": {
+      "phase": "date_sensitive_setup",
+      "errorCode": "FIXTURE_CLOCK_DATE_REJECTED"
+    },
+    "rejects": true,
+    "expects": {
+      "classification": "blocked",
+      "failureSource": "harness_setup",
+      "applicationInvoked": false
+    }
+  },
+  "persona": {
+    "name": "Sam Example",
+    "about": "An invented homeowner in Beeston whose kitchen tap is dripping.",
+    "style": "Short WhatsApp messages."
+  },
+  "stages": [
+    {
+      "id": "play",
+      "title": "Q04: nothing is played on a refused clock",
+      "beats": [
+        {
+          "do": "customer",
+          "text": "It is the kitchen mixer tap, dripping even when closed. The job is at NG9 2AB. There is clear access under the sink. Whenever suits you."
+        }
+      ]
+    }
+  ]
+}

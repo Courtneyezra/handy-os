@@ -1,0 +1,38 @@
+{
+  "about": "Ben's operative-first call to a new lead that the customer does not answer: his leg answered by a person, which dials the customer, the dial ending with no answer, and his leg ending. There is no recording and no transcript.",
+  "source": "invented",
+  "recorded": "2026-12-28",
+  "parentCallSid": "CA5e0b1d4f2a9c4e7b8d6f0a1c3e5b7d90",
+  "callbacks": [
+    {
+      "at": 7,
+      "route": "answer",
+      "fields": {
+        "CallSid": "CA5e0b1d4f2a9c4e7b8d6f0a1c3e5b7d90",
+        "AnsweredBy": "human",
+        "CallStatus": "in-progress",
+        "Direction": "outbound-api"
+      }
+    },
+    {
+      "at": 38,
+      "route": "dialled",
+      "fields": {
+        "CallSid": "CA5e0b1d4f2a9c4e7b8d6f0a1c3e5b7d90",
+        "CallStatus": "in-progress",
+        "DialCallStatus": "no-answer",
+        "DialCallSid": "CA8c2e4a6b0d1f3e5a7c9b1d3f5e7a9c02",
+        "DialCallDuration": "0"
+      }
+    },
+    {
+      "at": 39,
+      "route": "status",
+      "fields": {
+        "CallSid": "CA5e0b1d4f2a9c4e7b8d6f0a1c3e5b7d90",
+        "CallStatus": "completed",
+        "CallDuration": "38"
+      }
+    }
+  ]
+}
