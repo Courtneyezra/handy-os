@@ -135,12 +135,17 @@ test('a window with only Priority days offers later ones, and the sheet gets the
   await expect(later.first()).toBeVisible();
   await shot(page, info, 'picks-11-urgent-open');
   await later.first().tap();
-  // The days that came free are chosen from at once: the visit takes the soonest of them.
-  await expect(sheet.getByRole('region', { name: 'Your visit' })).toContainText(/\w{3},? \d{1,2} Oct/);
+  // Intent: HAO-1288, the first Later dates tap opens the calendar of the days that came free, and
+  // the customer chooses another day from it with no second Change the day tap.
+  const calendar = sheet.getByRole('list', { name: 'Dates and prices' });
+  await expect(calendar).toBeVisible();
   await shot(page, info, 'picks-11c-urgent-widened');
-  await sheet.getByRole('button', { name: 'Change the day' }).tap();
-  await expect(note).toContainText('We looked for dates this week.');
-  await expect(sheet.getByRole('list', { name: 'Dates and prices' })).toBeVisible();
+  const another = calendar.getByRole('button', { name: /\w{3},? \d{1,2} Oct/ }).last();
+  const picked = /(\w{3}),? (\d{1,2}) Oct/.exec(await another.innerText())!;
+  await another.tap();
+  await expect(sheet.getByRole('region', { name: 'Your visit' })).toContainText(
+    new RegExp(`${picked[1]},? ${picked[2]} Oct`),
+  );
   await shot(page, info, 'picks-11d-urgent-days');
 });
 
