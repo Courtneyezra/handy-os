@@ -137,3 +137,9 @@ committed unreviewed. The operator declares names and addresses; the tool automa
 only phones, emails, UK postcodes, links and references. The
 [bench conversion guide](../conversations/README.md#from-a-bench-conversation) owns the declaration,
 scan and human-review requirements, including approval before a draft persona can load in the sweep.
+
+A bug found on the playground with only invented words is saved there instead: press Mark bad on a turn
+in the bench's journey inspector. It writes `NNN-marked-bad.yaml` and `.md` to the folder named by
+`BENCH_CASES_DIR` (the golden scenarios by default), through the same rewriter and leftover scan
+(`tools/harness/save-case.ts`), and only once the person confirms the words are invented. The case ID
+carries no chat words. A conversation holding real details goes through `pnpm evals:from-bench`.

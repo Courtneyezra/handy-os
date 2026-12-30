@@ -1,3 +1,4 @@
+import { readMarkForm, renderCases, renderMarkForm, type CaseConfig } from './cases';
 import { renderTimeline, type TimelineRow } from './inspector';
 import { renderTurns, turnsOf, type RecordedInspection } from './turns';
 /** Local messaging bench: the customer's WhatsApp, driven against the real intake. */
@@ -30,7 +31,10 @@ interface State {
   media?: { describing: boolean; transcribing?: boolean };
   timeline: TimelineRow[];
   mode: 'scripted' | 'live';
-  inspection: RecordedInspection & { coverage: { complete: boolean; droppedSpans: number } };
+  inspection: RecordedInspection & {
+    customer: string;
+    coverage: { complete: boolean; droppedSpans: number };
+  };
 }
 
 function onAsync(element: HTMLElement, event: string, run: (event: Event) => Promise<unknown>): void {
@@ -154,7 +158,15 @@ async function refresh() {
   const intro = `<p>${selectedJourney ? 'Scripted golden journey' : 'Synthetic customer journey'} · ${rows.length} steps · ${s.inspection.coverage.complete ? 'all retained spans' : `${s.inspection.coverage.droppedSpans} spans dropped`}. Channel times use the customer clock; spans use execution time.</p>`;
   const view =
     traceMode === 'turns'
-      ? intro + renderTurns(turnsOf(recorded))
+      ? intro +
+        renderTurns(
+          turnsOf(recorded),
+          JSON.stringify(
+            selectedJourney
+              ? { journey: selectedJourney.id, path: selectedPath }
+              : { phone: recorded.customer },
+          ),
+        )
       : intro +
         renderTimeline(rows) +
         `<h3>Handyman's phone (${esc(s.handyman.phone)})</h3>${s.handyman.messages.map(row).join('') || '<div class="row">nothing yet</div>'}` +
@@ -388,3 +400,61 @@ for (const button of document.querySelectorAll<HTMLButtonElement>('[data-trace-m
     traceHtml = '';
     void refresh();
   });
+
+// Mark bad: ask what went wrong, then save the turn as a failing golden case.
+async function loadCases(): Promise<CaseConfig> {
+  const response = await fetch('/__bench/cases');
+  if (!response.ok) throw new Error(`The case list did not load (${response.status}).`);
+  const config = (await response.json()) as CaseConfig;
+  $('cases').innerHTML = renderCases(config.cases);
+  return config;
+}
+void loadCases().catch((error: unknown) => {
+  $('cases').textContent = String(error);
+});
+$('trace').addEventListener('click', (e) => {
+  const button = (e.target as HTMLElement).closest<HTMLElement>('[data-mark]');
+  if (!button) return;
+  const turn = Number(button.dataset.mark);
+  const source = JSON.parse(button.dataset.source || '{}') as object;
+  const dialog = $<HTMLDialogElement>('markDialog');
+  void loadCases().then(
+    (config) => {
+      dialog.innerHTML = renderMarkForm(config, turn);
+      const form = dialog.querySelector('form')!;
+      const error = form.querySelector('.mark-error')!;
+      const save = form.querySelector<HTMLButtonElement>('button[type=submit]')!;
+      form.querySelector('[data-cancel]')!.addEventListener('click', () => dialog.close());
+      form.addEventListener('submit', (submit) => {
+        submit.preventDefault();
+        save.disabled = true;
+        error.textContent = '';
+        void (async () => {
+          try {
+            const response = await fetch('/__bench/cases', {
+              method: 'POST',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({ ...source, turn, ...readMarkForm(form) }),
+            });
+            const body = (await response.json()) as {
+              id?: string;
+              error?: string;
+              cases?: CaseConfig['cases'];
+            };
+            if (!response.ok) throw new Error(body.error ?? 'The case was not saved.');
+            $('cases').innerHTML = renderCases(body.cases ?? []);
+            dialog.close();
+          } catch (failure) {
+            error.textContent = failure instanceof Error ? failure.message : String(failure);
+          } finally {
+            save.disabled = false;
+          }
+        })();
+      });
+      dialog.showModal();
+    },
+    (failure: unknown) => {
+      $('cases').textContent = String(failure);
+    },
+  );
+});

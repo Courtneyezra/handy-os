@@ -19,32 +19,16 @@ import {
   toScenario,
   type ConvertOptions,
 } from './from-bench';
-
-// An invented bench export in the real exports' format. Every detail is made up, but looks real:
-// the mobile number and email address are built from parts so no file carries them whole.
-const MOBILE = ['07123', '456789'].join(' ');
-const MOBILE_INTL = ['+44', '7123', '456789'].join(' ');
-const LANDLINE = ['0115', '987', '6543'].join(' ');
-const EMAIL = ['sarah.pemberton', 'mailhost.co.uk'].join('@');
-const POSTCODE = 'NG7 2RD';
-const STREET = '14 Elmtree Avenue';
-const NAME = 'Sarah Pemberton';
-const ORIGINALS = [
-  MOBILE,
-  '07123456789',
-  '7123 456789',
-  LANDLINE,
+import {
   EMAIL,
+  LANDLINE,
+  MOBILE,
+  MOBILE_INTL,
+  NAME,
+  ORIGINALS,
   POSTCODE,
-  'ng7 2rd',
-  'Elmtree',
-  'Sarah',
-  'Pemberton',
-  'Bob',
-  'b2df7d16',
-  '16fc4d2a-6232-4dd8-ac18-e5d9f7c64750',
-  'UA_nKFPQRlqopnSV5mfBbA37',
-];
+  STREET,
+} from './from-bench.fixtures';
 
 const EXPORT = `# Captain bench export, 2026-10-26 (bench run \`bench-2026-10-26T09-02-11.000Z-0a1b2c3d\`)
 

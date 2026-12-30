@@ -173,7 +173,7 @@
         color: var(--mut);
         padding: 2px 4px;
       }
-      form {
+      #form {
         display: flex;
         gap: 6px;
         padding: 8px;
@@ -351,6 +351,40 @@
       .turn small {
         color: #546e7a;
       }
+      .turn .mark {
+        background: transparent;
+        border: 1px solid #b3261e;
+        color: #b3261e;
+        border-radius: 999px;
+        padding: 1px 10px;
+        font-size: 12px;
+      }
+      #markDialog {
+        max-width: 480px;
+        width: calc(100% - 32px);
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        max-height: 90vh;
+        overflow: auto;
+      }
+      #markDialog label,
+      #markDialog fieldset {
+        display: block;
+        margin: 8px 0;
+      }
+      #markDialog textarea {
+        display: block;
+        width: 100%;
+        box-sizing: border-box;
+      }
+      #markDialog .actions {
+        display: flex;
+        justify-content: flex-end;
+        gap: 8px;
+      }
+      #markDialog .mark-error {
+        color: #b3261e;
+      }
       .mobile-only {
         display: none;
       }
@@ -443,9 +477,14 @@
             <a id="export-markdown" download>Export Markdown</a>
           </div>
           <div class="list" id="trace"></div>
+          <div class="list">
+            <h3>Saved cases</h3>
+            <div id="cases"></div>
+          </div>
         </div>
       </section>
     </div>
+    <dialog id="markDialog" aria-label="Mark a turn bad"></dialog>
     <script type="module" src="./chat.ts"></script>
   </body>
 </html>
