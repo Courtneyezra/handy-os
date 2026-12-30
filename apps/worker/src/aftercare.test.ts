@@ -479,15 +479,31 @@ describe('the check after a job is done', () => {
       });
     });
 
-    it("closes the first try's unsent card whichever way the second try settles, and the question reaches her once", async () => {
+    it("leaves one recovery card when the replacement fails too, and none of the first try's", async () => {
+      await writesIn('Could you open a claim for the bath seal?', since(0));
+      providers.messaging.failNext('whatsapp', phone, 131049);
+      expect(await ask(since(0.1))).toBe('failed');
+      expect(await ask(since(0.2))).toBe('failed');
+      expect((await unsentCards()).map((c) => c.resolution ?? 'open').sort()).toEqual(['cleared', 'open']);
+      expect(await waiting(since(1))).toBe(false);
+    });
+
+    it("closes the first try's unsent card while the replacement's outcome is still unknown", async () => {
       await writesIn('Could you open a claim for the bath seal?', since(0));
       providers.messaging.failNext('whatsapp', phone, 131049);
       expect(await ask(since(0.1))).toBe('failed');
       providers.messaging.stopFailing('whatsapp', phone);
-      const both = await Promise.all([ask(since(0.2)), ask(since(0.2))]);
-      expect(both.every((outcome) => outcome === 'sent' || outcome === 'in_flight')).toBe(true);
+      // The replacement's request is lost with no answer from the provider: it may yet have reached her.
+      const messaging = providers.messaging as { sendWhatsApp: (message: unknown) => Promise<unknown> };
+      const real = messaging.sendWhatsApp.bind(messaging);
+      messaging.sendWhatsApp = async () => {
+        messaging.sendWhatsApp = real;
+        throw new Error('socket hang up');
+      };
+      expect(await ask(since(0.2))).toBe('in_flight');
       expect((await unsentCards()).map((c) => c.resolution)).toEqual(['cleared']);
-      expect(questionWires()).toHaveLength(1);
+      expect(questionWires()).toHaveLength(0);
+      expect(await waiting(since(1))).toBe(false);
     });
 
     it('never sends again a question the provider took and then reported failed, and leaves no answer waiting', async () => {

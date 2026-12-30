@@ -2820,6 +2820,56 @@ describe('finished jobs under guarantee beside the open cases', () => {
     expect(reported).toMatchObject({ intent: 'complaint', caseId: 'case:finished' });
   });
 
+  it('keeps a message that names another finished job on that job, while a short yes stays with the job asked about', async () => {
+    const tap = open('case:tap', 'fit kitchen tap', 'done', 2);
+    const waiting = { ...finished, awaitsClaimAnswer: true as const };
+    const route = (text: string, names: string | null) =>
+      routeCase(
+        input(text, { finishedCases: [waiting, tap] }),
+        new FakeModelClient({ router: () => reading({ intent: 'post_job', case_id: names }) }),
+      );
+    expect(await route('The tap you fitted last month is leaking again', 'case:tap')).toMatchObject({
+      intent: 'complaint',
+      caseId: 'case:tap',
+    });
+    expect(await route('Yes, it has.', null)).toMatchObject({ intent: 'complaint', caseId: 'case:finished' });
+  });
+
+  it('keeps an enquiry an enquiry across its list with or without a waiting question, and an item with a predicate of its own reports', async () => {
+    const waiting = { awaitsClaimAnswer: true };
+    for (const text of [
+      'No, I was just asking about leaks and peeling around the edges',
+      'No, I was just asking about leaks and peeling',
+    ])
+      expect(await routeOf(text, waiting), text).toMatchObject({ intent: 'post_job' });
+    expect(await intentOf('I was just asking about leaks and peeling')).toBe('post_job');
+    expect(await intentOf('I was just asking about leaks and peeling around the edges')).toBe('post_job');
+    expect(await intentOf('I was just asking about leaks and the seal is peeling now')).toBe('complaint');
+  });
+
+  it('dates a fault by the timing that follows it, so a present fault beside a future visit is reported', async () => {
+    expect(await intentOf('The bath seal you are coming to inspect next month is already peeling')).toBe(
+      'complaint',
+    );
+    expect(await intentOf('The bath seal is already peeling and might spread by next month')).toBe(
+      'complaint',
+    );
+    const future = await routeOf(
+      'Could you open a workmanship claim if the tap is covered for parts and leaks heavily again next month?',
+    );
+    expect(future).toMatchObject({ intent: 'post_job' });
+    expect(future).not.toHaveProperty('claimClarify');
+  });
+
+  it('hands a fault she reports outright on at once, beside a request that alone would be asked about', async () => {
+    const both = await routeOf(
+      'The tap is already leaking. Could you open a workmanship claim if the tap is covered for parts and leaks heavily again this year?',
+    );
+    expect(both).toMatchObject({ intent: 'complaint', caseId: 'case:finished' });
+    expect(both).not.toHaveProperty('claimClarify');
+    expect(await routeOf(UNCLEAR)).toMatchObject({ intent: 'post_job', claimClarify: true });
+  });
+
   it('asks once, on the finished job, when the fault word has no wording that dates it ("leaks heavily again")', async () => {
     expect(
       await routeOf(

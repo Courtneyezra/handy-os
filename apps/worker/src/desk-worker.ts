@@ -833,10 +833,10 @@ export async function sendClaimQuestion(
     if (result.duplicate) {
       const first = result.turnId;
       result = await send(':again');
-      // The replacement is on its way once it is sent or still in flight: the first try's card is closed then,
-      // for a replacement that settles later closes only its own card, and a failing one raises its own.
-      if (result.outcome === 'sent' || result.outcome === 'pending' || result.outcome === 'unknown')
-        await clearUnsent(first);
+      // One recovery stays for the question. Once the replacement went, is in flight (it settles later and
+      // closes only its own card) or failed (it raised its own card), the first try's card is closed; a refused
+      // replacement raised none, so the first stays.
+      if (result.outcome !== 'refused') await clearUnsent(first);
     }
   }
   if (result.outcome === 'sent') return 'sent';
