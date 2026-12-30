@@ -217,7 +217,6 @@ import {
   failCheckout,
   loadCheckout,
   InvoiceExistsError,
-  invoiceBalance,
   invoicePdfTokenOfJob,
   businessOfInvoicePdfToken,
   loadInvoicePdf,
@@ -233,7 +232,7 @@ import {
   ServiceAddressRequiredError,
   recordPaymentRequested,
   recordProviderFee,
-  settleBalancePayment,
+  applyBalanceOutcome,
   refundCustomer,
   expireCheckout,
   type DocumentStore,
@@ -3221,52 +3220,20 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
           );
         return result.recorded ? 'refunded' : 'already_refunded';
       }
-      if (balanceId && event.type === 'payment.failed') {
-        // A failed balance payment is Ben's to chase (WP9; PRD 26): the card names the job and stage.
-        const [invoice] = await scope.tx
-          .select({ jobId: invoices.jobId })
-          .from(invoices)
-          .where(and(eq(invoices.businessId, businessId), eq(invoices.id, balanceId)))
-          .for('update');
-        const outstanding = invoice ? (await invoiceBalance(scope, balanceId)).outstandingPence : 0;
-        if (invoice && outstanding > 0)
-          await raisePaymentFailed(scope, {
-            jobId: invoice.jobId,
-            stage: 'balance',
-            amountPence: outstanding,
-            paymentKey: event.reference,
-            by: PROVIDER_ACTOR,
-            at: event.occurredAt,
-          });
-        else if (invoice)
-          await clearPaymentFailed(scope, {
-            jobId: invoice.jobId,
-            stage: 'balance',
-            by: PROVIDER_ACTOR,
-            at: event.occurredAt,
-          });
-        return 'failed';
-      }
-      if (balanceId && event.type === 'payment.expired') return 'expired';
       if (balanceId) {
-        const settled = await settleBalancePayment(scope, {
+        // A failed balance payment is Ben's to chase (WP9; PRD 26): the card names the job and stage.
+        const balance = await applyBalanceOutcome(scope, {
           invoiceId: balanceId,
           by: PROVIDER_ACTOR,
-          provider: payments.name,
-          payment: balancePayment,
+          at: event.occurredAt,
+          event:
+            event.type === 'payment.failed'
+              ? { kind: 'failed' }
+              : event.type === 'payment.expired'
+                ? { kind: 'expired' }
+                : { kind: 'succeeded', provider: payments.name, payment: balancePayment },
         });
-        const [invoice] = await scope.tx
-          .select({ jobId: invoices.jobId, status: invoices.status })
-          .from(invoices)
-          .where(and(eq(invoices.businessId, businessId), eq(invoices.id, balanceId)));
-        if (invoice?.status === 'paid')
-          await clearPaymentFailed(scope, {
-            jobId: invoice.jobId,
-            stage: 'balance',
-            by: PROVIDER_ACTOR,
-            at: event.occurredAt,
-          });
-        return settled.outcome;
+        return balance.outcome === 'settled' ? balance.settlement.outcome : balance.outcome;
       }
       if (event.type === 'payment.expired') {
         const [checkout] = await scope.tx

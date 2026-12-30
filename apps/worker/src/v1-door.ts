@@ -79,7 +79,6 @@ import {
   postcodeLocations,
   CaseFileConflictError,
   allContactStops,
-  clearPaymentFailed,
   createCaseFile,
   liftStop,
   checkPersonMessage,
@@ -89,7 +88,6 @@ import {
   markCaseScoped,
   openCaseFileOf,
   raiseAddressMissing,
-  raisePaymentFailed,
   raiseAddressOutsideQuote,
   raiseNoBookableDates,
   openEnquiryJob,
@@ -119,7 +117,7 @@ import {
   openCheckout,
   pricedLinesOfQuote,
   recordPaymentRequested,
-  settleBalancePayment,
+  applyBalanceOutcome,
   settleCheckout,
   createFakePaymentProvider,
   memoryObjectStore,
@@ -3304,31 +3302,30 @@ export function createV1Door(
           // The provider's payment stays pending, as Stripe's does after a declined try, so the same
           // link can still be paid: only the report of the failure arrives.
           await withBusiness(db, business, async (scope) => {
-            const { outstandingPence } = await invoiceBalance(scope, invoice.id);
-            if (outstandingPence === 0) throw new Error('nothing is owed on the invoice to fail to pay');
-            await raisePaymentFailed(scope, {
-              jobId,
-              stage: 'balance',
-              amountPence: outstandingPence,
-              paymentKey: reference,
+            const result = await applyBalanceOutcome(scope, {
+              invoiceId: invoice.id,
               by: PAYMENT_PROVIDER,
               at: now(),
+              event: { kind: 'failed' },
             });
+            if (result.outcome === 'failed' && result.card === 'cleared')
+              throw new Error('nothing is owed on the invoice to fail to pay');
           });
           return;
         }
         payments.settlePayment(reference, now());
         const payment = await payments.getPayment(reference);
         await withBusiness(db, business, async (scope) => {
-          const settled = await settleBalancePayment(scope, {
+          const result = await applyBalanceOutcome(scope, {
             invoiceId: invoice.id,
             by: PAYMENT_PROVIDER,
-            provider: payments.name,
-            payment,
+            at: now(),
+            event: { kind: 'succeeded', provider: payments.name, payment },
           });
-          if (settled.outcome !== 'recorded') throw new Error(`the balance was ${settled.outcome}`);
-          if (settled.payment.invoicePaid)
-            await clearPaymentFailed(scope, { jobId, stage: 'balance', by: PAYMENT_PROVIDER, at: now() });
+          if (result.outcome !== 'settled' || result.settlement.outcome !== 'recorded')
+            throw new Error(
+              `the balance was ${result.outcome === 'settled' ? result.settlement.outcome : result.outcome}`,
+            );
         });
         return;
       }
