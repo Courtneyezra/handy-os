@@ -200,8 +200,6 @@ export interface DecisionLogEntry {
   caseId: string;
   agent: AgentName;
   action: string;
-  /** The skill that acted; null on a decision recorded before skills existed. */
-  skill: SkillId | null;
   tool: AgentTool | null;
   args: Record<string, string | number | boolean>;
   /** Null once erasure removed it. */
@@ -295,7 +293,6 @@ export async function readDecisionLog(scope: BusinessScope, caseFileId: string):
       caseId: caseFileId,
       agent: payload.agent,
       action: payload.action,
-      skill: payload.skill ?? null,
       tool: payload.tool,
       args: payload.arguments as Record<string, string | number | boolean>,
       rationale: words.get(payload.decisionId) ?? null,
