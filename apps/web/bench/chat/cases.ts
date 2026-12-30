@@ -21,13 +21,23 @@ export interface CaseRow {
 const options = (values: string[]) =>
   values.map((v) => `<option value="${escapeHtml(v)}">${escapeHtml(v)}</option>`).join('');
 
-export function renderMarkForm(config: CaseConfig, turn: number): string {
+/**
+ * `pre` is the check a step opens the form with. A check that needs a skill or tool is ticked only when
+ * the step's own is on the list, so a step the case cannot name never saves a check about another.
+ */
+export function renderMarkForm(
+  config: CaseConfig,
+  turn: number,
+  pre?: { id: string; value?: string },
+): string {
   const ticks = config.ticks
     .map((t) => {
+      const list = t.needs === 'skill' ? config.skills : config.tools;
+      const picked = pre?.id === t.id && (!t.needs || (pre.value !== undefined && list.includes(pre.value)));
       const pick = t.needs
-        ? `<select data-pick="${t.id}" aria-label="${escapeHtml(t.label)}">${options(t.needs === 'skill' ? config.skills : config.tools)}</select>`
+        ? `<select data-pick="${t.id}" aria-label="${escapeHtml(t.label)}">${options(list).replace(`value="${escapeHtml(picked ? pre!.value! : '')}"`, (m) => `${m} selected`)}</select>`
         : '';
-      return `<label class="tick"><input type="checkbox" data-tick="${t.id}"> ${escapeHtml(t.label)}</label>${pick}`;
+      return `<label class="tick"><input type="checkbox" data-tick="${t.id}"${picked ? ' checked' : ''}> ${escapeHtml(t.label)}</label>${pick}`;
     })
     .join('');
   return `<form method="dialog" data-turn="${turn}"><h3>Mark turn ${turn} bad</h3>

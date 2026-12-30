@@ -1,6 +1,7 @@
 import { readMarkForm, renderCases, renderMarkForm, type CaseConfig } from './cases';
 import { renderTimeline, type TimelineRow } from './inspector';
 import { renderTurns, turnsOf, type RecordedInspection } from './turns';
+import { renderTrace, type TraceView } from './trace';
 /** Local messaging bench: the customer's WhatsApp, driven against the real intake. */
 interface Message {
   id: string;
@@ -62,7 +63,10 @@ let selectedJourney: JourneyResult | null = null;
 let selectedPath = 0;
 let traceHtml = '';
 // Staff read the turn view by default; the raw timeline stays behind Full trace.
-let traceMode: 'turns' | 'full' = 'turns';
+let traceMode: 'turns' | 'timeline' | 'full' = 'turns';
+let timelineTurn = 0;
+let timelineView: TraceView = 'lanes';
+let openStep: string | null = null;
 
 const time = (iso: string) =>
   new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
@@ -156,22 +160,25 @@ async function refresh() {
   const rows = selectedJourney?.paths[selectedPath]?.timeline ?? s.timeline;
   const recorded = selectedJourney?.paths[selectedPath]?.inspection ?? s.inspection;
   const intro = `<p>${selectedJourney ? 'Scripted golden journey' : 'Synthetic customer journey'} · ${rows.length} steps · ${s.inspection.coverage.complete ? 'all retained spans' : `${s.inspection.coverage.droppedSpans} spans dropped`}. Channel times use the customer clock; spans use execution time.</p>`;
+  const source = JSON.stringify(
+    selectedJourney ? { journey: selectedJourney.id, path: selectedPath } : { phone: recorded.customer },
+  );
   const view =
     traceMode === 'turns'
-      ? intro +
-        renderTurns(
-          turnsOf(recorded),
-          JSON.stringify(
-            selectedJourney
-              ? { journey: selectedJourney.id, path: selectedPath }
-              : { phone: recorded.customer },
-          ),
-        )
-      : intro +
-        renderTimeline(rows) +
-        `<h3>Handyman's phone (${esc(s.handyman.phone)})</h3>${s.handyman.messages.map(row).join('') || '<div class="row">nothing yet</div>'}` +
-        `<h3>Other outbound</h3>${s.otherOutbound.map(row).join('') || '<div class="row">nothing</div>'}` +
-        `<h3>Calls placed</h3><pre>${esc(JSON.stringify(s.calls, null, 2))}</pre>`;
+      ? intro + renderTurns(turnsOf(recorded), source)
+      : traceMode === 'timeline'
+        ? intro +
+          renderTrace(recorded, turnsOf(recorded), {
+            turn: timelineTurn,
+            view: timelineView,
+            step: openStep,
+            source,
+          })
+        : intro +
+          renderTimeline(rows) +
+          `<h3>Handyman's phone (${esc(s.handyman.phone)})</h3>${s.handyman.messages.map(row).join('') || '<div class="row">nothing yet</div>'}` +
+          `<h3>Other outbound</h3>${s.otherOutbound.map(row).join('') || '<div class="row">nothing</div>'}` +
+          `<h3>Calls placed</h3><pre>${esc(JSON.stringify(s.calls, null, 2))}</pre>`;
   if (view !== traceHtml) {
     const opened = new Set(
       Array.from($('trace').querySelectorAll<HTMLDetailsElement>('details[open]')).map((d) => d.dataset.row),
@@ -394,7 +401,12 @@ void loadJourneys();
 
 for (const button of document.querySelectorAll<HTMLButtonElement>('[data-trace-mode]'))
   button.addEventListener('click', () => {
-    traceMode = button.dataset.traceMode === 'full' ? 'full' : 'turns';
+    traceMode =
+      button.dataset.traceMode === 'full'
+        ? 'full'
+        : button.dataset.traceMode === 'timeline'
+          ? 'timeline'
+          : 'turns';
     for (const b of document.querySelectorAll<HTMLButtonElement>('[data-trace-mode]'))
       b.setAttribute('aria-pressed', String(b === button));
     traceHtml = '';
@@ -412,6 +424,22 @@ async function loadCases(): Promise<CaseConfig> {
 void loadCases().catch((error: unknown) => {
   $('cases').textContent = String(error);
 });
+// The timeline's own controls: pick a turn, a view or a step, then draw again.
+$('trace').addEventListener('click', (e) => {
+  const target = e.target as HTMLElement;
+  const pick = target.closest<HTMLElement>(
+    '[data-turn-pick],[data-trace-view],[data-span],[data-close-step]',
+  );
+  if (!pick) return;
+  if (pick.dataset.turnPick) {
+    timelineTurn = Number(pick.dataset.turnPick);
+    openStep = null;
+  } else if (pick.dataset.traceView) timelineView = pick.dataset.traceView as TraceView;
+  else if (pick.dataset.span) openStep = pick.dataset.span;
+  else openStep = null;
+  traceHtml = '';
+  void refresh();
+});
 $('trace').addEventListener('click', (e) => {
   const button = (e.target as HTMLElement).closest<HTMLElement>('[data-mark]');
   if (!button) return;
@@ -420,7 +448,11 @@ $('trace').addEventListener('click', (e) => {
   const dialog = $<HTMLDialogElement>('markDialog');
   void loadCases().then(
     (config) => {
-      dialog.innerHTML = renderMarkForm(config, turn);
+      dialog.innerHTML = renderMarkForm(
+        config,
+        turn,
+        button.dataset.tick ? { id: button.dataset.tick, value: button.dataset.tickValue } : undefined,
+      );
       const form = dialog.querySelector('form')!;
       const error = form.querySelector('.mark-error')!;
       const save = form.querySelector<HTMLButtonElement>('button[type=submit]')!;
