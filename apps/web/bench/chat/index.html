@@ -359,6 +359,200 @@
         padding: 1px 10px;
         font-size: 12px;
       }
+      .chat-strip {
+        display: flex;
+        gap: 4px;
+        overflow-x: auto;
+        padding: 4px 0 8px;
+      }
+      .chat-strip .blk {
+        display: flex;
+        flex-direction: column;
+        min-width: 74px;
+        text-align: left;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: #fff;
+        color: #111b21;
+        padding: 6px 8px;
+        font-size: 12px;
+      }
+      .chat-strip .blk[aria-pressed='true'] {
+        outline: 2px solid #14213d;
+      }
+      .chat-strip .blk.error {
+        background: #fde8e6;
+        border-color: #b3261e;
+      }
+      .chat-strip .blk.flag {
+        background: #fef3c7;
+        border-color: #d98e04;
+      }
+      .tl-scroll {
+        overflow-x: auto;
+        background: #fff;
+        color: #111b21;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        margin: 6px 0;
+      }
+      .tl-inner {
+        min-width: 720px;
+        padding: 8px;
+        font-size: 12px;
+      }
+      .axis,
+      .wf-total {
+        display: flex;
+        justify-content: space-between;
+        color: #546e7a;
+        padding-left: 148px;
+      }
+      .wf-total {
+        padding-left: 0;
+        border-top: 1px solid var(--line);
+        margin-top: 6px;
+        padding-top: 6px;
+      }
+      .lane {
+        display: flex;
+        align-items: center;
+        border-top: 1px solid #eceff1;
+        height: 34px;
+      }
+      .lane-name {
+        flex: 0 0 148px;
+        font-weight: 600;
+        position: sticky;
+        left: 0;
+        background: #fff;
+        z-index: 2;
+      }
+      .lane-track {
+        position: relative;
+        flex: 1;
+        height: 22px;
+      }
+      .lane .bar {
+        position: absolute;
+        top: 0;
+        height: 22px;
+        min-width: 6px;
+        overflow: hidden;
+        white-space: nowrap;
+        border: 0;
+        border-radius: 4px;
+        background: #14213d;
+        color: #fff;
+        font-size: 11px;
+        text-align: left;
+        padding: 0 4px;
+      }
+      .lane .bar.flag,
+      .wf-row.flag .wf-track i {
+        background: #f5a623;
+        color: #1a1a1a;
+      }
+      .lane .bar.error,
+      .wf-row.error .wf-track i,
+      .lane .mk.error {
+        background: #b3261e;
+        color: #fff;
+      }
+      .lane .mk {
+        position: absolute;
+        top: 3px;
+        width: 12px;
+        height: 12px;
+        transform: rotate(45deg) translateX(-4px);
+        background: #f5a623;
+        border: 1px solid #1a1a1a;
+      }
+      .wf-row {
+        display: grid;
+        grid-template-columns: 240px 1fr 64px 64px;
+        align-items: center;
+        gap: 6px;
+        height: 26px;
+        cursor: pointer;
+      }
+      .wf-name {
+        position: sticky;
+        left: 0;
+        background: #fff;
+        z-index: 2;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .wf-track {
+        position: relative;
+        height: 10px;
+        background: #f3f5f6;
+      }
+      .wf-track i {
+        position: absolute;
+        top: 0;
+        height: 10px;
+        min-width: 3px;
+        background: #14213d;
+      }
+      .wf-ms,
+      .wf-cost {
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+      }
+      .story {
+        background: #fff;
+        color: #111b21;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        padding: 10px 10px 10px 32px;
+      }
+      .step-detail .turn-head {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      .step-detail .cost {
+        margin-left: auto;
+      }
+      .story .step-link {
+        display: inline;
+        background: none;
+        border: 0;
+        padding: 3px 0;
+        text-align: left;
+        font: inherit;
+        color: inherit;
+        text-decoration: underline dotted;
+        cursor: pointer;
+      }
+      .step-detail {
+        background: #fff;
+        color: #111b21;
+        border: 1px solid #14213d;
+        border-radius: 10px;
+        padding: 10px 12px;
+      }
+      .step-detail pre {
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        max-height: 260px;
+        overflow: auto;
+        margin: 2px 0 8px;
+      }
+      .step-detail .flagged {
+        color: #7c4a03;
+        border-left: 3px solid #f5a623;
+        padding-left: 8px;
+      }
+      .dropped {
+        background: #fde8e6;
+        color: #b3261e;
+        border-left: 3px solid #b3261e;
+        padding: 6px 8px;
+      }
       #markDialog {
         max-width: 480px;
         width: calc(100% - 32px);
@@ -469,6 +663,9 @@
             <p id="journeyStatus">Synthetic customers only. Expand any step to see the full record.</p>
             <div class="modes" role="group" aria-label="Inspector view">
               <button type="button" class="amber" data-trace-mode="turns" aria-pressed="true">Turns</button>
+              <button type="button" class="amber" data-trace-mode="timeline" aria-pressed="false">
+                Timeline
+              </button>
               <button type="button" class="amber" data-trace-mode="full" aria-pressed="false">
                 Full trace
               </button>
