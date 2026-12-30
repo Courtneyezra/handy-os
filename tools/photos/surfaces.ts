@@ -2,6 +2,8 @@ import {
   API_ROUTES,
   FounderBookings,
   GrowthDraftsView,
+  JobSheet,
+  OpsMetricsView,
   PagePreviewLink,
   PageRecordsView,
   MyLandlordView,
@@ -286,6 +288,39 @@ const group = (opened: number, booked: number, signals: [number, number, number]
   };
 };
 const plain = (opened: number, booked: number) => group(opened, booked, [0, 0, 0]);
+// The fixture's booked job inside its free hour to hand back, since no fixture records a claim.
+const HAND_BACK_JOB = (f: Fixture) => ({
+  [`/v1/jobs/${f.dashboard.jobs.worktop}`]: (answer: unknown) =>
+    JobSheet.parse({ ...(answer as object), handBackUntil: '2099-01-01T10:00:00.000Z' }),
+});
+
+// The weekly figures of who got the jobs, with a week of invented counts under the strategy it ended with.
+const ALLOCATION_WEEK = {
+  strategy: 'full_days',
+  recruiting: [
+    { subCategory: 'plumbing_minor', area: 'NG5', jobs: 1, jobIds: ['11111111-1111-4111-8111-111111111111'] },
+  ],
+  measures: [
+    {
+      key: 'full_days',
+      label: 'Handyman days paid at the aim or more',
+      value: 4,
+      unit: 'days',
+      jobIds: ['22222222-2222-4222-8222-222222222222'],
+    },
+    { key: 'handed_back', label: 'Jobs handed back', value: 1, unit: 'jobs', jobIds: [] },
+    { key: 'drive_minutes', label: 'Driving minutes per job', value: null, unit: 'minutes', jobIds: [] },
+  ],
+};
+const ALLOCATION_FIGURES = {
+  [API_ROUTES.opsMetrics.path]: (answer: unknown) =>
+    OpsMetricsView.parse({
+      ...(answer as object),
+      allocation: ALLOCATION_WEEK,
+      allocationTrend: [{ from: '2026-12-14', to: '2026-12-20', ...ALLOCATION_WEEK }],
+    }),
+};
+
 // The founder's Waiting for your yes and live pages, with an invented page draft and one live page, since no
 // fixture drafts anything. The answers are parsed by the contracts the screen reads them with.
 const GROWTH_DRAFT_ID = '5b1c0f4e-7d1e-4a55-9a52-1f6f3f1c2a10';
@@ -566,6 +601,22 @@ export const SURFACES: Record<string, Shot[]> = {
     }),
     // The handyman login's booked job.
     { name: 'job', person: 'handyman', path: (f) => `/jobs/${f.dashboard.jobs.worktop}` },
+    // The same job inside its free hour to hand back, then asked to confirm.
+    {
+      name: 'job-hand-back',
+      person: 'handyman',
+      path: (f) => `/jobs/${f.dashboard.jobs.worktop}`,
+      changes: HAND_BACK_JOB,
+      tall: true,
+    },
+    {
+      name: 'job-hand-back-confirm',
+      person: 'handyman',
+      path: (f) => `/jobs/${f.dashboard.jobs.worktop}`,
+      changes: HAND_BACK_JOB,
+      press: ['Hand the job back'],
+      tall: true,
+    },
   ],
   'founder-pages': [
     ...as('owner', FOUNDER_OWN),
@@ -577,6 +628,14 @@ export const SURFACES: Record<string, Shot[]> = {
       tall: true,
     },
     ...as('owner', FOUNDER_OTHER),
+    {
+      name: 'metrics-allocation',
+      person: 'owner',
+      path: () => '/desk/metrics',
+      changes: ALLOCATION_FIGURES,
+      open: ['full days'],
+      tall: true,
+    },
     ...light(as('owner', { ...FOUNDER_OWN, ...FOUNDER_OTHER })),
   ],
   // The growth drafts panel alone, so its pictures can be retaken without the rest of the founder's screens.

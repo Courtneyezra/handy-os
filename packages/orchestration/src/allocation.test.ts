@@ -174,6 +174,7 @@ describe('a picked day', () => {
 async function openClaim(
   slot: 'am' | 'pm' | 'full_day' = 'pm',
   day = THURSDAY,
+  minutes = 60,
 ): Promise<{ jobId: string; claimId: string }> {
   const jobId = await jobAt(NEW_JOB, 'NG5 2AB');
   const claimId = randomUUID();
@@ -185,7 +186,7 @@ async function openClaim(
       status: 'open',
       day,
       slot,
-      minutes: 60,
+      minutes,
       openedAt: NOW,
     });
     await appendEvent(scope, {
@@ -245,6 +246,24 @@ describe('the Feed alert', () => {
     // Bea works Sherwood on the morning of this Tuesday; Ann's day is empty.
     await lead(await jobAt(SHERWOOD, 'NG5 1AA', 60), people.bea, { day: '2026-11-17', slot: 'am' });
     expect(ourAlerts(await alerts(await openClaim('full_day', '2026-11-17')))).toEqual([people.ann]);
+  });
+
+  // Intent: HAO-1369 first-alert-against-the-actual-held-place: the place the job already holds in his diary is not
+  // asked to leave room it was made without, so the one holding the whole afternoon still hears first.
+  it('makes the handyman who holds the claimed afternoon the pick, though it fills his afternoon', async () => {
+    await strategy('full_days');
+    await setting('allocation.head_start_minutes', 10);
+    const day = '2026-11-23';
+    const claim = await openClaim('pm', day, 240);
+    await inBusiness((scope) =>
+      holdSlot(
+        scope,
+        { jobId: claim.jobId, contractorPartyId: people.bea, day, slot: 'pm', minutes: 240, by: BY },
+        NOW,
+      ),
+    );
+    await shut(people.ann, day);
+    expect(ourAlerts(await alerts(claim))).toEqual([people.bea]);
   });
 
   // Intent: plan card, first alert "to someone who can take it": a flexible claim's days are the ones the
@@ -432,6 +451,11 @@ describe('the handyman who last worked at a home', () => {
 const shut = (partyId: string, day: string) =>
   inBusiness((scope) => setTypedDay(scope, { partyId, day, isAvailable: false, by: BY }, NOW));
 
+const reopen = (partyId: string, day: string) =>
+  inBusiness((scope) =>
+    setTypedDay(scope, { partyId, day, isAvailable: true, by: BY }, new Date(NOW.getTime() + 60_000)),
+  );
+
 // Intent: HAO-876 "at the property, or for its landlord": another home of the same landlord counts.
 describe('the handyman who last worked for the same landlord', () => {
   it('is read from a finished job at another home the same manager keeps', async () => {
@@ -562,8 +586,16 @@ describe('a handyman shutting a booked day', () => {
       kind: 'moved',
       partyId: people.ann,
     });
+    const inHour = new Date(NOW.getTime() + 10 * 60_000);
+    // Intent: HAO-1369 a-hand-back-needs-a-reachable-next-owner: with the one other handyman's day shut, nobody
+    // could take the job back up, so it stays with him and nothing changes.
+    await expect(
+      inBusiness((scope) => dropClaim(scope, { jobId, contractorPartyId: people.ann }, inHour)),
+    ).rejects.toMatchObject({ refusal: 'no_next_owner' });
+    expect(await holder(jobId)).toBe(people.ann);
+    await reopen(people.bea, '2026-12-03');
     const handedBack = await inBusiness((scope) =>
-      dropClaim(scope, { jobId, contractorPartyId: people.ann }, new Date(NOW.getTime() + 10 * 60_000)),
+      dropClaim(scope, { jobId, contractorPartyId: people.ann }, inHour),
     );
     // Inside the free hour: no bar, and the job is up to claim again on its own date.
     expect(handedBack.barredUntil).toBeNull();
@@ -641,6 +673,7 @@ describe('a handyman shutting a booked day', () => {
       readFeed(scope, { partyId: people.ann, plays: true }, {}, { store: memoryObjectStore() }),
     ).finally(() => vi.useRealTimers());
     expect(feed.posts.some((post) => post.id === postId)).toBe(false);
+    await reopen(people.bea, '2026-12-08');
     const handedBack = await inBusiness((scope) =>
       dropClaim(scope, { jobId, contractorPartyId: people.ann }, inside),
     );
@@ -886,6 +919,62 @@ describe('the allocation week', () => {
     expect(by('days_to_first_date')).toMatchObject({ value: null, jobIds: [] });
   });
 
+  // Intent: HAO-1369 accepted-later-visits-stay-in-measured-pay: a later visit the customer accepted extra work
+  // for is a worked day of the same payout, and it is expected: one never seen leaves the pay unmeasured.
+  it('keeps an accepted later visit in the measured pay when it was seen, and not when it was missed', async () => {
+    const WEEK = { start: new Date('2027-10-03T23:00:00Z'), end: new Date('2027-10-10T23:00:00Z') };
+    const laterVisit = (jobId: string, day: string) =>
+      inBusiness(async (scope) => {
+        const id = randomUUID();
+        const quote = await draftTestQuote(
+          scope,
+          jobId,
+          [{ title: 'Fit a second shelf', category: 'carpentry', pricePence: 6_000 }],
+          NOW,
+        );
+        await scope.tx.insert(schema.extraWork).values({
+          id,
+          businessId: scope.businessId,
+          jobId,
+          quoteVersionId: quote.versionId,
+          lineKey: 'extra-1',
+          status: 'accepted',
+          minutes: 120,
+          bookedMinutes: 60,
+          acceptedBy: people.ann,
+          visitDays: [day],
+          visitSlot: 'am',
+          visitMinutes: 120,
+        });
+        await appendEvent(scope, {
+          type: 'extra.work_accepted',
+          actor: BY,
+          subjectId: id,
+          payload: { quoteVersionId: randomUUID(), visit: { day, slot: 'am', minutes: 120 } },
+          idempotencyKey: `allocation-test:later:${id}`,
+          occurredAt: NOW,
+          jobId,
+        });
+      });
+    const seen = await jobAt(TEST_CENTRE, 'NG1 1AJ');
+    await lead(seen, people.ann, { day: '2027-10-05', slot: 'am' });
+    await laterVisit(seen, '2027-10-06');
+    await tap(seen, people.ann, 'arrived', '2027-10-05T08:00:00Z');
+    await tap(seen, people.ann, 'arrived', '2027-10-06T08:00:00Z');
+    await tap(seen, people.ann, 'complete', '2027-10-06T10:00:00Z');
+    await statement(seen, people.ann, 20_000);
+    const week = await inBusiness((scope) => allocationWeek(scope, WEEK, NOW));
+    expect(week.measures.find((m) => m.key === 'pay_per_handyman_day')).toMatchObject({ value: 10_000 });
+    // The same job with the later visit's day never seen is not measured.
+    const missed = await jobAt(TEST_CENTRE, 'NG1 1AK');
+    await lead(missed, people.ann, { day: '2027-10-07', slot: 'am' });
+    await laterVisit(missed, '2027-10-08');
+    await tap(missed, people.ann, 'arrived', '2027-10-07T08:00:00Z');
+    await statement(missed, people.ann, 20_000);
+    const again = await inBusiness((scope) => allocationWeek(scope, WEEK, NOW));
+    expect(again.measures.find((m) => m.key === 'pay_per_handyman_day')!.jobIds).not.toContain(missed);
+  });
+
   it('names the strategy that stood at the end of the week and leaves an empty week null', async () => {
     const early = await inBusiness((scope) =>
       allocationWeek(
@@ -943,6 +1032,19 @@ describe('the strategy order for a booking at once', () => {
     ];
     const ordered = await inBusiness((scope) => orderPlacesByStrategy(scope, jobId, offered, NOW));
     expect(ordered.map((p) => p.day)).toEqual(['2026-11-18', THURSDAY]);
+  });
+
+  // Intent: HAO-1369 exact-slot-ranking: a place is ranked only where the booking check itself would accept it, so
+  // an evening nobody works, which claiming refuses, is last under Soonest however early its day.
+  it('puts an evening the booking check refuses after a later place it accepts, under Soonest', async () => {
+    const jobId = await jobAt(NEW_JOB, 'NG5 2AB');
+    await strategy('soonest');
+    const offered = [
+      { day: THURSDAY, slot: 'evening' as const, minutes: 60 },
+      { day: '2026-11-18', slot: 'pm' as const, minutes: 60 },
+    ];
+    const ordered = await inBusiness((scope) => orderPlacesByStrategy(scope, jobId, offered, NOW));
+    expect(ordered.map((p) => p.slot)).toEqual(['pm', 'evening']);
   });
 
   it('keeps whom each offered day was priced for when a stored version is read back', () => {

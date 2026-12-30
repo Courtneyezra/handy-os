@@ -362,12 +362,32 @@ describe('handing a job back from the day', () => {
     const day = await screen.findByRole('region', { name: 'On the day' });
     expect(within(day).getByText(/and there is no penalty/)).toBeVisible();
     await userEvent.click(within(day).getByRole('button', { name: 'Hand the job back' }));
+    expect(within(day).getByRole('alert')).toHaveTextContent(/It is free until/);
+    await userEvent.click(within(day).getByRole('button', { name: 'Yes, hand it back' }));
     await waitFor(() =>
       expect(
         calls.some((call) => call.path === `/v1/feed/jobs/${JOB_ID}/drop` && call.method === 'POST'),
       ).toBe(true),
     );
     expect(await within(day).findByText(/Handed back/)).toBeVisible();
+  });
+
+  it('names the real deadline and the cost when the sheet was open past it', async () => {
+    const { calls } = renderApp({
+      at,
+      answers: {
+        ...base(),
+        ...answer('jobSheet', { ...booked, handBackUntil: '2020-01-01T10:00:00.000Z' }, { jobId: JOB_ID }),
+        ...answer('feedJobDrop', { jobId: JOB_ID, handedBack: true }, { jobId: JOB_ID }),
+      },
+    });
+    const day = await screen.findByRole('region', { name: 'On the day' });
+    await userEvent.click(within(day).getByRole('button', { name: 'Hand the job back' }));
+    expect(within(day).getByRole('alert')).toHaveTextContent(
+      /ended at .*last in line for new jobs for 7 days/,
+    );
+    await userEvent.click(within(day).getByRole('button', { name: 'Keep the job' }));
+    expect(calls.some((call) => call.path.endsWith('/drop'))).toBe(false);
   });
 
   it('shows no way back once the sheet has no hour', async () => {

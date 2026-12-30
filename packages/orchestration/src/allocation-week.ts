@@ -13,7 +13,7 @@ import { schema, type BusinessScope } from '@handy-os/db';
 import { and, eq, gte, inArray, isNotNull, lt, lte } from 'drizzle-orm';
 import { readDayPlanSettings } from './settings';
 
-const { bookings, events, jobClaims, payments, payouts, settingVersions } = schema;
+const { bookings, events, extraWork, jobClaims, payments, payouts, settingVersions } = schema;
 /** A lone visit this short or shorter is the small visit the plan's floor guards against: three hours. */
 export const LONE_VISIT_MINUTES = 180;
 
@@ -133,9 +133,11 @@ export async function allocationWeek(
     const key = `${t.jobId}:${t.partyId}`;
     if (!firstArrivalOf.has(key) || t.at < firstArrivalOf.get(key)!.at) firstArrivalOf.set(key, t);
   }
-  // How many days each handyman was booked on a job, to tell whether every one of them was observed.
-  const bookedDaysOf = new Map<string, number>();
+  // The days each handyman was to work a job, to tell whether every one of them was observed: his
+  // booked days and the later visits he accepted extra work for.
+  const expectedDaysOf = new Map<string, Set<string>>();
   if (firstArrivalOf.size) {
+    const jobsSeen = [...new Set([...firstArrivalOf.values()].map((t) => t.jobId))];
     const booked = await scope.tx
       .select({ jobId: bookings.jobId, partyId: bookings.contractorPartyId, days: bookings.days })
       .from(bookings)
@@ -143,22 +145,43 @@ export async function allocationWeek(
         and(
           eq(bookings.businessId, scope.businessId),
           eq(bookings.status, 'confirmed'),
-          inArray(bookings.jobId, [...new Set([...firstArrivalOf.values()].map((t) => t.jobId))]),
+          inArray(bookings.jobId, jobsSeen),
         ),
       );
-    for (const b of booked) {
+    const later = await scope.tx
+      .select({ jobId: extraWork.jobId, days: extraWork.visitDays })
+      .from(extraWork)
+      .where(
+        and(
+          eq(extraWork.businessId, scope.businessId),
+          eq(extraWork.status, 'accepted'),
+          inArray(extraWork.jobId, jobsSeen),
+        ),
+      );
+    const planned = booked.map((b) => ({ ...b, days: [...b.days] }));
+    for (const visit of later)
+      for (const b of booked.filter((x) => x.jobId === visit.jobId))
+        planned.push({ jobId: b.jobId, partyId: b.partyId, days: visit.days ?? [] });
+    for (const b of planned) {
       const first = firstArrivalOf.get(`${b.jobId}:${b.partyId}`);
       if (!first) continue;
-      bookedDaysOf.set(`${b.jobId}:${b.partyId}`, b.days.length);
+      const payee = `${b.jobId}:${b.partyId}`;
+      const expected = expectedDaysOf.get(payee) ?? new Set<string>();
+      for (const day of b.days) expected.add(day);
+      expectedDaysOf.set(payee, expected);
       const done = all.find(
-        (t) => t.step === 'complete' && t.jobId === b.jobId && t.partyId === b.partyId && t.at >= first.at,
+        (t) =>
+          t.step === 'complete' &&
+          t.jobId === b.jobId &&
+          t.partyId === b.partyId &&
+          t.at >= first.at &&
+          b.days.includes(t.day),
       );
-      // Only the day he tapped complete is observed work after the one arrival; the booked days between
-      // are not evidence he attended, so they are left out rather than invented.
+      // Only the day he tapped complete is observed work after the one arrival; the days between are
+      // not evidence he attended, so they are left out rather than invented.
       if (!done) continue;
-      const last = done.day;
       for (const day of b.days) {
-        if (day <= first.day || day !== last) continue;
+        if (day <= first.day || day !== done.day) continue;
         const key = `${b.jobId}:${b.partyId}:${day}`;
         if (!arrivals.has(key)) arrivals.set(key, { ...first, day, at: done.at });
       }
@@ -224,7 +247,7 @@ export async function allocationWeek(
       const worked = workedDaysOf.get(`${jobId}:${d.partyId}`)?.length || 1;
       // A booked day with no arrival or completion tap is not known to be worked or not: the payout
       // cannot be shared out over the days seen, so the day has no measured pay.
-      if (worked < (bookedDaysOf.get(`${jobId}:${d.partyId}`) ?? worked)) return null;
+      if (worked < (expectedDaysOf.get(`${jobId}:${d.partyId}`)?.size ?? worked)) return null;
       return statement / worked;
     };
     const shares = d.jobIds.map(share);

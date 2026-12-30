@@ -129,7 +129,7 @@ import { assignLead, bookPaidDay, isTreeJob, releaseLead, stillToSchedule } from
 import { daysFrom, flexibleDays, flexibleThrough, isWeekend, pickableDays } from './flexible';
 import { gapViewFor, pendingGapOf, voidGapOffer } from './gap-offers';
 import { handBackBarEnds, packedOrder, packerSettings, pricedForOf } from './allocation';
-import { packedPlaceOrder, packerFits } from './day';
+import { packedPlaceOrder, packerFits, resolverAccepts } from './day';
 import { clearProgress } from './job-progress';
 import { readHandBackMinutes } from './settings';
 import { supplierPartsFor } from './supplier-orders';
@@ -760,6 +760,25 @@ export async function holdClaimDay(
   const own = await loadJobBooking(scope, jobId);
   if (own?.status === 'confirmed') return null;
   const first = (h: PicksHandyman) => Number(h.partyId === own?.contractorPartyId);
+  // A hold another checkout waits on is that payment's: it neither stands in for this one nor makes
+  // its days sold, so this payment is checked against the diary as a new booking.
+  const ownIsPaid =
+    !!own &&
+    !(
+      claim.checkoutId &&
+      (
+        await scope.tx
+          .select({ id: checkouts.id })
+          .from(checkouts)
+          .where(
+            and(
+              eq(checkouts.businessId, scope.businessId),
+              eq(checkouts.bookingId, own.id),
+              ne(checkouts.id, claim.checkoutId),
+            ),
+          )
+      ).length > 0
+    );
   const eligible = (await eligibleHandymen(scope, jobId, now)).filter(
     (h) => only === undefined || h.partyId === only,
   );
@@ -821,7 +840,7 @@ export async function holdClaimDay(
   for (const { partyId: contractorPartyId } of candidates) {
     const bar = bars.get(contractorPartyId);
     if (bar && bar > bookedStart(day, slot)) continue;
-    const soldDays = paid && contractorPartyId === own?.contractorPartyId ? own.days : undefined;
+    const soldDays = paid && ownIsPaid && contractorPartyId === own?.contractorPartyId ? own.days : undefined;
     // The very place the paid claim already holds is not asked to leave room it was made without.
     const stands =
       soldDays &&
@@ -1747,6 +1766,37 @@ export async function handBackUntilOf(
   return claim?.handBackUntil ?? null;
 }
 
+/** Whether another handyman could take the claim's day: eligible, not barred, accepted by the booking check. */
+async function nextOwnerReachable(
+  scope: BusinessScope,
+  claim: ClaimRow,
+  leaving: string,
+  now: Date,
+): Promise<boolean> {
+  const gaveBack = new Set(
+    (
+      await scope.tx
+        .select({ partyId: jobClaims.contractorPartyId })
+        .from(jobClaims)
+        .where(
+          and(
+            eq(jobClaims.businessId, scope.businessId),
+            eq(jobClaims.jobId, claim.jobId),
+            eq(jobClaims.status, 'dropped'),
+          ),
+        )
+    ).map((row) => row.partyId),
+  );
+  const packer = await packerSettings(scope);
+  for (const { partyId } of await eligibleHandymen(scope, claim.jobId, now)) {
+    if (partyId === leaving || gaveBack.has(partyId)) continue;
+    if (await barredUntil(scope, partyId, now, packer)) continue;
+    if (await resolverAccepts(scope, partyId, claim.jobId, claim.day, claim.minutes, claim.slot, now))
+      return true;
+  }
+  return false;
+}
+
 /**
  * He gives back a job he holds from a claim. Handed back within the time a payment's booking gave him,
  * it goes back up on the same day with no bar, and Ben is alerted only if it stays unclaimed; a
@@ -1778,6 +1828,9 @@ export async function dropClaim(
     : [];
   const startsAt = booking?.startsAt ?? new Date(`${claim.day}T08:00:00Z`);
   const handedBack = mayHandBack(claim, now);
+  // A free hand-back to nobody would only drop the customer's day on Ben: the job stays his.
+  if (handedBack && !(await nextOwnerReachable(scope, claim, input.contractorPartyId, now)))
+    throw new PicksRefusal('no_next_owner');
   const bars =
     !handedBack && startsAt.getTime() - now.getTime() <= CLAIM_DROP_BAR_WITHIN_HOURS * HOUR
       ? new Date(now.getTime() + CLAIM_DROP_BAR_DAYS * DAY)
@@ -2401,6 +2454,7 @@ export async function choosePicksAlerts(
         {
           ...base,
           onDay: claim.day,
+          accept: claim.slot,
           ...(claim.slot === 'am' || claim.slot === 'pm' ? { slot: claim.slot } : {}),
         },
       );
@@ -2408,16 +2462,13 @@ export async function choosePicksAlerts(
       // one claiming and transferring run, so a handyman it would refuse never gets the head start.
       for (const [partyId, fit] of fits) {
         if (fit.bandRank === null) continue;
-        const taken = await bookingFits(
+        const taken = await resolverAccepts(
           scope,
-          {
-            id: randomUUID(),
-            days: [claim.day],
-            firstDay: claim.day,
-            slot: claim.slot,
-            minutes: claim.minutes,
-          },
           partyId,
+          input.jobId,
+          claim.day,
+          claim.minutes,
+          claim.slot,
           now,
         );
         if (!taken) fits.set(partyId, { ...fit, bandRank: null, firstDay: null, places: [] });

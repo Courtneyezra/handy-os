@@ -72,6 +72,7 @@ export const PICKS_HANDYMAN_REFUSALS = [
   'finished',
   'asked_today',
   'outside_hours',
+  'no_next_owner',
 ] as const;
 export type PicksHandymanRefusal = (typeof PICKS_HANDYMAN_REFUSALS)[number];
 

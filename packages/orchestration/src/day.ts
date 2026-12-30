@@ -35,8 +35,10 @@ import {
   type DriveTable,
 } from '@handy-os/domain';
 import {
+  bookingFits,
   capacityOverDays,
   dayFits,
+  SLOT_CAPACITY_MIN,
   dayHalves,
   HALF_DAYS,
   halfCapacity,
@@ -53,6 +55,7 @@ import {
 import { loadFlexConfig } from '@handy-os/quoting';
 import { packedOrder, packerSettings } from './allocation';
 import { and, eq, gt, inArray, isNull, or } from 'drizzle-orm';
+import { randomUUID } from 'node:crypto';
 import {
   MATCH_HORIZON_DAYS,
   compareTimeframeDays,
@@ -552,10 +555,20 @@ async function homeVisitWork(scope: BusinessScope, partyId: string, now: Date): 
   });
 }
 
-async function diaryOf(scope: BusinessScope, partyId: string, now: Date): Promise<DayCapacity[]> {
+async function diaryOf(
+  scope: BusinessScope,
+  partyId: string,
+  now: Date,
+  ignoreBookingId?: string,
+): Promise<DayCapacity[]> {
   return capacityOverDays(
     scope,
-    { contractorPartyId: partyId, from: ukDay(now), days: MATCH_HORIZON_DAYS },
+    {
+      contractorPartyId: partyId,
+      from: ukDay(now),
+      days: MATCH_HORIZON_DAYS,
+      ...(ignoreBookingId ? { ignoreBookingId } : {}),
+    },
     now,
   );
 }
@@ -615,6 +628,11 @@ export interface PlaceWindow {
   through?: string;
   excluded?: readonly string[];
   slot?: HalfDay;
+  /**
+   * Keep only a place the booking check itself accepts for this part of the day (any part that fits
+   * when none is named), the check claiming and transferring run, with the job's own hold set aside.
+   */
+  accept?: boolean | DiarySlot;
   /** The minutes the place needs where they differ from the job's (a claim's own minutes). */
   minutes?: number;
   /** The strategy the caller already read, so one decision never mixes two settings reads. */
@@ -622,6 +640,54 @@ export interface PlaceWindow {
 }
 
 type PackerStrategy = Exclude<AllocationStrategy, 'as_built'>;
+
+async function ownBookingOf(scope: BusinessScope, jobId: string): Promise<string | undefined> {
+  const [own] = await scope.tx
+    .select({ id: schema.bookings.id })
+    .from(schema.bookings)
+    .where(
+      and(
+        eq(schema.bookings.businessId, scope.businessId),
+        eq(schema.bookings.jobId, jobId),
+        inArray(schema.bookings.status, ['held', 'confirmed']),
+      ),
+    );
+  return own?.id;
+}
+
+/**
+ * Whether the booking check accepts `minutes` on `day` for him: in the named part of the day, or in
+ * any whole part that can hold them. The job's own held or confirmed booking is set aside, as it is
+ * when that same place is claimed or transferred. Work past one day is left to the diary's own read.
+ */
+export async function resolverAccepts(
+  scope: BusinessScope,
+  partyId: string,
+  jobId: string,
+  day: string,
+  minutes: number,
+  slot: DiarySlot | undefined,
+  now: Date,
+): Promise<boolean> {
+  if (minutes > SLOT_CAPACITY_MIN.full_day) return true;
+  const own = await ownBookingOf(scope, jobId);
+  const slots: DiarySlot[] = slot
+    ? [slot]
+    : minutes > SLOT_CAPACITY_MIN.am
+      ? ['full_day']
+      : ['am', 'pm', 'evening'];
+  for (const one of slots)
+    if (
+      await bookingFits(
+        scope,
+        { id: own ?? randomUUID(), days: [day], firstDay: day, slot: one, minutes },
+        partyId,
+        now,
+      )
+    )
+      return true;
+  return false;
+}
 
 /**
  * His best day for this job: the smallest gap to the aim, then the smaller added drive. With a
@@ -640,7 +706,12 @@ async function bestFit(
   window: PlaceWindow = {},
 ): Promise<BestFit> {
   const others = await loadOpenWork(scope, partyId, now, settings.dayAimPence, candidate.jobId);
-  const diary = await diaryOf(scope, partyId, now);
+  // Placing this job's own held or confirmed place is not asked to leave room it was made without.
+  const own =
+    window.accept !== undefined && window.accept !== false
+      ? await ownBookingOf(scope, candidate.jobId)
+      : undefined;
+  const diary = await diaryOf(scope, partyId, now, own);
   const utilisation = forwardUtilisation(diary, others, now);
   const none: BestFit = {
     aimGapPence: Number.MAX_SAFE_INTEGER,
@@ -674,6 +745,21 @@ async function bestFit(
     const existing = packedDays.find((item) => item.day === day.day)?.jobs.map(toStop) ?? [];
     const score = insertionScore(existing, toStop(candidate), drive, settings, shapeOf(day, now));
     if (!score.fits) continue;
+    if (
+      strategy &&
+      window.accept !== undefined &&
+      window.accept !== false &&
+      !(await resolverAccepts(
+        scope,
+        partyId,
+        candidate.jobId,
+        day.day,
+        candidate.durationMinutes,
+        window.accept === true ? undefined : window.accept,
+        now,
+      ))
+    )
+      continue;
     // An empty day adds the whole round trip, not nothing.
     const added = existing.length
       ? score.addedDriveMinutes
@@ -750,8 +836,8 @@ export async function packerFits(
   const settings = await readDayPlanSettings(scope);
   const pays = await paysFor(scope, jobId, partyIds, facts.durationMinutes, settings.dayAimPence);
   const shared = { ...options, deadline: options.deadline ?? routingDeadline() };
-  const { onDay, from, through, excluded, slot } = options;
-  const window: PlaceWindow = { onDay, from, through, excluded, slot };
+  const { onDay, from, through, excluded, slot, accept } = options;
+  const window: PlaceWindow = { onDay, from, through, excluded, slot, accept };
   const strategy = options.strategy ?? (await packerSettings(scope))?.strategy;
   if (!strategy) return fits;
   for (const partyId of partyIds) {
@@ -769,6 +855,9 @@ export async function packerFits(
   }
   return fits;
 }
+
+const diarySlotOf = (slot: string | undefined): DiarySlot | undefined =>
+  slot === 'am' || slot === 'pm' || slot === 'full_day' || slot === 'evening' ? slot : undefined;
 
 /**
  * Candidate places (a day and a part of it) in the order the active strategy would book them: each
@@ -800,6 +889,7 @@ export async function packedPlaceOrder<P extends { day: string; slot?: string; m
       from: days[0]!,
       through: days[days.length - 1]!,
       strategy,
+      accept: true,
     });
     weighed = places.map((place) => {
       const here = [...fits.values()].flatMap((fit) => fit.places.filter((p) => p.day === place.day));
@@ -820,6 +910,7 @@ export async function packedPlaceOrder<P extends { day: string; slot?: string; m
           slot: halves(place),
           minutes: place.minutes,
           strategy,
+          accept: diarySlotOf(place.slot) ?? true,
         });
         const here = [...fits.values()].flatMap((fit) => fit.places);
         const best = bestPlace(here, strategy);
