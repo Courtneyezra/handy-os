@@ -32,7 +32,7 @@ import {
   type PushProvider,
 } from '@handy-os/comms';
 import type { ModelClient } from '@handy-os/agents';
-import { queueMaxAttempts, quotePagePath, systemActor } from '@handy-os/contracts';
+import { queueMaxAttempts, quotePagePath, systemActor, type GrowthDrafter } from '@handy-os/contracts';
 import { enqueueJob, withBusiness, type BusinessScope, type Database } from '@handy-os/db';
 import {
   CHECKOUT_CLOCK,
@@ -83,6 +83,7 @@ import {
   sendGasCardRenewal,
   clearGrowthPreview,
   lapseGrowthDraft,
+  runGrowthWeek,
 } from '@handy-os/orchestration';
 import {
   retryBookingConfirmation,
@@ -166,6 +167,10 @@ export interface HandlerDependencies {
   callSummaries?: ModelClient;
   /** Writes quote follow-ups for the customer. Without it the approved fixed words go. */
   quoteFollowUps?: ModelClient;
+  /** Words the pages and offers the growth skill drafts each week. Absent, the week drafts nothing. */
+  growthDrafter?: GrowthDrafter;
+  /** The time the growth week reads once it holds the diary locks. Absent, the real clock. */
+  clock?: () => Date;
   /** The photo description route, for extra work a handyman photographed. */
   describeMedia?: FoundWorkDeps['describe'];
   /**
@@ -201,6 +206,8 @@ export function queueHandlers({
   describeMedia,
   callSummaries,
   quoteFollowUps,
+  growthDrafter,
+  clock = () => new Date(),
   quoteMessage,
   leadNudges,
   scopedCase,
@@ -831,6 +838,22 @@ export function queueHandlers({
       withBusiness(db, { businessId: work.businessId }, (scope) =>
         lapseGrowthDraft(scope, work.payload.draftId, now),
       ),
+    'growth.weekly': async (work, now) => {
+      if (!growthDrafter) return { outcome: 'skipped' as const };
+      const week = await runGrowthWeek(
+        db,
+        { businessId: work.businessId },
+        {
+          now,
+          runOn: work.payload.runOn,
+          drafter: growthDrafter,
+          clock,
+          ...(work.claim ? { assertCurrent: (scope) => work.claim!.assertCurrent(scope) } : {}),
+        },
+      );
+      // A week that drafted nothing, or was switched off, did nothing the decision record should show.
+      return { ...week, outcome: week.drafted.length ? ('drafted' as const) : ('nothing' as const) };
+    },
     'desk_score.nightly': (work, now) =>
       nightlyDeskScore(db, { businessId: work.businessId }, now, work.payload.day),
     'growth.preview_clear': (work, now) =>

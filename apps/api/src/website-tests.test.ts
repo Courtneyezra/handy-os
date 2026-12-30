@@ -132,7 +132,7 @@ describe('the founder starts, stops and locks a website page test', () => {
   });
 
   it('shows on the founder’s settings page what runs, and the value the editor starts from', async () => {
-    const viewer = { actor: 'system:test', mayCosign: () => false };
+    const viewer = { actor: 'system:test', mayCosign: () => false, may: () => false };
     const setting = await withBusiness(t.db, seeded.second, (scope) =>
       founderSetting(scope, 'website_page_tests', viewer),
     );

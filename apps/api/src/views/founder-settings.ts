@@ -7,7 +7,9 @@
 import {
   callRuleWords,
   emojiRuleWords,
+  FOUNDER_SETTING_CAPABILITY,
   FOUNDER_SETTING_GROUPS,
+  type Capability,
   FOUNDER_SETTINGS,
   isFounderSettingEditId,
   QUOTE_PAGE_EXPERIMENT_NAMES,
@@ -153,6 +155,12 @@ async function statements(
         ? `Quotes of ${pounds(rules.callThresholdPence)} or more offer a call`
         : 'Quotes offer no call',
       facts: [{ label: 'Big job from', value: pounds(rules.callThresholdPence) }],
+    },
+    growth_drafts: {
+      summary:
+        stored.get('growth.drafting') === true
+          ? 'On: the agent drafts a page and an offer each week for your yes'
+          : 'Off: nothing is drafted until you switch it on',
     },
     ring_line: {
       summary: rules.ringLinePence
@@ -335,10 +343,18 @@ async function changedByLabel(scope: BusinessScope, actor: string): Promise<stri
   return actor.startsWith('system:') ? 'The system' : actor;
 }
 
+/** Whether the viewer holds the right a setting needs beyond reading it. */
+export const mayEdit = (settingId: string, viewer: SettingsViewer): boolean => {
+  const needed = FOUNDER_SETTING_CAPABILITY[settingId];
+  return needed === undefined || viewer.may(needed);
+};
+
 /** Who is looking: whether they may co-sign a waiting change is theirs to know. */
 export interface SettingsViewer {
   actor: string;
   mayCosign: (signer: CosignSigner) => boolean;
+  /** Whether they hold a capability: a setting may need more than `settings.manage`. */
+  may: (capability: Capability) => boolean;
 }
 
 /** A waiting change as the queue and the settings page show it. */
@@ -437,7 +453,10 @@ export async function founderSettings(
       source: it.source ?? (entry.keys.length === 0 ? 'code' : own.length ? 'set' : 'default'),
       summary: it.summary,
       facts: it.facts ?? [],
-      edit: isFounderSettingEditId(entry.id) ? await currentEdit(scope, entry.id) : null,
+      edit:
+        isFounderSettingEditId(entry.id) && mayEdit(entry.id, viewer)
+          ? await currentEdit(scope, entry.id)
+          : null,
       pending: waiting.has(entry.id) ? await proposalView(scope, waiting.get(entry.id)!, viewer) : null,
       lastChange: latest
         ? {

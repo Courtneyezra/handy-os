@@ -79,6 +79,7 @@ import {
   revokeRole,
   type AuthIdentity,
 } from '@handy-os/identity';
+import { growthDraftingOn, setGrowthDrafting } from '@handy-os/orchestration';
 import { addTestHandyman, addTestJob } from '@handy-os/orchestration/testing';
 import {
   DEFAULT_QUOTE_PAGE,
@@ -2981,7 +2982,7 @@ describe('the 8am brief, the handymen, and the founder’s week', () => {
     ]);
     const setting = (view: typeof before, id: string) =>
       view.groups.flatMap((group) => group.settings).find((s) => s.id === id)!;
-    expect(before.groups.flatMap((group) => group.settings)).toHaveLength(24);
+    expect(before.groups.flatMap((group) => group.settings)).toHaveLength(25);
     // The captain's floor for tagging spam, 10 Dec 2026: 70%.
     expect(setting(before, 'spam_floor')).toMatchObject({
       source: 'default',
@@ -3149,6 +3150,48 @@ describe('the 8am brief, the handymen, and the founder’s week', () => {
       });
       expect((await settingOf('pay_share')).edit).toEqual(share);
     } finally {
+      await withBusiness(t.db, business, (scope) => revokeRole(scope, admin));
+    }
+  });
+
+  // HAO-1300: Growth drafts starts weekly paid model calls, so only who may approve a growth draft turns it on.
+  it('lets the owner switch Growth drafts on and refuses an admin the preview, the save and the control', async () => {
+    const business = seeded.second;
+    const path = (preview: boolean) => `/v1/founder/settings/growth_drafts${preview ? '/preview' : ''}`;
+    const post = (as: 'owner' | 'operator', body: unknown, preview: boolean) =>
+      ask(path(preview), { as, in: business, method: 'POST', body });
+    const admin = { partyId: business.parties.operator, role: 'admin' as const, by: systemActor('test') };
+    await withBusiness(t.db, business, (scope) => assignRole(scope, admin));
+    try {
+      const adminView = await read('founderSettings', { as: 'operator', in: business });
+      expect(
+        adminView.groups.flatMap((g) => g.settings).find((s) => s.id === 'growth_drafts')!.edit,
+      ).toBeNull();
+      expect((await post('operator', { enabled: true }, true)).status).toBe(403);
+      expect(
+        (await post('operator', { edit: { enabled: true }, previewKey: 'x', reason: 'on' }, false)).status,
+      ).toBe(403);
+
+      const ownerView = await read('founderSettings', { as: 'owner', in: business });
+      expect(ownerView.groups.flatMap((g) => g.settings).find((s) => s.id === 'growth_drafts')!.edit).toEqual(
+        {
+          enabled: false,
+        },
+      );
+      const previewed = API_ROUTES.founderSettingPreview.response.parse(
+        await (await post('owner', { enabled: true }, true)).json(),
+      );
+      const saved = await post(
+        'owner',
+        { edit: { enabled: true }, previewKey: previewed.previewKey, reason: 'Try weekly drafts' },
+        false,
+      );
+      expect(saved.status).toBe(200);
+      expect(await withBusiness(t.db, business, (scope) => growthDraftingOn(scope))).toBe(true);
+    } finally {
+      await withBusiness(t.db, business, (scope) =>
+        setGrowthDrafting(scope, false, systemActor('test'), new Date()),
+      );
       await withBusiness(t.db, business, (scope) => revokeRole(scope, admin));
     }
   });

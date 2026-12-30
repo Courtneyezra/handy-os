@@ -54,7 +54,6 @@ export {
   release as releaseBooking,
   JobAlreadyBookedError,
   loadJobBooking,
-  lockDiary,
   lockedBooking,
   openMoveOf,
   recordImportedBooking,
@@ -265,7 +264,13 @@ export {
 } from './abilities';
 export { JobNotFoundError, holdsNeededSkill, jobNeeds, normaliseSkill, type JobNeeds } from './job-needs';
 export { priorityWithheldOn } from './priority';
-export { eligibleForJob, vettedHandymen, type EligibleHandyman, type VettedHandyman } from './vetting';
+export {
+  eligibleForJob,
+  possibleHandymen,
+  vettedHandymen,
+  type EligibleHandyman,
+  type VettedHandyman,
+} from './vetting';
 export {
   addWorkingMinutes,
   callCalendar,
@@ -306,3 +311,6 @@ export {
 
 export { keptToTenantDays, quoteDiary, QUOTE_DATES_AHEAD } from './quote-diary';
 export { accreditationsOf, currentGasCards, gasWorkOn, type CheckedGasCard } from './gas-card';
+
+export { lockCapacity } from './capacity-lock';
+export { lockBusinessDays, lockDiary } from './diary-lock';

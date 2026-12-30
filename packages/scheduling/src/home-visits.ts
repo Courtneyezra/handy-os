@@ -11,7 +11,7 @@ import {
   type HomeVisitRefusal,
   type HomeVisitSlot,
 } from '@handy-os/contracts';
-import { appendEvent, enqueueJob, schema, type BusinessScope } from '@handy-os/db';
+import { appendEvent, enqueueJob, lockBusinessCapacity, schema, type BusinessScope } from '@handy-os/db';
 import {
   HOME_VISIT_DAYS_OFFERED,
   HOME_VISIT_FIRST_DAYS_AHEAD,
@@ -19,7 +19,7 @@ import {
   HOME_VISIT_PLAN_AHEAD_DAYS,
 } from '@handy-os/domain';
 import { and, asc, desc, eq, isNotNull, isNull, lte, sql, type SQLWrapper } from 'drizzle-orm';
-import { lockDiary } from './bookings';
+import { lockDiary } from './diary-lock';
 import { distanceMiles } from './distance';
 import { capacityOverDays, heldHomeVisits } from './resolver';
 import { addDays, ukDay, weekdayOf } from './uk-time';
@@ -251,6 +251,10 @@ export async function bookHomeVisit(
   input: { visitId: string; day: string; slot: HomeVisitSlot; by: Actor },
   now: Date = new Date(),
 ): Promise<void> {
+  // The business capacity lock comes first, before the visit row and any diary, for a direct booking and the
+  // clock's batch alike. The growth save takes it before its diaries too, so a visit that falls through its
+  // visitors in preference order cannot wait on a diary the save holds while the save waits on one it holds.
+  await lockBusinessCapacity(scope);
   const visit = await lockHomeVisit(scope, input.visitId);
   if (visit.status === 'done' || visit.startedAt) throw new HomeVisitRefused('not_open');
   if (visit.status === 'booked' && visit.day === input.day && visit.slot === input.slot) return;
@@ -377,6 +381,9 @@ const PLANNER = systemActor('home_visit_planner');
  * a visit never booked: one whose day was taken back is picked again by a person.
  */
 export async function bookDueHomeVisits(scope: BusinessScope, now: Date = new Date()): Promise<number> {
+  // Held before the due rows are read, so a direct booking of one of them cannot hold its row while this batch
+  // waits on a diary, and the rows read are the ones still planned once it is held.
+  await lockBusinessCapacity(scope);
   const due = await scope.tx
     .select()
     .from(homeVisits)

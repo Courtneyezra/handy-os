@@ -7,6 +7,7 @@ import { isUuid, type Actor } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { and, eq, isNull } from 'drizzle-orm';
 import { availabilityVouchDays } from './availability-settings';
+import { lockBusinessDays, lockDiary } from './diary-lock';
 import { isEnglandBankHoliday } from './bank-holidays';
 import { standingDayPublishable } from './standing-availability';
 import { isDay, weekdayOf } from './uk-time';
@@ -52,6 +53,7 @@ export async function setStandingDay(
   now: Date = new Date(),
 ): Promise<{ patternId: string }> {
   checkParty(input.partyId);
+  await lockDiary(scope, input.partyId);
   if (!Number.isInteger(input.dayOfWeek) || input.dayOfWeek < 0 || input.dayOfWeek > 6)
     throw new TypeError('dayOfWeek is 0 (Sunday) to 6 (Saturday)');
   checkWindow(input.startTime, input.endTime);
@@ -171,6 +173,7 @@ export async function setTypedEvening(
   now: Date = new Date(),
 ): Promise<{ exceptionId: string }> {
   checkParty(input.partyId);
+  await lockDiary(scope, input.partyId);
   checkDay(input.day);
   const { hours } = await dayAsItStands(scope, input, now);
   return setTypedDay(
@@ -195,6 +198,7 @@ export async function setTypedDay(
   now: Date = new Date(),
 ): Promise<{ exceptionId: string }> {
   checkParty(input.partyId);
+  await lockDiary(scope, input.partyId);
   checkDay(input.day);
   const hasWindow = input.startTime !== undefined || input.endTime !== undefined;
   if (hasWindow && !input.isAvailable) throw new TypeError('a day he cannot work has no hours');
@@ -264,6 +268,7 @@ export async function clearTypedDay(
   now: Date = new Date(),
 ): Promise<{ cleared: boolean }> {
   checkParty(input.partyId);
+  await lockDiary(scope, input.partyId);
   checkDay(input.day);
   const [row] = await scope.tx
     .update(availabilityExceptions)
@@ -307,6 +312,7 @@ export async function blockDate(
   now: Date = new Date(),
 ): Promise<{ blockedDateId: string; blocked: boolean }> {
   checkDay(input.day);
+  await lockBusinessDays(scope);
   const [held] = await scope.tx
     .select({ id: blockedDates.id })
     .from(blockedDates)
@@ -340,6 +346,7 @@ export async function unblockDate(
   now: Date = new Date(),
 ): Promise<{ unblocked: boolean }> {
   checkDay(input.day);
+  await lockBusinessDays(scope);
   const [row] = await scope.tx
     .update(blockedDates)
     .set({ liftedAt: now, liftedBy: input.by })
@@ -375,6 +382,7 @@ export async function importStandingDay(
   now: Date = new Date(),
 ): Promise<{ patternId: string; imported: boolean }> {
   checkParty(input.partyId);
+  await lockDiary(scope, input.partyId);
   if (!Number.isInteger(input.dayOfWeek) || input.dayOfWeek < 0 || input.dayOfWeek > 6)
     throw new TypeError('dayOfWeek is 0 (Sunday) to 6 (Saturday)');
   checkWindow(input.startTime, input.endTime);

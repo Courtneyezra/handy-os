@@ -2,7 +2,9 @@
 // puts the next Monday's run on the queue, and each run puts the following Monday's on before it reads,
 // so one failed week does not end the clock. A job delivered twice runs the week once.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { partyActor } from '@handy-os/contracts';
 import { readSettingHistory, withBusiness } from '@handy-os/db';
+import { setGrowthDrafting } from '@handy-os/orchestration';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -77,5 +79,25 @@ describe('the weekly clock', () => {
     );
     expect(again.report).toEqual(first.report);
     expect(await versions()).toBe(1);
+  });
+
+  // HAO-1300: the growth skill wakes after the measuring agent's run, once for its Monday, and only while it is on.
+  it('queues the growth skill’s weekly wake for the same Monday only while the founder has it on', async () => {
+    const business = seeded.second;
+    const growth = () =>
+      t.admin<{ dedupe_key: string }>(
+        `select dedupe_key from queue.jobs where business_id = $1 and type = 'growth.weekly' order by dedupe_key`,
+        [business.businessId],
+      );
+    // Off: the measuring run is on the record and no growth wake is queued.
+    await weeklyMeasuringAgent(t.db, business, new Date('2026-12-21T06:05:00Z'), '2026-12-21');
+    expect(await growth()).toEqual([]);
+    // On: the same Monday's run, delivered again, queues its wake, once however often it is delivered.
+    await withBusiness(t.db, business, (scope) =>
+      setGrowthDrafting(scope, true, partyActor(business.parties.owner), new Date('2026-12-21T06:10:00Z')),
+    );
+    await weeklyMeasuringAgent(t.db, business, new Date('2026-12-21T06:45:00Z'), '2026-12-21');
+    await weeklyMeasuringAgent(t.db, business, new Date('2026-12-21T06:50:00Z'), '2026-12-21');
+    expect(await growth()).toEqual([{ dedupe_key: 'growth.weekly:2026-12-21' }]);
   });
 });

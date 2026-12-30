@@ -624,6 +624,12 @@ export const QUEUE_REGISTRY = {
    */
   'desk_score.nightly': { payload: z.strictObject({ day: z.iso.date() }), maxAttempts: 3 },
   'measuring_agent.weekly': { payload: z.strictObject({ runOn: z.iso.date() }), maxAttempts: 3 },
+  /**
+   * The growth skill's weekly wake, named for the Monday of the measuring agent's run it follows: the
+   * measuring agent's handler queues it once its run is on the record. A run with `growth.drafting`
+   * off drafts nothing.
+   */
+  'growth.weekly': { payload: z.strictObject({ runOn: z.iso.date() }), maxAttempts: 3 },
   /** A growth draft's fourteen days are up: it lapses unless the founder answered it. Queued at the draft's deadline. */
   'growth.draft_lapse': { payload: z.strictObject({ draftId: id }) },
   /** A founder's preview link has expired: the unsaved words kept for it are deleted. Queued at the link's expiry. */

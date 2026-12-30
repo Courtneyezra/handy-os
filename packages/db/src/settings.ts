@@ -11,6 +11,7 @@ import { randomUUID } from 'node:crypto';
 import { settingEntry, type Actor } from '@handy-os/contracts';
 import { and, desc, eq } from 'drizzle-orm';
 import type { BusinessScope } from './client';
+import { CAPACITY_SETTING_KEYS, lockBusinessCapacity } from './capacity-lock';
 import { appendEvent } from './events';
 import { settings, settingVersions } from './schema';
 
@@ -101,6 +102,7 @@ export async function writeSetting(scope: BusinessScope, write: SettingWrite): P
   if (write.value === undefined) throw new TypeError(`setting ${write.key}: a value is required`);
   const reason = write.reason?.trim() || null;
   const at = write.at ?? new Date();
+  if (CAPACITY_SETTING_KEYS.includes(write.key)) await lockBusinessCapacity(scope);
 
   const [found] = await scope.tx
     .select({

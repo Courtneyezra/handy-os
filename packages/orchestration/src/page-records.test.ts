@@ -481,8 +481,8 @@ describe('the founder’s preview link', () => {
         )) as unknown as { rows?: { kept: boolean; title: string }[] } & { kept: boolean; title: string }[];
         return (result.rows ?? result)[0]!;
       });
-    const expiring = (await save('Gedling')).id;
-    const answered = (await save('Arnold')).id;
+    const expiring = (await save('Stapleford')).id;
+    const answered = (await save('Hucknall')).id;
     await keep(expiring);
     await keep(answered);
     expect((await stored(expiring)).kept).toBe(true);
@@ -550,7 +550,7 @@ describe('the founder’s preview link', () => {
     const business = seeded.first;
     const { id } = await withBusiness(t.db, business, (scope) =>
       saveGrowthDraft(scope, {
-        draft: longPageDraft('Gedling'),
+        draft: longPageDraft('Calverton'),
         reason: reason([business.jobId]),
         by: agentActor('handy'),
         now: NOW,
@@ -559,23 +559,23 @@ describe('the founder’s preview link', () => {
     );
     const read = (b: SeededBusinesses['first'], draft: string) =>
       withBusiness(t.db, b, (scope) => readPagePreviewDraft(scope, draft, null, NOW));
-    expect(await read(business, id)).toMatchObject({ path: '/nottingham/plumbing/gedling' });
+    expect(await read(business, id)).toMatchObject({ path: '/nottingham/plumbing/calverton' });
     expect(await read(seeded.second, id)).toBeNull();
     expect(await read(business, 'not-an-id')).toBeNull();
 
     // The preview shows the founder's current edit, not the stored words, once it meets the same checks.
     const preview = (b: SeededBusinesses['first'], edit?: GrowthDraftInput) =>
       withBusiness(t.db, b, (scope) => pageDraftForPreview(scope, id, NOW, edit));
-    expect((await preview(business))?.title).toBe('Plumbing repairs in Gedling');
+    expect((await preview(business))?.title).toBe('Plumbing repairs in Calverton');
     expect(
-      (await preview(business, longPageDraft('Gedling', { title: 'Edited, not yet saved' })))?.title,
+      (await preview(business, longPageDraft('Calverton', { title: 'Edited, not yet saved' })))?.title,
     ).toBe('Edited, not yet saved');
-    expect(await preview(seeded.second, longPageDraft('Gedling'))).toBeNull();
-    await expect(preview(business, longPageDraft('Gedling', { city: 'Leicester' }))).rejects.toBeInstanceOf(
+    expect(await preview(seeded.second, longPageDraft('Calverton'))).toBeNull();
+    await expect(preview(business, longPageDraft('Calverton', { city: 'Leicester' }))).rejects.toBeInstanceOf(
       GrowthDraftRefusedError,
     );
     await expect(
-      preview(business, longPageDraft('Gedling', { sections: [{ heading: 'Short', body: 'Brief.' }] })),
+      preview(business, longPageDraft('Calverton', { sections: [{ heading: 'Short', body: 'Brief.' }] })),
     ).rejects.toBeInstanceOf(GrowthDraftRefusedError);
   });
 });

@@ -14,7 +14,7 @@ import {
   type PreparePaperRequest,
   type SetHomeFactsRequest,
 } from '@handy-os/contracts';
-import { appendEvent, enqueueJob, schema, type BusinessScope } from '@handy-os/db';
+import { appendEvent, enqueueJob, lockBusinessCapacity, schema, type BusinessScope } from '@handy-os/db';
 import { homesOf, landlordById, LandlordNotFoundError, LandlordRefusedError } from '@handy-os/identity';
 import { activePlanHomeIds, type ObjectStore, type SignedUpload } from '@handy-os/money';
 import { and, desc, eq, inArray } from 'drizzle-orm';
@@ -322,11 +322,16 @@ export async function setHomeFacts(
     held.dwellingType === input.dwellingType
   )
     return;
+  // A booked home visit's length comes from the let-room count, so a change to it waits for a growth save that
+  // is reading room. A write that leaves the count as read never writes it, so a stale read cannot undo a
+  // correction made since without the lock.
+  const letRoomsChanged = held !== undefined && held.letRooms !== input.letRooms;
+  if (letRoomsChanged) await lockBusinessCapacity(scope);
   await scope.tx
     .update(properties)
     .set({
       bedrooms: input.bedrooms,
-      letRooms: input.letRooms,
+      ...(letRoomsChanged ? { letRooms: input.letRooms } : {}),
       noGas: input.noGas,
       propertyType: input.dwellingType,
     })
@@ -357,6 +362,7 @@ export async function correctLetRooms(
     .where(and(eq(properties.businessId, scope.businessId), eq(properties.id, input.propertyId)));
   if (!held) throw new LandlordNotFoundError();
   if (held.letRooms === input.letRooms) return;
+  await lockBusinessCapacity(scope);
   await scope.tx
     .update(properties)
     .set({ letRooms: input.letRooms })

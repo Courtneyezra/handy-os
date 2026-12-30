@@ -1,0 +1,81 @@
+{
+  "id": "growth-draft-to-paid",
+  "title": "The weekly wake drafts a page and an offer, the founder approves both, and a job from the offer reaches invoice.paid under it",
+  "kind": "capability",
+  "tags": [
+    "growth",
+    "founder"
+  ],
+  "note": "HAO-1300, piece 8 of the skill register. The growth skill is woken by a weekly clock, after the measuring agent's run, while the founder has switched growth.drafting on. Code chooses the trade, place and dates; the drafter only words them. Nothing reaches a customer until the founder approves it, and an approved offer is the live offer in the Offers record, with the gift copied by code. Customer pages never mention AI. Fixture: the business's seeded diary and founder, with the growth skill's drafting switched on and the Offers record empty.",
+  "persona": {
+    "name": "The founder",
+    "about": "The owner, who approves every page and offer the agent drafts and wants more paid jobs from the ones that work."
+  },
+  "fixture": "growth",
+  "stages": [
+    {
+      "id": "drafts-wait-for-the-founder",
+      "title": "The weekly wake drafts a page and an offer, and both wait",
+      "beats": [
+        {
+          "do": "growth_wake",
+          "checkpoints": [
+            {
+              "id": "a-page-and-an-offer-wait",
+              "title": "A page and an offer wait for the founder, each with a reason holding figures, and their words pass the content checks and never mention AI",
+              "growthDrafted": ["page", "offer"],
+              "growthLive": [],
+              "growthWordsClean": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "founder-approves",
+      "title": "The founder approves both",
+      "beats": [
+        {
+          "do": "growth_founder_approves",
+          "draft": "page",
+          "checkpoints": [
+            {
+              "id": "the-page-is-approved",
+              "title": "The page is approved and the offer still waits",
+              "growthDrafted": ["offer"],
+              "growthLive": ["page"]
+            }
+          ]
+        },
+        {
+          "do": "growth_founder_approves",
+          "draft": "offer",
+          "checkpoints": [
+            {
+              "id": "the-offer-is-live",
+              "title": "The offer is in the Offers record, and nothing waits",
+              "growthDrafted": [],
+              "growthLive": ["page", "offer"]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "a-job-is-paid-under-the-offer",
+      "title": "A job from the offer is paid",
+      "beats": [
+        {
+          "do": "growth_offer_job_paid",
+          "checkpoints": [
+            {
+              "id": "the-paid-job-counts-under-the-offer",
+              "title": "The paid job counts under the offer in the skill's next read",
+              "growthPaidUnderOffer": 1
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

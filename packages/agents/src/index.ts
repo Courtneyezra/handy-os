@@ -38,6 +38,7 @@ export * from './quoting/filing-cases';
 export * from './quoting/quote-agent';
 export * from './quote-message';
 export * from './quote-follow-up-writer';
+export * from './growth-drafter';
 export * from './requote';
 export * from './scoping-specialist';
 export * from './scoping-tools';

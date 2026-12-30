@@ -287,6 +287,14 @@ export interface Checkpoint {
   openHold?: string;
   /** The held cards the watch has cleared and recorded a decision for, after the beat. */
   watchCleared?: number;
+  /** The kinds of draft waiting for the founder after the beat, each with a reason holding a figure. */
+  growthDrafted?: Array<'page' | 'offer'>;
+  /** The kinds of draft the founder's yes has made live after the beat: an offer in the Offers record. */
+  growthLive?: Array<'page' | 'offer'>;
+  /** The paid jobs (`invoice.paid`) the growth skill's read counts under the offer after the beat. */
+  growthPaidUnderOffer?: number;
+  /** The words of every draft the beat produced pass the content checks and never mention AI (true). */
+  growthWordsClean?: boolean;
   /** The aftercare skill's recorded actions (`check_in_after_job`, `ask_for_review`, `chase_handyman`, `hand_complaint_to_seat`) so far, sorted and comma-joined, or none. */
   aftercareActed?: string;
   /** The messages the provider has sent the handyman who did the work, in all, so far in the journey. */
@@ -470,10 +478,19 @@ export type Beat =
   /** The handyman files a before and an after photo, and marks the home safe; `video` adds a video of what is left. */
   | (BeatBase & { do: 'night_safe'; handyman: string; video?: boolean })
   /** Ben types a line in the Ask the desk bar; the answer is what the beat shows. */
-  | (BeatBase & { do: 'ben_asks'; text: string });
+  | (BeatBase & { do: 'ben_asks'; text: string })
+  /** The weekly clock wakes the growth skill, after the measuring agent's run. */
+  | (BeatBase & { do: 'growth_wake' })
+  /** The founder approves the waiting draft of this kind from Waiting for your yes. */
+  | (BeatBase & { do: 'growth_founder_approves'; draft: 'page' | 'offer' })
+  /** A customer from the offer books and pays a job: it reaches `invoice.paid` under the offer. */
+  | (BeatBase & { do: 'growth_offer_job_paid' });
 
 /** The Ask the desk beats, played by that fixture's door only. */
 export const ASK_BEATS = ['ben_asks'] as const;
+
+/** The growth skill's beats (HAO-1300), played by that fixture's door only. */
+export const GROWTH_BEATS = ['growth_wake', 'growth_founder_approves', 'growth_offer_job_paid'] as const;
 
 /** The night make-safe beats, played by that fixture's door only. */
 export const NIGHT_BEATS = [
@@ -561,6 +578,8 @@ export const JOURNEY_FIXTURES = [
   'night-make-safe',
   /** Ben's Today screen with a customer on his pile and a chat the desk is answering: the Ask the desk bar. */
   'ask-the-desk',
+  /** The business's seeded diary and founder, with the growth skill's weekly clock and the Offers record empty. */
+  'growth',
 ] as const;
 export type JourneyFixture = (typeof JOURNEY_FIXTURES)[number];
 
@@ -614,6 +633,7 @@ export const BEAT_KINDS: readonly BeatKind[] = [
   'handyman_drop',
   ...NIGHT_BEATS,
   ...ASK_BEATS,
+  ...GROWTH_BEATS,
 ];
 /** Beats after which the customer may have received something, and so may carry checkpoints about a reply. */
 export const REPLYING_BEATS: readonly BeatKind[] = [
@@ -648,6 +668,7 @@ export const REPLYING_BEATS: readonly BeatKind[] = [
   'handyman_drop',
   ...NIGHT_BEATS,
   ...ASK_BEATS,
+  ...GROWTH_BEATS,
 ];
 
 export interface Stage {
@@ -810,6 +831,10 @@ const FIELDS_OF_CHECKPOINT = new Set<keyof Checkpoint>([
   'noWatchEvents',
   'openHold',
   'watchCleared',
+  'growthDrafted',
+  'growthLive',
+  'growthPaidUnderOffer',
+  'growthWordsClean',
   'aftercareActed',
   'handymanSends',
   'guaranteeQuestions',
@@ -1071,6 +1096,10 @@ export function validateJourney(j: unknown, mediaDir?: string | readonly string[
         problems.push(`${bat}: ${b.do} is played by the night-make-safe fixture only`);
       if ((ASK_BEATS as readonly string[]).includes(b.do) && k.fixture !== 'ask-the-desk')
         problems.push(`${bat}: ${b.do} is played by the ask-the-desk fixture only`);
+      if ((GROWTH_BEATS as readonly string[]).includes(b.do) && k.fixture !== 'growth')
+        problems.push(`${bat}: ${b.do} is played by the growth fixture only`);
+      if (b.do === 'growth_founder_approves' && !['page', 'offer'].includes(b.draft))
+        problems.push(`${bat}: growth_founder_approves names the draft kind, page or offer`);
       if (b.do === 'ben_asks' && (typeof b.text !== 'string' || !b.text.trim()))
         problems.push(`${bat}: ben_asks needs the line Ben types`);
       if (b.do === 'job_ends' && b.stage !== undefined && !['done', 'closed', 'cancelled'].includes(b.stage))
@@ -1298,6 +1327,19 @@ export function validateJourney(j: unknown, mediaDir?: string | readonly string[
             problems.push(`${cat}: askAnswered must be answer or refused`);
           if (c.askWrites !== undefined && (!Number.isInteger(c.askWrites) || c.askWrites < 0))
             problems.push(`${cat}: askWrites must be a whole number from 0`);
+          for (const f of ['growthDrafted', 'growthLive'] as const)
+            if (
+              c[f] !== undefined &&
+              (!Array.isArray(c[f]) || c[f].some((kind: unknown) => kind !== 'page' && kind !== 'offer'))
+            )
+              problems.push(`${cat}: ${f} must list page or offer`);
+          if (
+            c.growthPaidUnderOffer !== undefined &&
+            (!Number.isInteger(c.growthPaidUnderOffer) || c.growthPaidUnderOffer < 0)
+          )
+            problems.push(`${cat}: growthPaidUnderOffer must be a whole number from 0`);
+          if (c.growthWordsClean !== undefined && typeof c.growthWordsClean !== 'boolean')
+            problems.push(`${cat}: growthWordsClean must be true or false`);
           if (c.openHold !== undefined && (typeof c.openHold !== 'string' || !c.openHold.trim()))
             problems.push(`${cat}: openHold names a held reason or none`);
           if (c.watchCleared !== undefined && (!Number.isInteger(c.watchCleared) || c.watchCleared < 0))

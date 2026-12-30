@@ -493,7 +493,7 @@ The Handy agent's growth drafts (a page or an offer, with the figures and jobs t
 At most three wait, and one unanswered for 14 days lapses through the delayed job `growth.draft_lapse`. Every
 save and edit passes the content checks in `@handy-os/contracts` (no typed figure, no AI words, no gas work, no
 multi-trade project, a place and trade the business covers, and for a page enough words of its own to rank). A verdict is kept on the decision record with skill
-`growth` (`readGrowthDecisions` in `@handy-os/desk`) and never feeds the autonomy ladder. Nothing yet drafts a draft. An approved offer
+`growth` (`readGrowthDecisions` in `@handy-os/desk`) and never feeds the autonomy ladder. The weekly run below drafts them. An approved offer
 draft is added to the Offers page through `setOffers` (the API passes its save in), so overlap, a past start and too many
 offers refuse it and a started offer never changes. It carries words, dates and snow only. Its gift terms are copied by
 code from the last Offers version the founder saved (its reason ends `FOUNDER_SAVED_REASON`, or, for a version older
@@ -501,11 +501,64 @@ than the marker, its writer held a role granting `growth.approve` at that moment
 `quoting.welcome_gift`; Ben's edits, later role changes and End now never count. The only placeholder in an offer's words
 is `{minimum}`, filled from the gift, and the setting `marketing.offer_filled_words` records the text and minimum it last filled into each offer's words, so only words still exactly so follow a
 later change of the minimum. A draft's snow is read beside its fields, not inside them, so a browser from before snow still parses them. Approve and Change carry the gift revision the founder saw (`offerGiftRevision`); a
-different gift now refuses with `gift_changed` and records no verdict. A draft not approved by the end of its start day lapses.
-Approving a page publishes it as a page record (`page-records.ts`,
-table `page_records`) in the transaction of the approval: a trade in a city or in a suburb, drawn by the web
-service from the website build's server bundle (see `apps/website/README.md`). A revision of a trade in a city
-approved beside a live page is held (version B) for a page test the who-books screen starts, and is refused
-(`page_test_running`) while that test runs or is locked; any other newer approval replaces the live page. Unpublish (`growth.approve`) takes a page and its held revision down. The founder's preview is a
-signed link, `signPagePreview`, that expires after 48 hours and can show the founder's unsaved edit, which `savePagePreviewEdit` keeps in the draft's row under a short hash the link carries (`pageDraftForPreview` checks it as a saved edit is). The copy is deleted at the link's expiry by its own queued job, `growth.preview_clear` (`clearGrowthPreview`; a replacement link's later expiry keeps its copy past an older job), by the sweep every save and verdict also runs, and when the draft is answered or lapses. The private read of the records (`readPublicPageRecords`) carries the service test as it stands beside the start, so a page is placed by the same stored test its revision was chosen by. Proved in `src/growth-drafts.test.ts`,
-`src/page-records.test.ts` and `apps/worker/src/growth-draft-lapse.test.ts`.
+different gift now refuses with `gift_changed` and records no verdict. A draft not approved by the end of its start day lapses. An approved page publishes its page record (`page-records.ts`). Proved in `src/growth-drafts.test.ts` and `apps/worker/src/growth-draft-lapse.test.ts`.
+
+## The growth skill's weekly run (`growth-skill.ts`)
+
+`growth` is the eleventh skill on the register (piece 8): no job stage, no card kind from Ben's pile, a clock as
+its one wake, the sign-offs as its seat. The queue job `growth.weekly` (`RULE_SKILL` growth) is put on the queue
+for a Monday by the measuring agent's handler once that run is on the record, and only while the setting
+`growth.drafting` is on. The setting is off until the founder switches it on in Founder settings (`growth_drafts`,
+with the preview of what it does, and only for who holds `growth.approve`: the owner, never an admin), which
+writes it through `setGrowthDrafting` and the one settings writer.
+
+Code decides first, the drafter only words it. `runGrowthWeek` is two short transactions with the model calls
+between them: the first chooses, the second takes the growth lock, then confirms the queue's claim, the switch and
+the choice again and saves, so a switch change waits for a save in hand (`setGrowthDrafting` takes the same lock).
+A save that has something to write also takes `lockCapacity` (@handy-os/scheduling) before it reads the diary, and
+reads it at the time it holds the locks (`clock`, read again after the diary locks it waited on, locking any handyman cleared meanwhile), the offer's dates staying as chosen. An offer save takes the Offers lock first (after the growth lock, the order an approval takes them in; an approval takes no capacity lock) and reads the current Offers, so a name or dates the founder saved by hand during the model call stop it. A booking, a held slot, a
+blocked date, a change to a handyman's days, a diary setting, a handyman's profile or vetting, a role grant that lets a handyman answer offers, a home's let-room count or the
+service areas waits for the save, and a save waits for one in hand, so a draft is judged against the room that stands
+when its locks are held and nothing that changes room commits until the draft has. A run with nothing to save (the
+switch off, the week's drafts already won, or no words back) ends before it takes a diary lock, and the prompt-only
+verdict history is read outside the locked save. No lock is held while the model words a draft (proved against a
+real PostgreSQL in `src/growth-capacity-contention.test.ts`).
+Each kind of draft has one receipt per business and week (`growth.weekly:<Monday>:<kind>`), so a replay drafts
+nothing twice, and a switch-off or a booked-up diary while the words are written stops the save. It asks for words only
+for the places the founder has left of the three (a page first), and none when three wait. Code picks the
+trade and place (the most distinct paid jobs, then the most room, among trades the business covers in areas it
+serves) or the dates of an offer, and drafts nothing for a trade or area with no room over the next four weeks
+(`capacityOverDays`; a day has room when one half of it can take a visit), nor an offer when no handyman has room on
+the offer's own dates (each handyman-day counted once, for work covered in a place served); outside the service
+area or the work covered, or already waiting, approved or rejected. A page's words are code's too: the model only
+picks and orders the chosen trade's reviewed work (`GROWTH_TRADE_JOBS`, from the brief's `jobs`), and `composePageFields`
+writes the whole page around it, so a page can promise only that work, in its chosen area. A choice with none of the
+reviewed work saves no page; the content checks still run on what is composed, and on the founder's edits. An offer's words are code's: the model only names it, from a few plain words (`OFFER_NAME_WORDS`), and code
+writes the page and WhatsApp words around the name, so an offer can promise no trade, place or figure. A page or offer
+the founder rejected is refused at save time whatever it is called (a page by trade and place, an offer by its name or
+its words), and a rejected offer holds off the next for four weeks.
+A draft goes through `saveGrowthDraft`, so its content checks, its limit of three and its reason (every figure with
+the job ids that opened it, a job counted once) hold.
+
+`readGrowth` is the skill's `read_growth` tool at auto: paid jobs (`invoice.paid`) by landing page, campaign,
+page-test version (first-touch version tokens, with the test they belong to) and offer, the live and upcoming
+offers, the founder's last 20 verdicts with their reasons, and room by trade and area. It returns counts, labels,
+dates and ids, never a customer's name, contact detail or words. A visitor's first page reads as one of the
+website's own pages, served whether or not a search engine may index them, by the list the website and the contracts share (`website-pages.ts`: `home`, a top-level
+page such as `landlords` (the old `/property-managers` address is the same page) or `tree-surgeon/<town>`, `<city>`, `<city>/<service>` or `<city>/<service>/<suburb>`, each a
+combination the website builds) and a campaign as `<service>-<city>` for a launched city and a service or `<city>`; each is its
+own group, so a service page and its suburb page, or two cities' campaigns, never merge. Anything else, what a visitor
+typed or a city and service the website does not build together included, is `unknown` with its jobs counted and its
+words never echoed. A page draft's figures roll up the
+service pages and campaigns of its own city whose service is for its trade, each job once. An offer is read by an opaque reference
+and a label built from its dates, never the name typed in the Offers editor (which stays on the Offers screen and in a
+job's offer key). A verdict's reason is a
+line code builds from the draft's identity and, for a no only, one plain cause (too like another, money, wording, timing,
+place or work) when the founder's note objects, says exactly one and sets nothing against it (a note that only mentions a subject gets the neutral line). The note
+is free text and so reaches neither the read nor either model prompt, and an approval or a change carries no cause. A plan
+reads the business's areas, handymen and diaries once; an offer's room is a slice of the same four-week read.
+`draft_page` and `draft_offer` stay at approve for good (`CLOSED_AT_APPROVE`): the ladder
+refuses to promote them (`closed_at_approve`) and shows these rows, and `read_growth`'s, as fixed levels with no
+control, and the ladder service refuses to demote them (`fixed_level`) and reads any stored level as the fixed one. Search Console figures join the read when that part lands. Proved in `src/growth-skill.test.ts`,
+`apps/worker/src/growth-weekly.test.ts`, `packages/desk/src/ladder.test.ts` and the signed journey
+`growth-draft-to-paid` (`tools/v1/growth-draft-to-paid.test.ts`).

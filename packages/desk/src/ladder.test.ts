@@ -16,7 +16,14 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import { readDecisionLog, recordAgentDecision, reviewAgentDecision } from './decision-log';
-import { autonomyLevel, demoteAction, promoteAction, readLadder, readLadderDecisions } from './ladder';
+import {
+  autonomyLevel,
+  demoteAction,
+  demoteOnRegression,
+  promoteAction,
+  readLadder,
+  readLadderDecisions,
+} from './ladder';
 import { readReviewByAction, readReviewSample, readReviewThread, recordReview } from './review-capture';
 
 let t: TestDatabase;
@@ -222,6 +229,78 @@ describe('the autonomy ladder, read from the decision log', () => {
     ).rejects.toMatchObject({ code: 'never_agentic' });
     const rung = (await inFirst(readLadder)).find((r) => r.action === 'price.set');
     expect(rung).toMatchObject({ level: 'never', launchLevel: 'never', canPromote: false, canDemote: false });
+  });
+
+  // HAO-1300: the founder approves every growth draft for good, however clean the record.
+  it('never promotes a growth draft past approve, per category or for all, nor reads a saved auto as auto', async () => {
+    for (const action of ['draft_page', 'draft_offer']) {
+      await inFirst((scope) =>
+        decide(scope, {
+          count: 100,
+          action,
+          distinct: true,
+          segment: 'plumbing_minor',
+          verdicts: () => 'approved',
+        }),
+      );
+      for (const segment of ['plumbing_minor', null])
+        await expect(
+          inFirst((scope) => promoteAction(scope, { action, segment, by: founder() })),
+        ).rejects.toMatchObject({ code: 'closed_at_approve' });
+      await inFirst((scope) =>
+        writeSetting(scope, { key: autonomySettingKey(action, null), value: 'auto', by: founder() }),
+      );
+      const rung = (await inFirst(readLadder)).find((r) => r.action === action && r.segment === null);
+      expect(rung).toMatchObject({ level: 'approve', canPromote: false, canDemote: false, fixed: true });
+      await inFirst(async (scope) => {
+        expect(await autonomyLevel(scope, action, null)).toBe('approve');
+        expect(await autonomyLevel(scope, action, 'plumbing_minor')).toBe('approve');
+      });
+    }
+  });
+
+  // HAO-1300: the growth levels are fixed in the service, not only hidden in the page.
+  it('refuses to demote a growth action, and reads a stored lower level as the fixed one', async () => {
+    for (const [action, fixed] of [
+      ['draft_page', 'approve'],
+      ['draft_offer', 'approve'],
+      ['read_growth', 'auto'],
+    ] as const) {
+      for (const segment of ['plumbing_minor', null])
+        await expect(
+          inFirst((scope) => demoteAction(scope, { action, segment, by: founder() })),
+        ).rejects.toMatchObject({ code: 'fixed_level' });
+      await inFirst((scope) =>
+        writeSetting(scope, { key: autonomySettingKey(action, null), value: 'never', by: founder() }),
+      );
+      await inFirst(async (scope) => {
+        expect(await autonomyLevel(scope, action, null)).toBe(fixed);
+        expect(await autonomyLevel(scope, action, 'plumbing_minor')).toBe(fixed);
+      });
+      const rung = (await inFirst(readLadder)).find((r) => r.action === action && r.segment === null);
+      expect(rung).toMatchObject({ level: fixed, canDemote: false, fixed: true });
+      // The stored lower level is never read as a place to climb from: no promotion, and no event.
+      const changes = () =>
+        t.admin<{ n: string }>(
+          `select count(*)::text as n from events where business_id = $1 and type = 'autonomy.level_changed' and payload ->> 'action' = $2`,
+          [seeded.first.businessId, action],
+        );
+      const before = (await changes())[0]!.n;
+      for (const segment of ['plumbing_minor', null])
+        await expect(
+          inFirst((scope) => promoteAction(scope, { action, segment, by: founder() })),
+        ).rejects.toMatchObject({ code: action === 'read_growth' ? 'fixed_level' : 'closed_at_approve' });
+      expect(
+        await inFirst((scope) =>
+          demoteOnRegression(
+            scope,
+            { action, segment: 'plumbing_minor', verdict: 'rejected', highSeverity: true },
+            ben(),
+          ),
+        ),
+      ).toBe(false);
+      expect((await changes())[0]!.n).toBe(before);
+    }
   });
 
   it('demotes on its own when a review is a regression on an action at auto', async () => {

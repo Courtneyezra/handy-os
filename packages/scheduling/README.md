@@ -90,6 +90,19 @@ An expired hold on an open day must still fit the resolver's effective capacity;
 can leave the paid job without a date. Covered by `src/bookings.test.ts` and
 `apps/api/src/booking-diary.test.ts`.
 
+## Who may write capacity
+
+A handyman's diary is written by one transaction at a time (`lockDiary`: a booking, a held slot, a transfer, and
+his standing, typed and imported days), and the business's blocked dates by one at a time (`lockBusinessDays`:
+`blockDate`, `unblockDate`). The same business-wide lock (`lockBusinessCapacity`, @handy-os/db) is taken by what
+decides who may take work and how much: a write of `area.coverage`, `availability.vouch_days`,
+`scheduling.between_jobs_minutes` or `scheduling.collection_minutes` through `writeSetting`, a handyman's profile,
+vetting, a grant or removal of a role that answers offers, booking a home visit (its visitors' diaries are taken in preference order, so it takes this lock first), a home's let-room count (it sets a booked home visit's length, `correctLetRooms` and
+`setHomeFacts`) (a write that leaves the count as it was read never writes it). A reader that must see capacity as it stands once it holds the locks takes
+`lockCapacity`: that lock, then the diary of every handyman who is or can become vetted (`possibleHandymen`: a working role, an approval and an insurance date on file, not erased), once, in id order, the one order a booking transfer takes two; the clock is read only after those are held, and it returns
+that instant, which it then reads at. Writers that only free room are not fenced. All are held to the end of the transaction. A write waits for it and it waits for a write in hand, so nothing that changes
+room commits between its read and its commit. The growth skill's save is that reader (`packages/orchestration`).
+
 ## Evenings
 
 A day can open its evening, 18:00 to 21:00 (`SLOT_TIMES.evening`, 180 minutes), beside its daytime,

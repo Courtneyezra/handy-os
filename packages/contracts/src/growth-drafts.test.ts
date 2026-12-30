@@ -6,8 +6,14 @@
 import { describe, expect, it } from 'vitest';
 import {
   checkGrowthDraft,
+  composePageFields,
+  GROWTH_TRADE_JOBS,
+  GROWTH_TRADE_NOTES,
   fillOfferWords,
+  genericOfferFields,
   GROWTH_TRADES,
+  OFFER_NAME_WORDS,
+  offerNameProblem,
   GrowthFigure,
   type GrowthCoverage,
   type GrowthDraftInput,
@@ -351,6 +357,59 @@ describe('the growth content checks', () => {
   });
 });
 
+describe('a page bound to its own trade and area', () => {
+  it('refuses words that name another covered place or trade, and passes the chosen ones', () => {
+    const bound: GrowthCoverage = {
+      areas: [{ name: 'Nottingham', places: ['Beeston'] }],
+      coversTrade: (trade) => trade === 'shelving',
+      withoutRoom: ['Derby', 'Mickleover'],
+    };
+    const against = (draft: GrowthDraftInput) => checkGrowthDraft(draft, bound).map((p) => p.check);
+    expect(against(page())).toEqual([]);
+    expect(against(page({ intro: 'We put up shelves in Beeston and in Derby homes.' }))).toContain(
+      'place_not_covered',
+    );
+    expect(
+      against(page({ benefits: ['Fixings for your wall', 'Quick visits to mickleover', 'Tidy'] })),
+    ).toContain('place_not_covered');
+    expect(against(page({ intro: 'We put up shelves and fit your tiling in Beeston.' }))).toContain(
+      'trade_not_covered',
+    );
+  });
+});
+
+describe('the offers the agent drafts', () => {
+  it('are named from a few plain words and refuse any other name', () => {
+    expect(offerNameProblem('Frosty catch-up jobs')).toBeNull();
+    expect(offerNameProblem('Another spring offer')).toBeNull();
+    for (const name of [
+      'Leaky tap fixed',
+      'Homes in Derby',
+      'Plumbing offer',
+      'Free jobs',
+      'Winter jobs £40',
+      'Spring catch-up jobs for every home in town',
+      '',
+    ])
+      expect(offerNameProblem(name), name).not.toBeNull();
+  });
+
+  it('carry code’s words around any allowed name, and those words pass every content check', () => {
+    for (const word of OFFER_NAME_WORDS) {
+      const fields = genericOfferFields(word, '2027-03-01', '2027-03-14');
+      expect(checks({ kind: 'offer', fields }), word).toEqual([]);
+    }
+    expect(genericOfferFields('Frosty jobs', '2027-03-01', '2027-03-14')).toEqual({
+      name: 'Frosty jobs',
+      pageWords: 'Frosty jobs: book a job over {minimum} and get one small job on us.',
+      whatsappWords: 'Hi Handy, I would like the Frosty jobs offer',
+      startDay: '2027-03-01',
+      endDay: '2027-03-14',
+      snow: false,
+    });
+  });
+});
+
 describe('growth.approve', () => {
   it('is held by the owner alone', () => {
     expect(
@@ -358,5 +417,50 @@ describe('growth.approve', () => {
         (role) => roleGrants(role, 'growth.approve'),
       ),
     ).toEqual(['owner']);
+  });
+  it('composes a page from reviewed work that passes every check when only its trade is covered', () => {
+    const refused: string[] = [];
+    for (const trade of GROWTH_TRADES) {
+      const jobs = GROWTH_TRADE_JOBS[trade];
+      expect(jobs, `${trade} has reviewed work`).toHaveLength(3);
+      expect(GROWTH_TRADE_NOTES[trade], `${trade} has a reviewed note`).toBeTruthy();
+      const fields = composePageFields(trade, 'Nottingham', [jobs![1]!]);
+      const only: GrowthCoverage = { ...coverage, coversTrade: (t) => t === trade };
+      refused.push(
+        ...new Set(checkGrowthDraft({ kind: 'page', fields }, only).map((p) => `${trade}: ${p.check}`)),
+      );
+    }
+    expect(refused).toEqual([]);
+  });
+
+  it('composes no page from words that are not reviewed work of the trade', () => {
+    expect(composePageFields('plumbing', 'Nottingham', ['We fix leaky taps for £20'])).toBeNull();
+    expect(composePageFields('plumbing', 'Nottingham', [GROWTH_TRADE_JOBS.shelving![0]!])).toBeNull();
+  });
+  it('promises no work the desk turns down (rule K6): no installation, new wiring, gas, roofing or structure, and electrical and appliance work only as a like-for-like swap', () => {
+    const turnedDown =
+      /\b(?:install\w*|wiring|rewir\w*|circuits?|gas|boilers?|asbestos|structural|loft|extension)\b/i;
+    const roofs = /\broofs?\b/i;
+    for (const trade of GROWTH_TRADES)
+      for (const job of GROWTH_TRADE_JOBS[trade] ?? []) {
+        expect(job, `${trade}: ${job}`).not.toMatch(turnedDown);
+        if (trade !== 'roofing') expect(job, `${trade}: ${job}`).not.toMatch(roofs);
+      }
+    for (const trade of ['electrical', 'appliances'])
+      for (const job of GROWTH_TRADE_JOBS[trade]!)
+        expect(job).toMatch(/^(?:replacing|swapping) .* like for like$/);
+    const electrical = JSON.stringify(
+      composePageFields('electrical', 'Nottingham', [GROWTH_TRADE_JOBS.electrical![0]!]),
+    );
+    expect(electrical).not.toMatch(/new (?:wiring|circuit|socket)|fitting a doorbell/i);
+  });
+  it('promises no disposal on a page for any trade but waste removal, which is its own quoted category', () => {
+    const disposal = /\b(?:away|dispos\w*|rubbish|waste|packaging|offcuts?|skips?|haul\w*|carried out)\b/i;
+    for (const trade of GROWTH_TRADES) {
+      const fields = composePageFields(trade, 'Nottingham', [GROWTH_TRADE_JOBS[trade]![0]!]);
+      const text = JSON.stringify(fields);
+      if (trade === 'waste_removal') expect(text).toMatch(disposal);
+      else expect(text, trade).not.toMatch(disposal);
+    }
   });
 });

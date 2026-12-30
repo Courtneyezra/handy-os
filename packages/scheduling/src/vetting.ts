@@ -6,7 +6,7 @@
  */
 import { ROLES, roleGrants, type GasWorkKind } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
-import { and, eq, inArray, isNull } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { distanceMiles } from './distance';
 import { coversNeeds, loadAbilities } from './abilities';
 import { accreditationsOf, currentGasCards, gasWorkOn } from './gas-card';
@@ -28,6 +28,42 @@ export interface VettedHandyman {
   rating: number | null;
   /** The last UK day his insurance covers, 'YYYY-MM-DD'. */
   insuredUntil: string;
+}
+
+/**
+ * Every handyman who is, or by the clock alone can become, vetted: a working role, an approval and an insurance
+ * date on file, not erased. The clock only moves between these and `vettedHandymen`, so with the business lock
+ * held this holds every diary a later read can admit.
+ */
+export async function possibleHandymen(scope: BusinessScope): Promise<string[]> {
+  const rows = await scope.tx
+    .select({ partyId: contractorProfiles.partyId })
+    .from(contractorProfiles)
+    .innerJoin(
+      parties,
+      and(eq(parties.businessId, contractorProfiles.businessId), eq(parties.id, contractorProfiles.partyId)),
+    )
+    .innerJoin(
+      roleAssignments,
+      and(
+        eq(roleAssignments.businessId, contractorProfiles.businessId),
+        eq(roleAssignments.partyId, contractorProfiles.partyId),
+        inArray(
+          roleAssignments.role,
+          ROLES.filter((role) => roleGrants(role, 'offers.respond')),
+        ),
+        isNull(roleAssignments.revokedAt),
+      ),
+    )
+    .where(
+      and(
+        eq(contractorProfiles.businessId, scope.businessId),
+        isNull(parties.erasedAt),
+        isNotNull(contractorProfiles.approvedAt),
+        isNotNull(contractorProfiles.insuredUntil),
+      ),
+    );
+  return [...new Set(rows.map((row) => row.partyId))].sort();
 }
 
 export async function vettedHandymen(scope: BusinessScope, now: Date): Promise<VettedHandyman[]> {

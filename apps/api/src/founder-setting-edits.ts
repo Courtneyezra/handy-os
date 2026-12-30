@@ -34,6 +34,7 @@ import {
 } from '@handy-os/contracts';
 import { lowestSpamTagFloorOf, setSpamTagFloor, spamTagFloorOf } from '@handy-os/comms';
 import { schema, type BusinessScope } from '@handy-os/db';
+import { growthDraftingOn, setGrowthDrafting } from '@handy-os/orchestration';
 import {
   closeProposal,
   lockProposal,
@@ -1004,6 +1005,29 @@ const ringLine: Editable<'ring_line'> = {
   },
 };
 
+const growthDrafts: Editable<'growth_drafts'> = {
+  async current(scope) {
+    return { enabled: await growthDraftingOn(scope) };
+  },
+  check: () => [],
+  changes: (before, after) =>
+    changed('Growth drafts', before.enabled ? 'On' : 'Off', after.enabled ? 'On' : 'Off'),
+  async effects(_scope, edit) {
+    return {
+      quotes: [],
+      notes: edit.enabled
+        ? [
+            'Each Monday, after the weekly price check, the agent drafts at most one page and one offer for a trade and place with room in the diary. Nothing reaches a customer until you approve it in Waiting for your yes.',
+            'It never drafts what you turned down, and never an offer for dates with no room.',
+          ]
+        : ['No page or offer is drafted. Drafts already waiting stay for your answer.'],
+    };
+  },
+  async apply(scope, edit, by) {
+    await setGrowthDrafting(scope, edit.enabled, by, new Date());
+  },
+};
+
 const EDITABLE: { [K in FounderSettingEditId]: Editable<K> } = {
   price_card: priceCard,
   date_options: dateOptions,
@@ -1022,6 +1046,7 @@ const EDITABLE: { [K in FounderSettingEditId]: Editable<K> } = {
   emoji,
   call_offer: callOffer,
   quote_call: quoteCall,
+  growth_drafts: growthDrafts,
   ring_line: ringLine,
 };
 

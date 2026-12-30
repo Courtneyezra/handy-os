@@ -4,15 +4,7 @@
  * llms.txt and the home page's link block.
  */
 import { SEO_CITIES } from './contract';
-import { SEO_SERVICE_CONTENT } from './content/services';
-
-const ALL_CORE = SEO_SERVICE_CONTENT.map((s) => s.slug);
-
-/** The trades whose page is published for each launched city: what the sitemap lists. */
-const PUBLISHED: Record<string, readonly string[]> = {
-  nottingham: ALL_CORE,
-  derby: ['handyman', 'painter-decorator', 'gutter-cleaning', 'fencing', 'plasterer', 'landscaping'],
-};
+import { WEBSITE_PUBLISHED_SERVICES as PUBLISHED } from '@handy-os/contracts';
 
 export const ROLLOUT = {
   /**
