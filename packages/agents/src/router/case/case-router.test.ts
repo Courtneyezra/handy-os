@@ -2836,7 +2836,7 @@ describe('finished jobs under guarantee beside the open cases', () => {
   });
 
   it('keeps an enquiry an enquiry across its list with or without a waiting question, and an item with a predicate of its own reports', async () => {
-    const waiting = { awaitsClaimAnswer: true };
+    const waiting = { awaitsClaimAnswer: true as const };
     for (const text of [
       'No, I was just asking about leaks and peeling around the edges',
       'No, I was just asking about leaks and peeling',
