@@ -236,8 +236,9 @@ describe('one running playground', () => {
             elapsedMs: 9000,
           }),
         );
-      expect((await landlord('07700 900500')).status).toBe(422);
-      expect(await rowsFor('a', '+447700900500')).toBe(0);
+      // The landlord path takes any invented (drama-range) number by design, so its refusal is shown with a number outside that range.
+      expect((await landlord('07911 123456')).status).toBe(422);
+      expect(await rowsFor('a', '+447911123456')).toBe(0);
       expect((await landlord('07700 900704')).status).toBe(200);
       expect(await rowsFor('a', '+447700900704')).toBe(1);
 
