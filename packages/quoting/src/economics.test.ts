@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { paymentTermsOf } from '@handy-os/money';
+import { TraceCollector, withTrace } from '@handy-os/telemetry';
 import { DEFAULT_FLEX_CONFIG } from './quote-agent-settings';
 import { flexOptionsFor } from './flex-options';
 import {
@@ -233,6 +234,50 @@ describe('final quote economics', () => {
       discountBps: 0,
     });
     expect(small[0]!.labourPence).toBe(5200);
+  });
+
+  it('records one contribution span per pricing pass, counting its checks and the ones that failed', async () => {
+    const small = [{ ...lines[0]!, labourPence: 5200 }];
+    const offer = () =>
+      flexOptionsFor(
+        DEFAULT_FLEX_CONFIG,
+        { finalPricePence: 5200, totalMaterialsWithMarginPence: 0 },
+        30,
+        {},
+        'labour',
+      );
+    const pass = async (fresh: boolean) => {
+      const trace = new TraceCollector();
+      const result = await withTrace(trace, () =>
+        prepareEconomics(context, small, offer(), paymentTermsOf(30, 5), fresh),
+      );
+      return { result, spans: trace.since().filter((s) => s.name.startsWith('quoting.contribution')) };
+    };
+
+    const issued = await pass(false);
+    expect(issued.spans).toHaveLength(1);
+    expect(issued.spans[0]).toMatchObject({
+      kind: 'guards',
+      name: 'quoting.contribution',
+      flag: 'contribution_floor',
+      metadata: {
+        passed: true,
+        checks: issued.result.outcomes.length,
+        failedChecks: issued.result.outcomes.filter((outcome) => !outcome.passed).length,
+      },
+    });
+    expect(issued.spans[0]!.metadata).not.toHaveProperty('discountLimits');
+
+    const fresh = await pass(true);
+    expect(fresh.spans).toHaveLength(1);
+    const [only] = fresh.spans;
+    // A fresh price checks each removed discount again, so the pass holds more checks than outcomes.
+    expect(only!.metadata!.checks).toBeGreaterThan(fresh.result.outcomes.length);
+    expect(only!.metadata!.failedChecks).toBeGreaterThan(0);
+    expect(only).toMatchObject({
+      flag: 'contribution_discount_limit',
+      metadata: { passed: true, discountLimits: fresh.result.discountLimits },
+    });
   });
 
   it('does not rescue an issued or locked price by removing its discount', async () => {
