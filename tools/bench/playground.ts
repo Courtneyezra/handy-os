@@ -1,10 +1,11 @@
 /**
  * The playground's rules, kept apart from the servers so a test can play each one: where it may
- * listen, how spend is admitted, when it stops for idleness, which checkout it runs and how its two
- * processes are kept. The launcher (playground-launch.ts) and the bench server use them.
+ * listen, how spend is admitted, when it stops for idleness, which checkout it runs and how its one
+ * process is kept. The launcher (playground-launch.ts) and the bench server use them.
  */
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, rmdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmdirSync, statSync, writeFileSync } from 'node:fs';
+import { extname, resolve, sep } from 'node:path';
 
 export const IDLE_STOP_MS = 2 * 60 * 60 * 1000;
 
@@ -20,6 +21,13 @@ export function checkBind(host: string, tailscaleAddr = process.env.BENCH_TAILSC
 export function syntheticPhone(n: number): string {
   if (!Number.isInteger(n) || n < 0 || n > 999) throw new Error('synthetic phone range exhausted');
   return `+447700900${String(n).padStart(3, '0')}`;
+}
+
+/** The reason a spend refusal gives, read off the error a refused model call carries; null for any other error. */
+export function refusalReason(error: unknown): string | null {
+  return typeof error === 'string'
+    ? (/Bench spend (?:refused|cap reached): (.+)$/s.exec(error)?.[1] ?? null)
+    : null;
 }
 
 const pounds = (pence: number) => `£${(pence / 100).toFixed(2)}`;
@@ -224,39 +232,55 @@ export interface Child {
   on(event: 'exit', listener: (code: number | null) => void): unknown;
 }
 /**
- * Run the web server and the API together. Either one ending ends both. A stop sends each its SIGTERM,
- * which lets the API drain spend and then close its database as it always does, and returns only when
- * both have exited.
+ * Run the playground's one process. Its ending ends the launch with its exit code. A stop sends it
+ * SIGTERM, which lets it drain spend and then close its own database as it always does, and returns
+ * only when it has exited.
  */
-export function supervise(o: { startWeb: () => Child; startApi: () => Child; ready: () => Promise<void> }): {
+export function supervise(o: { start: () => Child; ready: () => Promise<void> }): {
   done: Promise<number>;
   stop: () => Promise<void>;
 } {
-  const running = new Map<Child, Promise<void>>();
-  let ending = false;
+  const child = o.start();
   let finish!: (code: number) => void;
   const done = new Promise<number>((resolve) => (finish = resolve));
+  let exitCode = 0;
+  const exited = new Promise<void>((resolve) =>
+    child.on('exit', (code) => {
+      exitCode ||= code ?? 1;
+      resolve();
+    }),
+  );
+  void exited.then(() => finish(exitCode));
   const stop = async (code = 0) => {
-    ending = true;
-    for (const child of running.keys()) child.kill('SIGTERM');
-    await Promise.all(running.values());
-    finish(code);
+    exitCode ||= code;
+    child.kill('SIGTERM');
+    await exited;
   };
-  const launch = (start: () => Child) => {
-    const child = start();
-    running.set(
-      child,
-      new Promise<void>((resolve) =>
-        child.on('exit', (code) => {
-          running.delete(child);
-          resolve();
-          if (!ending) void stop(code ?? 1);
-        }),
-      ),
-    );
-  };
-  launch(o.startWeb);
-  launch(o.startApi);
   o.ready().catch(() => stop(1));
   return { done, stop: () => stop() };
+}
+
+const TYPES: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript',
+  '.css': 'text/css',
+  '.json': 'application/json',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.ico': 'image/x-icon',
+  '.map': 'application/json',
+};
+/**
+ * The page the launcher built once, served by the API process itself. Only the page's own paths
+ * (`/chat/…`, `/assets/…`) are answered, so no API route is shadowed; null for anything else or for
+ * a file that is not under the built folder.
+ */
+export function builtPage(dir: string, pathname: string): Response | null {
+  if (!pathname.startsWith('/chat/') && !pathname.startsWith('/assets/')) return null;
+  const root = resolve(dir);
+  const file = resolve(root, `.${pathname.endsWith('/') ? `${pathname}index.html` : pathname}`);
+  if (!file.startsWith(`${root}${sep}`) || !existsSync(file) || !statSync(file).isFile()) return null;
+  return new Response(readFileSync(file), {
+    headers: { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream' },
+  });
 }

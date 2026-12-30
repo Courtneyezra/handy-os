@@ -2,13 +2,23 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { createServer } from 'node:net';
+import { dirname, join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { enableSpendMeter, resetSpendMeterForTests, type ModelClient } from '@handy-os/agents';
+import {
+  GatewayModelClient,
+  enableSpendMeter,
+  resetSpendMeterForTests,
+  spendSince,
+  withProviderSpendGuard,
+  type ModelClient,
+  type ProviderRequest,
+} from '@handy-os/agents';
 import { SpendGuard } from '@handy-os/evals';
-import { benchClient, oneAtATime, worstCasePence, type BenchAccounting } from './model-client';
+import { benchClient, oneAtATime, requestWorstCasePence, type BenchAccounting } from './model-client';
 import {
   IDLE_STOP_MS,
+  builtPage,
   IdleWatch,
   checkBind,
   checkoutRef,
@@ -225,19 +235,40 @@ describe('a call is reserved before it is made', () => {
       caps: { runPence: 2_000, dayPence: 2_000, allowParallel: true },
       dir: tmp(),
     });
-  it('prices the worst case from the request, the token limit and the searches', () => {
-    // 1,000 characters of request and 4,000 output tokens on Sonnet 5.5: $2 and $10 per million tokens, the cache write at 2x.
-    const pence = worstCasePence({ model: 'claude-sonnet-5-5', inputTokens: 1_000, outputTokens: 4_000 })!;
-    expect(pence).toBeGreaterThan(0);
-    expect(
-      worstCasePence({ model: 'claude-sonnet-5-5', inputTokens: 1_000, outputTokens: 8_000 })!,
-    ).toBeGreaterThan(pence);
-    expect(
-      worstCasePence({ model: 'claude-sonnet-5-5', inputTokens: 1_000, outputTokens: 4_000, searches: 3 })!,
-    ).toBeGreaterThan(pence);
-    expect(worstCasePence({ model: 'not-a-priced-model', inputTokens: 1, outputTokens: 1 })).toBeNull();
-    expect(worstCasePence({ model: null, inputTokens: 1_000, outputTokens: 4_000 })!).toBeGreaterThanOrEqual(
-      pence,
+  const search = {
+    role: 'lead',
+    model: 'claude-haiku-5-5',
+    query: 'Example wardrobe assembly time',
+    maxSearches: 1,
+  } as never;
+  const answer = {
+    model: 'anthropic/claude-haiku-5.5',
+    usage: { prompt_tokens: 4000, completion_tokens: 120 },
+    choices: [{ finish_reason: 'stop', message: { content: 'Three hours.' } }],
+  };
+  it('prices the request the gateway client is about to send: its exact body, output limit and searches', async () => {
+    let sent = '';
+    let seen: ProviderRequest | undefined;
+    const inner = new GatewayModelClient({
+      apiKey: 'test-key',
+      fetch: (async (_url: unknown, init: { body: string }) => {
+        sent = init.body;
+        return new Response(JSON.stringify(answer), { status: 200 });
+      }) as unknown as typeof fetch,
+    });
+    await withProviderSpendGuard({ before: (request) => void (seen = request), after: () => undefined }, () =>
+      inner.search!(search),
+    );
+    expect(seen!.body).toBe(sent);
+    expect(seen).toMatchObject({ model: 'claude-haiku-5-5', maxOutputTokens: 1500 });
+    expect(seen!.searches).toBeGreaterThanOrEqual(1);
+    const worst = requestWorstCasePence(seen)!;
+    expect(worst).toBeGreaterThanOrEqual(spendSince()!.total.pence);
+    expect(requestWorstCasePence({ ...seen!, model: 'not-a-priced-model' })).toBeNull();
+    expect(requestWorstCasePence({ ...seen!, maxOutputTokens: null })).toBeNull();
+    expect(requestWorstCasePence(undefined)).toBeNull();
+    expect(requestWorstCasePence({ ...seen!, body: seen!.body + 'x'.repeat(10_000) })!).toBeGreaterThan(
+      worst,
     );
   });
   it('refuses a call whose worst case does not fit, holds the room while it runs and gives it back after', () => {
@@ -262,23 +293,27 @@ describe('a call is reserved before it is made', () => {
     ).toMatch(/does not fit/);
     guard.finish('test');
   });
-  it('never calls the provider for a call that does not fit, and releases a call that fails', async () => {
+  it('never sends a request larger than the room to the provider, and gives the room back after a failed one', async () => {
     const guard = guardIn();
-    const capped = withMonthlyCap(guard, () => 0, 10_000, CAPS);
-    const inner = {
-      structured: vi.fn(async () => {
-        throw new Error('provider down');
-      }),
-    } as unknown as ModelClient;
-    const wrapped = benchClient(inner, capped, vi.fn(), { failure: null, stopping: false });
-    await expect(
-      wrapped.structured({ role: 'lead', model: 'claude-opus-5-5', maxTokens: 4_000_000 } as never),
-    ).rejects.toThrow(/does not fit/);
-    expect(inner.structured).not.toHaveBeenCalled();
-    await expect(
-      wrapped.structured({ role: 'lead', model: 'claude-haiku-5-5', maxTokens: 100 } as never),
-    ).rejects.toThrow(/provider down/);
-    expect(capped.reserve(1_900).refused).toBeNull();
+    const fetcher = vi.fn(async () => new Response(JSON.stringify(answer), { status: 200 }));
+    const inner = new GatewayModelClient({ apiKey: 'test-key', fetch: fetcher as unknown as typeof fetch });
+    const make = (room: number) =>
+      benchClient(
+        inner,
+        withMonthlyCap(guard, () => 0, 10_000, { runPence: room, dayPence: 2_000 }),
+        vi.fn(),
+        { failure: null, stopping: false },
+      );
+    const refused = await make(0.01).search!(search);
+    expect(refused.error).toMatch(/does not fit under the caps/);
+    expect(fetcher).not.toHaveBeenCalled();
+    const accepted = await make(100).search!(search);
+    expect(accepted.error).toBeNull();
+    expect(fetcher).toHaveBeenCalledOnce();
+    fetcher.mockImplementationOnce(async () => new Response('down', { status: 503 }));
+    const capped = withMonthlyCap(guard, () => 0, 10_000, { runPence: 100, dayPence: 2_000 });
+    await benchClient(inner, capped, vi.fn(), { failure: null, stopping: false }).search!(search);
+    expect(capped.reserve(99).refused).toBeNull();
     guard.finish('test');
   });
 });
@@ -361,15 +396,14 @@ describe('idle stop', () => {
   });
 });
 
-describe('supervising the two processes', () => {
+describe('supervising the one process', () => {
   const dir = tmp();
   const script = (name: string, body: string) => {
     const file = join(dir, name);
     writeFileSync(file, body);
     return file;
   };
-  const start = (file: string, ...args: string[]): Child =>
-    spawn(process.execPath, [file, ...args], { stdio: 'ignore' });
+  const start = (file: string): Child => spawn(process.execPath, [file], { stdio: 'ignore' });
   const alive = (pid: number) => {
     try {
       process.kill(pid, 0);
@@ -378,62 +412,150 @@ describe('supervising the two processes', () => {
       return false;
     }
   };
-  const pidsOf = (file: string) => readFileSync(file, 'utf8').trim().split('\n').map(Number);
   const waitFor = async (check: () => boolean) => {
     for (let i = 0; i < 100 && !check(); i++) await new Promise((r) => setTimeout(r, 50));
     expect(check()).toBe(true);
   };
-  const web = script(
-    'web.js',
-    "require('fs').appendFileSync(process.argv[2], process.pid + '\\n'); setInterval(() => {}, 1000);",
-  );
-  const api = script(
-    'api.js',
-    "require('fs').appendFileSync(process.argv[2], process.pid + '\\n'); setInterval(() => {}, 1000);",
-  );
+  const idle = (name: string) =>
+    script(
+      name,
+      "require('fs').appendFileSync(process.argv[2] || process.env.PIDS, process.pid + '\\n'); process.on('SIGTERM', () => process.exit(0)); setInterval(() => {}, 1000);",
+    );
 
-  it('a stop returns only when both have exited', async () => {
-    const webPids = join(dir, 'web1.pids');
-    const apiPids = join(dir, 'api1.pids');
+  it('a stop returns only when the process has exited', async () => {
+    const pids = join(dir, 'one.pids');
     const supervisor = supervise({
-      startWeb: () => start(web, webPids),
-      startApi: () => start(api, apiPids),
+      start: () => {
+        const child = spawn(process.execPath, [idle('idle.js')], {
+          env: { PIDS: pids },
+          stdio: 'ignore',
+        });
+        return child;
+      },
       ready: async () => undefined,
     });
-    await waitFor(() => existsSync(apiPids) && existsSync(webPids));
+    await waitFor(() => existsSync(pids));
     await supervisor.stop();
-    expect(alive(pidsOf(webPids)[0]!)).toBe(false);
-    expect(alive(pidsOf(apiPids)[0]!)).toBe(false);
+    expect(alive(Number(readFileSync(pids, 'utf8').trim()))).toBe(false);
     expect(await supervisor.done).toBe(0);
   });
-  it('ends the API when the web server dies on its own, with the web server exit code', async () => {
-    const apiPids = join(dir, 'api2.pids');
-    writeFileSync(apiPids, 'seed\n');
-    const dies = script(
-      'dies.js',
-      `const fs = require('fs'); const t = setInterval(() => { if (fs.readFileSync(${JSON.stringify(apiPids)}, 'utf8').trim().split('\\n').length > 1) process.exit(7); }, 20);`,
-    );
+  it('ends with the process own exit code when it dies on its own', async () => {
     const supervisor = supervise({
-      startWeb: () => start(dies),
-      startApi: () => start(api, apiPids),
-      ready: async () => undefined,
+      start: () => start(script('dies.js', 'process.exit(7);')),
+      ready: async () => new Promise(() => undefined),
     });
     expect(await supervisor.done).toBe(7);
-    await waitFor(() => !alive(pidsOf(apiPids)[1]!));
   });
-  it('stops everything when startup never becomes ready', async () => {
-    const webPids = join(dir, 'web3.pids');
-    const apiPids = join(dir, 'api3.pids');
-    writeFileSync(apiPids, 'seed\n');
+  it('stops the process when startup never becomes ready', async () => {
+    const pids = join(dir, 'never.pids');
     const supervisor = supervise({
-      startWeb: () => start(web, webPids),
-      startApi: () => start(api, apiPids),
+      start: () => spawn(process.execPath, [idle('idle2.js')], { env: { PIDS: pids }, stdio: 'ignore' }),
       ready: async () => {
-        await waitFor(() => existsSync(webPids) && pidsOf(apiPids).length === 2);
+        await waitFor(() => existsSync(pids));
         throw new Error('never came up');
       },
     });
     expect(await supervisor.done).toBe(1);
-    await waitFor(() => !alive(pidsOf(webPids)[0]!) && !alive(pidsOf(apiPids)[1]!));
+    expect(alive(Number(readFileSync(pids, 'utf8').trim()))).toBe(false);
   });
+});
+
+describe('the built page the API serves', () => {
+  const dir = tmp();
+  mkdirSync(join(dir, 'chat'));
+  mkdirSync(join(dir, 'assets'));
+  writeFileSync(join(dir, 'chat', 'index.html'), '<h1>chat</h1>');
+  writeFileSync(join(dir, 'assets', 'app.js'), 'console.log(1)');
+  writeFileSync(join(dirname(dir), 'secret.txt'), 'outside');
+  it('serves the chat page and its assets with their types', async () => {
+    const page = builtPage(dir, '/chat/')!;
+    expect(await page.text()).toBe('<h1>chat</h1>');
+    expect(page.headers.get('content-type')).toMatch(/text\/html/);
+    expect(builtPage(dir, '/assets/app.js')!.headers.get('content-type')).toBe('text/javascript');
+  });
+  it('answers nothing for an API path, a missing file or a path out of the folder', () => {
+    expect(builtPage(dir, '/v1/anything')).toBeNull();
+    expect(builtPage(dir, '/__bench/state')).toBeNull();
+    expect(builtPage(dir, '/assets/missing.js')).toBeNull();
+    expect(builtPage(dir, '/assets/../../secret.txt')).toBeNull();
+    expect(builtPage(dir, '/chat/../../secret.txt')).toBeNull();
+  });
+});
+
+describe('a disposable launch of the playground process', () => {
+  it('serves its page and commit from one process, adds a customer to the same database, and drains then closes PostgreSQL on SIGTERM', async () => {
+    const dir = tmp();
+    mkdirSync(join(dir, 'web', 'chat'), { recursive: true });
+    writeFileSync(join(dir, 'web', 'chat', 'index.html'), '<h1>playground page</h1>');
+    const port = await new Promise<number>((resolve) => {
+      const probe = createServer().listen(0, '127.0.0.1', () => {
+        const { port } = probe.address() as { port: number };
+        probe.close(() => resolve(port));
+      });
+    });
+    const origin = `http://127.0.0.1:${port}`;
+    const commit = 'a'.repeat(40);
+    const output: string[] = [];
+    const root = resolve(import.meta.dirname, '..', '..');
+    const child = spawn(join(root, 'node_modules', '.bin', 'tsx'), ['tools/bench/server.ts'], {
+      cwd: root,
+      detached: true,
+      env: {
+        PATH: process.env.PATH,
+        HOME: process.env.HOME,
+        EVAL_SPEND_DIR: join(dir, 'spend'),
+        BENCH_PLAYGROUND: '1',
+        BENCH_PERSIST: '1',
+        BENCH_DATA_DIR: join(dir, 'data'),
+        BENCH_OUT_DIR: join(dir, 'out'),
+        BENCH_WEB_DIR: join(dir, 'web'),
+        BENCH_COMMIT: commit,
+        BENCH_REF: 'fix-branch',
+        BENCH_HOST: '127.0.0.1',
+        BENCH_API_PORT: String(port),
+        BENCH_WEB_PORT: String(port),
+        BENCH_ORIGIN: origin,
+        BENCH_MONTH_CAP_GBP: '1',
+        BENCH_MAX_DAY_GBP: '0.2',
+        BENCH_CAP_GBP: '0.2',
+        OPENROUTER_API_KEY: 'disposable-not-a-key',
+      },
+    });
+    child.stdout!.on('data', (chunk) => output.push(String(chunk)));
+    child.stderr!.on('data', (chunk) => output.push(String(chunk)));
+    const exit = new Promise<number | null>((resolve) => child.on('exit', resolve));
+    try {
+      let up = false;
+      for (let i = 0; i < 240 && !up; i++) {
+        up = await fetch(`${origin}/__bench/fixture`).then(
+          (r) => r.ok,
+          () => false,
+        );
+        if (!up) await new Promise((r) => setTimeout(r, 500));
+      }
+      expect(up, output.join('')).toBe(true);
+      expect(await (await fetch(`${origin}/chat/`)).text()).toBe('<h1>playground page</h1>');
+      const state = async () =>
+        (await (await fetch(`${origin}/__bench/state`)).json()) as {
+          playground: { commit: string; ref: string };
+          customers: string[];
+        };
+      expect((await state()).playground).toMatchObject({ commit, ref: 'fix-branch' });
+      const added = await fetch(`${origin}/__bench/new-customer`, { method: 'POST', headers: { origin } });
+      expect(added.status).toBe(200);
+      const { phone } = (await added.json()) as { phone: string };
+      expect(phone).toMatch(/^\+447700900\d{3}$/);
+      expect((await state()).customers).toEqual(expect.arrayContaining([phone]));
+      process.kill(child.pid!, 'SIGTERM');
+      expect(await exit).toBe(0);
+      await whenGroupGone(child.pid!);
+      expect(output.join('')).toContain('stopped on SIGTERM');
+    } finally {
+      try {
+        process.kill(-child.pid!, 'SIGKILL');
+      } catch {
+        // already gone
+      }
+    }
+  }, 240_000);
 });

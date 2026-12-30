@@ -64,21 +64,36 @@ For real conversations, use Ben's compact
 
 ## The playground
 
-`pnpm bench:playground --ref <branch|commit> [--api-port 4395] [--web-port 4396]` runs the bench
-as a private playground on the first mate's computer, reached over Tailscale (`tailscale ip -4`; `BENCH_TAILSCALE_ADDR` must be one of its addresses) at `http://<tailscale address>:<web port>/chat/`. The page names the branch and commit it runs.
-The playground's checkout, data and run output live under `eval-results/playground`. One playground runs at a time on the machine: a lock file in the user's home refuses a second launch from any worktree while the first runs.
+`pnpm bench:playground --ref <branch|commit> [--port 4396]` runs the bench as a private playground on the
+first mate's computer, reached over Tailscale (`tailscale ip -4`; `BENCH_TAILSCALE_ADDR` must be one of its
+addresses) at `http://<tailscale address>:<port>/chat/`. The page names the branch and commit it runs. The
+ref must already contain the playground (its own `server.ts` is what runs).
+It is one process the launcher owns: the page is built once from the checkout (`vite build`), and the bench
+API serves it on the same port, so there is no separate page server. The checkout, built page, data and run
+output live under `eval-results/playground`. One playground runs at a time on the machine: a lock file in the
+user's home refuses a second launch from any worktree while the first runs.
 
-- Only loopback and the Tailscale address may be bound ([`playground.ts`](playground.ts) `checkBind`); the API is
-  on loopback and the web page on the Tailscale address. Anything else is refused at start.
+- Only loopback and the Tailscale address may be bound ([`playground.ts`](playground.ts) `checkBind`); the
+  process listens on the Tailscale address. Anything else is refused at start.
 - Live models use staging's OpenRouter key, read from the Railway sign-in (project handy-os-staging, environment
-  staging, service worker; the CLI must be signed in) into the API's environment only: never printed or written. Every call goes through `beginGuard`. The cap is
-  `--month-gbp` (default 100) per 30 days over the machine's spend ledger, and a day cap of a fifth of it. Provider calls run one at a time through one gate, and each call's worst-case cost (its request and token limit at the model's price) is held against the caps before it is made and released once the real cost is booked, so no call can pass a cap. At a cap the
-  page refuses new turns and says why; a refused turn is shown and kept in the box.
+  staging, service worker; the CLI must be signed in) into that process's environment only: never printed or
+  written. Every call goes through `beginGuard`. The cap is `--month-gbp` (default 100) per 30 days over the
+  machine's spend ledger, and a day cap of a fifth of it. Provider calls run one at a time. Each request's
+  worst-case cost is read off the request itself where the gateway client builds it (its exact body at the
+  model's input price, its own output limit, its searches), held against the run, day and monthly caps before
+  the request is sent and released once the real cost is booked, or the call fails. A request that does not fit
+  is never sent, and a model with no price is refused. At a cap the page refuses new turns and says why, both
+  for a send the page is refused and for a turn whose model call was refused later; the refused text and
+  attachment stay in the box.
 - Only invented contacts are stored: the channel parsers get an allowlist of the `+447700900xxx` range and no emails.
   Browser changes need the playground's own origin (`BENCH_ALLOWED_HOST` adds a MagicDNS name).
   Staff, landlord and channel writers read the same list, and direct and forwarded intake pass the same parsers.
-- **New customer** adds a fresh invented customer and conversation to the same database; customers are `+447700900xxx` numbers only, and nothing is wiped.
-- With no request for 2 hours the bench stops itself and drains spend as on SIGTERM.
+- **New customer** writes a fresh invented customer and conversation through the intake path into the
+  database already running; customers are `+447700900xxx` numbers only, nothing is wiped, and the page says so
+  when the range is used up.
+- With no request that does something for 2 hours (the page's own polling does not count) the bench stops
+  itself and drains spend as on SIGTERM. The launcher signals only that process; it drains, closes PostgreSQL
+  and exits, and the launcher waits for the whole group to be gone.
 
 ## Source classification
 

@@ -28,7 +28,10 @@ import {
   createFakeTranscriber,
   signTwilio,
 } from '@handy-os/comms/testing';
-import { type ProductionConfig } from '@handy-os/contracts';
+import { systemActor, type ProductionConfig } from '@handy-os/contracts';
+import { withBusiness } from '@handy-os/db';
+import { ensureConversation } from '@handy-os/comms';
+import { partyArrivedFrom } from '@handy-os/identity';
 import { realPostgres, seedTestBusinesses } from '@handy-os/db/testing';
 import { TraceCollector, span, withTrace, type TraceSpan } from '@handy-os/telemetry';
 import {
@@ -70,7 +73,15 @@ import {
 import { PERSIST, DATA_DIR, benchPostgres, chatFile, persistentObjectStore, uploadsMap } from './persist';
 import { benchLocatePostcode } from './postcodes';
 import { loadEvalCredentials, redact } from '../v1/eval-evidence';
-import { IdleWatch, checkBind, countsAsActivity, syntheticPhone, withMonthlyCap } from './playground';
+import {
+  IdleWatch,
+  builtPage,
+  checkBind,
+  countsAsActivity,
+  refusalReason,
+  syntheticPhone,
+  withMonthlyCap,
+} from './playground';
 import { rollingSpendPence, spendDir } from '@handy-os/evals';
 
 const { values: options } = parseArgs({
@@ -88,9 +99,11 @@ const HOST = process.env.BENCH_HOST ?? '127.0.0.1';
 if (PLAYGROUND) checkBind(HOST);
 /** The playground's model key arrives in the environment; its commit is the one checked out. */
 const COMMIT = process.env.BENCH_COMMIT ?? null;
+/** The page the launcher built, served from this process. */
+const WEB_DIR = process.env.BENCH_WEB_DIR ?? null;
 const MONTH_CAP_PENCE = Math.round(Number(process.env.BENCH_MONTH_CAP_GBP ?? 'Infinity') * 100);
 const PORT = Number(process.env.BENCH_API_PORT ?? 4395);
-/** The one public origin: the Vite server that proxies API paths here. */
+/** The one public origin: in the playground this process itself, otherwise the Vite server that proxies API paths here. */
 const ORIGIN = process.env.BENCH_ORIGIN ?? 'http://127.0.0.1:4396';
 /** This process's run cap; the shared guard separately enforces the rolling day cap. */
 const CAP_GBP = Number(options['max-run-gbp'] ?? process.env.BENCH_CAP_GBP ?? 5);
@@ -196,7 +209,14 @@ const capped = PLAYGROUND
   : guard;
 const calls: unknown[] = [];
 const accounting: BenchAccounting = { failure: null, stopping: false };
+/** Why the newest turn was refused for spend, kept so the page can say so from its state poll. */
+let lastRefusal: { at: string; reason: string } | null = null;
+const noteRefusal = (reason: string) => {
+  lastRefusal = { at: new Date().toISOString(), reason };
+};
 const keep = (value: unknown) => {
+  const reason = refusalReason((value as { error?: unknown } | null)?.error);
+  if (reason) noteRefusal(reason);
   calls.push({ at: new Date().toISOString(), ...(redact(value) as object) });
   writeFileSync(join(out, 'calls.json'), JSON.stringify(calls, null, 2));
 };
@@ -526,13 +546,26 @@ const desk = startDeskLoop(
 const inbound: Inbound[] = kept?.inbound ?? [];
 let nextPhone = kept?.nextPhone ?? 701;
 const customers: string[] = kept?.customers ?? [];
-const newCustomer = () => {
-  const phone = syntheticPhone(nextPhone++);
+/** A new invented customer: their contact and conversation are written through the intake path, into the database already running. */
+const newCustomer = async () => {
+  const phone = syntheticPhone(nextPhone);
+  const by = systemActor('bench');
+  await withBusiness(database.db, context, async (scope) => {
+    const from = await partyArrivedFrom(scope, {
+      address: { kind: 'phone_e164', value: phone },
+      channel: 'whatsapp',
+      createdFrom: 'whatsapp',
+      displayName: 'Bench Customer',
+      by,
+    });
+    await ensureConversation(scope, from.partyId, by);
+  });
+  nextPhone++;
   customers.push(phone);
   saveChat();
   return phone;
 };
-if (!customers.length) newCustomer();
+if (!customers.length) await newCustomer();
 const hex = (n: number) => randomBytes(n).toString('hex');
 async function customerSends(
   phone: string,
@@ -706,6 +739,7 @@ const server = serve({
           trace: inspection.spans,
           inspection,
           timeline: inspectionTimeline(inspection),
+          lastRefusal,
           mode: SCRIPTED ? 'scripted' : 'live',
           playground: PLAYGROUND
             ? {
@@ -716,8 +750,16 @@ const server = serve({
             : null,
         });
       }
-      if (p === '/__bench/new-customer' && request.method === 'POST')
-        return Response.json({ phone: newCustomer() });
+      if (p === '/__bench/new-customer' && request.method === 'POST') {
+        try {
+          return Response.json({ phone: await newCustomer() });
+        } catch (error) {
+          return Response.json(
+            { error: String(error instanceof Error ? error.message : error) },
+            { status: 409 },
+          );
+        }
+      }
       // What the customer attached, back to the chat page so it can show the photo or play the note.
       const upload = /^\/__bench\/media\/(ME[0-9a-f]{32})$/.exec(p);
       if (upload) {
@@ -733,7 +775,10 @@ const server = serve({
             { status: 409 },
           );
         const refused = refusal();
-        if (refused) return Response.json({ error: `No new turns: ${refused}` }, { status: 429 });
+        if (refused) {
+          noteRefusal(refused);
+          return Response.json({ error: `No new turns: ${refused}` }, { status: 429 });
+        }
         const input = (await request.json()) as {
           phone: string;
           body: string;
@@ -768,6 +813,11 @@ const server = serve({
         );
         if (!response.ok) return response;
         return Response.redirect(`${ORIGIN}${returns.get(reference) ?? '/'}`, 303);
+      }
+      // The playground has no page server of its own: this process serves the page the launcher built.
+      if (PLAYGROUND && WEB_DIR && request.method === 'GET') {
+        const page = builtPage(WEB_DIR, p);
+        if (page) return page;
       }
       return await app.fetch(request);
     } catch (error) {

@@ -1,9 +1,10 @@
 /**
  * Start the messaging playground from a branch or commit, in its own folder:
- *   pnpm bench:playground --ref <branch|commit> [--api-port 4395] [--web-port 4396]
- * It listens on loopback (the API) and on this machine's Tailscale address (the page). The staging
- * model key goes from the Railway sign-in into the API's environment only. One playground runs at a
- * time: a second launch is refused while the first runs.
+ *   pnpm bench:playground --ref <branch|commit> [--port 4396]
+ * One process: the bench API listens on this machine's Tailscale address and serves the page, which
+ * is built once from the checkout. The staging model key goes from the Railway sign-in into that
+ * process's environment only. One playground runs at a time: a second launch is refused while the
+ * first runs.
  */
 import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, rmSync } from 'node:fs';
@@ -15,15 +16,14 @@ import { checkoutRef, readStagingKey, supervise, takeLock, whenGroupGone, type C
 const { values } = parseArgs({
   options: {
     ref: { type: 'string', default: 'main' },
-    'api-port': { type: 'string', default: '4395' },
-    'web-port': { type: 'string', default: '4396' },
+    port: { type: 'string', default: '4396' },
     'month-gbp': { type: 'string', default: '100' },
   },
 });
 const repo = resolve(import.meta.dirname, '..', '..');
-const [apiPort, webPort] = [Number(values['api-port']), Number(values['web-port'])];
-if (![apiPort, webPort].every((p) => Number.isInteger(p) && p >= 1024 && p < 65536) || apiPort === webPort)
-  throw new Error('the API and web ports must be two different ports from 1024 to 65535');
+const port = Number(values.port);
+if (!Number.isInteger(port) || port < 1024 || port >= 65536)
+  throw new Error('--port must be a port from 1024 to 65535');
 const monthGbp = Number(values['month-gbp']);
 if (!Number.isFinite(monthGbp) || monthGbp < 0 || monthGbp > 100)
   throw new Error('--month-gbp must be a number of pounds from 0 to the approved £100');
@@ -34,7 +34,7 @@ if (!tailnet.includes(host))
   throw new Error('BENCH_TAILSCALE_ADDR is not an address Tailscale reports for this machine');
 
 const folder = resolve(repo, 'eval-results', 'playground');
-const [checkout, dataDir] = [join(folder, 'src'), join(folder, 'data')];
+const [checkout, dataDir, webDir] = [join(folder, 'src'), join(folder, 'data'), join(folder, 'web')];
 mkdirSync(folder, { recursive: true });
 // One playground per machine, whichever worktree starts it.
 const lockFile = join(homedir(), '.handy-playground.lock');
@@ -46,17 +46,23 @@ if (!existsSync(join(checkout, 'node_modules')))
     stdio: 'inherit',
   });
 
-const bench = {
+// The process sees only what it needs: a few shell variables, the bench settings and the staging key, with no inherited route.
+const env: NodeJS.ProcessEnv = {
+  ...Object.fromEntries(
+    ['PATH', 'HOME', 'LANG', 'TERM', 'TMPDIR'].flatMap((k) => (process.env[k] ? [[k, process.env[k]!]] : [])),
+  ),
   BENCH_PLAYGROUND: '1',
   BENCH_PERSIST: '1',
   BENCH_DATA_DIR: dataDir,
   BENCH_OUT_DIR: join(folder, 'out'),
+  BENCH_WEB_DIR: webDir,
   BENCH_COMMIT: commit,
   BENCH_REF: values.ref!,
   BENCH_TAILSCALE_ADDR: host,
-  BENCH_API_PORT: String(apiPort),
-  BENCH_WEB_PORT: String(webPort),
-  BENCH_ORIGIN: `http://${host}:${webPort}`,
+  BENCH_HOST: host,
+  BENCH_API_PORT: String(port),
+  BENCH_WEB_PORT: String(port),
+  BENCH_ORIGIN: `http://${host}:${port}`,
   BENCH_MONTH_CAP_GBP: String(monthGbp),
   BENCH_MAX_DAY_GBP: String(monthGbp / 5),
   BENCH_CAP_GBP: String(monthGbp / 5),
@@ -66,19 +72,19 @@ const bench = {
     ),
   ),
 };
-// Each child sees only what it needs: the page no credential, the API the staging key and no inherited route.
-const base = Object.fromEntries(
-  ['PATH', 'HOME', 'LANG', 'TERM', 'TMPDIR'].flatMap((k) => (process.env[k] ? [[k, process.env[k]!]] : [])),
+// The page is built once, before anything is served; the key is not needed for it.
+execFileSync(
+  join(checkout, 'node_modules', '.bin', 'vite'),
+  ['build', '--config', 'tools/bench/vite.config.ts'],
+  { cwd: checkout, env, stdio: 'inherit' },
 );
-const env = {
-  web: { ...base, ...bench, BENCH_HOST: host },
-  api: { ...base, ...bench, BENCH_HOST: '127.0.0.1', OPENROUTER_API_KEY: readStagingKey() },
-};
-// Each child leads its own process group, so the wait below covers the processes under it.
-const run = (bin: string, args: string[], childEnv: NodeJS.ProcessEnv): Child => {
-  const child = spawn(join(checkout, 'node_modules', '.bin', bin), args, {
+env.OPENROUTER_API_KEY = readStagingKey();
+
+// The child leads its own process group, so the wait below covers the processes under it.
+const run = (): Child => {
+  const child = spawn(join(checkout, 'node_modules', '.bin', 'tsx'), ['tools/bench/server.ts'], {
     cwd: checkout,
-    env: childEnv,
+    env,
     stdio: 'inherit',
     detached: true,
   });
@@ -109,12 +115,10 @@ const up = async (url: string) => {
   throw new Error(`${url} did not come up`);
 };
 const supervisor = supervise({
-  startWeb: () => run('vite', ['--config', 'tools/bench/vite.config.ts'], env.web),
-  startApi: () => run('tsx', ['tools/bench/server.ts'], env.api),
+  start: run,
   ready: async () => {
-    await up(`http://127.0.0.1:${apiPort}/__bench/fixture`);
-    await up(`http://${host}:${webPort}/__bench/fixture`);
-    console.log(`playground: ${values.ref} at ${commit.slice(0, 9)} on http://${host}:${webPort}/chat/`);
+    await up(`http://${host}:${port}/__bench/fixture`);
+    console.log(`playground: ${values.ref} at ${commit.slice(0, 9)} on http://${host}:${port}/chat/`);
   },
 });
 for (const signal of ['SIGTERM', 'SIGINT'] as const) process.on(signal, () => void supervisor.stop());

@@ -1,6 +1,5 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
-import { checkBind } from './playground';
 const api = `http://127.0.0.1:${process.env.BENCH_API_PORT ?? 4395}`;
 const paths = [
   '/v1',
@@ -15,11 +14,20 @@ const paths = [
 export default defineConfig({
   root: new URL('../../apps/web/bench', import.meta.url).pathname,
   plugins: [react()],
+  // The playground builds only the chat page, once, into the folder its API process serves.
+  ...(process.env.BENCH_WEB_DIR
+    ? {
+        build: {
+          outDir: process.env.BENCH_WEB_DIR,
+          emptyOutDir: true,
+          rollupOptions: {
+            input: new URL('../../apps/web/bench/chat/index.html', import.meta.url).pathname,
+          },
+        },
+      }
+    : {}),
   server: {
-    host:
-      process.env.BENCH_PLAYGROUND === '1'
-        ? checkBind(process.env.BENCH_HOST ?? '127.0.0.1')
-        : (process.env.BENCH_HOST ?? '127.0.0.1'),
+    host: process.env.BENCH_HOST ?? '127.0.0.1',
     port: Number(process.env.BENCH_WEB_PORT ?? 4396),
     strictPort: true,
     allowedHosts: process.env.BENCH_ALLOWED_HOST ? [process.env.BENCH_ALLOWED_HOST] : [],
