@@ -27,6 +27,8 @@ import { randomUUID } from 'node:crypto';
 import {
   AUTONOMY_LEVELS,
   autonomySettingKey,
+  CLOSED_AT_APPROVE,
+  FIXED_LEVEL_ACTIONS,
   launchAutonomy,
   LAUNCH_AUTONOMY,
   type Actor,
@@ -194,10 +196,17 @@ const resolvedLevel = (
   global: AutonomyLevel | undefined,
   pooled = false,
 ): AutonomyLevel => {
-  if (segment === null) return pooled ? launchAutonomy(action) : (global ?? launchAutonomy(action));
-  const local = own ?? (pooled && global ? global : launchAutonomy(action));
-  return global !== undefined && RANK[global] < RANK[local] ? global : local;
+  // A fixed action reads its fixed level whatever is stored: nothing here moves it.
+  if (FIXED_LEVEL_ACTIONS.includes(action)) return launchAutonomy(action);
+  return ((): AutonomyLevel => {
+    if (segment === null) return pooled ? launchAutonomy(action) : (global ?? launchAutonomy(action));
+    const local = own ?? (pooled && global ? global : launchAutonomy(action));
+    return global !== undefined && RANK[global] < RANK[local] ? global : local;
+  })();
 };
+
+/** Whether the founder's yes on every use of the action is permanent: no promotion exists for it. */
+export const isClosedAtApprove = (action: string): boolean => CLOSED_AT_APPROVE.includes(action);
 
 /**
  * An action pooling is open to: one named in `LAUNCH_AUTONOMY` that starts at approve (the only
@@ -210,6 +219,7 @@ const resolvedLevel = (
 export const poolable = (action: string): boolean =>
   Object.hasOwn(LAUNCH_AUTONOMY, action) &&
   launchAutonomy(action) === 'approve' &&
+  !isClosedAtApprove(action) &&
   action !== SKU_AUTO_SEND_ACTION;
 
 /**
@@ -277,7 +287,13 @@ async function setLevels(scope: BusinessScope): Promise<Map<string, AutonomyLeve
 export class AutonomyChangeRefusedError extends Error {
   constructor(
     readonly code:
-      'never_agentic' | 'promotion_not_held' | 'already_there' | 'not_a_segment' | 'capped_by_global',
+      | 'never_agentic'
+      | 'closed_at_approve'
+      | 'fixed_level'
+      | 'promotion_not_held'
+      | 'already_there'
+      | 'not_a_segment'
+      | 'capped_by_global',
     readonly reason: string,
   ) {
     super(`${code}: ${reason}`);
@@ -372,6 +388,17 @@ export async function promoteAction(
   checkSegment(change.segment);
   if (launchAutonomy(change.action) === 'never')
     throw new AutonomyChangeRefusedError('never_agentic', `${change.action} is never agentic`);
+  if (isClosedAtApprove(change.action))
+    throw new AutonomyChangeRefusedError(
+      'closed_at_approve',
+      `${change.action} stays at approve: the founder says yes to every draft`,
+    );
+  // Refused before any stored level is read: a saved lower level must not turn into a promotion that cannot take effect.
+  if (FIXED_LEVEL_ACTIONS.includes(change.action))
+    throw new AutonomyChangeRefusedError(
+      'fixed_level',
+      `${change.action} has a fixed level; growth drafting is switched in Founder settings`,
+    );
   if (change.segment === null) {
     await lockAutonomy(scope, change.action, null);
     const from = await wildcardLevel(scope, change.action);
@@ -429,6 +456,11 @@ export async function demoteAction(
   change: LadderChange,
 ): Promise<{ from: AutonomyLevel; to: AutonomyLevel }> {
   checkSegment(change.segment);
+  if (FIXED_LEVEL_ACTIONS.includes(change.action))
+    throw new AutonomyChangeRefusedError(
+      'fixed_level',
+      `${change.action} has a fixed level; growth drafting is switched in Founder settings`,
+    );
   await lockAutonomy(scope, change.action, change.segment);
   const from =
     change.segment === null
@@ -450,6 +482,7 @@ export async function demoteOnRegression(
   by: Actor,
   at?: Date,
 ): Promise<boolean> {
+  if (FIXED_LEVEL_ACTIONS.includes(decision.action)) return false;
   const rollingRegression =
     decision.action === SKU_AUTO_SEND_ACTION &&
     decision.segment !== null &&
@@ -536,7 +569,9 @@ export async function readLadder(scope: BusinessScope): Promise<LadderRung[]> {
       // A pooled wildcard row shows its own level; a case with no category stays at launch.
       const level =
         segment === null
-          ? (global ?? launchAutonomy(action))
+          ? FIXED_LEVEL_ACTIONS.includes(action)
+            ? launchAutonomy(action)
+            : (global ?? launchAutonomy(action))
           : resolvedLevel(action, segment, own, global, isPooled);
       const launchLevel = launchAutonomy(action);
       const uncapped = segment === null ? level : (own ?? (isPooled ? global! : launchLevel));
@@ -563,8 +598,14 @@ export async function readLadder(scope: BusinessScope): Promise<LadderRung[]> {
         check !== null &&
         (level !== 'auto' || unqualified) &&
         !canLiftGlobal(action, level);
-      const promotion =
-        segment === null
+      const fixed = FIXED_LEVEL_ACTIONS.includes(action);
+      const promotion = fixed
+        ? {
+            holds: false,
+            reason:
+              'Fixed: the founder approves every draft. Growth drafting is switched in Founder settings',
+          }
+        : segment === null
           ? canLiftGlobal(action, level)
             ? { holds: true, reason: 'Held business-wide; the founder can lift it back a rung' }
             : poolPromotable
@@ -607,14 +648,16 @@ export async function readLadder(scope: BusinessScope): Promise<LadderRung[]> {
         level,
         launchLevel,
         promotion,
-        canPromote:
-          segment === null
+        ...(fixed ? { fixed: true } : {}),
+        canPromote: fixed
+          ? false
+          : segment === null
             ? canLiftGlobal(action, level) || (poolPromotable && promotion.holds)
             : !capReason &&
               launchLevel !== 'never' &&
               level !== 'auto' &&
               (level === 'never' || promotion.holds),
-        canDemote: level !== 'never',
+        canDemote: !fixed && level !== 'never',
       };
     });
 }

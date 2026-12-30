@@ -30,6 +30,7 @@ import {
   workingDaysFrom,
   type DayCapacity,
 } from './capacity';
+import { lockDiary } from './diary-lock';
 import { capacityOverDays, heldExtraVisits, takenMinutes } from './resolver';
 import {
   dayHalves,
@@ -166,13 +167,6 @@ export async function workOnClosingDays(
         : [];
     })
     .sort((a, b) => a.day.localeCompare(b.day) || a.bookingId.localeCompare(b.bookingId));
-}
-
-/** One handyman's diary is written by one transaction at a time. Held until the transaction ends. */
-export async function lockDiary(scope: BusinessScope, contractorPartyId: string): Promise<void> {
-  await scope.tx.execute(
-    sql`select pg_advisory_xact_lock(hashtextextended(${`diary:${scope.businessId}:${contractorPartyId}`}, 0))`,
-  );
 }
 
 /** The days the work takes from `day` in that slot, or null when the diary cannot take it there. */

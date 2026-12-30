@@ -20,6 +20,8 @@ const LEVEL_WORDS: Record<LadderRungView['level'], string> = {
 
 const REFUSAL_WORDS: Record<string, string> = {
   never_agentic: 'This action is never agentic.',
+  closed_at_approve: 'The founder approves every draft: this action stays at approval.',
+  fixed_level: 'This level is fixed. Growth drafting is switched in Founder settings.',
   promotion_not_held: 'Promotion does not hold over the decision log yet.',
   already_there: 'It is already there.',
   capped_by_global: 'Capped by the business-wide level.',
@@ -91,7 +93,7 @@ function RungRow({ rung, canChange }: { rung: LadderRungView; canChange: boolean
         </Muted>
       ) : null}
       <Muted>Promotion: {rung.promotion.reason}</Muted>
-      {canChange && (rung.segment !== null || rung.canPromote || rung.canDemote) ? (
+      {canChange && !rung.fixed && (rung.segment !== null || rung.canPromote || rung.canDemote) ? (
         <div className="hs-row">
           <Button
             size="sm"

@@ -230,4 +230,71 @@ describe('the founder’s settings', () => {
         ?.body,
     ).toMatchObject({ edit: { policy: 'on_request', thresholdPence: 50_000 }, previewKey: 'key-call' });
   });
+
+  // HAO-1300: the weekly drafting switch is changed only through the preview, and shows no control without the right.
+  it('turns Growth drafts on only through the preview, and offers no control to someone who may not', async () => {
+    const entry = (edit: { enabled: boolean } | null) => ({
+      id: 'growth_drafts',
+      label: 'Growth drafts',
+      source: 'default' as const,
+      signer: 'founder' as const,
+      summary: 'Off',
+      facts: [],
+      edit,
+      lastChange: null,
+    });
+    const view = settings();
+    view.groups[0]!.settings.push(entry({ enabled: false }));
+    const preview = {
+      previewKey: 'key-growth',
+      changes: [{ label: 'Growth drafts', before: 'Off', after: 'On' }],
+      quotes: [],
+      notes: ['Nothing reaches a customer until you approve it.'],
+    };
+    const { calls } = renderApp({
+      at: '/founder/settings',
+      answers: {
+        ...owner,
+        ...answer('founderSettings', view),
+        ...answer('founderSettingPreview', preview, { settingId: 'growth_drafts' }),
+        ...answer('founderSettingSave', entry({ enabled: true }), { settingId: 'growth_drafts' }),
+      },
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Show growth drafts' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Change growth drafts' }));
+    const form = screen.getByRole('form', { name: 'Change growth drafts' });
+    await userEvent.click(
+      within(form).getByRole('checkbox', { name: /Draft a page and an offer each week/ }),
+    );
+    await userEvent.click(within(form).getByRole('button', { name: 'Preview the change' }));
+    expect(await within(form).findByText('Off → On')).toBeInTheDocument();
+    // Nothing is saved until the founder confirms the preview.
+    expect(
+      calls.some(
+        (call) => call.method === 'POST' && call.path.endsWith('/v1/founder/settings/growth_drafts'),
+      ),
+    ).toBe(false);
+    await userEvent.click(within(form).getByRole('button', { name: 'Make it live' }));
+    expect(
+      calls.find((call) => call.method === 'POST' && call.path.endsWith('/v1/founder/settings/growth_drafts'))
+        ?.body,
+    ).toMatchObject({ edit: { enabled: true }, previewKey: 'key-growth' });
+  });
+
+  it('shows Growth drafts with no change button when the viewer may not turn it on', async () => {
+    const view = settings();
+    view.groups[0]!.settings.push({
+      id: 'growth_drafts',
+      label: 'Growth drafts',
+      source: 'default',
+      signer: 'founder',
+      summary: 'Off',
+      facts: [],
+      edit: null,
+      lastChange: null,
+    });
+    renderApp({ at: '/founder/settings', answers: { ...owner, ...answer('founderSettings', view) } });
+    await userEvent.click(await screen.findByRole('button', { name: 'Show growth drafts' }));
+    expect(screen.queryByRole('button', { name: 'Change growth drafts' })).toBeNull();
+  });
 });

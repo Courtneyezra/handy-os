@@ -292,3 +292,32 @@ it('names the catalogue item, not a category, for catalogue auto-send counts', a
   });
   expect(await screen.findByText(/12 of 50 reviewed for this catalogue item toward promotion/)).toBeVisible();
 });
+
+// HAO-1300: the growth skill's levels are fixed, so the page shows them and offers nothing that does nothing.
+it('shows the growth skill’s fixed levels with no control, and says where drafting is switched', async () => {
+  renderApp({
+    at: '/desk/ladder',
+    answers: {
+      ...answer('me', meAs('owner')),
+      ...answer('opsLadder', {
+        rungs: [
+          rung({
+            action: 'draft_page',
+            fixed: true,
+            canDemote: false,
+            promotion: {
+              holds: false,
+              reason:
+                'Fixed: the founder approves every draft. Growth drafting is switched in Founder settings',
+            },
+          }),
+          rung({ action: 'read_growth', level: 'auto', launchLevel: 'auto', fixed: true, canDemote: false }),
+        ],
+      }),
+    },
+  });
+  const draft = await screen.findByRole('listitem', { name: 'draft_page' });
+  expect(within(draft).queryByRole('button')).toBeNull();
+  expect(draft).toHaveTextContent('Growth drafting is switched in Founder settings');
+  expect(within(screen.getByRole('listitem', { name: 'read_growth' })).queryByRole('button')).toBeNull();
+});

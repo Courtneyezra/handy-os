@@ -59,6 +59,8 @@ export const LadderRungView = z.object({
   promotion: z.object({ holds: z.boolean(), reason: z.string() }),
   canPromote: z.boolean(),
   canDemote: z.boolean(),
+  /** The level is fixed by design and nothing here moves it: the growth skill's tools. */
+  fixed: z.boolean().optional(),
 });
 export type LadderRungView = z.infer<typeof LadderRungView>;
 

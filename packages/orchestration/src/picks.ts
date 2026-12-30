@@ -71,7 +71,7 @@ import {
   type PicksHandymanRefusal,
   type QuotePicksView,
 } from '@handy-os/contracts';
-import { appendEvent, enqueueJob, schema, type BusinessScope } from '@handy-os/db';
+import { appendEvent, enqueueJob, lockBusinessCapacity, schema, type BusinessScope } from '@handy-os/db';
 import { raisePaidWithoutDate, raiseUnassigned, transitionJobStage } from '@handy-os/desk';
 import { landlordOwnJobOf } from '@handy-os/identity';
 import { liveAgreedPayOf, reviseAgreedPay } from '@handy-os/money';
@@ -2055,6 +2055,7 @@ export async function vetHandyman(
   input: { partyId: string; approved: boolean; insuredUntil: string | null; by: Actor },
   now: Date,
 ): Promise<void> {
+  await lockBusinessCapacity(scope);
   const [profile] = !isUuid(input.partyId)
     ? []
     : await scope.tx

@@ -1,5 +1,5 @@
 /**
- * Intent: HAO-1113's foundation: LEAD_SYSTEM and the stage blocks live in skill folders, and each
+ * Intent: HAO-1300's growth entry on the register (the eleventh skill); HAO-1113's foundation: LEAD_SYSTEM and the stage blocks live in skill folders, and each
  * stage keeps exactly its tools. The register in @handy-os/contracts is the source of which skill
  * reads which state and which tools it has, at what level.
  */
@@ -33,8 +33,8 @@ describe('the skill folders', () => {
 
   it('give a skill no tool that none of its stages mounts, unless the clock wakes it', () => {
     for (const [id, stages] of Object.entries(SKILL_STAGES)) {
-      // The watch skill reads no chat stage: it acts on the clock, so its tools mount nowhere in a turn.
-      if (id === 'watch') continue;
+      // The watch and growth skills read no chat stage: the clock wakes them, so their tools mount nowhere in a turn.
+      if (id === 'watch' || id === 'growth') continue;
       const mounted = new Set(stages.flatMap((s) => s.tools));
       // A tool the clock runs as a rule mounts in no turn, so it is the register's alone.
       const clock = Object.keys(SKILLS[id as keyof typeof SKILLS].tools).filter((tool) =>
@@ -50,6 +50,19 @@ describe('the skill folders', () => {
     expect(SKILL_STAGES.watch).toEqual([]);
     expect(SKILLS.watch.wakes).toEqual(['clock']);
     expect(Object.keys(SKILLS.watch.tools).sort()).toEqual(['clear_moot_hold', 'close_quiet_chat']);
+  });
+
+  it('register growth as the clock-woken skill with no stage and no card, reading at auto and drafting at approve', () => {
+    expect(SKILL_STAGES.growth).toEqual([]);
+    expect(SKILLS.growth).toMatchObject({
+      piece: 8,
+      built: true,
+      stages: [],
+      cardKinds: [],
+      wakes: ['clock'],
+      seat: 'sign_offs',
+      tools: { read_growth: 'auto', draft_page: 'approve', draft_offer: 'approve' },
+    });
   });
 
   it('lists the state config in the lead states’ order, which the sync takes its row locks in', () => {

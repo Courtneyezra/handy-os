@@ -37,6 +37,8 @@ import {
   rejectGrowthDraft,
   saveGrowthDraft,
 } from './growth-drafts';
+import { readGrowth } from './growth-skill';
+import { GROWTH_VERDICTS_READ } from '@handy-os/contracts';
 import { longPageDraft } from '@handy-os/contracts/testing';
 
 const NOW = new Date('2026-12-08T07:00:00Z');
@@ -67,7 +69,7 @@ const offer = (name: string, patch: Record<string, unknown> = {}): GrowthDraftIn
   fields: {
     name,
     pageWords: 'Book a job over {minimum} and get one small job on us.',
-    whatsappWords: 'Hi Handy, I would like the offer',
+    whatsappWords: `Hi Handy, I would like the ${name} offer`,
     startDay: '2027-03-01',
     endDay: '2027-03-21',
     snow: false,
@@ -98,6 +100,67 @@ const clear = async (business: SeededBusinesses['first']) => {
 };
 
 describe('the growth drafts', () => {
+  // HAO-1300: an offer's words may speak only of the trades and places that have room on its dates.
+  it('refuses an offer that names a trade or place outside the coverage it is saved with', async () => {
+    const business = seeded.first;
+    await clear(business);
+    const narrow = {
+      areas: [{ name: 'Nottingham', places: [] }],
+      coversTrade: (trade: string) => trade === 'painting',
+    };
+    const withCoverage = (draft: GrowthDraftInput, key: string, coverage = narrow) =>
+      withBusiness(t.db, business, (scope) =>
+        saveGrowthDraft(scope, {
+          draft,
+          reason: reason([business.jobId]),
+          by: agentActor('handy'),
+          now: NOW,
+          idempotencyKey: key,
+          coverage,
+        }),
+      );
+    await expect(
+      withCoverage(
+        offer('Plumbing spring', {
+          pageWords: 'Book a plumbing job over {minimum} and get a small one on us.',
+        }),
+        'cov-a',
+      ),
+    ).rejects.toMatchObject({ refusal: 'content' });
+    await expect(
+      withCoverage(
+        offer('Derby spring', {
+          pageWords: 'Book a job over {minimum} for homes in Derby and get a small one on us.',
+        }),
+        'cov-b',
+      ),
+    ).rejects.toMatchObject({ refusal: 'content' });
+    await expect(withCoverage(offer('Open spring'), 'cov-c')).resolves.toHaveProperty('id');
+    await clear(business);
+  });
+
+  // HAO-1300: the founder's no stands when the same offer comes back under a new name.
+  it('refuses an offer with a rejected offer’s words under a new name, and allows fresh words', async () => {
+    const business = seeded.first;
+    await clear(business);
+    const first = await save(business, offer('Spring tidy'), 'rep-1');
+    await withBusiness(t.db, business, (scope) =>
+      rejectGrowthDraft(scope, first.id, 'Not now.', partyActor(business.parties.owner), NOW),
+    );
+    await expect(
+      save(
+        business,
+        offer('Spring tidy', {
+          name: 'Spring refresh',
+          whatsappWords: 'Hi Handy, I would like the Spring tidy offer',
+        }),
+        'rep-2',
+      ),
+    ).rejects.toMatchObject({ refusal: 'content', problems: [{ check: 'repeats_rejected' }] });
+    await expect(save(business, offer('Autumn jobs'), 'rep-3')).resolves.toHaveProperty('id');
+    await clear(business);
+  });
+
   it('keeps a draft with its reason and the job behind it, and refuses a fourth waiting draft', async () => {
     const business = seeded.first;
     await clear(business);
@@ -610,5 +673,47 @@ describe('the gift an offer draft copies', () => {
       new Date(Date.now() + 60_000),
     );
     expect((await read()).minQuotePence).toBe(12_000);
+  });
+  // HAO-1300: the plan's read holds the founder's latest twenty verdicts, newest first, each with its reason.
+  it('reads the newest twenty verdicts in order, each with a plain cause and never the founder’s words', async () => {
+    const business = seeded.second;
+    const founder = partyActor(business.parties.owner);
+    // The plan asks for the latest twenty: pinned here on its own, so a changed constant breaks this case.
+    const asked = 20;
+    const total = 22;
+    const day = (n: number) => `2027-03-${String(n).padStart(2, '0')}`;
+    for (let n = 1; n <= total; n++) {
+      const draft = await save(
+        business,
+        offer(`Offer ${String.fromCharCode(64 + n)}`, {
+          pageWords: `Book a job over {minimum} and get small job number ${String.fromCharCode(64 + n)} on us.`,
+          startDay: day(n),
+          endDay: day(n),
+        }),
+        `twenty-${n}`,
+      );
+      const note =
+        n % 2
+          ? 'Too like the last one. Mrs Okafor at 14 Elm Road said so'
+          : 'Wrong tone. It sounds pushy to Mrs Okafor';
+      await withBusiness(t.db, business, (scope) =>
+        rejectGrowthDraft(scope, draft.id, note, founder, new Date(NOW.getTime() + n * 3600_000)),
+      );
+    }
+    const read = await withBusiness(t.db, business, (scope) =>
+      readGrowth(scope, new Date(NOW.getTime() + 2 * DAY)),
+    );
+    expect(GROWTH_VERDICTS_READ).toBe(asked);
+    expect(read.verdicts).toHaveLength(asked);
+    // Newest first: the twenty-second down to the third, so the two oldest are the ones left out.
+    read.verdicts.forEach((verdict, k) => {
+      const n = total - k;
+      expect(verdict.reason, `verdict ${k}`).toContain(`for ${day(n)} to ${day(n)}`);
+      expect(verdict.reason, `verdict ${k}`).toMatch(
+        n % 2 ? /it was too like another one$/ : /the wording was not right$/,
+      );
+    });
+    expect(JSON.stringify(read.verdicts)).not.toMatch(/Okafor|Elm Road|pushy/);
+    await clear(business);
   });
 });

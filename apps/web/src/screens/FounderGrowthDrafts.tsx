@@ -489,6 +489,16 @@ function Draft({ draft, titles }: { draft: GrowthDraftView; titles: ReadonlyMap<
   );
 }
 
+/** Where the weekly run is switched: Founder settings, with a preview of what it does. */
+function DraftingNote() {
+  return (
+    <p className="hs-mut">
+      The agent drafts each Monday while Growth drafts is on.{' '}
+      <Link href="/desk/settings">Switch it in Settings</Link>.
+    </p>
+  );
+}
+
 export function GrowthDrafts({ waiting }: { waiting: number }) {
   const drafts = useRoute('growthDrafts', undefined, { enabled: waiting > 0 });
   const view: GrowthDraftsView | undefined = drafts.data;
@@ -499,6 +509,7 @@ export function GrowthDrafts({ waiting }: { waiting: number }) {
       <p className="fp-num" aria-label="Drafts waiting">
         {waiting} of {MAX_WAITING_GROWTH_DRAFTS} places in use
       </p>
+      <DraftingNote />
       {waiting === 0 ? (
         <p className="hs-mut">No page or offer is waiting for you.</p>
       ) : drafts.isPending ? (

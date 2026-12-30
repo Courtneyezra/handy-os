@@ -140,6 +140,8 @@ function initialForm(id: FounderSettingEditId, edit: unknown): Form {
     fields.threshold = asPounds(e.thresholdPence);
   } else if (id === 'quote_call') {
     flags.enabled = (edit as FounderSettingEdit<'quote_call'>).enabled;
+  } else if (id === 'growth_drafts') {
+    flags.enabled = (edit as FounderSettingEdit<'growth_drafts'>).enabled;
   } else if (id === 'ring_line') {
     fields.line = asPounds((edit as FounderSettingEdit<'ring_line'>).pence);
   } else if (id === 'spam_floor') {
@@ -279,6 +281,7 @@ function valueOf(id: FounderSettingEditId, edit: unknown, { fields, flags }: For
     return all({ policy: fields.policy, thresholdPence: threshold }, [threshold]);
   }
   if (id === 'quote_call') return { enabled: flags.enabled ?? false };
+  if (id === 'growth_drafts') return { enabled: flags.enabled ?? false };
   if (id === 'ring_line') {
     const line = toPence(fields.line!);
     return all({ pence: line }, [line]);
@@ -752,6 +755,17 @@ function Fields({
           onChange={(e) => set((f) => ({ ...f, flags: { ...f.flags, enabled: e.target.checked } }))}
         />
         <span>Big quotes offer a call</span>
+      </label>
+    );
+  if (id === 'growth_drafts')
+    return (
+      <label className="hs-row">
+        <input
+          type="checkbox"
+          checked={form.flags.enabled ?? false}
+          onChange={(e) => set((f) => ({ ...f, flags: { ...f.flags, enabled: e.target.checked } }))}
+        />
+        <span>Draft a page and an offer each week for my yes</span>
       </label>
     );
   if (id === 'ring_line')
