@@ -259,7 +259,7 @@ describe('the lock belongs to the serving process', () => {
 });
 
 describe('the real launcher, started and stopped', () => {
-  it('builds the ref, serves its page and commit, plays one scripted turn, refuses a second playground, and frees the lock on stop', async () => {
+  it('builds the ref, serves its page and commit, plays one scripted turn, adds an invented customer, refuses a second playground, and frees the lock on stop', async () => {
     const dir = tmp();
     const root = resolve(import.meta.dirname, '..', '..');
     const commit = git(root, 'rev-parse', 'HEAD');
@@ -312,6 +312,11 @@ describe('the real launcher, started and stopped', () => {
       });
       expect(turn.status).toBe(200);
       expect(((await turn.json()) as { paths: unknown[] }).paths.length).toBeGreaterThan(0);
+      const added = await fetch(`${origin}/__bench/new-customer`, { method: 'POST', headers: { origin } });
+      const { phone } = (await added.json()) as { phone: string };
+      expect(phone).toMatch(/^\+447700900\d{3}$/);
+      const after = (await (await fetch(`${origin}/__bench/state`)).json()) as { customers: string[] };
+      expect(after.customers).toContain(phone);
       expect(lockHolder(lock)).not.toBeNull();
       const second = launch();
       const secondOutput: string[] = [];
