@@ -637,7 +637,17 @@ export const EXCEPTION_CONTEXT = {
       .optional(),
     completionId: id.optional(),
     failures: z.array(z.string().regex(/^[a-z_]+(?::[0-9a-f-]+)?$/)).optional(),
-    callback: z.strictObject({ startsAt: z.iso.datetime(), endsAt: z.iso.datetime() }).optional(),
+    /**
+     * A callback the customer booked (`callback_booked`): its time and, once they did not answer Ben's
+     * call for it, the one follow-up call: when it is due and the call it follows (rule C17).
+     */
+    callback: z
+      .strictObject({
+        startsAt: z.iso.datetime(),
+        endsAt: z.iso.datetime(),
+        followUp: z.strictObject({ dueAt: z.iso.datetime(), afterBridgeId: id }).optional(),
+      })
+      .optional(),
     /** The call turn a call card is about (a withheld caller, a call on a handyman's job): its words are read from it. */
     callTurnId: id.optional(),
     /**

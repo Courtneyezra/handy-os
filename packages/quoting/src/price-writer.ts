@@ -179,9 +179,11 @@ import {
 import { loadPriceLock } from './quote-links';
 import { landlordQuoteOf } from './tenant-quote';
 import {
+  acceptedPriceOf,
   findEngineDraft,
   loadQuoteVersion,
   longestPickMinutes,
+  type AcceptedPrice,
   type DraftedQuote,
   type QuoteLineView,
   type QuoteVersionView,
@@ -3140,6 +3142,11 @@ async function manualVersion(
   marks: { previewKey: string; requestKey: string },
   linkDelayMs: number | null = 0,
   now = new Date(),
+  /**
+   * A redraft of a price the customer accepted (`redraftAcceptedQuote`): written beside it as a
+   * revision, which replaces nothing and sends nothing, for the caller to offer once it passes.
+   */
+  offer = false,
 ) {
   const { job, live, standing } = target;
   const by = input.systemActor ?? partyActor(input.byPartyId);
@@ -3286,7 +3293,11 @@ async function manualVersion(
       idempotencyKey: `quote.opened:${job.id}`,
     });
   }
-  for (const version of [live?.current, live?.held, live?.revision]) {
+  // A redraft leaves the accepted price standing until the customer accepts the new one; it replaces
+  // only an earlier redraft nobody has accepted.
+  for (const version of offer
+    ? [live?.held, live?.revision, live?.offered]
+    : [live?.current, live?.held, live?.revision]) {
     if (version) await supersede(scope, version, { versionId, actor: by, jobId: job.id, at: now });
   }
   const versionNo = await nextVersionNo(scope, quoteId);
@@ -3296,7 +3307,7 @@ async function manualVersion(
     quoteId,
     jobId: job.id,
     versionNo,
-    status: 'draft',
+    status: offer ? 'revision' : 'draft',
     supersedesVersionId: standing?.id ?? null,
     scopeVersion: job.scopeVersion,
     createdBy: by,
@@ -3322,18 +3333,20 @@ async function manualVersion(
     pricedFor,
     flexDays: request.emergency ? null : flexDays,
   });
-  // Ben priced it himself: his price is bookable at once, as the first available handyman.
-  await overrideInstantPrice(scope, { jobId: job.id, instant: true, by });
+  // Ben priced it himself: his price is bookable at once, as the first available handyman. A redraft's
+  // job is already booked on the price it replaces.
+  if (!offer) await overrideInstantPrice(scope, { jobId: job.id, instant: true, by });
 
   const written = (await loadQuoteVersion(scope, versionId))!;
   const underFloor = (written.pricing as { marginCheckPassed?: boolean }).marginCheckPassed === false;
   let held: ManualQuotePreview['held'] = await quoteInputHold(scope, written);
   if (!held && !(await addressesOfParty(scope, job.customerPartyId)).length) held = 'no_address';
   const blocked = held !== null;
-  if (!held && !underFloor && input.systemActor) {
+  // A redraft is offered or refused by `redraftAcceptedQuote`: nothing goes to the customer from here.
+  if (!offer && !held && !underFloor && input.systemActor) {
     // Nobody is asked to take it and no link is sent: the visit's own steps carry it on.
     if (!(await approveForPicks(scope, versionId, now))) held = 'nobody_to_offer';
-  } else if (!held && !underFloor) {
+  } else if (!offer && !held && !underFloor) {
     await priceDraft(scope, job.id, versionId, now, linkDelayMs);
     if ((await loadQuoteVersion(scope, versionId))!.status !== 'approved') held = 'nobody_to_offer';
     else if (await awaitsTenantDays(scope, job.id)) held = 'tenant_days';
@@ -3566,6 +3579,147 @@ async function startManualQuoteIn(
       held: made.result.held,
     };
   }
+}
+
+// ---------------------------------------------------------------- an accepted quote whose work changed
+
+/**
+ * What Ben's typed redraft of an accepted quote came to. Every answer carries the price the customer
+ * accepted, which a change of the work hides from the quote as it stands (`acceptedPriceOf`).
+ *
+ *   stale_scope      he priced a scope the job has moved on from: nothing is priced or written, and
+ *                    `scopeVersion` is the one to price
+ *   scope_unchanged  the work is what they accepted: there is nothing to redraft
+ *   previewed        the redraft priced as an offer would store it, written nowhere
+ *   offered          the redraft he approved, beside the accepted price until the customer accepts it
+ */
+export type AcceptedRedraft =
+  | { decision: 'stale_scope'; scopeVersion: number; accepted: AcceptedPrice }
+  | { decision: 'scope_unchanged'; accepted: AcceptedPrice }
+  | { decision: 'previewed'; preview: ManualQuotePricing; accepted: AcceptedPrice }
+  | {
+      decision: 'offered';
+      versionId: string;
+      versionNo: number;
+      totalPence: number;
+      depositPence: number;
+      /** False where the same approval was already offered. */
+      created: boolean;
+      accepted: AcceptedPrice;
+    };
+
+export interface AcceptedRedraftInput extends ManualQuoteInput {
+  /** The job's scope revision as Ben's screen read it when he priced the change. */
+  scopeVersion: number;
+  /** Absent, a preview. Present, the preview he approved: offered only while the price is still that one. */
+  previewKey?: string;
+}
+
+/**
+ * Ben's typed redraft of a quote the customer accepted before its work changed (R15 Q01 and Q03,
+ * desk rulebook A13). Code decides first: a stale scope is refused and an unchanged one has nothing
+ * to redraft, before anything is priced. The price is Ben's manual quote's, from Handy's price list,
+ * and no model is asked. An approved redraft is offered, not sent: it replaces the accepted price only
+ * when the customer accepts it (`acceptOfferedQuote`), and until then the accepted price stands.
+ */
+export async function redraftAcceptedQuote(
+  db: Database,
+  context: BusinessContext,
+  input: AcceptedRedraftInput,
+): Promise<AcceptedRedraft> {
+  return withQuoteEconomics(db, context, async (scope) => {
+    await requireManualOperator(scope, input.byPartyId);
+    const request = readManualRequest(input.request);
+    const target = await manualTarget(scope, input.jobId);
+    const accepted = await acceptedPriceOf(scope, input.jobId);
+    if (!accepted) throw new ManualQuoteConflictError();
+    if (input.scopeVersion !== target.job.scopeVersion)
+      return { decision: 'stale_scope', scopeVersion: target.job.scopeVersion, accepted };
+    if (accepted.scopeVersion === target.job.scopeVersion) return { decision: 'scope_unchanged', accepted };
+    if (input.previewKey === undefined) {
+      const undo = new PreviewOnly();
+      let preview: ManualQuotePricing | undefined;
+      try {
+        await scope.tx.transaction(async (tx) => {
+          const marks = { previewKey: 'preview', requestKey: 'preview' };
+          const trial = { ...scope, tx };
+          preview = (await manualVersion(trial, target, request, input, marks, null, new Date(), true))
+            .result;
+          throw undo;
+        });
+      } catch (error) {
+        if (error !== undo) throw error;
+      }
+      return { decision: 'previewed', preview: preview!, accepted };
+    }
+    const by = partyActor(input.byPartyId);
+    const requestKey = createHash('sha256').update(JSON.stringify(request)).digest('hex');
+    // The same approval again, from a double press or a lost answer, is the redraft already offered.
+    const standing = target.live?.offered ? await loadQuoteVersion(scope, target.live.offered.id) : null;
+    const record = (standing?.pricing ?? {}) as { manualPreviewKey?: string; manualRequestKey?: string };
+    if (
+      standing &&
+      standing.approvedBy === by &&
+      record.manualPreviewKey === input.previewKey &&
+      record.manualRequestKey === requestKey
+    )
+      return {
+        decision: 'offered',
+        versionId: standing.id,
+        versionNo: standing.versionNo,
+        totalPence: standing.totalPence,
+        depositPence: standing.depositPence,
+        created: false,
+        accepted,
+      };
+    const marks = { previewKey: input.previewKey, requestKey };
+    const made = await manualVersion(scope, target, request, input, marks, null, new Date(), true);
+    if (made.result.jobs.some((job) => job.tooLow))
+      throw new QuoteEditRejectedError(['A price is too low to make a profit.']);
+    if (made.result.previewKey !== input.previewKey || !made.result.canSend)
+      throw new ManualQuoteConflictError();
+    await offerRedraft(scope, made.versionId, by);
+    return {
+      decision: 'offered',
+      versionId: made.versionId,
+      versionNo: made.versionNo,
+      totalPence: made.result.totalPence,
+      depositPence: made.result.depositPence,
+      created: true,
+      accepted,
+    };
+  });
+}
+
+/** Ben approved his redraft: the revision is offered to the customer in his name, its lines his. */
+async function offerRedraft(scope: BusinessScope, versionId: string, by: Actor): Promise<void> {
+  const version = (await loadQuoteVersion(scope, versionId))!;
+  const moved = await scope.tx
+    .update(quoteVersions)
+    .set({ status: 'offered', approvedBy: by, approvedAt: new Date() })
+    .where(
+      and(
+        eq(quoteVersions.businessId, scope.businessId),
+        eq(quoteVersions.id, versionId),
+        eq(quoteVersions.status, 'revision'),
+      ),
+    )
+    .returning({ id: quoteVersions.id });
+  if (!moved.length) throw new StaleQuoteVersionError(versionId, version.status, 'a redraft to offer');
+  await appendEvent(scope, {
+    type: 'quote.version_offered',
+    actor: by,
+    subjectId: versionId,
+    payload: {
+      quoteId: version.quoteId,
+      versionNo: version.versionNo,
+      totalPence: version.totalPence,
+      depositPence: version.depositPence,
+    },
+    idempotencyKey: `quote.version_offered:${versionId}`,
+    jobId: version.jobId,
+  });
+  await markLinesApproved(scope, versionId, by, version.jobId);
 }
 
 /** What a night make-safe visit's price came to, or why none was written. */

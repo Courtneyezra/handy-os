@@ -2677,6 +2677,15 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({}),
   },
+  /**
+   * The customer did not answer Ben's call for the callback they booked: the booking stays open and Ben
+   * is rung for it once more at `dueAt` (rule C17). `bridgeId` is the call they missed.
+   */
+  'exception.follow_up_scheduled': {
+    subject: 'exceptions',
+    version: 1,
+    payload: z.strictObject({ bridgeId: id, dueAt: z.iso.datetime() }),
+  },
   /** A quote that lapsed was issued again, at the price the reissue rule gives. */
   'quote.version_reissued': {
     subject: 'quote_versions',

@@ -2,8 +2,9 @@
  * Big or complex prices, and a tenant's own. Under the approved plan for quotes to send themselves
  * (December 2026), which keeps no big or complex quote for a person until there is a handover plan,
  * Handy's draft goes at once whatever its size, unless a tenant would be the one to pay it. What is read on it still badges the job (ruling 251), and a price held from
- * before (ruling 159) can still be changed and passed by the operator. An embedded Postgres; no model
- * is called.
+ * before (ruling 159) can still be changed and passed by the operator, and the operator's own typed
+ * price, including his redraft of an accepted quote whose work changed (desk rulebook A13), goes as
+ * he typed it. An embedded Postgres; no model is called.
  */
 import { and, eq } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
@@ -27,18 +28,21 @@ import {
   PermissionDeniedError,
 } from '@handy-os/identity';
 import {
+  acceptOfferedQuote,
   approveForPicks,
   draftAgentQuote,
   PICKS_APPROVER,
   priceManualQuote,
   QuoteEditRejectedError,
+  redraftAcceptedQuote,
   releaseHeldPrice,
+  reviewQuoteScope,
   reviseHeldPrice,
   startManualQuote,
   type AgentDraftInput,
 } from './price-writer';
 import { quotePricedBy } from './picks';
-import { loadCurrentQuoteVersions, loadQuoteVersion } from './quotes';
+import { acceptedPriceOf, loadCurrentQuoteVersions, loadQuoteForJob, loadQuoteVersion } from './quotes';
 import { jobAwaitsReview, keepAnEyeOf, quoteReviewReasons, reviewOf } from './review';
 import { addSeedHandymanTrades, holdAsBefore } from './testing';
 
@@ -492,6 +496,169 @@ describe('the operator’s own manual price', () => {
       }
     },
   );
+});
+
+// R15 Q01 and Q03 (frozen fixture handy-os-r15-public-fixtures-v1, steps s04 to s06, the same in both;
+// their s01 model failures cannot arise on an accepted quote, which no model redrafts), the captain's
+// choice of 30 Dec 2026 to build it, and desk rulebook A13. The fixture's accepted version 4 at
+// £97.00 is the first price here, its scope 6 the scope that price describes, and scope 7 the job's
+// after the change; its redraft at £114.00 is the next version.
+describe('an accepted quote whose work changed', () => {
+  const ACCEPTED_PENCE = 9_700;
+  const REDRAFT_PENCE = 11_400;
+  const shelf = (typedPricePence: number) => ({
+    jobs: [
+      {
+        lineKey: 'brackets',
+        title: 'Fit a pair of shelf brackets to a brick wall',
+        category: 'shelving' as const,
+        minutes: 60,
+        materials: [],
+        steps: [],
+        assumptions: ['The customer supplies the brackets'],
+        notIncluded: [],
+        typedPricePence,
+      },
+    ],
+  });
+
+  /** A job whose customer accepted Ben's price of £97.00, as the fixture seeds it. */
+  async function acceptedJob(phone: string) {
+    const customer = await newCustomer();
+    await inBusiness((scope) =>
+      addIdentifier(scope, {
+        partyId: customer,
+        address: { kind: 'phone_e164', value: phone },
+        source: 'seed',
+        by: TEST,
+      }),
+    );
+    const jobId = await newJob({ customer });
+    await converse(jobId, customer, 'Can you put two shelf brackets up?');
+    const request = shelf(ACCEPTED_PENCE);
+    const preview = await priceManualQuote(t.db, business, { jobId, byPartyId: ben(), request });
+    const sent = await startManualQuote(t.db, business, {
+      jobId,
+      byPartyId: ben(),
+      request,
+      previewKey: preview.previewKey,
+    });
+    await inBusiness(async (scope) => {
+      const [job] = await scope.tx
+        .select({ stage: schema.jobs.stage })
+        .from(schema.jobs)
+        .where(eq(schema.jobs.id, jobId));
+      await scope.tx.update(schema.jobs).set({ stage: 'accepted' }).where(eq(schema.jobs.id, jobId));
+      await appendEvent(scope, {
+        type: 'job.stage_changed',
+        actor: TEST,
+        subjectId: jobId,
+        payload: { from: job!.stage, to: 'accepted' },
+        idempotencyKey: `test:accepted:${jobId}`,
+        jobId,
+      });
+    });
+    return { jobId, customer, acceptedId: sent.versionId };
+  }
+
+  const versionsOf = async (jobId: string) =>
+    (
+      await t.admin<{ id: string }>(
+        `select v.id from quote_versions v join quotes q on q.business_id = v.business_id and q.id = v.quote_id
+         where v.business_id = $1 and q.job_id = $2`,
+        [business.businessId, jobId],
+      )
+    ).map((row) => row.id);
+
+  it('refuses a redraft of the scope it moved on from, previews and offers one of the scope now, and keeps the accepted price until the customer accepts the new one', async () => {
+    const { jobId, customer, acceptedId } = await acceptedJob('+447700900361');
+    const accepted = await versionOf(acceptedId);
+    expect(accepted.totalPence).toBe(ACCEPTED_PENCE);
+    const staleScope = accepted.scopeVersion;
+    // The customer's change after acceptance moves the job to a new scope.
+    await inBusiness((scope) => reviewQuoteScope(scope, { jobId, turnId: randomUUID(), by: TEST }));
+    const scopeNow = staleScope + 1;
+    // The quote as it stands reads the new scope only, and finds no price at all.
+    expect((await inBusiness((scope) => loadQuoteForJob(scope, jobId)))?.current).toBeNull();
+    const acceptedPrice = {
+      versionId: acceptedId,
+      versionNo: accepted.versionNo,
+      totalPence: ACCEPTED_PENCE,
+      depositPence: accepted.depositPence,
+      scopeVersion: staleScope,
+    };
+    expect(await inBusiness((scope) => acceptedPriceOf(scope, jobId))).toEqual(acceptedPrice);
+    const written = await versionsOf(jobId);
+    const links = await linksQueued(jobId);
+    const redraft = (scopeVersion: number, previewKey?: string) =>
+      redraftAcceptedQuote(t.db, business, {
+        jobId,
+        byPartyId: ben(),
+        request: shelf(REDRAFT_PENCE),
+        scopeVersion,
+        ...(previewKey ? { previewKey } : {}),
+      });
+
+    // s04: priced on the scope it moved on from, nothing is priced or written.
+    expect(await redraft(staleScope)).toEqual({
+      decision: 'stale_scope',
+      scopeVersion: scopeNow,
+      accepted: acceptedPrice,
+    });
+    expect(await versionsOf(jobId)).toEqual(written);
+
+    // s05: priced on the scope now, at the typed price, with nothing written and nothing sent.
+    const previewed = await redraft(scopeNow);
+    if (previewed.decision !== 'previewed') throw new Error(previewed.decision);
+    expect(previewed.preview).toMatchObject({ totalPence: REDRAFT_PENCE, canSend: true, held: null });
+    expect(previewed.accepted).toEqual(acceptedPrice);
+    expect(await versionsOf(jobId)).toEqual(written);
+
+    // s06: approved, it is offered as the next version, sends nothing, and the accepted price stands.
+    const offered = await redraft(scopeNow, previewed.preview.previewKey);
+    expect(offered).toMatchObject({
+      decision: 'offered',
+      versionNo: accepted.versionNo + 1,
+      totalPence: REDRAFT_PENCE,
+      created: true,
+      accepted: acceptedPrice,
+    });
+    if (offered.decision !== 'offered') throw new Error(offered.decision);
+    expect(await versionOf(offered.versionId)).toMatchObject({
+      status: 'offered',
+      approvedBy: partyActor(ben()),
+      scopeVersion: scopeNow,
+    });
+    expect(await redraft(scopeNow, previewed.preview.previewKey)).toEqual({ ...offered, created: false });
+    expect(await linksQueued(jobId)).toEqual(links);
+    expect(await inBusiness((scope) => acceptedPriceOf(scope, jobId))).toEqual(acceptedPrice);
+
+    // The customer accepts it, and it is the price they accepted.
+    await acceptOfferedQuote(t.db, business, { versionId: offered.versionId, byPartyId: customer });
+    expect(await inBusiness((scope) => acceptedPriceOf(scope, jobId))).toEqual({
+      versionId: offered.versionId,
+      versionNo: offered.versionNo,
+      totalPence: REDRAFT_PENCE,
+      depositPence: offered.depositPence,
+      scopeVersion: scopeNow,
+    });
+    expect((await versionOf(acceptedId)).status).toBe('superseded');
+  });
+
+  it('has nothing to redraft where the work is what the customer accepted', async () => {
+    const { jobId, acceptedId } = await acceptedJob('+447700900362');
+    const accepted = await versionOf(acceptedId);
+    const written = await versionsOf(jobId);
+    expect(
+      await redraftAcceptedQuote(t.db, business, {
+        jobId,
+        byPartyId: ben(),
+        request: shelf(REDRAFT_PENCE),
+        scopeVersion: accepted.scopeVersion,
+      }),
+    ).toMatchObject({ decision: 'scope_unchanged', accepted: { versionId: acceptedId } });
+    expect(await versionsOf(jobId)).toEqual(written);
+  });
 });
 
 describe('the keep-an-eye badge', () => {

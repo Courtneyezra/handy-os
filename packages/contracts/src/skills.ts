@@ -376,6 +376,7 @@ export const RULE_SKILL = {
   'case.scoped': 'scoping',
   'media.review_due': 'scoping',
   'call.remind': 'scoping',
+  'call.follow_up': 'scoping',
   'call.ben_missed': 'scoping',
   'call.missed_check': 'scoping',
   'call.alert': 'scoping',

@@ -103,6 +103,7 @@ function recording(on: Partial<QueueHandlers> = {}) {
     'greeting.follow_up': note,
     'masked.reassigned': note,
     'call.remind': note,
+    'call.follow_up': note,
     'call.ben_missed': note,
     'call.ready_check': note,
     'call.line_check': note,
