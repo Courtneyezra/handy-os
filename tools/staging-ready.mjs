@@ -80,6 +80,13 @@ const firstLine = (text) =>
  * Lists staging's domains and asks the two readiness routes once each. `railway(args)` runs
  * Railway's command line and answers `{ status, stdout, stderr }`; `fetch` is the platform's.
  * Answers the lines to print and whether every check passed.
+ *
+ * @param {{
+ *   railway: (args: string[]) => { status: number | null; stdout: string; stderr: string };
+ *   fetch: (url: string, init: { redirect: 'manual'; signal: AbortSignal }) => Promise<Response>;
+ *   project?: string;
+ * }} options
+ * @returns {Promise<{ ok: boolean; lines: string[] }>}
  */
 export async function checkStaging({ railway, fetch, project }) {
   const lines = [];
