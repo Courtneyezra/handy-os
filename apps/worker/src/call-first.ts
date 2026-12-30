@@ -264,7 +264,7 @@ export async function benMissed(
       await raiseException(scope, {
         kind: 'held',
         reason: 'call_back_now',
-        context: {},
+        context: booked ? { replaces: booked } : {},
         key: `call_back_now:${key}`,
         jobId: row.jobId,
         conversationId,

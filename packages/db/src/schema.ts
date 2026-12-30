@@ -39,6 +39,14 @@ import {
   type ImageVariants,
   type HomeRecapSnapshot,
   ACTOR_PATTERN,
+  COMMITMENT_ACKNOWLEDGEMENTS,
+  COMMITMENT_EVIDENCE_PATTERN,
+  COMMITMENT_SOURCE_PATTERN,
+  COMMITMENT_DUE_BASES,
+  COMMITMENT_KINDS,
+  COMMITMENT_NEXT_ACTION_IDS,
+  COMMITMENT_STATES,
+  JOB_OWNERS,
   AGREED_PAY_BASES,
   ASSIGNMENT_ROLES,
   PAY_RULES,
@@ -185,7 +193,7 @@ const at = (name: string) => timestamp(name, { withTimezone: true, mode: 'date' 
 const createdAt = () => at('created_at').notNull().defaultNow();
 
 const quoted = (values: readonly string[]): string => {
-  for (const v of values) if (!/^[a-z0-9_.]+$/.test(v)) throw new Error(`not a vocabulary word: ${v}`);
+  for (const v of values) if (!/^[a-z0-9_.:]+$/.test(v)) throw new Error(`not a vocabulary word: ${v}`);
   return values.map((v) => `'${v}'`).join(', ');
 };
 
@@ -4813,6 +4821,100 @@ export const exceptions = pgTable(
       'exceptions_resolved_check',
       sql`(${t.resolvedAt} is null) = (${t.resolvedBy} is null) and (${t.resolvedAt} is null) = (${t.resolution} is null)`,
     ),
+  ],
+);
+
+/**
+ * A promise or duty somebody must keep (@handy-os/orchestration, `openCommitment`): who holds it now,
+ * the role accountable for it, when it is due, what happens next, and the evidence that closed it.
+ * The fields are those of `ScreenObligation`. A card of Ben's queue has one (`source_key` names it),
+ * so the queue and the commitments are one list, not two. `holder` speaks the job owners' vocabulary;
+ * a person who took it is `holder_party_id`. `original_due_at` never moves: a later `due_at` shows
+ * a promise that slipped. Only orchestration writes it.
+ */
+export const commitments = pgTable(
+  'commitments',
+  {
+    id: id(),
+    businessId: businessId(),
+    kind: text('kind', { enum: COMMITMENT_KINDS }).notNull(),
+    /** What it was opened from, stable: `card:<exception id>`. One commitment per source. */
+    sourceKey: text('source_key').notNull(),
+    /** One booked callback and every card that replaces it after a miss are one promise: `callback:<first card id>`. Null for any other kind. */
+    callbackKey: text('callback_key'),
+    jobId: uuid('job_id'),
+    conversationId: uuid('conversation_id'),
+    homeVisitId: uuid('home_visit_id'),
+    accountableRole: text('accountable_role', { enum: ROLES }).notNull(),
+    holder: text('holder', { enum: JOB_OWNERS }).notNull(),
+    holderPartyId: uuid('holder_party_id'),
+    originalDueAt: at('original_due_at').notNull(),
+    dueAt: at('due_at').notNull(),
+    /** Whether `due_at` was promised (`agreed`) or is only the desk's own `review_target`. */
+    dueBasis: text('due_basis', { enum: COMMITMENT_DUE_BASES }).notNull(),
+    nextActionId: text('next_action_id', { enum: COMMITMENT_NEXT_ACTION_IDS }).notNull(),
+    /** What closed it: a named record such as `card:resolved:approved`. Null while it is open. */
+    closingEvidence: text('closing_evidence'),
+    acknowledgement: text('acknowledgement', { enum: COMMITMENT_ACKNOWLEDGEMENTS }).notNull().default('none'),
+    acknowledgedBy: text('acknowledged_by'),
+    acknowledgedAt: at('acknowledged_at'),
+    state: text('state', { enum: COMMITMENT_STATES }).notNull().default('open'),
+    openedBy: text('opened_by').notNull(),
+    openedAt: at('opened_at').notNull(),
+    closedAt: at('closed_at'),
+    updatedAt: at('updated_at').notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    unique('commitments_source_key').on(t.businessId, t.sourceKey),
+    unique('commitments_callback_key').on(t.businessId, t.callbackKey),
+    check('commitments_callback_key_check', sql`(${t.kind} = 'callback') = (${t.callbackKey} is not null)`),
+    within('commitments_job_fk', [t.businessId, t.jobId], [jobs.businessId, jobs.id]),
+    within(
+      'commitments_conversation_fk',
+      [t.businessId, t.conversationId],
+      [conversations.businessId, conversations.id],
+    ),
+    within(
+      'commitments_home_visit_fk',
+      [t.businessId, t.homeVisitId],
+      [homeVisits.businessId, homeVisits.id],
+    ),
+    within('commitments_holder_party_fk', [t.businessId, t.holderPartyId], [parties.businessId, parties.id]),
+    index('commitments_open_idx')
+      .on(t.businessId, t.dueAt)
+      .where(sql`${t.state} <> 'closed'`),
+    oneOf('commitments_kind_check', t.kind, COMMITMENT_KINDS),
+    oneOf('commitments_role_check', t.accountableRole, ROLES),
+    oneOf('commitments_holder_check', t.holder, JOB_OWNERS),
+    oneOf('commitments_due_basis_check', t.dueBasis, COMMITMENT_DUE_BASES),
+    oneOf('commitments_next_action_check', t.nextActionId, COMMITMENT_NEXT_ACTION_IDS),
+    oneOf('commitments_ack_check', t.acknowledgement, COMMITMENT_ACKNOWLEDGEMENTS),
+    oneOf('commitments_state_check', t.state, COMMITMENT_STATES),
+    check(
+      'commitments_about_check',
+      sql`${t.jobId} is not null or ${t.conversationId} is not null or ${t.homeVisitId} is not null`,
+    ),
+    // The source and the evidence are record references, as the events carry them; a blank is no evidence.
+    check(
+      'commitments_source_check',
+      sql`${t.sourceKey} ~ ${sql.raw(`'${COMMITMENT_SOURCE_PATTERN.source}'`)}`,
+    ),
+    check(
+      'commitments_evidence_check',
+      sql`${t.closingEvidence} is null or ${t.closingEvidence} ~ ${sql.raw(`'${COMMITMENT_EVIDENCE_PATTERN.source}'`)}`,
+    ),
+    // A commitment closed has its evidence and its time; one open has neither.
+    check(
+      'commitments_closed_check',
+      sql`(${t.state} = 'closed') = (${t.closingEvidence} is not null) and (${t.state} = 'closed') = (${t.closedAt} is not null)`,
+    ),
+    check(
+      'commitments_ack_by_check',
+      sql`(${t.acknowledgement} = 'acknowledged') = (${t.acknowledgedBy} is not null and ${t.acknowledgedAt} is not null)`,
+    ),
+    isActor('commitments_opened_by_check', t.openedBy),
+    isActor('commitments_acknowledged_by_check', t.acknowledgedBy),
   ],
 );
 
