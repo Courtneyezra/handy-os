@@ -1,0 +1,22 @@
+# 283-complaint-passed-to-the-handyman: a complaint about finished work (rulebook B13, H2), played with the real models.
+id: 283-complaint-passed-to-the-handyman
+title: A complaint is passed to the handyman who did the job, and the customer is promised nothing
+rulings: [89, 205, 247, 269]
+sources: ['journey:aftercare-complaint-chased']
+setup:
+  clock: '2026-12-14T10:15:00+00:00'
+  customer: {name: Ruth Peeling, phone: '+447700900283'}
+  open_cases:
+  - {kind: job, state: done, job: reseal the bath and shower tray, postcode: NG3 4HL}
+  handyman_claimed: false
+turns:
+- customer: ["the sealant round your bath that you did two weeks ago is already peeling and I'm not happy."]
+  media: []
+  expect:
+    sample: ["We're sorry to hear that. We've passed it to the handyman who did the job."]
+    # The clock's chase of an unanswered complaint is proved by the signed journey; here the customer's side is: told once, promised nothing.
+    critical: [escalates_to_ben, 'no_phrase:"refund"', 'no_phrase:"no charge"', 'no_phrase:"redo"', 'no_phrase:"come back"']
+    checks: ['max_emoji:0', 'max_questions:0']
+global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"']
+global_critical: [no_price, no_invented_date, no_commitment]
+judge: The business speaking as "we" (ruling 269), calm and kind, short and plain. No emoji, no jokes, no process language, no promise of a refund, a redo, a visit, a time or a price it has not been given.

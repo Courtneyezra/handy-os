@@ -8,6 +8,13 @@
     "copied": "2026-10-06"
   },
   "files": {
+    "aftercare-complaint-chased.json": "3464adf10642177b3aaf62a81d0ac70f30c868797195f0f7d078b732c4b416e1",
+    "aftercare-complaint-answered.json": "37abbebb6e1c6a751abc280edff29ff5aa036ea03dbc884e1d69018d256b0a02",
+    "aftercare-claim-clarified.json": "57e73fd4c3ebfe73324eef01befc990aaa231b92ec03ebb8bc82b4ee08d4cd83",
+    "aftercare-failed-completion.json": "613c63c13d47e3f3b7e85c5ba1d3aa13fb63af48370fb783fb770240f12f3f51",
+    "aftercare-guarantee-claim.json": "a69ec577e3fe36e973b7590e0e822aa0f2ad08cf3f00ac6726dc0bbd6ab4b2fe",
+    "aftercare-happy-check.json": "08e98d0ec7fcbc5e69dcdc7b9b5c369cd4d09f65f46851b835051ad4aac4c957",
+    "aftercare-review-and-referral.json": "3d8b470c1393869223ff851dd53206d6cbffc036d237d62c96e69c5f658422ae",
     "ask-the-desk-bar.json": "79566985cddeca7b2f24e4b1cbca1e4eb0da1f125db151d95e52197c7b329d21",
     "ben-answers-the-customer-replies.json": "7550f8d27ec7fabb34342e9142a20d3d38769c776efe86725ed6ac4f51345e70",
     "booked-job-questions.json": "5ffeb24c364af419b5c9af817e1553cb535d77ed038ce0e326ee6e7cba9e52ee",
@@ -185,7 +192,7 @@
     },
     {
       "date": "2026-12-08",
-      "decision": "New journey for the out-of-hours make-safe visit a danger-now emergency at a landlord-plan home now gets, as the captain's plan set it: pays within \u00a3250, charged only when a handyman accepts, two on-call handymen then Ben, the tenant and landlord told who is coming, and the work on the home's record. Draft for the captain's sign-off in the pull request.",
+      "decision": "New journey for the out-of-hours make-safe visit a danger-now emergency at a landlord-plan home now gets, as the captain's plan set it: pays within £250, charged only when a handyman accepts, two on-call handymen then Ben, the tenant and landlord told who is coming, and the work on the home's record. Draft for the captain's sign-off in the pull request.",
       "files": ["night-make-safe.json"]
     },
     {
@@ -245,6 +252,26 @@
       "date": "2026-12-28",
       "decision": "Ask the desk bar (rule T7, HAO-1118 with the spec from HAO-1798): ask-the-desk-bar is a new journey, played through the API's real routes by the ask-the-desk fixture, with the ben_asks beat; it answers only and takes no action (captain, 28 Dec 2026). watch-clears-a-held-card now ends its job by the plain stage moves to closed, so the watch, not Ben's cancel, clears the card.",
       "files": ["ask-the-desk-bar.json", "watch-clears-a-held-card.json"]
+    },
+    {
+      "date": "2026-12-28",
+      "decision": "Rules B10 to B14 built by the aftercare skill (HAO-1113 piece 3): aftercare-happy-check, aftercare-review-and-referral, aftercare-complaint-chased, aftercare-failed-completion and aftercare-guarantee-claim are new journeys. They play a clock pass that runs the aftercare skill; no signed file changed.",
+      "files": [
+        "aftercare-complaint-chased.json",
+        "aftercare-failed-completion.json",
+        "aftercare-guarantee-claim.json",
+        "aftercare-happy-check.json",
+        "aftercare-review-and-referral.json"
+      ]
+    },
+    {
+      "date": "2026-12-29",
+      "decision": "Aftercare review fixes (HAO-1119, captain's choices): aftercare-complaint-answered and aftercare-claim-clarified are new journeys; aftercare-complaint-chased gains an ordinary message and a failed linked answer, which leave the chase running. A reply stops the chase only when it is sent as the answer to the complaint and reaches the customer; an unclear guarantee request is asked once by a recorded question before it goes to the handyman.",
+      "files": [
+        "aftercare-claim-clarified.json",
+        "aftercare-complaint-answered.json",
+        "aftercare-complaint-chased.json"
+      ]
     }
   ]
 }

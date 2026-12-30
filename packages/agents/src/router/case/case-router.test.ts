@@ -2092,3 +2092,1051 @@ it.each(['booked_job', 'unclear'] as const)(
     });
   },
 );
+
+describe('finished jobs under guarantee beside the open cases', () => {
+  const finished = open('case:finished', 'bath reseal', 'done', 1);
+
+  it('attaches a thank-you or a claim the reading ties to the finished job to that job', async () => {
+    for (const intent of ['post_job', 'complaint']) {
+      const client = new FakeModelClient({ router: () => reading({ intent, case_id: 'case:finished' }) });
+      const route = await routeCase(
+        input('The sealant you did is peeling, is that covered by your guarantee?', {
+          finishedCases: [finished],
+        }),
+        client,
+      );
+      expect(route.caseId, intent).toBe('case:finished');
+    }
+  });
+
+  it('takes a fault in the finished work as a claim even without the word guarantee, and a question about cover as an ordinary question', async () => {
+    const client = new FakeModelClient({
+      router: () => reading({ intent: 'post_job', case_id: 'case:finished' }),
+    });
+    const claim = await routeCase(
+      input('The silicone you put round the bath has started coming away at the corner', {
+        finishedCases: [finished],
+      }),
+      client,
+    );
+    expect(claim.intent).toBe('complaint');
+    expect(claim.belts.complaint).toBeNull();
+    const question = await routeCase(
+      input('How long is the warranty on the bath you resealed?', { finishedCases: [finished] }),
+      client,
+    );
+    expect({ intent: question.intent, id: question.caseId }).toEqual({
+      intent: 'post_job',
+      id: 'case:finished',
+    });
+    // Mentioning a possible fault inside a question about cover reports none; an explicit claim is one.
+    const hypothetical = await routeCase(
+      input('Would the warranty cover leaks in the bath seal?', { finishedCases: [finished] }),
+      client,
+    );
+    expect(hypothetical.intent).toBe('post_job');
+    const asked = await routeCase(
+      input('Please open a workmanship claim for the bath reseal', { finishedCases: [finished] }),
+      client,
+    );
+    expect(asked.intent).toBe('complaint');
+    expect(asked.belts.complaint).toBeNull();
+    // A question about how to claim asks for information; a fault reported beside a cover question is a claim.
+    const procedure = await routeCase(
+      input('How do I make a workmanship claim if the bath seal starts peeling?', {
+        finishedCases: [finished],
+      }),
+      client,
+    );
+    expect(procedure.intent).toBe('post_job');
+    const polite = await routeCase(
+      input('Could you open a workmanship claim for the bath reseal?', { finishedCases: [finished] }),
+      client,
+    );
+    expect(polite.intent).toBe('complaint');
+    const list = await routeCase(
+      input('Does the warranty on the bath reseal cover leaks and peeling?', { finishedCases: [finished] }),
+      client,
+    );
+    expect(list.intent).toBe('post_job');
+    for (const text of [
+      'Does the warranty cover leaks, peeling and cracks?',
+      'Hi, does the warranty cover leaks and peeling?',
+      'Hello there, I was wondering whether the warranty covers leaks and peeling',
+      'I was wondering whether the warranty covers leaks and peeling',
+    ]) {
+      const cover = await routeCase(input(text, { finishedCases: [finished] }), client);
+      expect({ text, intent: cover.intent }).toEqual({ text, intent: 'post_job' });
+    }
+    const greetedRequest = await routeCase(
+      input('Hi, could you open a workmanship claim for the bath reseal?', { finishedCases: [finished] }),
+      client,
+    );
+    expect(greetedRequest.intent).toBe('complaint');
+    const greetedProcedure = await routeCase(
+      input('Hi, could you tell me how to open a workmanship claim for the bath reseal?', {
+        finishedCases: [finished],
+      }),
+      client,
+    );
+    expect(greetedProcedure.intent).toBe('post_job');
+    const future = await routeCase(
+      input('If the bath seal ever starts peeling, could you open a workmanship claim then?', {
+        finishedCases: [finished],
+      }),
+      client,
+    );
+    expect(future.intent).toBe('post_job');
+    const futureAfter = await routeCase(
+      input('Could you open a workmanship claim if the bath seal ever starts peeling?', {
+        finishedCases: [finished],
+      }),
+      client,
+    );
+    expect(futureAfter.intent).toBe('post_job');
+    const coverCondition = await routeCase(
+      input(
+        "Could you open a workmanship claim for the bath reseal, which has started peeling, if it's still under warranty?",
+        { finishedCases: [finished] },
+      ),
+      client,
+    );
+    expect(coverCondition.intent).toBe('complaint');
+    const futureUnderWarranty = await routeCase(
+      input(
+        "Could you open a workmanship claim if the bath seal ever starts peeling while it's still under warranty?",
+        { finishedCases: [finished] },
+      ),
+      client,
+    );
+    expect(futureUnderWarranty.intent).toBe('post_job');
+    const plainHypothetical = await routeCase(
+      input("Could you open a workmanship claim if the bath seal peels while it's under warranty?", {
+        finishedCases: [finished],
+      }),
+      client,
+    );
+    expect(plainHypothetical.intent).toBe('post_job');
+    const coverWouldApply = await routeCase(
+      input(
+        'Could you open a workmanship claim for the bath seal, which is already peeling, if the warranty would cover it?',
+        {
+          finishedCases: [finished],
+        },
+      ),
+      client,
+    );
+    expect(coverWouldApply.intent).toBe('complaint');
+    const coverNamesFault = await routeCase(
+      input(
+        'Could you open a workmanship claim for the bath seal, which is already peeling, if the warranty covers peeling?',
+        { finishedCases: [finished] },
+      ),
+      client,
+    );
+    expect(coverNamesFault.intent).toBe('complaint');
+    const coverNamesLeaks = await routeCase(
+      input(
+        'Could you open a workmanship claim for the tap, which is already dripping, if the warranty covers leaks?',
+        {
+          finishedCases: [finished],
+        },
+      ),
+      client,
+    );
+    expect(coverNamesLeaks.intent).toBe('complaint');
+    expect(
+      (
+        await routeCase(
+          input(
+            'Please open a workmanship claim if it is still under warranty and the bath seal ever starts peeling',
+            { finishedCases: [finished] },
+          ),
+          client,
+        )
+      ).intent,
+    ).toBe('post_job');
+    expect(
+      (
+        await routeCase(
+          input('Could you open a workmanship claim if the bath seal is loose?', {
+            finishedCases: [finished],
+          }),
+          client,
+        )
+      ).intent,
+    ).toBe('post_job');
+    expect(
+      (
+        await routeCase(
+          input(
+            'Could you open a workmanship claim if it is still under warranty and the bath seal ever starts peeling?',
+            { finishedCases: [finished] },
+          ),
+          client,
+        )
+      ).intent,
+    ).toBe('post_job');
+    expect(
+      (
+        await routeCase(
+          input(
+            'Could you open a workmanship claim for the bath seal, which is already peeling, if that peeling is covered?',
+            { finishedCases: [finished] },
+          ),
+          client,
+        )
+      ).intent,
+    ).toBe('complaint');
+    expect(
+      (
+        await routeCase(
+          input('Please open a workmanship claim if the bath seal ever starts peeling.', {
+            finishedCases: [finished],
+          }),
+          client,
+        )
+      ).intent,
+    ).toBe('post_job');
+    expect(
+      (
+        await routeCase(
+          input(
+            'Please open a workmanship claim for the bath seal, which is already peeling, if the warranty covers it.',
+            { finishedCases: [finished] },
+          ),
+          client,
+        )
+      ).intent,
+    ).toBe('complaint');
+    const politeIf = await routeCase(
+      input('Could you open a workmanship claim for the bath reseal if possible?', {
+        finishedCases: [finished],
+      }),
+      client,
+    );
+    expect(politeIf.intent).toBe('complaint');
+    const politeProcedure = await routeCase(
+      input('Could you tell me how to open a workmanship claim for the bath reseal?', {
+        finishedCases: [finished],
+      }),
+      client,
+    );
+    expect(politeProcedure.intent).toBe('post_job');
+    const fault = await routeCase(
+      input("The bath reseal has started peeling and I'd like to know whether it's covered?", {
+        finishedCases: [finished],
+      }),
+      client,
+    );
+    expect(fault.intent).toBe('complaint');
+    expect(fault.belts.complaint).toBeNull();
+  });
+
+  const intentOf = async (text: string) =>
+    (
+      await routeCase(
+        input(text, { finishedCases: [finished] }),
+        new FakeModelClient({ router: () => reading({ intent: 'post_job', case_id: 'case:finished' }) }),
+      )
+    ).intent;
+
+  it('keeps a fault reported before the condition a claim when the cover list that follows is unclear', async () => {
+    expect(
+      await intentOf(
+        'Could you open a workmanship claim for the bath seal, which is already peeling, if it is covered by the renewed warranty for faulty fittings and a little damp again this year?',
+      ),
+    ).toBe('complaint');
+  });
+
+  const routeOf = (text: string, finishedCase: Partial<typeof finished> = {}) =>
+    routeCase(
+      input(text, { finishedCases: [{ ...finished, ...finishedCase }] }),
+      new FakeModelClient({ router: () => reading({ intent: 'post_job', case_id: 'case:finished' }) }),
+    );
+  const UNCLEAR =
+    'Could you open a workmanship claim if the tap is covered for parts and leaks heavily again this year?';
+
+  it('asks once on the finished job when the wording does not say the fault has happened, handing nothing off', async () => {
+    const route = await routeOf(UNCLEAR);
+    expect(route).toMatchObject({ intent: 'post_job', caseId: 'case:finished', claimClarify: true });
+  });
+
+  it('does not ask a second time, and hands the claim on when she says it has happened', async () => {
+    const asked = { awaitsClaimAnswer: true as const };
+    expect(await routeOf(UNCLEAR, asked)).not.toHaveProperty('claimClarify');
+    const yes = await routeOf('Yes, it has started leaking', asked);
+    expect(yes).toMatchObject({ intent: 'complaint', caseId: 'case:finished' });
+  });
+
+  it('reads a denial that names the fault only to ask about it as no claim, so nothing goes to the handyman', async () => {
+    const no = await routeOf('No, I was just asking about leaks', { awaitsClaimAnswer: true });
+    expect(no).toMatchObject({ intent: 'post_job', caseId: 'case:finished' });
+    expect(no).not.toHaveProperty('claimClarify');
+  });
+
+  it('hands a plain report that the extractor is not working to the handyman, with or without a waiting question', async () => {
+    expect(await routeOf("The extractor isn't working")).toMatchObject({ intent: 'complaint' });
+    expect(await routeOf("Yes, the extractor isn't working", { awaitsClaimAnswer: true })).toMatchObject({
+      intent: 'complaint',
+    });
+  });
+
+  it('still reads "it hasn\'t leaked yet" as no fault, beside the extractor that is not working', async () => {
+    const no = await routeOf("It hasn't leaked yet", { awaitsClaimAnswer: true });
+    expect(no).toMatchObject({ intent: 'post_job' });
+  });
+
+  it('answers a no as an ordinary question and hands nothing on', async () => {
+    const no = await routeOf('No, I was only asking what is covered', { awaitsClaimAnswer: true });
+    expect(no).toMatchObject({ intent: 'post_job', caseId: 'case:finished' });
+    expect(no).not.toHaveProperty('claimClarify');
+  });
+
+  it('does not hand a claim on when her answer says it has not happened, or only asks in case it does', async () => {
+    const asked = { awaitsClaimAnswer: true as const };
+    for (const answer of [
+      'It has not happened',
+      "No, it hasn't leaked",
+      'Yes, I was just asking in case it happens',
+    ]) {
+      const route = await routeOf(answer, asked);
+      expect(route.intent, answer).toBe('post_job');
+    }
+  });
+
+  it('reads a question about cover as no confirmation, and a report followed by a maybe as one', async () => {
+    const asked = { awaitsClaimAnswer: true as const };
+    expect((await routeOf('Are leaks covered?', asked)).intent).toBe('post_job');
+    expect(await routeOf('Yes, the tap is leaking. It may need a new washer', asked)).toMatchObject({
+      intent: 'complaint',
+      caseId: 'case:finished',
+    });
+  });
+
+  it('reads a clarification answer that acknowledges and then denies the fault as no claim', async () => {
+    const asked = { awaitsClaimAnswer: true as const };
+    expect(await routeOf("Yes, I understand. It hasn't leaked yet.", asked)).toMatchObject({
+      intent: 'post_job',
+    });
+  });
+
+  it('reads whether the fault happened from what her answer says, not from an acknowledgement or an ended recurrence', async () => {
+    const asked = { awaitsClaimAnswer: true as const };
+    expect((await routeOf("Yes, I understand. It hasn't happened.", asked)).intent).toBe('post_job');
+    expect(await routeOf("Yes, the tap leaked yesterday. It hasn't leaked since.", asked)).toMatchObject({
+      intent: 'complaint',
+      caseId: 'case:finished',
+    });
+  });
+
+  it('does not take a later future possibility after an acknowledgement as the fault having happened', async () => {
+    const asked = { awaitsClaimAnswer: true as const };
+    expect((await routeOf('Yes, I understand. It may leak tomorrow.', asked)).intent).toBe('post_job');
+    expect((await routeOf('Yes, it may leak tomorrow.', asked)).intent).toBe('post_job');
+    expect(await routeOf('Yes, the tap leaked yesterday.', asked)).toMatchObject({
+      intent: 'complaint',
+      caseId: 'case:finished',
+    });
+  });
+
+  // A clause that doubts something else does not weaken a plain report beside it.
+  it('keeps a clear report a claim when another clause of the answer doubts something else', async () => {
+    const asked = { awaitsClaimAnswer: true as const };
+    for (const answer of [
+      'Yes, the tap leaked yesterday and may need a new washer.',
+      'Yes, the tap leaked yesterday, it might need a new washer.',
+      'Yes. The tap leaked yesterday. It may need a new washer.',
+    ])
+      expect(await routeOf(answer, asked), answer).toMatchObject({
+        intent: 'complaint',
+        caseId: 'case:finished',
+      });
+    // The same doubt about the fault itself, with no report beside it, is no claim.
+    expect((await routeOf('Yes, it may leak tomorrow and may need a new washer.', asked)).intent).toBe(
+      'post_job',
+    );
+  });
+
+  it('reads a request whose fault is only a possibility in a comma clause as no claim, and a present one as a claim', async () => {
+    expect(
+      await intentOf(
+        'Please open a workmanship claim for the bath seal, it may start peeling over the winter.',
+      ),
+    ).toBe('post_job');
+    expect(
+      await intentOf('Please open a workmanship claim for the bath seal, it is peeling away from the tray.'),
+    ).toBe('complaint');
+  });
+
+  it('reads the polite and the imperative claim request by the same finding of a possible fault', async () => {
+    expect(
+      await intentOf(
+        'Please open a workmanship claim for the bath seal, which could start peeling over the winter.',
+      ),
+    ).toBe('post_job');
+    expect(
+      await intentOf('Please open a workmanship claim for the bath seal, which is already peeling.'),
+    ).toBe('complaint');
+  });
+
+  it('keeps a fault that could start over the winter a possibility, and a present one a claim, with cover uncertain', async () => {
+    expect(
+      await intentOf(
+        'Could you open a workmanship claim for the bath seal, which could start peeling over the winter?',
+      ),
+    ).toBe('post_job');
+    expect(
+      await intentOf(
+        'Could you open a workmanship claim for the bath seal, which is already peeling, if the warranty would cover it?',
+      ),
+    ).toBe('complaint');
+  });
+
+  it('keeps a fault named in a could-relative clause of a claim request a possibility, not a report', async () => {
+    const text =
+      'Could you open a workmanship claim for the bath seal, which could start peeling if it ever gets wet?';
+    expect(await intentOf(text)).toBe('post_job');
+    expect(
+      await intentOf('Could you open a workmanship claim for the bath seal, which is already peeling?'),
+    ).toBe('complaint');
+  });
+
+  it('keeps a claim for small leaks around the tap, if they ever appear, an ordinary question', async () => {
+    expect(
+      await intentOf(
+        'Could you open a workmanship claim for small leaks around the tap if they ever appear?',
+      ),
+    ).toBe('post_job');
+  });
+
+  it('hands a claim on when her answer reports the fault in her own words', async () => {
+    const route = await routeOf('This morning, when I turned it on, the tap leaked', {
+      awaitsClaimAnswer: true,
+    });
+    expect(route).toMatchObject({ intent: 'complaint', caseId: 'case:finished' });
+  });
+
+  it('keeps a claim for a fault that has not appeared an ordinary question', async () => {
+    expect(
+      await intentOf('Could you open a workmanship claim for leaks around the tap if they ever appear?'),
+    ).toBe('post_job');
+  });
+
+  it('asks nothing when a claim is clear', async () => {
+    expect(await routeOf('The bath seal is peeling, can you open a claim?')).not.toHaveProperty(
+      'claimClarify',
+    );
+  });
+
+  it('keeps a fault reported outside a cover condition a claim', async () => {
+    expect(
+      await intentOf(
+        "Could you open a workmanship claim for the tap, which leaks when I use it, if it's still under warranty?",
+      ),
+    ).toBe('complaint');
+  });
+
+  it('reads a list of covered faults as the thing asked about, not as a fault that may happen', async () => {
+    expect(
+      await intentOf(
+        'Could you open a workmanship claim for the bath seal, which is already peeling, if the warranty covers leaks and peeling?',
+      ),
+    ).toBe('complaint');
+  });
+
+  it('reads a modifier before a covered fault as part of the covered list', async () => {
+    expect(
+      await intentOf(
+        'Could you open a workmanship claim for the bath seal, which is already peeling, if the warranty covers leaks and any peeling?',
+      ),
+    ).toBe('complaint');
+  });
+
+  it('keeps a second predicate on the job, after cover, a condition on the fault happening', async () => {
+    expect(
+      await intentOf(
+        'Could you open a workmanship claim if the tap is still under warranty and leaks again?',
+      ),
+    ).toBe('post_job');
+  });
+
+  it('reads a status of being under warranty as governing no list of faults', async () => {
+    expect(
+      await intentOf('Could you open a workmanship claim if the tap is still under warranty and leaks?'),
+    ).toBe('post_job');
+  });
+
+  it('reads everything a cover verb governs as covered, whatever follows the second item', async () => {
+    expect(
+      await intentOf(
+        'Could you open a workmanship claim for the tap, which is already dripping, if the warranty covers drips and leaks around the base?',
+      ),
+    ).toBe('complaint');
+  });
+
+  it('keeps a fault that may come back conditional even when named as that leak', async () => {
+    expect(await intentOf('Could you open a workmanship claim if that leak comes back?')).toBe('post_job');
+  });
+
+  it('keeps a fault that follows a finished cover clause a condition on the fault happening', async () => {
+    expect(
+      await intentOf('Could you open a workmanship claim if the warranty covers it and the tap leaks?'),
+    ).toBe('post_job');
+  });
+
+  it('keeps timing words about when cover starts from making a reported fault hypothetical', async () => {
+    expect(
+      await intentOf(
+        'Could you open a workmanship claim for the tap, which is already dripping, if the warranty starts from the day of the repair?',
+      ),
+    ).toBe('complaint');
+  });
+
+  it('keeps a second fault predicate sharing the subject of "it is covered" a condition on the fault happening', async () => {
+    expect(
+      await intentOf(
+        "Could you open a workmanship claim for the tap if it's covered and starts leaking again?",
+      ),
+    ).toBe('post_job');
+  });
+
+  it('keeps a modified covered item inside the cover clause', async () => {
+    expect(
+      await intentOf(
+        'Could you open a workmanship claim for the tap, which is already dripping, if the warranty covers drips and the occasional leak?',
+      ),
+    ).toBe('complaint');
+  });
+
+  it('keeps a contracted fault predicate after cover a condition on the fault happening', async () => {
+    expect(
+      await intentOf(
+        "Could you open a workmanship claim if the warranty covers it and the tap isn't working?",
+      ),
+    ).toBe('post_job');
+  });
+
+  it('keeps the whole list attached to a warranty named after "covered by"', async () => {
+    expect(
+      await intentOf(
+        "Could you open a workmanship claim for the tap, which is already dripping, if it's covered by the warranty for leaks and drips?",
+      ),
+    ).toBe('complaint');
+  });
+
+  it('reads a duration of cover as taking no list, so a fault that may start after it stays a condition', async () => {
+    expect(
+      await intentOf(
+        'Could you open a workmanship claim if the tap is still under warranty for another year and starts leaking again?',
+      ),
+    ).toBe('post_job');
+    expect(
+      await intentOf(
+        "Please open a workmanship claim if it's covered by the warranty for another year and starts leaking again.",
+      ),
+    ).toBe('post_job');
+  });
+
+  it('reads a duration of cover in any wording as taking no list, in the polite request', async () => {
+    expect(
+      await intentOf(
+        'Could you open a workmanship claim if the tap is still under warranty for the next six months and starts leaking again?',
+      ),
+    ).toBe('post_job');
+  });
+
+  it('reads a duration of cover in any wording as taking no list, in the imperative request', async () => {
+    expect(
+      await intentOf(
+        "Please open a workmanship claim if it's covered by the warranty for twelve months and starts leaking again.",
+      ),
+    ).toBe('post_job');
+  });
+
+  it('keeps a covered list that opens with modifiers or other nouns attached to the cover wording', async () => {
+    expect(
+      await intentOf(
+        "Could you open a workmanship claim for the tap, which is already dripping, if it's covered by the warranty for faulty fittings and leaks?",
+      ),
+    ).toBe('complaint');
+  });
+
+  it('keeps a covered list with two modifiers and no separator attached to the cover wording', async () => {
+    expect(
+      await intentOf(
+        "Could you open a workmanship claim for the tap, which is already dripping, if it's covered for any small leaks?",
+      ),
+    ).toBe('complaint');
+  });
+
+  it('keeps a fault predicate that shares the subject a condition after a cover scope, in the polite request', async () => {
+    expect(
+      await intentOf(
+        'Could you open a workmanship claim if the tap is covered for parts and starts leaking again?',
+      ),
+    ).toBe('post_job');
+  });
+
+  it('keeps a fault predicate that shares the subject a condition after an unlisted duration, in the imperative request', async () => {
+    expect(
+      await intentOf(
+        'Please open a workmanship claim if the tap is still under warranty for the rest of the summer and starts leaking again.',
+      ),
+    ).toBe('post_job');
+  });
+
+  it('keeps an adverb before a covered item inside the cover wording, so the reported fault still hands off', async () => {
+    expect(
+      await intentOf(
+        'Could you open a workmanship claim for the tap, which is already dripping, if the warranty covers faulty fittings and also leaks around the base?',
+      ),
+    ).toBe('complaint');
+  });
+
+  it('keeps a fault predicate with its own "again" a condition after a cover scope', async () => {
+    expect(
+      await intentOf('Could you open a workmanship claim if the tap is covered for parts and leaks again?'),
+    ).toBe('post_job');
+  });
+
+  it('reads "again" after a covered item as renewed cover, so the reported fault still hands off', async () => {
+    expect(
+      await intentOf(
+        'Could you open a workmanship claim for the tap, which is already dripping, if the renewed warranty covers parts and labour again?',
+      ),
+    ).toBe('complaint');
+  });
+
+  it('keeps a fault predicate with "the next time" and no "again" a condition after a cover scope', async () => {
+    expect(
+      await intentOf(
+        'Could you open a workmanship claim if the tap is covered for parts and leaks the next time I use it?',
+      ),
+    ).toBe('post_job');
+  });
+
+  it('keeps what an active cover verb governs inside the cover wording whatever timing follows, so the reported fault hands off', async () => {
+    expect(
+      await intentOf(
+        'Could you open a workmanship claim for the tap, which is already dripping, if the renewed warranty covers faulty fittings and leaks around the base again this year?',
+      ),
+    ).toBe('complaint');
+  });
+
+  it('keeps a job-subject fault with its own "when I" timing a condition after a cover scope', async () => {
+    expect(
+      await intentOf(
+        'Could you open a workmanship claim if the tap is covered for parts and leaks when I turn it on tomorrow?',
+      ),
+    ).toBe('post_job');
+  });
+
+  it('keeps a passive cover list inside the cover wording when "again" only times the cover, so the reported fault hands off', async () => {
+    expect(
+      await intentOf(
+        "Could you open a workmanship claim for the tap, which is already dripping, if it's covered by the renewed warranty for faulty fittings and leaks around the base again this year?",
+      ),
+    ).toBe('complaint');
+  });
+
+  it('keeps a separate fault clause whose subject is a bare noun a condition after an active cover verb', async () => {
+    expect(
+      await intentOf(
+        'Could you open a workmanship claim if the warranty covers the reseal and water starts dripping again?',
+      ),
+    ).toBe('post_job');
+  });
+
+  it('keeps a fault timed "again in a week" a condition after a cover scope', async () => {
+    expect(
+      await intentOf(
+        'Could you open a workmanship claim if the tap is covered for parts and leaks again in a week?',
+      ),
+    ).toBe('post_job');
+  });
+
+  it('keeps a relative clause on a covered item inside the cover wording, so the reported fault hands off', async () => {
+    expect(
+      await intentOf(
+        'Could you open a workmanship claim for the tap, which is already dripping, if the warranty covers faulty seals and leaks that start after installation?',
+      ),
+    ).toBe('complaint');
+  });
+
+  it('reads "again next year" after a passive cover list as cover timing, so the reported fault hands off', async () => {
+    expect(
+      await intentOf(
+        "Could you open a workmanship claim for the tap, which is already dripping, if it's covered by the renewed warranty for faulty fittings and leaks around the base again next year?",
+      ),
+    ).toBe('complaint');
+  });
+
+  it('keeps a relative clause on a determiner-led covered item inside the cover wording, so the reported fault hands off', async () => {
+    expect(
+      await intentOf(
+        'Could you open a workmanship claim for the tap, which is already dripping, if the warranty covers faulty seals and the leaks that start after installation?',
+      ),
+    ).toBe('complaint');
+  });
+
+  it('keeps a bare fault verb with "again next winter" after a passive cover list as a future fault', async () => {
+    expect(
+      await intentOf(
+        'Could you open a workmanship claim if the tap is covered for parts and leaks again next winter?',
+      ),
+    ).toBe('post_job');
+  });
+
+  it('starts neither a question nor a handoff when the request puts the fault in the future ("leaks heavily again next winter")', async () => {
+    const route = await routeOf(
+      'Could you open a workmanship claim if the tap is covered for parts and leaks heavily again next winter?',
+    );
+    expect(route).toMatchObject({ intent: 'post_job', caseId: 'case:finished' });
+    expect(route).not.toHaveProperty('claimClarify');
+  });
+
+  it.each(['next summer', 'next spring', 'next year', 'next month'])(
+    'starts neither a question nor a handoff when the request puts the fault in the future ("leaks heavily again %s")',
+    async (when) => {
+      const route = await routeOf(
+        `Could you open a workmanship claim if the tap is covered for parts and leaks heavily again ${when}?`,
+      );
+      expect(route).toMatchObject({ intent: 'post_job', caseId: 'case:finished' });
+      expect(route).not.toHaveProperty('claimClarify');
+    },
+  );
+
+  it('keeps an enquiry an enquiry across its whole list, while a fault she reports in the same message still goes to the handyman', async () => {
+    const no = await routeOf('No, I was just asking about leaks and peeling', { awaitsClaimAnswer: true });
+    expect(no).toMatchObject({ intent: 'post_job', caseId: 'case:finished' });
+    const listed = await routeOf('No, I was only wondering about leaks, peeling and cracks', {
+      awaitsClaimAnswer: true,
+    });
+    expect(listed).toMatchObject({ intent: 'post_job', caseId: 'case:finished' });
+    const reported = await routeOf('I was just asking about leaks and the seal is peeling now', {
+      awaitsClaimAnswer: true,
+    });
+    expect(reported).toMatchObject({ intent: 'complaint', caseId: 'case:finished' });
+  });
+
+  it('keeps a message that names another finished job on that job, while a short yes stays with the job asked about', async () => {
+    const tap = open('case:tap', 'fit kitchen tap', 'done', 2);
+    const waiting = { ...finished, awaitsClaimAnswer: true as const };
+    const route = (text: string, names: string | null) =>
+      routeCase(
+        input(text, { finishedCases: [waiting, tap] }),
+        new FakeModelClient({ router: () => reading({ intent: 'post_job', case_id: names }) }),
+      );
+    expect(await route('The tap you fitted last month is leaking again', 'case:tap')).toMatchObject({
+      intent: 'complaint',
+      caseId: 'case:tap',
+    });
+    expect(await route('Yes, it has.', null)).toMatchObject({ intent: 'complaint', caseId: 'case:finished' });
+  });
+
+  it('leaves new and open work alone while a question waits, and still asks once on a different named finished job', async () => {
+    const waiting = { ...finished, awaitsClaimAnswer: true as const };
+    const tap = open('case:tap', 'fit kitchen tap', 'done', 2);
+    const kitchen = open('case:kitchen', 'quote kitchen tap', 'enquiry', 1);
+    const text = 'The kitchen tap is leaking. Can you quote for replacing it?';
+    const route = (read: Record<string, unknown>, over: Partial<CaseRouterInput> = {}, said = text) =>
+      routeCase(
+        input(said, { finishedCases: [waiting, tap], ...over }),
+        new FakeModelClient({ router: () => reading(read) }),
+      );
+    // Named open job: it stays on that job, never the bath handyman.
+    expect(
+      await route({ intent: 'quote_followup', case_id: 'case:kitchen' }, { openCases: [kitchen] }),
+    ).toMatchObject({
+      caseId: 'case:kitchen',
+    });
+    // A new enquiry naming no job is not an answer either.
+    const fresh = await route({ intent: 'new_enquiry', case_id: null });
+    expect(fresh.intent).toBe('new_enquiry');
+    expect(fresh.caseId).not.toBe('case:finished');
+    // The same message read as a short yes stays with the job asked about.
+    expect(await route({ intent: 'post_job', case_id: null }, {}, 'Yes, the tap is leaking')).toMatchObject({
+      intent: 'complaint',
+      caseId: 'case:finished',
+    });
+    // Unclear wording on another finished job is asked about once there while the bath question waits.
+    expect(
+      await route(
+        { intent: 'post_job', case_id: 'case:tap' },
+        {},
+        'Could you open a workmanship claim if the tap is covered for parts and leaks heavily again this year?',
+      ),
+    ).toMatchObject({ caseId: 'case:tap', claimClarify: true });
+    // A plain report on the other job, while the bath's question waits, is its own claim there, not an answer to the bath's.
+    expect(
+      await route({ intent: 'post_job', case_id: 'case:tap' }, {}, 'The tap you fitted is leaking'),
+    ).toMatchObject({ intent: 'complaint', caseId: 'case:tap' });
+  });
+
+  it('keeps a whole enquiry list, in either path, with a determiner or commas, and still hands off an independent report', async () => {
+    const waiting = { awaitsClaimAnswer: true as const };
+    for (const text of [
+      'No, I was just asking about leaks and the peeling',
+      'No, I was just asking about leaks, peeling and cracks',
+    ])
+      expect(await routeOf(text, waiting), text).toMatchObject({ intent: 'post_job' });
+    for (const text of [
+      'I was just asking about leaks and the peeling',
+      'I was just asking about leaks, peeling and cracks',
+    ])
+      expect(await intentOf(text), text).toBe('post_job');
+    expect(await intentOf('I was just asking about leaks, and the seal is peeling now')).toBe('complaint');
+    expect(
+      await routeOf('No, I was just asking about leaks and the seal is peeling now', waiting),
+    ).toMatchObject({
+      intent: 'complaint',
+    });
+  });
+
+  it('tells a list item that is only a noun phrase from a report that has a clause of its own', async () => {
+    const waiting = { awaitsClaimAnswer: true as const };
+    // A participle that describes a noun is no report.
+    expect(await routeOf('No, I was just asking about leaks and cracked tiles', waiting)).toMatchObject({
+      intent: 'post_job',
+    });
+    expect(await intentOf('I was just asking about leaks and cracked tiles')).toBe('post_job');
+    // A clause with its own subject and verb is one, whatever the verb and subject.
+    const report = 'I was just asking about leaks, and water drips from the seal every time I wash';
+    expect(await routeOf(report, waiting)).toMatchObject({ intent: 'complaint' });
+    expect(await intentOf(report)).toBe('complaint');
+  });
+
+  it('dates a fault by its predicate whichever side a describing fault word sits, and keeps a report before a comma and a confirmation before a question', async () => {
+    const future = await routeOf(
+      'Could you open a workmanship claim if the tap is covered for parts and leaks heavily again next summer around the cracked base?',
+    );
+    expect(future).toMatchObject({ intent: 'post_job' });
+    expect(future).not.toHaveProperty('claimClarify');
+    const comma = await routeOf(
+      'The tap is already leaking, could you open a workmanship claim if the tap is covered for parts and leaks heavily again this year?',
+    );
+    expect(comma).toMatchObject({ intent: 'complaint', caseId: 'case:finished' });
+    expect(comma).not.toHaveProperty('claimClarify');
+    expect(await routeOf('Yes, it has; is it covered?', { awaitsClaimAnswer: true })).toMatchObject({
+      intent: 'complaint',
+      caseId: 'case:finished',
+    });
+    expect(await routeOf('Are leaks covered?', { awaitsClaimAnswer: true })).toMatchObject({
+      intent: 'post_job',
+    });
+  });
+
+  it('binds timing to the fault it dates, and keeps a report across a semicolon', async () => {
+    expect(await intentOf('The cracked seal you are coming to inspect next month is already peeling')).toBe(
+      'complaint',
+    );
+    expect(await intentOf('The cracked seal might peel next month')).toBe('post_job');
+    const both = await routeOf(
+      'The tap is already leaking; could you open a workmanship claim if the tap is covered for parts and leaks heavily again this year?',
+    );
+    expect(both).toMatchObject({ intent: 'complaint', caseId: 'case:finished' });
+    expect(both).not.toHaveProperty('claimClarify');
+  });
+
+  it('keeps an enquiry an enquiry across its list with or without a waiting question, and an item with a predicate of its own reports', async () => {
+    const waiting = { awaitsClaimAnswer: true as const };
+    for (const text of [
+      'No, I was just asking about leaks and peeling around the edges',
+      'No, I was just asking about leaks and peeling',
+    ])
+      expect(await routeOf(text, waiting), text).toMatchObject({ intent: 'post_job' });
+    expect(await intentOf('I was just asking about leaks and peeling')).toBe('post_job');
+    expect(await intentOf('I was just asking about leaks and peeling around the edges')).toBe('post_job');
+    expect(await intentOf('I was just asking about leaks and the seal is peeling now')).toBe('complaint');
+  });
+
+  it('dates a fault by the timing that follows it, so a present fault beside a future visit is reported', async () => {
+    expect(await intentOf('The bath seal you are coming to inspect next month is already peeling')).toBe(
+      'complaint',
+    );
+    expect(await intentOf('The bath seal is already peeling and might spread by next month')).toBe(
+      'complaint',
+    );
+    const future = await routeOf(
+      'Could you open a workmanship claim if the tap is covered for parts and leaks heavily again next month?',
+    );
+    expect(future).toMatchObject({ intent: 'post_job' });
+    expect(future).not.toHaveProperty('claimClarify');
+  });
+
+  it('hands a fault she reports outright on at once, beside a request that alone would be asked about', async () => {
+    const both = await routeOf(
+      'The tap is already leaking. Could you open a workmanship claim if the tap is covered for parts and leaks heavily again this year?',
+    );
+    expect(both).toMatchObject({ intent: 'complaint', caseId: 'case:finished' });
+    expect(both).not.toHaveProperty('claimClarify');
+    expect(await routeOf(UNCLEAR)).toMatchObject({ intent: 'post_job', claimClarify: true });
+  });
+
+  it('asks once, on the finished job, when the fault word has no wording that dates it ("leaks heavily again")', async () => {
+    expect(
+      await routeOf(
+        'Could you open a workmanship claim if the tap is covered for parts and leaks heavily again?',
+      ),
+    ).toMatchObject({ intent: 'post_job', claimClarify: true });
+  });
+
+  it('asks once, on the finished job, when a request to open a claim joins cover to another fault wording ("leaks heavily again this year")', async () => {
+    expect(
+      await routeOf(
+        'Could you open a claim if the shower is covered for the seal and leaks heavily again this year?',
+      ),
+    ).toMatchObject({
+      intent: 'post_job',
+      claimClarify: true,
+    });
+  });
+
+  it('hands a reported fault to the handyman at once, with no question', async () => {
+    expect(await intentOf('The tap leaks heavily.')).toBe('complaint');
+  });
+
+  it('keeps a fault verb with an adverb before "again next winter" after a passive cover list as a future fault', async () => {
+    expect(
+      await intentOf(
+        'Could you open a workmanship claim if the tap is covered for parts and leaks a little again next winter?',
+      ),
+    ).toBe('post_job');
+  });
+
+  it('keeps a fault verb with an adverb before it and "again next winter" after a passive cover list as a future fault', async () => {
+    expect(
+      await intentOf(
+        'Could you open a workmanship claim if the tap is covered for parts and suddenly leaks again next winter?',
+      ),
+    ).toBe('post_job');
+  });
+
+  it('keeps a fault verb with a degree adverb before "again next winter" after a passive cover list as a future fault', async () => {
+    expect(
+      await intentOf(
+        'Could you open a workmanship claim if the tap is covered for parts and leaks quite badly again next winter?',
+      ),
+    ).toBe('post_job');
+  });
+
+  it('reads an adjective before a covered noun and "again this year" in a passive cover list as cover timing, so the reported fault hands off', async () => {
+    expect(
+      await intentOf(
+        "Could you open a workmanship claim for the tap, which is already dripping, if it's covered by the renewed warranty for faulty fittings and costly leaks again this year?",
+      ),
+    ).toBe('complaint');
+  });
+
+  it('reads a covered noun compound before "again this year" in a passive cover list as cover timing, so the reported fault hands off', async () => {
+    expect(
+      await intentOf(
+        "Could you open a workmanship claim for the tap, which is already dripping, if it's covered by the renewed warranty for faulty fittings and leak damage again this year?",
+      ),
+    ).toBe('complaint');
+  });
+
+  it('reads a modified covered noun before "again this year" in a passive cover list as cover timing, so the reported fault hands off', async () => {
+    expect(
+      await intentOf(
+        "Could you open a workmanship claim for the tap, which is already dripping, if it's covered by the renewed warranty for faulty fittings and small leaks again this year?",
+      ),
+    ).toBe('complaint');
+  });
+
+  it('keeps a relative clause with "when I" on a passively covered item inside the cover, so the reported fault hands off', async () => {
+    expect(
+      await intentOf(
+        "Could you open a workmanship claim for the tap, which is already dripping, if it's covered for faulty fittings and leaks that happen when I turn it on?",
+      ),
+    ).toBe('complaint');
+  });
+
+  it('reads a short thanks as the answer to the check we sent on the one finished job awaiting it, whatever the reading', async () => {
+    const waiting = { ...finished, awaitsCheckAnswer: true as const };
+    const unnamed = new FakeModelClient({
+      router: () => reading({ intent: 'unclear', case_id: null, confidence: 0.3 }),
+    });
+    const route = await routeCase(input('Great, thanks', { finishedCases: [waiting] }), unnamed);
+    expect({ id: route.caseId, intent: route.intent, toHuman: route.toHuman }).toEqual({
+      id: 'case:finished',
+      intent: 'post_job',
+      toHuman: false,
+    });
+    // Intake marks a check awaiting only while it is the last thing said in the conversation, so an
+    // unrelated open case beside it does not take the thanks.
+    const beside = await routeCase(
+      input('Great, thanks', {
+        finishedCases: [waiting],
+        openCases: [open('case:current', 'shelf', 'booked', 1)],
+      }),
+      unnamed,
+    );
+    expect(beside.caseId).toBe('case:finished');
+    // No check awaiting, or more than a thanks: read as before.
+    const plain = await routeCase(input('Great, thanks', { finishedCases: [finished] }), unnamed);
+    expect(plain.caseId).not.toBe('case:finished');
+    const notAwaiting = await routeCase(
+      input('Great, thanks', {
+        finishedCases: [finished],
+        openCases: [open('case:current', 'shelf', 'booked', 1)],
+      }),
+      unnamed,
+    );
+    expect(notAwaiting.caseId).toBe('case:current');
+    const more = await routeCase(
+      input('Great, thanks. Can you also fit a shelf?', { finishedCases: [waiting] }),
+      unnamed,
+    );
+    expect(more.caseId).not.toBe('case:finished');
+  });
+
+  it('takes a guarantee claim on the finished job as a complaint whichever way it was read, and a thank-you as it was', async () => {
+    const client = new FakeModelClient({
+      router: () => reading({ intent: 'post_job', case_id: 'case:finished' }),
+    });
+    const claim = await routeCase(
+      input('The sealant you did is peeling, is that covered by your guarantee?', {
+        finishedCases: [finished],
+      }),
+      client,
+    );
+    expect({ intent: claim.intent, id: claim.caseId }).toEqual({ intent: 'complaint', id: 'case:finished' });
+    const thanks = await routeCase(
+      input('Everything is fine, thanks', { finishedCases: [finished] }),
+      client,
+    );
+    expect({ intent: thanks.intent, id: thanks.caseId }).toEqual({ intent: 'post_job', id: 'case:finished' });
+  });
+
+  it('lists the finished job to the reading apart from the open cases', async () => {
+    let shown = '';
+    const client = new FakeModelClient({
+      router: (call: { user: string }) => {
+        shown = call.user;
+        return reading({ intent: 'new_enquiry' });
+      },
+    });
+    await routeCase(input('Can you fit a shelf?', { finishedCases: [finished] }), client);
+    expect(shown).toContain(
+      'Open cases:\n- none\nFinished jobs, still under our guarantee:\n- case:finished',
+    );
+  });
+
+  it('opens a new enquiry as it would with no finished job, whatever the reading names', async () => {
+    const client = new FakeModelClient({
+      router: () => reading({ intent: 'new_enquiry', case_id: 'case:finished', confidence: 0.4 }),
+    });
+    const withFinished = await routeCase(
+      input('Can you fit a shelf?', { finishedCases: [finished] }),
+      client,
+    );
+    const without = await routeCase(input('Can you fit a shelf?'), client);
+    expect({ id: withFinished.caseId, attachment: withFinished.attachment }).toEqual({
+      id: without.caseId,
+      attachment: without.attachment,
+    });
+    expect(withFinished.caseId).toBeNull();
+  });
+});

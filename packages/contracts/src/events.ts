@@ -1177,6 +1177,13 @@ export const EVENT_REGISTRY = {
       inboundSequence: z.number().int().nonnegative().optional(),
       postCallFollowup: z.boolean().optional(),
       mediaReplyRequired: z.boolean().optional(),
+      /**
+       * A handyman's job-thread reply sent as the answer to this complaint (its first turn). Only such a reply, once
+       * sent or delivered, stops the aftercare follow-up of that complaint.
+       */
+      answersComplaint: id.optional(),
+      /** The customer message this outbound turn is the one fixed guarantee question for, on `jobId`. */
+      claimQuestionFor: id.optional(),
       /** The job the turn is about, when that is known as it is recorded. */
       jobId: id.optional(),
       candidateJobIds: z.array(id).optional(),
@@ -1732,7 +1739,12 @@ export const EVENT_REGISTRY = {
   'turn.complaint_passed': {
     subject: 'turns',
     version: 1,
-    payload: z.strictObject({ jobId: id, contractorPartyId: id }),
+    payload: z.strictObject({
+      jobId: id,
+      contractorPartyId: id,
+      /** The first turn of the burst this complaint arrived in, which carries the card; the turn itself when alone. */
+      burstFirstTurnId: id.optional(),
+    }),
   },
   /** Ben closed a held message's card without putting it on a job: he answered her himself. Its subject is the hold's first turn. */
   'turn.hold_done': { subject: 'turns', version: 1, payload: none },

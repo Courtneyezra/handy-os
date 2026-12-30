@@ -1597,6 +1597,7 @@ export function createApp(options: AppOptions): Hono<Env> {
         contractorPartyId: principal.partyId,
         ...(body.data.text !== undefined ? { text: body.data.text } : {}),
         ...(body.data.preset !== undefined ? { preset: body.data.preset } : {}),
+        ...(body.data.answersComplaint !== undefined ? { answersComplaint: body.data.answersComplaint } : {}),
         idempotencyKey: body.data.idempotencyKey,
       },
       { providers, now: () => now },

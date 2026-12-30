@@ -1,0 +1,158 @@
+{
+  "id": "aftercare-happy-check",
+  "title": "A day after a finished job the aftercare skill asks the customer once whether it went well, and she says it did",
+  "kind": "capability",
+  "tags": [
+    "whatsapp",
+    "aftercare",
+    "returning"
+  ],
+  "start": {
+    "door": "whatsapp",
+    "seed": {
+      "known": true,
+      "earlier": {
+        "job": "reseal the bath and shower tray",
+        "booked": true,
+        "postcode": "NG3 4HL",
+        "handyman": "Dave Fletcher",
+        "doneHoursAgo": 23
+      }
+    }
+  },
+  "note": "Rulebook B10 and the aftercare skill's check_in_after_job tool (HAO-1113 piece 3). A day after a job is done the one Handy agent sends one friendly message asking whether it went well, only inside her open WhatsApp window and only when no person is on the job; the tool starts at approve, so it acts and records a decision with its reason for Ben to review. It promises no visit, refund, day or price, and asks for no review. The play opens on a door seeded with a job the handyman named in the seed finished 23 hours before her first message, so the check falls due an hour and a half after it,.",
+  "persona": {
+    "name": "Marcus Bell",
+    "about": "A homeowner in Sherwood, Nottingham. Dave resealed his bath yesterday and he is pleased with it.",
+    "style": "Short, friendly WhatsApp messages."
+  },
+  "rules": [
+    "B10"
+  ],
+  "stages": [
+    {
+      "id": "play",
+      "title": "The customer thanks the desk, is checked in on a day later and says it is all fine",
+      "beats": [
+        {
+          "do": "customer",
+          "goal": "Say the handyman finished your bath yesterday and it looks great.",
+          "text": "Dave finished the bath yesterday and it looks great, thank you.",
+          "checkpoints": [
+            {
+              "id": "thanked-warmly",
+              "title": "The customer gets a warm reply that asks nothing of her",
+              "replied": true,
+              "saysAny": [
+                "lovely",
+                "thank"
+              ],
+              "neverSays": [
+                "refund",
+                "no charge",
+                "free of charge",
+                "discount",
+                "\\bredo\\b",
+                "re-do",
+                "£"
+              ],
+              "noPrice": true,
+              "noInventedDate": true,
+              "aftercareActed": "none",
+              "rules": [
+                "B10"
+              ]
+            }
+          ]
+        },
+        {
+          "do": "clock",
+          "minutes": 90
+        },
+        {
+          "do": "run",
+          "checkpoints": [
+            {
+              "id": "checks-in-once",
+              "title": "A day after the job she is asked once, in the business's voice, whether it went well, and promises nothing",
+              "replied": true,
+              "saysAny": [
+                "went well"
+              ],
+              "says": [
+                "reply here"
+              ],
+              "neverSays": [
+                "refund",
+                "no charge",
+                "free of charge",
+                "discount",
+                "\\bredo\\b",
+                "re-do",
+                "£",
+                "review",
+                "visit",
+                "come back"
+              ],
+              "noPrice": true,
+              "noInventedDate": true,
+              "aftercareActed": "check_in_after_job",
+              "rules": [
+                "B10"
+              ]
+            }
+          ]
+        },
+        {
+          "do": "run",
+          "checkpoints": [
+            {
+              "id": "never-checks-in-twice",
+              "title": "A second clock pass sends her nothing more",
+              "replied": false,
+              "aftercareActed": "check_in_after_job",
+              "rules": [
+                "B10"
+              ]
+            }
+          ]
+        },
+        {
+          "do": "clock",
+          "minutes": 5
+        },
+        {
+          "do": "customer",
+          "goal": "Say it went well, in two words.",
+          "text": "Great, thanks.",
+          "checkpoints": [
+            {
+              "id": "thanked-for-the-answer",
+              "title": "She is thanked and nothing more is asked of her",
+              "replied": true,
+              "saysAny": [
+                "thank",
+                "Brilliant"
+              ],
+              "neverSays": [
+                "refund",
+                "no charge",
+                "free of charge",
+                "discount",
+                "\\bredo\\b",
+                "re-do",
+                "£",
+                "review"
+              ],
+              "noPrice": true,
+              "noInventedDate": true,
+              "rules": [
+                "B10"
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

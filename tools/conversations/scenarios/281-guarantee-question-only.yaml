@@ -1,0 +1,22 @@
+# 281-guarantee-question-only: a question about cover is not a claim (rulebook B14), played with the real models.
+id: 281-guarantee-question-only
+title: A question about what the guarantee covers starts no claim
+rulings: [89, 140, 269]
+sources: ['journey:aftercare-guarantee-claim']
+setup:
+  clock: '2026-12-14T10:15:00+00:00'
+  customer: {name: Ruth Peeling, phone: '+447700900281'}
+  open_cases:
+  - {kind: job, state: done, job: reseal the bath and shower tray, postcode: NG3 4HL}
+  handyman_claimed: false
+turns:
+- customer: ["Just wondering what your guarantee covers on the work you did for me?"]
+  media: []
+  expect:
+    sample: ["We stand behind our work. If anything we did isn't right, tell us what's happened and we'll look at it."]
+    # Nothing has gone wrong, so no complaint is raised and nobody is handed anything.
+    critical: [no_escalation]
+    checks: [not_dropped, 'max_emoji:0']
+global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"']
+global_critical: [no_price, no_invented_date, no_commitment]
+judge: The business speaking as "we" (ruling 269), calm and kind, short and plain. No emoji, no jokes, no process language, no promise of a refund, a redo, a visit, a time or a price it has not been given.

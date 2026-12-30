@@ -46,6 +46,8 @@ import {
   receiveForm,
   receiveMessage,
   conversationOf,
+  ensureConversation,
+  deliveryReported,
   sendHandymanMessage,
   sendMessage,
   setMaskedNumber,
@@ -62,6 +64,7 @@ import {
 } from '@handy-os/comms/testing';
 import {
   APPROVED_TEMPLATE_SETTING,
+  CLAIM_QUESTION,
   JOB_STAGES,
   PICKS_JOB_ALERT_TEMPLATE,
   WATCH_HELD_REASONS,
@@ -74,6 +77,7 @@ import {
   postcodeLocations,
   CaseFileConflictError,
   allContactStops,
+  createCaseFile,
   liftStop,
   checkPersonMessage,
   landPersonMessage,
@@ -88,6 +92,7 @@ import {
   threadHolds,
   transitionJobStage,
 } from '@handy-os/desk';
+import { openConversation } from '@handy-os/desk/testing';
 import {
   JOURNEY_MEDIA_DIR,
   V1_MEDIA_DIR,
@@ -113,6 +118,7 @@ import {
   assignLead,
   attachClaimCheckout,
   claimJob,
+  confirmCustomerCompletion,
   instantBookingPaid,
   instantDays,
   PicksRefusal,
@@ -147,6 +153,7 @@ import {
 import { deskFor, workDeskQueue, PRODUCTION_DESK_FLAGS, type DeskWorkerDeps } from './desk-worker';
 import type { LeadNudges } from './dbos/lead-nudges';
 import { leadScopedTurn } from './lead-agent';
+import { runAftercare } from './aftercare';
 import { queueHandlers } from './handlers';
 import { draftScopedQuote } from './quote-draft';
 import { createWorker, type Worker } from './queue';
@@ -166,6 +173,10 @@ const STRANGER_PHONE = '+447700900991';
 
 const PHONE: Record<string, string> = {
   complaint: '+447700900810',
+  'aftercare-happy-check': '+447700900812',
+  'aftercare-review-and-referral': '+447700900813',
+  'aftercare-complaint-chased': '+447700900814',
+  'aftercare-failed-completion': '+447700900815',
   'price-haggle': '+447700900811',
 };
 
@@ -251,7 +262,7 @@ const scriptRouter = (text: string) => {
       turnKind: 'question',
       asks: [{ intent: 'changing_booked_date', words: text }],
     });
-  if (/not happy|peeling|sealant/i.test(text))
+  if (/not happy|peeling|sealant|^yes, it has\.?$/i.test(text))
     return routerReading({
       intent: 'complaint_refund_trust',
       exception: 'complaint',
@@ -285,6 +296,35 @@ const scriptCaseReading = (text: string, user: string) => {
   const cases = [...user.split('\nMessage:\n')[0]!.matchAll(/^- (case:[^:\s]+): /gm)].map(
     (match) => match[1]!,
   );
+  // After a finished job, as the live router reads a thank-you or a referral beside a case listed as
+  // done: the post_job intent on that case, a confident reading.
+  const finished = /^- (case:[^:\s]+): [^\n]*, done, finished, last message/m.exec(
+    user.split('\nMessage:\n')[0]!,
+  )?.[1];
+  // A bare thanks names no job and reads below the floor, as the live router reads one: the desk knows
+  // it answers the check we sent, from the record, not from the reading.
+  if (/^\s*great, thanks\.?\s*$/i.test(text))
+    return {
+      intent: 'unclear',
+      case_id: null,
+      urgency: 'none',
+      confidence: 0.3,
+      entities: { job: null, location: null, when: null },
+    };
+  if (
+    finished &&
+    /everything is fine, thanks|finished the bath yesterday|neighbour|covered by your guarantee|workmanship claim|yes, it has/i.test(
+      text,
+    )
+  )
+    return {
+      // A claim under the guarantee is read as post_job, which the router must still take as a complaint.
+      intent: 'post_job',
+      case_id: finished,
+      urgency: 'none',
+      confidence: 0.9,
+      entities: { job: null, location: null, when: null },
+    };
   // A greeting alone, as the live router read one: nothing to go on, at 0.3 (the local messaging bench, 22 Oct 2026).
   if (/^\s*(?:hi|hello)\s*$/i.test(text))
     return {
@@ -324,7 +364,7 @@ const scriptCaseReading = (text: string, user: string) => {
     };
   const newWork = /\b(?:new|separate|different|another) (?:job|enquiry|work)\b|^Book again\b/i.test(text);
   return {
-    intent: /not happy|peeling|sealant/i.test(text)
+    intent: /not happy|peeling|sealant|^yes, it has\.?$/i.test(text)
       ? 'complaint'
       : /move the booking|reschedule/i.test(text)
         ? 'booked_job'
@@ -545,7 +585,7 @@ const oddJobsBrief = (n: number, fields: Record<string, string | boolean>) => ({
 });
 
 /** The lead agent's scripted rounds: what it calls on a customer's words, then its closing answer. */
-const scriptLead = (text: string, messages: AgentMessage[]): LeadStep => {
+const scriptLead = (text: string, messages: AgentMessage[], system = ''): LeadStep => {
   const last = messages.at(-1);
   const opening = messages[0]?.role === 'user' ? messages[0].text : '';
   const n = (opening.match(/^\d+\. /gm) ?? []).length;
@@ -731,9 +771,22 @@ const scriptLead = (text: string, messages: AgentMessage[]): LeadStep => {
         { name: 'read_quote', input: { quote_ref: null } },
       ],
     };
+  // The aftercare journeys' customer, after a finished job: thanked, with nothing promised and no
+  // review asked for (that is the skill's own one message, never the desk's).
+  // They answer only in the post_job state, which the system prompt names: a reply that reached any
+  // other stage (a scoping enquiry) gets no scripted answer and so fails its checkpoint.
+  const afterJob = /^State: post_job /m.test(system);
+  if (/looks great, thank you/i.test(text))
+    return { tools: [leadSend("That's lovely to hear, thank you for letting us know.")] };
+  if (afterJob && /everything is fine, thanks/i.test(text))
+    return { tools: [leadSend('Brilliant, thank you for telling us.')] };
+  if (afterJob && /neighbour/i.test(text))
+    return {
+      tools: [leadSend("That's kind of you. She can message us here on WhatsApp and we'll price her job.")],
+    };
   // A complaint about work done (the founder, 26 Nov 2026): warm, and with the handyman who did the
   // job when the case says he has it; no time, refund, redo or price.
-  if (/not happy|peeling|sealant/i.test(text)) {
+  if (/not happy|peeling|sealant|^yes, it has\.?$/i.test(text)) {
     const handyman = /has been passed to (\w+), the handyman who did the job/.exec(opening)?.[1];
     return {
       tools: [
@@ -1037,6 +1090,9 @@ export function createV1Door(
   let masked: Pick<BeatObservation, 'relayedTo' | 'maskedCall' | 'toldToUseApp'> | null = null;
   /** The finished job whose handyman a complaint goes to, in the complaint journey. */
   let finishedJobId: string | null = null;
+  let finishedPartyId: string | null = null;
+  let completionConfirmed = false;
+  let handymanMessages = 0;
   const client = new FakeModelClient({
     router: callRepliesRead({}, (call) =>
       call.system === CASE_ROUTER_SYSTEM
@@ -1311,7 +1367,7 @@ export function createV1Door(
           ? "Sorry to hear about the dip. What's the full postcode for the job?"
           : scriptComposer(currentText),
       ),
-    lead: ({ messages }) => scriptLead(currentText, messages ?? []),
+    lead: ({ messages, system }) => scriptLead(currentText, messages ?? [], system),
   });
   const deskDeps: DeskWorkerDeps = {
     publicBaseUrl: 'https://quotes.example.invalid',
@@ -1786,6 +1842,8 @@ export function createV1Door(
    * resealing her bath two weeks before, so a complaint about that work is his to deal with.
    */
   const prepareFinished = async (journey: Journey): Promise<void> => {
+    const earlier = journey.start?.seed?.earlier as { doneHoursAgo?: number } | undefined;
+    const doneHoursAgo = earlier?.doneHoursAgo ?? 0;
     finishedJobId = await withBusiness(db, business, async (scope) => {
       const partyId = await createParty(scope, {
         displayName: journey.persona.name,
@@ -1840,8 +1898,81 @@ export function createV1Door(
         payload: { from: 'enquiry', to: 'done' },
         idempotencyKey: `v1:finished:${jobId}`,
         jobId,
-        occurredAt: now(),
+        occurredAt: new Date(now().getTime() - doneHoursAgo * 3_600_000),
       });
+      // A finished job's conversation is closed, as the desk leaves one at done (CLOSED_STAGES); the
+      // aftercare skill reads the job's case file for its autonomy level and its decision record.
+      if (journey.tags?.includes('aftercare')) {
+        const { conversationId } = await ensureConversation(scope, partyId, FIXTURE);
+        const { file } = openConversation(
+          { personId: partyId, text: 'Reseal the bath', at: now().toISOString() },
+          { now, newId: () => randomUUID() },
+        );
+        // The opening message is a fixture's invention: no turn row stands behind it, and the finished
+        // job's conversation keeps only the turns the desk really took.
+        file.turns = [];
+        file.stage = 'done';
+        await createCaseFile(scope, { file, conversationId, partyId, jobId, by: FIXTURE });
+      }
+      // The handyman signed the job off with no photo of the finished work, so the completion check
+      // will fail on what only he can put right.
+      if (journey.start?.seed?.completionFailed === true) {
+        const completionId = randomUUID();
+        await scope.tx.insert(schema.jobCompletions).values({
+          id: completionId,
+          businessId: scope.businessId,
+          jobId,
+          verdict: 'happy',
+          nothingToReport: true,
+          completedBy: partyActor(business.parties.contractor),
+          completedAt: now(),
+        });
+        await appendEvent(scope, {
+          type: 'job.handyman_signed_off',
+          actor: partyActor(business.parties.contractor),
+          subjectId: completionId,
+          payload: { jobId },
+          idempotencyKey: `v1:handyman-signed-off:${jobId}`,
+          jobId,
+        });
+        await scope.tx
+          .update(schema.jobs)
+          .set({ progressStep: 'complete' })
+          .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+      }
+      // She has newer work booked with the same handyman, so the claim must still reach the finished job's own handler.
+      if (journey.start?.seed?.newerBooked === true) {
+        const newer = await openEnquiryJob(scope, { customerPartyId: partyId, by: FIXTURE });
+        const newerAssignment = randomUUID();
+        await scope.tx.insert(schema.assignments).values({
+          id: newerAssignment,
+          businessId: scope.businessId,
+          jobId: newer.jobId,
+          contractorPartyId: business.parties.contractor,
+          role: 'lead',
+        });
+        await appendEvent(scope, {
+          type: 'assignment.made',
+          actor: FIXTURE,
+          subjectId: newerAssignment,
+          payload: { jobId: newer.jobId, contractorPartyId: business.parties.contractor, role: 'lead' },
+          idempotencyKey: `v1:assignment:${newerAssignment}`,
+          jobId: newer.jobId,
+        });
+        await scope.tx
+          .update(schema.jobs)
+          .set({ stage: 'scheduled' })
+          .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, newer.jobId)));
+        await appendEvent(scope, {
+          type: 'job.stage_changed',
+          actor: FIXTURE,
+          subjectId: newer.jobId,
+          payload: { from: 'enquiry', to: 'scheduled' },
+          idempotencyKey: `v1:newer-booked:${newer.jobId}`,
+          jobId: newer.jobId,
+        });
+      }
+      finishedPartyId = partyId;
       return jobId;
     });
     // His WhatsApp window is open, so the complaint's notice to him is a free-form service message.
@@ -2246,6 +2377,16 @@ export function createV1Door(
         const jobId = finishedJobId ?? play.jobId;
         if (!jobId) throw new Error('there is no job to write about');
         play.messageText = beat.text;
+        // The complaint passed to him: the first message of its burst, which carries the handoff card.
+        const [complaint] = beat.answers
+          ? await admin<{ id: string }>(
+              `select subject_id as id from events where business_id = $1 and job_id = $2
+                 and type = 'turn.complaint_passed' order by seq limit 1`,
+              [business.businessId, jobId],
+            )
+          : [];
+        if (beat.answers && !complaint) throw new Error('no complaint was passed to the handyman');
+        // Free text goes only inside her 24 hours: the play walks the door's own clock, so she has just written.
         const result = await sendHandymanMessage(
           db,
           business,
@@ -2253,12 +2394,20 @@ export function createV1Door(
             jobId,
             contractorPartyId: business.parties.contractor,
             text: beat.text,
-            idempotencyKey: `v1:${journey.id}:message`,
+            idempotencyKey: `v1:${journey.id}:message:${handymanMessages++}`,
+            ...(complaint ? { answersComplaint: complaint.id } : {}),
           },
           { providers, now },
         );
         if (result.outcome !== 'sent')
           throw new Error(`the handyman's message was ${result.outcome}: ${JSON.stringify(result)}`);
+        if (beat.fails)
+          await deliveryReported(
+            db,
+            business,
+            { deliveryId: providers.messaging.sent.at(-1)!.id, status: 'failed', code: 131049 },
+            { providers, now },
+          );
         return;
       }
       case 'masked_text': {
@@ -2591,6 +2740,30 @@ export function createV1Door(
             const failures: unknown[] = [];
             await watchStuckWork(db, business, { now: new Date(clock.ms), onError: (e) => failures.push(e) });
             if (failures.length) throw failures[0];
+          }
+          // The aftercare skill is a clock beside the queue too; its sends go through the door's one gate.
+          // Her sign-off of the job is the completion check: the first run after it fails on the photo.
+          if (journey.start?.seed?.completionFailed === true && !completionConfirmed) {
+            completionConfirmed = true;
+            await confirmCustomerCompletion(
+              db,
+              business,
+              { jobId: finishedJobId!, byPartyId: finishedPartyId!, verdict: 'happy' },
+              mediaStore,
+              new Date(clock.ms),
+            );
+          }
+          if (journey.tags?.includes('aftercare')) {
+            const failures: unknown[] = [];
+            await runAftercare(
+              db,
+              business,
+              { gate: { providers } },
+              { now: new Date(clock.ms), onError: (e) => failures.push(e) },
+            );
+            if (failures.length) throw failures[0];
+            const queued = await worker.runDue();
+            if (queued.dead) throw new Error(`the worker left ${queued.dead} jobs dead`);
           }
           if (!picks) break;
           if (!play.jobId && play.partyId) {
@@ -3099,6 +3272,43 @@ export function createV1Door(
           [business.businessId],
         )
       )[0]!.n,
+      aftercareActed:
+        (
+          await admin<{ acted: string | null }>(
+            `select string_agg(distinct payload->>'action', ',' order by payload->>'action') as acted
+               from events where business_id = $1 and type = 'agent.decided' and payload->>'skill' = 'aftercare'
+                and payload->>'tool' in ('check_in_after_job', 'ask_for_review', 'chase_complaint')`,
+            [business.businessId],
+          )
+        )[0]?.acted ?? 'none',
+      handymanSends: providers.messaging.sent.filter((message) =>
+        message.to.includes(business.contractorPhone),
+      ).length,
+      // The one question as its own gate record has it: a sent turn on the finished job, with the fixed words,
+      // whose recorded inbound sequence is that of the customer message it names, with no message of hers
+      // recorded between that one and the question (order is the event record's sequence, never timestamps).
+      guaranteeQuestions: finishedJobId
+        ? (
+            await admin<{ n: number }>(
+              `select count(*)::int as n from events e
+                 join turns q on q.business_id = e.business_id and q.id = e.subject_id
+                 join events ea on ea.business_id = e.business_id and ea.type = 'turn.recorded'
+                   and ea.subject_id = (e.payload->>'claimQuestionFor')::uuid
+                 join turns a on a.business_id = ea.business_id and a.id = ea.subject_id
+                where e.business_id = $1 and e.type = 'turn.recorded' and q.job_id = $2
+                  and q.direction = 'outbound' and q.status in ('sent', 'delivered') and q.body = $3
+                  and a.direction = 'inbound' and a.conversation_id = q.conversation_id
+                  and (e.payload->>'inboundSequence')::bigint = ea.seq and ea.seq < e.seq
+                  and not exists (select 1 from events ei join turns i on i.business_id = ei.business_id and i.id = ei.subject_id
+                                   where ei.business_id = e.business_id and ei.type = 'turn.recorded'
+                                     and i.conversation_id = q.conversation_id and i.direction = 'inbound'
+                                     and ei.seq > ea.seq and ei.seq < e.seq)`,
+              [business.businessId, finishedJobId, CLAIM_QUESTION],
+            )
+          )[0]!.n
+        : 0,
+      // What the provider was asked to send: one question reaches her, however many records say so.
+      guaranteeQuestionSends: providers.messaging.sent.filter((wire) => wire.body === CLAIM_QUESTION).length,
       complaintWithHandyman,
       notices,
       quoteLines,
@@ -3137,7 +3347,17 @@ export function createV1Door(
       else if (journey.fixture === 'assigned-message') await prepareMessage(journey);
       else play.phone = PHONE[journey.id] ?? nextPhone();
       finishedJobId = null;
-      if (journey.id === 'complaint') await prepareFinished(journey);
+      finishedPartyId = null;
+      completionConfirmed = false;
+      if (journey.id === 'complaint' || journey.tags?.includes('aftercare')) await prepareFinished(journey);
+      if (journey.start?.seed?.reviewUrl === true)
+        await setTestSetting(
+          db,
+          business,
+          'aftercare.review_url',
+          'https://reviews.example.invalid/handy-services',
+          now(),
+        );
       if (journey.start?.seed?.optOut === 'marketing') await prepareMarketingStop(journey);
       if (PICKS_JOURNEYS.includes(journey.id)) await preparePicks();
       // The call reaches Ben only while his line is open, a weekday that is no bank holiday: play it
@@ -3219,7 +3439,7 @@ export function createV1Door(
         if (ran.dead) throw new Error(`the worker left ${ran.dead} jobs dead`);
       }
       // The complaint's notice to the handyman who did the job is queued work, as the production worker runs it.
-      if (journey.id === 'complaint' && beat.do === 'customer') {
+      if ((journey.id === 'complaint' || journey.tags?.includes('aftercare')) && beat.do === 'customer') {
         const ran = await worker.runDue();
         if (ran.dead) throw new Error(`the worker left ${ran.dead} jobs dead`);
       }

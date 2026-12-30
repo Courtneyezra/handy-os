@@ -3836,6 +3836,10 @@ export const HandymanThreadView = z.object({
       tone: z.enum(['neutral', 'success', 'warning']),
     }),
   ),
+  /** The newest complaint passed to him on this job that no reply of his has answered yet. */
+  openComplaintTurnId: id.nullable().optional(),
+  /** Every turn of the offered complaint's own burst, the first included, as it was recorded. */
+  openComplaintTurnIds: z.array(id).optional(),
 });
 export type HandymanThreadView = z.infer<typeof HandymanThreadView>;
 
@@ -3887,6 +3891,8 @@ export type JobReceiptResult = z.infer<typeof JobReceiptResult>;
 export const HandymanMessageRequest = z.object({
   text: z.string().optional(),
   preset: z.enum(HANDYMAN_PRESET_IDS).optional(),
+  /** The complaint handoff this message answers (the thread view's `openComplaintTurnId`). */
+  answersComplaint: id.optional(),
   idempotencyKey: z.string().min(1).max(200),
 });
 export type HandymanMessageRequest = z.infer<typeof HandymanMessageRequest>;

@@ -4,8 +4,10 @@
  */
 import { describe, expect, it } from 'vitest';
 import { EXCEPTION_KINDS } from './exceptions';
+import { LAUNCH_AUTONOMY } from './agent-tools';
 import { LEAD_STATES } from './lead-agent';
 import {
+  RULE_RUN_ACTIONS,
   SEAT_CARD_KINDS,
   SKILLS,
   SKILL_IDS,
@@ -85,5 +87,24 @@ describe('the watch skill’s held cards', () => {
   it('keep a live job with the seat while any held card is open on it', () => {
     expect(jobOwner({ stage: 'quoted', openCardKinds: ['held'] })).toBe('seat:calls');
     expect(jobOwner({ stage: 'quoted', openCardKinds: [] })).toBe('quoted');
+  });
+});
+
+describe('the aftercare skill', () => {
+  // Intent: HAO-1119, new tools of a piece start at approve (the HAO-1113 plan).
+  it('owns the stage after a done job, with its three new tools at approve and none at auto', () => {
+    expect(SKILLS.aftercare.built).toBe(true);
+    expect(SKILLS.aftercare.stages).toEqual(['post_job']);
+    expect(skillOfState('post_job')).toBe('aftercare');
+    for (const tool of ['check_in_after_job', 'ask_for_review', 'chase_complaint'] as const) {
+      expect(SKILLS.aftercare.tools[tool]).toBe('approve');
+      expect(LAUNCH_AUTONOMY[tool]).toBe('approve');
+      expect(RULE_RUN_ACTIONS).toContain(tool);
+    }
+  });
+
+  it('leaves the complaint card with its seat, since a person answers a complaint', () => {
+    expect(SKILLS.aftercare.cardKinds).toEqual([]);
+    expect(cardOwner({ kind: 'complaint' })).toEqual({ seat: 'complaints' });
   });
 });
