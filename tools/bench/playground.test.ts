@@ -15,6 +15,7 @@ import {
   countsAsActivity,
   readStagingKey,
   supervise,
+  takeLock,
   withMonthlyCap,
   type Child,
 } from './playground';
@@ -172,6 +173,16 @@ describe('the staging key', () => {
     expect(() => readStagingKey((_c, args) => (args[0] === 'list' ? projects : '{}'))).toThrow(
       /no OPENROUTER_API_KEY/,
     );
+  });
+});
+
+describe('one playground at a time', () => {
+  it('refuses a second launch while the first lives, and replaces the file of one that has gone', () => {
+    const file = join(tmp(), 'launcher.pid');
+    takeLock(file, 4242, () => true);
+    expect(() => takeLock(file, 4343, () => true)).toThrow(/already running \(process 4242\)/);
+    takeLock(file, 4343, () => false);
+    expect(readFileSync(file, 'utf8')).toBe('4343');
   });
 });
 

@@ -344,15 +344,6 @@ const auth = {
 };
 const onError = (error: unknown, route: string) => log(`api error on ${route}: ${String(error)}`);
 const app = createApp({
-  // The playground stores only invented contacts: the channel parsers refuse every other sender, form phone and email.
-  ...(PLAYGROUND
-    ? {
-        stagingAllowlist: {
-          phones: [HANDYMAN_PHONE, ...Array.from({ length: 299 }, (_, i) => syntheticPhone(701 + i))],
-          emails: [],
-        },
-      }
-    : {}),
   auth,
   photos,
   payments,
@@ -371,6 +362,15 @@ const app = createApp({
     onError,
   },
   channels: {
+    // The playground stores only invented contacts: the channel parsers behind every webhook and form refuse any other sender, phone and email.
+    ...(PLAYGROUND
+      ? {
+          stagingAllowlist: {
+            phones: [HANDYMAN_PHONE, ...Array.from({ length: 299 }, (_, i) => syntheticPhone(701 + i))],
+            emails: [],
+          },
+        }
+      : {}),
     publicBaseUrl: ORIGIN,
     webBaseUrl: ORIGIN,
     secretsFor: (id) => (id === business.businessId ? { twilioAuthToken: TWILIO_TOKEN } : null),
@@ -596,6 +596,8 @@ const ALLOWED_ORIGINS = [
     ? [`http://${process.env.BENCH_ALLOWED_HOST}:${process.env.BENCH_WEB_PORT ?? 4396}`]
     : []),
 ];
+/** Set once a reset is under way: the old database takes no further write. */
+let resetting = false;
 const idle = new IdleWatch(() => {
   log('no request for 2 hours: stopping');
   void stop('idle');
@@ -609,6 +611,8 @@ const server = serve({
     const url = new URL(request.url);
     const p = url.pathname;
     try {
+      if (resetting && request.method !== 'GET')
+        return Response.json({ error: 'the playground is starting a fresh database' }, { status: 503 });
       // A browser change must come from the playground's own page, so another page cannot reset or bill it.
       if (
         PLAYGROUND &&
@@ -713,6 +717,7 @@ const server = serve({
       if (p === '/__bench/new-customer' && request.method === 'POST') {
         if (!PLAYGROUND) return Response.json({ phone: newCustomer() });
         // A playground customer starts on a freshly seeded database: the launcher wipes the data folder.
+        resetting = true;
         setTimeout(() => void stop('new customer', RESET_EXIT_CODE), 200);
         return Response.json({ restarting: true });
       }

@@ -1,28 +1,25 @@
 /**
  * Start the messaging playground from a branch or commit, in its own folder:
- *   pnpm bench:playground --ref <branch|commit> [--name main] [--api-port 4395] [--web-port 4396]
+ *   pnpm bench:playground --ref <branch|commit> [--api-port 4395] [--web-port 4396]
  * It listens on loopback (the API) and on this machine's Tailscale address (the page). The staging
- * model key goes from the Railway sign-in into the API's environment only. Two instances run side by
- * side under different names and ports; a port already in use stops the launch.
+ * model key goes from the Railway sign-in into the API's environment only. One playground runs at a
+ * time: a second launch is refused while the first runs.
  */
 import { execFileSync, spawn } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { checkoutRef, readStagingKey, supervise, type Child } from './playground';
+import { checkoutRef, readStagingKey, supervise, takeLock, type Child } from './playground';
 
 const { values } = parseArgs({
   options: {
     ref: { type: 'string', default: 'main' },
-    name: { type: 'string', default: 'main' },
     'api-port': { type: 'string', default: '4395' },
     'web-port': { type: 'string', default: '4396' },
     'month-gbp': { type: 'string', default: '100' },
   },
 });
 const repo = resolve(import.meta.dirname, '..', '..');
-const name = values.name!;
-if (!/^[a-z0-9][a-z0-9-]{0,40}$/.test(name)) throw new Error(`bad instance name ${name}`);
 const [apiPort, webPort] = [Number(values['api-port']), Number(values['web-port'])];
 if (![apiPort, webPort].every((p) => Number.isInteger(p) && p >= 1024 && p < 65536) || apiPort === webPort)
   throw new Error('the API and web ports must be two different ports from 1024 to 65535');
@@ -35,23 +32,10 @@ const host = process.env.BENCH_TAILSCALE_ADDR ?? tailnet[0]!;
 if (!tailnet.includes(host))
   throw new Error('BENCH_TAILSCALE_ADDR is not an address Tailscale reports for this machine');
 
-const folder = resolve(repo, 'eval-results', 'playground', name);
+const folder = resolve(repo, 'eval-results', 'playground');
 const [checkout, dataDir] = [join(folder, 'src'), join(folder, 'data')];
 mkdirSync(folder, { recursive: true });
-// One launcher per name: an exclusive file, replaced only when the process that wrote it has gone.
-const lock = join(folder, 'launcher.pid');
-try {
-  writeFileSync(lock, String(process.pid), { flag: 'wx' });
-} catch {
-  const pid = Number(readFileSync(lock, 'utf8'));
-  try {
-    process.kill(pid, 0);
-    throw new Error(`instance ${name} is already running (process ${pid})`);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error;
-  }
-  writeFileSync(lock, String(process.pid));
-}
+takeLock(join(folder, 'launcher.pid'));
 const commit = checkoutRef(repo, values.ref!, checkout);
 if (!existsSync(join(checkout, 'node_modules')))
   execFileSync('pnpm', ['install', '--frozen-lockfile', '--prefer-offline'], {
@@ -124,12 +108,10 @@ const supervisor = supervise({
   ready: async () => {
     await up(`http://127.0.0.1:${apiPort}/__bench/fixture`);
     await up(`http://${host}:${webPort}/__bench/fixture`);
-    console.log(
-      `playground ${name}: ${values.ref} at ${commit.slice(0, 9)} on http://${host}:${webPort}/chat/`,
-    );
+    console.log(`playground: ${values.ref} at ${commit.slice(0, 9)} on http://${host}:${webPort}/chat/`);
   },
 });
 for (const signal of ['SIGTERM', 'SIGINT'] as const) process.on(signal, () => void supervisor.stop());
 const code = await supervisor.done;
-rmSync(lock, { force: true });
+rmSync(join(folder, 'launcher.pid'), { force: true });
 process.exit(code);

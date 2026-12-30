@@ -64,10 +64,9 @@ For real conversations, use Ben's compact
 
 ## The playground
 
-`pnpm bench:playground --ref <branch|commit> [--name main] [--api-port 4395] [--web-port 4396]` runs the bench
+`pnpm bench:playground --ref <branch|commit> [--api-port 4395] [--web-port 4396]` runs the bench
 as a private playground on the first mate's computer, reached over Tailscale (`tailscale ip -4`; `BENCH_TAILSCALE_ADDR` must be one of its addresses) at `http://<tailscale address>:<web port>/chat/`. The page names the branch and commit it runs.
-Each instance has its own folder under `eval-results/playground/<name>` (a detached git checkout in
-`src`, its data in `data`, its run output in `out`), so a fix branch runs beside main on other ports: `--ref inf/fix --name fix --api-port 4405 --web-port 4406`.
+The playground's checkout, data and run output live under `eval-results/playground`. One playground runs at a time: a second launch is refused while the first runs.
 
 - Only loopback and the Tailscale address may be bound ([`playground.ts`](playground.ts) `checkBind`); the API is
   on loopback and the web page on the Tailscale address. Anything else is refused at start.
@@ -77,6 +76,7 @@ Each instance has its own folder under `eval-results/playground/<name>` (a detac
   page refuses new turns and says why.
 - Only invented contacts are stored: the channel parsers get an allowlist of the `+447700900xxx` range and no emails.
   Browser changes need the playground's own origin (`BENCH_ALLOWED_HOST` adds a MagicDNS name).
+  Direct and forwarded intake both pass the same parsers.
 - **New customer** restarts the bench on a freshly seeded database; customers are `+447700900xxx` numbers only.
 - With no request for 2 hours the bench stops itself and drains spend as on SIGTERM.
 

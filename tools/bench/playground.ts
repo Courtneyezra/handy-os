@@ -4,7 +4,7 @@
  * processes are kept. The launcher (playground-launch.ts) and the bench server use them.
  */
 import { execFileSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 
 export const IDLE_STOP_MS = 2 * 60 * 60 * 1000;
 /** The exit code that asks the launcher for a freshly seeded database before it starts the API again. */
@@ -71,6 +71,32 @@ export class IdleWatch {
       this.fired = true;
       this.onIdle();
     }
+  }
+}
+
+/**
+ * One playground at a time: an exclusive file holding the launcher's process number. A second launch
+ * is refused while that process lives; the file of a process that has gone is replaced.
+ */
+export function takeLock(
+  file: string,
+  pid = process.pid,
+  isAlive: (pid: number) => boolean = (p) => {
+    try {
+      process.kill(p, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  },
+): void {
+  try {
+    writeFileSync(file, String(pid), { flag: 'wx' });
+  } catch {
+    const holder = Number(readFileSync(file, 'utf8'));
+    if (isAlive(holder))
+      throw new Error(`a playground is already running (process ${holder}); stop it first`);
+    writeFileSync(file, String(pid));
   }
 }
 
