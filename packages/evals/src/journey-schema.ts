@@ -1378,7 +1378,7 @@ export function validateJourney(j: unknown, mediaDir?: string | readonly string[
           if (c.balance !== undefined && !['due', 'paid'].includes(c.balance))
             problems.push(`${cat}: balance must be due or paid`);
           if (c.openCards !== undefined) {
-            const kinds = typeof c.openCards === 'string' ? c.openCards.split(',') : [];
+            const kinds: string[] = typeof c.openCards === 'string' ? c.openCards.split(',') : [];
             const sorted = [...kinds].sort().join(',') === c.openCards;
             if (
               c.openCards !== 'none' &&
