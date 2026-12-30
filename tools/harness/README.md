@@ -115,9 +115,13 @@ With `--langfuse-credentials`, or the `LANGFUSE_*` variables in the environment,
 Langfuse ([`langfuse.ts`](langfuse.ts)) by the paths Langfuse keeps since it retired its v3 APIs
 (refused to an organisation made after 16 Sep 2026, shut for all on 16 Nov 2026): one OpenTelemetry
 trace per run (`/api/public/otel/v1/traces`), its root span named `eval-harness`, tagged with its tier,
-its output the scoreboard, with a child span per scenario, customer and fixture; and score events on
-the ingestion API (which keeps them): the run, the finish line, each measure and each set on the
-trace, each item's pass on its span. No full transcript is sent; only a failure’s short synthetic detail (at most 240 characters) for the
+its output the scoreboard; and score events on the ingestion API (which keeps them): the run, the
+finish line, each measure and each set on the trace. A live run also sends a child span per
+scenario, customer and fixture, and each item's pass on its span. A gate run sends the run alone:
+CI sends one on every push to main, and its items' results are in the scoreboard and the CI
+artifact. Sending each gate item cost about 1,100 units of the Langfuse organisation's allowance a
+push, which production's traces share ([the telemetry guide](../../packages/telemetry/README.md#when-langfuse-stops-taking-spans)).
+No full transcript is sent; only a failure’s short synthetic detail (at most 240 characters) for the
 scoreboard accompanies ids, outcomes and numbers. `pnpm evals --merge <run dir>` sends a finished
 run again.
 

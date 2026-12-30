@@ -19,7 +19,9 @@ waits for the checks before it takes over), and the last one that served before 
 that failed or crashed are errors of their own.
 
 Not read: failure events in the event record (they already reach Ben's desk), the dead-job list
-(each dead job logs a line) and Langfuse traces.
+(each dead job logs a line) and Langfuse traces. Langfuse refusing production's spans is read: the
+processes log it as an error line `about` `langfuse export`
+([the telemetry guide](../packages/telemetry/README.md#when-langfuse-stops-taking-spans)).
 
 Error lines are read with the Railway command line, which must be signed in on the computer the sweep
 runs on; where it is not, those reads show as `could not read`. The sweep reads logs and nothing else.

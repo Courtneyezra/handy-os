@@ -402,28 +402,34 @@ export function contributionBasis(context: EconomicsContext, choice: EconomicsCh
     chargesPence,
   };
 }
+/** What a `quoting.contribution` span says of a check: the quote it is for and the check's result. */
+function contributionMetadata(context: EconomicsContext, basis: ContributionBasis) {
+  return {
+    accountingAssumptionVersion: basis.accountingAssumptionVersion,
+    businessId: context.businessId,
+    jobId: context.jobId,
+    versionId: context.versionId,
+    netSalesPence: basis.netSalesPence,
+    variableCostsPence: basis.variableCostsPence,
+    contributionPence: basis.contributionPence,
+    passed: basis.passed,
+    paymentOption: basis.paymentOption,
+    grandfathered: basis.grandfathered,
+  };
+}
+
+function contributionFlag(basis: ContributionBasis): string | null {
+  if (basis.passed) return null;
+  return basis.grandfathered ? 'grandfathered_contribution_shortfall' : 'contribution_floor';
+}
+
 export async function checkQuoteEconomics(context: EconomicsContext, choice: EconomicsChoice) {
   return span('guards', 'quoting.contribution', (trace) => {
     const basis = contributionBasis(context, choice);
     trace.set({
       output: basis,
-      metadata: {
-        accountingAssumptionVersion: basis.accountingAssumptionVersion,
-        businessId: context.businessId,
-        jobId: context.jobId,
-        versionId: context.versionId,
-        netSalesPence: basis.netSalesPence,
-        variableCostsPence: basis.variableCostsPence,
-        contributionPence: basis.contributionPence,
-        passed: basis.passed,
-        paymentOption: basis.paymentOption,
-        grandfathered: basis.grandfathered,
-      },
-      flag: basis.passed
-        ? null
-        : basis.grandfathered
-          ? 'grandfathered_contribution_shortfall'
-          : 'contribution_floor',
+      metadata: contributionMetadata(context, basis),
+      flag: contributionFlag(basis),
     });
     return basis;
   });
@@ -504,8 +510,17 @@ export interface PreparedEconomics {
   base: ContributionBasis;
   outcomes: ContributionBasis[];
 }
-/** Before issue only: remove an infeasible payment discount, then fall back from a tier discount
- * to the standard price. Issued offers are checked as written and are never rescued by a price rise. */
+/**
+ * Before issue only: remove an infeasible payment discount, then fall back from a tier discount
+ * to the standard price. Issued offers are checked as written and are never rescued by a price rise.
+ *
+ * The pass is one `quoting.contribution` span, however many tiers, route bands and payment options
+ * it checks. A span per check was most of what production sent to Langfuse (12,492 of 16,012 spans
+ * in the week its allowance ran out, December 2026); the pass's span counts the checks and the ones
+ * that failed, and carries the base check's result as a single check's span does. Its flag is the
+ * base check's when that fails, `contribution_floor` when an outcome still fails, and
+ * `contribution_discount_limit` when only a removed discount made every outcome pass.
+ */
 export async function prepareEconomics(
   context: EconomicsContext,
   lines: readonly EconomicsLine[],
@@ -513,23 +528,62 @@ export async function prepareEconomics(
   requestedTerms: PaymentTerms,
   fresh: boolean,
 ): Promise<PreparedEconomics> {
+  return span('guards', 'quoting.contribution', (trace) => {
+    let checks = 0;
+    let failed = 0;
+    const prepared = preparedChecks(context, lines, options, requestedTerms, fresh, (basis) => {
+      checks += 1;
+      if (!basis.passed) failed += 1;
+    });
+    const { base, outcomes, discountLimits } = prepared;
+    trace.set({
+      output: prepared,
+      metadata: {
+        ...contributionMetadata(context, base),
+        checks,
+        failedChecks: failed,
+        ...(discountLimits.length ? { discountLimits: JSON.stringify(discountLimits) } : {}),
+      },
+      flag: !base.passed
+        ? contributionFlag(base)
+        : outcomes.some((outcome) => !outcome.passed)
+          ? 'contribution_floor'
+          : discountLimits.length
+            ? 'contribution_discount_limit'
+            : null,
+    });
+    return prepared;
+  });
+}
+
+function preparedChecks(
+  context: EconomicsContext,
+  lines: readonly EconomicsLine[],
+  options: FlexOptions | null,
+  requestedTerms: PaymentTerms,
+  fresh: boolean,
+  onCheck: (basis: ContributionBasis) => void,
+): PreparedEconomics {
   let terms = { ...requestedTerms };
   const discountLimits: PreparedEconomics['discountLimits'] = [];
-  const at = (total: number, option: PaymentOption, routePence = 0, basis: 'labour' | 'total' = 'labour') =>
-    checkQuoteEconomics(context, {
+  const at = (total: number, option: PaymentOption, routePence = 0, basis: 'labour' | 'total' = 'labour') => {
+    const result = contributionBasis(context, {
       costLines: lines,
       chargedLines: chargedAtTotal(economicsLinesAtTotal(lines, total, basis), total + routePence),
       terms,
       paymentOption: option,
       routePayPence: routePayForEconomics(lines, routePence),
     });
+    onCheck(result);
+    return result;
+  };
   const total = lines.reduce(
     (sum, line) => sum + line.labourPence + line.materialsPence + line.adjustmentPence,
     0,
   );
-  const base = await at(total, context.paidInvoice?.paymentOption ?? 'deposit_then_balance');
+  const base = at(total, context.paidInvoice?.paymentOption ?? 'deposit_then_balance');
   if (context.paidInvoice) return { paymentTerms: terms, base, outcomes: [base], discountLimits };
-  if (fresh && terms.payInFullDiscountBps > 0 && !(await at(total, 'pay_in_full')).passed) {
+  if (fresh && terms.payInFullDiscountBps > 0 && !at(total, 'pay_in_full').passed) {
     discountLimits.push({
       source: 'pay_in_full',
       requestedBps: terms.payInFullDiscountBps,
@@ -538,7 +592,7 @@ export async function prepareEconomics(
     });
     terms = { ...terms, payInFullDiscountBps: 0 };
   }
-  const outcomes: ContributionBasis[] = [base, await at(total, 'pay_in_full')];
+  const outcomes: ContributionBasis[] = [base, at(total, 'pay_in_full')];
   for (const tier of options?.tiers ?? []) {
     const bands = tier.routeBands
       ? [...new Set([0, ...tier.days.flatMap((day) => (day.band ? [day.band.pence] : []))])]
@@ -546,7 +600,7 @@ export async function prepareEconomics(
     let checked: ContributionBasis[] = [];
     for (const band of bands)
       for (const option of ['deposit_then_balance', 'pay_in_full'] as const)
-        checked.push(await at(tier.totalPence, option, band, tier.discountBasis ?? 'total'));
+        checked.push(at(tier.totalPence, option, band, tier.discountBasis ?? 'total'));
     if (fresh && tier.discountPence > 0 && checked.some((basis) => !basis.passed)) {
       discountLimits.push({
         source: tier.tier,
@@ -563,23 +617,10 @@ export async function prepareEconomics(
       checked = [];
       for (const band of bands)
         for (const option of ['deposit_then_balance', 'pay_in_full'] as const)
-          checked.push(await at(tier.totalPence, option, band, tier.discountBasis ?? 'total'));
+          checked.push(at(tier.totalPence, option, band, tier.discountBasis ?? 'total'));
     }
     outcomes.push(...checked);
   }
-  if (discountLimits.length)
-    await span('guards', 'quoting.contribution_discount_limits', (trace) => {
-      trace.set({
-        output: discountLimits,
-        metadata: {
-          businessId: context.businessId,
-          jobId: context.jobId,
-          versionId: context.versionId,
-          accountingAssumptionVersion: base.accountingAssumptionVersion,
-          discountLimits: JSON.stringify(discountLimits),
-        },
-      });
-    });
   return { paymentTerms: terms, base, outcomes, discountLimits };
 }
 

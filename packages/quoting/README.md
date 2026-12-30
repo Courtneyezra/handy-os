@@ -212,8 +212,9 @@ calls that setter: on a deployed business it is run by the operator program's `s
 (of retained net sales), with an unprofiled handyman costed as not VAT registered. These defaults were approved on 4 November 2026 and **await accountant
 review**. An absent settings row uses those approved defaults; an invalid stored configuration refuses the
 price. Each basis stores the full assumptions, VAT treatment, accounting version, charges and costs;
-`quoting.contribution` spans expose the version and result. Checkout stores its recheck through the
-one price writer with `quote.economics_checked`.
+`quoting.contribution` spans expose the version and result: one span for a single check, and one
+for a whole pricing pass, counting its checks and failed checks and carrying any discount limits.
+Checkout stores its recheck through the one price writer with `quote.economics_checked`.
 
 Before issue, an infeasible discount falls back to the standard price, with the reason recorded in
 `economics.discountLimits` or the replayable `economics_discount_limit` factor. An issued price is
