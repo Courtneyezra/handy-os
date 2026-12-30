@@ -4,7 +4,9 @@
  * variables, the Railway connection's variable actions called from a shell, the Railway sign-in
  * file and its API, wherever the command hides it, and lets staging
  * calls that name their environment and every log read go on. docs/deploy.md, "Production's keys
- * need a person's yes", states the rule.
+ * need a person's yes", states the rule. It also answers "ask" for a call that would create, change
+ * or remove a public domain, staging named or not, and lets the listing that only reads go on
+ * (docs/staging.md, "Find the web address and check readiness").
  */
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -14,6 +16,8 @@ import { afterAll, describe, expect, it } from 'vitest';
 import {
   ACCOUNT,
   CONNECTION,
+  CONNECTION_DOMAIN,
+  DOMAIN,
   SIGN_IN,
   VARIABLES,
   decide,
@@ -122,6 +126,62 @@ describe("the Railway connection's variable actions wait for a yes", () => {
     expect(connection('get_logs', '{"environment_id":"production","service_id":"api"}')).toBeUndefined();
     expect(connection('list_deployments', '{"environment_id":"production"}')).toBeUndefined();
     expect(bash('infinitary-integrations-axi show Railway')).toBeUndefined();
+  });
+});
+
+describe('a call that would create, change or remove a public domain waits for a yes', () => {
+  it.each([
+    // With no subcommand it creates a domain on a service that has none.
+    'railway domain',
+    'railway domain --service api',
+    'railway domain -s worker --environment staging',
+    'railway domain --service api --environment staging --json',
+    'railway domain example.invalid --port 3000 -s web -e staging',
+    'railway domain delete web-staging.invalid --yes -e staging',
+    'railway domain rm web-staging.invalid',
+    'railway domain update web-staging.invalid --port 8080',
+    'railway domain certificate retry example.invalid',
+    'cd deploy && railway domain -s api',
+    'URL=$(railway domain --service api --json)',
+    'bash -c "railway domain -s api"',
+  ])('%s', (command) => {
+    expect(bash(command)).toBe(DOMAIN);
+  });
+
+  it.each([
+    ['generate_domain', '{"environment_id":"staging","service_id":"api"}'],
+    ['update_domain', '{"environment_id":"staging","domain":"web-staging.invalid","target_port":8080}'],
+    ['delete_domain', '{"environment_id":"staging","domain":"web-staging.invalid"}'],
+    ['create_tcp_proxy', '{"environment_id":"staging","service_id":"worker","application_port":3001}'],
+    ['remove_tcp_proxy', '{"environment_id":"staging","proxy":"5432"}'],
+  ])("the connection's %s", (action, input) => {
+    expect(bash(`infinitary-integrations-axi call Railway ${action} '${input}' --reason 'a check'`)).toBe(
+      CONNECTION_DOMAIN,
+    );
+  });
+
+  it.each([
+    'railway domain list --service web --environment staging --json',
+    'railway domain ls -s api -e staging',
+    'railway domain status web-staging.invalid',
+    'railway domain --help',
+    'railway domain list --help',
+    'pnpm staging:ready',
+  ])('%s, which only reads, goes on', (command) => {
+    expect(bash(command)).toBeUndefined();
+  });
+
+  it('the staging readiness script, which the hook reads before it runs, goes on', () => {
+    const run = (command: string, cwd: string) =>
+      decide({ tool_name: 'Bash', cwd, tool_input: { command } }, home);
+    expect(run('node tools/staging-ready.mjs', root)).toBeUndefined();
+    expect(run('node tools/staging-ready.mjs --project project-1', root)).toBeUndefined();
+    const copy = join(project, 'staging-ready.mjs');
+    writeFileSync(
+      copy,
+      `${readFileSync(join(root, 'tools/staging-ready.mjs'), 'utf8')}\n// railway domain -s api\n`,
+    );
+    expect(run('node staging-ready.mjs', project)).toBe(DOMAIN);
   });
 });
 

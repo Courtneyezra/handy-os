@@ -3,6 +3,9 @@
 // reads the call as JSON on standard input and answers "ask", or prints nothing to let the call go
 // on. A hook runner may keep and run a copy of this one file, so it imports Node's own modules only.
 //
+// It also holds a call that would create, change or remove a public domain on a service, since
+// staging's API and worker keep none (docs/staging.md, "Find the web address and check readiness").
+//
 // It reads what a command says, which a determined program can hide; it is a guard against an
 // agent reading live keys by accident, not a sandbox.
 import fs from 'node:fs';
@@ -25,6 +28,14 @@ export const CONNECTION =
 export const SIGN_IN =
   "This call can read the Railway sign-in, which reads and changes every environment's variables, so " +
   "it waits for a person's yes.";
+export const DOMAIN =
+  "This call can create, change or remove a public domain on a Railway service, and staging's API and " +
+  "worker keep none, so it waits for a person's yes, staging named or not. To find staging's web " +
+  'address and check readiness, run pnpm staging:ready, which only lists.';
+export const CONNECTION_DOMAIN =
+  'This call creates, changes or removes a public domain or proxy through the Railway connection, and ' +
+  "staging's API and worker keep none, so it waits for a person's yes. To find staging's web address " +
+  'and check readiness, run pnpm staging:ready, which only lists.';
 
 // Railway subcommands that read or change an environment's variables. `true` holds every use of it;
 // `only` holds just the second words named, `except` all but those named.
@@ -40,9 +51,22 @@ const HELD = new Map([
   ]),
   ...['bucket', 'buckets'].map((word) => [word, { only: new Set(['credentials', 'creds']) }]),
 ]);
+// Railway's domain command creates a public domain on a service that has none when it is given no
+// subcommand, or a name, and its other subcommands change or remove one; only these read. On a
+// service that already has a domain the create form prints it instead, so it passes for a lookup.
+const DOMAIN_READS = new Set(['list', 'ls', 'status', 'help']);
 // The Railway connection's actions that read or change variables, called through the integrations
 // command-line tool. The connection's own rules may ask as well; this hook cannot read them.
 const CONNECTION_ACTIONS = new Set(['list_variables', 'set_variables', 'add_reference_variable']);
+// The connection's actions that open a service to the outside or change how. Its generate_domain,
+// like the command line's create form, answers with the existing domains on a service that has one.
+const CONNECTION_DOMAIN_ACTIONS = new Set([
+  'generate_domain',
+  'update_domain',
+  'delete_domain',
+  'create_tcp_proxy',
+  'remove_tcp_proxy',
+]);
 // These act for the whole account, so naming an environment does not narrow them.
 const ACCOUNT_WIDE = new Set(['api', 'mcp', 'agent', 'ca', 'code']);
 const VALUE_OPTIONS = new Set(['-s', '--service', '-e', '--environment', '-p', '--project']);
@@ -76,6 +100,7 @@ function heldBy(words) {
   const [command, second] = named;
   if (!command || own.includes('-h') || own.includes('--help')) return undefined;
   if (ACCOUNT_WIDE.has(command)) return ACCOUNT;
+  if (command === 'domain') return DOMAIN_READS.has(second) ? undefined : DOMAIN;
   const rule = HELD.get(command);
   if (!rule) return undefined;
   if (rule.only && !rule.only.has(second)) return undefined;
@@ -93,6 +118,7 @@ function heldBy(words) {
 
 /** Why a call of the Railway connection's action with this JSON input is held, or undefined. */
 function connectionHeld(action, input) {
+  if (CONNECTION_DOMAIN_ACTIONS.has(action)) return CONNECTION_DOMAIN;
   if (!CONNECTION_ACTIONS.has(action)) return undefined;
   try {
     const { environment_id: environment, project_id: project } = JSON.parse(input ?? '');

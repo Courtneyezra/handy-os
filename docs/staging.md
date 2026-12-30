@@ -26,12 +26,12 @@ Keys with no test/live distinction cannot be classified from their contents. Pro
 2. Set `STAGING_ALLOWED_PHONES` (comma-separated E.164 numbers) and `STAGING_ALLOWED_EMAILS` (comma-separated addresses): the founder's and Ben's phones and the test handymen. Both are required on staging and boot refuses without them. Staging sends SMS, WhatsApp and email only to these, and refuses every other recipient before the provider is asked. A call leg is the same: a placed call or a `<Dial>` to a number not on the list is never made. On an inbound call a non-allowlisted assignee is skipped to the office handset, a non-allowlisted office handset is skipped to the missed-call text, and that text too reaches the caller only when they are on the list. A handyman-placed call to a customer not on the list is refused once he answers. Inbound SMS, WhatsApp, email, calls and web enquiries are refused before storage unless every supplied sender identifier is allowlisted. Add only consenting testers: the founder, Ben and named test handymen.
 3. WhatsApp templates: an approved ContentSid belongs to one Twilio account and its WhatsApp Business Account. The default SIDs in [`APPROVED_TEMPLATES`](../packages/contracts/src/approved-templates.ts) are approved in the production account, so they send when the staging number is in that same account and `comms.approved_templates` can stay empty. A staging number in a separate Twilio account needs its own Meta-approved copy of each template: put that account's SIDs in the staging business's `comms.approved_templates`, in the shapes [deploy.md](deploy.md#what-is-ready-and-what-is-not) describes. Otherwise every templated send outside the 24-hour window fails at the provider. Boot cannot tell which account the defaults belong to, so it does not check this.
 4. Choose a new staging business UUID, slug and trading name for `HANDY_BUSINESS_ID`, `HANDY_BUSINESS_SLUG`, and `HANDY_BUSINESS_TRADING_NAME`. Use invented job data; the only real data permitted is the phone, email and WhatsApp name identifiers of those allowlisted consenting testers.
-5. Generate the web service's Railway HTTPS domain. Put its bare hostname in `SITE_ADDRESS`, and its `https://` origin in `CLERK_AUTHORIZED_PARTIES`. Configure the Clerk development application for that origin.
+5. Generate the web service's Railway HTTPS domain. Put its bare hostname in `SITE_ADDRESS`, and its `https://` origin in `CLERK_AUTHORIZED_PARTIES`. Configure the Clerk development application for that origin. This is the one domain staging's app has, and generating it is this setup step, done once. To find it later, list it ([Find the web address and check readiness](#find-the-web-address-and-check-readiness)); never generate one for API or worker.
 6. Use repository root `/` for each service. Leave each service's Config File Path empty after the [cutover](#railway-config-plan-and-apply): the retired files have been removed, and `railway.ts` gives the three the same Dockerfile and each its own start command. Set `VITE_CLERK_PUBLISHABLE_KEY` on all three builds to the same development publishable key as `CLERK_PUBLISHABLE_KEY`. This is public; secret keys are runtime variables only. Builds from the same commit and public build key have the same artifact contents; Railway may build each service separately.
 7. `railway.ts` sets API `PORT=3000`, worker `PORT=3001`, and web `PORT=8080`, and web's `API_INTERNAL_URL=http://api.railway.internal:3000`. Web needs only those two and `VITE_CLERK_PUBLISHABLE_KEY`; never give web provider secrets. Web also shows the worker's readiness at `/worker/ready`, asking `http://worker.railway.internal:3001` unless `WORKER_INTERNAL_URL` names another private address. API and worker use the shared variables above. Staging worker readiness uses `PORT` so Railway can probe it. Keep API and worker off public domains.
 8. [Plan and apply the Railway config](#railway-config-plan-and-apply), then deploy API first. Only API has a pre-deploy command: `/bin/sh -c 'node dist/migrate.js && node dist/bootstrap.js && node dist/staging-seed.js'`. Railway runs a Dockerfile service's command without a shell, so the `&&` needs the explicit `/bin/sh -c`. It applies pending migrations once per API deploy through the existing journal and registers the business senders, then runs the repeatable staging seed described below. A failed command prevents that service starting. `railway.ts` gives it a 300-second timeout. Deploy worker only after API succeeds, then web. Disable independent automatic worker deploys; repeat this order for releases that change schema. `railway.ts` keeps one worker replica and zero overlapping worker deployments.
 9. Optional: configure observability on API and worker using [the telemetry guide](../packages/telemetry/README.md#destinations), including the processor-agreement prerequisite for Langfuse. For durable workflow versioning, follow [the worker guide](../apps/worker/README.md#durable-workflows-dbos-transact).
-10. Health checks use `/ready`. API checks the database; worker checks database and queue startup; web proxies API readiness. `/health` remains the liveness check. Railway health checks gate a deployment, rather than continuously monitoring it. Review logs after deployment.
+10. Health checks use `/ready`. API checks the database; worker checks database and queue startup; web proxies API readiness, and the worker's at `/worker/ready`. `/health` remains the liveness check. Railway health checks gate a deployment, rather than continuously monitoring it. Review logs after deployment, and check both readiness routes with `pnpm staging:ready` ([Find the web address and check readiness](#find-the-web-address-and-check-readiness)).
 
 Pre-deploy semantics follow Railway's [pre-deploy commands](https://docs.railway.com/deployments/pre-deploy-command). For shutdown, `railway.ts` allows the worker 300 seconds to drain. Rollback means redeploying the previous commit/image; migrations do not run backwards.
 
@@ -78,9 +78,28 @@ Run these in order, with the Railway CLI (5.42.1 or newer), from a checkout of t
    railway config apply --file deploy/railway/staging/railway.ts --environment staging
    ```
 
-7. Deploy API, then worker, then web, as in step 8 of [Configure and deploy](#configure-and-deploy), and confirm `/ready` and `/worker/ready` on the web address.
+7. Deploy API, then worker, then web, as in step 8 of [Configure and deploy](#configure-and-deploy), and confirm `/ready` and `/worker/ready` on the web address with `pnpm staging:ready` ([Find the web address and check readiness](#find-the-web-address-and-check-readiness)).
 
 After any later change to `railway.ts`, repeat steps 1 and 3 to 7 before the release that needs it. A setting changed in Railway's dashboard instead is undone by the next apply, so change the file.
+
+## Find the web address and check readiness
+
+Staging's `web` service is its only way in from outside. The API's readiness is `/ready` on the web address, and the worker's is `/worker/ready`, which web asks of the worker over the private network. Neither API nor worker has an address of its own, and neither needs one for a check. To find the web address and check both routes, from a checkout linked to staging, or naming its project:
+
+```sh
+pnpm staging:ready
+pnpm staging:ready --project <staging project id>
+```
+
+It changes nothing. It:
+
+1. Checks that Railway's command line is 5.42.1 or newer. Older releases have no `domain list` and read `list` as the name of a custom domain to create.
+2. Lists the domains of `web`, `api` and `worker` in the `staging` environment, each with `railway domain list --service <service> --environment staging --json`.
+3. Requests `https://<web address>/ready` and `https://<web address>/worker/ready` once each.
+
+It prints what it found and passes when web has a domain, API and worker have none, and both routes answer 200 with `{"status":"ready"}`. Otherwise it names what failed and exits 1. A domain on API or worker is a fault to bring to whoever owns staging; the check never removes one. When web has no domain it stops there: generating one is [setup step 5](#configure-and-deploy), not a lookup.
+
+**Listing a domain is not creating one.** `railway domain` with no subcommand, or with a name, is the create command. On a service that already has a domain it prints that domain and creates nothing, so on web it looks like a lookup; on API or worker, which have none, it generates a public domain at once, and the internet can reach that service. Only `railway domain list` and `railway domain status` read. The Railway connection's `generate_domain` behaves the same way. A coding agent's call to either, or to anything else that creates, changes or removes a domain, waits for a person's yes, staging named or not ([deploy.md](deploy.md#productions-keys-need-a-persons-yes)).
 
 ## Seed invented accounts
 
