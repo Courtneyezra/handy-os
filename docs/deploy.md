@@ -153,9 +153,16 @@ The Railway command line on a computer that deploys is signed in to the account 
 - The Railway connection's `list_variables`, `set_variables` and `add_reference_variable`, called through `infinitary-integrations-axi`.
 - The sign-in file, `~/.railway/config.json`, a search from the home folder or above, and Railway's API.
 
+It holds, too, a call that would create, change or remove a public domain, whatever environment it names, because staging's API and worker keep none ([staging.md](staging.md#find-the-web-address-and-check-readiness)):
+
+- Railway's `domain` with anything but `list`, `ls`, `status` or `--help`. With no subcommand it generates a domain on a service that has none, and only prints the domain of a service that has one, which makes it look like a lookup.
+- The Railway connection's `generate_domain`, which does the same, and its `update_domain`, `delete_domain`, `create_tcp_proxy` and `remove_tcp_proxy`.
+
+`pnpm staging:ready` finds staging's web address by listing and checks both readiness routes; the hook lets it run.
+
 It finds the call after `&&`, in a pipe or a `$( )`, in `bash -c` or `python3 -c` code, in a here-document a shell or interpreter reads, and in a script the command runs.
 
-A staging call goes ahead when it names its environment, as `railway variables -e staging -s worker --kv` or `railway config plan --file deploy/railway/staging/railway.ts --environment staging` does. A call that names no environment uses the linked one, so it waits. `railway logs`, `deployment`, `status` and `link` never wait, so the [error sweep](error-sweep.md) reads as before. `railway ssh --service api --environment production`, which [the operator program](#the-operator-program) needs, waits for a yes each time.
+A staging call that reaches variables goes ahead when it names its environment, as `railway variables -e staging -s worker --kv` or `railway config plan --file deploy/railway/staging/railway.ts --environment staging` does. A call that names no environment uses the linked one, so it waits. `railway logs`, `deployment`, `status` and `link` never wait, so the [error sweep](error-sweep.md) reads as before. `railway ssh --service api --environment production`, which [the operator program](#the-operator-program) needs, waits for a yes each time.
 
 Where the agent's tools ask before they run a project's hooks, a person turns this one on, and turns it on again after any change to the file. The connection's own rules are kept where the connection is set up, not here: set its variable actions to ask there too, since this hook covers only work in this repository.
 
