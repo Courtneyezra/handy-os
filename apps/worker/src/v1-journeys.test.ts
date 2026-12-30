@@ -16,6 +16,8 @@ import { createV1Door } from './v1-door';
 /**
  * The end-to-end journeys: each input type to a booked day in the handyman's diary. Each adds its
  * own handymen and live jobs, so each plays on a database of its own and never shifts the others.
+ * The balance journey leaves its invoice's later reminders queued, which another journey's clock
+ * pass would send, so it plays alone too.
  */
 const ISOLATED = [
   'e2e-call-answered-by-ben-to-diary',
@@ -24,6 +26,7 @@ const ISOLATED = [
   'e2e-whatsapp-photo-to-diary',
   'e2e-web-form-to-diary',
   'e2e-sms-to-diary',
+  'balance-payment-fails-then-lands',
 ];
 
 const PLAYED = [
