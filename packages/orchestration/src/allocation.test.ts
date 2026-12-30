@@ -12,7 +12,7 @@ import {
   type SeededBusiness,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { credit, debit, issueInvoice, postEntry } from '@handy-os/money';
+import { credit, debit, issueInvoice, openCheckout, paymentTermsOf, postEntry } from '@handy-os/money';
 import { pay, REPAIR_LINES } from '@handy-os/money/testing';
 import {
   confirmBooking,
@@ -32,17 +32,20 @@ import { allocationWeek } from './allocation-week';
 import { runDayMove } from './day-move';
 import { suggestedDates } from './day';
 import { suggestPackedTierDays } from './quote-visit';
-import { flexDaysOf, loadFlexConfig } from '@handy-os/quoting';
+import { flexDaysOf, loadFlexConfig, overrideInstantPrice } from '@handy-os/quoting';
 import { draftTestQuote, setTestFlexOptions } from '@handy-os/quoting/testing';
 import { readHandBackMinutes, setAllocationSetting } from './settings';
 import {
   barredUntil,
   choosePicksAlerts,
+  attachClaimCheckout,
   dropClaim,
   handOnShutDay,
   holdClaimDay,
+  instantBookingPaid,
   leadOf,
   repackHeldPlaces,
+  startInstantBooking,
   vetHandyman,
 } from './picks';
 import { addTestHandyman, addTestJob, milesNorth, TEST_CENTRE } from './testing';
@@ -601,36 +604,6 @@ describe('a handyman shutting a booked day', () => {
     ).rejects.toMatchObject({ refusal: 'no_next_owner' });
     expect(await holder(jobId)).toBe(people.ann);
     await reopen(people.bea, '2026-12-03');
-    // Intent: HAO-1369 a-post-less-hand-back-must-not-open-a-claim-nobody-can-take: with another free diary but no
-    // live Feed post to claim it from, the job still stays with him.
-    await expect(
-      inBusiness((scope) => dropClaim(scope, { jobId, contractorPartyId: people.ann }, inHour)),
-    ).rejects.toMatchObject({ refusal: 'no_next_owner' });
-    const postId = randomUUID();
-    await inBusiness(async (scope) => {
-      await scope.tx.insert(schema.feedPosts).values({
-        id: postId,
-        businessId: scope.businessId,
-        kind: 'job',
-        jobId,
-        customerPartyId: business.parties.customer,
-        title: 'Hang a shelf',
-        parts: [{ title: 'Hang a shelf', estimateMinutes: 60 }],
-        media: [],
-        status: 'live',
-        actualMinutes: null,
-        postedBy: BY,
-        postedAt: NOW,
-      });
-      await appendEvent(scope, {
-        type: 'feed_post.posted',
-        actor: BY,
-        subjectId: postId,
-        payload: { kind: 'job', jobId, parts: 1, media: 0 },
-        idempotencyKey: `allocation-test:livepost:${postId}`,
-        jobId,
-      });
-    });
     const handedBack = await inBusiness((scope) =>
       dropClaim(scope, { jobId, contractorPartyId: people.ann }, inHour),
     );
@@ -646,7 +619,7 @@ describe('a handyman shutting a booked day', () => {
   // Intent: HAO-1369 give-all-eligible-sick-day-bookings-the-handoff: a replacement whose job has no live Feed post
   // (the desk took it down) is given the hand-back by the job, whatever strategy is set now, and a taken-down
   // post is never shown or made live by it.
-  it('keeps the hand-back by the job open at any strategy, but refuses it while the desk has the post down', async () => {
+  it('lets a replacement hand a job back by the job when the desk took its post down, at any strategy', async () => {
     await strategy('full_days');
     const jobId = await jobAt(NEW_JOB, 'NG5 2AB');
     await lead(jobId, people.bea, { day: '2026-12-08', slot: 'pm' });
@@ -711,12 +684,10 @@ describe('a handyman shutting a booked day', () => {
     ).finally(() => vi.useRealTimers());
     expect(feed.posts.some((post) => post.id === postId)).toBe(false);
     await reopen(people.bea, '2026-12-08');
-    await strategy('full_days');
-    // A taken-down post is no way for the next handyman to claim it, so the hand-back is refused and
-    // the post stays down.
-    await expect(
-      inBusiness((scope) => dropClaim(scope, { jobId, contractorPartyId: people.ann }, inside)),
-    ).rejects.toMatchObject({ refusal: 'no_next_owner' });
+    const handedBack = await inBusiness((scope) =>
+      dropClaim(scope, { jobId, contractorPartyId: people.ann }, inside),
+    );
+    expect(handedBack.barredUntil).toBeNull();
     const [after] = await t.db
       .select({ status: schema.feedPosts.status })
       .from(schema.feedPosts)
@@ -1330,103 +1301,74 @@ describe("the desk's suggested dates", () => {
   });
 });
 
-// Intent: HAO-1369 sold-hold-is-the-paid-claim's-own: an instant checkout has no booking id on it, so the hold stays
-// "sold" (kept though the holder's week has lapsed) only for the checkout whose claim it is. A newer claim's
-// payment makes the same hold that payment's, and an older payment is checked as a new booking.
-describe("a sold hold kept past its holder's lapsed week", () => {
-  it("stays with the newest paid claim's checkout only, not an older one's", async () => {
-    await strategy('full_days');
+// Intent: HAO-1369 sold-hold-is-the-paid-claim's-own, through the production path of her page: each press of
+// book is startInstantBooking, its checkout is attached to the claim, and payment is instantBookingPaid.
+// No claim time is written by hand: the claim must own the hold it made when it was created.
+describe("a sold hold on an instant booking when its holder's week has lapsed", () => {
+  const lines = REPAIR_LINES;
+  // Each lapse is its own confirmation, so its event key differs from the last test's.
+  let lapses = 0;
+  /** She presses book for the morning, then for the afternoon of the same day: the second press replaces the first's hold. */
+  async function pressedTwice() {
+    await strategy('as_built');
     const day = '2026-11-24';
-    const jobId = await jobAt(NEW_JOB, 'NG5 2AB', 240);
+    const jobId = await jobAt(NEW_JOB, 'NG5 2AB');
     const quote = await inBusiness((scope) =>
       draftTestQuote(scope, jobId, [{ title: 'Hang a door', category: 'carpentry', pricePence: 9_000 }], NOW),
     );
-    const checkout = async (checkoutStatus: 'open' | 'superseded'): Promise<string> => {
-      const id = randomUUID();
-      await inBusiness(async (scope) => {
-        await scope.tx.insert(schema.checkouts).values({
-          id,
-          businessId: scope.businessId,
-          jobId,
-          quoteVersionId: quote.versionId,
-          bookingId: null,
-          status: checkoutStatus,
-          closedAt: checkoutStatus === 'open' ? null : NOW,
-          paymentOption: 'pay_in_full',
-          lines: [],
-          terms: { depositMaterialsBps: 10_000, depositLabourBps: 5_000, payInFullDiscountBps: 0 },
-          amountPence: 9_000,
-          expiresAt: new Date(NOW.getTime() + 3_600_000),
-        });
-        await appendEvent(scope, {
-          type: 'checkout.opened',
-          actor: BY,
-          subjectId: id,
-          payload: {
+    await inBusiness((scope) => overrideInstantPrice(scope, { jobId, instant: true, by: BY }, NOW));
+    const press = (at: Date, slot: 'am' | 'pm') =>
+      inBusiness(async (scope) => {
+        const { claimId } = await startInstantBooking(
+          scope,
+          { jobId, day, slot, by: BY, holdMinutes: 60, quoteVersionId: quote.versionId },
+          at,
+        );
+        const { checkout } = await openCheckout(
+          scope,
+          {
+            jobId,
             quoteVersionId: quote.versionId,
+            lines,
             bookingId: null,
             paymentOption: 'pay_in_full',
-            amountPence: 9_000,
+            expiresAt: new Date(at.getTime() + 3_600_000),
+            terms: paymentTermsOf(30, 5),
+            by: BY,
           },
-          idempotencyKey: `allocation-test:checkout:${id}`,
-          jobId,
-        });
+          at,
+        );
+        await attachClaimCheckout(scope, { claimId, checkoutId: checkout.id, by: BY }, at);
+        return checkout.id;
       });
-      return id;
-    };
-    const claimFor = async (checkoutId: string, status: 'cancelled' | 'open', openedAt: Date) => {
-      const id = randomUUID();
-      await inBusiness(async (scope) => {
-        await scope.tx.insert(schema.jobClaims).values({
-          id,
-          businessId: scope.businessId,
-          jobId,
-          status,
-          day,
-          slot: 'pm',
-          minutes: 240,
-          checkoutId,
-          openedAt,
-        });
-        await appendEvent(scope, {
-          type: 'job_claim.opened',
-          actor: BY,
-          subjectId: id,
-          payload: { jobId, urgent: false, status },
-          idempotencyKey: `allocation-test:claim:${id}`,
-        });
-      });
-    };
-    const older = await checkout('superseded');
-    const newer = await checkout('open');
-    await claimFor(older, 'cancelled', NOW);
-    await claimFor(newer, 'open', new Date(NOW.getTime() + 1_000));
-    await inBusiness((scope) =>
-      holdSlot(scope, { jobId, contractorPartyId: people.bea, day, slot: 'pm', minutes: 240, by: BY }, NOW),
-    );
-    // Bea's usual days were last confirmed so long ago that, two minutes on, the week has lapsed.
+    const first = await press(NOW, 'am');
+    const second = await press(new Date(NOW.getTime() + 1_000), 'pm');
+    lapses += 1;
+    const holds = (await holder(jobId))!;
+    expect(holds).not.toBeNull();
+    // The holder's usual days were last confirmed so long ago that, two minutes on, the week has lapsed.
     await inBusiness(async (scope) => {
       for (const dayOfWeek of [1, 2, 3, 4, 5])
         await setStandingDay(
           scope,
-          { partyId: people.bea, dayOfWeek, startTime: '08:00', endTime: '17:00', isActive: true, by: BY },
-          new Date(NOW.getTime() - 14 * 86_400_000 + 60_000),
+          { partyId: holds, dayOfWeek, startTime: '08:00', endTime: '17:00', isActive: true, by: BY },
+          new Date(NOW.getTime() - 14 * 86_400_000 + 60_000 + lapses * 1_000),
         );
     });
-    const later = new Date(NOW.getTime() + 120_000);
-    const payFor = (checkoutId: string) =>
-      inBusiness((scope) =>
-        holdClaimDay(
-          scope,
-          { jobId, day, slot: 'pm', minutes: 240, earlyStartRequest: null, checkoutId },
-          BY,
-          new Date(later.getTime() + 3_600_000),
-          later,
-          true,
-          people.bea,
-        ),
-      );
-    expect(await payFor(older)).toBeNull();
-    expect(await payFor(newer)).not.toBeNull();
+    return { jobId, first, second, holds, at: new Date(NOW.getTime() + 120_000) };
+  }
+  const pays = (jobId: string, checkoutId: string, at: Date) =>
+    inBusiness((scope) => instantBookingPaid(scope, { jobId, checkoutId }, at));
+
+  it('stays with the checkout of the press that made it', async () => {
+    const { jobId, second, holds, at } = await pressedTwice();
+    expect(await pays(jobId, second, at)).toMatchObject({ dated: true });
+    expect(await holder(jobId)).toBe(holds);
+  });
+
+  it('is not kept for the earlier press paid after the later one replaced it', async () => {
+    const { jobId, first, holds, at } = await pressedTwice();
+    await pays(jobId, first, at);
+    expect(await holder(jobId)).not.toBe(holds);
   });
 });

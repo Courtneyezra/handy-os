@@ -726,7 +726,7 @@ export async function instantPageWhen(
 
 /** The day a claim is for, how long its work takes, and her request to start early with it. */
 type ClaimDay = Pick<ClaimRow, 'jobId' | 'day' | 'slot' | 'minutes' | 'earlyStartRequest'> &
-  Partial<Pick<ClaimRow, 'checkoutId' | 'soldTier'>> & {
+  Partial<Pick<ClaimRow, 'checkoutId' | 'soldTier' | 'holdBookingId'>> & {
     /** The quote version and way the customer was sold: whose route the day was priced on. */
     quoteVersionId?: string | null;
     tier?: string | null;
@@ -763,22 +763,14 @@ export async function holdClaimDay(
   // A hold a newer checkout of the job made, or one an open checkout waits on, is that payment's: it
   // neither stands in for an older payment nor makes its days sold, so this one is checked against the
   // diary as a new booking. An instant checkout has no booking of its own, only its claim.
-  const [paidClaim] = claim.checkoutId
-    ? await scope.tx
-        .select({ openedAt: jobClaims.openedAt })
-        .from(jobClaims)
-        .where(
-          and(
-            eq(jobClaims.businessId, scope.businessId),
-            eq(jobClaims.jobId, jobId),
-            eq(jobClaims.checkoutId, claim.checkoutId),
-          ),
-        )
-    : [];
+  // The hold a claim made is recorded on it (`holdBookingId`): a newer press replaces the job's hold, so an
+  // older claim's payment no longer owns it. A claim without that record (a handyman's price, or one
+  // opened before it was kept) is told by the checkouts that wait on the hold.
   const newerCheckout =
     !!own &&
+    !claim.holdBookingId &&
     !!claim.checkoutId &&
-    ((
+    (
       await scope.tx
         .select({ id: checkouts.id })
         .from(checkouts)
@@ -789,23 +781,8 @@ export async function holdClaimDay(
             ne(checkouts.id, claim.checkoutId),
           ),
         )
-    ).length > 0 ||
-      (!!paidClaim?.openedAt &&
-        (
-          await scope.tx
-            .select({ id: jobClaims.id })
-            .from(jobClaims)
-            .where(
-              and(
-                eq(jobClaims.businessId, scope.businessId),
-                eq(jobClaims.jobId, jobId),
-                isNotNull(jobClaims.checkoutId),
-                ne(jobClaims.checkoutId, claim.checkoutId),
-                gt(jobClaims.openedAt, paidClaim.openedAt),
-              ),
-            )
-        ).length > 0));
-  const ownIsPaid = !!own && !newerCheckout;
+    ).length > 0;
+  const ownIsPaid = !!own && (claim.holdBookingId ? claim.holdBookingId === own.id : !newerCheckout);
   const eligible = (await eligibleHandymen(scope, jobId, now)).filter(
     (h) => only === undefined || h.partyId === only,
   );
@@ -1241,6 +1218,7 @@ export async function startInstantBooking(
     earlyStartRequest,
     priorityThrough: input.priorityThrough ?? null,
     soldTier: input.tier ?? null,
+    holdBookingId: (await loadJobBooking(scope, input.jobId))?.id ?? null,
     ...flex,
     createdAt: now,
   });
@@ -1815,19 +1793,6 @@ async function nextOwnerReachable(
         )
     ).map((row) => row.partyId),
   );
-  // The reposted claim is taken from the job's Feed post: with none live nobody could claim it.
-  const [live] = await scope.tx
-    .select({ id: feedPosts.id })
-    .from(feedPosts)
-    .where(
-      and(
-        eq(feedPosts.businessId, scope.businessId),
-        eq(feedPosts.jobId, claim.jobId),
-        eq(feedPosts.kind, 'job'),
-        eq(feedPosts.status, 'live'),
-      ),
-    );
-  if (!live) return false;
   const packer = await packerSettings(scope);
   for (const { partyId } of await eligibleHandymen(scope, claim.jobId, now)) {
     if (partyId === leaving || gaveBack.has(partyId)) continue;
