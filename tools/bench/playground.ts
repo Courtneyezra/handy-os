@@ -21,7 +21,7 @@ export function claimPort(
   port: number,
 ): Promise<{ serveWith: (fetch: (request: Request) => Promise<Response>) => Server }> {
   let handle = getRequestListener(async () => new Response('starting', { status: 503 }));
-  const server = createServer((req, res) => handle(req, res));
+  const server = createServer((req, res) => void handle(req, res));
   return new Promise((done, fail) => {
     server.once('error', (error: NodeJS.ErrnoException) =>
       fail(

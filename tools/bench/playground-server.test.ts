@@ -190,11 +190,14 @@ describe('one running playground', () => {
           break;
         await new Promise((r) => setTimeout(r, 500));
       }
-      // A request that is begun and never finished holds the server open.
+      // A form post whose body never arrives is a request in flight that never ends.
+      const { businessId } = JSON.parse(
+        (await send(port, 'GET', '/__bench/fixture', { host: `127.0.0.1:${port}` })).text,
+      ) as { businessId: string };
       const hung = connect(port, '127.0.0.1');
       hung.on('error', () => undefined);
       hung.write(
-        `POST /__bench/new-customer HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nContent-Length: 10\r\n\r\n`,
+        `POST ${formEnquiryPath(businessId)} HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nContent-Type: application/json\r\nContent-Length: 500\r\n\r\n{"submissionId"`,
       );
       await new Promise((r) => setTimeout(r, 500));
       run.child.kill('SIGTERM');

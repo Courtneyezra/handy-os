@@ -784,10 +784,7 @@ const stop = async (signal: string) => {
     accounting,
     [
       () =>
-        new Promise<void>((resolve, reject) => {
-          server.close((error) => (error ? reject(error) : resolve()));
-          server.closeIdleConnections();
-        }),
+        new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve()))),
       () => desk.stop(),
       () => worker.stop(),
       () => stallWatch.stop(),
