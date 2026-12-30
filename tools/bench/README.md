@@ -64,30 +64,28 @@ For real conversations, use Ben's compact
 
 ## The playground
 
-`pnpm bench:playground --ref <branch|commit> [--port 4396]` runs the bench as a private playground on the
-first mate's computer, reached over Tailscale (`tailscale ip -4`; `BENCH_TAILSCALE_ADDR` must be one of its
-addresses) at `http://<tailscale address>:<port>/chat/`. The page names the branch and commit it runs. The
-ref must already contain the playground (its own `server.ts` is what runs).
+`pnpm bench:playground --ref <branch|commit> [--port 4396]` runs the bench as a private playground in the
+foreground, on `http://127.0.0.1:<port>/chat/` and nowhere else. The page names the branch and commit it
+runs. The ref must already contain the playground (its own `server.ts` is what runs). Reaching it from
+another device is not built.
 
 It plays scripted journeys only. No model key reaches it, and the server refuses to start while any live
 provider is configured, naming it ([`playground.ts`](playground.ts) `liveProviderIn`). Live paid turns are a
 separate, later change.
 
 It is one process: the page is built once from the checkout (`vite build`), and the bench server serves it on
-the same port, so there is no separate page server. The checkout, built page, data and run output live under
-`eval-results/playground`. One playground runs at a time on the machine: the serving process takes a lock file
-in the user's home itself and frees it when it ends, so a second start from any worktree is refused while the
-first runs.
+the same port. The checkout, built page, data and run output live under `eval-results/playground`.
 
-- Only loopback and the Tailscale address may be bound (`checkBind`); anything else is refused at start.
-- Only invented contacts are stored: the channel parsers, staff and landlord writers get an allowlist of the
-  `+447700900xxx` range and no emails. Browser changes need the playground's own origin (`BENCH_ALLOWED_HOST`
-  adds a MagicDNS name).
-- **New customer** writes a fresh invented customer and conversation through the intake path into the
+- **One instance** comes from the exclusive port bind (`claimPort`), taken before any data is touched; a
+  second start fails saying one is already running. There is no lock file.
+- **Loopback only**: the server refuses a `BENCH_HOST` other than `127.0.0.1`, and answers only its own Host
+  and, for changes, its own Origin (`reachRefusal`).
+- **Only invented contacts** are stored: webhooks, forms, staff and landlord writers and **New customer** all
+  check the same `+447700900xxx` list with no emails. New customer writes through the intake path into the
   database already running; nothing is wiped, and the page says so when the number range is used up.
-- With no request that does something for 2 hours (the page's own polling does not count) the server stops
-  itself, drains and closes its database as on SIGTERM. The launcher signals only that process and waits for
-  its whole group to be gone.
+- **Shutdown** is `server.close`, then the drain and the database close; a connection that never ends cannot
+  hold it, because the process exits after `BENCH_STOP_TIMEOUT_MS` (15 s). It also stops itself after 2 hours
+  with no request that does something (the page's own polling does not count).
 
 ## Source classification
 

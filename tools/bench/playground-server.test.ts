@@ -1,14 +1,13 @@
-/** The scripted playground's retained guarantees, played against the real server process: single instance, clean shutdown, synthetic data only, private reach (first mate's final-round scope for HAO-1858). */
+/** The scripted playground's guarantees, played against the real server process: one instance by the port bind, loopback only, synthetic data only, private reach, a shutdown that always ends. */
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { request as httpRequest } from 'node:http';
-import { createServer } from 'node:net';
+import { createServer, connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { signTwilio } from '@handy-os/comms/testing';
 import { formEnquiryPath } from '@handy-os/contracts';
-import { whenGroupGone } from './playground';
 
 const root = resolve(import.meta.dirname, '..', '..');
 const freePort = () =>
@@ -19,9 +18,16 @@ const freePort = () =>
     });
   });
 const dir = mkdtempSync(join(tmpdir(), 'playground-server-'));
-const lock = join(dir, 'lock');
 mkdirSync(join(dir, 'web', 'chat'), { recursive: true });
 writeFileSync(join(dir, 'web', 'chat', 'index.html'), '<h1>page</h1>');
+
+const killGroup = (pid: number) => {
+  try {
+    process.kill(-pid, 'SIGKILL');
+  } catch {
+    // already gone
+  }
+};
 
 function start(port: number, name: string, extra: Record<string, string> = {}) {
   const output: string[] = [];
@@ -37,11 +43,9 @@ function start(port: number, name: string, extra: Record<string, string> = {}) {
       BENCH_DATA_DIR: join(dir, `data-${name}`),
       BENCH_OUT_DIR: join(dir, `out-${name}`),
       BENCH_WEB_DIR: join(dir, 'web'),
-      BENCH_LOCK_FILE: lock,
       BENCH_COMMIT: 'a'.repeat(40),
       BENCH_REF: 'fix-branch',
       BENCH_HOST: '127.0.0.1',
-      BENCH_TAILSCALE_ADDR: '127.0.0.1',
       BENCH_API_PORT: String(port),
       BENCH_WEB_PORT: String(port),
       BENCH_ORIGIN: `http://127.0.0.1:${port}`,
@@ -69,15 +73,13 @@ describe('refused at start', () => {
     const run = start(await freePort(), 'live', { OPENROUTER_API_KEY: 'not-a-real-key' });
     expect(await run.exit).not.toBe(0);
     expect(run.output()).toContain('OPENROUTER_API_KEY');
-    expect(existsSync(lock)).toBe(false);
   }, 120_000);
-  it.each(['0.0.0.0', '192.168.1.20'])(
+  it.each(['0.0.0.0', '192.168.1.20', '100.100.1.2'])(
     'will not listen on %s even when the environment names it',
     async (host) => {
-      const run = start(await freePort(), 'bind', { BENCH_HOST: host, BENCH_TAILSCALE_ADDR: host });
+      const run = start(await freePort(), 'bind', { BENCH_HOST: host });
       expect(await run.exit).not.toBe(0);
-      expect(run.output()).toContain('refusing to listen');
-      expect(existsSync(lock)).toBe(false);
+      expect(run.output()).toContain('listens on 127.0.0.1 only');
     },
     120_000,
   );
@@ -103,8 +105,8 @@ describe('one running playground', () => {
         (await send(port, 'GET', '/__bench/fixture', { host })).text,
       ) as { businessId: string; businessPhone: string };
 
-      // Single instance: a second start on the same lock is refused, naming the holder, and leaves the first running.
-      const second = start(await freePort(), 'b');
+      // Single instance: a second start on the same port is refused before it touches any data, and leaves the first running.
+      const second = start(port, 'b');
       expect(await second.exit).not.toBe(0);
       expect(second.output()).toContain('a playground is already running');
       expect((await send(port, 'GET', '/__bench/fixture', { host })).status).toBe(200);
@@ -164,18 +166,43 @@ describe('one running playground', () => {
       ).toBe(403);
       expect((await send(port, 'POST', '/__bench/new-customer', { host, origin })).status).toBe(200);
 
-      // Clean shutdown: SIGTERM drains, closes the database, frees the lock, leaves no process behind.
+      // Clean shutdown: SIGTERM drains, closes the database and frees the port.
       process.kill(first.child.pid!, 'SIGTERM');
       expect(await first.exit).toBe(0);
-      await whenGroupGone(first.child.pid!);
       expect(first.output()).toContain('stopped on SIGTERM');
-      expect(existsSync(lock)).toBe(false);
+      await expect(send(port, 'GET', '/__bench/fixture', { host })).rejects.toThrow();
     } finally {
-      try {
-        process.kill(-first.child.pid!, 'SIGKILL');
-      } catch {
-        // already gone
+      killGroup(first.child.pid!);
+    }
+  }, 300_000);
+
+  it('exits after the stop timeout when a connection never ends', async () => {
+    const port = await freePort();
+    const run = start(port, 'hang', { BENCH_STOP_TIMEOUT_MS: '3000' });
+    try {
+      for (let i = 0; i < 240; i++) {
+        if (
+          await send(port, 'GET', '/__bench/fixture', { host: `127.0.0.1:${port}` }).then(
+            (r) => r.status === 200,
+            () => false,
+          )
+        )
+          break;
+        await new Promise((r) => setTimeout(r, 500));
       }
+      // A request that is begun and never finished holds the server open.
+      const hung = connect(port, '127.0.0.1');
+      hung.on('error', () => undefined);
+      hung.write(
+        `POST /__bench/new-customer HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nContent-Length: 10\r\n\r\n`,
+      );
+      await new Promise((r) => setTimeout(r, 500));
+      run.child.kill('SIGTERM');
+      expect(await run.exit).toBe(1);
+      expect(run.output()).toContain('shutdown timed out');
+      hung.destroy();
+    } finally {
+      killGroup(run.child.pid!);
     }
   }, 300_000);
 });

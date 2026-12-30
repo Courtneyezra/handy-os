@@ -1,38 +1,44 @@
 /**
- * The playground's rules, kept apart from the servers so a test can play each one: where it may
- * listen, when it stops for idleness, which checkout it runs and how its one
- * process is kept. The launcher (playground-launch.ts) and the bench server use them.
+ * The playground's rules, kept apart from the servers so a test can play each one: the one bind it
+ * holds, when it stops for idleness, which checkout it runs and which page it serves. The launcher
+ * (playground-launch.ts) and the bench server use them.
  */
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, rmSync, rmdirSync, statSync, writeFileSync } from 'node:fs';
-import { networkInterfaces } from 'node:os';
+import { existsSync, readFileSync, statSync } from 'node:fs';
+import { createServer, type Server } from 'node:http';
+import { getRequestListener } from '@hono/node-server';
 import { extname, resolve, sep } from 'node:path';
 
 export const IDLE_STOP_MS = 2 * 60 * 60 * 1000;
 
-const isLoopback = (host: string) => host === '127.0.0.1' || host === 'localhost';
-/** Tailscale's own address range, 100.64.0.0/10. */
-export const inTailnetRange = (host: string): boolean => {
-  const [a, b, ...rest] = host.split('.').map(Number);
-  return rest.length === 2 && rest.every((n) => n >= 0 && n <= 255) && a === 100 && b! >= 64 && b! <= 127;
-};
-const localAddresses = (): string[] =>
-  Object.values(networkInterfaces()).flatMap((list) => (list ?? []).map((entry) => entry.address));
-
 /**
- * Loopback, or the one Tailscale address named in BENCH_TAILSCALE_ADDR when it is in Tailscale's own
- * range and assigned to this machine; nothing else may be bound, whatever the environment says.
+ * The playground's one instance: it binds loopback exclusively, and a bind that fails because the
+ * port is taken means another playground runs. Requests wait with a 503 until `serveWith` hands the
+ * server its handler, so the bind can be taken before the database is touched.
  */
-export function checkBind(
+export function claimPort(
   host: string,
-  tailscaleAddr = process.env.BENCH_TAILSCALE_ADDR,
-  local: () => string[] = localAddresses,
-): string {
-  if (isLoopback(host)) return host;
-  if (tailscaleAddr && host === tailscaleAddr && inTailnetRange(host) && local().includes(host)) return host;
-  throw new Error(
-    `refusing to listen on ${host}: only loopback or this machine's Tailscale address is allowed`,
-  );
+  port: number,
+): Promise<{ serveWith: (fetch: (request: Request) => Promise<Response>) => Server }> {
+  let handle = getRequestListener(async () => new Response('starting', { status: 503 }));
+  const server = createServer((req, res) => handle(req, res));
+  return new Promise((done, fail) => {
+    server.once('error', (error: NodeJS.ErrnoException) =>
+      fail(
+        error.code === 'EADDRINUSE'
+          ? new Error(`a playground is already running on ${host}:${port}; stop it first`)
+          : error,
+      ),
+    );
+    server.listen({ host, port, exclusive: true }, () =>
+      done({
+        serveWith: (fetch) => {
+          handle = getRequestListener(fetch);
+          return server;
+        },
+      }),
+    );
+  });
 }
 
 /** A synthetic customer number, always in Ofcom's drama range. */
@@ -99,105 +105,6 @@ export class IdleWatch {
   }
 }
 
-const processAlive = (pid: number): boolean => {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    // EPERM: the process exists but belongs to someone else.
-    return (error as NodeJS.ErrnoException).code === 'EPERM';
-  }
-};
-
-/** The process number holding the lock, or null when nobody does (no file, or its process has gone). */
-export function lockHolder(file: string, isAlive: (pid: number) => boolean = processAlive): number | null {
-  try {
-    const holder = Number(readFileSync(file, 'utf8'));
-    return holder > 0 && isAlive(holder) ? holder : null;
-  } catch {
-    return null;
-  }
-}
-
-/** A claim still being written, or a takeover still running, is younger than this; an older one was left by a process that died. */
-export const CLAIM_STALE_MS = 10_000;
-const ageOf = (path: string): number => Date.now() - statSync(path).mtimeMs;
-
-/**
- * One playground at a time: an exclusive file holding the serving process's number, taken by that
- * process itself and removed when it exits. A second start is refused while that process lives. The
- * file of a process that has gone is taken over only while holding a second exclusive directory, so
- * two starts cannot both decide it is theirs. A file or directory a dying process left half-made (an
- * empty claim, an unfinished takeover) stops blocking once it is older than `CLAIM_STALE_MS`.
- */
-export function takeLock(
-  file: string,
-  pid = process.pid,
-  isAlive: (pid: number) => boolean = processAlive,
-): void {
-  try {
-    writeFileSync(file, String(pid), { flag: 'wx' });
-    return;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
-  }
-  const turn = `${file}.takeover`;
-  try {
-    mkdirSync(turn);
-  } catch {
-    let stale = false;
-    try {
-      stale = ageOf(turn) > CLAIM_STALE_MS;
-      if (stale) rmdirSync(turn);
-    } catch {
-      // another start finished or took it meanwhile
-    }
-    if (!stale) throw new Error(`another start is taking the playground lock; try again in a moment`);
-    return takeLock(file, pid, isAlive);
-  }
-  try {
-    const holder = Number(readFileSync(file, 'utf8'));
-    const starting = !(holder > 0) && ageOf(file) <= CLAIM_STALE_MS;
-    if (starting || (holder > 0 && isAlive(holder)))
-      throw new Error(`a playground is already running (process ${holder || 'starting'}); stop it first`);
-    writeFileSync(file, String(pid));
-  } finally {
-    rmdirSync(turn);
-  }
-}
-
-/** Frees the lock, but only if this process still holds it. */
-export function releaseLock(file: string, pid = process.pid): void {
-  try {
-    if (Number(readFileSync(file, 'utf8')) === pid) rmSync(file);
-  } catch {
-    // no lock to free
-  }
-}
-
-/**
- * Resolves once no process is left in the group, so a shutdown has waited for the drain the server
- * does after SIGTERM. A group still alive after `graceMs` is killed: a stuck process must not keep the
- * launch, and so the playground's port and data, held for ever.
- */
-export async function whenGroupGone(leader: number, graceMs = 30_000, pollMs = 200): Promise<void> {
-  const deadline = Date.now() + graceMs;
-  for (;;) {
-    try {
-      process.kill(-leader, 0);
-    } catch {
-      return;
-    }
-    if (Date.now() > deadline)
-      try {
-        process.kill(-leader, 'SIGKILL');
-      } catch {
-        // gone meanwhile
-      }
-    await new Promise((resolve) => setTimeout(resolve, pollMs));
-  }
-}
-
 /** Check a branch or commit out into its own folder, detached; an unchanged clean checkout is reused. */
 export function checkoutRef(repo: string, ref: string, checkout: string): string {
   const git = (cwd: string, ...args: string[]) =>
@@ -219,39 +126,6 @@ export function checkoutRef(repo: string, ref: string, checkout: string): string
   }
   git(repo, 'worktree', 'add', '--detach', checkout, commit);
   return commit;
-}
-
-export interface Child {
-  kill(signal: NodeJS.Signals): unknown;
-  on(event: 'exit', listener: (code: number | null) => void): unknown;
-}
-/**
- * Run the playground's one process. Its ending ends the launch with its exit code. A stop sends it
- * SIGTERM, which lets it drain spend and then close its own database as it always does, and returns
- * only when it has exited.
- */
-export function supervise(o: { start: () => Child; ready: () => Promise<void> }): {
-  done: Promise<number>;
-  stop: () => Promise<void>;
-} {
-  const child = o.start();
-  let finish!: (code: number) => void;
-  const done = new Promise<number>((resolve) => (finish = resolve));
-  let exitCode = 0;
-  const exited = new Promise<void>((resolve) =>
-    child.on('exit', (code) => {
-      exitCode ||= code ?? 1;
-      resolve();
-    }),
-  );
-  void exited.then(() => finish(exitCode));
-  const stop = async (code = 0) => {
-    exitCode ||= code;
-    child.kill('SIGTERM');
-    await exited;
-  };
-  o.ready().catch(() => stop(1));
-  return { done, stop: () => stop() };
 }
 
 const TYPES: Record<string, string> = {

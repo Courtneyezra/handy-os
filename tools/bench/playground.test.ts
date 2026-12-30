@@ -1,14 +1,6 @@
 /** The playground's rules, from the captain's acceptance list for the private playground (HAO-1855 plan). */
 import { execFileSync, spawn } from 'node:child_process';
-import {
-  appendFileSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  utimesSync,
-  writeFileSync,
-} from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { createServer } from 'node:net';
 import { dirname, join, resolve } from 'node:path';
@@ -18,17 +10,11 @@ import {
   IdleWatch,
   LIVE_PROVIDER_VARIABLES,
   builtPage,
-  checkBind,
   checkoutRef,
   countsAsActivity,
   liveProviderIn,
-  lockHolder,
   reachRefusal,
-  releaseLock,
-  supervise,
-  takeLock,
-  whenGroupGone,
-  type Child,
+  claimPort,
 } from './playground';
 
 const git = (cwd: string, ...args: string[]) =>
@@ -74,77 +60,26 @@ describe('checkout from a named ref', () => {
   });
 });
 
-describe('where it may listen', () => {
-  const local = () => ['127.0.0.1', '192.168.1.20', '100.101.177.1'];
-  it.each(['127.0.0.1', 'localhost'])('accepts loopback %s', (host) => {
-    expect(checkBind(host, undefined, local)).toBe(host);
-  });
-  it('accepts the named Tailscale address when it is in Tailscale range and on this machine', () => {
-    expect(checkBind('100.101.177.1', '100.101.177.1', local)).toBe('100.101.177.1');
-  });
-  it.each([
-    ['0.0.0.0', '0.0.0.0'],
-    ['::', '::'],
-    ['192.168.1.20', '192.168.1.20'],
-    ['100.101.177.2', '100.101.177.2'],
-    ['100.101.177.1', undefined],
-    ['100.200.0.1', '100.200.0.1'],
-    ['10.0.0.5', '10.0.0.5'],
-  ])('refuses %s named as %s: not loopback, or not a local address in Tailscale range', (host, named) => {
-    expect(() => checkBind(host, named, () => [...local(), '100.200.0.1', '10.0.0.5'])).toThrow(
-      /refusing to listen/,
+describe('one playground per port', () => {
+  it('holds the bind, answers 503 until it is handed its handler, and refuses a second claim by name', async () => {
+    const free = createServer();
+    const port = await new Promise<number>((done) =>
+      free.listen(0, '127.0.0.1', () => done((free.address() as { port: number }).port)),
     );
-  });
-});
-
-describe('one playground at a time', () => {
-  it('refuses a second launch while the first lives, and replaces the file of one that has gone', () => {
-    const file = join(tmp(), 'launcher.pid');
-    takeLock(file, 4242, () => true);
-    expect(() => takeLock(file, 4343, () => true)).toThrow(/already running \(process 4242\)/);
-    takeLock(file, 4343, () => false);
-    expect(readFileSync(file, 'utf8')).toBe('4343');
-  });
-});
-
-describe('the lock takeover', () => {
-  it('lets only one of two launches take a lock whose holder has gone', () => {
-    const file = join(tmp(), 'launcher.pid');
-    takeLock(file, 4242, () => true);
-    // The first launch is mid-takeover when the second arrives: the second is refused, not allowed to overwrite.
-    mkdirSync(`${file}.takeover`);
-    expect(() => takeLock(file, 4444, () => false)).toThrow(/another start is taking/);
-    expect(readFileSync(file, 'utf8')).toBe('4242');
-  });
-});
-
-describe('a process group that will not go', () => {
-  it('is killed after the grace period instead of holding the launch for ever', async () => {
-    const dir = tmp();
-    const file = join(dir, 'stubborn.js');
-    writeFileSync(file, "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000);");
-    const stubborn = spawn(process.execPath, [file], { detached: true, stdio: 'ignore' });
-    process.kill(stubborn.pid!, 'SIGTERM');
-    await whenGroupGone(stubborn.pid!, 300, 50);
-    expect(() => process.kill(-stubborn.pid!, 0)).toThrow();
-  });
-});
-
-describe('waiting for the whole process group', () => {
-  it('resolves only after a grandchild that outlives its parent has gone', async () => {
-    const dir = tmp();
-    const file = join(dir, 'p.js');
-    writeFileSync(
-      file,
-      "const { spawn } = require('child_process'); const c = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 600)'], { stdio: 'ignore' }); require('fs').writeFileSync(process.argv[2], String(c.pid)); process.exit(0);",
-    );
-    const pidFile = join(dir, 'grandchild.pid');
-    const parent = spawn(process.execPath, [file, pidFile], { stdio: 'ignore', detached: true });
-    await new Promise((r) => parent.on('exit', r));
-    const grandchild = Number(readFileSync(pidFile, 'utf8'));
-    expect(() => process.kill(grandchild, 0)).not.toThrow();
-    await whenGroupGone(parent.pid!, 30_000, 50);
-    expect(() => process.kill(grandchild, 0)).toThrow();
+    await new Promise((done) => free.close(done));
+    const first = await claimPort('127.0.0.1', port);
+    let server: ReturnType<typeof first.serveWith> | undefined;
+    try {
+      expect((await fetch(`http://127.0.0.1:${port}/`)).status).toBe(503);
+      await expect(claimPort('127.0.0.1', port)).rejects.toThrow(
+        `a playground is already running on 127.0.0.1:${port}`,
+      );
+      server = first.serveWith(async () => new Response('page'));
+      expect(await (await fetch(`http://127.0.0.1:${port}/`)).text()).toBe('page');
+    } finally {
+      (server ?? first.serveWith(async () => new Response('x'))).close();
+    }
+    await expect(fetch(`http://127.0.0.1:${port}/`)).rejects.toThrow();
   });
 });
 
@@ -174,70 +109,6 @@ describe('idle stop', () => {
     expect(countsAsActivity('GET', '/__bench/fixture')).toBe(false);
     expect(countsAsActivity('POST', '/__bench/send')).toBe(true);
     expect(countsAsActivity('GET', '/q/abc')).toBe(true);
-  });
-});
-
-describe('supervising the one process', () => {
-  const dir = tmp();
-  const script = (name: string, body: string) => {
-    const file = join(dir, name);
-    writeFileSync(file, body);
-    return file;
-  };
-  const start = (file: string): Child => spawn(process.execPath, [file], { stdio: 'ignore' });
-  const alive = (pid: number) => {
-    try {
-      process.kill(pid, 0);
-      return true;
-    } catch {
-      return false;
-    }
-  };
-  const waitFor = async (check: () => boolean) => {
-    for (let i = 0; i < 100 && !check(); i++) await new Promise((r) => setTimeout(r, 50));
-    expect(check()).toBe(true);
-  };
-  const idle = (name: string) =>
-    script(
-      name,
-      "require('fs').appendFileSync(process.argv[2] || process.env.PIDS, process.pid + '\\n'); process.on('SIGTERM', () => process.exit(0)); setInterval(() => {}, 1000);",
-    );
-
-  it('a stop returns only when the process has exited', async () => {
-    const pids = join(dir, 'one.pids');
-    const supervisor = supervise({
-      start: () => {
-        const child = spawn(process.execPath, [idle('idle.js')], {
-          env: { PIDS: pids },
-          stdio: 'ignore',
-        });
-        return child;
-      },
-      ready: async () => undefined,
-    });
-    await waitFor(() => existsSync(pids));
-    await supervisor.stop();
-    expect(alive(Number(readFileSync(pids, 'utf8').trim()))).toBe(false);
-    expect(await supervisor.done).toBe(0);
-  });
-  it('ends with the process own exit code when it dies on its own', async () => {
-    const supervisor = supervise({
-      start: () => start(script('dies.js', 'process.exit(7);')),
-      ready: async () => new Promise(() => undefined),
-    });
-    expect(await supervisor.done).toBe(7);
-  });
-  it('stops the process when startup never becomes ready', async () => {
-    const pids = join(dir, 'never.pids');
-    const supervisor = supervise({
-      start: () => spawn(process.execPath, [idle('idle2.js')], { env: { PIDS: pids }, stdio: 'ignore' }),
-      ready: async () => {
-        await waitFor(() => existsSync(pids));
-        throw new Error('never came up');
-      },
-    });
-    expect(await supervisor.done).toBe(1);
-    expect(alive(Number(readFileSync(pids, 'utf8').trim()))).toBe(false);
   });
 });
 
@@ -278,28 +149,6 @@ describe('the playground refuses a live provider', () => {
   });
 });
 
-describe('a lock left half-made by a dying process', () => {
-  const old = (path: string) =>
-    utimesSync(path, new Date(Date.now() - 60_000), new Date(Date.now() - 60_000));
-  it('is not held by an empty claim once it is old, but is while it is fresh', () => {
-    const file = join(tmp(), 'lock');
-    writeFileSync(file, '');
-    expect(() => takeLock(file, 4242)).toThrow(/already running/);
-    old(file);
-    takeLock(file, 4242);
-    expect(readFileSync(file, 'utf8')).toBe('4242');
-  });
-  it('is not blocked for ever by an unfinished takeover', () => {
-    const file = join(tmp(), 'lock');
-    writeFileSync(file, '99999999');
-    mkdirSync(`${file}.takeover`);
-    expect(() => takeLock(file, 4242, () => false)).toThrow(/another start is taking/);
-    old(`${file}.takeover`);
-    takeLock(file, 4242, () => false);
-    expect(readFileSync(file, 'utf8')).toBe('4242');
-  });
-});
-
 describe('who may reach the playground', () => {
   const allowed = { hosts: ['100.101.177.1:4396'], origins: ['http://100.101.177.1:4396'] };
   const ask = (o: Partial<Parameters<typeof reachRefusal>[0]>) =>
@@ -318,23 +167,8 @@ describe('who may reach the playground', () => {
   });
 });
 
-describe('the lock belongs to the serving process', () => {
-  it('shows its holder while it lives, and frees only its own lock', () => {
-    const file = join(tmp(), 'lock');
-    expect(lockHolder(file)).toBeNull();
-    takeLock(file, process.pid);
-    expect(lockHolder(file)).toBe(process.pid);
-    releaseLock(file, process.pid + 1);
-    expect(existsSync(file)).toBe(true);
-    releaseLock(file, process.pid);
-    expect(existsSync(file)).toBe(false);
-    writeFileSync(file, '99999999');
-    expect(lockHolder(file)).toBeNull();
-  });
-});
-
 describe('the real launcher, started and stopped', () => {
-  it('builds the ref, serves its page and commit, plays one scripted turn, adds an invented customer, refuses a second playground, and frees the lock on stop', async () => {
+  it('builds the ref, serves its page and commit, plays one scripted turn, adds an invented customer, refuses a second playground, and frees its port on stop', async () => {
     const dir = tmp();
     const root = resolve(import.meta.dirname, '..', '..');
     const commit = git(root, 'rev-parse', 'HEAD');
@@ -344,12 +178,7 @@ describe('the real launcher, started and stopped', () => {
         probe.close(() => resolve(port));
       });
     });
-    const lock = join(dir, 'lock');
-    const env: NodeJS.ProcessEnv = {
-      ...process.env,
-      BENCH_TAILSCALE_ADDR: '127.0.0.1',
-      BENCH_LOCK_FILE: lock,
-    };
+    const env: NodeJS.ProcessEnv = { ...process.env };
     for (const name of LIVE_PROVIDER_VARIABLES) delete env[name];
     const launch = () =>
       spawn(
@@ -396,7 +225,6 @@ describe('the real launcher, started and stopped', () => {
       expect(phone).toMatch(/^\+447700900\d{3}$/);
       const after = (await (await fetch(`${origin}/__bench/state`)).json()) as { customers: string[] };
       expect(after.customers).toContain(phone);
-      expect(lockHolder(lock)).not.toBeNull();
       const second = launch();
       const secondOutput: string[] = [];
       second.stderr!.on('data', (chunk) => secondOutput.push(String(chunk)));
@@ -404,7 +232,6 @@ describe('the real launcher, started and stopped', () => {
       expect(secondOutput.join('')).toContain('a playground is already running');
       process.kill(child.pid!, 'SIGTERM');
       expect(await exit).toBe(0);
-      expect(existsSync(lock)).toBe(false);
       await expect(fetch(`${origin}/__bench/fixture`)).rejects.toThrow();
     } finally {
       try {

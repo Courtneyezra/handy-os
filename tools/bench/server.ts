@@ -7,7 +7,6 @@
  */
 import { randomUUID, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { serve } from '@hono/node-server';
@@ -71,13 +70,11 @@ import { loadEvalCredentials, redact } from '../v1/eval-evidence';
 import {
   IdleWatch,
   builtPage,
-  checkBind,
+  claimPort,
   countsAsActivity,
   liveProviderIn,
   reachRefusal,
   syntheticPhone,
-  releaseLock,
-  takeLock,
 } from './playground';
 
 const { values: options } = parseArgs({
@@ -93,20 +90,17 @@ const PLAYGROUND = process.env.BENCH_PLAYGROUND === '1';
 const live = PLAYGROUND ? liveProviderIn(process.env) : null;
 if (live) throw new Error(`the playground runs no live provider; ${live} is set`);
 const SCRIPTED = options.scripted || PLAYGROUND;
-// One playground per machine: this process holds the lock while it serves and frees it when it ends.
-const LOCK_FILE = process.env.BENCH_LOCK_FILE ?? join(homedir(), '.handy-playground.lock');
-if (PLAYGROUND) {
-  takeLock(LOCK_FILE);
-  process.on('exit', () => releaseLock(LOCK_FILE));
-}
-/** The playground may bind only loopback or its verified Tailscale address; the ordinary bench is as it was. */
+/** The playground listens on loopback only; the ordinary bench is as it was. */
 const HOST = process.env.BENCH_HOST ?? '127.0.0.1';
-if (PLAYGROUND) checkBind(HOST);
+if (PLAYGROUND && HOST !== '127.0.0.1')
+  throw new Error(`the playground listens on 127.0.0.1 only; ${HOST} was asked for`);
 /** The commit the playground's checkout holds. */
 const COMMIT = process.env.BENCH_COMMIT ?? null;
 /** The page the launcher built, served from this process. */
 const WEB_DIR = process.env.BENCH_WEB_DIR ?? null;
 const PORT = Number(process.env.BENCH_API_PORT ?? 4395);
+/** One playground per port: the bind is the lock, and it is taken before the database or the data folder is touched. */
+const early = PLAYGROUND ? await claimPort(HOST, PORT) : null;
 /** The one public origin: in the playground this process itself, otherwise the Vite server that proxies API paths here. */
 const ORIGIN = process.env.BENCH_ORIGIN ?? 'http://127.0.0.1:4396';
 /** This process's run cap; the shared guard separately enforces the rolling day cap. */
@@ -516,6 +510,7 @@ const customers: string[] = kept?.customers ?? [];
 /** A new invented customer: their contact and conversation are written through the intake path, into the database already running. */
 const newCustomer = async () => {
   const phone = syntheticPhone(nextPhone);
+  if (PLAYGROUND && !FIXTURE_CONTACTS.phones.includes(phone)) throw new Error('not a fixture contact');
   const by = systemActor('bench');
   await withBusiness(database.db, context, async (scope) => {
     const from = await partyArrivedFrom(scope, {
@@ -592,213 +587,207 @@ function spend() {
   };
 }
 
-const ALLOWED = {
-  hosts: [
-    new URL(ORIGIN).host,
-    ...(process.env.BENCH_ALLOWED_HOST ? [`${process.env.BENCH_ALLOWED_HOST}:${PORT}`] : []),
-  ],
-  origins: [
-    ORIGIN,
-    ...(process.env.BENCH_ALLOWED_HOST ? [`http://${process.env.BENCH_ALLOWED_HOST}:${PORT}`] : []),
-  ],
-};
+const ALLOWED = { hosts: [new URL(ORIGIN).host], origins: [ORIGIN] };
+const STOP_TIMEOUT_MS = Number(process.env.BENCH_STOP_TIMEOUT_MS ?? 15_000);
 const idle = new IdleWatch(() => {
   log('no request for 2 hours: stopping');
   void stop('idle');
 });
 if (PLAYGROUND) setInterval(() => idle.check(), 60_000).unref();
-const server = serve({
-  hostname: HOST,
-  port: PORT,
-  fetch: async (request) => {
-    if (countsAsActivity(request.method, new URL(request.url).pathname)) idle.touch();
-    const url = new URL(request.url);
-    const p = url.pathname;
-    try {
-      const refused = PLAYGROUND
-        ? reachRefusal(
-            {
-              host: request.headers.get('host'),
-              origin: request.headers.get('origin'),
-              method: request.method,
-              path: p,
-            },
-            ALLOWED,
-          )
-        : null;
-      if (refused) return Response.json({ error: refused.error }, { status: refused.status });
-      if (p === '/__bench/fixture' || p === '/__e2e/fixture')
-        return Response.json({ businessId: business.businessId, businessPhone: business.businessPhone });
-      if (p === '/__bench/journeys/export') {
-        const journey = journeys.get(url.searchParams.get('id') ?? '');
-        const inspection = journey?.paths[Number(url.searchParams.get('path') ?? 0)]?.inspection;
-        if (!inspection) return new Response('journey not run', { status: 404 });
+const fetchBench = async (request: Request): Promise<Response> => {
+  if (countsAsActivity(request.method, new URL(request.url).pathname)) idle.touch();
+  const url = new URL(request.url);
+  const p = url.pathname;
+  try {
+    const refused = PLAYGROUND
+      ? reachRefusal(
+          {
+            host: request.headers.get('host'),
+            origin: request.headers.get('origin'),
+            method: request.method,
+            path: p,
+          },
+          ALLOWED,
+        )
+      : null;
+    if (refused) return Response.json({ error: refused.error }, { status: refused.status });
+    if (p === '/__bench/fixture' || p === '/__e2e/fixture')
+      return Response.json({ businessId: business.businessId, businessPhone: business.businessPhone });
+    if (p === '/__bench/journeys/export') {
+      const journey = journeys.get(url.searchParams.get('id') ?? '');
+      const inspection = journey?.paths[Number(url.searchParams.get('path') ?? 0)]?.inspection;
+      if (!inspection) return new Response('journey not run', { status: 404 });
+      const markdown = url.searchParams.get('format') === 'markdown';
+      return new Response(markdown ? inspectionMarkdown(inspection) : JSON.stringify(inspection, null, 2), {
+        headers: {
+          'content-type': markdown ? 'text/markdown' : 'application/json',
+          'content-disposition': `attachment; filename="${journey!.id}.${markdown ? 'md' : 'json'}"`,
+        },
+      });
+    }
+    if (p === '/__bench/journeys')
+      return Response.json({
+        scenarios: journeyScenarios().map((s) => ({ id: s.id, title: 'title' in s ? s.title : s.id })),
+        results: [...journeys.values()],
+      });
+    if (p === '/__bench/journeys/run' && request.method === 'POST') {
+      if (journeyRunning)
+        return Response.json({ error: 'a scripted journey is already running' }, { status: 409 });
+      const { id } = (await request.json()) as { id: string };
+      journeyRunning = true;
+      try {
+        const result = await playScriptedJourney(id);
+        journeys.set(id, result);
+        writeFileSync(join(out, 'journeys.json'), JSON.stringify([...journeys.values()], null, 2));
+        return Response.json({
+          ...result,
+          paths: result.paths.map((path) => ({
+            ...path,
+            timeline: path.inspection ? inspectionTimeline(path.inspection) : [],
+          })),
+        });
+      } finally {
+        journeyRunning = false;
+      }
+    }
+    if (p === '/__bench/state' || p === '/__bench/export') {
+      // A page left open across a restart asks for a customer this database does not have: give it the latest.
+      const asked = url.searchParams.get('phone');
+      const phone = asked && customers.includes(asked) ? asked : customers.at(-1)!;
+      const wa = `whatsapp:${phone}`;
+      const toHandyman = outbound.filter(
+        (m) => m.to === `whatsapp:${HANDYMAN_PHONE}` || m.to === HANDYMAN_PHONE,
+      );
+      const inspection = inspections.get(phone) ?? emptyInspection(phone);
+      await captureInspection(inspection, database.db, business.businessId, trace);
+      inspections.set(phone, inspection);
+      saveChat();
+      if (p === '/__bench/export') {
         const markdown = url.searchParams.get('format') === 'markdown';
         return new Response(markdown ? inspectionMarkdown(inspection) : JSON.stringify(inspection, null, 2), {
           headers: {
             'content-type': markdown ? 'text/markdown' : 'application/json',
-            'content-disposition': `attachment; filename="${journey!.id}.${markdown ? 'md' : 'json'}"`,
+            'content-disposition': `attachment; filename="journey-${phone.slice(1)}.${markdown ? 'md' : 'json'}"`,
           },
         });
       }
-      if (p === '/__bench/journeys')
-        return Response.json({
-          scenarios: journeyScenarios().map((s) => ({ id: s.id, title: 'title' in s ? s.title : s.id })),
-          results: [...journeys.values()],
-        });
-      if (p === '/__bench/journeys/run' && request.method === 'POST') {
-        if (journeyRunning)
-          return Response.json({ error: 'a scripted journey is already running' }, { status: 409 });
-        const { id } = (await request.json()) as { id: string };
-        journeyRunning = true;
-        try {
-          const result = await playScriptedJourney(id);
-          journeys.set(id, result);
-          writeFileSync(join(out, 'journeys.json'), JSON.stringify([...journeys.values()], null, 2));
-          return Response.json({
-            ...result,
-            paths: result.paths.map((path) => ({
-              ...path,
-              timeline: path.inspection ? inspectionTimeline(path.inspection) : [],
-            })),
-          });
-        } finally {
-          journeyRunning = false;
-        }
-      }
-      if (p === '/__bench/state' || p === '/__bench/export') {
-        // A page left open across a restart asks for a customer this database does not have: give it the latest.
-        const asked = url.searchParams.get('phone');
-        const phone = asked && customers.includes(asked) ? asked : customers.at(-1)!;
-        const wa = `whatsapp:${phone}`;
-        const toHandyman = outbound.filter(
-          (m) => m.to === `whatsapp:${HANDYMAN_PHONE}` || m.to === HANDYMAN_PHONE,
-        );
-        const inspection = inspections.get(phone) ?? emptyInspection(phone);
-        await captureInspection(inspection, database.db, business.businessId, trace);
-        inspections.set(phone, inspection);
-        saveChat();
-        if (p === '/__bench/export') {
-          const markdown = url.searchParams.get('format') === 'markdown';
-          return new Response(
-            markdown ? inspectionMarkdown(inspection) : JSON.stringify(inspection, null, 2),
-            {
-              headers: {
-                'content-type': markdown ? 'text/markdown' : 'application/json',
-                'content-disposition': `attachment; filename="journey-${phone.slice(1)}.${markdown ? 'md' : 'json'}"`,
-              },
-            },
-          );
-        }
-        return Response.json({
-          businessPhone: business.businessPhone,
-          customers,
-          phone,
-          messages: [
-            ...inbound.filter((m) => m.phone === phone).map((m) => ({ ...m, from: 'customer' })),
-            ...outbound.filter((m) => m.to === wa || m.to === phone).map((m) => ({ ...m, from: 'handy' })),
-          ].sort((a, b) => a.at.localeCompare(b.at)),
-          handyman: { phone: HANDYMAN_PHONE, messages: toHandyman },
-          otherOutbound: outbound.filter(
-            (m) => !customers.some((c) => m.to.endsWith(c)) && !toHandyman.includes(m),
-          ),
-          calls: voice.placed,
-          spend: spend(),
-          // Report the enabled bench media routes so the chat can explain attachment support.
-          media: { describing: DESCRIBING, transcribing: DEEPGRAM_LOADED },
-          trace: inspection.spans,
-          inspection,
-          timeline: inspectionTimeline(inspection),
-          mode: SCRIPTED ? 'scripted' : 'live',
-          playground: PLAYGROUND
-            ? {
-                commit: COMMIT,
-                ref: process.env.BENCH_REF ?? null,
-                secureUrl: process.env.BENCH_HTTPS_ORIGIN ?? null,
-              }
-            : null,
-        });
-      }
-      if (p === '/__bench/new-customer' && request.method === 'POST') {
-        try {
-          return Response.json({ phone: await newCustomer() });
-        } catch (error) {
-          return Response.json(
-            { error: String(error instanceof Error ? error.message : error) },
-            { status: 409 },
-          );
-        }
-      }
-      // What the customer attached, back to the chat page so it can show the photo or play the note.
-      const upload = /^\/__bench\/media\/(ME[0-9a-f]{32})$/.exec(p);
-      if (upload) {
-        const file = uploaded.get(upload[1]!);
-        return file
-          ? new Response(file.bytes, { headers: { 'content-type': file.contentType } })
-          : new Response('not found', { status: 404 });
-      }
-      if (p === '/__bench/send' && request.method === 'POST') {
-        if (SCRIPTED)
-          return Response.json(
-            { error: 'Select Run golden journey; free chat requires live mode' },
-            { status: 409 },
-          );
-        const input = (await request.json()) as {
-          phone: string;
-          body: string;
-          media?: { base64: string; contentType: string };
-        };
-        if (!customers.includes(input.phone))
-          return Response.json({ error: 'unknown bench customer' }, { status: 400 });
-        const attachment = input.media
+      return Response.json({
+        businessPhone: business.businessPhone,
+        customers,
+        phone,
+        messages: [
+          ...inbound.filter((m) => m.phone === phone).map((m) => ({ ...m, from: 'customer' })),
+          ...outbound.filter((m) => m.to === wa || m.to === phone).map((m) => ({ ...m, from: 'handy' })),
+        ].sort((a, b) => a.at.localeCompare(b.at)),
+        handyman: { phone: HANDYMAN_PHONE, messages: toHandyman },
+        otherOutbound: outbound.filter(
+          (m) => !customers.some((c) => m.to.endsWith(c)) && !toHandyman.includes(m),
+        ),
+        calls: voice.placed,
+        spend: spend(),
+        // Report the enabled bench media routes so the chat can explain attachment support.
+        media: { describing: DESCRIBING, transcribing: DEEPGRAM_LOADED },
+        trace: inspection.spans,
+        inspection,
+        timeline: inspectionTimeline(inspection),
+        mode: SCRIPTED ? 'scripted' : 'live',
+        playground: PLAYGROUND
           ? {
-              bytes: new Uint8Array(Buffer.from(input.media.base64, 'base64')),
-              contentType: input.media.contentType,
+              commit: COMMIT,
+              ref: process.env.BENCH_REF ?? null,
             }
-          : undefined;
-        return Response.json(await customerSends(input.phone, input.body ?? '', attachment));
-      }
-      const pay = /^\/__bench\/pay\/(fake_pay_\d+)$/.exec(p);
-      if (pay) {
-        const reference = pay[1]!;
-        if (request.method === 'GET')
-          return new Response(
-            '<meta name="viewport" content="width=device-width, initial-scale=1"><h3>Local fake card payment</h3><p>No real payment. Stands in for Stripe test card 4242.</p><form method="post"><button>Pay with fake provider</button></form>',
-            { headers: { 'content-type': 'text/html' } },
-          );
-        fakePayments.settlePayment(reference, new Date());
-        const webhook = fakePayments.webhookFor(reference, PAYMENT_SECRET, new Date());
-        const response = await app.fetch(
-          new Request(`${ORIGIN}/webhooks/payments/${business.businessId}`, {
-            method: 'POST',
-            headers: { [PAYMENT_SIGNATURE_HEADER]: webhook.signature },
-            body: webhook.rawBody,
-          }),
-        );
-        if (!response.ok) return response;
-        return Response.redirect(`${ORIGIN}${returns.get(reference) ?? '/'}`, 303);
-      }
-      // The playground has no page server of its own: this process serves the page the launcher built.
-      if (PLAYGROUND && WEB_DIR && request.method === 'GET') {
-        const page = builtPage(WEB_DIR, p);
-        if (page) return page;
-      }
-      return await app.fetch(request);
-    } catch (error) {
-      log(`bench route ${p} failed: ${String(error)}`);
-      return Response.json({ error: String(error) }, { status: 500 });
+          : null,
+      });
     }
-  },
-});
+    if (p === '/__bench/new-customer' && request.method === 'POST') {
+      try {
+        return Response.json({ phone: await newCustomer() });
+      } catch (error) {
+        return Response.json(
+          { error: String(error instanceof Error ? error.message : error) },
+          { status: 409 },
+        );
+      }
+    }
+    // What the customer attached, back to the chat page so it can show the photo or play the note.
+    const upload = /^\/__bench\/media\/(ME[0-9a-f]{32})$/.exec(p);
+    if (upload) {
+      const file = uploaded.get(upload[1]!);
+      return file
+        ? new Response(file.bytes, { headers: { 'content-type': file.contentType } })
+        : new Response('not found', { status: 404 });
+    }
+    if (p === '/__bench/send' && request.method === 'POST') {
+      if (SCRIPTED)
+        return Response.json(
+          { error: 'Select Run golden journey; free chat requires live mode' },
+          { status: 409 },
+        );
+      const input = (await request.json()) as {
+        phone: string;
+        body: string;
+        media?: { base64: string; contentType: string };
+      };
+      if (!customers.includes(input.phone))
+        return Response.json({ error: 'unknown bench customer' }, { status: 400 });
+      const attachment = input.media
+        ? {
+            bytes: new Uint8Array(Buffer.from(input.media.base64, 'base64')),
+            contentType: input.media.contentType,
+          }
+        : undefined;
+      return Response.json(await customerSends(input.phone, input.body ?? '', attachment));
+    }
+    const pay = /^\/__bench\/pay\/(fake_pay_\d+)$/.exec(p);
+    if (pay) {
+      const reference = pay[1]!;
+      if (request.method === 'GET')
+        return new Response(
+          '<meta name="viewport" content="width=device-width, initial-scale=1"><h3>Local fake card payment</h3><p>No real payment. Stands in for Stripe test card 4242.</p><form method="post"><button>Pay with fake provider</button></form>',
+          { headers: { 'content-type': 'text/html' } },
+        );
+      fakePayments.settlePayment(reference, new Date());
+      const webhook = fakePayments.webhookFor(reference, PAYMENT_SECRET, new Date());
+      const response = await app.fetch(
+        new Request(`${ORIGIN}/webhooks/payments/${business.businessId}`, {
+          method: 'POST',
+          headers: { [PAYMENT_SIGNATURE_HEADER]: webhook.signature },
+          body: webhook.rawBody,
+        }),
+      );
+      if (!response.ok) return response;
+      return Response.redirect(`${ORIGIN}${returns.get(reference) ?? '/'}`, 303);
+    }
+    // The playground has no page server of its own: this process serves the page the launcher built.
+    if (PLAYGROUND && WEB_DIR && request.method === 'GET') {
+      const page = builtPage(WEB_DIR, p);
+      if (page) return page;
+    }
+    return await app.fetch(request);
+  } catch (error) {
+    log(`bench route ${p} failed: ${String(error)}`);
+    return Response.json({ error: String(error) }, { status: 500 });
+  }
+};
+const server = early ? early.serveWith(fetchBench) : serve({ hostname: HOST, port: PORT, fetch: fetchBench });
 log(`bench API on http://${HOST}:${PORT}, public origin ${ORIGIN}, evidence ${out}`);
 
 const stop = async (signal: string) => {
   if (accounting.stopping) return;
+  // A connection that never ends must not keep the playground up: it ends after the grace period either way.
+  if (PLAYGROUND)
+    setTimeout(() => {
+      log('shutdown timed out: exiting');
+      process.exit(1);
+    }, STOP_TIMEOUT_MS);
   await drainBench(
     accounting,
     [
       () =>
-        new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve()))),
+        new Promise<void>((resolve, reject) => {
+          server.close((error) => (error ? reject(error) : resolve()));
+          server.closeIdleConnections();
+        }),
       () => desk.stop(),
       () => worker.stop(),
       () => stallWatch.stop(),
