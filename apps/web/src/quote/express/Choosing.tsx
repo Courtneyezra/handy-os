@@ -39,13 +39,6 @@ type Choosing = {
   onChoose: (choice: VisitChoice) => void;
 };
 
-/** The soonest Priority visit on offer, or null where there is none. */
-export function soonestPriority(state: ExpressChoice, handyPrice: HandyPrice | null): VisitChoice | null {
-  if (handyPrice) return handyPrice.priorityPence === null ? null : { kind: 'priority_48h' };
-  const firstDay = tierNamed(state.tiers, 'priority')?.days[0];
-  return firstDay ? { kind: 'priority', day: firstDay.day, slot: firstDay.slots[0]! } : null;
-}
-
 /** The soonest Priority visit a tap may choose, or null where there is none or its days are all evenings. */
 export function soonestPriority(state: ExpressChoice, handyPrice: HandyPrice | null): VisitChoice | null {
   if (handyPrice) return handyPrice.priorityPence === null ? null : { kind: 'priority_48h' };
