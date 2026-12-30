@@ -247,7 +247,8 @@ export async function allocationWeek(
       const worked = workedDaysOf.get(`${jobId}:${d.partyId}`)?.length || 1;
       // A booked day with no arrival or completion tap is not known to be worked or not: the payout
       // cannot be shared out over the days seen, so the day has no measured pay.
-      if (worked < (expectedDaysOf.get(`${jobId}:${d.partyId}`)?.size ?? worked)) return null;
+      const seen = new Set(workedDaysOf.get(`${jobId}:${d.partyId}`));
+      if ([...(expectedDaysOf.get(`${jobId}:${d.partyId}`) ?? [])].some((day) => !seen.has(day))) return null;
       return statement / worked;
     };
     const shares = d.jobIds.map(share);

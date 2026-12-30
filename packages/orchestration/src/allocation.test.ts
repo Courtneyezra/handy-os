@@ -960,7 +960,6 @@ describe('the allocation week', () => {
     await lead(seen, people.ann, { day: '2027-10-05', slot: 'am' });
     await laterVisit(seen, '2027-10-06');
     await tap(seen, people.ann, 'arrived', '2027-10-05T08:00:00Z');
-    await tap(seen, people.ann, 'arrived', '2027-10-06T08:00:00Z');
     await tap(seen, people.ann, 'complete', '2027-10-06T10:00:00Z');
     await statement(seen, people.ann, 20_000);
     const week = await inBusiness((scope) => allocationWeek(scope, WEEK, NOW));

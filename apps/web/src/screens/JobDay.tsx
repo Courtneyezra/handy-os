@@ -3,7 +3,7 @@
  * A material he bought goes to Ben with what he paid and a receipt photo. Extra work found on site
  * is `./FoundWork`.
  */
-import { CLAIM_DROP_BAR_DAYS, type JobReceiptResult, type JobSheet as Sheet } from '@handy-os/contracts';
+import { type JobReceiptResult, type JobSheet as Sheet } from '@handy-os/contracts';
 import { formatPence } from '@handy-os/domain';
 import { Button, ProgressBar } from '@handy-os/ui';
 import { useState } from 'react';
@@ -41,19 +41,19 @@ function JobHandBack({ jobId, until }: { jobId: string; until: string }) {
   const [asking, setAsking] = useState(false);
   if (drop.data) return <p role="status">Handed back. The job goes back up for another handyman.</p>;
   const deadline = dayTimeLabel(until);
-  // The sheet may have sat open past its hour, so the confirmation reads the clock when it is asked
-  // and names the real deadline either way; the server still decides what the hand-back costs.
-  const late = asking && Date.now() > new Date(until).getTime();
+  // The sheet may have sat open past its hour. The server hands a job back only inside it, so the
+  // confirmation reads the clock when it is asked and offers nothing after the deadline.
+  const closed = asking && Date.now() > new Date(until).getTime();
   return (
     <div className="hs-stack">
       <p>Hand it back by {deadline} and there is no penalty.</p>
-      {asking ? (
+      {closed ? (
+        <p role="alert">
+          The free time to hand it back ended at {deadline}. Call Ben if you cannot do this job.
+        </p>
+      ) : asking ? (
         <>
-          <p role="alert">
-            {late
-              ? `The free time to hand it back ended at ${deadline}. Handing it back now puts you last in line for new jobs for ${CLAIM_DROP_BAR_DAYS} days.`
-              : `Hand this job back? It is free until ${deadline}.`}
-          </p>
+          <p role="alert">Hand this job back? It is free until {deadline}.</p>
           <Button busy={drop.isPending} onClick={() => drop.mutate({})}>
             Yes, hand it back
           </Button>

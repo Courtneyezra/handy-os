@@ -760,25 +760,52 @@ export async function holdClaimDay(
   const own = await loadJobBooking(scope, jobId);
   if (own?.status === 'confirmed') return null;
   const first = (h: PicksHandyman) => Number(h.partyId === own?.contractorPartyId);
-  // A hold another checkout waits on is that payment's: it neither stands in for this one nor makes
-  // its days sold, so this payment is checked against the diary as a new booking.
-  const ownIsPaid =
+  // A hold a newer checkout of the job made, or one an open checkout waits on, is that payment's: it
+  // neither stands in for an older payment nor makes its days sold, so this one is checked against the
+  // diary as a new booking. An instant checkout has no booking of its own, only its claim.
+  const [paidClaim] = claim.checkoutId
+    ? await scope.tx
+        .select({ openedAt: jobClaims.openedAt })
+        .from(jobClaims)
+        .where(
+          and(
+            eq(jobClaims.businessId, scope.businessId),
+            eq(jobClaims.jobId, jobId),
+            eq(jobClaims.checkoutId, claim.checkoutId),
+          ),
+        )
+    : [];
+  const newerCheckout =
     !!own &&
-    !(
-      claim.checkoutId &&
-      (
-        await scope.tx
-          .select({ id: checkouts.id })
-          .from(checkouts)
-          .where(
-            and(
-              eq(checkouts.businessId, scope.businessId),
-              eq(checkouts.bookingId, own.id),
-              ne(checkouts.id, claim.checkoutId),
-            ),
-          )
-      ).length > 0
-    );
+    !!claim.checkoutId &&
+    ((
+      await scope.tx
+        .select({ id: checkouts.id })
+        .from(checkouts)
+        .where(
+          and(
+            eq(checkouts.businessId, scope.businessId),
+            eq(checkouts.bookingId, own.id),
+            ne(checkouts.id, claim.checkoutId),
+          ),
+        )
+    ).length > 0 ||
+      (!!paidClaim?.openedAt &&
+        (
+          await scope.tx
+            .select({ id: jobClaims.id })
+            .from(jobClaims)
+            .where(
+              and(
+                eq(jobClaims.businessId, scope.businessId),
+                eq(jobClaims.jobId, jobId),
+                isNotNull(jobClaims.checkoutId),
+                ne(jobClaims.checkoutId, claim.checkoutId),
+                gt(jobClaims.openedAt, paidClaim.openedAt),
+              ),
+            )
+        ).length > 0));
+  const ownIsPaid = !!own && !newerCheckout;
   const eligible = (await eligibleHandymen(scope, jobId, now)).filter(
     (h) => only === undefined || h.partyId === only,
   );
@@ -815,6 +842,7 @@ export async function holdClaimDay(
             strategy: packer.strategy,
             minutes,
             slot: slot === 'am' || slot === 'pm' ? slot : undefined,
+            accept: slot,
           },
         ),
         // The handyman the sold version priced this day for comes before whoever holds the job: a
@@ -1022,7 +1050,7 @@ async function holdPaidDay(
   const { dates } = await picksDiary(scope, claim.jobId, claim.minutes, now);
   const reach = dates
     .filter((date) => date.day <= priorityThrough)
-    .flatMap(({ day, slots }) => slots.map((slot) => ({ day, slot })));
+    .flatMap(({ day, slots }) => slots.map((slot) => ({ day, slot, minutes: claim.minutes })));
   // In reach, the packer's order for the places; as built, the soonest first.
   const inOrder = packer
     ? await packedPlaceOrder(
@@ -1829,7 +1857,11 @@ export async function dropClaim(
   const startsAt = booking?.startsAt ?? new Date(`${claim.day}T08:00:00Z`);
   const handedBack = mayHandBack(claim, now);
   // A free hand-back to nobody would only drop the customer's day on Ben: the job stays his.
-  if (handedBack && !(await nextOwnerReachable(scope, claim, input.contractorPartyId, now)))
+  if (
+    handedBack &&
+    (await packerSettings(scope)) &&
+    !(await nextOwnerReachable(scope, claim, input.contractorPartyId, now))
+  )
     throw new PicksRefusal('no_next_owner');
   const bars =
     !handedBack && startsAt.getTime() - now.getTime() <= CLAIM_DROP_BAR_WITHIN_HOURS * HOUR
@@ -2444,6 +2476,7 @@ export async function choosePicksAlerts(
           ...base,
           from: day,
           through: claim.flexThrough,
+          accept: true,
           excluded: daysFrom(day, claim.flexThrough).filter((d) => !open.has(d)),
         });
         for (const [partyId, fit] of one) fits.set(partyId, fit);

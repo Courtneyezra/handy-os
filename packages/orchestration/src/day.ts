@@ -669,13 +669,17 @@ export async function resolverAccepts(
   slot: DiarySlot | undefined,
   now: Date,
 ): Promise<boolean> {
-  if (minutes > SLOT_CAPACITY_MIN.full_day) return true;
+  // Work past a day is read from its first whole day; the later days are the booking's own sequence.
+  const first = minutes > SLOT_CAPACITY_MIN.full_day;
+  if (first) minutes = SLOT_CAPACITY_MIN.full_day;
   const own = await ownBookingOf(scope, jobId);
-  const slots: DiarySlot[] = slot
-    ? [slot]
-    : minutes > SLOT_CAPACITY_MIN.am
-      ? ['full_day']
-      : ['am', 'pm', 'evening'];
+  const slots: DiarySlot[] = first
+    ? ['full_day']
+    : slot
+      ? [slot]
+      : minutes > SLOT_CAPACITY_MIN.am
+        ? ['full_day']
+        : ['am', 'pm', 'evening'];
   for (const one of slots)
     if (
       await bookingFits(

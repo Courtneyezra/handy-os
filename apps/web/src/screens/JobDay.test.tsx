@@ -372,7 +372,7 @@ describe('handing a job back from the day', () => {
     expect(await within(day).findByText(/Handed back/)).toBeVisible();
   });
 
-  it('names the real deadline and the cost when the sheet was open past it', async () => {
+  it('offers nothing and names the real deadline when the sheet was open past it', async () => {
     const { calls } = renderApp({
       at,
       answers: {
@@ -383,10 +383,8 @@ describe('handing a job back from the day', () => {
     });
     const day = await screen.findByRole('region', { name: 'On the day' });
     await userEvent.click(within(day).getByRole('button', { name: 'Hand the job back' }));
-    expect(within(day).getByRole('alert')).toHaveTextContent(
-      /ended at .*last in line for new jobs for 7 days/,
-    );
-    await userEvent.click(within(day).getByRole('button', { name: 'Keep the job' }));
+    expect(within(day).getByRole('alert')).toHaveTextContent(/ended at .*Call Ben/);
+    expect(within(day).queryByRole('button', { name: 'Yes, hand it back' })).toBeNull();
     expect(calls.some((call) => call.path.endsWith('/drop'))).toBe(false);
   });
 
