@@ -422,42 +422,44 @@ describe('a draft is saved only for room that stands when it is saved', () => {
     const business = seeded.second;
     await oneOpenDay(business, 22);
     const clearedAt = new Date(MONDAY.getTime() + 3600_000);
-    const added: string[] = [];
-    let low: string | undefined;
-    while (!low) {
-      const candidate = await addTestHandyman(t.db, business, {
-        skills: ['plumbing'],
-        base: TEST_CENTRE,
-        now: clearedAt,
-      });
-      added.push(candidate);
-      if (candidate < business.parties.contractor) low = candidate;
-    }
-    await withBusiness(t.db, business, (scope) =>
-      vetHandyman(scope, { partyId: low!, approved: true, insuredUntil: '2027-12-31', by }, clearedAt),
-    );
+    const first = await addTestHandyman(t.db, business, {
+      skills: ['plumbing'],
+      base: TEST_CENTRE,
+      now: clearedAt,
+    });
+    const second = await addTestHandyman(t.db, business, {
+      skills: ['plumbing'],
+      base: TEST_CENTRE,
+      now: clearedAt,
+    });
+    const [low, high] = [first, second].sort() as [string, string];
+    const added = [low, high];
+    await withBusiness(t.db, business, async (scope) => {
+      for (const partyId of added)
+        await vetHandyman(scope, { partyId, approved: true, insuredUntil: '2027-12-31', by }, clearedAt);
+    });
     const before = await waitingDrafts(business);
     try {
       let reads = 0;
-      // A booking transfer takes the lower diary, then the higher: the order a transfer uses.
       const { asked, report } = await runWhileUncommitted(
         business,
-        (scope) => lockDiary(scope, low!),
+        (scope) => lockDiary(scope, low),
         () => (reads++ === 0 ? MONDAY : clearedAt),
         undefined,
-        (scope) => lockDiary(scope, business.parties.contractor),
+        (scope) => lockDiary(scope, high),
       );
       expect(asked).toBe(1);
       expect(report.drafted.map((d) => d.kind)).toEqual(['page']);
       expect(await waitingDrafts(business)).toBe(before + 1);
     } finally {
-      await withBusiness(t.db, business, (scope) =>
-        vetHandyman(
-          scope,
-          { partyId: low!, approved: false, insuredUntil: null, by },
-          new Date(clearedAt.getTime() + 60_000),
-        ),
-      );
+      await withBusiness(t.db, business, async (scope) => {
+        for (const partyId of added)
+          await vetHandyman(
+            scope,
+            { partyId, approved: false, insuredUntil: null, by },
+            new Date(clearedAt.getTime() + 60_000),
+          );
+      });
     }
   });
 
