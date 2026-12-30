@@ -76,19 +76,21 @@ separate, later change.
 It is one process: the page is built once from the checkout (`vite build`), and the bench server serves it on
 the same port. The checkout, built page, data and run output live under `eval-results/playground`.
 
-- **One instance** comes from an operating-system file lock (`flock`, so Linux) on the playground's folder.
-  The launcher takes it before it prepares the checkout, holds it for the process's life and the system
-  releases it on exit, so it covers every port and needs no recovery. A second launch fails saying one is
-  already running. The server also binds its port exclusively (`claimPort`) before it touches any data.
+- **One playground per computer** comes from an operating-system file lock (`flock`, so Linux) on one fixed
+  per-user file (`$XDG_RUNTIME_DIR/handy-playground.lock`, else `~/.handy-playground.lock`). The launcher
+  takes it before it prepares anything, holds it for the process's life and the system releases it on exit,
+  whatever port or folder a second launch names; it fails saying one is already running. The server also
+  binds its port exclusively (`claimPort`) before it touches any data.
 - **Loopback only**: the server refuses a `BENCH_HOST` other than `127.0.0.1`, and answers only its own Host
   and, for changes, its own Origin (`reachRefusal`).
 - **Only invented contacts** are stored: webhooks, forms, staff and landlord writers and **New customer** all
   check the same `+447700900xxx` list with no emails. New customer writes through the intake path into the
   database already running; nothing is wiped, and the page says so when the number range is used up.
 - **Shutdown** is `server.close`, then the drain and a clean database close, all inside `BENCH_STOP_TIMEOUT_MS`
-  (15 s). Only after that does it kill the embedded database (`killPostmaster`), which recovers from its log
-  on the next start, and exit 1. It also stops itself after 2 hours with no request that does something (the
-  page's own polling does not count).
+  (15 s). Only after that is the database force-stopped (`forceStopOwnDatabase`), and only the child this launch
+  started: its pid must still be that live child and the data folder's own pid file must name it and this
+  folder. If that cannot be shown nothing is killed; either way the process says what it did and exits 1.
+  It also stops itself after 2 hours with no request that does something (the page's own polling does not count).
 
 ## Source classification
 

@@ -23,7 +23,7 @@ import {
   liveProviderIn,
   reachRefusal,
   claimPort,
-  killPostmaster,
+  forceStopOwnDatabase,
 } from './playground';
 
 const git = (cwd: string, ...args: string[]) =>
@@ -92,12 +92,7 @@ describe('one playground per port', () => {
   });
 });
 
-describe('killing a database that will not close', () => {
-  const pidFile = (pid: number) => {
-    const dir = tmp();
-    writeFileSync(join(dir, 'postmaster.pid'), `${pid}\n/data\n`);
-    return dir;
-  };
+describe('force-stopping the database this launch started', () => {
   const alive = (pid: number) => {
     try {
       process.kill(pid, 0);
@@ -106,20 +101,52 @@ describe('killing a database that will not close', () => {
       return false;
     }
   };
-  it('kills the postgres its pid file names, and nothing else that has taken the number', async () => {
-    const bin = tmp();
-    copyFileSync(execFileSync('which', ['sleep'], { encoding: 'utf8' }).trim(), join(bin, 'postgres-test'));
-    const database = spawn(join(bin, 'postgres-test'), ['60']);
-    const other = spawn('sleep', ['60']);
+  /** A real child of this test, and a data folder whose pid file names `named` and `folder`. */
+  const setup = (named: (pid: number) => number, folder: (dir: string) => string = (dir) => dir) => {
+    const dir = tmp();
+    const child = spawn('sleep', ['60']);
+    writeFileSync(join(dir, 'postmaster.pid'), `${named(child.pid!)}\n${folder(dir)}\n`);
+    const owned = {
+      pid: child.pid,
+      running: () => child.exitCode === null && child.signalCode === null,
+      kill: (signal: NodeJS.Signals) => child.kill(signal),
+    };
+    return { dir, child, owned };
+  };
+  it('kills its own child when the pid file confirms that child and this folder', async () => {
+    const { dir, child, owned } = setup((pid) => pid);
     try {
-      killPostmaster(pidFile(other.pid!));
-      expect(alive(other.pid!)).toBe(true);
-      killPostmaster(pidFile(database.pid!));
-      await new Promise((done) => database.on('exit', done));
-      expect(alive(database.pid!)).toBe(false);
+      expect(forceStopOwnDatabase(owned, dir)).toEqual({ killed: true, why: 'killed' });
+      await new Promise((done) => child.on('exit', done));
+      expect(alive(child.pid!)).toBe(false);
     } finally {
-      other.kill('SIGKILL');
-      database.kill('SIGKILL');
+      child.kill('SIGKILL');
+    }
+  });
+  it.each([
+    ['the pid file names another process', (pid: number) => pid + 1, undefined],
+    ['the pid file names another data folder', (pid: number) => pid, () => tmp()],
+  ])('kills nothing when %s', (why, named, folder) => {
+    const { dir, child, owned } = setup(named, folder);
+    try {
+      expect(forceStopOwnDatabase(owned, dir)).toEqual({ killed: false, why });
+      expect(alive(child.pid!)).toBe(true);
+    } finally {
+      child.kill('SIGKILL');
+    }
+  });
+  it('kills nothing when there is no pid file, or the child has already exited', async () => {
+    const { dir, child, owned } = setup((pid) => pid);
+    try {
+      rmSync(join(dir, 'postmaster.pid'));
+      expect(forceStopOwnDatabase(owned, dir).killed).toBe(false);
+      expect(alive(child.pid!)).toBe(true);
+      child.kill('SIGKILL');
+      await new Promise((done) => child.on('exit', done));
+      writeFileSync(join(dir, 'postmaster.pid'), `${child.pid}\n${dir}\n`);
+      expect(forceStopOwnDatabase(owned, dir).killed).toBe(false);
+    } finally {
+      child.kill('SIGKILL');
     }
   });
 });
@@ -219,20 +246,12 @@ describe('the real launcher, started and stopped', () => {
         probe.close(() => resolve(port));
       });
     });
-    const env: NodeJS.ProcessEnv = { ...process.env };
+    const env: NodeJS.ProcessEnv = { ...process.env, BENCH_LOCK_FILE: join(dir, 'playground.lock') };
     for (const name of LIVE_PROVIDER_VARIABLES) delete env[name];
-    const launch = (onPort = port) =>
+    const launch = (onPort = port, folder = join(dir, 'pg')) =>
       spawn(
         join(root, 'node_modules', '.bin', 'tsx'),
-        [
-          'tools/bench/playground-launch.ts',
-          '--ref',
-          commit,
-          '--port',
-          String(onPort),
-          '--folder',
-          join(dir, 'pg'),
-        ],
+        ['tools/bench/playground-launch.ts', '--ref', commit, '--port', String(onPort), '--folder', folder],
         { cwd: root, env, detached: true },
       );
     const output: string[] = [];
@@ -266,8 +285,8 @@ describe('the real launcher, started and stopped', () => {
       expect(phone).toMatch(/^\+447700900\d{3}$/);
       const after = (await (await fetch(`${origin}/__bench/state`)).json()) as { customers: string[] };
       expect(after.customers).toContain(phone);
-      // The lock is on the folder, so a launch on another port is refused too, before it prepares anything.
-      const second = launch(port + 1);
+      // The lock is one per computer, so a launch on another port and in another folder is refused too, before it prepares anything.
+      const second = launch(port + 1, join(dir, 'other'));
       const secondOutput: string[] = [];
       second.stderr!.on('data', (chunk) => secondOutput.push(String(chunk)));
       expect(await new Promise((resolve) => second.on('exit', resolve))).not.toBe(0);

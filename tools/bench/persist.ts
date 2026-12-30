@@ -9,6 +9,7 @@
  */
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
+import type { ChildProcess } from 'node:child_process';
 import { join } from 'node:path';
 import { Pool } from 'pg';
 import { drizzle } from 'drizzle-orm/node-postgres';
@@ -62,9 +63,21 @@ export async function benchPostgres(databaseName: string) {
       if (stopping && error.code === '57P01') return;
       throw error;
     });
+  // embedded-postgres keeps its child in a private field; the child is the only handle that proves a
+  // process is ours to signal.
+  const child = () => (pg as unknown as { process?: ChildProcess }).process;
   return {
     fresh,
     url,
+    /** The database process this start spawned. */
+    owned: {
+      get pid() {
+        return child()?.pid;
+      },
+      running: () => !!child() && child()!.exitCode === null && child()!.signalCode === null,
+      kill: (signal: NodeJS.Signals) => child()?.kill(signal) ?? false,
+      dir,
+    },
     db: drizzle(applicationPool, { schema }) as unknown as Database,
     admin: async <T extends Record<string, unknown>>(query: string, params: unknown[] = []) =>
       (await pool.query<T>(query, params)).rows,

@@ -4,7 +4,7 @@
  * (playground-launch.ts) and the bench server use them.
  */
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { getRequestListener } from '@hono/node-server';
 import { extname, join, resolve, sep } from 'node:path';
@@ -41,20 +41,38 @@ export function claimPort(
   });
 }
 
+/** The database process a launch started itself, as the launch recorded it from its own child. */
+export interface OwnedDatabase {
+  pid: number | undefined;
+  /** True while this launch's child has neither exited nor been signalled. */
+  running: () => boolean;
+  kill: (signal: NodeJS.Signals) => boolean;
+}
+
 /**
- * Kills the embedded PostgreSQL of a data folder, once the time to close it cleanly has run out. The
- * kept data recovers from its log on the next start. The process named in the pid file is killed only
- * if it is a postgres, since a file left by a crash can name a number that has been reused.
+ * Force-stops the database this launch started, once the time to close it cleanly has run out. It
+ * signals only the child the launch recorded, and only after the data folder's own pid file confirms
+ * that child's number and this folder; if any of that cannot be shown it kills nothing and says why.
+ * The kept data recovers from its log on the next start.
  */
-export function killPostmaster(pgDir: string): void {
+export function forceStopOwnDatabase(
+  owned: OwnedDatabase,
+  dataDir: string,
+): { killed: boolean; why: string } {
+  if (!owned.pid || !owned.running())
+    return { killed: false, why: 'the database is not a running child of this launch' };
+  let file: string[];
   try {
-    const pid = Number(readFileSync(join(pgDir, 'postmaster.pid'), 'utf8').split('\n')[0]);
-    if (!(pid > 0)) return;
-    const name = execFileSync('ps', ['-p', String(pid), '-o', 'comm='], { encoding: 'utf8' }).trim();
-    if (name.startsWith('postgres')) process.kill(pid, 'SIGKILL');
+    file = readFileSync(join(dataDir, 'postmaster.pid'), 'utf8').split('\n');
   } catch {
-    // no pid file, or the process has already gone
+    return { killed: false, why: 'the database folder has no pid file' };
   }
+  if (Number(file[0]) !== owned.pid) return { killed: false, why: 'the pid file names another process' };
+  if (!file[1] || realpathSync(file[1]) !== realpathSync(dataDir))
+    return { killed: false, why: 'the pid file names another data folder' };
+  return owned.kill('SIGKILL')
+    ? { killed: true, why: 'killed' }
+    : { killed: false, why: 'the database could not be signalled' };
 }
 
 /** A synthetic customer number, always in Ofcom's drama range. */

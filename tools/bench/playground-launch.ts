@@ -3,11 +3,12 @@
  *   pnpm bench:playground --ref <branch|commit> [--port 4396]
  * One foreground process: the bench API listens on 127.0.0.1 only and serves the page, which is built
  * once from the checkout. It plays scripted journeys only: no model key reaches it. Only one runs at a
- * time: the whole launch runs under an operating-system file lock on the playground's folder, taken
+ * time: the whole launch runs under an operating-system file lock on one per-user file, taken
  * before anything is prepared, covering every port, and released by the system when the process ends.
  */
 import { execFileSync, spawn } from 'node:child_process';
 import { mkdirSync, existsSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { checkoutRef } from './playground';
@@ -28,18 +29,25 @@ const host = '127.0.0.1';
 const folder = resolve(values.folder ?? join(repo, 'eval-results', 'playground'));
 const [checkout, dataDir, webDir] = [join(folder, 'src'), join(folder, 'data'), join(folder, 'web')];
 mkdirSync(folder, { recursive: true });
-// `flock -F` runs this same command in place of itself, so the lock belongs to this process and to
-// whatever it starts, and the system frees it when the last of them is gone. A held lock exits 75.
-if (process.env.BENCH_LOCKED_FOLDER !== folder) {
+// One playground per computer: `flock -F` runs this same command in place of itself under a lock on one
+// fixed per-user file, so the lock belongs to this process and whatever it starts, and the system frees
+// it when the last of them is gone. A held lock exits 75.
+const lockFile =
+  process.env.BENCH_LOCK_FILE ??
+  join(
+    process.env.XDG_RUNTIME_DIR || homedir(),
+    process.env.XDG_RUNTIME_DIR ? 'handy-playground.lock' : '.handy-playground.lock',
+  );
+if (process.env.BENCH_LOCKED_BY !== lockFile) {
   const locked = spawn(
     'flock',
-    ['-n', '-F', '-E', '75', folder, process.execPath, ...process.execArgv, ...process.argv.slice(1)],
-    { stdio: 'inherit', env: { ...process.env, BENCH_LOCKED_FOLDER: folder } },
+    ['-n', '-F', '-E', '75', lockFile, process.execPath, ...process.execArgv, ...process.argv.slice(1)],
+    { stdio: 'inherit', env: { ...process.env, BENCH_LOCKED_BY: lockFile } },
   );
   for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP'] as const)
     process.on(signal, () => locked.kill(signal));
   const code = await new Promise<number>((done) => locked.on('exit', (c) => done(c ?? 1)));
-  if (code === 75) throw new Error(`a playground is already running on ${folder}; stop it first`);
+  if (code === 75) throw new Error(`a playground is already running on this computer; stop it first`);
   process.exit(code);
 }
 const commit = checkoutRef(repo, values.ref!, checkout);

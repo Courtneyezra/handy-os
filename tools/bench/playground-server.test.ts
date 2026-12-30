@@ -8,6 +8,7 @@ import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { signTwilio } from '@handy-os/comms/testing';
 import { randomUUID } from 'node:crypto';
+import pg from 'pg';
 import { formEnquiryPath, landlordOfferPath } from '@handy-os/contracts';
 
 const root = resolve(import.meta.dirname, '..', '..');
@@ -98,6 +99,22 @@ const addCustomer = async (port: number) =>
     ) as { phone: string }
   ).phone;
 
+/** How many contact rows the running playground's database holds for a number, read from its own folder. */
+const rowsFor = async (name: string, phone: string) => {
+  const pidFile = readFileSync(join(dir, `data-${name}`, 'pg', 'postmaster.pid'), 'utf8').split('\n');
+  const client = new pg.Client({
+    connectionString: `postgres://postgres:fixture-only@127.0.0.1:${pidFile[3]}/handy_bench`,
+  });
+  await client.connect();
+  try {
+    return Number(
+      (await client.query('select count(*) from party_identifiers where value = $1', [phone])).rows[0].count,
+    );
+  } finally {
+    await client.end();
+  }
+};
+
 describe('refused at start', () => {
   it('names the live provider it will not run beside', async () => {
     const run = start(await freePort(), 'live', { OPENROUTER_API_KEY: 'not-a-real-key' });
@@ -164,8 +181,10 @@ describe('one running playground', () => {
           body,
         );
       };
-      expect((await twilio('+447911123456')).status).toBe(403);
+      expect((await twilio('+447700900500')).status).toBe(403);
       expect((await twilio('+447700900702')).status).toBe(200);
+      expect(await rowsFor('a', '+447700900500')).toBe(0);
+      expect(await rowsFor('a', '+447700900702')).toBe(1);
       const form = (phone: string, id: string) =>
         send(
           port,
@@ -174,8 +193,10 @@ describe('one running playground', () => {
           { host, 'content-type': 'application/json' },
           JSON.stringify({ submissionId: id, message: 'hello', phone }),
         );
-      expect((await form('+447911123456', '11111111-1111-4111-8111-111111111111')).status).toBe(403);
+      expect((await form('+447700900500', '11111111-1111-4111-8111-111111111111')).status).toBe(403);
+      expect(await rowsFor('a', '+447700900500')).toBe(0);
       expect((await form('+447700900703', '22222222-2222-4222-8222-222222222222')).status).toBe(201);
+      expect(await rowsFor('a', '+447700900703')).toBe(1);
 
       // The voice webhook hangs up on a non-fixture caller, and the landlord offer form refuses their number.
       const voice = (from: string) => {
@@ -197,7 +218,8 @@ describe('one running playground', () => {
           body,
         );
       };
-      expect((await voice('+447911123456')).text).toContain('<Hangup');
+      expect((await voice('+447700900500')).text).toContain('<Hangup');
+      expect(await rowsFor('a', '+447700900500')).toBe(0);
       const landlord = (mobile: string) =>
         send(
           port,
@@ -214,8 +236,10 @@ describe('one running playground', () => {
             elapsedMs: 9000,
           }),
         );
-      expect((await landlord('07911 123456')).status).toBe(422);
+      expect((await landlord('07700 900500')).status).toBe(422);
+      expect(await rowsFor('a', '+447700900500')).toBe(0);
       expect((await landlord('07700 900704')).status).toBe(200);
+      expect(await rowsFor('a', '+447700900704')).toBe(1);
 
       // Private reach: another host name (a rebound DNS name), or a change from another site's page, is refused.
       expect((await send(port, 'GET', '/__bench/fixture', { host: 'evil.example' })).status).toBe(421);
@@ -234,6 +258,13 @@ describe('one running playground', () => {
           )
         ).status,
       ).toBe(403);
+      // A payment settles only on the page's own POST: no other method, and no POST from another page.
+      const pay = '/__bench/pay/fake_pay_1';
+      for (const method of ['HEAD', 'PUT', 'DELETE'])
+        expect((await send(port, method, pay, { host, origin })).status, method).toBe(405);
+      expect((await send(port, 'POST', pay, { host })).status).toBe(403);
+      expect((await send(port, 'POST', pay, { host, origin: 'http://evil.example' })).status).toBe(403);
+
       // Every change the page can make needs the playground's own Origin.
       for (const path of ['/__bench/new-customer', '/__bench/send', '/__bench/journeys/run']) {
         expect((await send(port, 'POST', path, { host })).status, path).toBe(403);
@@ -283,7 +314,7 @@ describe('one running playground', () => {
       await new Promise((r) => setTimeout(r, 500));
       run.child.kill('SIGTERM');
       expect(await run.exit).toBe(1);
-      expect(run.output()).toContain('shutdown timed out');
+      expect(run.output()).toContain('the database was killed');
       hung.destroy();
       const pidFile = join(dir, 'data-hang', 'pg', 'postmaster.pid');
       if (existsSync(pidFile)) {

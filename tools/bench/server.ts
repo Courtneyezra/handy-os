@@ -72,10 +72,11 @@ import {
   builtPage,
   claimPort,
   countsAsActivity,
-  killPostmaster,
+  forceStopOwnDatabase,
   liveProviderIn,
   reachRefusal,
   syntheticPhone,
+  type OwnedDatabase,
 } from './playground';
 
 const { values: options } = parseArgs({
@@ -779,8 +780,15 @@ const stop = async (signal: string) => {
   // connection that never ends cannot keep the playground up.
   if (PLAYGROUND)
     setTimeout(() => {
-      log('shutdown timed out: killing the database and exiting');
-      killPostmaster(join(DATA_DIR, 'pg'));
+      const owned = (database as { owned?: OwnedDatabase & { dir: string } }).owned;
+      const result = owned
+        ? forceStopOwnDatabase(owned, owned.dir)
+        : { killed: false, why: 'no database of this launch is recorded' };
+      log(
+        result.killed
+          ? 'shutdown timed out: the database was killed'
+          : `shutdown timed out: nothing was killed (${result.why})`,
+      );
       process.exit(1);
     }, STOP_TIMEOUT_MS);
   await drainBench(
