@@ -14,10 +14,15 @@
  * Only our own spans go (the `handy-os` tracer); a database query or an HTTP call made inside a turn
  * is Railway's to show. Each span is given the Langfuse attributes its kind maps to, on a copy, so
  * the span the OTLP exporter sends is not changed.
+ *
+ * Langfuse refusing the spans, as it does once an organisation's allowance runs out, is written as
+ * an error line the production error sweep files (`./export-watch.ts`).
  */
 import type { Attributes, Context } from '@opentelemetry/api';
 import { LangfuseSpanProcessor } from '@langfuse/otel';
+import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http';
 import type { ReadableSpan, Span, SpanExporter, SpanProcessor } from '@opentelemetry/sdk-trace-base';
+import { watchExports } from './export-watch';
 import {
   ATTR_GEN_AI_USAGE_CACHE_CREATION_INPUT_TOKENS,
   ATTR_GEN_AI_USAGE_CACHE_READ_INPUT_TOKENS,
@@ -51,6 +56,58 @@ export function langfuseConfig(env: NodeJS.ProcessEnv): LangfuseConfig | null {
   const baseUrl = env.LANGFUSE_BASE_URL?.trim().replace(/\/+$/, '');
   if (!publicKey || !secretKey || !baseUrl || !/^https:\/\//.test(baseUrl)) return null;
   return { publicKey, secretKey, baseUrl };
+}
+
+const LANGFUSE_VARIABLES = ['LANGFUSE_PUBLIC_KEY', 'LANGFUSE_SECRET_KEY', 'LANGFUSE_BASE_URL'] as const;
+
+/**
+ * Why Langfuse export is off although some of its variables are set, naming variables and never a
+ * value; null when it is on, or when none is set and it is off on purpose.
+ */
+export function langfuseConfigProblem(env: NodeJS.ProcessEnv): string | null {
+  const unset = LANGFUSE_VARIABLES.filter((name) => !env[name]?.trim());
+  if (unset.length === LANGFUSE_VARIABLES.length) return null;
+  if (unset.length) return `Langfuse export is off: ${unset.join(' and ')} not set`;
+  if (!langfuseConfig(env)) return 'Langfuse export is off: LANGFUSE_BASE_URL must start with https://';
+  return null;
+}
+
+/** The line every Langfuse export problem is written under, which the error sweep groups by. */
+export const LANGFUSE_EXPORT_ABOUT = 'langfuse export';
+
+/**
+ * Write one error line when Langfuse export is off although some of its variables are set, which
+ * the production error sweep files; a key left out is otherwise a silent end to the export.
+ * Returns whether it wrote one.
+ */
+export function reportLangfuseConfigProblem(env: NodeJS.ProcessEnv): boolean {
+  const problem = langfuseConfigProblem(env);
+  if (problem)
+    console.error(JSON.stringify({ about: LANGFUSE_EXPORT_ABOUT, message: problem, error: problem }));
+  return problem !== null;
+}
+
+/** The exporter's compression type, an enum of a package this one does not depend on. */
+type OtlpCompression = NonNullable<
+  NonNullable<ConstructorParameters<typeof OTLPTraceExporter>[0]>['compression']
+>;
+
+/**
+ * The OTLP exporter `@langfuse/otel` would make, made here so its answers can be watched: Langfuse's
+ * OpenTelemetry endpoint, the project's keys as Basic authentication, and the header that routes
+ * spans to Langfuse's current ingestion, as its OpenTelemetry guide gives them.
+ */
+export function langfuseExporter(config: LangfuseConfig): SpanExporter {
+  return new OTLPTraceExporter({
+    url: `${config.baseUrl}/api/public/otel/v1/traces`,
+    headers: {
+      Authorization: `Basic ${Buffer.from(`${config.publicKey}:${config.secretKey}`).toString('base64')}`,
+      'x-langfuse-ingestion-version': '4',
+    },
+    // What `@langfuse/otel` sends by default: gzip, and 5 seconds' wait rather than the exporter's 10.
+    compression: 'gzip' as OtlpCompression,
+    timeoutMillis: 5_000,
+  });
 }
 
 /** The Langfuse observation type each kind of step is: a model call a generation, a guard a guardrail. */
@@ -163,6 +220,10 @@ export interface LangfuseProcessorOptions {
 /** The processor `startTelemetry` adds when Langfuse is configured. */
 export function langfuseSpanProcessor(options: LangfuseProcessorOptions): SpanProcessor {
   const environment = langfuseEnvironment(options.environment);
+  const exporter = watchExports(options.exporter ?? langfuseExporter(options.config), {
+    about: LANGFUSE_EXPORT_ABOUT,
+    destination: 'Langfuse',
+  });
   const inner = new LangfuseSpanProcessor({
     publicKey: options.config.publicKey,
     secretKey: options.config.secretKey,
@@ -172,7 +233,9 @@ export function langfuseSpanProcessor(options: LangfuseProcessorOptions): SpanPr
     shouldExportSpan: ({ otelSpan }) => isHandySpan(otelSpan),
     // Nothing of ours carries media, and nothing should be uploaded beside the spans.
     mediaUploadEnabled: false,
-    ...(options.exporter ? { exporter: options.exporter, exportMode: 'immediate' as const } : {}),
+    exporter,
+    // An exporter handed in exports each span as it ends, so a test reads it at once.
+    exportMode: options.exporter ? 'immediate' : 'batched',
   });
   return {
     onStart: (span: Span, parentContext: Context) => inner.onStart(span, parentContext),
