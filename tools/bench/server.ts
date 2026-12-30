@@ -64,7 +64,16 @@ import {
 import { PERSIST, DATA_DIR, benchPostgres, chatFile, persistentObjectStore, uploadsMap } from './persist';
 import { benchLocatePostcode } from './postcodes';
 import { loadEvalCredentials, redact } from '../v1/eval-evidence';
-import { IdleWatch, RESET_EXIT_CODE, checkBind, syntheticPhone, turnRefusal } from './playground';
+import {
+  IdleWatch,
+  RESET_EXIT_CODE,
+  checkBind,
+  countsAsActivity,
+  intakeRefusal,
+  originAllowed,
+  syntheticPhone,
+  withMonthlyCap,
+} from './playground';
 import { DAY_MS, rollingSpendPence, spendDir } from '@handy-os/evals';
 
 const { values: options } = parseArgs({
@@ -92,20 +101,26 @@ const PAYMENT_SECRET = 'bench-local-payment-secret';
 const HANDYMAN_PHONE = '+447700900650';
 
 const runId = `bench-${new Date().toISOString().replaceAll(':', '-')}-${randomUUID().slice(0, 8)}`;
-const out = join(process.cwd(), 'eval-results', runId);
+const out = process.env.BENCH_OUT_DIR
+  ? join(process.env.BENCH_OUT_DIR, runId)
+  : join(process.cwd(), 'eval-results', runId);
 mkdirSync(out, { recursive: true });
 const log = (line: string) => console.log(`[bench ${new Date().toISOString()}] ${line}`);
 
 // The model route, as production: the gateway (OpenRouter) for every model call, Gemini included,
 // unless the process opts out with HANDY_MODELS_DIRECT=1. Keys are read inside the process only.
-const DIRECT = process.env.HANDY_MODELS_DIRECT === '1';
+// The playground never takes the direct-provider route: it has the staging gateway key or it fails.
+const DIRECT = !PLAYGROUND && process.env.HANDY_MODELS_DIRECT === '1';
 if (!SCRIPTED && DIRECT) {
   loadEvalCredentials(process.env.BENCH_CREDENTIALS ?? '.env.anthropic', ['ANTHROPIC_API_KEY']);
   if (!process.env.ANTHROPIC_API_KEY) throw new Error('no model key loaded');
   // Optional, as production's GEMINI_API_KEY: direct mode describes photos and videos with Gemini.
   const gemini = process.env.BENCH_GEMINI_CREDENTIALS ?? '.env.gemini';
   if (existsSync(gemini)) loadEvalCredentials(gemini, ['GEMINI_API_KEY']);
-} else if (!SCRIPTED && !(PLAYGROUND && process.env.OPENROUTER_API_KEY)) {
+} else if (PLAYGROUND && !SCRIPTED) {
+  if (!process.env.OPENROUTER_API_KEY?.trim())
+    throw new Error('the playground needs the staging gateway key');
+} else if (!SCRIPTED) {
   // No Anthropic key in this process, so no call falls back off the gateway: everything is OpenRouter.
   loadEvalCredentials(options.credentials ?? process.env.BENCH_OPENROUTER_CREDENTIALS ?? '.env.openrouter', [
     'OPENROUTER_API_KEY',
@@ -128,9 +143,9 @@ log(`photo and video description: ${DESCRIBING ? 'on' : 'off (no key for the des
 // Optional bench voice-note transcription uses a private Deepgram credential file. Without a key,
 // voice notes follow the product's "type it out" fallback; recorded-call transcription stays fake.
 const DEEPGRAM_CREDENTIALS = process.env.BENCH_DEEPGRAM_CREDENTIALS ?? '.env.deepgram';
-if (!SCRIPTED && existsSync(DEEPGRAM_CREDENTIALS))
+if (!SCRIPTED && !PLAYGROUND && existsSync(DEEPGRAM_CREDENTIALS))
   loadEvalCredentials(DEEPGRAM_CREDENTIALS, ['DEEPGRAM_API_KEY']);
-const DEEPGRAM_LOADED = !SCRIPTED && !!process.env.DEEPGRAM_API_KEY?.trim();
+const DEEPGRAM_LOADED = !SCRIPTED && !PLAYGROUND && !!process.env.DEEPGRAM_API_KEY?.trim();
 log(
   `voice-note transcription: ${DEEPGRAM_LOADED ? 'on (Deepgram key loaded)' : 'off (no Deepgram key: voice notes get the type-it-out reply)'}`,
 );
@@ -138,17 +153,19 @@ log(
 // ---- spend: every provider call is booked before the next can start --------------------------
 enableSpendMeter();
 const guardLines: string[] = [];
-const guard = beginGuard({
+// A zero or used-up budget still starts the page: model calls are refused with the reason instead.
+const floorGbp = (n: number) => (PLAYGROUND ? Math.max(0.01, n) : n);
+const realGuard = beginGuard({
   runId,
   kind: 'local-messaging-bench',
-  projectedPence: SCRIPTED ? 0 : Math.min(300, CAP_GBP * 100),
+  projectedPence: SCRIPTED || PLAYGROUND ? 0 : Math.min(300, CAP_GBP * 100),
   ...(SCRIPTED ? { dir: join(out, 'spend') } : {}),
   flags: {
     ...noSpendFlags(),
     ...(PLAYGROUND ? { allowParallel: true } : {}),
-    maxRunGbp: CAP_GBP,
+    maxRunGbp: floorGbp(CAP_GBP),
     ...((options['max-day-gbp'] ?? process.env.BENCH_MAX_DAY_GBP)
-      ? { maxDayGbp: Number(options['max-day-gbp'] ?? process.env.BENCH_MAX_DAY_GBP) }
+      ? { maxDayGbp: floorGbp(Number(options['max-day-gbp'] ?? process.env.BENCH_MAX_DAY_GBP)) }
       : {}),
   },
   log: (line) => {
@@ -156,7 +173,20 @@ const guard = beginGuard({
     log(line);
   },
 });
-if (!guard) throw new Error(`spend guard refused: ${guardLines.join(' | ')}`);
+if (!realGuard && !PLAYGROUND) throw new Error(`spend guard refused: ${guardLines.join(' | ')}`);
+const refusedAtStart =
+  guardLines.find((line) => line.startsWith('REFUSED')) ?? 'the spend guard refused this run';
+const guard = (realGuard ?? {
+  spentPence: 0,
+  add: () => ({ spentPence: 0, dayPence: 0, stop: refusedAtStart }),
+  finish: () => undefined,
+}) as NonNullable<typeof realGuard>;
+/** The one admission seam for provider calls: the guard's run and day caps, then the monthly cap. */
+const capped = withMonthlyCap(
+  guard,
+  () => (PLAYGROUND ? rollingSpendPence(spendDir(), new Date(), 30 * DAY_MS) : 0),
+  PLAYGROUND ? MONTH_CAP_PENCE : Infinity,
+);
 const calls: unknown[] = [];
 const accounting: BenchAccounting = { failure: null, stopping: false };
 const keep = (value: unknown) => {
@@ -169,7 +199,7 @@ const client: ModelClient = SCRIPTED
         throw new Error('Use a scripted golden journey in this mode');
       },
     }
-  : benchClient(modelLayer(), guard, keep, accounting);
+  : benchClient(modelLayer(), capped, keep, accounting);
 
 // ---- database and seed -------------------------------------------------------------------------
 // With BENCH_PERSIST=1 the cluster, the files and the chat page's record outlive the process
@@ -381,7 +411,7 @@ const voiceNotes = DEEPGRAM_LOADED
             ),
           }),
         ),
-        guard!,
+        capped,
         keep,
         accounting,
       ),
@@ -411,7 +441,7 @@ const deskDeps: DeskWorkerDeps = {
               }
             : { OPENROUTER_API_KEY: process.env.OPENROUTER_API_KEY },
         }),
-        guard!,
+        capped,
         keep,
         accounting,
       ),
@@ -533,21 +563,17 @@ async function customerSends(
     ),
   );
 }
-/** Why the playground refuses a new turn for spend: the monthly cap, or the guard's run and day caps. */
+/** Why a new turn is refused for spend: any cap on the admission seam, or a failed accounting. */
 function refusal(): string | null {
   if (SCRIPTED) return null;
-  return turnRefusal({
-    guardStopped: guard!.add(0).stop ?? (accounting.failure ? String(accounting.failure) : null),
-    monthPence: PLAYGROUND ? rollingSpendPence(spendDir(), new Date(), 30 * DAY_MS) : 0,
-    monthCapPence: PLAYGROUND ? MONTH_CAP_PENCE : Infinity,
-  });
+  return capped.add(0).stop ?? accounting.failure;
 }
 function spend() {
   const reading = spendSince();
   return {
     spentPence: Math.round(guard!.spentPence * 100) / 100,
     capPence: CAP_GBP * 100,
-    stopped: guard!.add(0).stop || !!accounting.failure,
+    stopped: !!capped.add(0).stop || !!accounting.failure,
     refusal: refusal(),
     accountingFailure: accounting.failure,
     calls: reading?.total.calls ?? 0,
@@ -555,6 +581,12 @@ function spend() {
   };
 }
 
+const ALLOWED_ORIGINS = [
+  ORIGIN,
+  ...(process.env.BENCH_ALLOWED_HOST
+    ? [`http://${process.env.BENCH_ALLOWED_HOST}:${process.env.BENCH_WEB_PORT ?? 4396}`]
+    : []),
+];
 const idle = new IdleWatch(() => {
   log('no request for 2 hours: stopping');
   void stop('idle');
@@ -564,12 +596,25 @@ const server = serve({
   hostname: HOST,
   port: PORT,
   fetch: async (request) => {
-    idle.touch();
+    if (countsAsActivity(request.method, new URL(request.url).pathname)) idle.touch();
     const url = new URL(request.url);
     const p = url.pathname;
     try {
-      if (p === '/__bench/playground')
-        return Response.json({ playground: PLAYGROUND, commit: COMMIT, ref: process.env.BENCH_REF ?? null });
+      if (PLAYGROUND) {
+        // The bench's own flows call the API in-process, so only a browser mutation or a stray intake reaches here.
+        if (
+          p.startsWith('/__bench/') &&
+          request.method !== 'GET' &&
+          !originAllowed(request.headers.get('origin'), ALLOWED_ORIGINS)
+        )
+          return Response.json({ error: 'this page is not the playground' }, { status: 403 });
+        const refused = intakeRefusal(
+          request.method,
+          p,
+          p.startsWith('/v1/forms/') ? await request.clone().text() : '',
+        );
+        if (refused) return Response.json({ error: refused }, { status: 403 });
+      }
       if (p === '/__bench/fixture' || p === '/__e2e/fixture')
         return Response.json({ businessId: business.businessId, businessPhone: business.businessPhone });
       if (p === '/__bench/journeys/export') {
@@ -653,7 +698,14 @@ const server = serve({
           inspection,
           timeline: inspectionTimeline(inspection),
           mode: SCRIPTED ? 'scripted' : 'live',
-          playground: PLAYGROUND ? { commit: COMMIT, ref: process.env.BENCH_REF ?? null } : null,
+          generation: runId,
+          playground: PLAYGROUND
+            ? {
+                commit: COMMIT,
+                ref: process.env.BENCH_REF ?? null,
+                secureUrl: process.env.BENCH_HTTPS_ORIGIN ?? null,
+              }
+            : null,
         });
       }
       if (p === '/__bench/new-customer' && request.method === 'POST') {
