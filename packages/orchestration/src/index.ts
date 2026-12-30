@@ -569,8 +569,6 @@ export * from './growth-drafts';
 export * from './growth-skill';
 export * from './page-records';
 export * from './search-console';
-export { handOnShutDay } from './picks';
-export { handOnShutDay, heldPlaceIds, repackHeldPlace, repackHeldPlaces, type ShutDayCover } from './picks';
 export {
   handOnShutDay,
   heldPlaceIds,
