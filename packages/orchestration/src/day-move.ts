@@ -38,7 +38,7 @@ import { raiseBookingChange, raiseDateClash } from '@handy-os/desk';
 import { loadPaidCheckout } from '@handy-os/money';
 import { isJobOpen } from './assignments';
 import { askForAnotherDayAutomatically, JobMoveRefusedError } from './job-move';
-import { rehomeClaimHold } from './picks';
+import { handOnShutDay, lockJob, rehomeClaimHold } from './picks';
 import { createQuoteLink, loadQuoteForJob } from '@handy-os/quoting';
 import { BookingNotConfirmedError, dateChangePicker, loadJobBooking } from '@handy-os/scheduling';
 import { randomUUID } from 'node:crypto';
@@ -52,11 +52,11 @@ export type DayMoveOutcome =
   | { outcome: 'carded'; reason: string }
   | {
       outcome: 'skipped';
-      reason: 'not_this_booking' | 'awaiting_payment' | 'hold_moved' | 'no_job' | 'job_over';
+      reason: 'not_this_booking' | 'awaiting_payment' | 'hold_moved' | 'handed_on' | 'no_job' | 'job_over';
     };
 
 type Prepared =
-  | { skip: 'not_this_booking' | 'awaiting_payment' | 'hold_moved' | 'no_job' | 'job_over' }
+  | { skip: 'not_this_booking' | 'awaiting_payment' | 'hold_moved' | 'handed_on' | 'no_job' | 'job_over' }
   | { carded: string }
   | { customerPartyId: string; url: string; bookingId: string; round: number | null };
 
@@ -122,6 +122,13 @@ export async function runDayMove(
       }
       return { carded: why };
     };
+    // The packer first tries to keep her day with another handyman, a tenant's repair included: only
+    // if nobody can does she get the picker, or Ben the tenant's day.
+    if (work.reason === 'date_clash') {
+      await lockJob(scope, work.jobId);
+      const cover = await handOnShutDay(scope, work.jobId, now);
+      if (cover.kind !== 'none') return { skip: 'handed_on' };
+    }
     // The date picker is on the landlord's quote page: where the day is the tenant's, Ben arranges it.
     // A landlord's own job whose day they picked stays theirs to move, though its tenant is noted.
     const [asker] =

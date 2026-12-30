@@ -128,11 +128,13 @@ export function useHandBack(until: string | null) {
 export function DropSheet({
   postId,
   dropBars = true,
+  lateHandback,
   handBackUntil,
   onClose,
 }: {
   postId: string;
   dropBars?: boolean;
+  lateHandback?: 'last_in_line' | 'bar';
   handBackUntil: string | null;
   onClose: () => void;
 }) {
@@ -149,9 +151,13 @@ export function DropSheet({
         <p className="hp-warn" role="note">
           {handBack.open
             ? `Hand it back by ${dayTimeLabel(handBackUntil!)} and there is no penalty. The job goes back up for another handyman.`
-            : dropBars
-              ? 'Drop this job within 48 hours of the visit and you cannot claim jobs for a week. The job goes back up as urgent.'
-              : 'The job goes back up as urgent. Dropping within 48 hours of the visit would bar you from claiming for a week.'}
+            : lateHandback === 'last_in_line'
+              ? dropBars
+                ? 'Drop this job within 48 hours of the visit and you go last in line for new jobs for 7 days; you can still claim them. The job goes back up as urgent.'
+                : 'The job goes back up as urgent. Dropping within 48 hours of the visit would put you last in line for new jobs for 7 days.'
+              : dropBars
+                ? 'Drop this job within 48 hours of the visit and you cannot claim jobs for a week. The job goes back up as urgent.'
+                : 'The job goes back up as urgent. Dropping within 48 hours of the visit would bar you from claiming for a week.'}
         </p>
         <button type="button" className="hp-go danger" disabled={run.isPending} onClick={give}>
           {handBack.open ? 'Hand it back' : 'Drop it'}
@@ -196,6 +202,7 @@ export function DropClaim({ postId, claim }: { postId: string; claim: YourClaim 
         <DropSheet
           postId={postId}
           dropBars={claim.dropBars}
+          lateHandback={claim.lateHandback}
           handBackUntil={claim.handBackUntil}
           onClose={() => setOpen(false)}
         />

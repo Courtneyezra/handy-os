@@ -34,6 +34,7 @@ import {
   bookForHolder,
   bookForLead,
   holdClaimDay,
+  recordClaimHold,
   leadOf,
   liveClaimOf,
   lockJob,
@@ -266,7 +267,8 @@ export async function pickPaidDay(
       await tellHandyman(scope, jobId, lead, bookingId, now);
     } else {
       const held = await holdClaimDay(scope, picked, by, paidHoldEnds(picked), now, true);
-      if (!held || !(await bookForHolder(scope, picked, now))) throw new SlotUnavailableError(day, slot);
+      if (!held || !(await bookForHolder(scope, await recordClaimHold(scope, picked, by, now), now)))
+        throw new SlotUnavailableError(day, slot);
     }
   } else {
     const held = await holdSlot(

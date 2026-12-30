@@ -9,7 +9,7 @@ import { Button, ProgressBar } from '@handy-os/ui';
 import { useState } from 'react';
 import { ApiFailure } from '../api/client';
 import { refusalOf, useJobFileUpload, usePost, useRoute } from '../api/hooks';
-import { dayWords } from '../lib/format';
+import { dayTimeLabel, dayWords } from '../lib/format';
 import { FoundWork } from './FoundWork';
 import { ReceiptForm, ReceiptRefusal } from './ReceiptForm';
 import { RunningLate } from './RunningLate';
@@ -29,6 +29,49 @@ function JobRunningLate({ jobId }: { jobId: string }) {
           : null
       }
     />
+  );
+}
+
+/**
+ * The way back for a job booked to him that is still inside the time he has to hand it back with no
+ * cost: from the job, so a cover for a sick handyman has it though the Feed holds no post of it.
+ */
+function JobHandBack({ jobId, until }: { jobId: string; until: string }) {
+  const drop = usePost('feedJobDrop', { jobId }, ['jobSheet', 'handymanWork']);
+  const [asking, setAsking] = useState(false);
+  if (drop.data) return <p role="status">Handed back. The job goes back up for another handyman.</p>;
+  const deadline = dayTimeLabel(until);
+  // The sheet may have sat open past its hour. The server hands a job back only inside it, so the
+  // confirmation reads the clock when it is asked and offers nothing after the deadline.
+  const closed = asking && Date.now() > new Date(until).getTime();
+  return (
+    <div className="hs-stack">
+      <p>Hand it back by {deadline} and there is no penalty.</p>
+      {closed ? (
+        <p role="alert">
+          The free time to hand it back ended at {deadline}. Call Ben if you cannot do this job.
+        </p>
+      ) : asking ? (
+        <>
+          <p role="alert">Hand this job back? It is free until {deadline}.</p>
+          <Button busy={drop.isPending} onClick={() => drop.mutate({})}>
+            Yes, hand it back
+          </Button>
+          <Button variant="ghost" onClick={() => setAsking(false)}>
+            Keep the job
+          </Button>
+        </>
+      ) : (
+        <Button onClick={() => setAsking(true)}>Hand the job back</Button>
+      )}
+      {drop.isError && (
+        <p role="alert">
+          {refusalOf(drop.error) === 'no_next_owner'
+            ? 'No other handyman can take this day, so the job stays with you. Call Ben if you cannot do it.'
+            : 'The job was not handed back. Try again.'}
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -264,6 +307,9 @@ export function JobDay({ jobId, sheet }: { jobId: string; sheet: Sheet }) {
         >
           {step === 'on_my_way' ? "I'm here" : "I'm on my way"}
         </Button>
+      )}
+      {sheet.handBackUntil && step !== 'complete' && (
+        <JobHandBack jobId={jobId} until={sheet.handBackUntil} />
       )}
       {step !== 'complete' && (
         <>

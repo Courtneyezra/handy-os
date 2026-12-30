@@ -7,7 +7,12 @@
  */
 import type { AssignedJobCard, HandymanWorkView, JobStage } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
-import { signDocumentRead, type ObjectStore } from '@handy-os/orchestration';
+import {
+  packerSettings,
+  readHandBackMinutes,
+  signDocumentRead,
+  type ObjectStore,
+} from '@handy-os/orchestration';
 import { loadCurrentQuoteVersions, listHeldQuoteVersions, quoteLinkWasSent } from '@handy-os/quoting';
 import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import { absoluteObjectUrl } from '../object-url';
@@ -183,5 +188,13 @@ export async function handymanWork(
     if (record.card.stage === 'verifying') view.verifying!.push(card);
     else view[list]!.push(card);
   }
+  const packer = await packerSettings(scope);
+  if (packer)
+    view.jobGuide = {
+      strategy: packer.strategy,
+      headStartMinutes: packer.headStartMinutes,
+      handBackMinutes: await readHandBackMinutes(scope),
+      lateHandback: packer.lateHandback,
+    };
   return view;
 }

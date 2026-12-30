@@ -251,6 +251,18 @@ export const FEED_ROUTES = {
     body: z.strictObject({}),
     response: FeedPostView,
   },
+  /**
+   * He hands back a job booked to him that is still inside the time he has to give it back with no
+   * cost, from the job rather than a Feed post: a sick-day cover has no post to act on, and the desk
+   * may have taken one down. Anything else is refused (`not_found`); a post is never made live by it.
+   */
+  feedJobDrop: {
+    path: '/v1/feed/jobs/:jobId/drop',
+    method: 'POST',
+    anyOf: ['feed.take_part'],
+    body: z.strictObject({}),
+    response: z.strictObject({ jobId: z.string(), handedBack: z.literal(true) }),
+  },
   /** The jobs he has claimed, newest first. */
   feedMine: { path: '/v1/feed/mine', anyOf: ['feed.take_part'], response: FeedMineView },
 } as const;

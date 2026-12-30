@@ -637,6 +637,8 @@ export function JobCard({
         // Outside the slide, whose slide-in animation would hold a fixed sheet inside it.
         <DropSheet
           postId={post.id}
+          dropBars={picks.yourClaim.dropBars}
+          lateHandback={picks.yourClaim.lateHandback}
           handBackUntil={picks.yourClaim.handBackUntil}
           onClose={() => setHandingBack(false)}
         />

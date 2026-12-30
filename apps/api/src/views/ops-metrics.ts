@@ -1,5 +1,6 @@
 /**
- * The ops console's metrics (PRD.md section 10, WP9), counted from the event record alone.
+ * The ops console's metrics (PRD.md section 10, WP9), counted from the event record alone,
+ * but for the list of jobs nobody could take, read from the open jobs' unsent prices as they stand.
  *
  * Every figure is a reading of `events`, reconciled against the raw log in ops-metrics.test.ts.
  * Later outcomes can update a closed week's conversion and gate-precision figures.
@@ -44,6 +45,7 @@ import { schema, type BusinessScope } from '@handy-os/db';
 import { readGatePrecision } from '@handy-os/desk';
 import type { GatePrecisionTally } from '@handy-os/domain';
 import { can } from '@handy-os/identity';
+import { allocationWeek, jobsNobodyCouldTake } from '@handy-os/orchestration';
 import { OFFICE_HOURS, workingMillisBetween } from '@handy-os/scheduling';
 import { and, asc, eq, gte, inArray, lt, or } from 'drizzle-orm';
 import { lastClosedWeek, previousWeek, type DateWindow } from './london';
@@ -446,9 +448,18 @@ export async function opsMetrics(scope: BusinessScope, now: Date): Promise<OpsMe
     trend.push({ w, metrics: metricsFor(facts, w, gate.overall) });
   }
   const last = trend.at(-1)!;
+  const allocationWeeks = [];
+  let latestAllocation: Awaited<ReturnType<typeof allocationWeek>> | undefined;
+  for (const { w } of trend) {
+    latestAllocation = await allocationWeek(scope, { start: w.start, end: w.end }, now);
+    allocationWeeks.push({ from: w.from, to: w.to, ...latestAllocation });
+  }
   return {
     week: { from: last.w.from, to: last.w.to },
     metrics: last.metrics,
+    nobodyCouldTake: await jobsNobodyCouldTake(scope, now),
+    allocation: latestAllocation,
+    allocationTrend: allocationWeeks,
     trend: trend.map(({ w, metrics }) => ({
       from: w.from,
       to: w.to,

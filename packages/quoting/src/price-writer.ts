@@ -226,6 +226,7 @@ import {
   priorityTierEntry,
   routeBandFor,
   pricedBands,
+  pricedHandymenFor,
   type FlexDays,
   type FlexOptions,
 } from './flex-options';
@@ -508,7 +509,12 @@ async function fittingFlexDays(
     const kept = [];
     for (const day of offered ?? []) {
       if (!party || minutes <= 0 || minutes > SLOT_CAPACITY_MIN.full_day) continue;
-      const capacity = await dayCapacity(scope, { contractorPartyId: party.slice(6), day: day.date }, now);
+      // A day priced for another handyman stays checked against his diary, not the quote's.
+      const capacity = await dayCapacity(
+        scope,
+        { contractorPartyId: day.handyman ?? party.slice(6), day: day.date },
+        now,
+      );
       if (!capacity.offered || !dayFits(capacity, minutes)) continue;
       kept.push({
         ...day,
@@ -584,11 +590,21 @@ async function writeQuoteFlexDays(
           return verified ? [{ ...day, slot: verified.slot }] : [];
         });
       }
+    // A date already priced keeps its band and its handyman together, so a renewal checks that
+    // handyman's diary, never the replacement the planner now prefers for the date.
+    const storedOptions = flexOptionsOf(version.flexOptions);
+    const pinned: FlexDays = {};
+    for (const [tier, offered] of Object.entries(input.days)) {
+      const was = storedOptions?.tiers.find((t) => t.tier === tier)?.pricedHandymen;
+      pinned[tier as keyof FlexDays] = (offered ?? []).map((day) =>
+        was?.[day.date] ? { ...day, handyman: was[day.date] } : day,
+      );
+    }
     const days = retainInherited
       ? filtered
       : await fittingFlexDays(
           scope,
-          input.days,
+          pinned,
           input.pricedFor,
           await diaryMinutes(scope, input.minutes, [...version.lines, ...version.alternatives]),
           now,
@@ -607,6 +623,7 @@ async function writeQuoteFlexDays(
               ...option,
               days: tierDays,
               ...(was?.routeBands ? { pricedBands: pricedBands(was.pricedBands, tierDays) } : {}),
+              ...pricedHandymenFor(was?.pricedHandymen, tierDays),
             };
           }),
         }
@@ -1671,6 +1688,34 @@ export async function setTestQuoteMessaging(
       depositPence: version.depositPence,
     },
     idempotencyKey: `test-messaging:${version.id}`,
+  });
+}
+
+/** Test fixture only: the date tiers a version offers, as the writer stores them (`flex_options`). */
+export async function setTestFlexOptions(
+  scope: BusinessScope,
+  versionId: string,
+  flexOptions: unknown,
+): Promise<void> {
+  refuseProductionHost('setting synthetic flex options');
+  const version = await loadQuoteVersion(scope, versionId);
+  if (!version) throw new QuoteVersionNotFoundError(versionId);
+  await scope.tx
+    .update(quoteVersions)
+    .set({ flexOptions })
+    .where(and(eq(quoteVersions.businessId, scope.businessId), eq(quoteVersions.id, version.id)));
+  await appendEvent(scope, {
+    type: 'quote.version_drafted',
+    actor: 'system:test',
+    subjectId: version.id,
+    payload: {
+      quoteId: version.quoteId,
+      versionNo: version.versionNo,
+      totalPence: version.totalPence,
+      depositPence: version.depositPence,
+    },
+    idempotencyKey: `test:flex-options:${version.id}:${randomUUID()}`,
+    jobId: version.jobId,
   });
 }
 
