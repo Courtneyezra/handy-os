@@ -91,12 +91,13 @@ async function complaintOn(stage: JobStage | null, held = true) {
   );
   if (arrived.outcome !== 'recorded') throw new Error(`the message was ${arrived.outcome}`);
   const jobId = stage ? await jobOf(arrived.partyId, stage, held) : null;
-  const pass = () =>
+  const pass = (identifiedJobId?: string) =>
     withBusiness(t.db, business(), (scope) =>
       passComplaintToHandyman(scope, {
         customerPartyId: arrived.partyId,
         turnIds: [arrived.turnId],
         conversationId: arrived.conversationId,
+        jobId: identifiedJobId,
         by: BY,
         now: at,
       }),
@@ -141,7 +142,11 @@ describe('a complaint about work done goes to the handyman who did the job', () 
             eq(schema.events.subjectId, arrived.turnId),
           ),
         );
-      expect(event?.payload).toEqual({ jobId, contractorPartyId: business().parties.contractor });
+      expect(event?.payload).toEqual({
+        jobId,
+        contractorPartyId: business().parties.contractor,
+        burstFirstTurnId: arrived.turnId,
+      });
       expect(JSON.stringify(event?.payload)).not.toMatch(/sealant/i);
 
       // He is told, with a link to the job's messages and never her words.
@@ -170,6 +175,55 @@ describe('a complaint about work done goes to the handyman who did the job', () 
     await pass();
     const cards = await withBusiness(t.db, business(), (scope) => listOpenExceptions(scope));
     expect(cards.filter((card) => card.jobId === jobId)).toHaveLength(1);
+  });
+
+  it('anchors every message of a complaint burst on the first one she sent, and offers the whole burst to him', async () => {
+    const phone = `+447700900${serial++}`;
+    const wrote = async (body: string, offset: number) => {
+      const arrived = await receiveMessage(
+        t.db,
+        business(),
+        {
+          channel: 'whatsapp',
+          from: `whatsapp:${phone}`,
+          to: `whatsapp:${business().businessPhone}`,
+          body,
+          providerMessageId: `SM${randomUUID().replaceAll('-', '')}`,
+        },
+        { now: () => new Date(at.getTime() + offset) },
+      );
+      if (arrived.outcome !== 'recorded') throw new Error(`the message was ${arrived.outcome}`);
+      return arrived;
+    };
+    const hi = await wrote('Hi', 0);
+    const peeling = await wrote('The sealant you did round my bath is already peeling', 1000);
+    const jobId = await jobOf(hi.partyId, 'done', true);
+    await withBusiness(t.db, business(), (scope) =>
+      passComplaintToHandyman(scope, {
+        customerPartyId: hi.partyId,
+        turnIds: [hi.turnId, peeling.turnId],
+        conversationId: hi.conversationId,
+        jobId,
+        by: BY,
+        now: at,
+      }),
+    );
+    const anchors = await t.admin<{ subject_id: string; anchor: string | null }>(
+      `select subject_id, payload->>'burstFirstTurnId' as anchor from events
+        where business_id = $1 and type = 'turn.complaint_passed' and subject_id = any($2)`,
+      [business().businessId, [hi.turnId, peeling.turnId]],
+    );
+    expect(anchors.map((a) => [a.subject_id, a.anchor]).sort()).toEqual(
+      [
+        [hi.turnId, hi.turnId],
+        [peeling.turnId, hi.turnId],
+      ].sort(),
+    );
+    const thread = await withBusiness(t.db, business(), (scope) =>
+      readHandymanThread(scope, { jobId, partyId: business().parties.contractor, desk: false, now: at }),
+    );
+    expect(thread?.openComplaintTurnId).toBe(hi.turnId);
+    expect([...(thread?.openComplaintTurnIds ?? [])].sort()).toEqual([hi.turnId, peeling.turnId].sort());
   });
 
   it('passes nothing when no handyman did a job of hers, so the complaint stays Ben’s', async () => {
@@ -210,5 +264,20 @@ describe('a complaint about work done goes to the handyman who did the job', () 
         .where(and(eq(schema.turns.businessId, scope.businessId), eq(schema.turns.id, arrived.turnId))),
     );
     expect(turn?.jobId ?? null).toBeNull();
+  });
+
+  // A claim made in a finished job's own conversation is about that job, though she has booked another
+  // since (the guarantee runs twelve months): the handyman who did it has it, not the newest job's.
+  it('keeps the finished job the conversation is about when a later one is booked', async () => {
+    const { arrived, jobId, pass } = await complaintOn('done');
+    await jobOf(arrived.partyId, 'scheduled', true);
+    expect(await pass()).toBeNull();
+    expect(await pass(jobId!)).toMatchObject({ jobId, contractorPartyId: business().parties.contractor });
+  });
+
+  it('passes nothing for an identified job that no handyman held', async () => {
+    const { arrived, pass } = await complaintOn('done');
+    const unheld = await jobOf(arrived.partyId, 'done', false);
+    expect(await pass(unheld)).toBeNull();
   });
 });

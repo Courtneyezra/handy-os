@@ -92,6 +92,7 @@ import { deadQueueHandlers, queueHandlers, type HandlerDependencies } from './ha
 import { createWorker } from './queue';
 import { JOB_OWNER_SWEEP_INTERVAL_MS, sweepJobOwners } from './job-owners';
 import { LOST_RETRY_SWEEP_INTERVAL_MS, sweepLostRetries } from './lost-retries';
+import { AFTERCARE_INTERVAL_MS, runAftercare } from './aftercare';
 import { startDeskLoop } from './desk-loop';
 import { runHomeVisitClock } from './home-visit-clock';
 import { scheduleWeeklyPayoutRun } from './payout-run';
@@ -491,6 +492,20 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
       ),
     WATCH_INTERVAL_MS,
   );
+  // The aftercare skill: the check after a job, the ask for a review and the chase of a silent handyman.
+  const aftercare = startDeskLoop(
+    (draining) =>
+      runAftercare(
+        handle.db,
+        context,
+        { gate: { providers } },
+        { draining, onError: (error) => reportFailure({ about: 'aftercare skill' }, error) },
+      ).then(
+        () => undefined,
+        (error: unknown) => reportFailure({ about: 'aftercare skill' }, error),
+      ),
+    AFTERCARE_INTERVAL_MS,
+  );
   // The ring list's moments (a ring falling due, a ring left unrung) go on the record.
   const ringItems = startDeskLoop(
     () =>
@@ -580,6 +595,7 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
     const callCardsStopped = callCards.stop();
     const unsentQuotesStopped = unsentQuotes.stop();
     const stuckWorkStopped = stuckWork.stop();
+    const aftercareStopped = aftercare.stop();
     const retiredCardsStopped = retiredCards.stop();
     const ringItemsStopped = ringItems.stop();
     const retiredOfferThreadsStopped = retiredOfferThreads.stop();
@@ -602,6 +618,7 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
         callCardsStopped,
         unsentQuotesStopped,
         stuckWorkStopped,
+        aftercareStopped,
         retiredCardsStopped,
         ringItemsStopped,
         retiredOfferThreadsStopped,

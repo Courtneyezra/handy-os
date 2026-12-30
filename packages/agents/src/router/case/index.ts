@@ -171,6 +171,8 @@ export interface CaseRoute {
    * contact, read in code whatever the model's confidence. It gets the greeting line and opens no case.
    */
   greeting: boolean;
+  /** A claim on the finished job it names that does not say whether the fault has happened: she is asked once, and nothing goes to the handyman until she says it has. */
+  claimClarify?: true;
   /**
    * A message on WhatsApp or SMS from the customer of the only case still being scoped
    * (`scopingContinuation`), read below the floor or read as no customer's, or a plain thanks or ok
@@ -211,6 +213,375 @@ const STAGE_INTENT: Readonly<Record<string, RouterIntent>> = {
   booked: 'booked_job',
   done: 'post_job',
 };
+
+/**
+ * Words saying the finished work has gone wrong. A question about what the guarantee covers carries
+ * none of them and stays an ordinary post-job question (B14 covers claims, not information requests).
+ */
+const RE_FINISHED_WORK_FAULT =
+  /\b(?:peel(?:ing|ed|s)?|leak(?:ing|ed|s)?|crack(?:ing|ed|s)?|loose|came (?:off|away|loose|apart)|come (?:off|away|loose|apart)|coming (?:off|away|loose|apart)|fall(?:ing|en|s)? (?:off|down|apart)|fell (?:off|down|apart)|broke(?:n)?|stopped working|not working|isn['’]?t working|doesn['’]?t work|damp|mou?ld|drip(?:ping|s)?)\b/i;
+
+const RE_COVER_WORDS = /\b(?:warranty|guarantee[ds]?|cover(?:s|ed|age)?)\b/i;
+const RE_QUESTION_START = /^(?:would|will|does|do|is|are|can|could|how|what|which|if|whether)\b/i;
+const RE_CLAIM_ASKED =
+  /\b(?:make|open|raise|start|submit|log|file|put in)\s+(?:a\s+|an\s+)?(?:\w+\s+){0,2}claim\b|\bclaim (?:under|on|for)\b/i;
+
+/** Words that ask to know something rather than report it, wherever they sit in a clause. */
+const RE_ASKS_TO_KNOW =
+  /\bhow (?:do|can|would|should|to)\b|\b(?:i(?:['’]d| would) like to know|i want to know|i(?:['’]m| am| was) wondering|wondering|whether)\b/i;
+
+/** Her yes to "has it already happened?": the first words of an answer saying it has. */
+const RE_CLAIM_CONFIRMED = /^(?:yes|yeah|yep|yup|unfortunately|sadly|it (?:has|did|is|does|was)\b)/i;
+
+/** A "yes" that only acknowledges ("Yes, I understand."): it says nothing about the fault. */
+const RE_ACKNOWLEDGES =
+  /^(?:yes|yeah|yep|yup)\b[,.!\s]*(?:i\s+)?(?:understand|see|know|get it|got it|thanks|thank you|ok|okay|cheers)\b/i;
+
+/** Her answer's first sentence says it has not happened, or is only asked about in case it does. */
+const RE_CLAIM_DENIED =
+  /^(?:no\b|nope|not\b|nothing\b)|\b(?:(?:has|had|have|did|does|is|was)(?:n['’]t| not)|never|not yet|just (?:asking|wondering|checking)|only (?:asking|wondering|checking)|in case|if it (?:ever|does|happens|starts))\b/i;
+
+/** A sentence that says a fault has not happened. */
+const RE_FAULT_NOT_HAPPENED = /\b(?:(?:has|had|have|did|does|is|was)(?:n['’]t| not)|never|not yet)\b/i;
+
+/** Wording that ends a fault's recurrence ("hasn't leaked since"): it says the fault did happen. */
+const RE_RECURRENCE_ENDED = /\b(?:since|again|any\s?more|any longer|now)\b/i;
+
+/** Wording that makes a fault something that may happen, not something that has: "it may leak tomorrow". */
+const RE_FAULT_MODAL =
+  /\b(?:may|might|could|can|will|would|should|going to|about to|likely to|worried|afraid)\b|['’]ll\b/i;
+
+/** Future timing, which makes only the fault it follows possible: "peels next summer", not "the visit next month is peeling". See isPossibleFault. */
+const RE_FUTURE_TIMING =
+  /\b(?:tomorrow|next (?:week|month|year|winter|spring|summer|autumn|fall|time)|in (?:the )?future|later|soon)\b/i;
+
+const isPossibleFault = (clause: string): boolean => {
+  if (RE_FAULT_MODAL.test(clause)) return true;
+  // The predicate is the last fault word that is not describing a noun ("the cracked seal", "around the cracked
+  // base"); timing counts only after it, so a visit dated next month does not date the fault it follows.
+  const faults = [...clause.matchAll(new RegExp(RE_FINISHED_WORK_FAULT.source, 'gi'))];
+  const predicates = faults.filter(
+    (f) => !/\b(?:the|a|an|my|our|its|this|that|these|those|any|some)\s+$/i.test(clause.slice(0, f.index)),
+  );
+  const fault = predicates[predicates.length - 1] ?? faults[0];
+  return !!fault && RE_FUTURE_TIMING.test(clause.slice(fault.index));
+};
+
+const RE_HAPPENED = /\bhappen(?:ed|s|ing)?\b/i;
+
+const sentencesOf = (text: string): string[] => text.trim().split(/(?<=[.!?\n])\s+/);
+
+/** What a message says about whether the fault happened, from each clause alone. */
+interface FaultReading {
+  /** A fault said to have happened ("the tap leaked yesterday"). */
+  reported: boolean;
+  /** A fault said only to be possible ("it may leak tomorrow", "if it ever peels"). */
+  possible: boolean;
+  /** The fault or its happening said not to have happened ("it hasn't leaked yet"). */
+  negated: boolean;
+  /** A fault named only to ask about it ("I was just asking about leaks"): it is reported by nobody. */
+  asked: boolean;
+}
+
+const CLAUSE_SPLIT = /[,;]|\b(?:and|but|so|though|although|while|because)\b/i;
+const CONDITION = /\b(?:if|in case|should|unless|whenever)\b[^,;.?]*/gi;
+/**
+ * Whether a clause says something of its own about a fault ("the seal is peeling now", "it peeled") or is only one more
+ * item of a list ("peeling around the edges", "the peeling"): it opens on a pronoun subject or carries a finite
+ * verb. A bare noun phrase after "the" or "my" is an item, however it is introduced.
+ */
+const RE_OWN_SUBJECT = /^\s*(?:it|they|there|i|we)\b/i;
+const RE_FINITE_VERB =
+  /\b(?:is|are|was|were|has|have|had|does|did|got|gets|keeps|started|starts|began|begins|came|comes)\b|n['’]t\b|\b\w+ed\b/i;
+const RE_AUXILIARY =
+  /\b(?:is|are|was|were|has|have|had|does|did|got|gets|keeps|started|starts|began|begins|came|comes)\b|n['’]t\b/i;
+// A pronoun and a word after it, anywhere in the clause ("every time I wash"), is a clause of its own.
+const RE_NESTED_CLAUSE = /\b(?:i|we|you|it|they)\s+\w+/i;
+const RE_LEADING_DETERMINER = /^\s*(?:(?:the|a|an|my|our|some|any|these|those|this|that)\s+)?/i;
+function statesOwnPredicate(clause: string): boolean {
+  if (RE_OWN_SUBJECT.test(clause) || RE_NESTED_CLAUSE.test(clause)) return true;
+  const rest = clause.replace(RE_LEADING_DETERMINER, '');
+  // A clause that opens on the fault word is a noun phrase ("cracked tiles", "the peeling") unless an auxiliary
+  // follows; its -ed ending is no verb there. Elsewhere, a subject before it makes the -ed word a verb ("the seal peeled").
+  return new RegExp(`^(?:${RE_FINISHED_WORK_FAULT.source})`, 'i').test(rest)
+    ? RE_AUXILIARY.test(rest)
+    : RE_FINITE_VERB.test(rest);
+}
+
+const FAULT_PHRASES = new RegExp(RE_FINISHED_WORK_FAULT.source, 'gi');
+
+/** A clause that names a fault to ask about it: its words say what she wants to know, not what happened. */
+const RE_ASKS_ABOUT =
+  /\b(?:(?:just |only )?(?:asking|wondering|checking|curious|enquiring|inquiring)|i(?:['’]d| would) like to know|i want to know)\b/i;
+
+/**
+ * The one reading of whether a fault happened, for the named report, the enquiry and her answer to the one
+ * question alike. Each clause is judged alone, so one clause's uncertainty ("and may need a new washer") never
+ * qualifies another's report. A fault named inside a condition on it happening is possible, not reported; a fault
+ * named to ask about it is asked, not reported; and a negation counts only when it sits outside the fault's own
+ * words, so "isn't working" is the fault, while "hasn't leaked yet" says it did not happen.
+ */
+function faultReadingOf(text: string): FaultReading {
+  const reading: FaultReading = { reported: false, possible: false, negated: false, asked: false };
+  for (const sentence of sentencesOf(text)) {
+    if (isHypotheticalFault(sentence)) reading.possible = true;
+    // What she only asks about stays asked across its list ("asking about leaks and peeling"): a clause that
+    // is nothing but more fault words is another item of the list, while one with words of its own reports.
+    let listing = false;
+    for (const clause of sentence.replace(CONDITION, ' ').split(CLAUSE_SPLIT)) {
+      const naming = RE_FINISHED_WORK_FAULT.test(clause);
+      if (listing && naming && !statesOwnPredicate(clause)) {
+        reading.asked = true;
+        continue;
+      }
+      listing = naming && RE_ASKS_ABOUT.test(clause);
+      const notHappened =
+        RE_FAULT_NOT_HAPPENED.test(clause.replace(FAULT_PHRASES, ' ')) && !RE_RECURRENCE_ENDED.test(clause);
+      if (!naming) {
+        if (notHappened && RE_HAPPENED.test(clause)) reading.negated = true;
+      } else if (RE_ASKS_ABOUT.test(clause)) reading.asked = true;
+      else if (isPossibleFault(clause)) reading.possible = true;
+      else if (notHappened) reading.negated = true;
+      else reading.reported = true;
+    }
+  }
+  return reading;
+}
+
+/** Her answer's sentences that report or deny: a question about cover ("are leaks covered?") does neither. */
+const statementsOf = (text: string): string =>
+  sentencesOf(text)
+    .map((s) => (s.trim().endsWith('?') ? beforeQuestion(s) : s))
+    .filter(Boolean)
+    .join(' ');
+
+/** What a sentence says before its question opens ("Yes, it has; is it covered?" says "Yes, it has"); nothing where it opens at its start. */
+function beforeQuestion(sentence: string): string {
+  const at = questionOpening(sentence);
+  return at > 0 ? sentence.slice(0, at) : '';
+}
+
+/**
+ * Whether the fault happened, as her answer to the one question says it: a report outranks any denial or
+ * possibility beside it; otherwise a denial, a negation or only a possible fault says it has not; an
+ * acknowledgement or a bare yes says nothing either way.
+ */
+function answerOccurrence(text: string): 'happened' | 'not_happened' | 'unknown' {
+  const statements = statementsOf(text);
+  const reading = faultReadingOf(statements);
+  if (reading.reported) return 'happened';
+  const [first = ''] = sentencesOf(statements);
+  if (reading.possible || reading.negated || reading.asked || RE_CLAIM_DENIED.test(first))
+    return 'not_happened';
+  return 'unknown';
+}
+
+/** Whether her answer to the one question says the fault has happened: a report, or a yes that is no acknowledgement. */
+function confirmsClaim(text: string): boolean {
+  const occurrence = answerOccurrence(text);
+  if (occurrence !== 'unknown') return occurrence === 'happened';
+  const [first = ''] = sentencesOf(statementsOf(text));
+  return RE_CLAIM_CONFIRMED.test(first) && !RE_ACKNOWLEDGES.test(first);
+}
+
+/** A request that Handy open a claim, put as a question ("could you open a claim?"); "could you tell me how to open one" is not. */
+const RE_ASKS_US_TO_CLAIM =
+  /^(?:could|can|would|will)\s+(?:you|someone|somebody)\s+(?:please\s+)?(?:make|open|raise|start|submit|log|file|put in)\s+(?:a\s+|an\s+)?(?:\w+\s+){0,2}claim\b/i;
+
+/** Where a sentence's first question opens: its start, or after a comma, semicolon or "but" (so after a greeting). -1 when none does. */
+function questionOpening(sentence: string): number {
+  const starts = [0, ...[...sentence.matchAll(/[,;]\s*|\bbut\s+/gi)].map((m) => m.index! + m[0].length)];
+  return starts.find((at) => RE_QUESTION_START.test(sentence.slice(at))) ?? -1;
+}
+
+/** Where a sentence turns to asking: its first question opening, or wording that asks to know. -1 when it never does. */
+function askingFrom(sentence: string): number {
+  const found = [questionOpening(sentence), sentence.search(RE_ASKS_TO_KNOW)].filter((at) => at >= 0);
+  return found.length ? Math.min(...found) : -1;
+}
+
+/** Wording that makes a fault something that has not happened yet. */
+const RE_FAULT_MAY_START = /\b(?:ever|starts?|begins?|will|might|may|going to|were to|again)\b/i;
+
+/**
+ * What a condition says about cover. A cover verb ("the warranty covers drips and leaks around the base",
+ * "is covered by the warranty") governs everything after it to the clause end: those are the covered things,
+ * whatever their length or wording, until an "and" opens a clause of its own, with its own subject or sharing the cover's ("covers it and the
+ * tap leaks", "covered for parts and leaks the next time I use it"). Passive "is covered" takes a list only after "for" or "against"; otherwise, like a status ("is still under warranty") governs no list, so what follows an
+ * "and" there is a predicate of its own. A reference like "that leak" is only part of a cover phrase when it
+ * is said to be covered.
+ */
+// An "and" that opens a clause of its own, sharing or naming its own subject: "and it …", "and starts leaking",
+// "and the tap leaks",
+// "and the seal is peeling", "and water starts dripping". An adverb alone ("and also leaks around the base") opens
+// nothing: what the "and" joins is decided by a verb start, or a subject, never by the first word.
+// "and the occasional leak" and "and any peeling" are still items of a list.
+const AND_OPENS_CLAUSE_OF_ITS_OWN = String.raw`\band\s+(?:(?:it|they|there)\b|(?:(?:also|still|then)\s+)?(?:starts?|begins?|keeps?|will|may|might|\w+n['’]t)\b|(?:(?!(?:that|which|who)\b)\w+\s+){1,2}?(?:starts?|begins?|keeps?|will|may|might|is|are|was|were|has|have|had|\w+n['’]t)\s|(?:the|a|an|my|our|this|that|these|those)\s+(?:(?!(?:that|which|who)\b)\w+\s+){1,3}?(?:(?:is|are|was|were|has|have|had|\w+n['’]t|ever|starts?|begins?|keeps?|will|may|might|also|still|then)\s|(?=[a-z]+(?:s|ed|ing)\b)${RE_FINISHED_WORK_FAULT.source}))`;
+// "for" names covered items ("for faulty fittings and leaks", "for any small leaks") unless it only measures
+// how long cover lasts: a time unit comes before any fault word ("for another year", "for the next six months").
+const FOR_COVERED_ITEMS = String.raw`(?:for(?!\s+(?:(?!${RE_FINISHED_WORK_FAULT.source})\w+\s+){0,5}(?:years?|months?|weeks?|days?|hours?|while)\b)|against)`;
+// After a passive or status phrase the job is the subject ("the tap is covered for parts and leaks the next
+// time I use it"), so a bare fault verb with recurrence wording is a predicate of its own. After an active cover
+// verb the warranty is the subject and cannot leak: there a fault word is a covered item whatever timing
+// follows ("covers faulty fittings and leaks around the base again this year").
+// A relative clause ("leaks that happen when I turn it on") describes the covered item, so recurrence wording after
+// "that", "which" or "who" is not the job's own. A fault word used as a verb is told by a closed set of degree and
+// manner adverbs beside it ("suddenly leaks again", "leaks quite badly again"); it is the job's own even when "again" is
+// cover timing elsewhere ("again next winter"). Any other word beside it ("small leaks", "costly leaks", "leak
+// damage") is a modifier of a covered noun. No pattern can tell an open-class adjective from an adverb, so a
+// manner adverb outside the set reads as a covered item, which hands a claim to the handyman rather than losing it.
+const JOB_ADVERBS = String.raw`quite|very|really|rather|pretty|so|too|just|now|also|still|often|sometimes|always|suddenly|badly|slowly|slightly|constantly|regularly|occasionally|a\s+(?:little|bit|lot)`;
+const AND_SHARES_JOB_SUBJECT = String.raw`\band\s+(?:(?:${JOB_ADVERBS})\s+){0,2}${RE_FINISHED_WORK_FAULT.source}(?:\s+(?:${JOB_ADVERBS})){0,3}\s+again\b|\band\s+(?:\w+\s+){0,2}?${RE_FINISHED_WORK_FAULT.source}(?:(?!\b(?:that|which|who)\b)[^,;.?])*?\b(?:again(?!\s+(?:(?:this|for|until)\b|next\s+(?:year|summer|winter)\b))|(?:the\s+)?next\s+time|every\s+time|each\s+time|when(?:ever)?\s+(?:i|we|you|it|someone)\b)`;
+const ACTIVE_COVER_TAIL = String.raw`(?:(?!${AND_OPENS_CLAUSE_OF_ITS_OWN})[^,;.?])*`;
+const COVERED_TAIL = String.raw`(?:(?!${AND_OPENS_CLAUSE_OF_ITS_OWN}|${AND_SHARES_JOB_SUBJECT})[^,;.?])*`;
+
+const RE_TALK_OF_COVER = new RegExp(
+  String.raw`(?:\b(?:warranty|guarantee[ds]?)\s+(?:(?:will|may|might|would|should|can|could)\s+)?)?\bcover(?:s|age)?\b${ACTIVE_COVER_TAIL}` +
+    String.raw`|\bcovered\b(?:\s+by\s+(?:the\s+)?(?:\w+\s+)?(?:warranty|guarantee[ds]?))?(?:\s+${FOR_COVERED_ITEMS}\b${COVERED_TAIL})?` +
+    String.raw`|\b(?:warranty|guarantee[ds]?)\s+${FOR_COVERED_ITEMS}\b${COVERED_TAIL}` +
+    String.raw`|\b(?:warranty|guarantee[ds]?)\b.*?(?=\band\b|[,;.?]|$)` +
+    String.raw`|\b(?:that|this|those|these|the same|such)\s+(?:\w+\s+)?${RE_FINISHED_WORK_FAULT.source}\s+(?:is|are|would be|will be)\s+(?:covered|under\s+(?:the\s+)?(?:warranty|guarantee))\b`,
+  'gi',
+);
+
+/**
+ * Whether a request or fault is put under a condition on the fault happening ("…if the seal ever starts
+ * peeling", "if the seal is loose", "should it peel"), which makes it a question about cover. Each
+ * condition is judged alone, to the end of its comma clause, so a fault reported outside it does not count
+ * and one inside it, after "and", does. A condition on cover alone ("if it's still under warranty", "if the
+ * warranty covers peeling") or on nothing ("if possible") leaves it a request.
+ */
+function isHypotheticalFault(text: string): boolean {
+  const conditions = text.matchAll(
+    /\b(?:if(?!\s+(?:possible|you\s+can|you\s+could))|in case|should|ever|whenever|unless)\b[^,;.?]*/gi,
+  );
+  return [...conditions].some((match) => {
+    // Only what is left once cover talk is taken out can say a fault may start: "the warranty starts from
+    // the day of the repair" is about cover, but "and leaks again" or "and the seal ever peels" is a
+    // predicate of its own.
+    const left = match[0].replace(RE_TALK_OF_COVER, '');
+    return RE_FAULT_MAY_START.test(left) || RE_FINISHED_WORK_FAULT.test(left);
+  });
+}
+
+/**
+ * Whether what a request to open a claim asks for is only a possible fault: the fault is named only inside a
+ * condition on it happening ("if the seal ever starts peeling") or a could/might clause ("which could start
+ * peeling"), and none is reported before. A fault reported as already there ("which is already peeling")
+ * keeps the request a claim whatever its cover wording says. Both request forms ask this one question.
+ */
+function requestOnlyPossible(after: string): boolean {
+  // The thing the claim is for ("a claim for small leaks around the tap") is what is asked about, up to a
+  // clause that reports on it.
+  const reading = faultReadingOf(
+    after.replace(/^\s*(?:for|about|over|on)\s+.*?(?=,|\b(?:which|that|where|when)\b|\bif\b|$)/i, ''),
+  );
+  const joined = joinedFault(after);
+  if (joined && faultReadingOf(joined.tail).possible) return true;
+  return !reading.reported && (reading.possible || isHypotheticalFault(after));
+}
+
+/** A piece that only continues a list of faults the sentence asks about ("asking about leaks, peeling and cracks") belongs with the piece before it. */
+function joinListItems(pieces: string[]): string[] {
+  const joined: string[] = [];
+  for (const piece of pieces) {
+    const last = joined.length - 1;
+    if (
+      last >= 0 &&
+      RE_FINISHED_WORK_FAULT.test(piece) &&
+      !statesOwnPredicate(piece) &&
+      RE_ASKS_ABOUT.test(joined[last]!)
+    )
+      joined[last] = `${joined[last]} and ${piece}`;
+    else joined.push(piece);
+  }
+  return joined;
+}
+
+/**
+ * A claim on finished work: a claim asked to be opened, or a fault reported as having happened. A
+ * clause that asks for information (what the guarantee covers, how a claim is made, whether
+ * something would be covered) reports and asks for nothing, so neither its claim words nor its
+ * fault words count; "the sealant is peeling and is that covered?" still does, by its first clause.
+ */
+function isClaimOnFinishedWork(text: string): boolean {
+  return text.split(/(?<=[.!?\n])\s+/).some((sentence) => {
+    const whole = sentence.trim();
+    // A request to open a claim, at the first question opening: after a greeting it is still the request
+    // ("Hi, could you open a claim?"), but under a condition ("If it ever peels, could you open one?")
+    // that opening is the condition and the request is only asked about.
+    const opening = questionOpening(whole);
+    const request = opening >= 0 ? RE_ASKS_US_TO_CLAIM.exec(whole.slice(opening)) : null;
+    if (request) {
+      if (!requestOnlyPossible(whole.slice(opening + request[0].length))) return true;
+    }
+    // Where the sentence turns to asking, everything from there on is the question, lists and all
+    // ("does it cover leaks, peeling and cracks?"); only what is said before it can report a fault.
+    const asking = askingFrom(whole);
+    const stated = asking < 0 ? whole : whole.slice(0, asking);
+    const asked = whole.endsWith('?');
+    // "and" separates reports, but inside a condition it joins its parts ("if it is covered and it ever peels").
+    // Items of a list the sentence only asks about stay with it, whichever separator cut them off.
+    const clauses = joinListItems(
+      stated
+        .split(/[,;]|\bbut\b/i)
+        .flatMap((part) => (isHypotheticalFault(part) ? [part] : part.split(/\band\b/i))),
+    );
+    return clauses.some((clause) => {
+      const words = clause.trim();
+      if (
+        RE_QUESTION_START.test(words) ||
+        (asked && RE_COVER_WORDS.test(words)) ||
+        isHypotheticalFault(words)
+      )
+        return false;
+      const claim = RE_CLAIM_ASKED.exec(words);
+      // The request is judged on all that follows it in the sentence, as the polite form is.
+      if (claim && !RE_FINISHED_WORK_FAULT.test(words.slice(0, claim.index)))
+        return !requestOnlyPossible(whole.slice(whole.indexOf(claim[0]) + claim[0].length));
+      return faultReadingOf(words).reported;
+    });
+  });
+}
+
+/**
+ * What follows a condition that joins cover to a fault word ("covered for parts and leaks heavily again next
+ * winter"): the fault wording after the "and", its words beside "again" and where it starts. Null where the
+ * request has no such joined fault or reports the fault before the condition.
+ */
+function joinedFault(after: string): { at: number; between: string; tail: string } | null {
+  const joined = new RegExp(
+    String.raw`\b(?:covered|under\s+(?:the\s+)?(?:warranty|guarantee))\b[^,;.?]*?\band\s+(?:\w+\s+){0,2}?${RE_FINISHED_WORK_FAULT.source}((?:\s+\w+){1,3})\s+again\b`,
+    'i',
+  ).exec(after);
+  // A fault already reported before the condition makes it a claim whatever the cover list says.
+  if (!joined || RE_FINISHED_WORK_FAULT.test(after.slice(0, joined.index))) return null;
+  return { at: joined.index, between: joined[1]!.trim(), tail: after.slice(joined.index) };
+}
+
+/**
+ * A request to open a claim under a condition that joins cover to a fault word ("could you open a claim if the
+ * tap is covered for parts and leaks heavily again?"): wording cannot say whether the fault has
+ * happened or is only imagined, so the customer is asked once instead of the request being handed to the handyman
+ * or answered as a cover question. A clear claim never reaches here.
+ */
+function isUnclearClaimOnFinishedWork(text: string): boolean {
+  return text.split(/(?<=[.!?\n])\s+/).some((sentence) => {
+    const whole = sentence.trim();
+    const opening = questionOpening(whole);
+    const request = opening >= 0 ? RE_ASKS_US_TO_CLAIM.exec(whole.slice(opening)) : null;
+    if (!request) return false;
+    const after = whole.slice(opening + request[0].length);
+    const joined = joinedFault(after);
+    if (!joined) return false;
+    // Wording that puts the fault in the future ("again next winter") already says it has not happened: clear, no question.
+    if (faultReadingOf(joined.tail).possible) return false;
+    // Only where the closed adverbs leave a fault word after "and" undecided: wording of the customer's own
+    // stands between it and "again" ("and leaks heavily again"). A fault word with only listed adverbs beside
+    // it is the job's own verb, and with none a covered noun or a future fault: both clear.
+    return !new RegExp(String.raw`^(?:(?:${JOB_ADVERBS})\s*)+$`, 'i').test(joined.between);
+  });
+}
 
 const NO_BELTS: CaseBelts = { complaint: null, safety: null, legal: null, urgency: null };
 
@@ -383,11 +754,46 @@ async function readRoute(
       ? { ...found, complaint: null }
       : found;
   const raisedToComplaint = !!belts.complaint;
-  const intent: RouterIntent = raisedToComplaint
-    ? 'complaint'
-    : !CUSTOMER_INTENTS.has(read) && (belts.safety || belts.legal || belts.urgency)
-      ? 'unclear'
-      : read;
+  // A fault in the finished job's work, on the job the reading names, is a claim whichever of the two
+  // intents the model read it as, so it takes the one handyman-first path; a question about cover is not.
+  const onFinishedJob =
+    read === 'post_job' &&
+    !!reading?.case_id &&
+    (input.finishedCases ?? []).some((c) => c.ref === reading.case_id);
+  // Her answer to the one question we asked on a finished job ("has it happened?"): yes is a claim on that
+  // job, read in code whatever else the reading says about the fault; anything else carries on as an ordinary message.
+  const questioned = (input.finishedCases ?? []).filter((c) => c.awaitsClaimAnswer);
+  // A message that names a different job, finished or open, or asks for new work, is about that, never an
+  // answer to the question waiting on this job: the guards below (confirm, deny, ask once) all scope to it.
+  const namesOtherJob =
+    !!reading?.case_id &&
+    reading.case_id !== questioned[0]?.ref &&
+    ((input.finishedCases ?? []).some((c) => c.ref === reading.case_id) ||
+      input.openCases.some((c) => c.ref === reading.case_id));
+  const answersQuestion = questioned.length > 0 && !namesOtherJob && read !== 'new_enquiry';
+  const claimConfirmed =
+    questioned.length === 1 && answersQuestion && confirmsClaim(input.text) ? questioned[0]! : null;
+  // A denial of the fault, or a fault only asked about, answers the question: it starts no claim.
+  const denied = answersQuestion && answerOccurrence(input.text) === 'not_happened';
+  // Wording that does not say whether the fault has happened is asked about once, on the finished job,
+  // before any handoff; only a clear claim goes to the handyman at once.
+  // A fault she reports outright, beside the uncertain request, is the clear claim: only the request alone is asked about.
+  const guaranteeUnclear =
+    onFinishedJob &&
+    isUnclearClaimOnFinishedWork(input.text) &&
+    !isClaimOnFinishedWork(
+      sentencesOf(input.text)
+        .map((sentence) => (isUnclearClaimOnFinishedWork(sentence) ? beforeQuestion(sentence) : sentence))
+        .join(' '),
+    );
+  const guaranteeClaim =
+    !!claimConfirmed || (onFinishedJob && !denied && !guaranteeUnclear && isClaimOnFinishedWork(input.text));
+  const intent: RouterIntent =
+    raisedToComplaint || guaranteeClaim
+      ? 'complaint'
+      : !CUSTOMER_INTENTS.has(read) && (belts.safety || belts.legal || belts.urgency)
+        ? 'unclear'
+        : read;
   const customer = CUSTOMER_INTENTS.has(intent);
   // The model's judgements of a customer's message, with the word lists beside them adding only.
   const modelDanger = customer && reading && reading.danger !== 'none' ? reading.danger : null;
@@ -485,7 +891,23 @@ async function readRoute(
     !stressMatch(input.text) &&
     !trustDoubtMatch(input.text) &&
     input.openCases.length <= 1;
-  const carried =
+  // Her short thanks to the check we sent on a finished job answers that check, read in code whatever
+  // the model's confidence, beside any open case; the intake marks a check awaiting only while it is the
+  // last thing said to her, so a thanks that follows newer talk of other work is that work's.
+  const checkAnswered =
+    customer &&
+    input.channel === 'whatsapp' &&
+    !forBen &&
+    intent !== 'complaint' &&
+    urgency === 'none' &&
+    !questions.length &&
+    plainAcknowledgement(input.text, input.mediaCount)
+      ? (() => {
+          const waiting = (input.finishedCases ?? []).filter((c) => c.awaitsCheckAnswer);
+          return waiting.length === 1 ? waiting[0]! : null;
+        })()
+      : null;
+  const carriedUnless =
     ownCase && (confidence < floor || !customer)
       ? ownCase
       : customer &&
@@ -499,6 +921,7 @@ async function readRoute(
           plainAcknowledgement(input.text, input.mediaCount)
         ? acknowledgementContinuation(input.openCases)
         : null;
+  const carried = checkAnswered ?? carriedUnless;
   const continuing = carried ?? (unsure ? (input.openCases[0] ?? null) : null);
   // A photo or video with no words, from someone with no open case: a first enquiry shown rather than
   // told (golden conversation 109), which the desk looks at and asks about, never Ben's to read first.
@@ -533,16 +956,25 @@ async function readRoute(
       ? 'new_enquiry'
       : intent;
   const carriedOn = continuing ?? addedWork;
-  const attached = carriedOn
-    ? { caseId: carriedOn.ref, attachment: 'only_open' as const }
-    : attachCase({
-        intent: toHuman ? 'unclear' : routed,
-        readCaseId: reading?.case_id ?? null,
-        readJob: reading?.entities.job,
-        text: input.text,
-        openCases: input.openCases,
-        at: input.at,
-      });
+  // A thank-you, a referral or a claim the reading ties to a finished job under guarantee is about that
+  // job. Only the reading naming it does this: a new enquiry beside finished work still opens as it
+  // does without any, and a continued open case stands.
+  const finishedNamed =
+    !carriedOn && (!toHuman || !!claimConfirmed) && (routed === 'post_job' || routed === 'complaint')
+      ? ((input.finishedCases ?? []).find((c) => c.ref === (claimConfirmed?.ref ?? reading?.case_id)) ?? null)
+      : null;
+  const attached = finishedNamed
+    ? { caseId: finishedNamed.ref, attachment: 'by_content' as const }
+    : carriedOn
+      ? { caseId: carriedOn.ref, attachment: 'only_open' as const }
+      : attachCase({
+          intent: toHuman ? 'unclear' : routed,
+          readCaseId: reading?.case_id ?? null,
+          readJob: reading?.entities.job,
+          text: input.text,
+          openCases: input.openCases,
+          at: input.at,
+        });
   const entities: CaseRoute['entities'] = {};
   for (const [k, v] of Object.entries(reading?.entities ?? {}))
     if (typeof v === 'string' && v.trim()) entities[k as keyof CaseReading['entities']] = v.trim();
@@ -572,6 +1004,12 @@ async function readRoute(
     questions,
     ask: !acknowledgement && attached.attachment === 'ambiguous' && !escalations.length,
     greeting,
+    ...(guaranteeUnclear &&
+    !guaranteeClaim &&
+    !questioned.some((c) => c.ref === finishedNamed?.ref) &&
+    finishedNamed
+      ? { claimClarify: true as const }
+      : {}),
     continuation: !!carried,
     unsure: unsureOnly,
     ...(pressed ? { pressedForPrice: true } : {}),

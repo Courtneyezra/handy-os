@@ -1,6 +1,12 @@
 import { z } from 'zod';
 import { JOB_SUBCATEGORIES } from './job-subcategories';
-import { DeskJobMoneyView, DeskVisitPayView, JobPayView, ManualPayoutRequest } from './pay';
+import {
+  DeskJobMoneyView,
+  DeskVisitPayView,
+  JobManualPayoutRequest,
+  JobPayView,
+  LeftJobPartRequest,
+} from './pay';
 import { CustomerTimeframe } from './customer-timeframe';
 import { TouchClaim } from './touch';
 import { WEBSITE_PAGE_TESTS, WEBSITE_PAGE_VERSIONS, WebsiteTestEntry } from './website-tests';
@@ -305,7 +311,14 @@ export type OfferCard = z.infer<typeof OfferCard>;
 /** The operator's outstanding handyman payments, oldest work first. */
 export const DeskPayoutsView = z.object({
   jobs: z.array(
-    z.object({ jobId: id, title: z.string(), handymanName: z.string().nullable(), money: DeskJobMoneyView }),
+    z.object({
+      jobId: id,
+      title: z.string(),
+      handymanName: z.string().nullable(),
+      /** Set on the line of a part owed to a handyman who left the job; absent on the lead's own. */
+      leftJobPartyId: id.optional(),
+      money: DeskJobMoneyView,
+    }),
   ),
   visits: z.array(DeskVisitPayView),
 });
@@ -1226,6 +1239,9 @@ export const AnomalyException = z.object({
   actualPence: z.number().int().nonnegative(),
   /** The paid payout the break is about, which may be reversed from the console. */
   payoutId: id.optional(),
+  /** That payout's own net and payee, read from the payout; the figures above may sum several payouts of the job. */
+  payoutNetPence: z.number().int().nonnegative().optional(),
+  payoutHandymanName: z.string().optional(),
 });
 export type AnomalyException = z.infer<typeof AnomalyException>;
 
@@ -3822,6 +3838,10 @@ export const HandymanThreadView = z.object({
       tone: z.enum(['neutral', 'success', 'warning']),
     }),
   ),
+  /** The newest complaint passed to him on this job that no reply of his has answered yet. */
+  openComplaintTurnId: id.nullable().optional(),
+  /** Every turn of the offered complaint's own burst, the first included, as it was recorded. */
+  openComplaintTurnIds: z.array(id).optional(),
 });
 export type HandymanThreadView = z.infer<typeof HandymanThreadView>;
 
@@ -3873,6 +3893,8 @@ export type JobReceiptResult = z.infer<typeof JobReceiptResult>;
 export const HandymanMessageRequest = z.object({
   text: z.string().optional(),
   preset: z.enum(HANDYMAN_PRESET_IDS).optional(),
+  /** The complaint handoff this message answers (the thread view's `openComplaintTurnId`). */
+  answersComplaint: id.optional(),
   idempotencyKey: z.string().min(1).max(200),
 });
 export type HandymanMessageRequest = z.infer<typeof HandymanMessageRequest>;
@@ -5211,11 +5233,19 @@ export const API_ROUTES = {
     body: z.object({}),
     response: DeskJobMoneyView,
   },
+  /** Ben's part of the agreed pay for a handyman who left a job after starting it. */
+  approveLeftJobPart: {
+    path: '/v1/desk/jobs/:jobId/left-job-part',
+    method: 'POST',
+    anyOf: ['approvals.decide'],
+    body: LeftJobPartRequest,
+    response: DeskJobMoneyView,
+  },
   recordManualPayout: {
     path: '/v1/desk/jobs/:jobId/manual-payout',
     method: 'POST',
     anyOf: ['approvals.decide'],
-    body: ManualPayoutRequest,
+    body: JobManualPayoutRequest,
     response: DeskJobMoneyView,
   },
   /** His own statements: the monthly deduction statements issued to him, and one per job. */

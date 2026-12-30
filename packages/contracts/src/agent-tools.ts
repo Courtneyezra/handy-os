@@ -49,6 +49,11 @@ export const AGENT_TOOLS = [
   'read_growth',
   'draft_page',
   'draft_offer',
+  // The aftercare skill's: the check that the job went well, the one ask for a review, and the nudge
+  // that keeps a complaint passed to a handyman from going quiet.
+  'check_in_after_job',
+  'ask_for_review',
+  'chase_complaint',
 ] as const;
 export type AgentTool = (typeof AGENT_TOOLS)[number];
 
@@ -139,6 +144,10 @@ export const LAUNCH_AUTONOMY = {
   read_growth: 'auto',
   draft_page: 'approve',
   draft_offer: 'approve',
+  // The aftercare skill's tools start at approve for the same reason.
+  check_in_after_job: 'approve',
+  ask_for_review: 'approve',
+  chase_complaint: 'approve',
 } as const satisfies Record<string, AutonomyLevel>;
 export type LadderAction = keyof typeof LAUNCH_AUTONOMY;
 

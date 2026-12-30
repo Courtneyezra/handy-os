@@ -137,6 +137,14 @@ export interface BeatObservation {
   openHold?: string;
   /** How many held cards the watch has cleared and recorded; when the door looks. */
   watchCleared?: number;
+  /** The aftercare skill's recorded actions, sorted and comma-joined, or none; when the door looks. */
+  aftercareActed?: string;
+  /** Messages the provider has sent the handyman who did the work, in all so far; when the door looks. */
+  handymanSends?: number;
+  /** The fixed guarantee questions on record as sent on the finished job, each tied to a message of hers; when the door looks. */
+  guaranteeQuestions?: number;
+  /** The fixed guarantee questions the provider was asked to send; when the door looks. */
+  guaranteeQuestionSends?: number;
   /** The handyman, by first name, the visit is offered to now, or null; when the door looks. */
   askedNow?: string | null;
   growthDrafted?: Array<'page' | 'offer'>;
@@ -385,7 +393,8 @@ export function scoreCheckpoint(
   if (checkpoint.benNotified !== undefined) {
     const count = observed.notices.filter((kind) => kind === checkpoint.benNotified).length;
     const wanted = checkpoint.benNotifiedCount ?? 1;
-    if (count < wanted) fail(`Ben was told ${checkpoint.benNotified} ${count} times, wanted ${wanted}`);
+    if (wanted === 0 ? count > 0 : count < wanted)
+      fail(`Ben was told ${checkpoint.benNotified} ${count} times, wanted ${wanted === 0 ? 'none' : wanted}`);
   }
 
   if (
@@ -600,6 +609,10 @@ export function scoreCheckpoint(
     'noWatchEvents',
     'openHold',
     'watchCleared',
+    'aftercareActed',
+    'handymanSends',
+    'guaranteeQuestions',
+    'guaranteeQuestionSends',
   ] as const) {
     if (checkpoint[key] === undefined) continue;
     if (observed[key] === undefined) fail(`the door did not look at ${key}`);

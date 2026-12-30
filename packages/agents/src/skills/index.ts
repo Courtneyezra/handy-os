@@ -10,6 +10,7 @@
  */
 import type { SkillId, StateConfigEntry } from '@handy-os/contracts';
 import { GROWTH_STAGES } from './growth/stages';
+import { AFTERCARE_STAGES } from './aftercare/stages';
 import { JOB_DAY_STAGES } from './job-day/stages';
 import { LANDLORD_STAGES } from './landlord/stages';
 import { QUOTED_STAGES } from './quoted/stages';
@@ -24,6 +25,7 @@ export const SKILL_STAGES = {
   quoted: QUOTED_STAGES,
   job_day: JOB_DAY_STAGES,
   landlord: LANDLORD_STAGES,
+  aftercare: AFTERCARE_STAGES,
   watch: WATCH_STAGES,
   growth: GROWTH_STAGES,
 } as const satisfies Partial<Record<SkillId, readonly StateConfigEntry[]>>;

@@ -458,6 +458,12 @@ export const INTAKE_REASONS = [
   /** Historical: an SMS or email held for Ben with a holding reply, before the founder's decision of 18 Nov 2026. */
   'not_conversational',
   'communication_held',
+  /** The router asked the one fixed guarantee question on a finished job and sent nothing else. */
+  'claim_asked',
+  /** The guarantee question was held or refused by the gate, so no answer is waited for. */
+  'claim_unsent',
+  /** The guarantee question's delivery had not settled when intake finished. */
+  'claim_unsettled',
   'acknowledgement',
   'greeting',
   'send',

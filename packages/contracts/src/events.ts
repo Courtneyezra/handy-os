@@ -893,6 +893,15 @@ export const EVENT_REGISTRY = {
   },
   'assignment.released': { subject: 'assignments', version: 1, payload: none },
   /**
+   * Ben decided to pay a handyman who started a job and left it nothing for it. No payable is made; the
+   * decision stands in the place of a part, so a part is decided once.
+   */
+  'assignment.part_waived': {
+    subject: 'assignments',
+    version: 1,
+    payload: z.strictObject({ jobId: id, contractorPartyId: id }),
+  },
+  /**
    * A handyman taken off a booked job the desk is moving is owed nothing for it and charged nothing:
    * his pay for the job is released with no penalty, whether the business moved it or he gave notice.
    */
@@ -1168,6 +1177,13 @@ export const EVENT_REGISTRY = {
       inboundSequence: z.number().int().nonnegative().optional(),
       postCallFollowup: z.boolean().optional(),
       mediaReplyRequired: z.boolean().optional(),
+      /**
+       * A handyman's job-thread reply sent as the answer to this complaint (its first turn). Only such a reply, once
+       * sent or delivered, stops the aftercare follow-up of that complaint.
+       */
+      answersComplaint: id.optional(),
+      /** The customer message this outbound turn is the one fixed guarantee question for, on `jobId`. */
+      claimQuestionFor: id.optional(),
       /** The job the turn is about, when that is known as it is recorded. */
       jobId: id.optional(),
       candidateJobIds: z.array(id).optional(),
@@ -1723,7 +1739,12 @@ export const EVENT_REGISTRY = {
   'turn.complaint_passed': {
     subject: 'turns',
     version: 1,
-    payload: z.strictObject({ jobId: id, contractorPartyId: id }),
+    payload: z.strictObject({
+      jobId: id,
+      contractorPartyId: id,
+      /** The first turn of the burst this complaint arrived in, which carries the card; the turn itself when alone. */
+      burstFirstTurnId: id.optional(),
+    }),
   },
   /** Ben closed a held message's card without putting it on a job: he answered her himself. Its subject is the hold's first turn. */
   'turn.hold_done': { subject: 'turns', version: 1, payload: none },
@@ -2667,6 +2688,15 @@ export const EVENT_REGISTRY = {
     subject: 'exceptions',
     version: 1,
     payload: z.strictObject({}),
+  },
+  /**
+   * The customer did not answer Ben's call for the callback they booked: the booking stays open and Ben
+   * is rung for it once more at `dueAt` (rule C17). `bridgeId` is the call they missed.
+   */
+  'exception.follow_up_scheduled': {
+    subject: 'exceptions',
+    version: 1,
+    payload: z.strictObject({ bridgeId: id, dueAt: z.iso.datetime() }),
   },
   /** A quote that lapsed was issued again, at the price the reissue rule gives. */
   'quote.version_reissued': {

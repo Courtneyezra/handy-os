@@ -122,7 +122,7 @@ export interface Checkpoint {
   payoutRun?: 'reconciled' | 'unreconciled' | 'none';
   /** The handyman has his payment and deduction statement for the last tax month in his app, or not yet. */
   deductionStatement?: 'issued' | 'none';
-  /** Ben has been told this at least `benNotifiedCount` times (once unless given): `ready_to_price`, `accepted`, `chase`. */
+  /** Ben has been told this at least `benNotifiedCount` times (once unless given), or never when the count is 0: `ready_to_price`, `accepted`, `chase`. */
   benNotified?: string;
   benNotifiedCount?: number;
   /** Something from this beat is waiting on Ben's list (true), or nothing new is (false). */
@@ -295,6 +295,14 @@ export interface Checkpoint {
   growthPaidUnderOffer?: number;
   /** The words of every draft the beat produced pass the content checks and never mention AI (true). */
   growthWordsClean?: boolean;
+  /** The aftercare skill's recorded actions (`check_in_after_job`, `ask_for_review`, `chase_handyman`, `hand_complaint_to_seat`) so far, sorted and comma-joined, or none. */
+  aftercareActed?: string;
+  /** The messages the provider has sent the handyman who did the work, in all, so far in the journey. */
+  handymanSends?: number;
+  /** The guarantee questions on record as sent to her on the finished job, each the fixed question answering the message she sent, so far in the journey. */
+  guaranteeQuestions?: number;
+  /** The fixed guarantee questions the provider was asked to send, so far in the journey. */
+  guaranteeQuestionSends?: number;
 }
 
 /** One line of a `handyman_approve` beat. */
@@ -389,7 +397,11 @@ export type Beat =
   /** Ben decides a quote the handyman could not approve himself. */
   | (BeatBase & { do: 'ben_decide'; decision: 'approve' | 'decline' })
   /** The assigned handyman writes to the customer, through the business number. */
-  | (BeatBase & { do: 'handyman_message'; text: string })
+  /**
+   * The handyman's own message to the customer from the job thread. `answers: 'complaint'` sends it as the answer to the
+   * complaint passed to him; `fails` has the provider report it failed after it went.
+   */
+  | (BeatBase & { do: 'handyman_message'; text: string; answers?: 'complaint'; fails?: true })
   /** A step of a visit. The door does not play one until a journey can book. */
   | (BeatBase & { do: 'handyman_progress'; step: ProgressStep })
   /** The handyman rings the customer through the business number. */
@@ -823,6 +835,10 @@ const FIELDS_OF_CHECKPOINT = new Set<keyof Checkpoint>([
   'growthLive',
   'growthPaidUnderOffer',
   'growthWordsClean',
+  'aftercareActed',
+  'handymanSends',
+  'guaranteeQuestions',
+  'guaranteeQuestionSends',
 ]);
 
 /**
@@ -1139,6 +1155,10 @@ export function validateJourney(j: unknown, mediaDir?: string | readonly string[
         problems.push(`${bat}: ben_decide decision must be approve or decline`);
       if (b.do === 'handyman_message' && (typeof b.text !== 'string' || !b.text.trim()))
         problems.push(`${bat}: handyman_message needs text`);
+      if (b.do === 'handyman_message' && b.answers !== undefined && b.answers !== 'complaint')
+        problems.push(`${bat}: handyman_message answers can only be complaint`);
+      if (b.do === 'handyman_message' && b.fails !== undefined && b.fails !== true)
+        problems.push(`${bat}: handyman_message fails can only be true`);
       if (b.do === 'masked_text' && (typeof b.text !== 'string' || !b.text.trim()))
         problems.push(`${bat}: masked_text needs text`);
       if ((b.do === 'masked_text' || b.do === 'masked_call') && !MASKED_SIDES.includes(b.from))
@@ -1324,6 +1344,16 @@ export function validateJourney(j: unknown, mediaDir?: string | readonly string[
             problems.push(`${cat}: openHold names a held reason or none`);
           if (c.watchCleared !== undefined && (!Number.isInteger(c.watchCleared) || c.watchCleared < 0))
             problems.push(`${cat}: watchCleared must be a whole number from 0`);
+          if (
+            c.aftercareActed !== undefined &&
+            (typeof c.aftercareActed !== 'string' || !c.aftercareActed.trim())
+          )
+            problems.push(`${cat}: aftercareActed names the recorded actions, comma-joined, or none`);
+          if (c.handymanSends !== undefined && (!Number.isInteger(c.handymanSends) || c.handymanSends < 0))
+            problems.push(`${cat}: handymanSends must be a whole number from 0`);
+          for (const f of ['guaranteeQuestions', 'guaranteeQuestionSends'] as const)
+            if (c[f] !== undefined && (!Number.isInteger(c[f]) || c[f]! < 0))
+              problems.push(`${cat}: ${f} must be a whole number from 0`);
           for (const f of ['askCountsPile', 'threadHeldByBen', 'noWatchEvents'] as const)
             if (c[f] !== undefined && typeof c[f] !== 'boolean')
               problems.push(`${cat}: ${f} must be true or false`);

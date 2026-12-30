@@ -1,8 +1,15 @@
-import type { DeskVisitMoneyView, JobPayView, ManualPayoutRequest } from '@handy-os/contracts';
+import type {
+  DeskVisitMoneyView,
+  JobPayView,
+  LeftJobPartView,
+  ManualPayoutRequest,
+} from '@handy-os/contracts';
 import { formatPence } from '@handy-os/domain';
 import { Button, Card } from '@handy-os/ui';
 import { useState, type ComponentProps, type ReactNode } from 'react';
+import { Link } from 'wouter';
 import { LIVE_REFRESH_MS, usePost, useRoute } from '../api/hooks';
+import { poundsToPence } from '../lib/format';
 import { Muted, Section } from '../ui/chrome';
 import { Failed, Loading } from '../ui/states';
 import { ReversePayout } from './PayoutReversal';
@@ -62,27 +69,156 @@ const CHANGED_BY_JOB_PAY = [
   'jobPay',
 ] as const;
 
-export function DeskJobMoney({ jobId }: { jobId: string }) {
+/**
+ * A job's payments as Ben pays them. `only` narrows it to one payee's line, as a Payments due row shows
+ * it: the lead's own, or the part of the handyman who left (by his id). The job's page shows them all.
+ */
+export function DeskJobMoney({ jobId, only }: { jobId: string; only?: 'lead' | { part: string } }) {
   const view = useRoute('deskJobMoney', { jobId }, { refetchInterval: LIVE_REFRESH_MS });
   const sign = usePost('signOffJob', { jobId }, CHANGED_BY_JOB_PAY);
   const record = usePost('recordManualPayout', { jobId }, CHANGED_BY_JOB_PAY);
+  const part = usePost('approveLeftJobPart', { jobId }, CHANGED_BY_JOB_PAY);
   if (view.isPending) return <Loading label="Loading job money" />;
   if (view.isError) return <Failed what="job money" onRetry={() => void view.refetch()} />;
   const money = view.data;
+  const busy = sign.isPending || record.isPending || part.isPending;
+  const parts = (money.leftJob ?? []).filter(
+    (left) => only === undefined || (typeof only === 'object' && only.part === left.contractorPartyId),
+  );
   return (
-    <DeskPayment
-      money={money}
-      busy={sign.isPending || record.isPending}
-      approve={() => sign.mutateAsync({})}
-      record={(transfer) => record.mutateAsync(transfer)}
-      changes={CHANGED_BY_JOB_PAY}
-      waiting="Payout approval is waiting on completion, payment, receipts or paperwork. Check the records and try again."
-      unpaidByCustomer={!money.customerPaid}
-    >
-      <p>{money.customerPaid ? 'Customer paid in full.' : 'Customer balance outstanding.'}</p>
-    </DeskPayment>
+    <>
+      {(only === undefined || only === 'lead') && (
+        <DeskPayment
+          money={money}
+          busy={busy}
+          approve={() => sign.mutateAsync({})}
+          record={(transfer) => record.mutateAsync(transfer)}
+          changes={CHANGED_BY_JOB_PAY}
+          waiting="Payout approval is waiting on completion, payment, receipts or paperwork. Check the records and try again."
+          unpaidByCustomer={!money.customerPaid}
+        >
+          <p>{money.customerPaid ? 'Customer paid in full.' : 'Customer balance outstanding.'}</p>
+        </DeskPayment>
+      )}
+      {only === 'lead' &&
+        (money.leftJob ?? [])
+          .filter((left) => left.partPence === null)
+          .map((left) => (
+            <Muted key={left.contractorPartyId}>
+              {left.handymanName} left this job and needs your decision on a part of his pay.{' '}
+              <Link href={`/jobs/${jobId}`}>Open the job</Link>
+            </Muted>
+          ))}
+      {parts.map((left) => (
+        <LeftJobPart
+          key={left.contractorPartyId}
+          left={left}
+          busy={busy}
+          customerPaid={money.customerPaid}
+          approve={(partPence) => part.mutateAsync({ contractorPartyId: left.contractorPartyId, partPence })}
+          record={(transfer) => record.mutateAsync({ ...transfer, payoutId: left.payoutId! })}
+        />
+      ))}
+    </>
   );
 }
+
+/**
+ * A handyman who started the job and left it: the row he agreed to, and Ben's own part of it. The part
+ * is a figure Ben types, never worked out from the hours the handyman spent. A part of £0 is his decision
+ * to pay him nothing and makes no payable. Once a positive part is approved, it is paid, recorded and
+ * reversed through the same payment controls as any payout.
+ */
+function LeftJobPart({
+  left,
+  busy,
+  customerPaid,
+  approve,
+  record,
+}: {
+  left: LeftJobPartView;
+  busy: boolean;
+  customerPaid: boolean;
+  approve: (partPence: number) => Promise<unknown>;
+  record: (transfer: ManualPayoutRequest) => Promise<unknown>;
+}) {
+  const me = useRoute('me');
+  const canDecide = me.data?.capabilities.includes('approvals.decide') ?? false;
+  const [pounds, setPounds] = useState('');
+  const [said, setSaid] = useState<string | null>(null);
+  const pence = partToPence(pounds);
+  // Nothing to pay holds only on the job; a payment also holds on his paperwork.
+  const held = pence === 0 ? left.jobHolds.length > 0 : left.blockers.length > 0;
+  const valid = pence !== null && pence <= left.agreedPayPence;
+  return (
+    <Section title={`Part for ${left.handymanName}`}>
+      <Card>
+        <div className="hs-stack">
+          <p>
+            {left.handymanName} left this job after starting it. He agreed to{' '}
+            {formatPence(left.agreedPayPence)}.
+          </p>
+          {left.partPence === 0 && <p>Decided: nothing is paid to {left.handymanName} for it.</p>}
+          {left.partPence === null &&
+            left.blockers.map((word) => <Muted key={word}>{BLOCKER_WORDS[word] ?? word}</Muted>)}
+          {left.partPence === null && canDecide && (
+            <form
+              className="hs-stack"
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (pence === null) return;
+                setSaid(null);
+                void approve(pence)
+                  .then(() => setSaid('Part decided.'))
+                  .catch(() => setSaid('That part could not be approved.'));
+              }}
+            >
+              <label className="hs-stack">
+                Part to pay him, up to {formatPence(left.agreedPayPence)} (£, or 0 to pay nothing)
+                <input
+                  className="hs-field"
+                  inputMode="decimal"
+                  value={pounds}
+                  onChange={(event) => setPounds(event.target.value)}
+                />
+              </label>
+              <Button variant="dark" type="submit" disabled={busy || !valid || held}>
+                Approve part for {left.handymanName}
+              </Button>
+            </form>
+          )}
+          {said && <p role="status">{said}</p>}
+        </div>
+      </Card>
+      {left.payoutId && (
+        <DeskPayment
+          title={`Payment to ${left.handymanName}`}
+          money={{
+            approvedPayPence: left.partPence,
+            materialsPence: 0,
+            owedPence: left.owedPence,
+            paidPence: left.paidPence,
+            status: left.status,
+            paidOn: left.paidOn,
+            payoutId: left.payoutId,
+            blockers: left.blockers,
+            transferReference: left.transferReference,
+          }}
+          busy={busy}
+          approve={() => Promise.resolve()}
+          record={record}
+          changes={CHANGED_BY_JOB_PAY}
+          waiting="This part is already approved."
+          unpaidByCustomer={!customerPaid}
+        />
+      )}
+    </Section>
+  );
+}
+
+/** Exact pounds and pence: 0 is a decision to pay nothing, anything that is not an amount is null. */
+const partToPence = (text: string): number | null =>
+  /^0(?:\.0{1,2})?$/.test(text.trim()) ? 0 : poundsToPence(text);
 
 /**
  * One payout as Ben approves it, pays it and records the transfer, for a job or a home visit.
@@ -96,6 +232,7 @@ export function DeskPayment({
   changes,
   waiting,
   unpaidByCustomer = false,
+  title = 'Handyman payment',
   children,
 }: {
   money: DeskVisitMoneyView;
@@ -105,6 +242,8 @@ export function DeskPayment({
   changes: ComponentProps<typeof ReversePayout>['changes'];
   /** What to say when approval is refused. */
   waiting: string;
+  /** The payment's heading, when a job shows more than one payee's. */
+  title?: string;
   /** A job's transfer is recorded only once its customer has paid; a visit has no customer to wait for. */
   unpaidByCustomer?: boolean;
   children?: ReactNode;
@@ -116,7 +255,7 @@ export function DeskPayment({
   const [verified, setVerified] = useState(false);
   const [said, setSaid] = useState<string | null>(null);
   return (
-    <Section title="Handyman payment">
+    <Section title={title}>
       <Card>
         <div className="hs-stack">
           <p>

@@ -1904,6 +1904,21 @@
   padding: 8px 0 2px;
   background: var(--desk-bg-0);
 }
+.hs-chat-answers {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 6px;
+  padding: 0 4px 6px;
+  font-size: 13px;
+}
+
+.hs-chat-answers-words {
+  flex-basis: 100%;
+  color: var(--desk-fg-2);
+  font-style: italic;
+}
+
 .hs-chat-quick {
   display: flex;
   gap: 6px;

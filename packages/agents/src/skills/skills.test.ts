@@ -3,7 +3,7 @@
  * stage keeps exactly its tools. The register in @handy-os/contracts is the source of which skill
  * reads which state and which tools it has, at what level.
  */
-import { LEAD_STATES, SKILLS, SKILL_IDS, skillOfState } from '@handy-os/contracts';
+import { LEAD_STATES, RULE_RUN_ACTIONS, SKILLS, SKILL_IDS, skillOfState } from '@handy-os/contracts';
 import { describe, expect, it } from 'vitest';
 import { loadStateConfigFile } from '../turn/config';
 import { LEAD_SYSTEM as FOLDER_SYSTEM, SKILL_STAGES } from './index';
@@ -36,7 +36,13 @@ describe('the skill folders', () => {
       // The watch and growth skills read no chat stage: the clock wakes them, so their tools mount nowhere in a turn.
       if (id === 'watch' || id === 'growth') continue;
       const mounted = new Set(stages.flatMap((s) => s.tools));
-      expect(new Set(Object.keys(SKILLS[id as keyof typeof SKILLS].tools)), id).toEqual(mounted);
+      // A tool the clock runs as a rule mounts in no turn, so it is the register's alone.
+      const clock = Object.keys(SKILLS[id as keyof typeof SKILLS].tools).filter((tool) =>
+        RULE_RUN_ACTIONS.includes(tool),
+      );
+      expect(new Set(Object.keys(SKILLS[id as keyof typeof SKILLS].tools)), id).toEqual(
+        new Set([...mounted, ...clock]),
+      );
     }
   });
 

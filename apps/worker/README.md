@@ -298,6 +298,13 @@ he could not be rung or missed the ring and its one retry (`benMissed`), the boo
 `callback_booked` card is closed in the same transaction. A callback that connects closes its
 booking, so no reminder follows. Proved by `src/call-first.test.ts`.
 
+A customer who does not answer Ben's call for the callback they booked is texted once and keeps the
+booking, and Ben is rung for it once more a minute after that call was placed (`call.follow_up`,
+`ringCallbackFollowUp`, desk rulebook C17). The follow-up waits its turn and is superseded as the
+first call is; a follow-up the customer misses sends no second text and has no follow-up of its own,
+and one Ben misses gets the one retry every call for a booked callback gets. Proved by `src/call-first.test.ts` ("rings Ben
+once more a minute after the customer does not answer his call for their booked callback").
+
 Post-call processing uses the shared call-file eligibility check: a handyman on a separate job does
 not block the selected enquiry’s transcript from seeding scoping. Proved by
 `src/call-first.test.ts` (tap callback beside a scheduled fence job).
@@ -405,3 +412,13 @@ for their landlord, never one of their own. It is held with the `quote_frozen` c
 about: a price that is not Handy's own, a transcript the reader could not read, a customer who no longer wants the job, a WhatsApp window
 that is shut, a person holding the thread, or a newer message from the customer. Such a call gets no
 video request. Proved by `src/post-call.test.ts` and golden conversation 268.
+
+## The aftercare skill
+
+`src/aftercare.ts` runs every five minutes beside the watch (`production.ts`), as the one Handy agent's aftercare skill (`SKILLS.aftercare`). It has three tools, each recorded as an `agent.decided` event with its reason, each starting at approve (it acts, and Ben reviews the record; at never it stands down):
+
+- `check_in_after_job`: a day after a homeowner's job is done, one friendly WhatsApp message asking whether it went well, only inside her open window (rule B10). Landlords and tenant repairs are left alone, as is a customer with a card open, a complaint passed, a completion the check sent back or a thread held by Ben. It lapses after five days.
+- `ask_for_review`: once she has answered that check and the desk's own delivered reply is recorded as answering her, one ask with the business's review link (`aftercare.review_url`, https only), while her answer still holds the window open (B11). With no link set it asks nothing.
+- `chase_complaint`: a complaint passed to the handyman who did the job is reminded once, as a second message to the handyman, after one working hour with no reply of his linked to that complaint (sent from the job thread as its answer: a routine message of his, or a linked reply the provider reports failed, leaves the clock running), and given to the complaints seat as a `complaint` card at two working hours (B12, the handyman-first rule), counted on the contact hours.
+
+A claim on finished work that does not say whether the fault has happened is asked about once by the case router, a fixed question sent on its own through the gate. Its gate record names the finished job and the message it answers, so a sent or delivered turn is itself the proof it went, with no second write to lose; only a reply to it, and only while its record names the newest message she had sent when it went, by the place of that message on the event record and never by time (two messages can share one), can confirm the claim. A send no provider ever took (the turn holds no receipt, whatever fallback came after) is tried once more under its own key and the first try's unsent card is closed when the second goes or is in flight; a failure after any provider took the message, an approved email fallback included, stays with the gate's recovery card and is never sent again; one still in flight is left to settle and settles nothing as asked; and a hold or opt-out leaves no answer waiting. It sends nothing outside the window, and promises no visit, refund, day or price. A return visit, a damage claim and a next job suggested from the home's record are not built. Proved by `src/aftercare.test.ts` and the seven signed journeys played by `src/aftercare-journeys.test.ts`.

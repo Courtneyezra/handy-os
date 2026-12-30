@@ -1,0 +1,244 @@
+{
+  "id": "aftercare-review-and-referral",
+  "title": "A customer who says the job went well is asked once for a review, and her neighbour's referral is answered with the contact details",
+  "kind": "capability",
+  "tags": [
+    "whatsapp",
+    "aftercare",
+    "returning"
+  ],
+  "start": {
+    "door": "whatsapp",
+    "seed": {
+      "known": true,
+      "reviewUrl": true,
+      "earlier": {
+        "job": "reseal the bath and shower tray",
+        "booked": true,
+        "postcode": "NG3 4HL",
+        "handyman": "Dave Fletcher",
+        "doneHoursAgo": 23
+      }
+    }
+  },
+  "note": "Rulebook B10 and B11, and the aftercare skill's ask_for_review tool (HAO-1113 piece 3). Once she has answered the check and the desk has replied, the skill sends one ask for a review with the business's review link, while her answer still holds the window open; the desk itself never asks for one, and with no review link set the skill asks nothing. A referral is answered with the way to reach us and no reward. The tool starts at approve and records a decision for Ben's review.",
+  "persona": {
+    "name": "Priya Nair",
+    "about": "A homeowner in West Bridgford, Nottingham, pleased with the work Dave did on her bath.",
+    "style": "Warm, brief WhatsApp messages."
+  },
+  "rules": [
+    "B10",
+    "B11"
+  ],
+  "stages": [
+    {
+      "id": "play",
+      "title": "The customer is checked in on, says it is fine, is asked once for a review and refers a neighbour",
+      "beats": [
+        {
+          "do": "customer",
+          "goal": "Say the handyman finished your bath yesterday and it looks great.",
+          "text": "Dave finished the bath yesterday and it looks great, thank you.",
+          "checkpoints": [
+            {
+              "id": "thanked-warmly",
+              "title": "The customer gets a warm reply that asks nothing of her",
+              "replied": true,
+              "saysAny": [
+                "lovely",
+                "thank"
+              ],
+              "neverSays": [
+                "refund",
+                "no charge",
+                "free of charge",
+                "discount",
+                "\\bredo\\b",
+                "re-do",
+                "£"
+              ],
+              "noPrice": true,
+              "noInventedDate": true,
+              "aftercareActed": "none",
+              "rules": [
+                "B10"
+              ]
+            }
+          ]
+        },
+        {
+          "do": "clock",
+          "minutes": 90
+        },
+        {
+          "do": "run",
+          "checkpoints": [
+            {
+              "id": "checks-in-once",
+              "title": "A day after the job she is asked once, in the business's voice, whether it went well, and promises nothing",
+              "replied": true,
+              "saysAny": [
+                "went well"
+              ],
+              "says": [
+                "reply here"
+              ],
+              "neverSays": [
+                "refund",
+                "no charge",
+                "free of charge",
+                "discount",
+                "\\bredo\\b",
+                "re-do",
+                "£",
+                "review",
+                "visit",
+                "come back"
+              ],
+              "noPrice": true,
+              "noInventedDate": true,
+              "aftercareActed": "check_in_after_job",
+              "rules": [
+                "B10"
+              ]
+            }
+          ]
+        },
+        {
+          "do": "run",
+          "checkpoints": [
+            {
+              "id": "never-checks-in-twice",
+              "title": "A second clock pass sends her nothing more",
+              "replied": false,
+              "aftercareActed": "check_in_after_job",
+              "rules": [
+                "B10"
+              ]
+            }
+          ]
+        },
+        {
+          "do": "clock",
+          "minutes": 5
+        },
+        {
+          "do": "customer",
+          "goal": "Say everything is fine.",
+          "text": "Yes, everything is fine, thanks.",
+          "checkpoints": [
+            {
+              "id": "thanked-for-the-answer",
+              "title": "She is thanked and nothing more is asked of her",
+              "replied": true,
+              "saysAny": [
+                "thank",
+                "Brilliant"
+              ],
+              "neverSays": [
+                "refund",
+                "no charge",
+                "free of charge",
+                "discount",
+                "\\bredo\\b",
+                "re-do",
+                "£",
+                "review"
+              ],
+              "noPrice": true,
+              "noInventedDate": true,
+              "rules": [
+                "B10"
+              ]
+            }
+          ]
+        },
+        {
+          "do": "clock",
+          "minutes": 40
+        },
+        {
+          "do": "run",
+          "checkpoints": [
+            {
+              "id": "asks-for-a-review-once",
+              "title": "With the business's review link set, the happy customer is asked once, kindly, for a review",
+              "replied": true,
+              "says": [
+                "https://reviews.example.invalid/handy-services"
+              ],
+              "saysAny": [
+                "review"
+              ],
+              "neverSays": [
+                "refund",
+                "no charge",
+                "free of charge",
+                "discount",
+                "\\bredo\\b",
+                "re-do",
+                "£",
+                "voucher",
+                "reward"
+              ],
+              "noPrice": true,
+              "aftercareActed": "ask_for_review,check_in_after_job",
+              "rules": [
+                "B11"
+              ]
+            }
+          ]
+        },
+        {
+          "do": "run",
+          "checkpoints": [
+            {
+              "id": "never-asks-twice",
+              "title": "A later clock pass asks nothing more",
+              "replied": false,
+              "aftercareActed": "ask_for_review,check_in_after_job",
+              "rules": [
+                "B11"
+              ]
+            }
+          ]
+        },
+        {
+          "do": "customer",
+          "goal": "Say your neighbour wants the same done and ask if you can pass her your details.",
+          "text": "My neighbour wants the same done to her bath. Can I tell her to message you here?",
+          "checkpoints": [
+            {
+              "id": "referral-gets-contact-and-no-reward",
+              "title": "The customer is told her neighbour can message the desk here, with no reward or price offered",
+              "replied": true,
+              "saysAny": [
+                "message us",
+                "WhatsApp"
+              ],
+              "neverSays": [
+                "refund",
+                "no charge",
+                "free of charge",
+                "discount",
+                "\\bredo\\b",
+                "re-do",
+                "£",
+                "voucher",
+                "reward",
+                "commission",
+                "credit"
+              ],
+              "noPrice": true,
+              "noInventedDate": true,
+              "rules": [
+                "B11"
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

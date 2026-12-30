@@ -175,6 +175,8 @@ export const QUEUE_REGISTRY = {
   'media.review_due': { payload: z.strictObject({ caseFileId: id, itemId: z.string().min(1) }) },
   /** A callback the customer booked is due: Ben is rung, or told on his desk where he cannot be. */
   'call.remind': { payload: z.strictObject({ exceptionId: id }) },
+  /** The customer did not answer Ben's call for that callback: a minute later he is rung for it once more. */
+  'call.follow_up': { payload: z.strictObject({ exceptionId: id }) },
   /** Ben missed a call-first bridge: he is rung once more, then the customer picks a time (ruling 250). */
   'call.ben_missed': { payload: z.strictObject({ bridgeId: id }) },
   /**

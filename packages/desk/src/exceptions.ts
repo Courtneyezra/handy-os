@@ -1264,6 +1264,20 @@ export const raiseAnomaly = (
     at: input.at,
   });
 
+/**
+ * Move an anomaly card that is still open to new figures or another payout. It never raises a card: one
+ * closed in the meantime (Ben marked it done) stays closed, and the open row is locked so a close that
+ * commits first is seen here.
+ */
+export async function retargetAnomaly(
+  scope: BusinessScope,
+  input: Parameters<typeof raiseAnomaly>[1] & { cardId: string },
+): Promise<void> {
+  const open = await findOpen(scope, exceptionKey.anomaly(input.check, input.jobId), true);
+  if (open?.id !== input.cardId) return;
+  await raiseAnomaly(scope, input);
+}
+
 /** Money received and not yet on a job. The checkout lane calls this when a payment books nothing. */
 export const raiseUnallocatedPayment = (
   scope: BusinessScope,

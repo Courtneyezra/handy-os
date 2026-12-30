@@ -130,7 +130,7 @@ import { askStopResume } from './stop-resume-check';
 import { sendGreetingFollowUp } from './greeting-follow-up';
 import { mediaReviewDue } from './media-review';
 import { sendBalanceNotices } from './balance-notice';
-import { benMissed, lineNotice, ringCallback } from './call-first';
+import { benMissed, lineNotice, ringCallback, ringCallbackFollowUp } from './call-first';
 import { weeklyPayoutRun } from './payout-run';
 import { weeklyMeasuringAgent } from './measuring-agent-run';
 import { nightlyDeskScore } from './desk-score-run';
@@ -289,6 +289,8 @@ export function queueHandlers({
     },
     'call.remind': (work, now) =>
       ringCallback(db, { businessId: work.businessId }, work.payload.exceptionId, bridge, () => now),
+    'call.follow_up': (work, now) =>
+      ringCallbackFollowUp(db, { businessId: work.businessId }, work.payload.exceptionId, bridge, () => now),
     'call.ben_missed': (work, now) =>
       benMissed(db, { businessId: work.businessId }, work.payload.bridgeId, bridge, () => now),
     'call.missed_check': (work, now) =>
@@ -712,7 +714,10 @@ export function queueHandlers({
           idempotencyKey:
             kind === 'night_visit'
               ? `handyman.night_visit:${subjectId}:${contractorPartyId}:${round ?? 0}`
-              : `handyman.${kind}:${subjectId}`,
+              : // A complaint chased again is a message of its own, never the first notice replayed.
+                kind === 'complaint' && round
+                ? `handyman.complaint:${subjectId}:chase${round}`
+                : `handyman.${kind}:${subjectId}`,
         },
         { providers: providers ?? null, now: () => now },
       );
