@@ -5,9 +5,9 @@ import { parse as parseYaml } from 'yaml';
 import { SKILL_IDS } from '@handy-os/contracts';
 import type { JourneyInspection } from '../conversations/inspection';
 import { SCENARIOS_DIR } from '../conversations/scenario';
+import { JOURNEY_IDS } from './journeys';
 import {
   customerTurnsUpTo,
-  inboundByCheckpoint,
   listCases,
   PICKABLE_TOOLS,
   replayOfJourney,
@@ -46,24 +46,22 @@ export async function casesRoute(request: Request, deps: CasesDeps): Promise<Res
       tools: PICKABLE_TOOLS,
       cases: listCases(deps.casesDir),
     });
-  // A browser always names its origin on a POST: only the page the bench itself serves may write a file.
-  const origin = request.headers.get('origin');
-  if (origin) {
-    let host = '';
-    try {
-      host = new URL(origin).host;
-    } catch {
-      /* an unreadable origin is refused below */
-    }
-    if (!host || host !== request.headers.get('host')) return refuse(403, 'Not the bench page.', 'origin');
+  // A browser always names its origin on a POST, so a request with none, or from another page, writes nothing:
+  // only the page the bench itself serves may ask for a file.
+  let host = '';
+  try {
+    host = new URL(request.headers.get('origin') ?? '').host;
+  } catch {
+    /* no readable origin: refused below */
   }
+  if (!host || host !== request.headers.get('host')) return refuse(403, 'Not the bench page.', 'origin');
   if (!request.headers.get('content-type')?.toLowerCase().startsWith('application/json'))
     return refuse(415, 'Send JSON.', 'content_type');
   const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
   const turn = body?.turn;
   const source =
-    typeof body?.journey === 'string' && /^[0-9a-z-]+$/.test(body.journey) && Number.isInteger(body.path)
-      ? { journey: body.journey, path: body.path as number }
+    JOURNEY_IDS.some((id) => id === body?.journey) && Number.isInteger(body?.path)
+      ? { journey: body!.journey as string, path: body!.path as number }
       : typeof body?.phone === 'string'
         ? { phone: body.phone }
         : null;
@@ -78,8 +76,9 @@ export async function casesRoute(request: Request, deps: CasesDeps): Promise<Res
     !body.ticks.every(isTick)
   )
     return refuse(400, 'The request is not a Mark bad form.', 'shape');
-  const inspection = await deps.inspectionOf(source);
-  if (!inspection) return refuse(404, 'No recorded chat to save from.', 'no_source');
+  const found = await deps.sourceOf(source);
+  if (!found) return refuse(404, 'No recorded chat to save from.', 'no_source');
+  const { inspection } = found;
   if ('phone' in source && deps.hasMedia(source.phone))
     return refuse(
       422,
@@ -94,7 +93,7 @@ export async function casesRoute(request: Request, deps: CasesDeps): Promise<Res
       replay = replayOfJourney(
         parseYaml(readFileSync(file, 'utf8')),
         source.path,
-        inboundByCheckpoint(inspection, turn as number),
+        (found.played ?? []).slice(0, turn as number),
       );
     }
     const saved = saveCase(

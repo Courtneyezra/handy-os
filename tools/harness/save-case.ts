@@ -8,7 +8,7 @@ import { basename, join } from 'node:path';
 import { parse as parseYaml, stringify } from 'yaml';
 import { LEAD_TOOLS, SKILL_IDS } from '@handy-os/contracts';
 import type { JourneyInspection } from '../conversations/inspection';
-import { parseCheck, ScenarioFile, SCENARIOS_DIR } from '../conversations/scenario';
+import { parseCheck, readScenario, ScenarioFile, SCENARIOS_DIR } from '../conversations/scenario';
 import {
   decodedOutput,
   HOUSE_TURN_CHECKS,
@@ -111,27 +111,12 @@ export interface Replay {
   turns: RawTurn[];
 }
 
-/** What the customer said at each checkpoint up to `n`, as the bodies it added; an event adds none. */
-export function inboundByCheckpoint(inspection: JourneyInspection, n: number): string[][] {
-  const seen = new Set<string>();
-  return [...inspection.checkpoints]
-    .sort((a, b) => a.n - b.n)
-    .filter((c) => c.n <= n)
-    .map((c) => {
-      const fresh = c.state.messages
-        .filter((m) => m.direction === 'inbound' && !seen.has(m.id))
-        .sort((a, b) => a.at.localeCompare(b.at));
-      for (const m of c.state.messages) seen.add(m.id);
-      return fresh.map((m) => m.body);
-    });
-}
-
 /**
- * The turns of a golden scenario's path (0 is main, then each branch) that were played up to the marked
- * checkpoint, as the file writes them. A turn the run skipped (`if_asked`, when it was not asked) is not
- * one of them, which is why the checkpoints are read: they say what the customer actually said.
+ * The turns of a golden scenario's path (0 is main, then each branch) the runner played, as the file
+ * writes them. `played` is the runner's own numbering of them (`TurnResult.n`): a turn it skipped
+ * (an `if_asked` turn that was not asked) is not in it, so nothing is reconstructed here.
  */
-export function replayOfJourney(raw: unknown, path: number, bodies: string[][]): Replay {
+export function replayOfJourney(raw: unknown, path: number, played: number[]): Replay {
   const file = raw as {
     setup: Record<string, unknown>;
     turns: RawTurn[];
@@ -140,19 +125,14 @@ export function replayOfJourney(raw: unknown, path: number, bodies: string[][]):
   const branch = path > 0 ? file.branches?.[path - 1] : undefined;
   if (path > 0 && !branch) throw new SaveRefused('no_turn', `the journey has no path ${path}`);
   const turns = branch ? [...file.turns.slice(0, branch.from_turn), ...branch.turns] : file.turns;
-  const played: RawTurn[] = [];
-  let at = 0;
-  for (const said of bodies) {
-    while (turns[at]?.if_asked && (turns[at]!.customer ?? []).join('\n') !== said.join('\n')) at++;
-    const t = turns[at++];
-    if (!t) throw new SaveRefused('no_turn', 'the journey has fewer turns than the chat');
-    played.push(t);
-  }
-  if (!played.at(-1)?.customer)
+  const prefix = played.map((n) => turns[n - 1]);
+  if (!prefix.length || prefix.some((t) => !t))
+    throw new SaveRefused('no_turn', 'the journey has no such turn to save');
+  if (!prefix.at(-1)!.customer)
     throw new SaveRefused('no_turn', 'the marked turn has no customer message to save');
   return {
     setup: branch?.open_cases ? { ...file.setup, open_cases: branch.open_cases } : file.setup,
-    turns: played,
+    turns: prefix,
   };
 }
 
@@ -216,19 +196,14 @@ export function buildCase(
   const sample = (input.goodReply ?? '').split('\n').map(words).filter(Boolean);
   const markedExpect = { ...(sample.length ? { sample } : {}), checks: markedChecks };
 
+  // A scripted journey's own turns replay as written, with only the customer's words passed through the
+  // rewriter (the scan would stop a postcode outside the invented list) and the marked turn's expectations.
   const turns = input.replay
-    ? input.replay.turns.map((t, i, all) => {
-        const last = i === all.length - 1;
-        if (last) return { ...t, customer: t.customer!.map(words), expect: markedExpect };
-        const silent = t.expect?.checks?.includes('silent');
-        return t.customer
-          ? {
-              ...t,
-              customer: t.customer.map(words),
-              expect: { checks: silent ? ['silent'] : HOUSE_TURN_CHECKS },
-            }
-          : { ...t, expect: { checks: t.expect?.checks ?? [] } };
-      })
+    ? input.replay.turns.map((t, i, all) => ({
+        ...t,
+        ...(t.customer ? { customer: t.customer.map(words) } : {}),
+        ...(i === all.length - 1 ? { expect: markedExpect } : {}),
+      }))
     : input.turns.map((t, i) => {
         const gap = i ? t.at.getTime() - input.turns[i - 1]!.at.getTime() : 0;
         return {
@@ -315,10 +290,8 @@ export function listCases(dir = SCENARIOS_DIR): CaseRow[] {
     .map((f): CaseRow => {
       const id = f.replace(/\.yaml$/, '');
       try {
-        const parsed = ScenarioFile.safeParse(parseYaml(readFileSync(join(dir, f), 'utf8')));
-        return parsed.success
-          ? { id, title: parsed.data.title, state: 'saved', turns: parsed.data.turns.length }
-          : { id, title: id, state: 'unreadable', turns: 0 };
+        const scenario = readScenario(join(dir, f));
+        return { id, title: scenario.title, state: 'saved', turns: scenario.turns.length };
       } catch {
         return { id, title: id, state: 'unreadable', turns: 0 };
       }

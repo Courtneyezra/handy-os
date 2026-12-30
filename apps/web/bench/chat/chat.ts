@@ -31,7 +31,10 @@ interface State {
   media?: { describing: boolean; transcribing?: boolean };
   timeline: TimelineRow[];
   mode: 'scripted' | 'live';
-  inspection: RecordedInspection & { coverage: { complete: boolean; droppedSpans: number } };
+  inspection: RecordedInspection & {
+    customer: string;
+    coverage: { complete: boolean; droppedSpans: number };
+  };
 }
 
 function onAsync(element: HTMLElement, event: string, run: (event: Event) => Promise<unknown>): void {
@@ -158,7 +161,11 @@ async function refresh() {
       ? intro +
         renderTurns(
           turnsOf(recorded),
-          JSON.stringify(selectedJourney ? { journey: selectedJourney.id, path: selectedPath } : { phone }),
+          JSON.stringify(
+            selectedJourney
+              ? { journey: selectedJourney.id, path: selectedPath }
+              : { phone: recorded.customer },
+          ),
         )
       : intro +
         renderTimeline(rows) +

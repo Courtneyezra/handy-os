@@ -215,13 +215,9 @@ it('plays at the gate tier (scripted models): the ticked skill fails where the d
   const scenarios = join(root, 'scenarios');
   mkdirSync(scenarios);
   const journey = parseYaml(readFileSync(join(SCENARIOS_DIR, '01-two-jobs-has-parts.yaml'), 'utf8'));
-  const said = [
-    ['Hi'],
-    ['Can I get a quote for a few jobs please', 'I need a tv putting on a wall and a ring doorbell fitting'],
-  ];
   const markWith = (skill: string) =>
     saveCase(
-      mark({ replay: replayOfJourney(journey, 0, said), ticks: [{ id: 'wrong_skill', value: skill }] }),
+      mark({ replay: replayOfJourney(journey, 0, [1, 2]), ticks: [{ id: 'wrong_skill', value: skill }] }),
       scenarios,
     ).id;
   const bad = markWith('money');
@@ -307,8 +303,11 @@ it('lists only the cases the playground saved, with their state', () => {
   const first = saveCase(mark(), dir);
   const second = saveCase(mark({ note: 'Second one.' }), dir);
   writeFileSync(join(dir, `${second.id}.yaml`), 'turns: [');
+  // A file the runner's own reader refuses (its id is not its name) is not a saved case.
+  writeFileSync(join(dir, '300-marked-bad.yaml'), readFileSync(join(dir, `${first.id}.yaml`), 'utf8'));
   expect(listCases(dir)).toEqual([
     expect.objectContaining({ id: first.id, state: 'saved' }),
     expect.objectContaining({ id: second.id, state: 'unreadable' }),
+    expect.objectContaining({ id: '300-marked-bad', state: 'unreadable' }),
   ]);
 });

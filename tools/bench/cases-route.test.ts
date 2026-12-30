@@ -18,10 +18,12 @@ const inspection = JSON.parse(
   readFileSync(join(__dirname, '../../apps/web/bench/chat/fixtures/multi-job-quote.json'), 'utf8'),
 ) as JourneyInspection;
 
+/** The runner's own numbers of the turns it played: turn 8 of the file (an if_asked turn) was not asked. */
+const PLAYED = [1, 2, 3, 4, 5, 6, 7, 9];
 const deps = (more: Partial<CasesDeps> = {}) => {
   const casesDir = mkdtempSync(join(tmpdir(), 'cases-route-'));
   dirs.push(casesDir);
-  return { casesDir, inspectionOf: async () => inspection, hasMedia: () => false, ...more };
+  return { casesDir, sourceOf: async () => ({ inspection, played: PLAYED }), hasMedia: () => false, ...more };
 };
 const form = {
   journey: '01-two-jobs-has-parts',
@@ -34,13 +36,18 @@ const form = {
 const post = (body: unknown, headers: Record<string, string> = {}) =>
   new Request('http://bench.test/__bench/cases', {
     method: 'POST',
-    headers: { 'content-type': 'application/json', host: 'bench.test', ...headers },
+    headers: {
+      'content-type': 'application/json',
+      host: 'bench.test',
+      origin: 'http://bench.test',
+      ...headers,
+    },
     body: JSON.stringify(body),
   });
 
 it('saves from the bench page, keeps the journey photo turn as a photo, and lists the case', async () => {
   const d = deps();
-  const res = await casesRoute(post(form, { origin: 'http://bench.test' }), d);
+  const res = await casesRoute(post(form), d);
   expect(res.status).toBe(200);
   const { id, cases } = (await res.json()) as { id: string; cases: { id: string; state: string }[] };
   expect(id).toMatch(/^\d+-marked-bad$/);
@@ -64,14 +71,23 @@ it('replays only the turns the run played: a turn skipped because it was not ask
   expect(turns).toHaveLength(8);
   expect(turns.flatMap((t) => t.customer)).not.toContain("It's battery powered");
   expect(turns.at(-1)!.customer).toEqual(['Is the doorbell on that same price?']);
+  // The postcode of an earlier turn is passed through the rewriter, which keeps its district.
+  expect(turns.flatMap((t) => t.customer)).toContain('NG7 1AA');
 });
 
-it('refuses a write from another origin, a non-JSON body and a body that is not a Mark bad form, writing nothing', async () => {
+it('refuses a write with no origin or from another one, a journey that is not a bench journey, a non-JSON body and a body that is not a Mark bad form, writing nothing', async () => {
   const d = deps();
   expect((await casesRoute(post(form, { origin: 'https://other.example' }), d)).status).toBe(403);
+  const noOrigin = new Request('http://bench.test/__bench/cases', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', host: 'bench.test' },
+    body: JSON.stringify(form),
+  });
+  expect((await casesRoute(noOrigin, d)).status).toBe(403);
+  expect((await casesRoute(post({ ...form, journey: '../../etc/passwd' }), d)).status).toBe(400);
   const text = new Request('http://bench.test/__bench/cases', {
     method: 'POST',
-    headers: { 'content-type': 'text/plain', host: 'bench.test' },
+    headers: { 'content-type': 'text/plain', host: 'bench.test', origin: 'http://bench.test' },
     body: JSON.stringify(form),
   });
   expect((await casesRoute(text, d)).status).toBe(415);

@@ -593,12 +593,18 @@ const server = serve({
         return await casesRoute(request, {
           casesDir: CASES_DIR,
           hasMedia: (phone) => inbound.some((m) => m.phone === phone && m.media),
-          inspectionOf: async (source) => {
-            if ('journey' in source) return journeys.get(source.journey)?.paths[source.path]?.inspection;
+          sourceOf: async (source) => {
+            if ('journey' in source) {
+              const path = journeys.get(source.journey)?.paths[source.path];
+              return path?.inspection
+                ? { inspection: path.inspection, played: path.turns.map((t) => t.n) }
+                : undefined;
+            }
             if (!customers.includes(source.phone)) return undefined;
             const inspection = inspections.get(source.phone);
-            if (inspection) await captureInspection(inspection, database.db, business.businessId, trace);
-            return inspection;
+            if (!inspection) return undefined;
+            await captureInspection(inspection, database.db, business.businessId, trace);
+            return { inspection };
           },
         });
       if (p === '/__bench/state' || p === '/__bench/export') {
