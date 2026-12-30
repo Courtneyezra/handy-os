@@ -12,6 +12,8 @@ export interface RecordedSpan {
   kind: string;
   name: string;
   parentId: string | null;
+  startedAt?: string;
+  endedAt?: string;
   error?: string | null;
   /** Set by a turn that sent nothing: why. */
   flag?: string | null;
@@ -30,9 +32,12 @@ export interface RecordedInspection {
     };
   }[];
   spans: RecordedSpan[];
+  /** What the collector kept; `droppedSpans` is how many it had to drop. */
+  coverage?: { complete: boolean; droppedSpans: number };
 }
 
 export interface ToolCall {
+  spanId: string;
   name: string;
   input: string;
   effect: string;
@@ -49,6 +54,8 @@ export interface Turn {
   /** Sends the gate refused, each with the reason the record gives. */
   refusals: string[];
   costPence: number;
+  /** This turn's spans, in the order they began. */
+  spans: RecordedSpan[];
   spanCount: number;
   decisionCount: number;
 }
@@ -147,6 +154,7 @@ export function turnsOf(inspection: RecordedInspection): Turn[] {
       calls: mine
         .filter((s) => s.kind === 'tool')
         .map((s) => ({
+          spanId: s.id,
           name: s.name,
           input: mainInput(s.input),
           effect: effectOf(s, quotes, underQuoting(s)),
@@ -156,6 +164,7 @@ export function turnsOf(inspection: RecordedInspection): Turn[] {
       replies: messages.filter((m) => m.direction === 'outbound').map((m) => m.body),
       refusals,
       costPence,
+      spans: mine,
       spanCount: mine.length,
       decisionCount: decisions.length,
     };

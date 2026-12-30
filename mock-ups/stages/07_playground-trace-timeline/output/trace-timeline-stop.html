@@ -1,0 +1,597 @@
+<!doctype html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Trace timeline: the STOP journey (sends refused, amber blocks)</title><style>
+      :root {
+        --bg: #efeae2;
+        --head: #075e54;
+        --me: #d9fdd3;
+        --them: #ffffff;
+        --ink: #111b21;
+        --mut: #667781;
+        --line: #d1d7db;
+        --panel: #f7f8fa;
+        --warn: #fff4ce;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #0b141a;
+          --head: #202c33;
+          --me: #005c4b;
+          --them: #202c33;
+          --ink: #e9edef;
+          --mut: #8696a0;
+          --line: #2a3942;
+          --panel: #111b21;
+          --warn: #3b3416;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: var(--bg);
+        color: var(--ink);
+        font:
+          15px/1.35 system-ui,
+          -apple-system,
+          'Segoe UI',
+          Roboto,
+          sans-serif;
+      }
+      .app {
+        display: grid;
+        grid-template-columns: minmax(320px, 460px) 1fr;
+        height: 100dvh;
+      }
+      .phone {
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+        border-right: 1px solid var(--line);
+      }
+      header {
+        background: var(--head);
+        color: #fff;
+        padding: 10px 12px;
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        flex-wrap: wrap;
+      }
+      header .who {
+        flex: 1;
+        min-width: 0;
+      }
+      header .who b {
+        display: block;
+      }
+      header .who small {
+        opacity: 0.8;
+      }
+      button {
+        font: inherit;
+        border: 0;
+        border-radius: 18px;
+        padding: 6px 12px;
+        cursor: pointer;
+        background: #25d366;
+        color: #062;
+        font-weight: 600;
+      }
+      button.ghost {
+        background: rgba(255, 255, 255, 0.15);
+        color: #fff;
+      }
+      button:disabled {
+        opacity: 0.5;
+        cursor: default;
+      }
+      .spend {
+        font-size: 12px;
+        background: rgba(0, 0, 0, 0.25);
+        padding: 3px 8px;
+        border-radius: 10px;
+      }
+      .spend.stop {
+        background: #b42318;
+      }
+      .note {
+        background: var(--warn);
+        color: var(--ink);
+        font-size: 12px;
+        padding: 6px 12px;
+        border-bottom: 1px solid var(--line);
+      }
+      .msgs {
+        flex: 1;
+        overflow-y: auto;
+        padding: 12px 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      .b {
+        max-width: 82%;
+        padding: 6px 9px 4px;
+        border-radius: 8px;
+        box-shadow: 0 1px 0.5px rgba(0, 0, 0, 0.13);
+        white-space: pre-wrap;
+        word-wrap: break-word;
+      }
+      .b.customer {
+        align-self: flex-end;
+        background: var(--me);
+      }
+      .b.handy {
+        align-self: flex-start;
+        background: var(--them);
+      }
+      .b .t {
+        display: block;
+        text-align: right;
+        font-size: 11px;
+        color: var(--mut);
+        margin-top: 2px;
+      }
+      .b .tag {
+        font-size: 11px;
+        color: var(--mut);
+        display: block;
+        margin-bottom: 2px;
+      }
+      .b a {
+        color: #027eb5;
+      }
+      .b img,
+      .b video {
+        display: block;
+        max-width: 100%;
+        max-height: 260px;
+        border-radius: 6px;
+        margin-bottom: 4px;
+      }
+      .b audio {
+        display: block;
+        max-width: 100%;
+        margin-bottom: 4px;
+      }
+      #record.on {
+        background: #b42318;
+        color: #fff;
+        border-color: #b42318;
+      }
+      .typing {
+        align-self: flex-start;
+        font-size: 12px;
+        color: var(--mut);
+        padding: 2px 4px;
+      }
+      #form {
+        display: flex;
+        gap: 6px;
+        padding: 8px;
+        background: var(--panel);
+        border-top: 1px solid var(--line);
+        align-items: flex-end;
+      }
+      textarea {
+        flex: 1;
+        resize: none;
+        border: 1px solid var(--line);
+        border-radius: 20px;
+        padding: 9px 14px;
+        font: inherit;
+        background: var(--them);
+        color: var(--ink);
+        max-height: 120px;
+      }
+      .tools {
+        display: flex;
+        gap: 6px;
+        padding: 6px 8px 0;
+        background: var(--panel);
+        flex-wrap: wrap;
+      }
+      .tools button {
+        background: transparent;
+        color: var(--ink);
+        border: 1px solid var(--line);
+        font-weight: 500;
+        font-size: 13px;
+      }
+      .side {
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+        min-height: 0;
+        background: var(--panel);
+      }
+      .tabs {
+        display: flex;
+        gap: 4px;
+        padding: 6px;
+        border-bottom: 1px solid var(--line);
+      }
+      .tabs button {
+        background: transparent;
+        color: var(--ink);
+        border: 1px solid var(--line);
+        font-weight: 500;
+      }
+      .tabs button[aria-selected='true'] {
+        background: var(--head);
+        color: #fff;
+      }
+      .pane {
+        flex: 1;
+        min-height: 0;
+        overflow: auto;
+        display: none;
+      }
+      .pane.on {
+        display: block;
+      }
+      iframe {
+        border: 0;
+        width: 100%;
+        height: 100%;
+        background: #fff;
+      }
+      .list {
+        padding: 10px 14px;
+        font-size: 13px;
+      }
+      .list h3 {
+        font-size: 14px;
+        margin: 12px 0 6px;
+      }
+      .list .row {
+        border-bottom: 1px solid var(--line);
+        padding: 5px 0;
+        white-space: pre-wrap;
+        word-wrap: break-word;
+      }
+      .list pre {
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        font-size: 12px;
+      }
+      .list summary {
+        cursor: pointer;
+      }
+      .list summary small {
+        color: var(--mut);
+      }
+      .list code {
+        font-size: 12px;
+        color: var(--mut);
+      }
+      /* The staff Headline band look: a dark band says the screen in one line over white cards, amber pill buttons. */
+      .modes {
+        display: flex;
+        gap: 6px;
+        margin: 8px 0;
+      }
+      button.amber {
+        border-radius: 999px;
+        background: transparent;
+        color: var(--ink);
+        border: 1px solid #f5a623;
+        font-weight: 600;
+      }
+      button.amber[aria-pressed='true'] {
+        background: #f5a623;
+        color: #1a1a1a;
+      }
+      .turn-band {
+        display: flex;
+        justify-content: space-between;
+        gap: 8px;
+        flex-wrap: wrap;
+        background: #14213d;
+        color: #fff;
+        padding: 14px 14px 22px;
+        border-radius: 10px 10px 0 0;
+      }
+      .turn {
+        background: #fff;
+        color: #111b21;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        padding: 10px 12px;
+        margin: -12px 0 10px;
+        position: relative;
+      }
+      .turn .turn-head {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      .turn .cost {
+        margin-left: auto;
+        font-variant-numeric: tabular-nums;
+      }
+      .pill {
+        background: #fef3c7;
+        color: #7c4a03;
+        border-radius: 999px;
+        padding: 1px 9px;
+        font-size: 12px;
+        font-weight: 600;
+      }
+      .pill.none {
+        background: #eceff1;
+        color: #546e7a;
+      }
+      .turn ul {
+        margin: 6px 0;
+        padding-left: 18px;
+      }
+      .turn li.bad small,
+      .turn .refused {
+        color: #b3261e;
+      }
+      .turn .refused {
+        border-left: 3px solid #b3261e;
+        padding-left: 8px;
+        margin: 6px 0;
+      }
+      .turn .said {
+        font-weight: 600;
+      }
+      .turn .reply,
+      .turn small {
+        color: #546e7a;
+      }
+      .turn .mark {
+        background: transparent;
+        border: 1px solid #b3261e;
+        color: #b3261e;
+        border-radius: 999px;
+        padding: 1px 10px;
+        font-size: 12px;
+      }
+      .chat-strip {
+        display: flex;
+        gap: 4px;
+        overflow-x: auto;
+        padding: 4px 0 8px;
+      }
+      .chat-strip .blk {
+        display: flex;
+        flex-direction: column;
+        min-width: 74px;
+        text-align: left;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: #fff;
+        color: #111b21;
+        padding: 6px 8px;
+        font-size: 12px;
+      }
+      .chat-strip .blk[aria-pressed='true'] {
+        outline: 2px solid #14213d;
+      }
+      .chat-strip .blk.error {
+        background: #fde8e6;
+        border-color: #b3261e;
+      }
+      .chat-strip .blk.flag {
+        background: #fef3c7;
+        border-color: #d98e04;
+      }
+      .tl-scroll {
+        overflow-x: auto;
+        background: #fff;
+        color: #111b21;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        margin: 6px 0;
+      }
+      .tl-inner {
+        min-width: 720px;
+        padding: 8px;
+        font-size: 12px;
+      }
+      .axis,
+      .wf-total {
+        display: flex;
+        justify-content: space-between;
+        color: #546e7a;
+        padding-left: 148px;
+      }
+      .wf-total {
+        padding-left: 0;
+        border-top: 1px solid var(--line);
+        margin-top: 6px;
+        padding-top: 6px;
+      }
+      .lane {
+        display: flex;
+        align-items: center;
+        border-top: 1px solid #eceff1;
+        height: 34px;
+      }
+      .lane-name {
+        flex: 0 0 148px;
+        font-weight: 600;
+        position: sticky;
+        left: 0;
+        background: #fff;
+        z-index: 2;
+      }
+      .lane-track {
+        position: relative;
+        flex: 1;
+        height: 22px;
+      }
+      .lane .bar {
+        position: absolute;
+        top: 0;
+        height: 22px;
+        min-width: 6px;
+        overflow: hidden;
+        white-space: nowrap;
+        border: 0;
+        border-radius: 4px;
+        background: #14213d;
+        color: #fff;
+        font-size: 11px;
+        text-align: left;
+        padding: 0 4px;
+      }
+      .lane .bar.flag,
+      .wf-row.flag .wf-track i {
+        background: #f5a623;
+        color: #1a1a1a;
+      }
+      .lane .bar.error,
+      .wf-row.error .wf-track i,
+      .lane .mk.error {
+        background: #b3261e;
+        color: #fff;
+      }
+      .lane .mk {
+        position: absolute;
+        top: 3px;
+        width: 12px;
+        height: 12px;
+        transform: rotate(45deg) translateX(-4px);
+        background: #f5a623;
+        border: 1px solid #1a1a1a;
+      }
+      .wf-row {
+        display: grid;
+        grid-template-columns: 240px 1fr 64px 64px;
+        align-items: center;
+        gap: 6px;
+        height: 26px;
+        cursor: pointer;
+      }
+      .wf-name {
+        position: sticky;
+        left: 0;
+        background: #fff;
+        z-index: 2;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .wf-track {
+        position: relative;
+        height: 10px;
+        background: #f3f5f6;
+      }
+      .wf-track i {
+        position: absolute;
+        top: 0;
+        height: 10px;
+        min-width: 3px;
+        background: #14213d;
+      }
+      .wf-ms,
+      .wf-cost {
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+      }
+      .story {
+        background: #fff;
+        color: #111b21;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        padding: 10px 10px 10px 32px;
+      }
+      .step-detail .turn-head {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      .step-detail .cost {
+        margin-left: auto;
+      }
+      .story .step-link {
+        display: inline;
+        background: none;
+        border: 0;
+        padding: 3px 0;
+        text-align: left;
+        font: inherit;
+        color: inherit;
+        text-decoration: underline dotted;
+        cursor: pointer;
+      }
+      .step-detail {
+        background: #fff;
+        color: #111b21;
+        border: 1px solid #14213d;
+        border-radius: 10px;
+        padding: 10px 12px;
+      }
+      .step-detail pre {
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        max-height: 260px;
+        overflow: auto;
+        margin: 2px 0 8px;
+      }
+      .step-detail .flagged {
+        color: #7c4a03;
+        border-left: 3px solid #f5a623;
+        padding-left: 8px;
+      }
+      .dropped {
+        background: #fde8e6;
+        color: #b3261e;
+        border-left: 3px solid #b3261e;
+        padding: 6px 8px;
+      }
+      #markDialog {
+        max-width: 480px;
+        width: calc(100% - 32px);
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        max-height: 90vh;
+        overflow: auto;
+      }
+      #markDialog label,
+      #markDialog fieldset {
+        display: block;
+        margin: 8px 0;
+      }
+      #markDialog textarea {
+        display: block;
+        width: 100%;
+        box-sizing: border-box;
+      }
+      #markDialog .actions {
+        display: flex;
+        justify-content: flex-end;
+        gap: 8px;
+      }
+      #markDialog .mark-error {
+        color: #b3261e;
+      }
+      .mobile-only {
+        display: none;
+      }
+      @media (max-width: 820px) {
+        .app {
+          grid-template-columns: 1fr;
+        }
+        .side {
+          display: none;
+        }
+        .app.show-side .phone {
+          display: none;
+        }
+        .app.show-side .side {
+          display: flex;
+        }
+        .mobile-only {
+          display: inline-block;
+        }
+      }
+    
+html,body{height:auto}body{padding:12px;font-family:Poppins,system-ui,sans-serif}h1{font-size:18px}h2{font-size:14px;margin:18px 0 4px}.panel{max-width:960px}</style></head><body><h1>Trace timeline: the STOP journey (sends refused, amber blocks)</h1><p>The real timeline renderer, drawn from a recorded scripted journey with invented sample data. Lanes, waterfall and step story are the three views of one turn; Turn blocks pick the turn.</p><h2>Lanes</h2><div class="panel"><div class="chat-strip" role="group" aria-label="Chat, one block per turn"><button type="button" class="blk ok" data-turn-pick="1" data-state="ok" data-ms="1885" aria-pressed="false" style="flex:1885 1 74px"><b>Turn 1</b><span>1.9s · 0.00p</span></button><button type="button" class="blk flag" data-turn-pick="2" data-state="flag" data-ms="745" aria-pressed="true" style="flex:745 1 74px"><b>Turn 2</b><span>745ms · 0.00p · flagged</span></button><button type="button" class="blk flag" data-turn-pick="3" data-state="flag" data-ms="747" aria-pressed="false" style="flex:747 1 74px"><b>Turn 3</b><span>747ms · 0.00p · flagged</span></button><button type="button" class="blk flag" data-turn-pick="4" data-state="flag" data-ms="580" aria-pressed="false" style="flex:580 1 74px"><b>Turn 4</b><span>580ms · 0.00p · flagged</span></button></div><div class="modes" role="group" aria-label="Timeline view"><button type="button" class="amber" data-trace-view="lanes" aria-pressed="true">Lanes</button><button type="button" class="amber" data-trace-view="waterfall" aria-pressed="false">Waterfall</button><button type="button" class="amber" data-trace-view="story" aria-pressed="false">Step story</button></div><div class="tl-scroll"><div class="tl-inner lanes"><div class="axis"><span>0</span><span>745ms</span></div><div class="lane" data-lane-row="customer"><div class="lane-name">Customer</div><div class="lane-track"><button type="button" class="bar" data-span="ae2aea57cc7f5d04" data-lane="customer" data-start="0" style="left:0.000%;width:100.000%" title="door synthetic customer turn"><span>synthetic customer turn</span></button></div></div><div class="lane" data-lane-row="router"><div class="lane-name">Case router</div><div class="lane-track"><button type="button" class="bar" data-span="4ec5847d01e45ffa" data-lane="router" data-start="371" style="left:49.799%;width:0.800%" title="router case_router"><span>case_router</span></button></div></div><div class="lane" data-lane-row="agent"><div class="lane-name">Handy agent · skill: scoping</div><div class="lane-track"><button type="button" class="bar" data-span="39071b954a33e270" data-lane="agent" data-start="164" style="left:22.013%;width:0.800%" title="model chat claude-haiku-5-5"><span>chat claude-haiku-5-5</span></button><button type="button" class="bar" data-span="c2bf9fdf3830a136" data-lane="agent" data-start="371" style="left:49.799%;width:0.800%" title="model chat claude-haiku-5-5"><span>chat claude-haiku-5-5</span></button><button type="button" class="bar flag" data-span="50de69caa90b211c" data-lane="agent" data-start="495" style="left:66.443%;width:4.161%" title="turn turn: text on whatsapp"><span>turn: text on whatsapp</span></button></div></div><div class="lane" data-lane-row="quote"><div class="lane-name">Quote agent</div><div class="lane-track"></div></div><div class="lane" data-lane-row="tools"><div class="lane-name">Tools</div><div class="lane-track"></div></div><div class="lane" data-lane-row="gate"><div class="lane-name">Gate</div><div class="lane-track"></div></div><div class="lane" data-lane-row="record"><div class="lane-name">Record</div><div class="lane-track"><button type="button" class="bar" data-span="37a543bca4d183b4" data-lane="record" data-start="601" style="left:80.671%;width:10.201%" title="workflow communication.stop_resume_check"><span>communication.stop_resume_check</span></button></div></div></div></div></div><h2>Waterfall</h2><div class="panel"><div class="chat-strip" role="group" aria-label="Chat, one block per turn"><button type="button" class="blk ok" data-turn-pick="1" data-state="ok" data-ms="1885" aria-pressed="false" style="flex:1885 1 74px"><b>Turn 1</b><span>1.9s · 0.00p</span></button><button type="button" class="blk flag" data-turn-pick="2" data-state="flag" data-ms="745" aria-pressed="true" style="flex:745 1 74px"><b>Turn 2</b><span>745ms · 0.00p · flagged</span></button><button type="button" class="blk flag" data-turn-pick="3" data-state="flag" data-ms="747" aria-pressed="false" style="flex:747 1 74px"><b>Turn 3</b><span>747ms · 0.00p · flagged</span></button><button type="button" class="blk flag" data-turn-pick="4" data-state="flag" data-ms="580" aria-pressed="false" style="flex:580 1 74px"><b>Turn 4</b><span>580ms · 0.00p · flagged</span></button></div><div class="modes" role="group" aria-label="Timeline view"><button type="button" class="amber" data-trace-view="lanes" aria-pressed="false">Lanes</button><button type="button" class="amber" data-trace-view="waterfall" aria-pressed="true">Waterfall</button><button type="button" class="amber" data-trace-view="story" aria-pressed="false">Step story</button></div><div class="tl-scroll"><div class="tl-inner waterfall"><div class="wf-row" data-span="ae2aea57cc7f5d04" data-depth="0" data-parent="" data-cost="0" tabindex="0"><div class="wf-name" style="padding-left:0px"><b>door</b> synthetic customer turn</div><div class="wf-track"><i style="left:0.000%;width:100.000%"></i></div><div class="wf-ms">745ms</div><div class="wf-cost"></div></div><div class="wf-row" data-span="39071b954a33e270" data-depth="1" data-parent="ae2aea57cc7f5d04" data-cost="0" tabindex="0"><div class="wf-name" style="padding-left:14px"><b>model</b> chat claude-haiku-5-5</div><div class="wf-track"><i style="left:22.013%;width:0.800%"></i></div><div class="wf-ms">0ms</div><div class="wf-cost">0.00p</div></div><div class="wf-row" data-span="4ec5847d01e45ffa" data-depth="1" data-parent="ae2aea57cc7f5d04" data-cost="0" tabindex="0"><div class="wf-name" style="padding-left:14px"><b>router</b> case_router</div><div class="wf-track"><i style="left:49.799%;width:0.800%"></i></div><div class="wf-ms">1ms</div><div class="wf-cost"></div></div><div class="wf-row" data-span="c2bf9fdf3830a136" data-depth="2" data-parent="4ec5847d01e45ffa" data-cost="0" tabindex="0"><div class="wf-name" style="padding-left:28px"><b>model</b> chat claude-haiku-5-5</div><div class="wf-track"><i style="left:49.799%;width:0.800%"></i></div><div class="wf-ms">0ms</div><div class="wf-cost">0.00p</div></div><div class="wf-row flag" data-span="50de69caa90b211c" data-depth="1" data-parent="ae2aea57cc7f5d04" data-cost="0" tabindex="0"><div class="wf-name" style="padding-left:14px"><b>turn</b> turn: text on whatsapp</div><div class="wf-track"><i style="left:66.443%;width:4.161%"></i></div><div class="wf-ms">31ms</div><div class="wf-cost"></div></div><div class="wf-row" data-span="37a543bca4d183b4" data-depth="1" data-parent="ae2aea57cc7f5d04" data-cost="0" tabindex="0"><div class="wf-name" style="padding-left:14px"><b>workflow</b> communication.stop_resume_check</div><div class="wf-track"><i style="left:80.671%;width:10.201%"></i></div><div class="wf-ms">76ms</div><div class="wf-cost"></div></div><div class="wf-total"><b>Turn 2 total</b><span>745ms · 0.00p</span></div></div></div></div><h2>Step story</h2><div class="panel"><div class="chat-strip" role="group" aria-label="Chat, one block per turn"><button type="button" class="blk ok" data-turn-pick="1" data-state="ok" data-ms="1885" aria-pressed="false" style="flex:1885 1 74px"><b>Turn 1</b><span>1.9s · 0.00p</span></button><button type="button" class="blk flag" data-turn-pick="2" data-state="flag" data-ms="745" aria-pressed="true" style="flex:745 1 74px"><b>Turn 2</b><span>745ms · 0.00p · flagged</span></button><button type="button" class="blk flag" data-turn-pick="3" data-state="flag" data-ms="747" aria-pressed="false" style="flex:747 1 74px"><b>Turn 3</b><span>747ms · 0.00p · flagged</span></button><button type="button" class="blk flag" data-turn-pick="4" data-state="flag" data-ms="580" aria-pressed="false" style="flex:580 1 74px"><b>Turn 4</b><span>580ms · 0.00p · flagged</span></button></div><div class="modes" role="group" aria-label="Timeline view"><button type="button" class="amber" data-trace-view="lanes" aria-pressed="false">Lanes</button><button type="button" class="amber" data-trace-view="waterfall" aria-pressed="false">Waterfall</button><button type="button" class="amber" data-trace-view="story" aria-pressed="true">Step story</button></div><p class="said">The customer said “What was the price for the gutters again?”</p><ol class="story"><li><button type="button" class="step-link" data-span="50de69caa90b211c">A turn step was flagged: nothing was sent: system:desk-communication is in control of this customer since 2026-10-23T09:15:09.000Z (taken over at the desk); nothing automated goes to them until a person switches it back.</button></li><li><button type="button" class="step-link" data-span="37a543bca4d183b4">The communication.stop_resume_check workflow ran.</button></li></ol></div></body></html>
