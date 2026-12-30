@@ -1352,6 +1352,13 @@
       "when": 1798612069606,
       "tag": "0192_guard_search_console_reads",
       "breakpoints": true
+    },
+    {
+      "idx": 193,
+      "version": "7",
+      "when": 1798630683581,
+      "tag": "0193_claim_sold_tier_and_hold",
+      "breakpoints": true
     }
   ]
 }

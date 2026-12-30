@@ -53,6 +53,7 @@ import { isTreeJob } from './assignments';
 import {
   barredUntil,
   eligibleHandymen,
+  heldBookingOf,
   leadOf,
   liveClaimOf,
   lockJob,
@@ -239,7 +240,13 @@ export async function answerGap(
           await takeClaim(inner, job, claim!, { contractorPartyId: handyman, picked, by }, now);
         } else {
           await moveToEarlierTime(inner, { jobId: offer.jobId, holdId: offer.holdBookingId, by }, now);
-          await setClaim(inner, claim!, picked, by, now);
+          await setClaim(
+            inner,
+            claim!,
+            { ...picked, holdBookingId: await heldBookingOf(inner, offer.jobId) },
+            by,
+            now,
+          );
         }
         await tellHandyman(inner, offer, 'gap_booked', now);
       });

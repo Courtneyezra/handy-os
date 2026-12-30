@@ -352,4 +352,40 @@ describe('evenings in My diary', () => {
       expect(posts(calls)).toEqual([{ days: [{ day: '2026-10-09', isAvailable: false }] }]),
     );
   });
+
+  // The task's goal: "add the handyman app guide", shown only while the day packer is on.
+  it('shows no guide on how jobs are given out while the day packer is off', async () => {
+    renderApp({ at: '/me', answers: answers() });
+    await screen.findByRole('region', { name: 'My diary' });
+    expect(screen.queryByText('How jobs are given out')).toBeNull();
+  });
+
+  it('says he is offered jobs, gets a head start, comes first at his home, and is last in line after a late hand-back', async () => {
+    renderApp({
+      at: '/me',
+      answers: {
+        ...answers(),
+        ...answer('handymanWork', {
+          offers: [],
+          quoted: [],
+          booked: [],
+          jobGuide: {
+            strategy: 'full_days',
+            headStartMinutes: 10,
+            handBackMinutes: 90,
+            lateHandback: 'last_in_line',
+          },
+        }),
+      },
+    });
+    const guide = await screen.findByText('How jobs are given out');
+    const text = guide.closest('details')!.textContent!;
+    expect(text).toContain('never orders you');
+    expect(text).toContain('10 minutes before the others');
+    expect(text).toContain('a day you already work nearby, then a day it fills, then the least driving.');
+    expect(text).toContain('the one who last worked at the home comes first.');
+    expect(text).toContain(
+      'other than within the free 90 minutes you get when a booking is made for you, puts you last in line for new jobs for 7 days. You can still book and claim jobs.',
+    );
+  });
 });

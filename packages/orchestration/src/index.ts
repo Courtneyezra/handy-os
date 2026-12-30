@@ -208,7 +208,12 @@ export {
   DEFAULT_HAND_BACK_MINUTES,
   DEFAULT_OFFER_CLOCK,
   DEFAULT_OFFER_TIMEOUT_MINUTES,
+  ALLOCATION_SETTING_KEYS,
   HAND_BACK_SETTING,
+  LATE_HANDBACK_RULES,
+  readAllocationSettings,
+  setAllocationSetting,
+  type AllocationSettings,
   HAND_BACK_MINUTES_RANGE,
   readUpkeepScoreEnabled,
   setUpkeepScoreEnabled,
@@ -400,6 +405,8 @@ export {
   picksDiary,
   picksToday,
   jobOfPost,
+  jobsToHandBack,
+  handBackUntilOf,
   lapseOffer,
   PicksBookRefusal,
   PicksRefusal,
@@ -562,3 +569,15 @@ export * from './growth-drafts';
 export * from './growth-skill';
 export * from './page-records';
 export * from './search-console';
+export {
+  handOnShutDay,
+  heldPlaceIds,
+  orderPlacesByStrategy,
+  repackHeldPlace,
+  repackHeldPlaces,
+  type ShutDayCover,
+} from './picks';
+export { jobsNobodyCouldTake, type NobodyCouldTakeRow } from './nobody-could-take';
+export { allocationWeek, type AllocationMeasure, type AllocationWeek } from './allocation-week';
+export { firstToPrice, packerFits } from './day';
+export { packedOrder, packerSettings, lastAtProperty } from './allocation';

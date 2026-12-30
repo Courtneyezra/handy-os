@@ -37,6 +37,7 @@ import {
   readTailoring,
 } from '@handy-os/desk';
 import { loadPaymentTerms } from '@handy-os/money';
+import { readAllocationSettings } from '@handy-os/orchestration';
 import {
   loadEmergencyRate,
   loadFlexConfig,
@@ -320,6 +321,7 @@ async function statements(
     spam_floor: {
       summary: `A stranger the desk is ${Math.round((await spamTagFloorOf(scope)) * 100)}% sure is selling to you is tagged: no reply, and calls go to voicemail`,
     },
+    allocation: await allocationView(scope),
     tailoring: {
       summary: await tailoringSummary(scope),
     },
@@ -485,4 +487,39 @@ async function tailoringSummary(scope: BusinessScope): Promise<string> {
     : since
       ? 'Off: no new customer is placed; those already placed keep their version'
       : 'Off: every customer is tailored and nothing is compared';
+}
+
+export const STRATEGY_WORDS = {
+  as_built: 'As built: the nearest handyman who is free',
+  full_days: 'Full days: the handyman whose day it fills best',
+  short_drives: 'Short drives: the least added driving',
+  soonest: 'Soonest: the earliest day, then the best fit',
+  fair_share: 'Fair share: the handyman longest without a job',
+} as const;
+
+async function allocationView(scope: BusinessScope) {
+  const { strategy, headStartMinutes, lateHandback } = await readAllocationSettings(scope);
+  return {
+    summary:
+      strategy === 'as_built'
+        ? 'Off: a booked day goes to the nearest handyman who is free, as before the day packer'
+        : `On: ${STRATEGY_WORDS[strategy]}`,
+    facts: [
+      { label: 'Strategy', value: STRATEGY_WORDS[strategy] },
+      {
+        label: 'Head start on the Feed',
+        value:
+          strategy === 'as_built'
+            ? `Everyone at once while off (saved: ${headStartMinutes} minutes)`
+            : `${headStartMinutes} minutes`,
+      },
+      {
+        label: 'A hand-back inside 48 hours',
+        value:
+          strategy === 'as_built' || lateHandback === 'bar'
+            ? 'bars him for 7 days'
+            : 'puts him last in line for 7 days',
+      },
+    ],
+  };
 }

@@ -21,6 +21,7 @@ import {
   dropClaim,
   feedMine,
   jobOfPost,
+  jobsToHandBack,
   offerGap,
   PicksRefusal,
   vetHandyman,
@@ -146,6 +147,17 @@ export function mountFeed(ctx: OpsContext, photos: ObjectStore): void {
         now,
       );
       return feedPostView(scope, params.postId!, readerOf(principal), files(requestUrl));
+    }),
+  );
+
+  opsWrite(ctx, 'feedJobDrop', ({ principal, scope, params, now }) =>
+    refused(async () => {
+      const jobId = params.jobId!;
+      // Only a job whose no-cost time is still running, and only for the handyman it is booked to.
+      if (!(await jobsToHandBack(scope, principal.partyId, now)).includes(jobId))
+        throw new OpsRefusal(404, 'not_found');
+      await dropClaim(scope, { jobId, contractorPartyId: principal.partyId }, now);
+      return { jobId, handedBack: true as const };
     }),
   );
 

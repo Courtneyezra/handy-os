@@ -39,7 +39,7 @@ import {
 } from '@handy-os/desk';
 import { openConversation } from '@handy-os/desk/testing';
 import { addIdentifier, addHome, addLandlord, liftOptOut, recordOptOut } from '@handy-os/identity';
-import { vetHandyman, watchUnsentQuotes } from '@handy-os/orchestration';
+import { allocationWeek, jobsNobodyCouldTake, vetHandyman, watchUnsentQuotes } from '@handy-os/orchestration';
 import { addTestHandyman } from '@handy-os/orchestration/testing';
 import {
   draftAgentQuote,
@@ -431,6 +431,56 @@ describe('a standing draft', () => {
     expect((await versionRow(job.versionId)).status).toBe('approved');
     expect(await queued('quote.send_link', job.versionId)).toHaveLength(1);
     expect(await openCardsOf(job.jobId)).toEqual([]);
+  });
+});
+
+// Intent: HAO-876 plan card "recruit": count the jobs nobody could take, by sub-category and area.
+describe('the jobs nobody could take', () => {
+  it('counts a price left unsent for want of a handyman once, under its category and postcode district', async () => {
+    const pia = await stuckDraft('Pia Fixture', '+447700900873', DRAFTED, {
+      description: 'Mount a television',
+      category: 'tv_mounting',
+    });
+    const [home] = await at((scope) =>
+      scope.tx
+        .select({ postcode: schema.properties.postcode })
+        .from(schema.properties)
+        .where(eq(schema.properties.id, business.propertyId)),
+    );
+    const district = home!.postcode!.trim().split(/\s+/)[0]!.toUpperCase();
+    const rows = await at((scope) => jobsNobodyCouldTake(scope, NOW));
+    expect(rows).toContainEqual({ subCategory: 'tv_mounting', area: district, jobs: 1, jobIds: [pia.jobId] });
+    // The watch records the gap once; the week's count reads that record and links the job.
+    await watch();
+    const weekOf = () =>
+      at((scope) =>
+        allocationWeek(
+          scope,
+          { start: new Date(NOW.getTime() - 7 * 24 * HOUR), end: new Date(NOW.getTime() + HOUR) },
+          NOW,
+        ),
+      );
+    const counted = (week: Awaited<ReturnType<typeof weekOf>>) =>
+      week.measures.find((m) => m.key === 'nobody_could_take');
+    // Earlier drafts in this file are stuck too, so the count is read for this job: once, however often
+    // the watch runs.
+    const first = counted(await weekOf())!;
+    expect(first.jobIds.filter((id) => id === pia.jobId)).toEqual([pia.jobId]);
+    expect(first.value).toBe(first.jobIds.length);
+    const tvRow = (await weekOf()).recruiting?.find(
+      (row) => row.subCategory === 'tv_mounting' && row.area === district,
+    );
+    expect(tvRow?.jobIds).toContain(pia.jobId);
+    // A handyman who covers it joins and the price goes out: the week still shows the gap.
+    const mounter = await addTestHandyman(t.db, business, { skills: ['tv_mounting'], now: DRAFTED });
+    await at((scope) =>
+      vetHandyman(scope, { partyId: mounter, approved: true, insuredUntil: '2027-10-01', by: BY }, DRAFTED),
+    );
+    await watch();
+    expect((await versionRow(pia.versionId)).status).toBe('approved');
+    expect(counted(await weekOf())).toMatchObject({ value: first.value, jobIds: first.jobIds });
+    // The shelver covers shelving, so those drafts are not on the list.
+    expect(rows.some((row) => row.subCategory === 'shelving')).toBe(false);
   });
 });
 

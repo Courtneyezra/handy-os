@@ -62,7 +62,9 @@ import {
 import {
   CancellationPolicy,
   HOUSE_RULE_SETTINGS,
+  ALLOCATION_STRATEGY_NAMES,
   FOUNDER_SETTING_GROUPS,
+  LATE_HANDBACK_RULE_NAMES,
   FOUNDER_SETTING_SIGNERS,
   ServiceAreas,
 } from './settings';
@@ -635,6 +637,19 @@ export const HandymanWorkView = z.object({
   withDesk: z.array(AssignedJobCard).optional(),
   /** His home visits: those booked, soonest first, then those finished in the last four weeks. */
   visits: z.array(HandymanVisitCard).optional(),
+  /**
+   * How jobs are given out while the day packer is on (`allocation.strategy` is not `as_built`):
+   * what the app's guide tells him. Absent while Handy gives jobs out as before.
+   */
+  jobGuide: z
+    .object({
+      strategy: z.enum(ALLOCATION_STRATEGY_NAMES),
+      headStartMinutes: z.number().int().nonnegative(),
+      /** The hand-back time a booking is made with (`picks.hand_back_minutes`), in whole minutes. */
+      handBackMinutes: z.number().int().positive(),
+      lateHandback: z.enum(['last_in_line', 'bar']),
+    })
+    .optional(),
 });
 export type HandymanWorkView = z.infer<typeof HandymanWorkView>;
 
@@ -952,6 +967,8 @@ export const JobSheet = z.object({
       locked: z.enum(['tenant_repair', 'invoiced']).nullable(),
     })
     .optional(),
+  /** Until when this job, booked to the handyman reading it, is his to hand back with no cost. Absent otherwise. */
+  handBackUntil: at.optional(),
   /** The offer chain. Staff only; empty for a handyman. */
   offers: z.array(OfferTrail),
   /** What has happened to the job, oldest first, from the event record. Staff only; empty for a handyman. */
@@ -2392,6 +2409,12 @@ export const FOUNDER_SETTING_EDITS = {
         }),
       )
       .min(1),
+  }),
+  /** Who a booked day goes to: the packer's strategy, the head start on the Feed, and the late hand-back rule. */
+  allocation: z.strictObject({
+    strategy: z.enum(ALLOCATION_STRATEGY_NAMES),
+    headStartMinutes: z.number().int().min(0).max(120),
+    lateHandback: z.enum(LATE_HANDBACK_RULE_NAMES),
   }),
   refund_limit: z.strictObject({ pence: z.number().int().min(0).max(100_000) }),
   spam_floor: z.strictObject({ percent: z.number().int().min(0).max(100) }),

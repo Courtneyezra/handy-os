@@ -432,8 +432,8 @@ export async function draftTestQuote(
   };
 }
 
-/** Production-blocked fixture writers for historical charge-boundary snapshots and a stored draft's words. */
-export { setTestQuoteMessaging, setTestQuotePricing } from './price-writer';
+/** Production-blocked fixture writers for historical charge-boundary snapshots, a stored draft's words and a version's date tiers. */
+export { setTestFlexOptions, setTestQuoteMessaging, setTestQuotePricing } from './price-writer';
 
 /**
  * Makes the job one a person checks before its price goes: five separate jobs asked for, the

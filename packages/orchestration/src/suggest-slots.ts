@@ -21,7 +21,7 @@
  * A job longer than one working day is not suggested a day here: booking across days comes later.
  */
 import type { FlexTier } from '@handy-os/contracts';
-import { schema, type BusinessScope } from '@handy-os/db';
+import type { BusinessScope } from '@handy-os/db';
 import { insertionScore, postcodeDistrict, type DayStop } from '@handy-os/domain';
 import {
   addDays,
@@ -34,13 +34,11 @@ import {
   ukDay,
   type DayCapacity,
 } from '@handy-os/scheduling';
-import { and, eq } from 'drizzle-orm';
+import { BASE, handymanBase as baseOf } from './handyman-base';
 import { minuteOf, shapeOf, workOnDays, type DayWorkJob } from './day';
 import { readDayPlanSettings } from './settings';
 import { driveMinutes, routingDeadline, type TravelPlace, type TravelTimeProvider } from './travel';
 import type { VroomJob, VroomProblem, VroomSolver, VroomVehicle } from './vroom';
-
-const { contractorProfiles } = schema;
 
 /** A drive nothing can measure or estimate (no coordinates, different districts): counted as this. */
 const UNKNOWN_DRIVE_MINUTES = 45;
@@ -49,7 +47,6 @@ const DEFAULT_LIMIT = 3;
 /** Job ids in a day's block: a block is a thousand ids, so a day holds at most 999 jobs of his. */
 const IDS_PER_VEHICLE = 1000;
 
-const BASE = '__base';
 const NEW = '__new';
 
 export interface SuggestSlotsInput {
@@ -222,15 +219,6 @@ export function windowProblem(
     });
   });
   return { vehicles, jobs, matrices: { car: { durations: matrix } } };
-}
-
-async function baseOf(scope: BusinessScope, partyId: string): Promise<TravelPlace | null> {
-  const [row] = await scope.tx
-    .select({ latitude: contractorProfiles.baseLatitude, longitude: contractorProfiles.baseLongitude })
-    .from(contractorProfiles)
-    .where(and(eq(contractorProfiles.businessId, scope.businessId), eq(contractorProfiles.partyId, partyId)));
-  if (row?.latitude == null || row.longitude == null) return null;
-  return { id: BASE, latitude: row.latitude, longitude: row.longitude };
 }
 
 /**

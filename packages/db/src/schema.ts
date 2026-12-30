@@ -4142,6 +4142,8 @@ export const jobClaims = pgTable(
     minutes: integer('minutes').notNull(),
     /** The checkout that pays for it; null on a repost after a drop. */
     checkoutId: uuid('checkout_id'),
+    /** The way (tier) of the quote version the customer was sold, so a payment recovers the day's priced handyman. */
+    soldTier: text('sold_tier'),
     /**
      * Her express request to start inside the cancellation period, made with Priority at checkout and
      * kept on every place the claim holds or books. Null for any other.
@@ -4168,6 +4170,11 @@ export const jobClaims = pgTable(
     claimedAt: at('claimed_at'),
     bookingId: uuid('booking_id'),
     /**
+     * The diary hold this press of book made for its own day. A later press replaces the job's hold, so
+     * a payment owns the hold it finds only while this is still that hold.
+     */
+    holdBookingId: uuid('hold_booking_id'),
+    /**
      * Set when payment booked him the job without his claiming it: until then he may hand it back
      * with no bar. Kept on the row so a later change to the setting leaves his time as he was told it.
      */
@@ -4184,6 +4191,7 @@ export const jobClaims = pgTable(
     within('job_claims_checkout_fk', [t.businessId, t.checkoutId], [checkouts.businessId, checkouts.id]),
     within('job_claims_contractor_fk', [t.businessId, t.contractorPartyId], [parties.businessId, parties.id]),
     within('job_claims_booking_fk', [t.businessId, t.bookingId], [bookings.businessId, bookings.id]),
+    within('job_claims_hold_booking_fk', [t.businessId, t.holdBookingId], [bookings.businessId, bookings.id]),
     // A job is up to claim, or held from a claim, once at a time.
     uniqueIndex('job_claims_live_key')
       .on(t.businessId, t.jobId)
