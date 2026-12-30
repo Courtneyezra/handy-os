@@ -2840,11 +2840,7 @@ describe('finished jobs under guarantee beside the open cases', () => {
     const tap = open('case:tap', 'fit kitchen tap', 'done', 2);
     const kitchen = open('case:kitchen', 'quote kitchen tap', 'enquiry', 1);
     const text = 'The kitchen tap is leaking. Can you quote for replacing it?';
-    const route = (
-      read: Partial<ReturnType<typeof reading>>,
-      over: Partial<CaseRouterInput> = {},
-      said = text,
-    ) =>
+    const route = (read: Record<string, unknown>, over: Partial<CaseRouterInput> = {}, said = text) =>
       routeCase(
         input(said, { finishedCases: [waiting, tap], ...over }),
         new FakeModelClient({ router: () => reading(read) }),
@@ -2874,11 +2870,7 @@ describe('finished jobs under guarantee beside the open cases', () => {
     ).toMatchObject({ caseId: 'case:tap', claimClarify: true });
     // A denial about the other job is no denial of the bath's question: it still starts its claim there.
     expect(
-      await route(
-        { intent: 'post_job', case_id: 'case:tap' },
-        {},
-        'The tap you fitted is leaking',
-      ),
+      await route({ intent: 'post_job', case_id: 'case:tap' }, {}, 'The tap you fitted is leaking'),
     ).toMatchObject({ intent: 'complaint', caseId: 'case:tap' });
   });
 
