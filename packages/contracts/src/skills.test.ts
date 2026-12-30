@@ -108,3 +108,21 @@ describe('the aftercare skill', () => {
     expect(cardOwner({ kind: 'complaint' })).toEqual({ seat: 'complaints' });
   });
 });
+
+describe('the outreach prep skill', () => {
+  // Intent: the captain's direction that the agent does outreach itself and a person gets only the call; HAO-1113 piece 7.
+  it('starts every new tool at approve and has the clock wake it', () => {
+    expect(SKILLS.outreach_prep.built).toBe(true);
+    expect(SKILLS.outreach_prep.wakes).toEqual(['clock']);
+    for (const tool of ['add_prospect', 'message_prospect', 'hand_over_call', 'close_prospect'] as const) {
+      expect(SKILLS.outreach_prep.tools[tool]).toBe('approve');
+      expect(LAUNCH_AUTONOMY[tool]).toBe('approve');
+      expect(RULE_RUN_ACTIONS).toContain(tool);
+    }
+  });
+
+  it('keeps the call it hands over with the outreach seat, and every other held card with the calls seat', () => {
+    expect(cardOwner({ kind: 'held', reason: 'outreach_call_ready' })).toEqual({ seat: 'outreach' });
+    expect(cardOwner({ kind: 'held', reason: 'no_bookable_dates' })).toEqual({ seat: 'calls' });
+  });
+});

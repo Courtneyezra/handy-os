@@ -296,6 +296,18 @@ export const SENDER_REGISTRY = {
     kind: 'operational',
     respectsEveryOptOut: true,
   },
+  /**
+   * The outreach skill's message to a prospect: a past customer, a partner or a friend a customer
+   * asked us to contact. Marketing by email, so consent and every opt-out bar it; it never goes
+   * outside a window because email has none, and a prospect with no email gets nothing.
+   */
+  'system.outreach': {
+    what: 'one fixed outreach message, and at most one follow-up, to a prospect by email',
+    actor: { is: 'system', name: 'outreach' },
+    purpose: 'marketing',
+    kind: 'operational',
+    respectsEveryOptOut: true,
+  },
 } as const satisfies Record<string, SenderEntry>;
 
 export type SenderKey = keyof typeof SENDER_REGISTRY;

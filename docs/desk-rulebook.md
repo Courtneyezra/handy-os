@@ -233,6 +233,20 @@ are `landlord-asks-about-their-home`, `landlord-several-properties` and `landlor
 | L11  | Gives a tenant no price, estimate or payment link and never asks them to pay.                                                                                                                                                                                                                                                    | 26                                          | signed       |
 | L12  | For a tenant's repair, first offers one safe, simple thing to try (never anything with gas, electrics, water under pressure or working at height) and asks for a photo. If it still needs a handyman, it asks which days they are in. The price goes to their landlord, and the tenant is told they will hear when it is booked. | 26; built                                   | new          |
 
+## 13A. Outreach
+
+The agent does outreach itself, messaging included, to people who are not in a chat with us: past
+customers, partners such as letting agents, and a friend a customer asked us to contact. A person gets the
+call only when the prospect has answered and the stage is ready for one. The weekly clock is switched on by
+the business (`outreach.enabled`, off until then). Proved by `apps/worker/src/outreach.test.ts`.
+
+| Rule | The desk                                                                                                                                                                                                                                                                                                                                                      | Source                        | Status |
+| ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------- | ------ |
+| U1   | Takes up a past customer whose last job ended between 180 and 730 days ago, with nothing opened since and an email address, who is not a landlord, at most five new people a day (`add_prospect`, at approve, recorded). A partner or a friend a customer asked us to contact is named by a person, who gives the friend's customer; the agent does the rest. | HAO-1113 plan, piece 7; built | new    |
+| U2   | Emails a prospect once in fixed words, and once more after five days with no answer (`message_prospect`, at approve, recorded). The gate sends it as marketing, so anyone who stopped us or never agreed is never written to and their file closes. It states no price and no discount, and never says the sender is an AI.                                   | HAO-1113 plan, piece 7; built | new    |
+| U3   | Hands a person the call only when a partner or a referred friend has answered: one held card for the outreach seat (`hand_over_call`, at approve, recorded). A past customer who answers is an ordinary enquiry the desk answers itself; no call is asked for.                                                                                                | HAO-1113 plan, piece 7; built | new    |
+| U4   | Closes a prospect's file when they open a job (won), when seven days pass after the follow-up with no answer, when they stopped us, or when they cannot be contacted (`close_prospect`, at approve, recorded). Nothing is sent to a closed file.                                                                                                              | HAO-1113 plan, piece 7; built | new    |
+
 ## 14. Carried from the V1 front-end brief
 
 The rules the old front-end brief ([the history file](handover/v1-front-end-brief.md), copied from its README at 56170d92f) still stated, copied word for word. Each block is status `new` until the captain signs it here. Channel rules (calls, stops, call-offer policy, handyman messages) sit in [the comms guide](../packages/comms/README.md#carried-from-the-v1-brief-channel-rules), not here. Links are rewritten for this file; the old brief keeps the original text.
@@ -507,6 +521,9 @@ Line numbers are as of 12 Dec 2026.
 | B12          | `apps/worker/src/aftercare.ts`                                                                                                                                  |
 | B14          | `packages/agents/src/router/case/index.ts`                                                                                                                      |
 | B13          | `packages/orchestration/src/customer-completion.ts`                                                                                                             |
+| U1           | `packages/orchestration/src/outreach.ts`; `apps/worker/src/outreach.ts`                                                                                         |
+| U2, U4       | `packages/contracts/src/outreach.ts`; `apps/worker/src/outreach.ts`                                                                                             |
+| U3           | `apps/worker/src/outreach.ts`                                                                                                                                   |
 | C2, C4       | `packages/desk/src/call-offer.ts`                                                                                                                               |
 | C5           | `packages/quoting/src/deliver-quote.ts:906`                                                                                                                     |
 | C11          | `apps/worker/src/call-summary.ts`                                                                                                                               |

@@ -11,6 +11,7 @@ import type { OpsEnv } from './serve';
 import { mountKnowledge } from './knowledge';
 import { mountOffers } from './offers';
 import { mountGrowth } from './growth';
+import { mountOutreach } from './outreach';
 import { mountThreads } from './threads';
 
 export function mountOpsConsole(app: Hono<OpsEnv>, options: AppOptions): void {
@@ -22,4 +23,5 @@ export function mountOpsConsole(app: Hono<OpsEnv>, options: AppOptions): void {
   mountKnowledge(ctx);
   mountOffers(ctx);
   mountGrowth(ctx);
+  mountOutreach(ctx);
 }

@@ -204,13 +204,24 @@ export const SKILLS = {
     tools: { close_quiet_chat: 'approve', clear_moot_hold: 'approve' },
     seat: 'calls',
   },
+  /**
+   * Outreach itself (the captain's direction): the agent takes up past customers, partners and the
+   * friends a customer referred, messages them, and hands a person the call only at the `ready`
+   * stage. It has no job stage and takes no kind from Ben's pile, so it owns no card kind; the call it
+   * hands over is a `held` card of reason `outreach_call_ready`, which the outreach seat keeps.
+   */
   outreach_prep: {
     piece: 7,
-    built: false,
+    built: true,
     stages: [],
     cardKinds: [],
     wakes: ['clock'],
-    tools: {},
+    tools: {
+      add_prospect: 'approve',
+      message_prospect: 'approve',
+      hand_over_call: 'approve',
+      close_prospect: 'approve',
+    },
     seat: 'outreach',
   },
   /**
@@ -239,6 +250,10 @@ export const RULE_RUN_ACTIONS: readonly string[] = [
   'check_in_after_job',
   'ask_for_review',
   'chase_complaint',
+  'add_prospect',
+  'message_prospect',
+  'hand_over_call',
+  'close_prospect',
 ];
 
 /**
@@ -283,10 +298,15 @@ export const STALE_QUOTE_DAYS = 30;
  * ended, and an ended job has no owner; a held card on a live job is still a person's, so it stays on
  * the seat and on the queue.
  */
-export function cardOwner(card: { kind: ExceptionKind }): ReturnType<typeof cardKindOwner> {
+export function cardOwner(card: { kind: ExceptionKind; reason?: string }): ReturnType<typeof cardKindOwner> {
+  if (card.kind === 'held' && card.reason === OUTREACH_CALL_READY_REASON)
+    return { seat: SKILLS.outreach_prep.seat };
   const owner = cardKindOwner(card.kind);
   return owner.skill === 'watch' ? { seat: SKILLS.watch.seat } : owner;
 }
+
+/** The `held` card the outreach skill raises when a prospect is ready for a person's call. */
+export const OUTREACH_CALL_READY_REASON = 'outreach_call_ready';
 
 /** The card kinds that stay with a person for good, and the seat each one belongs to. */
 export const SEAT_CARD_KINDS = {
@@ -395,6 +415,26 @@ export const CLOCK_EFFECTS = [
     skill: 'landlord',
     reason: 'home_visit_notice',
   },
+  // The outreach skill's own actor writes only these four: its reasons are the words of OUTREACH_REASONS.
+  {
+    type: 'outreach.prospect_added',
+    actor: 'system:outreach',
+    skill: 'outreach_prep',
+    reason: 'prospect_found',
+  },
+  {
+    type: 'outreach.messaged',
+    actor: 'system:outreach',
+    skill: 'outreach_prep',
+    reason: 'prospect_messaged',
+  },
+  {
+    type: 'outreach.call_handed',
+    actor: 'system:outreach',
+    skill: 'outreach_prep',
+    reason: 'prospect_ready',
+  },
+  { type: 'outreach.closed', actor: 'system:outreach', skill: 'outreach_prep', reason: 'prospect_closed' },
 ] as const satisfies readonly {
   type: string;
   actor: string;

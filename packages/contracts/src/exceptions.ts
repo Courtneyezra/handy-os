@@ -545,6 +545,8 @@ export const EXCEPTION_CONTEXT = {
   held: z.strictObject({
     /** The home visit a card about a tenant is for (`late_visit`, `late_visit_untold`). */
     homeVisitId: id.optional(),
+    /** The prospect a card about outreach is for (`outreach_call_ready`): an id, never their words. */
+    prospectPartyId: id.optional(),
     /** The handyman a Gas Safe card is about (`gas_card_check`, `gas_card_lapsed`), and the card. */
     handymanPartyId: id.optional(),
     gasCardId: id.optional(),
