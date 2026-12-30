@@ -763,26 +763,10 @@ export async function holdClaimDay(
   // A hold a newer checkout of the job made, or one an open checkout waits on, is that payment's: it
   // neither stands in for an older payment nor makes its days sold, so this one is checked against the
   // diary as a new booking. An instant checkout has no booking of its own, only its claim.
-  // The hold a claim made is recorded on it (`holdBookingId`): a newer press replaces the job's hold, so an
-  // older claim's payment no longer owns it. A claim without that record (a handyman's price, or one
-  // opened before it was kept) is told by the checkouts that wait on the hold.
-  const newerCheckout =
-    !!own &&
-    !claim.holdBookingId &&
-    !!claim.checkoutId &&
-    (
-      await scope.tx
-        .select({ id: checkouts.id })
-        .from(checkouts)
-        .where(
-          and(
-            eq(checkouts.businessId, scope.businessId),
-            eq(checkouts.bookingId, own.id),
-            ne(checkouts.id, claim.checkoutId),
-          ),
-        )
-    ).length > 0;
-  const ownIsPaid = !!own && (claim.holdBookingId ? claim.holdBookingId === own.id : !newerCheckout);
+  // Sold-day credit comes only from the hold the claim itself recorded (`holdBookingId`): a newer press
+  // replaces the job's hold, and a claim written before the hold was recorded has none to claim, so a late
+  // payment of either is checked against the diary as a new booking.
+  const ownIsPaid = !!own && !!claim.holdBookingId && claim.holdBookingId === own.id;
   const eligible = (await eligibleHandymen(scope, jobId, now)).filter(
     (h) => only === undefined || h.partyId === only,
   );

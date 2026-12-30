@@ -4,6 +4,7 @@
  * and places on a throwaway database.
  */
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { partyActor, systemActor } from '@handy-os/contracts';
 import { appendEvent, queueSchema, schema, withBusiness, type BusinessScope } from '@handy-os/db';
 import {
@@ -1430,11 +1431,125 @@ describe('a paid flexible hold that moved before its deadline', () => {
           await setStandingDay(
             scope,
             { partyId, dayOfWeek, startTime: '08:00', endTime: '17:00', isActive: true, by: BY },
-            new Date(NOW.getTime() - 14 * 86_400_000 + 60_000 + 500_000),
+            new Date(NOW.getTime() - 14 * 86_400_000 + 60_000 + 3_000),
           );
       });
     const due = new Date(Date.parse(`${moved.day}T09:00:00Z`) - 3 * 86_400_000);
     expect(await inBusiness((scope) => bookUnpickedFlexible(scope, moved.id, due))).toBe('booked');
     expect((await inBusiness((scope) => loadJobBooking(scope, jobId)))?.id).toBe(movedHold.id);
+  });
+});
+
+// Intent: HAO-1369 legacy-claims-never-inherit-a-hold: an instant payment in flight when this change ships has no
+// recorded hold. The upgrade's data statements must give it none: it keeps the place the job holds now, whatever
+// booking its checkout once named, and a late payment takes no sold-day credit from the newer hold.
+describe('an old instant claim with no recorded hold after the upgrade', () => {
+  it('takes no hold, and no sold-day credit from the newer hold, when it is paid late', async () => {
+    await strategy('as_built');
+    const day = '2026-11-25';
+    const jobId = await jobAt(NEW_JOB, 'NG5 2AB', 240);
+    const quote = await inBusiness((scope) =>
+      draftTestQuote(scope, jobId, [{ title: 'Hang a door', category: 'carpentry', pricePence: 9_000 }], NOW),
+    );
+    const hold = (slot: 'am' | 'pm') =>
+      inBusiness((scope) =>
+        holdSlot(scope, { jobId, contractorPartyId: people.bea, day, slot, minutes: 240, by: BY }, NOW),
+      );
+    // The checkout was opened on the morning hold; a later recovery replaced it with the afternoon's.
+    const named = await hold('am');
+    const current = await hold('pm');
+    expect(current.bookingId).not.toBe(named.bookingId);
+    const checkoutId = randomUUID();
+    const claimId = randomUUID();
+    await inBusiness(async (scope) => {
+      await scope.tx.insert(schema.checkouts).values({
+        id: checkoutId,
+        businessId: scope.businessId,
+        jobId,
+        quoteVersionId: quote.versionId,
+        bookingId: named.bookingId,
+        status: 'superseded',
+        closedAt: NOW,
+        paymentOption: 'pay_in_full',
+        lines: [],
+        terms: { depositMaterialsBps: 10_000, depositLabourBps: 5_000, payInFullDiscountBps: 0 },
+        amountPence: 9_000,
+        expiresAt: new Date(NOW.getTime() + 3_600_000),
+      });
+      await appendEvent(scope, {
+        type: 'checkout.opened',
+        actor: BY,
+        subjectId: checkoutId,
+        payload: {
+          quoteVersionId: quote.versionId,
+          bookingId: named.bookingId,
+          paymentOption: 'pay_in_full',
+          amountPence: 9_000,
+        },
+        idempotencyKey: `allocation-test:legacy-checkout:${checkoutId}`,
+        jobId,
+      });
+      await scope.tx.insert(schema.jobClaims).values({
+        id: claimId,
+        businessId: scope.businessId,
+        jobId,
+        status: 'open',
+        day,
+        slot: 'pm',
+        minutes: 240,
+        checkoutId,
+        openedAt: NOW,
+      });
+      await appendEvent(scope, {
+        type: 'job_claim.opened',
+        actor: BY,
+        subjectId: claimId,
+        payload: { jobId, urgent: false, status: 'open' },
+        idempotencyKey: `allocation-test:legacy-claim:${claimId}`,
+      });
+    });
+    // The upgrade's data statements, as the migration file has them.
+    const upgrade = readFileSync(
+      new URL('../../db/migrations/0192_dear_jane_foster.sql', import.meta.url),
+      'utf8',
+    )
+      .split('--> statement-breakpoint')
+      .map((statement) => statement.trim())
+      .filter((statement) => /^UPDATE\b/i.test(statement.replace(/^(--.*\n)+/, '')));
+    await t.admin('set session_replication_role = replica');
+    for (const statement of upgrade) await t.admin(statement);
+    await t.admin('set session_replication_role = origin');
+    const [row] = await t.db.select().from(schema.jobClaims).where(eq(schema.jobClaims.id, claimId));
+    expect(row!.holdBookingId).toBeNull();
+    // The week has lapsed by the time the late payment arrives.
+    await inBusiness(async (scope) => {
+      for (const dayOfWeek of [1, 2, 3, 4, 5])
+        await setStandingDay(
+          scope,
+          { partyId: people.bea, dayOfWeek, startTime: '08:00', endTime: '17:00', isActive: true, by: BY },
+          new Date(NOW.getTime() - 14 * 86_400_000 + 60_000 + 5_000),
+        );
+    });
+    const later = new Date(NOW.getTime() + 120_000);
+    const kept = await inBusiness((scope) =>
+      holdClaimDay(
+        scope,
+        {
+          jobId,
+          day,
+          slot: 'pm',
+          minutes: 240,
+          earlyStartRequest: null,
+          checkoutId,
+          holdBookingId: row!.holdBookingId,
+        },
+        BY,
+        new Date(later.getTime() + 3_600_000),
+        later,
+        true,
+        people.bea,
+      ),
+    );
+    expect(kept).toBeNull();
   });
 });
