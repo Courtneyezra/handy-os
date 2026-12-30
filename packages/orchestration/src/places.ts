@@ -61,8 +61,8 @@ export interface PlacesForInput {
   holder?: string | null;
   /** The days and the part of the day to weigh; the booking check applies unless `accept` says otherwise. */
   window?: PlaceWindow;
-  /** The caller's own read of the settings, so one decision sees one snapshot. */
-  packer?: NonNullable<Awaited<ReturnType<typeof packerSettings>>>;
+  /** The caller's own read of the settings, so one decision sees one snapshot; null is a read that found it off. */
+  packer?: Awaited<ReturnType<typeof packerSettings>>;
   /** Home history, fairness and bars, read once for many calls over the same handymen. */
   context?: PackedContext;
   /** Skip each date's best handyman when the caller orders the dates itself. */
@@ -91,7 +91,7 @@ export async function placesFor(
   jobId: string,
   input: PlacesForInput,
 ): Promise<PlacesFor | null> {
-  const packer = input.packer ?? (await packerSettings(scope));
+  const packer = input.packer === undefined ? await packerSettings(scope) : input.packer;
   if (!packer) return null;
   const eligible = input.handymen ?? (await eligibleHandymen(scope, jobId, input.now));
   const nearest = [...eligible]
@@ -139,4 +139,27 @@ export async function placesFor(
     if (first) dates.push({ day, partyId: first.partyId, place: here.get(first.partyId)!.places[0]! });
   }
   return { strategy: packer.strategy, handymen: ordered, fits, dates };
+}
+
+/**
+ * Whether the placer's exact fit accepts this handyman for this place, read at the moment a writer is
+ * about to hold, hand on or price it. True while the packer is off, so nothing changes as built. A
+ * place this answers false for is never written by the capacity check alone.
+ */
+export async function placeAccepts(
+  scope: BusinessScope,
+  jobId: string,
+  partyId: string,
+  window: PlaceWindow,
+  now: Date,
+  packer?: PlacesForInput['packer'],
+): Promise<boolean> {
+  const placed = await placesFor(scope, jobId, {
+    now,
+    packer,
+    handymen: [{ partyId, firstName: '', rating: null, miles: null }],
+    skipDates: true,
+    window,
+  });
+  return !placed || placed.fits.get(partyId)?.bandRank != null;
 }

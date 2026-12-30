@@ -202,6 +202,7 @@ import {
   instantPageFlexible,
   orderPlacesByStrategy,
   packerSettings,
+  placeAccepts,
   startInstantBooking,
   paidDayPicker,
   openTenantPicks,
@@ -2166,7 +2167,26 @@ async function startCheckout(
           if (!(error instanceof PicksBookRefusal) || error.refusal !== 'slot_unavailable') throw error;
         }
       }
+    // A named handyman's hold is written only where the placer's exact fit accepts the place.
+    const holdPacker = instant ? null : await packerSettings(scope);
     for (const place of instant ? [] : choice.places) {
+      if (
+        holdPacker &&
+        !(await placeAccepts(
+          scope,
+          standing.jobId,
+          handyman!.partyId,
+          {
+            onDay: place.day,
+            minutes,
+            slot: place.slot === 'am' || place.slot === 'pm' ? place.slot : undefined,
+            accept: place.slot,
+          },
+          now,
+          holdPacker,
+        ))
+      )
+        continue;
       try {
         held = await holdSlot(
           scope,

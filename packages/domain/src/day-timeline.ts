@@ -110,7 +110,10 @@ export function walkDay(
     }
     if (stop.told && slot.start > stop.told.to)
       breaches.push({ stopId: stop.id, reason: 'outside_told_window', arriveMinute: slot.start });
-    if (stop.paid) {
+    // A paid visit with no told window keeps the start it has alone on the day. One with a told window
+    // is held to the window the customer was told, which `outside_told_window` already checks: the
+    // diary's own start (09:00) is not the commitment when the window opens later.
+    if (stop.paid && !stop.told) {
       const alone = placeInHalf(0, asStop(stop), booked, shape);
       if (alone && slot.start !== alone.start)
         breaches.push({

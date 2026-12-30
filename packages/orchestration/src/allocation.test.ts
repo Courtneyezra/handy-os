@@ -6,7 +6,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { partyActor, systemActor } from '@handy-os/contracts';
-import { appendEvent, queueSchema, schema, withBusiness, type BusinessScope } from '@handy-os/db';
+import { appendEvent, queueSchema, schema, withBusiness, writeSetting, type BusinessScope } from '@handy-os/db';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -1551,5 +1551,29 @@ describe('an old instant claim with no recorded hold after the upgrade', () => {
       ),
     );
     expect(kept).toBeNull();
+  });
+});
+
+// Intent: HAO-1822 part 3, the brief's rule that a place the placer's fit rejects is never held: the
+// capacity check alone must not book what the timeline refused (here a drive past the limit from the
+// booked Sherwood morning), and switching the packer off is the way back to the capacity check.
+describe('a place the placer rejects', () => {
+  const CITY: LatLng = { latitude: 52.953, longitude: -1.149 };
+  const maxDrive = (minutes: number) =>
+    inBusiness((scope) => writeSetting(scope, { key: 'routing.max_drive_minutes', value: minutes, by: BY }));
+
+  it('is held as built, and is not held once the packer is on, though the diary has the room', async () => {
+    await maxDrive(5);
+    try {
+      await strategy('as_built');
+      const built = await jobAt(CITY, 'NG1 5AW');
+      expect(await hold(built, people.bea)).not.toBeNull();
+      await strategy('full_days');
+      const refused = await jobAt(CITY, 'NG1 5AW');
+      expect(await hold(refused, people.bea)).toBeNull();
+    } finally {
+      await maxDrive(25);
+      await strategy('as_built');
+    }
   });
 });

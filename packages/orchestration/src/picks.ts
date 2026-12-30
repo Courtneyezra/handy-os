@@ -129,8 +129,8 @@ import { assignLead, bookPaidDay, isTreeJob, releaseLead, stillToSchedule } from
 import { daysFrom, flexibleDays, flexibleThrough, isWeekend, pickableDays } from './flexible';
 import { gapViewFor, pendingGapOf, voidGapOffer } from './gap-offers';
 import { handBackBarEnds, packedOrder, packerSettings, pricedForOf } from './allocation';
-import { packedPlaceOrder, packerFits, resolverAccepts } from './day';
-import { eligibleHandymen, placesFor, type PicksHandyman } from './places';
+import { packedPlaceOrder, packerFits, resolverAccepts, toldWindowOf } from './day';
+import { eligibleHandymen, placeAccepts, placesFor, type PicksHandyman } from './places';
 import { clearProgress } from './job-progress';
 import { readHandBackMinutes } from './settings';
 import { supplierPartsFor } from './supplier-orders';
@@ -764,20 +764,21 @@ export async function holdClaimDay(
           tier: soldTier,
         })
       : null;
+  const placeWindow = {
+    onDay: day,
+    minutes,
+    slot: slot === 'am' || slot === 'pm' ? slot : undefined,
+    accept: slot,
+  } as const;
   const packed = (
     await placesFor(scope, jobId, {
       now,
       handymen: eligible,
-      packer: packer ?? undefined,
+      packer,
       // The handyman the sold version priced this day for comes before whoever holds the job: a
       // hold from another checkout is not this payment's choice.
       holder: soldFor ?? own?.contractorPartyId ?? (await pricedForOf(scope, jobId, day)),
-      window: {
-        onDay: day,
-        minutes,
-        slot: slot === 'am' || slot === 'pm' ? slot : undefined,
-        accept: slot,
-      },
+      window: placeWindow,
     })
   )?.handymen;
   const candidates =
@@ -822,6 +823,10 @@ export async function holdClaimDay(
     const reachable: readonly DiarySlot[] | null =
       lead === null || stands ? null : sameDayHalves(capacities[0]!, minutes, now, lead);
     if (reachable && !reachable.includes(slot)) continue;
+    // The placer's exact fit binds a new hold: read again under the diary locks, so a place it
+    // rejected is never written by the capacity check alone. A hold already sold is kept as it stands.
+    if (packer && !soldDays && !(await placeAccepts(scope, jobId, contractorPartyId, placeWindow, now, packer)))
+      continue;
     return holdSlot(
       scope,
       {
@@ -2564,19 +2569,23 @@ export async function handOnShutDay(scope: BusinessScope, jobId: string, now: Da
   // Work that has begun, or a booking with no start, is never handed on: she is asked as built.
   if (!booking.startsAt || booking.startsAt <= now || STARTED_STAGES.includes(job.stage)) return none;
   if (!others.length) return none;
-  const ordered = (
-    await placesFor(scope, jobId, {
-      now,
-      handymen: others,
-      packer,
-      window: {
-        onDay: booking.firstDay,
-        // The booked half and length, so a handyman who cannot take that part of the day is not weighed.
-        slot: booking.slot === 'am' || booking.slot === 'pm' ? booking.slot : undefined,
-        minutes: booking.minutes,
-      },
-    })
-  )?.handymen;
+  const placed = await placesFor(scope, jobId, {
+    now,
+    handymen: others,
+    packer,
+    window: {
+      onDay: booking.firstDay,
+      // The booked half and length, so a handyman who cannot take that part of the day is not weighed.
+      slot: booking.slot === 'am' || booking.slot === 'pm' ? booking.slot : undefined,
+      minutes: booking.minutes,
+      accept: booking.slot,
+      // The window already sold stays: cover arrives inside it.
+      told: await toldWindowOf(scope, jobId),
+    },
+  });
+  // Only a handyman the placer's exact fit accepts is tried; the capacity check alone never books a
+  // place it rejected.
+  const ordered = placed?.handymen.filter((h) => placed.fits.get(h.partyId)?.bandRank != null);
   for (const { partyId } of ordered ?? []) {
     try {
       await transferBooking(scope, { bookingId: booking.id, toContractorPartyId: partyId, by: PICKS }, now);

@@ -40,7 +40,10 @@ import {
   bookingFits,
   capacityOverDays,
   dayFits,
+  daysNeeded,
+  MULTI_DAY_SLACK_DAYS,
   SLOT_CAPACITY_MIN,
+  workingDaysFrom,
   dayHalves,
   HALF_DAYS,
   halfCapacity,
@@ -56,7 +59,7 @@ import {
 } from '@handy-os/scheduling';
 import { loadFlexConfig } from '@handy-os/quoting';
 import { packedOrder, packerSettings } from './allocation';
-import { and, eq, gt, inArray, isNull, or } from 'drizzle-orm';
+import { and, desc, eq, gt, inArray, isNull, or } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import {
   MATCH_HORIZON_DAYS,
@@ -348,6 +351,8 @@ async function loadOpenWork(
   now: Date,
   aimPence: number,
   except?: string,
+  /** Read the arrival windows customers paid for: only the placer's timeline uses them. */
+  withTold = false,
 ): Promise<OpenJob[]> {
   const offered = await scope.tx
     .select({
@@ -493,7 +498,9 @@ async function loadOpenWork(
       job.bookedHalf = row.slot === 'full_day' ? 'day' : row.slot;
       job.bookingStatus = row.status === 'held' ? 'held' : 'confirmed';
     }
-    const paidArrivals = await scope.tx
+    const paidArrivals = !withTold
+      ? []
+      : await scope.tx
       .select({ jobId: schema.checkouts.jobId, arrival: schema.checkouts.arrival })
       .from(schema.checkouts)
       .where(
@@ -674,9 +681,34 @@ export interface PlaceWindow {
   minutes?: number;
   /** The strategy the caller already read, so one decision never mixes two settings reads. */
   strategy?: PackerStrategy;
+  /** The arrival window already sold for the place being moved: the new start stays inside it. */
+  told?: { from: number; to: number };
 }
 
 type PackerStrategy = Exclude<AllocationStrategy, 'as_built'>;
+
+/** The arrival window the customer paid for on this job, from its newest paid checkout; undefined when none. */
+export async function toldWindowOf(
+  scope: BusinessScope,
+  jobId: string,
+): Promise<{ from: number; to: number } | undefined> {
+  const [paid] = await scope.tx
+    .select({ arrival: schema.checkouts.arrival })
+    .from(schema.checkouts)
+    .where(
+      and(
+        eq(schema.checkouts.businessId, scope.businessId),
+        eq(schema.checkouts.jobId, jobId),
+        eq(schema.checkouts.status, 'paid'),
+      ),
+    )
+    .orderBy(desc(schema.checkouts.paidAt))
+    .limit(1);
+  if (paid?.arrival?.kind !== 'window') return undefined;
+  const [hour, minute] = paid.arrival.start.split(':').map(Number);
+  const from = hour! * 60 + minute!;
+  return { from, to: from + ARRIVAL_WINDOW_HOURS * 60 };
+}
 
 async function ownBookingOf(scope: BusinessScope, jobId: string): Promise<string | undefined> {
   const [own] = await scope.tx
@@ -706,17 +738,36 @@ export async function resolverAccepts(
   slot: DiarySlot | undefined,
   now: Date,
 ): Promise<boolean> {
-  // Work past a day is read from its first whole day; the later days are the booking's own sequence.
-  const first = minutes > SLOT_CAPACITY_MIN.full_day;
-  if (first) minutes = SLOT_CAPACITY_MIN.full_day;
   const own = await ownBookingOf(scope, jobId);
-  const slots: DiarySlot[] = first
-    ? ['full_day']
-    : slot
-      ? [slot]
-      : minutes > SLOT_CAPACITY_MIN.am
-        ? ['full_day']
-        : ['am', 'pm', 'evening'];
+  // Work past a day is the writer's own sequence: his next working days from `day`, within its length
+  // plus four days, each a whole day, read as one booking.
+  if (minutes > SLOT_CAPACITY_MIN.full_day) {
+    const run = await capacityOverDays(
+      scope,
+      {
+        contractorPartyId: partyId,
+        from: day,
+        days: daysNeeded(minutes) + MULTI_DAY_SLACK_DAYS,
+        ...(own ? { ignoreBookingId: own } : {}),
+      },
+      now,
+    );
+    const days = workingDaysFrom(run, minutes);
+    return (
+      !!days &&
+      !!(await bookingFits(
+        scope,
+        { id: own ?? randomUUID(), days, firstDay: day, slot: 'full_day', minutes },
+        partyId,
+        now,
+      ))
+    );
+  }
+  const slots: DiarySlot[] = slot
+    ? [slot]
+    : minutes > SLOT_CAPACITY_MIN.am
+      ? ['full_day']
+      : ['am', 'pm', 'evening'];
   for (const one of slots)
     if (
       await bookingFits(
@@ -746,7 +797,16 @@ async function bestFit(
   strategy?: PackerStrategy,
   window: PlaceWindow = {},
 ): Promise<BestFit> {
-  const others = await loadOpenWork(scope, partyId, now, settings.dayAimPence, candidate.jobId);
+  const others = await loadOpenWork(
+    scope,
+    partyId,
+    now,
+    settings.dayAimPence,
+    candidate.jobId,
+    strategy !== undefined,
+  );
+  // His booked home visits are stops on his days too: the placer drives to and from them.
+  if (strategy) others.push(...(await homeVisitWork(scope, partyId, now)));
   // Placing this job's own held or confirmed place is not asked to leave room it was made without.
   const own =
     window.accept !== undefined && window.accept !== false
@@ -762,7 +822,11 @@ async function bestFit(
     firstDay: null,
     places: [],
   };
-  if (!diary.some((day) => canTake(day, candidate.durationMinutes, 0))) return none;
+  // A job past one working day is placed by its first day here; the rest of its sequence is the
+  // booking check's (`resolverAccepts`), which the caller's `accept` asks.
+  const firstDay = Math.min(candidate.durationMinutes, FULL_DAY_WORK_MINUTES);
+  const evening = window.accept === 'evening';
+  if (!evening && !diary.some((day) => canTake(day, firstDay, 0))) return none;
   // His base joins the table so an empty day is weighed by its whole round trip, as suggestSlots does.
   const base = strategy ? await handymanBase(scope, partyId) : null;
   const drive = await driveMinutes(scope, [...placesOf([...others, candidate]), ...(base ? [base] : [])], {
@@ -780,7 +844,7 @@ async function bestFit(
     if (window.from !== undefined && day.day < window.from) continue;
     if (window.through !== undefined && day.day > window.through) continue;
     if (window.excluded?.includes(day.day)) continue;
-    if (!canTake(day, candidate.durationMinutes, used.get(day.day) ?? 0)) continue;
+    if (!evening && !canTake(day, firstDay, used.get(day.day) ?? 0)) continue;
     // The resolver's room in that half, after the work already booked or held in it.
     if (window.slot && day.freeMinutes[window.slot] < candidate.durationMinutes) continue;
     const packedDay = packedDays.find((item) => item.day === day.day);
@@ -793,11 +857,14 @@ async function bestFit(
         })
       : [];
     const existing = packedDay?.jobs.map(toStop) ?? [];
+    // An evening takes no part of the daytime route: the booking check alone says whether it fits.
     const placed = strategy
       ? insertOrdered(
           order.map((job) => toTimelineStop(job, day.day)),
           {
             ...toTimelineStop(candidate),
+            durationMinutes: firstDay,
+            ...(window.told ? { told: window.told } : {}),
             ...(window.slot ? { withinHalf: window.slot } : {}),
           },
           drive,
@@ -807,7 +874,7 @@ async function bestFit(
       : null;
     const score = strategy
       ? {
-          fits: placed !== null && order.length === existing.length,
+          fits: evening || (placed !== null && order.length === existing.length),
           addedDriveMinutes: placed?.addedDriveMinutes ?? 0,
           aimGapPence: Math.abs(
             order.reduce((sum, job) => sum + job.payPence, 0) + candidate.payPence - settings.dayAimPence,
@@ -907,7 +974,7 @@ export async function packerFits(
   const pays = await paysFor(scope, jobId, partyIds, facts.durationMinutes, settings.dayAimPence);
   const shared = { ...options, deadline: options.deadline ?? routingDeadline() };
   const { onDay, from, through, excluded, slot, accept } = options;
-  const window: PlaceWindow = { onDay, from, through, excluded, slot, accept };
+  const window: PlaceWindow = { onDay, from, through, excluded, slot, accept, told: options.told };
   const strategy = options.strategy ?? (await packerSettings(scope))?.strategy;
   if (!strategy) return fits;
   for (const partyId of partyIds) {

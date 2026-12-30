@@ -168,41 +168,59 @@ export async function suggestPackedTierDays(
     }
   const out: Day[] = [];
   if (!offered.size) return out;
-  // One read of every diary over the offered dates serves every date's order, so the diaries are
-  // loaded and packed once per quote, not once per date.
-  const dates = [...offered.values()].map((entry) => entry.day.date).sort();
-  const placed = (await placesFor(scope, input.jobId, {
-    now,
-    handymen,
-    packer,
-    skipDates: true,
-    window: { from: dates[0], through: dates[dates.length - 1] },
-  }))!;
+  // The placer reads each offered part of the day once (a morning, an afternoon, a whole day), over the
+  // dates offered in it, with the quote's own minutes and the booking check, so a date is priced only
+  // from a place that exact slot passes. One ranking context serves every date.
   const context: PackedContext = {};
+  const parts = new Map<string, Array<{ day: Day; by: Map<string, Day> }>>();
   for (const entry of offered.values()) {
-    const candidates = handymen.filter((h) => entry.by.has(h.partyId));
-    const perDate = new Map<string, BestFit>();
-    for (const h of candidates) {
-      const fit = placed.fits.get(h.partyId);
-      const place = fit?.places.find((p) => p.day === entry.day.date);
-      if (fit)
-        perDate.set(
-          h.partyId,
-          place
-            ? {
-                ...fit,
-                aimGapPence: place.aimGapPence,
-                addedDriveMinutes: place.addedDriveMinutes,
-                bandRank: place.bandRank,
-                firstDay: place.day,
-                places: [place],
-              }
-            : { ...fit, bandRank: null, firstDay: null, places: [] },
-        );
+    const key = entry.day.slot ?? '';
+    parts.set(key, [...(parts.get(key) ?? []), entry]);
+  }
+  for (const [part, entries] of parts) {
+    const dates = entries.map((entry) => entry.day.date).sort();
+    const slot = part === 'am' || part === 'pm' || part === 'full_day' ? part : undefined;
+    const placed = (await placesFor(scope, input.jobId, {
+      now,
+      handymen,
+      packer,
+      context,
+      skipDates: true,
+      window: {
+        from: dates[0],
+        through: dates[dates.length - 1],
+        minutes: input.minutes,
+        accept: slot ?? true,
+        ...(slot === 'am' || slot === 'pm' ? { slot } : {}),
+      },
+    }))!;
+    for (const entry of entries) {
+      // Only a handyman with a place on this very date that passed the fit can be the one it is priced for.
+      const placedOn = new Map<string, BestFit>();
+      for (const h of handymen.filter((h) => entry.by.has(h.partyId))) {
+        const fit = placed.fits.get(h.partyId);
+        const place = fit?.places.find((p) => p.day === entry.day.date);
+        if (fit && place)
+          placedOn.set(h.partyId, {
+            ...fit,
+            aimGapPence: place.aimGapPence,
+            addedDriveMinutes: place.addedDriveMinutes,
+            bandRank: place.bandRank,
+            firstDay: place.day,
+            places: [place],
+          });
+      }
+      const candidates = handymen.filter((h) => placedOn.has(h.partyId));
+      if (!candidates.length) continue;
+      const ordered = await packedOrder(scope, input.jobId, candidates, placedOn, null, now, packer, context);
+      const pick = ordered?.[0]?.partyId ?? candidates[0]!.partyId;
+      const place = placedOn.get(pick)!.places[0]!;
+      out.push({
+        ...entry.by.get(pick)!,
+        addedDriveMinutes: place.addedDriveMinutes,
+        handyman: pick,
+      } as Day);
     }
-    const ordered = await packedOrder(scope, input.jobId, candidates, perDate, null, now, packer, context);
-    const pick = ordered?.[0]?.partyId ?? candidates[0]!.partyId;
-    out.push({ ...entry.by.get(pick)!, handyman: pick } as Day);
   }
   return out.sort((a, b) => a.date.localeCompare(b.date));
 }

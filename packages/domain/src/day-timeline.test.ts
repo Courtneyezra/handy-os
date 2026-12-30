@@ -108,10 +108,19 @@ describe('inserting in order', () => {
     expect(insertOrdered(broken, job('n'), drives({ 'a>b': 60 }), MAX, FULL_WORKING_DAY)).toBeNull();
   });
 
-  it('answers the same whatever order equal places are tried in', () => {
-    const table = drives({});
-    const one = insertOrdered([], job('n'), table, MAX, FULL_WORKING_DAY);
-    expect(one?.position).toBe(0);
-    expect(one?.timeline.finishMinute).toBe(h(10));
+  it('does not call a paid 10:00 to 12:00 window moved on an empty day, whose diary starts at 09:00', () => {
+    const paid = job('w', { paid: true, told: { from: h(10), to: h(12) } });
+    const timeline = walkDay([paid], drives({}), MAX, FULL_WORKING_DAY);
+    expect(timeline.breaches).toEqual([]);
+    expect(timeline.visits[0]!.arriveMinute).toBe(h(10));
+  });
+
+  it('keeps the earlier position of two equal legal insertions', () => {
+    // Before a>b and after b>a cost the same 20 minutes in all; between them the drive is too long.
+    const table = drives({ 'n>a': 10, 'a>b': 10, 'b>n': 10, 'a>n': 30, 'n>b': 30 });
+    const placed = insertOrdered([job('a'), job('b')], job('n'), table, MAX, FULL_WORKING_DAY);
+    expect(placed?.position).toBe(0);
+    expect(placed?.addedDriveMinutes).toBe(10);
+    expect(placed?.timeline.visits.map((v) => v.id)).toEqual(['n', 'a', 'b']);
   });
 });
