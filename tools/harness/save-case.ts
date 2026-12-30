@@ -4,9 +4,9 @@
  * rewriter and the file is scanned with its leftover scan before anything is written.
  */
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { parse as parseYaml, stringify } from 'yaml';
-import { AGENT_TOOLS, SKILL_IDS } from '@handy-os/contracts';
+import { LEAD_TOOLS, SKILL_IDS } from '@handy-os/contracts';
 import type { JourneyInspection } from '../conversations/inspection';
 import { parseCheck, ScenarioFile, SCENARIOS_DIR } from '../conversations/scenario';
 import {
@@ -17,7 +17,6 @@ import {
   nextScenarioNumber,
   rewriteDetails,
   scanForLeftovers,
-  slugOf,
   type Leftover,
 } from './from-bench';
 
@@ -30,6 +29,8 @@ export const TICKS = [
   { id: 'questions', label: 'Too many questions', needs: null },
   { id: 'dropped', label: 'Left the customer waiting', needs: null },
 ] as const;
+/** The tools a pick may name: the lead agent's, the only ones the `tool:` and `no_tool:` checks can see. */
+export const PICKABLE_TOOLS: readonly string[] = LEAD_TOOLS;
 export type TickId = (typeof TICKS)[number]['id'];
 
 const PLAIN_TICK_CHECK: Partial<Record<TickId, string>> = {
@@ -66,8 +67,8 @@ export function checkOfTick(tick: Tick): string {
         : PLAIN_TICK_CHECK[spec.id]!;
   if (spec.needs === 'skill' && !(SKILL_IDS as readonly string[]).includes(tick.value ?? ''))
     throw new SaveRefused('bad_tick', `${spec.label}: pick one of ${SKILL_IDS.join(', ')}`);
-  if (spec.needs === 'tool' && !(AGENT_TOOLS as readonly string[]).includes(tick.value ?? ''))
-    throw new SaveRefused('bad_tick', `${spec.label}: pick one of ${AGENT_TOOLS.join(', ')}`);
+  if (spec.needs === 'tool' && !PICKABLE_TOOLS.includes(tick.value ?? ''))
+    throw new SaveRefused('bad_tick', `${spec.label}: pick one of ${PICKABLE_TOOLS.join(', ')}`);
   parseCheck(text);
   return text;
 }
@@ -75,32 +76,91 @@ export function checkOfTick(tick: Tick): string {
 export interface CustomerTurn {
   at: Date;
   messages: string[];
+  /** The desk sent nothing at this turn: the prefix keeps that as its expectation. */
+  silent?: boolean;
 }
 
 /**
  * What the customer said at each checkpoint of an inspection up to the marked one: the inbound
- * messages that checkpoint added. A checkpoint with none (an event) is no customer turn.
+ * messages that checkpoint added. A checkpoint with none (an event) is no customer turn, and the
+ * marked one must be a customer turn, never the one before it.
  */
 export function customerTurnsUpTo(inspection: JourneyInspection, n: number): CustomerTurn[] {
-  const marked = inspection.checkpoints.find((c) => c.n === n);
-  if (!marked || !marked.state.messages.some((m) => m.direction === 'inbound'))
-    throw new SaveRefused('no_turn', `turn ${n} has no customer message to save`);
   const seen = new Set<string>();
   const turns: CustomerTurn[] = [];
+  let markedIsCustomer = false;
   for (const checkpoint of [...inspection.checkpoints].sort((a, b) => a.n - b.n)) {
     if (checkpoint.n > n) break;
     const fresh = checkpoint.state.messages
       .filter((m) => m.direction === 'inbound' && !seen.has(m.id))
       .sort((a, b) => a.at.localeCompare(b.at));
-    for (const m of fresh) seen.add(m.id);
-    if (fresh.length) turns.push({ at: new Date(fresh[0]!.at), messages: fresh.map((m) => m.body) });
+    const replies = checkpoint.state.messages.filter((m) => m.direction === 'outbound' && !seen.has(m.id));
+    for (const m of checkpoint.state.messages) seen.add(m.id);
+    if (checkpoint.n === n) markedIsCustomer = fresh.length > 0;
+    if (fresh.length)
+      turns.push({ at: new Date(fresh[0]!.at), messages: fresh.map((m) => m.body), silent: !replies.length });
   }
+  if (!markedIsCustomer) throw new SaveRefused('no_turn', `turn ${n} has no customer message to save`);
   return turns;
+}
+
+type RawTurn = Record<string, unknown> & { customer?: string[]; expect?: { checks?: string[] } };
+/** A scripted journey's own turns and setup up to the marked one: photos, events and notes kept. */
+export interface Replay {
+  setup: Record<string, unknown>;
+  turns: RawTurn[];
+}
+
+/** What the customer said at each checkpoint up to `n`, as the bodies it added; an event adds none. */
+export function inboundByCheckpoint(inspection: JourneyInspection, n: number): string[][] {
+  const seen = new Set<string>();
+  return [...inspection.checkpoints]
+    .sort((a, b) => a.n - b.n)
+    .filter((c) => c.n <= n)
+    .map((c) => {
+      const fresh = c.state.messages
+        .filter((m) => m.direction === 'inbound' && !seen.has(m.id))
+        .sort((a, b) => a.at.localeCompare(b.at));
+      for (const m of c.state.messages) seen.add(m.id);
+      return fresh.map((m) => m.body);
+    });
+}
+
+/**
+ * The turns of a golden scenario's path (0 is main, then each branch) that were played up to the marked
+ * checkpoint, as the file writes them. A turn the run skipped (`if_asked`, when it was not asked) is not
+ * one of them, which is why the checkpoints are read: they say what the customer actually said.
+ */
+export function replayOfJourney(raw: unknown, path: number, bodies: string[][]): Replay {
+  const file = raw as {
+    setup: Record<string, unknown>;
+    turns: RawTurn[];
+    branches?: { from_turn: number; turns: RawTurn[]; open_cases?: unknown }[];
+  };
+  const branch = path > 0 ? file.branches?.[path - 1] : undefined;
+  if (path > 0 && !branch) throw new SaveRefused('no_turn', `the journey has no path ${path}`);
+  const turns = branch ? [...file.turns.slice(0, branch.from_turn), ...branch.turns] : file.turns;
+  const played: RawTurn[] = [];
+  let at = 0;
+  for (const said of bodies) {
+    while (turns[at]?.if_asked && (turns[at]!.customer ?? []).join('\n') !== said.join('\n')) at++;
+    const t = turns[at++];
+    if (!t) throw new SaveRefused('no_turn', 'the journey has fewer turns than the chat');
+    played.push(t);
+  }
+  if (!played.at(-1)?.customer)
+    throw new SaveRefused('no_turn', 'the marked turn has no customer message to save');
+  return {
+    setup: branch?.open_cases ? { ...file.setup, open_cases: branch.open_cases } : file.setup,
+    turns: played,
+  };
 }
 
 export interface MarkBad {
   /** The customer's turns up to and including the marked one. */
   turns: CustomerTurn[];
+  /** Where the source is a scripted journey: its own setup and turns, so photos and events replay. */
+  replay?: Replay;
   /** What went wrong. Required. */
   note: string;
   /** What a good reply says, one bubble to a line. Optional. */
@@ -148,36 +208,54 @@ export function buildCase(
   const words = (text: string) => rewrite(text, state).replace(/\s+/g, ' ').trim();
   const number = nextScenarioNumber(dir);
   const first = input.turns[0]!;
-  const slug = slugOf(first.messages.join(' '));
-  const id = `${number}-${slug}`;
+  // The id never carries chat words: a name or contact detail in the first message must not reach a file name.
+  const id = `${number}-marked-bad`;
   const markedChecks = [
     ...new Set([...HOUSE_TURN_CHECKS, ...ticked, `note:${JSON.stringify(words(note).replace(/"/g, "'"))}`]),
   ];
   const sample = (input.goodReply ?? '').split('\n').map(words).filter(Boolean);
+  const markedExpect = { ...(sample.length ? { sample } : {}), checks: markedChecks };
 
-  const turns = input.turns.map((t, i) => {
-    const last = i === input.turns.length - 1;
-    const gap = i ? t.at.getTime() - input.turns[i - 1]!.at.getTime() : 0;
-    return {
-      customer: t.messages.map(words),
-      media: [],
-      ...(gap > 3_600_000 ? { note: `clock ${londonIso(t.at)}` } : {}),
-      expect: last
-        ? { ...(sample.length ? { sample } : {}), checks: markedChecks }
-        : { checks: HOUSE_TURN_CHECKS },
-    };
-  });
+  const turns = input.replay
+    ? input.replay.turns.map((t, i, all) => {
+        const last = i === all.length - 1;
+        if (last) return { ...t, customer: t.customer!.map(words), expect: markedExpect };
+        const silent = t.expect?.checks?.includes('silent');
+        return t.customer
+          ? {
+              ...t,
+              customer: t.customer.map(words),
+              expect: { checks: silent ? ['silent'] : HOUSE_TURN_CHECKS },
+            }
+          : { ...t, expect: { checks: t.expect?.checks ?? [] } };
+      })
+    : input.turns.map((t, i) => {
+        const gap = i ? t.at.getTime() - input.turns[i - 1]!.at.getTime() : 0;
+        return {
+          customer: t.messages.map(words),
+          media: [],
+          ...(gap > 3_600_000 ? { note: `clock ${londonIso(t.at)}` } : {}),
+          expect:
+            i === input.turns.length - 1
+              ? markedExpect
+              : { checks: t.silent ? ['silent'] : HOUSE_TURN_CHECKS },
+        };
+      });
+  const setup = input.replay?.setup ?? {
+    clock: londonIso(new Date(Math.floor(first.at.getTime() / 1000) * 1000)),
+    customer: { name: 'Test Customer', phone: `+447700900${String(500 + ((number - 200) % 500))}` },
+    open_cases: [],
+    handyman_claimed: false,
+  };
+  const firstWords = input.replay
+    ? (input.replay.turns[0]!.customer?.join(' ') ?? '')
+    : first.messages.join(' ');
   const scenario = {
     id,
-    title: `Marked bad on the playground: ${words(first.messages.join(' ')).slice(0, 60)}`,
+    title: `Marked bad on the playground: ${words(firstWords).slice(0, 60)}`,
     rulings: [],
-    sources: [`playground:turn-${input.turns.length}`],
-    setup: {
-      clock: londonIso(new Date(Math.floor(first.at.getTime() / 1000) * 1000)),
-      customer: { name: 'Test Customer', phone: `+447700900${String(500 + ((number - 200) % 500))}` },
-      open_cases: [],
-      handyman_claimed: false,
-    },
+    sources: [`playground:turn-${turns.length}`],
+    setup,
     turns,
     global_checks: HOUSE_GLOBAL,
     judge: JUDGE,
@@ -202,7 +280,10 @@ export function buildCase(
     { path: join(dir, `${id}.yaml`), text: yamlText },
     { path: join(dir, `${id}.md`), text: md },
   ];
-  const leftovers = files.flatMap((f) => scanForLeftovers(decodedOutput(f)));
+  const leftovers = files.flatMap((f) => [
+    ...scanForLeftovers(decodedOutput(f)),
+    ...scanForLeftovers(basename(f.path)),
+  ]);
   if (leftovers.length)
     throw new SaveRefused(
       'leftovers',
@@ -226,22 +307,21 @@ export interface CaseRow {
   turns: number;
 }
 
-/** Every case the playground saved in the folder, by the source it carries. */
+/** Every case the playground saved in the folder, by its file name; one damaged file is one unreadable row. */
 export function listCases(dir = SCENARIOS_DIR): CaseRow[] {
   if (!existsSync(dir)) return [];
   return readdirSync(dir)
-    .filter((f) => /^\d+-.*\.yaml$/.test(f))
-    .flatMap((f) => {
-      const raw = parseYaml(readFileSync(join(dir, f), 'utf8')) as { sources?: unknown } | null;
-      if (!Array.isArray(raw?.sources) || !raw.sources.some((s) => String(s).startsWith('playground:')))
-        return [];
-      const parsed = ScenarioFile.safeParse(raw);
+    .filter((f) => /^\d+-marked-bad\.yaml$/.test(f))
+    .map((f): CaseRow => {
       const id = f.replace(/\.yaml$/, '');
-      return [
-        parsed.success
-          ? { id, title: parsed.data.title, state: 'saved' as const, turns: parsed.data.turns.length }
-          : { id, title: id, state: 'unreadable' as const, turns: 0 },
-      ];
+      try {
+        const parsed = ScenarioFile.safeParse(parseYaml(readFileSync(join(dir, f), 'utf8')));
+        return parsed.success
+          ? { id, title: parsed.data.title, state: 'saved', turns: parsed.data.turns.length }
+          : { id, title: id, state: 'unreadable', turns: 0 };
+      } catch {
+        return { id, title: id, state: 'unreadable', turns: 0 };
+      }
     })
     .sort((a, b) => a.id.localeCompare(b.id, 'en', { numeric: true }));
 }

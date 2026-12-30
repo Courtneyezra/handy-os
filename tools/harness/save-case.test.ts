@@ -4,19 +4,20 @@
  */
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { parse as parseYaml } from 'yaml';
 import { afterEach, describe, expect, it } from 'vitest';
 import { resetSpendMeterForTests } from '@handy-os/agents';
 import { conversationsMain } from '../conversations/cli';
 import type { JourneyInspection } from '../conversations/inspection';
-import { ScenarioFile } from '../conversations/scenario';
+import { ScenarioFile, SCENARIOS_DIR } from '../conversations/scenario';
 import { EMAIL, LANDLINE, MOBILE, NAME, ORIGINALS, POSTCODE } from './from-bench.fixtures';
 import {
   buildCase,
   checkOfTick,
   customerTurnsUpTo,
   listCases,
+  replayOfJourney,
   saveCase,
   SaveRefused,
   TICKS,
@@ -130,9 +131,30 @@ describe('the saved scenario', () => {
     expect(listCases(dir)).toEqual([expect.objectContaining({ id: saved.id, state: 'saved', turns: 2 })]);
   });
 
-  it('keeps the first turns only: nothing after the marked turn is saved', () => {
-    const cut = mark({ turns: mark().turns.slice(0, 1) });
-    expect(ScenarioFile.parse(parseYaml(buildCase(cut, place()).files[0]!.text)).turns).toHaveLength(1);
+  it('names the case without any chat word, so a contact detail in the first message never reaches a file name', () => {
+    const saved = buildCase(
+      mark({ turns: [{ at: at('2026-10-23T09:15:00.000Z'), messages: [`${EMAIL} ${POSTCODE}`] }] }),
+      place(),
+    );
+    expect(saved.id).toMatch(/^\d+-marked-bad$/);
+    expect(saved.files.map((f) => basename(f.path))).toEqual([`${saved.id}.yaml`, `${saved.id}.md`]);
+    expect(saved.files[1]!.text).not.toMatch(/sarah|NG7 2RD/i);
+  });
+
+  it('keeps the source silence in the prefix and house reply checks where a reply was owed', () => {
+    const saved = buildCase(
+      mark({
+        turns: [
+          { at: at('2026-10-23T09:15:00.000Z'), messages: ['stop'], silent: true },
+          { at: at('2026-10-23T09:16:00.000Z'), messages: ['hello'], silent: false },
+          { at: at('2026-10-23T09:17:00.000Z'), messages: ['again'] },
+        ],
+      }),
+      place(),
+    );
+    const turns = parseYaml(saved.files[0]!.text).turns;
+    expect(turns[0].expect.checks).toEqual(['silent']);
+    expect(turns[1].expect.checks).toContain('one_reply');
   });
 
   const message = (id: string, direction: string, body: string, time: string) => ({
@@ -180,18 +202,32 @@ describe('the saved scenario', () => {
       ['wall mount', 'tv please'],
     ]);
     expect(customerTurnsUpTo(inspection, 1).map((t) => t.messages)).toEqual([['Hi']]);
+    expect(customerTurnsUpTo(inspection, 3).map((t) => t.silent)).toEqual([false, true]);
     expect(refusal(() => customerTurnsUpTo(inspection, 9)).reason).toBe('no_turn');
+    // Checkpoint 2 added no customer message: marking it must not save the turn before it.
+    expect(refusal(() => customerTurnsUpTo(inspection, 2)).reason).toBe('no_turn');
   });
 });
 
-// Acceptance 2, at the gate tier: the runner reaches the marked turn.
-it('plays at the gate tier (scripted models) and reaches the marked turn with its checks', async () => {
+// Acceptance 2, at the gate tier: the runner reaches the marked turn and the ticked check decides it.
+it('plays at the gate tier (scripted models): the ticked skill fails where the desk used another and passes where it acted', async () => {
   const root = place();
   const scenarios = join(root, 'scenarios');
   mkdirSync(scenarios);
-  saveCase(mark({ ticks: [{ id: 'dropped' }] }), scenarios);
+  const journey = parseYaml(readFileSync(join(SCENARIOS_DIR, '01-two-jobs-has-parts.yaml'), 'utf8'));
+  const said = [
+    ['Hi'],
+    ['Can I get a quote for a few jobs please', 'I need a tv putting on a wall and a ring doorbell fitting'],
+  ];
+  const markWith = (skill: string) =>
+    saveCase(
+      mark({ replay: replayOfJourney(journey, 0, said), ticks: [{ id: 'wrong_skill', value: skill }] }),
+      scenarios,
+    ).id;
+  const bad = markWith('money');
+  const corrected = markWith('scoping');
   let dir = '';
-  const exit = await conversationsMain(['--fake', '--dir', scenarios], {
+  await conversationsMain(['--fake', '--dir', scenarios], {
     guardDir: join(root, 'guard'),
     outputRoot: root,
     log: (line) => {
@@ -199,16 +235,23 @@ it('plays at the gate tier (scripted models) and reaches the marked turn with it
     },
   });
   const report = JSON.parse(readFileSync(join(dir, 'report.json'), 'utf8')) as {
-    scenarios: { paths: { error: string | null; turns: { checks: { check: string }[] }[] }[] }[];
+    scenarios: {
+      id: string;
+      paths: { error: string | null; turns: { checks: { check: string; pass: boolean }[] }[] }[];
+    }[];
   };
-  const path = report.scenarios[0]!.paths[0]!;
-  expect(path.error).toBeNull();
-  expect(path.turns).toHaveLength(2);
-  expect(path.turns[1]!.checks.map((c) => c.check)).toEqual(
-    expect.arrayContaining(['not_dropped', 'max_questions:1']),
-  );
-  expect([0, 1]).toContain(exit);
-}, 180_000);
+  const turns = (id: string) => report.scenarios.find((s) => s.id === id)!.paths[0]!.turns;
+  for (const id of [bad, corrected]) {
+    expect(turns(id)).toHaveLength(2);
+    expect(turns(id)[0]!.checks.every((c) => c.pass)).toBe(true);
+  }
+  const failed = (id: string) =>
+    turns(id)[1]!
+      .checks.filter((c) => !c.pass)
+      .map((c) => c.check);
+  expect(failed(bad)).toEqual(['skill:money']);
+  expect(failed(corrected)).toEqual([]);
+}, 300_000);
 
 // Acceptance 3: from-bench's rewriter and leftover scan.
 describe('invented details', () => {
@@ -263,7 +306,7 @@ it('lists only the cases the playground saved, with their state', () => {
   writeFileSync(join(dir, '01-other.yaml'), 'id: 01-other\nsources: [data:x]\n');
   const first = saveCase(mark(), dir);
   const second = saveCase(mark({ note: 'Second one.' }), dir);
-  writeFileSync(join(dir, `${second.id}.yaml`), 'sources: [playground:turn-1]\nid: broken\n');
+  writeFileSync(join(dir, `${second.id}.yaml`), 'turns: [');
   expect(listCases(dir)).toEqual([
     expect.objectContaining({ id: first.id, state: 'saved' }),
     expect.objectContaining({ id: second.id, state: 'unreadable' }),

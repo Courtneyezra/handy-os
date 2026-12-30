@@ -173,7 +173,7 @@
         color: var(--mut);
         padding: 2px 4px;
       }
-      form {
+      #form {
         display: flex;
         gap: 6px;
         padding: 8px;
@@ -364,6 +364,8 @@
         width: calc(100% - 32px);
         border: 1px solid var(--line);
         border-radius: 10px;
+        max-height: 90vh;
+        overflow: auto;
       }
       #markDialog label,
       #markDialog fieldset {
@@ -482,7 +484,7 @@
         </div>
       </section>
     </div>
-    <dialog id="markDialog"></dialog>
+    <dialog id="markDialog" aria-label="Mark a turn bad"></dialog>
     <script type="module" src="./chat.ts"></script>
   </body>
 </html>

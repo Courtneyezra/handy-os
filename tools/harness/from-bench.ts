@@ -502,7 +502,7 @@ const londonWords = (at: Date) =>
     minute: '2-digit',
   }).format(at);
 
-export const slugOf = (text: string) =>
+const slugOf = (text: string) =>
   text
     .toLowerCase()
     .replace(/\[[^\]]*\]|https?:\/\/\S+/g, ' ')

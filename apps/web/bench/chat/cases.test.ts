@@ -22,12 +22,14 @@ it('offers Mark bad on every turn the customer spoke in', () => {
     readFileSync(join(__dirname, 'fixtures', 'multi-job-quote.json'), 'utf8'),
   ) as RecordedInspection;
   const turns = turnsOf(recorded);
-  document.body.innerHTML = renderTurns(turns);
+  document.body.innerHTML = renderTurns(turns, '{"phone":"+447700900123"}');
   const marks = Array.from(document.querySelectorAll<HTMLElement>('[data-mark]'));
   expect(marks.map((m) => m.dataset.mark)).toEqual(
     turns.filter((t) => t.customer.length).map((t) => String(t.n)),
   );
   expect(marks.length).toBeGreaterThan(0);
+  // The chat is bound to the card, so switching customer or path before a refresh cannot change what is saved.
+  expect(marks.every((m) => m.dataset.source === '{"phone":"+447700900123"}')).toBe(true);
 });
 
 it('asks what went wrong as a required field, with a pick beside each tick that needs one', () => {
