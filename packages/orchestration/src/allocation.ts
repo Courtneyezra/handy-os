@@ -107,8 +107,8 @@ export interface PackedHandyman {
 /** What a ranking reads besides the fits (home history, fairness, bars); a caller ranking many dates for one handyman set keeps it. */
 export type PackedContext = {
   atHome?: string | null;
-  lastGiven?: Map<string, Date | null>;
-  bars?: Map<string, Date | null>;
+  lastGiven?: Map<string | null, Date | null>;
+  bars?: Map<string | null, Date | null>;
 };
 
 /**
