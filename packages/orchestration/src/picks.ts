@@ -1815,6 +1815,19 @@ async function nextOwnerReachable(
         )
     ).map((row) => row.partyId),
   );
+  // The reposted claim is taken from the job's Feed post: with none live nobody could claim it.
+  const [live] = await scope.tx
+    .select({ id: feedPosts.id })
+    .from(feedPosts)
+    .where(
+      and(
+        eq(feedPosts.businessId, scope.businessId),
+        eq(feedPosts.jobId, claim.jobId),
+        eq(feedPosts.kind, 'job'),
+        eq(feedPosts.status, 'live'),
+      ),
+    );
+  if (!live) return false;
   const packer = await packerSettings(scope);
   for (const { partyId } of await eligibleHandymen(scope, claim.jobId, now)) {
     if (partyId === leaving || gaveBack.has(partyId)) continue;
