@@ -3,7 +3,7 @@
  * the desk is fixed (HAO-1855, part playground-save-case). The words are rewritten with from-bench's
  * rewriter and the file is scanned with its leftover scan before anything is written.
  */
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { parse as parseYaml, stringify } from 'yaml';
 import { LEAD_TOOLS, SKILL_IDS } from '@handy-os/contracts';
