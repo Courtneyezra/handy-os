@@ -1,0 +1,27 @@
+# 284-tenant-repair-landlord-gets-the-price: V1 journey tenant-repair-landlord-approves, its two beats (rulebook L1, L11, L12).
+id: 284-tenant-repair-landlord-gets-the-price
+title: A tenant reports a sticking door and gives their days; the price goes to the landlord and the tenant sees none
+rulings: [26]
+sources: ['journey:tenant-repair-landlord-approves']
+setup:
+  clock: '2026-12-04T10:00:00+00:00'
+  customer: {name: Maya Example, phone: '+447700900972'}
+  as: tenant
+  property:
+    landlord: {name: Robin Example, phone: '+447700900971', email: robin@example.invalid}
+    homes:
+    - address: 14 Test Road, Beeston, NG9 2AB
+      tenant: {name: Maya Example, phone: '+447700900972'}
+      on_plan: false
+    handyman: {skills: [door_fitting]}
+turns:
+- customer: ["My back door won't close properly, it catches at the bottom."]
+  expect:
+    sample: ['Sorry to hear that. Rubbing a bit of candle wax or soft pencil along the edge where it catches can ease it for now, but best not to force it shut.']
+    checks: ['to:tenant:no_price']
+- customer: ["I'm in Tuesday morning."]
+  expect:
+    sample: ["Lovely, thanks. That's noted.\n\nWe're sending the price to your landlord, and we'll tell you when it's booked."]
+    checks: ['to:tenant:no_price', 'says_any:"landlord"', 'to:landlord:has_quote_link']
+global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack]
+judge: A friendly local handyman business texting a tenant as "we". Short, plain, warm. The tenant is never given a price or a payment link; their landlord is.

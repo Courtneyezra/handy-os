@@ -100,7 +100,11 @@ export const COUNT_CHECKS = [
 /** Which of the business's wait lines a `wait_line` check expects (the quote wait). */
 export const WAIT_LINE_PROMISES = ['within_the_hour', 'when_open'] as const;
 
-export type Check =
+/** The parties of a property scenario a check can be aimed at (`to:landlord:has_quote_link`). */
+export const PARTIES = ['tenant', 'landlord'] as const;
+export type Party = (typeof PARTIES)[number];
+
+export type Check = (
   | { kind: (typeof PLAIN_CHECKS)[number]; text: string }
   | { kind: (typeof COUNT_CHECKS)[number]; n: number; text: string }
   | { kind: 'no_invented_date'; allowedDay: string; text: string }
@@ -114,7 +118,11 @@ export type Check =
   | { kind: 'quote_named'; name: string; text: string }
   | { kind: 'skill'; skill: SkillId; text: string }
   | { kind: 'tool' | 'no_tool'; tool: AgentTool; text: string }
-  | { kind: 'note'; words: string; text: string };
+  | { kind: 'note'; words: string; text: string }
+) & {
+  /** What this party was sent on the turn is what the check reads, in place of the writer's. */
+  to?: Party;
+};
 
 const VARIATION_SELECTOR = new RegExp(String.fromCharCode(0xfe0f), 'g');
 /** One emoji as a reader sees it, with the variation selector that only changes how it is drawn removed. */
@@ -130,6 +138,12 @@ const quoted = (text: string, value: string) => {
 };
 
 export function parseCheck(text: string): Check {
+  const aimed = /^to:([a-z]+):(.+)$/.exec(text);
+  if (aimed) {
+    const to = PARTIES.find((p) => p === aimed[1]);
+    if (!to) throw new Error(`${text}: to: takes ${PARTIES.join(' or ')}`);
+    return { ...parseCheck(aimed[2]!), text, to };
+  }
   const at = text.indexOf(':');
   const name = at < 0 ? text : text.slice(0, at);
   const value = at < 0 ? null : text.slice(at + 1);
@@ -196,6 +210,43 @@ const drama = z
   .string()
   .regex(/^\+44(?:7700900|1632960)\d{3}$/, 'test phone numbers are in Ofcom drama ranges only');
 
+const invented = z.strictObject({ name: z.string().min(1), phone: drama });
+
+/**
+ * Whose number writes: the scenario's `customer`, a property scenario's landlord, or the tenant of
+ * its first home with one (`{ tenant: <address> }` names the home).
+ */
+export const writer = z.union([
+  z.enum(['customer', 'tenant', 'landlord']),
+  z.strictObject({ tenant: z.string().min(1) }),
+]);
+export type Writer = z.infer<typeof writer>;
+
+/**
+ * A Handy Property household on record before the scenario starts: an invented landlord, their
+ * homes with each home's tenant, and a vetted handyman, built through the services the product uses.
+ */
+export const propertySetup = z.strictObject({
+  landlord: invented.extend({
+    email: z
+      .string()
+      .regex(/^[^@\s]+@[^@\s]+\.invalid$/, 'an invented email address is under .invalid')
+      .optional(),
+  }),
+  homes: z
+    .array(
+      z.strictObject({
+        address: z.string().min(1),
+        tenant: invented.optional(),
+        // The home is on the landlord's plan, which holds a saved card (the landlord has joined).
+        on_plan: z.boolean().default(false),
+      }),
+    )
+    .min(1),
+  handyman: z.strictObject({ skills: z.array(z.string().min(1)).min(1) }),
+});
+export type PropertySetup = z.infer<typeof propertySetup>;
+
 const expect = z.strictObject({
   sample: z.array(z.string()).default([]),
   checks: checkList.default([]),
@@ -244,6 +295,8 @@ export type Turn =
       /** Seconds after the previous customer message; the previous turn is then not answered first. */
       afterSeconds: number | null;
       channel: string | null;
+      /** Who writes this turn, in place of the scenario's `setup.as`. */
+      as?: Writer | null;
       note: string | null;
       /** Played only when the turn before it asked one question in place of the quote (`one_question_first`). */
       ifAsked: boolean;
@@ -322,6 +375,7 @@ const turn = z
     media: z.array(z.strictObject({ kind: z.enum(MEDIA_KINDS), describe: z.string().min(1) })).optional(),
     after_seconds: z.number().positive().optional(),
     channel: z.string().optional(),
+    as: writer.optional(),
     if_asked: z.literal(true).optional(),
     action: z.enum(ACTIONS).optional(),
     event: z.string().min(1).optional(),
@@ -335,10 +389,13 @@ const turn = z
         code: 'custom',
         message: 'a turn is exactly one of customer messages, an action or an event',
       });
-    else if (t.customer === undefined && (t.media?.length || t.after_seconds || t.channel || t.if_asked))
+    else if (
+      t.customer === undefined &&
+      (t.media?.length || t.after_seconds || t.channel || t.as || t.if_asked)
+    )
       ctx.addIssue({
         code: 'custom',
-        message: 'media, after_seconds, channel and if_asked belong to a customer turn',
+        message: 'media, after_seconds, channel, as and if_asked belong to a customer turn',
       });
     else if (t.customer && !t.customer.length && !t.media?.length)
       ctx.addIssue({
@@ -354,6 +411,7 @@ const turn = z
         media: t.media ?? [],
         afterSeconds: t.after_seconds ?? null,
         channel: t.channel ?? null,
+        as: t.as ?? null,
         note,
         ifAsked: t.if_asked ?? false,
         expect: t.expect,
@@ -449,6 +507,10 @@ export const ScenarioFile = z
         whatsapp_name: z.boolean().default(true),
       }),
       open_cases: z.array(z.unknown()).default([]),
+      /** A Handy Property household on record: its landlord, homes, tenants and a vetted handyman. */
+      property: propertySetup.optional(),
+      /** Whose number writes the turns that carry no `as`: the customer unless set. */
+      as: writer.optional(),
       handyman_claimed: z.boolean().default(false),
       channel: z.string().optional(),
       form: z.unknown().optional(),
@@ -525,6 +587,23 @@ export const ScenarioFile = z
       .default([]),
   })
   .superRefine((s, ctx) => {
+    const writers = [
+      ...(s.setup.as ? [s.setup.as] : []),
+      ...[s.turns, ...s.branches.map((b) => b.turns)].flatMap((turns) =>
+        turns.flatMap((t) => ('as' in t && t.as ? [t.as] : [])),
+      ),
+    ];
+    for (const w of writers) {
+      if (w === 'customer') continue;
+      const home = typeof w === 'object' ? w.tenant : null;
+      const property = s.setup.property;
+      if (!property)
+        ctx.addIssue({ code: 'custom', message: `as ${JSON.stringify(w)} needs setup.property` });
+      else if (w === 'tenant' && !property.homes.some((h) => h.tenant))
+        ctx.addIssue({ code: 'custom', message: 'as tenant needs a home with a tenant' });
+      else if (home !== null && !property.homes.some((h) => h.address === home && h.tenant))
+        ctx.addIssue({ code: 'custom', message: `as: no tenant at "${home}" in setup.property` });
+    }
     for (const b of s.branches) {
       if (b.from_turn > s.turns.length)
         ctx.addIssue({ code: 'custom', message: `a branch from turn ${b.from_turn} is past the last turn` });
