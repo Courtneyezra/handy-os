@@ -489,10 +489,11 @@ describe('the check after a job is done', () => {
         outcome: 'skipped',
         reason: 'claim_unsent',
       });
-      // A replay finds both keys failed and sends nothing: still terminal, still one recovery card.
-      const sends = providers.messaging.sent.length;
+      // The provider recovers before the replay, so a fresh attempt would go out and show here: a replay finds
+      // both keys failed and sends nothing.
+      providers.messaging.stopFailing('whatsapp', phone);
       expect(await ask(since(0.3))).toBe('undelivered');
-      expect(providers.messaging.sent.length).toBe(sends);
+      expect(questionWires()).toHaveLength(0);
       expect((await unsentCards()).map((c) => c.resolution ?? 'open').sort()).toEqual(['cleared', 'open']);
       expect(await waiting(since(1))).toBe(false);
     });
@@ -1101,6 +1102,31 @@ describe('a complaint passed to the handyman', () => {
         await writesIn('Yes, it has.', at);
         await work(at);
       };
+
+      it('settles a question whose replacement failed too as undelivered through the queue: no retries to exhaustion, no holding line, one recovery card, no second question', async () => {
+        await writesIn(
+          'Could you open a workmanship claim if the tap is covered for parts and leaks heavily again this year?',
+          since(0),
+        );
+        providers.messaging.failNext('whatsapp', phone, 131049);
+        // Each pass is one more try for the queue; five is more than its attempts to exhaustion.
+        for (let pass = 1; pass <= 5; pass++) await work(since(pass));
+        // The provider recovers: a fresh send, or a holding line, would now reach her and show here.
+        providers.messaging.stopFailing('whatsapp', phone);
+        await work(since(8));
+        expect(providers.messaging.sent.filter((wire) => wire.body === CLAIM_QUESTION)).toHaveLength(0);
+        const jobs = await t.admin<{ type: string }>(
+          `select type from queue.jobs where business_id = $1 and type in ('desk.holding_line', 'desk.inbound_recovery_due')`,
+          [business.businessId],
+        );
+        expect(jobs).toEqual([]);
+        const cards = await t.admin<{ resolution: string | null }>(
+          `select resolution from exceptions where business_id = $1 and public_key like 'message_unsent:%'`,
+          [business.businessId],
+        );
+        expect(cards.map((c) => c.resolution ?? 'open').sort()).toEqual(['cleared', 'open']);
+        expect(await readAsComplaint()).toBe(0);
+      });
 
       it('is a claim only when the question named her newest message by its place on the record, sent in the same instant as another', async () => {
         const first = await twoInOneInstant();

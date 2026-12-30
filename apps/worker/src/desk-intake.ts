@@ -355,7 +355,7 @@ export type TurnRow = typeof turns.$inferSelect;
 
 /**
  * What the intake settles when the guarantee question did not go: nothing, once it was sent. It is settled as
- * asked only after it went. A send no provider took is thrown so the queue retries it; a hold, an opt-out or a
+ * asked only after it went. A first send no provider took is thrown so the queue retries it under the second key; a failed replacement is terminal (`undelivered`), owned by the unsent card the gate raised; a hold, an opt-out or a
  * failure the provider reported after taking it is honoured and leaves no question waiting; one still in flight is
  * settled as unsettled and left to the gate.
  */
@@ -366,7 +366,7 @@ export function claimQuestionUnsent(
   if (went === 'sent') return null;
   // Not settled: the gate's own reconciliation settles it, and the question's sent turn opens the wait then.
   if (went === 'in_flight') return { outcome: 'skipped', reason: 'claim_unsettled' };
-  // Never taken by a provider: thrown so the queue retries it, and the retry sends under the question's second key.
+  // First send never taken by a provider: thrown so the queue retries it, and the retry sends under the question's second key.
   if (went === 'failed') throw new Error('the guarantee question did not send');
   return { outcome: 'skipped', reason: 'claim_unsent' };
 }

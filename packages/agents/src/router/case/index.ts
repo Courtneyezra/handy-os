@@ -257,10 +257,13 @@ const RE_FUTURE_TIMING =
 
 const isPossibleFault = (clause: string): boolean => {
   if (RE_FAULT_MODAL.test(clause)) return true;
-  // The last fault word is the predicate; an earlier one is only a describing word ("the cracked seal"), and
-  // timing before the predicate dates something else ("you are coming to inspect next month").
+  // The predicate is the last fault word that is not describing a noun ("the cracked seal", "around the cracked
+  // base"); timing counts only after it, so a visit dated next month does not date the fault it follows.
   const faults = [...clause.matchAll(new RegExp(RE_FINISHED_WORK_FAULT.source, 'gi'))];
-  const fault = faults[faults.length - 1];
+  const predicates = faults.filter(
+    (f) => !/\b(?:the|a|an|my|our|its|this|that|these|those|any|some)\s+$/i.test(clause.slice(0, f.index)),
+  );
+  const fault = predicates[predicates.length - 1] ?? faults[0];
   return !!fault && RE_FUTURE_TIMING.test(clause.slice(fault.index));
 };
 
@@ -290,8 +293,20 @@ const CONDITION = /\b(?:if|in case|should|unless|whenever)\b[^,;.?]*/gi;
 const RE_OWN_SUBJECT = /^\s*(?:it|they|there|i|we)\b/i;
 const RE_FINITE_VERB =
   /\b(?:is|are|was|were|has|have|had|does|did|got|gets|keeps|started|starts|began|begins|came|comes)\b|n['’]t\b|\b\w+ed\b/i;
-const statesOwnPredicate = (clause: string): boolean =>
-  RE_OWN_SUBJECT.test(clause) || RE_FINITE_VERB.test(clause);
+const RE_AUXILIARY =
+  /\b(?:is|are|was|were|has|have|had|does|did|got|gets|keeps|started|starts|began|begins|came|comes)\b|n['’]t\b/i;
+// A pronoun and a word after it, anywhere in the clause ("every time I wash"), is a clause of its own.
+const RE_NESTED_CLAUSE = /\b(?:i|we|you|it|they)\s+\w+/i;
+const RE_LEADING_DETERMINER = /^\s*(?:(?:the|a|an|my|our|some|any|these|those|this|that)\s+)?/i;
+function statesOwnPredicate(clause: string): boolean {
+  if (RE_OWN_SUBJECT.test(clause) || RE_NESTED_CLAUSE.test(clause)) return true;
+  const rest = clause.replace(RE_LEADING_DETERMINER, '');
+  // A clause that opens on the fault word is a noun phrase ("cracked tiles", "the peeling") unless an auxiliary
+  // follows; its -ed ending is no verb there. Elsewhere, a subject before it makes the -ed word a verb ("the seal peeled").
+  return new RegExp(`^(?:${RE_FINISHED_WORK_FAULT.source})`, 'i').test(rest)
+    ? RE_AUXILIARY.test(rest)
+    : RE_FINITE_VERB.test(rest);
+}
 
 const FAULT_PHRASES = new RegExp(RE_FINISHED_WORK_FAULT.source, 'gi');
 
@@ -336,8 +351,15 @@ function faultReadingOf(text: string): FaultReading {
 /** Her answer's sentences that report or deny: a question about cover ("are leaks covered?") does neither. */
 const statementsOf = (text: string): string =>
   sentencesOf(text)
-    .filter((s) => !s.trim().endsWith('?'))
+    .map((s) => (s.trim().endsWith('?') ? beforeQuestion(s) : s))
+    .filter(Boolean)
     .join(' ');
+
+/** What a sentence says before its question opens ("Yes, it has; is it covered?" says "Yes, it has"); nothing where it opens at its start. */
+function beforeQuestion(sentence: string): string {
+  const at = questionOpening(sentence);
+  return at > 0 ? sentence.slice(0, at) : '';
+}
 
 /**
  * Whether the fault happened, as her answer to the one question says it: a report outranks any denial or
@@ -761,8 +783,7 @@ async function readRoute(
     isUnclearClaimOnFinishedWork(input.text) &&
     !isClaimOnFinishedWork(
       sentencesOf(input.text)
-        .flatMap((sentence) => sentence.split(';'))
-        .filter((part) => !isUnclearClaimOnFinishedWork(part))
+        .map((sentence) => (isUnclearClaimOnFinishedWork(sentence) ? beforeQuestion(sentence) : sentence))
         .join(' '),
     );
   const guaranteeClaim =

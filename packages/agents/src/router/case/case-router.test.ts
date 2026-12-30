@@ -2868,7 +2868,7 @@ describe('finished jobs under guarantee beside the open cases', () => {
         'Could you open a workmanship claim if the tap is covered for parts and leaks heavily again this year?',
       ),
     ).toMatchObject({ caseId: 'case:tap', claimClarify: true });
-    // A denial about the other job is no denial of the bath's question: it still starts its claim there.
+    // A plain report on the other job, while the bath's question waits, is its own claim there, not an answer to the bath's.
     expect(
       await route({ intent: 'post_job', case_id: 'case:tap' }, {}, 'The tap you fitted is leaking'),
     ).toMatchObject({ intent: 'complaint', caseId: 'case:tap' });
@@ -2891,6 +2891,39 @@ describe('finished jobs under guarantee beside the open cases', () => {
       await routeOf('No, I was just asking about leaks and the seal is peeling now', waiting),
     ).toMatchObject({
       intent: 'complaint',
+    });
+  });
+
+  it('tells a list item that is only a noun phrase from a report that has a clause of its own', async () => {
+    const waiting = { awaitsClaimAnswer: true as const };
+    // A participle that describes a noun is no report.
+    expect(await routeOf('No, I was just asking about leaks and cracked tiles', waiting)).toMatchObject({
+      intent: 'post_job',
+    });
+    expect(await intentOf('I was just asking about leaks and cracked tiles')).toBe('post_job');
+    // A clause with its own subject and verb is one, whatever the verb and subject.
+    const report = 'I was just asking about leaks, and water drips from the seal every time I wash';
+    expect(await routeOf(report, waiting)).toMatchObject({ intent: 'complaint' });
+    expect(await intentOf(report)).toBe('complaint');
+  });
+
+  it('dates a fault by its predicate whichever side a describing fault word sits, and keeps a report before a comma and a confirmation before a question', async () => {
+    const future = await routeOf(
+      'Could you open a workmanship claim if the tap is covered for parts and leaks heavily again next summer around the cracked base?',
+    );
+    expect(future).toMatchObject({ intent: 'post_job' });
+    expect(future).not.toHaveProperty('claimClarify');
+    const comma = await routeOf(
+      'The tap is already leaking, could you open a workmanship claim if the tap is covered for parts and leaks heavily again this year?',
+    );
+    expect(comma).toMatchObject({ intent: 'complaint', caseId: 'case:finished' });
+    expect(comma).not.toHaveProperty('claimClarify');
+    expect(await routeOf('Yes, it has; is it covered?', { awaitsClaimAnswer: true })).toMatchObject({
+      intent: 'complaint',
+      caseId: 'case:finished',
+    });
+    expect(await routeOf('Are leaks covered?', { awaitsClaimAnswer: true })).toMatchObject({
+      intent: 'post_job',
     });
   });
 
