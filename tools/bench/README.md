@@ -68,32 +68,26 @@ For real conversations, use Ben's compact
 first mate's computer, reached over Tailscale (`tailscale ip -4`; `BENCH_TAILSCALE_ADDR` must be one of its
 addresses) at `http://<tailscale address>:<port>/chat/`. The page names the branch and commit it runs. The
 ref must already contain the playground (its own `server.ts` is what runs).
-It is one process the launcher owns: the page is built once from the checkout (`vite build`), and the bench
-API serves it on the same port, so there is no separate page server. The checkout, built page, data and run
-output live under `eval-results/playground`. One playground runs at a time on the machine: a lock file in the
-user's home refuses a second launch from any worktree while the first runs.
 
-- Only loopback and the Tailscale address may be bound ([`playground.ts`](playground.ts) `checkBind`); the
-  process listens on the Tailscale address. Anything else is refused at start.
-- Live models use staging's OpenRouter key, read from the Railway sign-in (project handy-os-staging, environment
-  staging, service worker; the CLI must be signed in) into that process's environment only: never printed or
-  written. Every call goes through `beginGuard`. The cap is `--month-gbp` (default 100) per 30 days over the
-  machine's spend ledger, and a day cap of a fifth of it. Provider calls run one at a time. Each request's
-  worst-case cost is read off the request itself where the gateway client builds it (its exact body at the
-  model's input price, its own output limit, its searches), held against the run, day and monthly caps before
-  the request is sent and released once the real cost is booked, or the call fails. A request that does not fit
-  is never sent, and a model with no price is refused. At a cap the page refuses new turns and says why, both
-  for a send the page is refused and for a turn whose model call was refused later; the refused text and
-  attachment stay in the box.
-- Only invented contacts are stored: the channel parsers get an allowlist of the `+447700900xxx` range and no emails.
-  Browser changes need the playground's own origin (`BENCH_ALLOWED_HOST` adds a MagicDNS name).
-  Staff, landlord and channel writers read the same list, and direct and forwarded intake pass the same parsers.
+It plays scripted journeys only. No model key reaches it, and the server refuses to start while any live
+provider is configured, naming it ([`playground.ts`](playground.ts) `liveProviderIn`). Live paid turns are a
+separate, later change.
+
+It is one process: the page is built once from the checkout (`vite build`), and the bench server serves it on
+the same port, so there is no separate page server. The checkout, built page, data and run output live under
+`eval-results/playground`. One playground runs at a time on the machine: the serving process takes a lock file
+in the user's home itself and frees it when it ends, so a second start from any worktree is refused while the
+first runs.
+
+- Only loopback and the Tailscale address may be bound (`checkBind`); anything else is refused at start.
+- Only invented contacts are stored: the channel parsers, staff and landlord writers get an allowlist of the
+  `+447700900xxx` range and no emails. Browser changes need the playground's own origin (`BENCH_ALLOWED_HOST`
+  adds a MagicDNS name).
 - **New customer** writes a fresh invented customer and conversation through the intake path into the
-  database already running; customers are `+447700900xxx` numbers only, nothing is wiped, and the page says so
-  when the range is used up.
-- With no request that does something for 2 hours (the page's own polling does not count) the bench stops
-  itself and drains spend as on SIGTERM. The launcher signals only that process; it drains, closes PostgreSQL
-  and exits, and the launcher waits for the whole group to be gone.
+  database already running; nothing is wiped, and the page says so when the number range is used up.
+- With no request that does something for 2 hours (the page's own polling does not count) the server stops
+  itself, drains and closes its database as on SIGTERM. The launcher signals only that process and waits for
+  its whole group to be gone.
 
 ## Source classification
 
