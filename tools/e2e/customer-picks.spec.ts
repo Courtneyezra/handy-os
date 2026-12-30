@@ -140,8 +140,9 @@ test('a window with only Priority days offers later ones, and the sheet gets the
   const calendar = sheet.getByRole('list', { name: 'Dates and prices' });
   await expect(calendar).toBeVisible();
   await shot(page, info, 'picks-11c-urgent-widened');
-  const another = calendar.getByRole('button', { name: /\w{3},? \d{1,2} Oct/ }).last();
-  const picked = /(\w{3}),? (\d{1,2}) Oct/.exec(await another.innerText())!;
+  // The button shows the day's number and price; the whole date is its accessible name.
+  const another = calendar.locator('.ex-cal-day:not(:disabled)').last();
+  const picked = /(\w{3}),? (\d{1,2}) Oct/.exec((await another.getAttribute('aria-label')) ?? '')!;
   await another.tap();
   await expect(sheet.getByRole('region', { name: 'Your visit' })).toContainText(
     new RegExp(`${picked[1]},? ${picked[2]} Oct`),

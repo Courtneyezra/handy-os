@@ -563,7 +563,13 @@ export function waysToBook(input: {
   const priorityOn = offers
     ? offers.priorityPence !== null
     : Boolean(priorityDay) || Boolean(tierNamed(dateTiers, 'priority')?.days.length);
-  const dayOn = dateTiers.some((tier) => tier.tier === 'pick_a_day' || tier.tier === 'flex');
+  // Pick a day is a way to tap only where the quote lists it and, once priced, the live tiers hold a day
+  // to book: a tap on an empty tier books nothing. Each reprice reads the live tiers again, so a day
+  // that opens brings the way back.
+  const standardTier = (tier: Tier) => tier.tier === 'pick_a_day' || tier.tier === 'flex';
+  const dayOn =
+    dateTiers.some(standardTier) &&
+    (!tiers.length || tiers.some((tier) => standardTier(tier) && tier.days.length > 0));
   // Every way is priced where its tap books it: the tier of its own choice in the tiers as priced
   // now, the source of the bar's due. The instant offers only say which ways exist, since they leave
   // out the extras the tiers carry.

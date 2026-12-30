@@ -385,6 +385,15 @@ describe('the three ways to book', () => {
     expect(waysToBook(input({ dateTiers: emptied })).map((w) => w.id)).toContain('day');
   });
 
+  // Intent: HAO-1288, Pick a day is a way only where the live quote can book a day; a reprice that opens one brings it back.
+  it('leaves Pick a day out where the priced tiers hold no day, and returns it when a reprice opens one', () => {
+    const noDay = (list: readonly Tier[]) =>
+      list.map((t) => (t.tier === 'pick_a_day' || t.tier === 'flex' ? { ...t, days: [] } : t));
+    const ids = (tiers: readonly Tier[]) => waysToBook(input({ tiers })).map((w) => w.id);
+    expect(ids(noDay(TIERS))).not.toContain('day');
+    expect(ids(TIERS)).toContain('day');
+  });
+
   // HAO-824 q7: the captain chose a greyed Priority box over a missing one.
   it('keeps Priority as a greyed box, full until the earliest day the diary has, when no day is in its reach', () => {
     const ways = waysToBook(input({ dateTiers: without('priority') }));

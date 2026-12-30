@@ -403,11 +403,14 @@ describe('no press does nothing', () => {
     ).toHaveFocus();
     expect(api.walletCheckouts).toEqual([]);
     await user.click(within(sheet()).getByRole('radio', { name: 'Wed 7 Oct · Evening · 6pm to 9pm · +£20' }));
+    expect(within(sheet()).queryByRole('checkbox')).toBeNull();
     await user.click(footerButton()!);
     await paidScreen();
     expect(api.walletCheckouts).toEqual([
       expect.objectContaining({ tier: 'priority', day: '2026-10-07', slot: 'evening' }),
     ]);
+    // Intent: HAO-1288, an evening-only Priority books with no tick shown and no early-start flag sent.
+    expect(api.walletCheckouts[0]).not.toHaveProperty('startWithinCancellationPeriod');
   });
 
   it('opens the days and moves to them where no day is chosen yet', async () => {
