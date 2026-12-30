@@ -125,3 +125,120 @@ it('shows no data yet when the week has no gate passes', async () => {
   const list = await screen.findByRole('list', { name: 'Metrics' });
   expect(within(list).getByRole('listitem', { name: 'Gate precision' })).toHaveTextContent('No data yet');
 });
+
+// Intent: HAO-876 plan card, the founder's week: the strategy in force, five counts, a link to each job counted.
+it('names the strategy beside the allocation counts and links the jobs counted', async () => {
+  renderApp({
+    at: '/desk/metrics',
+    answers: {
+      ...answer('me', meAs('owner')),
+      ...answer('opsMetrics', {
+        week: { from: '2026-10-05', to: '2026-10-11' },
+        metrics: METRICS,
+        trend: [
+          {
+            from: '2026-10-05',
+            to: '2026-10-11',
+            values: values((key) => METRICS.find((m) => m.key === key)!.value),
+          },
+        ],
+        allocation: {
+          strategy: 'full_days',
+          measures: [
+            {
+              key: 'handed_back',
+              label: 'Jobs handed back',
+              value: 2,
+              unit: 'jobs',
+              jobIds: ['job-a', 'job-b'],
+            },
+            {
+              key: 'days_to_first_date',
+              label: 'Days from booking to the visit',
+              value: null,
+              unit: 'days',
+              jobIds: [],
+            },
+          ],
+        },
+      }),
+    },
+  });
+  const section = await screen.findByRole('region', { name: 'Who got the jobs' });
+  expect(within(section).getByText(/Under full days/)).toBeTruthy();
+  // What could not be measured is said once, never as a row of its own.
+  expect(within(section).getByText(/Not measured: days from booking to the visit/)).toBeTruthy();
+  const links = within(section).getAllByRole('link');
+  expect(links.map((l) => l.getAttribute('href'))).toEqual(['/jobs/job-a', '/jobs/job-b']);
+});
+
+// Intent: HAO-1369 restore-weekly-recruiting-and-allocation-measures: each closed week is shown under the strategy it
+// ended with, with the counts, the jobs counted and the recruiting gaps of that week, opened one week at a time.
+it('lists the closed weeks of allocation, each with its strategy, its counts and its jobs', async () => {
+  const jobs = Array.from({ length: 10 }, (_, i) => `job-${i}`);
+  renderApp({
+    at: '/desk/metrics',
+    answers: {
+      ...answer('me', meAs('owner')),
+      ...answer('opsMetrics', {
+        week: { from: '2026-10-05', to: '2026-10-11' },
+        metrics: METRICS,
+        trend: [],
+        allocation: { strategy: 'soonest', measures: [] },
+        allocationTrend: [
+          {
+            from: '2026-09-28',
+            to: '2026-10-04',
+            strategy: 'full_days',
+            recruiting: [{ subCategory: 'plumbing_minor', area: 'NG5', jobs: 1, jobIds: ['gap-job'] }],
+            measures: [
+              {
+                key: 'full_days',
+                label: 'Handyman days paid at the aim or more',
+                value: 1,
+                unit: 'days',
+                jobIds: jobs,
+              },
+              {
+                key: 'drive_minutes',
+                label: 'Driving minutes per job',
+                value: null,
+                unit: 'minutes',
+                jobIds: [],
+              },
+            ],
+          },
+          {
+            from: '2026-10-05',
+            to: '2026-10-11',
+            strategy: 'soonest',
+            measures: [
+              {
+                key: 'full_days',
+                label: 'Handyman days paid at the aim or more',
+                value: 3,
+                unit: 'days',
+                jobIds: [],
+              },
+            ],
+          },
+        ],
+      }),
+    },
+  });
+  const section = await screen.findByRole('region', { name: 'Who got the jobs, week by week' });
+  const weekOf = (summary: RegExp) => within(section).getByText(summary).closest('details')!;
+  const first = weekOf(/full days/);
+  const second = weekOf(/soonest/);
+  expect(first).toHaveTextContent('Handyman days paid at the aim or more: 1 days');
+  expect(first).toHaveTextContent('Not measured: driving minutes per job.');
+  expect(first).toHaveTextContent('plumbing minor in NG5: 1');
+  // Every job counted is reachable: eight shown, the other two behind "and 2 more".
+  const hrefs = within(first)
+    .getAllByRole('link')
+    .map((link) => link.getAttribute('href'));
+  expect(hrefs).toContain('/jobs/job-9');
+  expect(hrefs).toHaveLength(11);
+  expect(first).toHaveTextContent('and 2 more');
+  expect(second).toHaveTextContent('Handyman days paid at the aim or more: 3 days');
+});

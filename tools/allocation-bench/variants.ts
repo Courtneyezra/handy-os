@@ -2,7 +2,7 @@
  * What a month is played with: today's rules, and each strategy or switch compared against them.
  * A variant is founder settings written through the one settings writer before the month starts.
  *
- * Only today's rules exist. Each part of the allocation plan adds its switch here in the same pull
+ * Today's rules, and the day packer's strategies (Part 1). Each part of the allocation plan adds its switch here in the same pull
  * request that builds it (the strategies: `allocation.strategy`).
  */
 export interface Variant {
@@ -11,7 +11,13 @@ export interface Variant {
 }
 
 export const BASELINE: Variant = { name: 'as_built', settings: {} };
-export const VARIANTS: readonly Variant[] = [BASELINE];
+export const VARIANTS: readonly Variant[] = [
+  BASELINE,
+  ...(['full_days', 'short_drives', 'soonest', 'fair_share'] as const).map((strategy) => ({
+    name: strategy,
+    settings: { 'allocation.strategy': strategy },
+  })),
+];
 
 /** `name:key=value,key=value`, each value JSON, for comparing any founder setting by hand. */
 export function parseVariant(text: string): Variant {

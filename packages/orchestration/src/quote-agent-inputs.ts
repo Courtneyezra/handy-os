@@ -25,8 +25,8 @@ import {
   type AgentDraftLine,
 } from '@handy-os/quoting';
 import { and, eq, isNull } from 'drizzle-orm';
-import { matchJob } from './matcher';
-import { suggestTierDays, travelMilesOf, type QuoteDayDeps } from './quote-visit';
+import { firstToPrice } from './day';
+import { suggestPackedTierDays, travelMilesOf, type QuoteDayDeps } from './quote-visit';
 
 /** A line of the intake's reading, as the quote agent is handed it. */
 export type QuoteIntakeLine = NonNullable<QuoteAgentInput['intakeLines']>[number] & {
@@ -133,8 +133,7 @@ export async function readQuoteAgentJob(
         ),
       );
     let handyman = input.handymanPartyId ?? lead?.partyId ?? null;
-    if (!handyman)
-      handyman = (await matchJob(scope, { jobId: input.jobId }, now))[0]?.contractorPartyId ?? null;
+    if (!handyman) handyman = await firstToPrice(scope, input.jobId, now);
     const prior = input.sourceVersionId
       ? await priorAttempt(scope, input.jobId, input.sourceVersionId)
       : null;
@@ -314,7 +313,7 @@ export function quoteAgentTools(
       scoped(async (scope) => ({
         tier,
         days: handyman
-          ? await suggestTierDays(
+          ? await suggestPackedTierDays(
               scope,
               {
                 jobId: job.jobId,

@@ -50,12 +50,63 @@ export type OpsMetric = z.infer<typeof OpsMetric>;
 
 const week = z.object({ from: z.iso.date(), to: z.iso.date() });
 
+/** One week's allocation measures, each with the jobs counted, under the strategy that stood at its end. */
+const AllocationWeekView = z.object({
+  strategy: z.string(),
+  aimPence: z.number().optional(),
+  recruiting: z
+    .array(
+      z.object({
+        subCategory: z.string(),
+        area: z.string(),
+        jobs: count,
+        jobIds: z.array(z.string()),
+      }),
+    )
+    .optional(),
+  measures: z.array(
+    z.object({
+      key: z.string(),
+      label: z.string(),
+      value: z.number().nullable(),
+      unit: z.enum(['pence', 'days', 'jobs', 'minutes']),
+      jobIds: z.array(z.string()),
+      note: z.string().nullable().optional(),
+    }),
+  ),
+});
+
 export const OpsMetricsView = z.object({
   /** The last Monday-to-Sunday week that has closed, in London. */
   week,
   metrics: z.array(OpsMetric),
   /** The same figures for the weeks before, oldest first, ending with `week`. */
   trend: z.array(week.extend({ values: z.record(z.enum(OPS_METRIC_KEYS), z.number().nullable()) })),
+  /**
+   * Jobs whose price waits unsent because no approved handyman covers them, now, counted by
+   * sub-category and postcode district: where to recruit (HAO-876). A district, never an address.
+   */
+  nobodyCouldTake: z
+    .array(
+      z.object({
+        subCategory: z.string(),
+        area: z.string(),
+        jobs: z.number().int().positive(),
+        /** The jobs counted, each a link to its page. */
+        jobIds: z.array(z.string()).optional(),
+      }),
+    )
+    .optional(),
+  /**
+   * The week's allocation measures under the strategy in force, each with the jobs counted
+   * (HAO-876, Part 1). A week under one strategy is not comparable with a week under another.
+   */
+  allocation: AllocationWeekView.optional(),
+  /**
+   * The closed weeks' allocation, oldest first, each labelled with the strategy standing at its end
+   * (HAO-876): a week under one strategy is not read against a week under another.
+   */
+  allocationTrend: z.array(AllocationWeekView.extend({ from: z.string(), to: z.string() })).optional(),
 });
 export type OpsMetricsView = z.infer<typeof OpsMetricsView>;
 
