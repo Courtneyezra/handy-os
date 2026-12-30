@@ -42,7 +42,9 @@ import { benchClient, guardedDescribe, guardedTranscribe, type BenchAccounting }
 import { drainBench, startBenchDatabase } from './shutdown';
 import { tracedDeskPass, tracedQueue } from './traced-queue';
 import { journeyScenarios, playScriptedJourney } from './journeys';
+import { casesRoute } from './cases-route';
 import type { ScenarioResult } from '../conversations/run';
+import { SCENARIOS_DIR } from '../conversations/scenario';
 import { beginGuard, noSpendFlags } from '@handy-os/evals';
 import { createStubAuthProvider } from '@handy-os/identity';
 import { createFakeDocumentStore, createFakePaymentProvider, memoryObjectStore } from '@handy-os/money';
@@ -74,6 +76,8 @@ const { values: options } = parseArgs({
   },
 });
 const SCRIPTED = options.scripted;
+/** Where Mark bad writes its cases: the golden scenarios, where the fix's pull request picks them up. */
+const CASES_DIR = process.env.BENCH_CASES_DIR ?? SCENARIOS_DIR;
 const HOST = process.env.BENCH_HOST ?? '127.0.0.1';
 const PORT = Number(process.env.BENCH_API_PORT ?? 4395);
 /** The one public origin: the Vite server that proxies API paths here. */
@@ -585,6 +589,25 @@ const server = serve({
           journeyRunning = false;
         }
       }
+      if (p === '/__bench/cases')
+        return await casesRoute(request, {
+          casesDir: CASES_DIR,
+          origin: ORIGIN,
+          hasMedia: (phone) => inbound.some((m) => m.phone === phone && m.media),
+          sourceOf: async (source) => {
+            if ('journey' in source) {
+              const path = journeys.get(source.journey)?.paths[source.path];
+              return path?.inspection
+                ? { inspection: path.inspection, played: path.turns.map((t) => t.n) }
+                : undefined;
+            }
+            if (!customers.includes(source.phone)) return undefined;
+            const inspection = inspections.get(source.phone);
+            if (!inspection) return undefined;
+            await captureInspection(inspection, database.db, business.businessId, trace);
+            return { inspection };
+          },
+        });
       if (p === '/__bench/state' || p === '/__bench/export') {
         // A page left open across a restart asks for a customer this database does not have: give it the latest.
         const asked = url.searchParams.get('phone');

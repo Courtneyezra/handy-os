@@ -588,7 +588,7 @@ function customerName(state: RewriteState, n: number): string {
   );
 }
 
-function decodedOutput(file: Converted['files'][number]): string {
+export function decodedOutput(file: Converted['files'][number]): string {
   if (!/\.(?:json|ya?ml)$/.test(file.path)) return file.text;
   const value: unknown = file.path.endsWith('.json') ? JSON.parse(file.text) : parseYaml(file.text);
   const strings: string[] = [];
