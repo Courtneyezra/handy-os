@@ -87,7 +87,8 @@
   "customers": {
     "soonestShare": 0.3,
     "letUsPickShare": 0.25,
-    "windowDays": 14
+    "windowDays": 14,
+    "redraftedShare": 0.5
   },
   "events": {
     "customerMoves": 0.15,
@@ -105,6 +106,12 @@
     "handymanAsksShare": 0.5,
     "earlyYesShare": 0.4,
     "earlyNoShare": 0.3,
-    "rescheduleLapsesShare": 0.3
+    "rescheduleLapsesShare": 0.3,
+    "sickToday": 0.01,
+    "benMovesShare": 0.04,
+    "foundWorkShare": 0.15,
+    "foundWorkMinutes": [30, 120],
+    "foundWorkYesShare": 0.7,
+    "sickRecentMessageShare": 0.5
   }
 }
