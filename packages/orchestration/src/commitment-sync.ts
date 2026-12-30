@@ -132,7 +132,7 @@ async function firstBooking(scope: BusinessScope, row: CardRow): Promise<CardRow
 }
 
 /** One card's commitment brought in line: opened, carried from the card it replaced, revised, handed over. */
-async function foldCard(
+export async function foldCard(
   scope: BusinessScope,
   row: CardRow,
   at: Date,

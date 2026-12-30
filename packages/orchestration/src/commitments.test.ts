@@ -13,7 +13,9 @@ import {
   recordJobOwner,
   resolveException,
 } from '@handy-os/desk';
-import { appendEvent, withBusiness } from '@handy-os/db';
+import { appendEvent, schema, withBusiness } from '@handy-os/db';
+import { and, eq } from 'drizzle-orm';
+import { foldCard } from './commitment-sync';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -622,6 +624,57 @@ describe('Ben’s queue and the commitments are one list', () => {
     );
     expect((await mine()).map((r) => r.id)).toEqual([kept!.id]);
     expect((await mine())[0]!.sourceKey).toBe(`card:${replacement.id}`);
+  });
+
+  // Source: HAO-1780's review: a sweep that read the booking before the replacement existed folds it
+  // after the source has moved, and the source stays on the replacement.
+  it('folds a stale read of the booking without moving the source back from the replacement', async () => {
+    const conversationId = seeded.first.conversationId;
+    const bookedKey = `callback:${conversationId}:${randomUUID()}`;
+    const booked = await first((scope) =>
+      raiseException(scope, {
+        conversationId,
+        kind: 'held',
+        reason: 'callback_booked',
+        context: slot(120),
+        key: bookedKey,
+        by: BY,
+        at: minutes(1),
+      }),
+    );
+    const stale = (
+      await first((scope) =>
+        scope.tx
+          .select()
+          .from(schema.exceptions)
+          .where(
+            and(eq(schema.exceptions.businessId, scope.businessId), eq(schema.exceptions.id, booked.id)),
+          ),
+      )
+    )[0]!;
+    const replacement = await first(async (scope) => {
+      const raised = await raiseException(scope, {
+        conversationId,
+        kind: 'held',
+        reason: 'call_back_now',
+        context: { ...slot(125), replaces: booked.id },
+        key: `call_back_now:${conversationId}:${randomUUID()}`,
+        urgency: 95,
+        by: BY,
+        at: minutes(121),
+      });
+      await resolveException(scope, { key: bookedKey, resolution: 'cleared', by: BY, at: minutes(121) });
+      return raised;
+    });
+    await first((scope) => syncCommitments(scope, minutes(122)));
+    const live = () =>
+      first(readCommitments).then((rows) => rows.filter((r) => r.callbackKey === `callback:${booked.id}`));
+    const [kept] = await live();
+    expect(kept!.sourceKey).toBe(`card:${replacement.id}`);
+    await first((scope) => foldCard(scope, stale, minutes(123), { opened: 0, held: 0, closed: 0 }));
+    const after = await live();
+    expect(after.map((r) => r.id)).toEqual([kept!.id]);
+    expect(after[0]!.sourceKey).toBe(`card:${replacement.id}`);
   });
 
   it('brings a reassigned card into its commitment, and a revised next step and subject with it', async () => {
