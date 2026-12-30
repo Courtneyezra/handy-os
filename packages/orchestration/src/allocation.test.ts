@@ -41,9 +41,11 @@ import {
   attachClaimCheckout,
   dropClaim,
   handOnShutDay,
+  bookUnpickedFlexible,
   holdClaimDay,
   instantBookingPaid,
   leadOf,
+  rehomeClaimHold,
   repackHeldPlaces,
   startInstantBooking,
   vetHandyman,
@@ -1370,5 +1372,69 @@ describe("a sold hold on an instant booking when its holder's week has lapsed", 
     const { jobId, first, holds, at } = await pressedTwice();
     await pays(jobId, first, at);
     expect(await holder(jobId)).not.toBe(holds);
+  });
+});
+
+// Intent: HAO-1369 paid-hold-lifecycle: a paid hold that moved to another place is still the claim's own,
+// so when the flexible deadline comes with every diary week lapsed it books the holder and is not undated.
+describe('a paid flexible hold that moved before its deadline', () => {
+  it('keeps its sold days and its booking when the weeks have lapsed by then', async () => {
+    await strategy('as_built');
+    const jobId = await jobAt(NEW_JOB, 'NG5 2AB');
+    const quote = await inBusiness((scope) =>
+      draftTestQuote(scope, jobId, [{ title: 'Hang a door', category: 'carpentry', pricePence: 9_000 }], NOW),
+    );
+    await inBusiness((scope) => overrideInstantPrice(scope, { jobId, instant: true, by: BY }, NOW));
+    const claimOf = async () =>
+      (await t.db.select().from(schema.jobClaims).where(eq(schema.jobClaims.jobId, jobId))).find(
+        (row) => row.status === 'open',
+      )!;
+    await inBusiness(async (scope) => {
+      const { claimId } = await startInstantBooking(
+        scope,
+        { jobId, flexible: { notDays: [] }, by: BY, holdMinutes: 60, quoteVersionId: quote.versionId },
+        NOW,
+      );
+      const { checkout } = await openCheckout(
+        scope,
+        {
+          jobId,
+          quoteVersionId: quote.versionId,
+          lines: REPAIR_LINES,
+          bookingId: null,
+          paymentOption: 'pay_in_full',
+          expiresAt: new Date(NOW.getTime() + 3_600_000),
+          terms: paymentTermsOf(30, 5),
+          by: BY,
+        },
+        NOW,
+      );
+      await attachClaimCheckout(scope, { claimId, checkoutId: checkout.id, by: BY }, NOW);
+      expect(await instantBookingPaid(scope, { jobId, checkoutId: checkout.id }, NOW)).toMatchObject({
+        claimId,
+      });
+    });
+    const before = await claimOf();
+    const firstHold = (await inBusiness((scope) => loadJobBooking(scope, jobId)))!;
+    // The holder shuts the held day: the hold moves to another place, a new booking.
+    await shut(firstHold.contractorPartyId, before.day);
+    expect(await inBusiness((scope) => rehomeClaimHold(scope, jobId, NOW))).toBe('moved');
+    const moved = await claimOf();
+    const movedHold = (await inBusiness((scope) => loadJobBooking(scope, jobId)))!;
+    expect(movedHold.id).not.toBe(firstHold.id);
+    expect(moved.holdBookingId).toBe(movedHold.id);
+    // By its deadline every week has lapsed: only the sold days keep the place.
+    for (const partyId of [people.ann, people.bea])
+      await inBusiness(async (scope) => {
+        for (const dayOfWeek of [1, 2, 3, 4, 5])
+          await setStandingDay(
+            scope,
+            { partyId, dayOfWeek, startTime: '08:00', endTime: '17:00', isActive: true, by: BY },
+            new Date(NOW.getTime() - 14 * 86_400_000 + 60_000 + 500_000),
+          );
+      });
+    const due = new Date(Date.parse(`${moved.day}T09:00:00Z`) - 3 * 86_400_000);
+    expect(await inBusiness((scope) => bookUnpickedFlexible(scope, moved.id, due))).toBe('booked');
+    expect((await inBusiness((scope) => loadJobBooking(scope, jobId)))?.id).toBe(movedHold.id);
   });
 });

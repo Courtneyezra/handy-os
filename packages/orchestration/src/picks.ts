@@ -1007,7 +1007,7 @@ async function holdPaidDay(
     (!flexThrough || inTimeToTell(claim, now)) &&
     (await holdClaimDay(scope, claim, by, paidHoldEnds(claim), now, true, undefined, packer))
   )
-    return claim;
+    return recordClaimHold(scope, claim, by, now);
   if (flexThrough) {
     const place = await holdFlexiblePlace(
       scope,
@@ -1019,7 +1019,13 @@ async function holdPaidDay(
       packer,
     );
     if (!place) return null;
-    const moved = await setClaim(scope, claim, place, by, now);
+    const moved = await setClaim(
+      scope,
+      claim,
+      { ...place, holdBookingId: await heldBookingOf(scope, claim.jobId) },
+      by,
+      now,
+    );
     if (moved.status === 'open') await queueFlexDue(scope, moved, now);
     return moved;
   }
@@ -1042,7 +1048,13 @@ async function holdPaidDay(
   for (const { day, slot } of inOrder) {
     const moved = { ...claim, day, slot };
     if (await holdClaimDay(scope, moved, by, paidHoldEnds(moved), now, true, undefined, packer))
-      return setClaim(scope, claim, { day, slot }, by, now);
+      return setClaim(
+        scope,
+        claim,
+        { day, slot, holdBookingId: await heldBookingOf(scope, claim.jobId) },
+        by,
+        now,
+      );
   }
   return null;
 }
@@ -1218,7 +1230,7 @@ export async function startInstantBooking(
     earlyStartRequest,
     priorityThrough: input.priorityThrough ?? null,
     soldTier: input.tier ?? null,
-    holdBookingId: (await loadJobBooking(scope, input.jobId))?.id ?? null,
+    holdBookingId: await heldBookingOf(scope, input.jobId),
     ...flex,
     createdAt: now,
   });
@@ -1232,6 +1244,27 @@ export async function startInstantBooking(
     jobId: input.jobId,
   });
   return { claimId, minutes };
+}
+
+/** The diary hold the job has now: what a paid claim must record as the hold it owns. */
+export async function heldBookingOf(scope: BusinessScope, jobId: string): Promise<string | null> {
+  return (await loadJobBooking(scope, jobId))?.id ?? null;
+}
+
+/**
+ * A paid claim keeps the hold its payment is sold on, in the same transaction as the hold that made or
+ * kept it, so a later recovery finds it still the claim's own and its sold days stand.
+ */
+export async function recordClaimHold(
+  scope: BusinessScope,
+  claim: ClaimRow,
+  by: Actor,
+  now: Date,
+): Promise<ClaimRow> {
+  const holdBookingId = await heldBookingOf(scope, claim.jobId);
+  return holdBookingId && holdBookingId !== claim.holdBookingId
+    ? setClaim(scope, claim, { holdBookingId }, by, now)
+    : claim;
 }
 
 /** The checkout an instant booking's claim is paid by. */
@@ -1276,7 +1309,7 @@ export async function setClaim(
       barsUntil: next.barsUntil ? next.barsUntil.toISOString() : null,
     },
     // A moved day is its own change, even at the instant of the claim's last one.
-    idempotencyKey: `job_claim.changed:${claim.id}:${next.status}:${next.checkoutId ?? '-'}:${now.toISOString()}${change.day ? `:${next.day}:${next.slot}` : ''}`,
+    idempotencyKey: `job_claim.changed:${claim.id}:${next.status}:${next.checkoutId ?? '-'}:${now.toISOString()}${change.day ? `:${next.day}:${next.slot}` : ''}${change.holdBookingId ? `:hold:${change.holdBookingId}` : ''}`,
     occurredAt: now,
     jobId: claim.jobId,
   });
@@ -2728,7 +2761,13 @@ export async function repackHeldPlace(scope: BusinessScope, claimId: string, now
     if (!inTimeToTell(place, now)) continue;
     const next = { ...claim, ...place };
     if (await holdClaimDay(scope, next, PICKS, paidHoldEnds(next), now, true, undefined, packer)) {
-      const changed = await setClaim(scope, claim, place, PICKS, now);
+      const changed = await setClaim(
+        scope,
+        claim,
+        { ...place, holdBookingId: await heldBookingOf(scope, claim.jobId) },
+        PICKS,
+        now,
+      );
       await queueFlexDue(scope, changed, now);
       return 1;
     }
