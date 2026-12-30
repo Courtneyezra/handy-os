@@ -1,14 +1,6 @@
 /** The playground's rules, from the captain's acceptance list for the private playground (HAO-1855 plan). */
 import { execFileSync, spawn } from 'node:child_process';
-import {
-  appendFileSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { createServer } from 'node:net';
 import { dirname, join, resolve } from 'node:path';
@@ -23,7 +15,7 @@ import {
   liveProviderIn,
   reachRefusal,
   claimPort,
-  forceStopOwnDatabase,
+  playgroundEnv,
 } from './playground';
 
 const git = (cwd: string, ...args: string[]) =>
@@ -92,62 +84,23 @@ describe('one playground per port', () => {
   });
 });
 
-describe('force-stopping the database this launch started', () => {
-  const alive = (pid: number) => {
-    try {
-      process.kill(pid, 0);
-      return true;
-    } catch {
-      return false;
-    }
-  };
-  /** A real child of this test, and a data folder whose pid file names `named` and `folder`. */
-  const setup = (named: (pid: number) => number, folder: (dir: string) => string = (dir) => dir) => {
-    const dir = tmp();
-    const child = spawn('sleep', ['60']);
-    writeFileSync(join(dir, 'postmaster.pid'), `${named(child.pid!)}\n${folder(dir)}\n`);
-    const owned = {
-      pid: child.pid,
-      running: () => child.exitCode === null && child.signalCode === null,
-      kill: (signal: NodeJS.Signals) => child.kill(signal),
+describe('the environment the playground starts with', () => {
+  it('keeps the shell variables and the settings, and no credential', () => {
+    const shell = {
+      PATH: '/usr/bin',
+      HOME: '/home/someone',
+      OPENROUTER_API_KEY: 'sk-or-x',
+      ANTHROPIC_API_KEY: 'sk-ant-x',
+      GITHUB_TOKEN: 'ghp_x',
+      NPM_TOKEN: 'npm_x',
+      AWS_SECRET_ACCESS_KEY: 'aws_x',
+      DATABASE_URL: 'postgres://prod',
     };
-    return { dir, child, owned };
-  };
-  it('kills its own child when the pid file confirms that child and this folder', async () => {
-    const { dir, child, owned } = setup((pid) => pid);
-    try {
-      expect(forceStopOwnDatabase(owned, dir)).toEqual({ killed: true, why: 'killed' });
-      await new Promise((done) => child.on('exit', done));
-      expect(alive(child.pid!)).toBe(false);
-    } finally {
-      child.kill('SIGKILL');
-    }
-  });
-  it.each([
-    ['the pid file names another process', (pid: number) => pid + 1, undefined],
-    ['the pid file names another data folder', (pid: number) => pid, () => tmp()],
-  ])('kills nothing when %s', (why, named, folder) => {
-    const { dir, child, owned } = setup(named, folder);
-    try {
-      expect(forceStopOwnDatabase(owned, dir)).toEqual({ killed: false, why });
-      expect(alive(child.pid!)).toBe(true);
-    } finally {
-      child.kill('SIGKILL');
-    }
-  });
-  it('kills nothing when there is no pid file, or the child has already exited', async () => {
-    const { dir, child, owned } = setup((pid) => pid);
-    try {
-      rmSync(join(dir, 'postmaster.pid'));
-      expect(forceStopOwnDatabase(owned, dir).killed).toBe(false);
-      expect(alive(child.pid!)).toBe(true);
-      child.kill('SIGKILL');
-      await new Promise((done) => child.on('exit', done));
-      writeFileSync(join(dir, 'postmaster.pid'), `${child.pid}\n${dir}\n`);
-      expect(forceStopOwnDatabase(owned, dir).killed).toBe(false);
-    } finally {
-      child.kill('SIGKILL');
-    }
+    expect(playgroundEnv(shell, { BENCH_PLAYGROUND: '1' })).toEqual({
+      PATH: '/usr/bin',
+      HOME: '/home/someone',
+      BENCH_PLAYGROUND: '1',
+    });
   });
 });
 
@@ -246,7 +199,7 @@ describe('the real launcher, started and stopped', () => {
         probe.close(() => resolve(port));
       });
     });
-    const env: NodeJS.ProcessEnv = { ...process.env, BENCH_LOCK_FILE: join(dir, 'playground.lock') };
+    const env: NodeJS.ProcessEnv = { ...process.env, XDG_RUNTIME_DIR: dir };
     for (const name of LIVE_PROVIDER_VARIABLES) delete env[name];
     const launch = (onPort = port, folder = join(dir, 'pg')) =>
       spawn(

@@ -4,10 +4,10 @@
  * (playground-launch.ts) and the bench server use them.
  */
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { getRequestListener } from '@hono/node-server';
-import { extname, join, resolve, sep } from 'node:path';
+import { extname, resolve, sep } from 'node:path';
 
 export const IDLE_STOP_MS = 2 * 60 * 60 * 1000;
 
@@ -41,38 +41,17 @@ export function claimPort(
   });
 }
 
-/** The database process a launch started itself, as the launch recorded it from its own child. */
-export interface OwnedDatabase {
-  pid: number | undefined;
-  /** True while this launch's child has neither exited nor been signalled. */
-  running: () => boolean;
-  kill: (signal: NodeJS.Signals) => boolean;
-}
-
-/**
- * Force-stops the database this launch started, once the time to close it cleanly has run out. It
- * signals only the child the launch recorded, and only after the data folder's own pid file confirms
- * that child's number and this folder; if any of that cannot be shown it kills nothing and says why.
- * The kept data recovers from its log on the next start.
- */
-export function forceStopOwnDatabase(
-  owned: OwnedDatabase,
-  dataDir: string,
-): { killed: boolean; why: string } {
-  if (!owned.pid || !owned.running())
-    return { killed: false, why: 'the database is not a running child of this launch' };
-  let file: string[];
-  try {
-    file = readFileSync(join(dataDir, 'postmaster.pid'), 'utf8').split('\n');
-  } catch {
-    return { killed: false, why: 'the database folder has no pid file' };
-  }
-  if (Number(file[0]) !== owned.pid) return { killed: false, why: 'the pid file names another process' };
-  if (!file[1] || realpathSync(file[1]) !== realpathSync(dataDir))
-    return { killed: false, why: 'the pid file names another data folder' };
-  return owned.kill('SIGKILL')
-    ? { killed: true, why: 'killed' }
-    : { killed: false, why: 'the database could not be signalled' };
+/** The shell variables the playground's processes may see; everything else, credentials included, is dropped. */
+const SHELL_VARIABLES = ['PATH', 'HOME', 'LANG', 'TERM', 'TMPDIR'] as const;
+/** The environment for every process the launcher starts: a few shell variables and the bench's own settings. */
+export function playgroundEnv(
+  source: NodeJS.ProcessEnv,
+  settings: Record<string, string>,
+): NodeJS.ProcessEnv {
+  return {
+    ...Object.fromEntries(SHELL_VARIABLES.flatMap((k) => (source[k] ? [[k, source[k]!]] : []))),
+    ...settings,
+  };
 }
 
 /** A synthetic customer number, always in Ofcom's drama range. */

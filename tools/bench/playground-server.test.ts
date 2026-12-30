@@ -1,6 +1,6 @@
 /** The scripted playground's guarantees, played against the real server process: one instance by the port bind, loopback only, synthetic data only, private reach, a shutdown that always ends. */
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { request as httpRequest } from 'node:http';
 import { createServer, connect } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -296,10 +296,10 @@ describe('one running playground', () => {
     }
   }, 300_000);
 
-  it('kills the database and exits after the stop timeout when a connection never ends, and the kept data reopens', async () => {
+  it('stops cleanly even when a connection never ends, and the kept data reopens', async () => {
     const port = await freePort();
     const host = `127.0.0.1:${port}`;
-    const run = start(port, 'hang', { BENCH_STOP_TIMEOUT_MS: '3000' });
+    const run = start(port, 'hang');
     try {
       expect(await waitUp(port), run.output()).toBe(true);
       const added = await addCustomer(port);
@@ -314,14 +314,9 @@ describe('one running playground', () => {
       );
       await new Promise((r) => setTimeout(r, 500));
       run.child.kill('SIGTERM');
-      expect(await run.exit).toBe(1);
-      expect(run.output()).toContain('the database was killed');
+      expect(await run.exit).toBe(0);
+      expect(run.output()).toContain('stopped on SIGTERM');
       hung.destroy();
-      const pidFile = join(dir, 'data-hang', 'pg', 'postmaster.pid');
-      if (existsSync(pidFile)) {
-        const pid = Number(readFileSync(pidFile, 'utf8').split('\n')[0]);
-        expect(() => process.kill(pid, 0), 'the database was left running').toThrow();
-      }
       const again = start(port, 'hang');
       try {
         expect(await waitUp(port), again.output()).toBe(true);

@@ -11,7 +11,7 @@ import { mkdirSync, existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { checkoutRef } from './playground';
+import { checkoutRef, playgroundEnv } from './playground';
 
 const { values } = parseArgs({
   options: {
@@ -32,12 +32,10 @@ mkdirSync(folder, { recursive: true });
 // One playground per computer: `flock -F` runs this same command in place of itself under a lock on one
 // fixed per-user file, so the lock belongs to this process and whatever it starts, and the system frees
 // it when the last of them is gone. A held lock exits 75.
-const lockFile =
-  process.env.BENCH_LOCK_FILE ??
-  join(
-    process.env.XDG_RUNTIME_DIR || homedir(),
-    process.env.XDG_RUNTIME_DIR ? 'handy-playground.lock' : '.handy-playground.lock',
-  );
+const lockFile = join(
+  process.env.XDG_RUNTIME_DIR || homedir(),
+  process.env.XDG_RUNTIME_DIR ? 'handy-playground.lock' : '.handy-playground.lock',
+);
 if (process.env.BENCH_LOCKED_BY !== lockFile) {
   const locked = spawn(
     'flock',
@@ -51,17 +49,9 @@ if (process.env.BENCH_LOCKED_BY !== lockFile) {
   process.exit(code);
 }
 const commit = checkoutRef(repo, values.ref!, checkout);
-if (!existsSync(join(checkout, 'node_modules')))
-  execFileSync('pnpm', ['install', '--frozen-lockfile', '--prefer-offline'], {
-    cwd: checkout,
-    stdio: 'inherit',
-  });
 
-// The process sees a few shell variables and the bench settings, and no model key.
-const env: NodeJS.ProcessEnv = {
-  ...Object.fromEntries(
-    ['PATH', 'HOME', 'LANG', 'TERM', 'TMPDIR'].flatMap((k) => (process.env[k] ? [[k, process.env[k]!]] : [])),
-  ),
+// Every process started here sees a few shell variables and the bench settings, and no credential.
+const env = playgroundEnv(process.env, {
   BENCH_PLAYGROUND: '1',
   BENCH_PERSIST: '1',
   BENCH_DATA_DIR: dataDir,
@@ -73,7 +63,13 @@ const env: NodeJS.ProcessEnv = {
   BENCH_API_PORT: String(port),
   BENCH_WEB_PORT: String(port),
   BENCH_ORIGIN: `http://${host}:${port}`,
-};
+});
+if (!existsSync(join(checkout, 'node_modules')))
+  execFileSync('pnpm', ['install', '--frozen-lockfile', '--prefer-offline'], {
+    cwd: checkout,
+    env,
+    stdio: 'inherit',
+  });
 // The page is built once, before anything is served.
 execFileSync(
   join(checkout, 'node_modules', '.bin', 'vite'),

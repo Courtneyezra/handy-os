@@ -72,11 +72,9 @@ import {
   builtPage,
   claimPort,
   countsAsActivity,
-  forceStopOwnDatabase,
   liveProviderIn,
   reachRefusal,
   syntheticPhone,
-  type OwnedDatabase,
 } from './playground';
 
 const { values: options } = parseArgs({
@@ -590,7 +588,6 @@ function spend() {
 }
 
 const ALLOWED = { hosts: [new URL(ORIGIN).host], origins: [ORIGIN] };
-const STOP_TIMEOUT_MS = Number(process.env.BENCH_STOP_TIMEOUT_MS ?? 15_000);
 const idle = new IdleWatch(() => {
   log('no request for 2 hours: stopping');
   void stop('idle');
@@ -778,26 +775,15 @@ log(`bench API on http://${HOST}:${PORT}, public origin ${ORIGIN}, evidence ${ou
 
 const stop = async (signal: string) => {
   if (accounting.stopping) return;
-  // The drain and the database close have the grace period; only after it is the database killed, so a
-  // connection that never ends cannot keep the playground up.
-  if (PLAYGROUND)
-    setTimeout(() => {
-      const owned = (database as { owned?: OwnedDatabase & { dir: string } }).owned;
-      const result = owned
-        ? forceStopOwnDatabase(owned, owned.dir)
-        : { killed: false, why: 'no database of this launch is recorded' };
-      log(
-        result.killed
-          ? 'shutdown timed out: the database was killed'
-          : `shutdown timed out: nothing was killed (${result.why})`,
-      );
-      process.exit(1);
-    }, STOP_TIMEOUT_MS);
   await drainBench(
     accounting,
     [
       () =>
-        new Promise<void>((resolve, reject) => server.close((error) => (error ? reject(error) : resolve()))),
+        new Promise<void>((resolve, reject) => {
+          server.close((error) => (error ? reject(error) : resolve()));
+          // A connection that never ends must not hold the stop: the playground ends them, then closes its database.
+          if (PLAYGROUND) server.closeAllConnections();
+        }),
       () => desk.stop(),
       () => worker.stop(),
       () => stallWatch.stop(),
