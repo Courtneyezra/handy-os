@@ -7,6 +7,7 @@
  */
 import { randomUUID, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import type { Server as HttpServer } from 'node:http';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { serve } from '@hono/node-server';
@@ -782,7 +783,7 @@ const stop = async (signal: string) => {
         new Promise<void>((resolve, reject) => {
           server.close((error) => (error ? reject(error) : resolve()));
           // A connection that never ends must not hold the stop: the playground ends them, then closes its database.
-          if (PLAYGROUND) server.closeAllConnections();
+          if (PLAYGROUND) (server as HttpServer).closeAllConnections();
         }),
       () => desk.stop(),
       () => worker.stop(),
