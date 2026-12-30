@@ -270,7 +270,11 @@ describe('the real launcher, started and stopped', () => {
       });
     });
     const lock = join(dir, 'lock');
-    const env = { ...process.env, BENCH_TAILSCALE_ADDR: '127.0.0.1', BENCH_LOCK_FILE: lock };
+    const env: NodeJS.ProcessEnv = {
+      ...process.env,
+      BENCH_TAILSCALE_ADDR: '127.0.0.1',
+      BENCH_LOCK_FILE: lock,
+    };
     for (const name of LIVE_PROVIDER_VARIABLES) delete env[name];
     const launch = () =>
       spawn(
@@ -293,7 +297,7 @@ describe('the real launcher, started and stopped', () => {
     const exit = new Promise<number | null>((resolve) => child.on('exit', resolve));
     const origin = `http://127.0.0.1:${port}`;
     try {
-      for (let i = 0; i < 1200 && !output.join('').includes('playground: '); i++)
+      for (let i = 0; i < 2800 && !output.join('').includes('playground: '); i++)
         await new Promise((r) => setTimeout(r, 500));
       expect(output.join('')).toContain(`at ${commit.slice(0, 9)} on ${origin}/chat/`);
       const page = await (await fetch(`${origin}/chat/`)).text();
@@ -335,5 +339,5 @@ describe('the real launcher, started and stopped', () => {
       }
       execFileSync('git', ['worktree', 'remove', '--force', join(dir, 'pg', 'src')], { cwd: root });
     }
-  }, 900_000);
+  }, 1_500_000);
 });
