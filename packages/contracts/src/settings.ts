@@ -196,6 +196,8 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
 
   // Off until the business switches it on: the tenant's upkeep score is an evaluation of a person.
   'visits.upkeep_score_enabled': flag('orchestration'),
+  // Off until the business switches it on: the outreach skill writes to people who have not written to us.
+  'outreach.enabled': flag('orchestration'),
   'compliance.marketing_requires_consent': flag('identity'),
   'compliance.retention_enabled': flag('compliance'),
   'compliance.privacy_contact': value('compliance'),

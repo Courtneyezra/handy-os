@@ -96,6 +96,7 @@ import { createWorker } from './queue';
 import { JOB_OWNER_SWEEP_INTERVAL_MS, sweepOwnersThenCommitments } from './job-owners';
 import { LOST_RETRY_SWEEP_INTERVAL_MS, sweepLostRetries } from './lost-retries';
 import { AFTERCARE_INTERVAL_MS, runAftercare } from './aftercare';
+import { OUTREACH_INTERVAL_MS, runOutreach } from './outreach';
 import { startDeskLoop } from './desk-loop';
 import { runHomeVisitClock } from './home-visit-clock';
 import { scheduleWeeklyPayoutRun } from './payout-run';
@@ -534,6 +535,20 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
       ),
     AFTERCARE_INTERVAL_MS,
   );
+  // The outreach skill: past customers, partners and referred friends are messaged, and a ready prospect goes to a call.
+  const outreach = startDeskLoop(
+    (draining) =>
+      runOutreach(
+        handle.db,
+        context,
+        { gate: { providers } },
+        { draining, onError: (error) => reportFailure({ about: 'outreach skill' }, error) },
+      ).then(
+        () => undefined,
+        (error: unknown) => reportFailure({ about: 'outreach skill' }, error),
+      ),
+    OUTREACH_INTERVAL_MS,
+  );
   // The ring list's moments (a ring falling due, a ring left unrung) go on the record.
   const ringItems = startDeskLoop(
     () =>
@@ -626,6 +641,7 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
     const unsentQuotesStopped = unsentQuotes.stop();
     const stuckWorkStopped = stuckWork.stop();
     const aftercareStopped = aftercare.stop();
+    const outreachStopped = outreach.stop();
     const retiredCardsStopped = retiredCards.stop();
     const ringItemsStopped = ringItems.stop();
     const retiredOfferThreadsStopped = retiredOfferThreads.stop();
@@ -650,6 +666,7 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
         unsentQuotesStopped,
         stuckWorkStopped,
         aftercareStopped,
+        outreachStopped,
         retiredCardsStopped,
         ringItemsStopped,
         retiredOfferThreadsStopped,

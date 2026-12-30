@@ -210,6 +210,7 @@ function heldLabel(item: Held): string {
         call_not_fit: 'Details to confirm',
         withheld_call: 'Withheld number',
         call_on_handyman_job: 'Call to follow up',
+        outreach_call_ready: 'Ring a prospect',
         date_clash: 'Booked day shut',
         late_no_day: 'Running late',
         late_visit: 'Running late',
@@ -1099,6 +1100,15 @@ export function faceOf(item: ExceptionItem, data: CardData, happened: ReactNode)
         ],
         panels: heard,
         rename: done('Done'),
+      };
+    case 'outreach_call_ready':
+      return {
+        ...base,
+        decision: 'They answered our email: ring them',
+        facts: [waiting],
+        panels: heard,
+        way: callThem,
+        rename: done('Done, I rang'),
       };
     case 'call_on_handyman_job':
       return {

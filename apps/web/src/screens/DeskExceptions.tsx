@@ -1148,6 +1148,12 @@ export const CALL_CARDS: Readonly<Record<string, { happened: string; stopped: st
       stopped: 'There is no number to ring or text back.',
       options: ['Mark it done once you have dealt with it'],
     },
+    outreach_call_ready: {
+      happened:
+        'A partner or a friend a customer referred answered the outreach email and is ready for a call.',
+      stopped: 'The agent has done the messaging and will not write to them again: the call is yours.',
+      options: ['Ring them', 'Mark it done after you have'],
+    },
     call_on_handyman_job: {
       happened: 'You took a call about a job a handyman holds. What was said is below.',
       stopped: 'Nothing was sent and the handyman has not been told: follow it up.',

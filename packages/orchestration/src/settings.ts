@@ -230,6 +230,27 @@ export async function setUpkeepScoreEnabled(
   return { changed };
 }
 
+/** Whether the outreach skill's clock runs. Off until the business switches it on. */
+export const OUTREACH_SETTING = 'outreach.enabled';
+
+export async function readOutreachEnabled(scope: BusinessScope): Promise<boolean> {
+  const [row] = await scope.tx
+    .select({ value: schema.settings.value })
+    .from(schema.settings)
+    .where(and(eq(schema.settings.businessId, scope.businessId), eq(schema.settings.key, OUTREACH_SETTING)));
+  return row?.value === true;
+}
+
+export async function setOutreachEnabled(
+  scope: BusinessScope,
+  enabled: unknown,
+  by: Actor,
+): Promise<{ changed: boolean }> {
+  if (typeof enabled !== 'boolean') throw new MatchingSettingError(`${OUTREACH_SETTING} is true or false`);
+  const { changed } = await writeSetting(scope, { key: OUTREACH_SETTING, value: enabled, by });
+  return { changed };
+}
+
 /** The link the aftercare skill asks a happy customer to review the business at. */
 export const REVIEW_URL_SETTING = 'aftercare.review_url';
 
