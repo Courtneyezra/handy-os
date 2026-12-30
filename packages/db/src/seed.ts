@@ -858,6 +858,45 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       .where(and(eq(s.exceptions.businessId, businessId), eq(s.exceptions.id, exceptionId)));
     await record('exception.resolved', exceptionId, { resolution: 'checked' }, { jobId });
 
+    // The commitment that card was, closed with it, so no open commitment stands in the seed either.
+    const commitmentId = randomUUID();
+    await tx.insert(s.commitments).values({
+      id: commitmentId,
+      businessId,
+      kind: 'card',
+      sourceKey: `card:${exceptionId}`,
+      jobId,
+      accountableRole: 'operator',
+      holder: 'rules',
+      originalDueAt: new Date('2026-10-06T12:00:00Z'),
+      dueAt: new Date('2026-10-06T12:00:00Z'),
+      dueBasis: 'review_target',
+      nextActionId: 'check_payment',
+      closingEvidence: `card:${exceptionId}:resolved:checked`,
+      state: 'closed',
+      openedBy: SEED,
+      openedAt: new Date('2026-10-05T12:00:00Z'),
+      closedAt: new Date('2026-10-05T12:05:00Z'),
+    });
+    await record(
+      'commitment.opened',
+      commitmentId,
+      {
+        kind: 'card',
+        sourceKey: `card:${exceptionId}`,
+        holder: 'rules',
+        dueAt: '2026-10-06T12:00:00.000Z',
+        dueBasis: 'review_target',
+      },
+      { jobId },
+    );
+    await record(
+      'commitment.closed',
+      commitmentId,
+      { evidence: `card:${exceptionId}:resolved:checked` },
+      { jobId },
+    );
+
     // An erasure carried out for someone who wrote once and asked to be forgotten. Their party row
     // stays (nothing is deleted) with the name gone; the request is the record that it was done.
     const erasedPartyId = randomUUID();

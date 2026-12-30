@@ -123,6 +123,14 @@ import { JOB_OWNERS, SKILL_IDS } from './skills';
 import { CARD_DECLINE_REASONS, QuotePageInteractionPayload } from './quote-express';
 import { LANDLORD_PLAN_END_REASONS } from './landlord-plan';
 import { ROLES } from './roles';
+import {
+  CommitmentAcknowledgedPayload,
+  CommitmentClosedPayload,
+  CommitmentRevisedPayload,
+  CommitmentHeldPayload,
+  CommitmentMovedPayload,
+  CommitmentOpenedPayload,
+} from './commitments';
 import { GROWTH_DRAFT_KINDS } from './growth-drafts';
 import { SEARCH_CONSOLE_STATES } from './search-console';
 import type { Actor } from './actors';
@@ -245,6 +253,7 @@ export const DOMAIN_TABLES = [
   'supplier_orders',
   'supplier_order_lines',
   'handyman_abilities',
+  'commitments',
 ] as const;
 export type DomainTable = (typeof DOMAIN_TABLES)[number];
 
@@ -942,6 +951,17 @@ export const EVENT_REGISTRY = {
       by: z.enum(['handyman', 'desk']),
     }),
   },
+  /**
+   * The commitment record (`commitments`, @handy-os/orchestration): a promise or duty somebody must keep
+   * is opened with its holder, due time and next step; it moves state, changes holder, is
+   * acknowledged, and closes with the evidence that closed it.
+   */
+  'commitment.opened': { subject: 'commitments', version: 1, payload: CommitmentOpenedPayload },
+  'commitment.moved': { subject: 'commitments', version: 1, payload: CommitmentMovedPayload },
+  'commitment.held': { subject: 'commitments', version: 1, payload: CommitmentHeldPayload },
+  'commitment.acknowledged': { subject: 'commitments', version: 1, payload: CommitmentAcknowledgedPayload },
+  'commitment.revised': { subject: 'commitments', version: 1, payload: CommitmentRevisedPayload },
+  'commitment.closed': { subject: 'commitments', version: 1, payload: CommitmentClosedPayload },
   'contractor.profile_set': {
     subject: 'contractor_profiles',
     version: 1,

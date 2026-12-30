@@ -93,7 +93,7 @@ import { startHealthServer } from './health';
 import { untilMigrated } from './migrated';
 import { deadQueueHandlers, queueHandlers, type HandlerDependencies } from './handlers';
 import { createWorker } from './queue';
-import { JOB_OWNER_SWEEP_INTERVAL_MS, sweepJobOwners } from './job-owners';
+import { JOB_OWNER_SWEEP_INTERVAL_MS, sweepOwnersThenCommitments } from './job-owners';
 import { LOST_RETRY_SWEEP_INTERVAL_MS, sweepLostRetries } from './lost-retries';
 import { AFTERCARE_INTERVAL_MS, runAftercare } from './aftercare';
 import { startDeskLoop } from './desk-loop';
@@ -572,10 +572,11 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
       ),
     LOST_RETRY_SWEEP_INTERVAL_MS,
   );
-  // Every live job's owner (its skill, or the seat holding it) is on the event record.
+  // Every live job's owner (its skill, or the seat holding it) is on the event record, and every card
+  // that asks something of a person is a commitment held by that owner.
   const jobOwners = startDeskLoop(
     () =>
-      sweepJobOwners(handle.db, context, {
+      sweepOwnersThenCommitments(handle.db, context, {
         onError: (error) => reportFailure({ about: 'job owners' }, error),
       }).then(
         () => undefined,
