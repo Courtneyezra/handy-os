@@ -133,6 +133,8 @@ export async function allocationWeek(
     const key = `${t.jobId}:${t.partyId}`;
     if (!firstArrivalOf.has(key) || t.at < firstArrivalOf.get(key)!.at) firstArrivalOf.set(key, t);
   }
+  // How many days each handyman was booked on a job, to tell whether every one of them was observed.
+  const bookedDaysOf = new Map<string, number>();
   if (firstArrivalOf.size) {
     const booked = await scope.tx
       .select({ jobId: bookings.jobId, partyId: bookings.contractorPartyId, days: bookings.days })
@@ -147,6 +149,7 @@ export async function allocationWeek(
     for (const b of booked) {
       const first = firstArrivalOf.get(`${b.jobId}:${b.partyId}`);
       if (!first) continue;
+      bookedDaysOf.set(`${b.jobId}:${b.partyId}`, b.days.length);
       const done = all.find(
         (t) => t.step === 'complete' && t.jobId === b.jobId && t.partyId === b.partyId && t.at >= first.at,
       );
@@ -157,7 +160,7 @@ export async function allocationWeek(
       for (const day of b.days) {
         if (day <= first.day || day !== last) continue;
         const key = `${b.jobId}:${b.partyId}:${day}`;
-        if (!arrivals.has(key)) arrivals.set(key, { ...first, day, at: new Date(`${day}T12:00:00Z`) });
+        if (!arrivals.has(key)) arrivals.set(key, { ...first, day, at: done.at });
       }
     }
   }
@@ -218,7 +221,11 @@ export async function allocationWeek(
     const share = (jobId: string) => {
       const statement = statementOf.get(`${jobId}:${d.partyId}`);
       if (statement === undefined) return null;
-      return statement / (workedDaysOf.get(`${jobId}:${d.partyId}`)?.length || 1);
+      const worked = workedDaysOf.get(`${jobId}:${d.partyId}`)?.length || 1;
+      // A booked day with no arrival or completion tap is not known to be worked or not: the payout
+      // cannot be shared out over the days seen, so the day has no measured pay.
+      if (worked < (bookedDaysOf.get(`${jobId}:${d.partyId}`) ?? worked)) return null;
+      return statement / worked;
     };
     const shares = d.jobIds.map(share);
     return {
@@ -229,7 +236,9 @@ export async function allocationWeek(
   });
   const measuredDays = days.filter((d) => d.measured);
   const unmeasured = days.length - measuredDays.length;
-  const partial = unmeasured ? `${unmeasured} of ${days.length} days have no payout statement yet.` : null;
+  const partial = unmeasured
+    ? `${unmeasured} of ${days.length} days have no measured pay (no payout statement yet, or a booked day with no recorded attendance).`
+    : null;
 
   const lone = days.filter(
     (d) => d.jobIds.length === 1 && (minutesOf.get(d.jobIds[0]!) ?? Infinity) <= LONE_VISIT_MINUTES,

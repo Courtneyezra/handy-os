@@ -832,7 +832,9 @@ describe('the allocation week', () => {
     // Bea 9 June £50, Bea 7 June £20; her unpaid 10 June is left out. Mean £44.
     expect(by('pay_per_handyman_day')).toMatchObject({ value: 4_400, unit: 'pence' });
     expect(by('pay_per_handyman_day').jobIds.sort()).toEqual([multi, second, bea, midnight].sort());
-    expect(by('pay_per_handyman_day').note).toBe('1 of 6 days have no payout statement yet.');
+    expect(by('pay_per_handyman_day').note).toBe(
+      '1 of 6 days have no measured pay (no payout statement yet, or a booked day with no recorded attendance).',
+    );
     expect(by('full_days')).toMatchObject({ value: 0, unit: 'days' });
     // Lone small visits: Ann 7 June, Bea 9 June, Bea 7 June, Ann 10 June; the two-day job is no small visit.
     expect(by('small_lone_visits').value).toBe(4);
@@ -859,7 +861,27 @@ describe('the allocation week', () => {
     const week = await inBusiness((scope) => allocationWeek(scope, WEEK, NOW));
     const by = (key: string) => week.measures.find((m) => m.key === key)!;
     expect(by('pay_per_handyman_day')).toMatchObject({ value: null });
-    expect(by('pay_per_handyman_day').note).toBe('1 of 1 days have no payout statement yet.');
+    expect(by('pay_per_handyman_day').note).toBe(
+      '1 of 1 days have no measured pay (no payout statement yet, or a booked day with no recorded attendance).',
+    );
+    expect(by('days_to_first_date')).toMatchObject({ value: null, jobIds: [] });
+  });
+
+  // Intent: HAO-1369 measure-worked-days-and-payment-lag-from-records: a day with no tap is neither counted as worked
+  // nor guessed, so a booked-for-three-days job seen only at arrival and completion has no measured pay;
+  // and a payment received later on the arrival's own date is no lead time.
+  it('leaves pay unmeasured for a job booked three days that was seen on two, and a same-day payment out of the lag', async () => {
+    const WEEK = { start: new Date('2027-09-05T23:00:00Z'), end: new Date('2027-09-12T23:00:00Z') };
+    const job = await jobAt(TEST_CENTRE, 'NG1 1AH');
+    await lead(job, people.ann, { day: '2027-09-07', slot: 'full_day', minutes: 1_200 });
+    await tap(job, people.ann, 'arrived', '2027-09-07T08:00:00Z');
+    await tap(job, people.ann, 'complete', '2027-09-09T15:00:00Z');
+    await statement(job, people.ann, 45_000);
+    await paid(job, '2027-09-07T12:00:00Z');
+    const week = await inBusiness((scope) => allocationWeek(scope, WEEK, NOW));
+    const by = (key: string) => week.measures.find((m) => m.key === key)!;
+    expect(by('pay_per_handyman_day')).toMatchObject({ value: null, jobIds: [] });
+    expect(by('full_days')).toMatchObject({ value: null });
     expect(by('days_to_first_date')).toMatchObject({ value: null, jobIds: [] });
   });
 

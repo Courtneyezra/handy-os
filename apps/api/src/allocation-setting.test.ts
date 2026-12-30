@@ -60,8 +60,11 @@ describe('the strategy switch', () => {
     await withBusiness(t.db, business, async (scope) => {
       const on = { strategy: 'full_days', headStartMinutes: 10, lateHandback: 'last_in_line' } as const;
       const preview = await previewSettingEdit(scope, 'allocation', on);
+      // Switching on changes what is in force even though both saved values stay as they are.
       expect(preview.changes).toEqual([
         { label: 'Who gets a booked day', before: 'as_built', after: 'full_days' },
+        { label: 'Head start on the Feed', before: 'everyone at once', after: '10 min' },
+        { label: 'A hand-back inside 48 hours', before: 'bars him', after: 'last in line' },
       ]);
       await expect(
         saveSettingEdit(scope, 'allocation', { edit: on, previewKey: 'not-the-preview', by }),
@@ -80,6 +83,13 @@ describe('the strategy switch', () => {
       const back = { ...on, strategy: 'as_built' } as const;
       const undo = await previewSettingEdit(scope, 'allocation', back);
       expect(undo.notes.join(' ')).toMatch(/way back/);
+      // Intent: HAO-1369 show-the-real-hand-back-rule: with the same head start and penalty still saved,
+      // the rollback preview shows alerts returning to everyone and a late hand-back barring him again.
+      expect(undo.changes).toEqual([
+        { label: 'Who gets a booked day', before: 'full_days', after: 'as_built' },
+        { label: 'Head start on the Feed', before: '10 min', after: 'everyone at once' },
+        { label: 'A hand-back inside 48 hours', before: 'last in line', after: 'bars him' },
+      ]);
       const undone = await saveSettingEdit(scope, 'allocation', {
         edit: back,
         previewKey: undo.previewKey,

@@ -743,15 +743,22 @@ const allocation: Editable<'allocation'> = {
     return readAllocationSettings(scope);
   },
   check: () => [],
-  changes: (before, after) => [
-    ...changed('Who gets a booked day', before.strategy, after.strategy),
-    ...changed('Head start on the Feed', `${before.headStartMinutes} min`, `${after.headStartMinutes} min`),
-    ...changed(
-      'A hand-back inside 48 hours',
-      before.lateHandback === 'bar' ? 'bars him' : 'last in line',
-      after.lateHandback === 'bar' ? 'bars him' : 'last in line',
-    ),
-  ],
+  // The rules in force, not the saved values: while as built, everyone hears at once and a late hand-back bars.
+  changes: (before, after) => {
+    const headStart = (a: typeof after) =>
+      a.strategy === 'as_built'
+        ? 'everyone at once'
+        : a.headStartMinutes > 0
+          ? `${a.headStartMinutes} min`
+          : 'everyone at once';
+    const lateRule = (a: typeof after) =>
+      a.strategy === 'as_built' || a.lateHandback === 'bar' ? 'bars him' : 'last in line';
+    return [
+      ...changed('Who gets a booked day', before.strategy, after.strategy),
+      ...changed('Head start on the Feed', headStart(before), headStart(after)),
+      ...changed('A hand-back inside 48 hours', lateRule(before), lateRule(after)),
+    ];
+  },
   async effects(scope, edit) {
     const now = new Date();
     // A job asking two sub-categories sits in two buckets: count each job once.
