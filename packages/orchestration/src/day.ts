@@ -501,16 +501,16 @@ async function loadOpenWork(
     const paidArrivals = !withTold
       ? []
       : await scope.tx
-      .select({ jobId: schema.checkouts.jobId, arrival: schema.checkouts.arrival })
-      .from(schema.checkouts)
-      .where(
-        and(
-          eq(schema.checkouts.businessId, scope.businessId),
-          inArray(schema.checkouts.jobId, ids),
-          eq(schema.checkouts.status, 'paid'),
-        ),
-      )
-      .orderBy(schema.checkouts.paidAt);
+          .select({ jobId: schema.checkouts.jobId, arrival: schema.checkouts.arrival })
+          .from(schema.checkouts)
+          .where(
+            and(
+              eq(schema.checkouts.businessId, scope.businessId),
+              inArray(schema.checkouts.jobId, ids),
+              eq(schema.checkouts.status, 'paid'),
+            ),
+          )
+          .orderBy(schema.checkouts.paidAt);
     // The newest paid checkout is the one the customer was last told; a later row replaces an earlier.
     for (const row of paidArrivals) {
       const job = byJob.get(row.jobId);

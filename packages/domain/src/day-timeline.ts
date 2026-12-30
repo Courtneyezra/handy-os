@@ -95,7 +95,8 @@ export function walkDay(
     if (previous) {
       const minutes = drive.minutes(previous, stop.id);
       if (minutes === null) breaches.push({ stopId: stop.id, reason: 'drive_unknown' });
-      else if (minutes > maxDriveMinutes) breaches.push({ stopId: stop.id, reason: 'drive_too_long', minutes });
+      else if (minutes > maxDriveMinutes)
+        breaches.push({ stopId: stop.id, reason: 'drive_too_long', minutes });
       driveMinutes = minutes ?? 0;
     }
     const ready = previous ? cursor + driveMinutes : 0;
@@ -177,8 +178,7 @@ export function insertOrdered(
     const better =
       !best ||
       added < best.addedDriveMinutes ||
-      (added === best.addedDriveMinutes &&
-        (timeline.finishMinute ?? 0) < (best.timeline.finishMinute ?? 0));
+      (added === best.addedDriveMinutes && (timeline.finishMinute ?? 0) < (best.timeline.finishMinute ?? 0));
     if (better) best = { position, timeline, addedDriveMinutes: added };
   }
   return best;

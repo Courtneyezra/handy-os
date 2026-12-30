@@ -80,7 +80,13 @@ import {
   takeThread,
 } from '@handy-os/desk';
 import { setStandingDay, setTypedDay, addDays, ukDay } from '@handy-os/scheduling';
-import { recordHomeIssue, vetHandyman } from '@handy-os/orchestration';
+import {
+  assignLead,
+  recordHomeIssue,
+  releaseLead,
+  setAllocationSetting,
+  vetHandyman,
+} from '@handy-os/orchestration';
 import { deskFor, workDeskQueue, type DeskWorkerDeps } from './desk-worker';
 import type { LeadNudges, LeadNudgesInput } from './dbos/lead-nudges';
 import { leadAgentFor, leadNudgeDue } from './lead-agent';
@@ -1225,6 +1231,79 @@ describe('lead service boundaries', () => {
     expect(await dates('this_week')).toEqual([]);
     expect(await dates('next_week')).toEqual(['2026-10-26']);
     expect(await dates('two_weeks')).toEqual(['2026-10-26']);
+  });
+
+  // Intent: HAO-1822 part 3, `propose_slots` goes through the one placer: unassigned it offers the days
+  // the placer's fit accepts for the job's real length, and as built (allocation.strategy as_built) it
+  // still offers nothing without a handyman.
+  it('proposes slots through the placer when nobody is assigned, and none as built', async () => {
+    const at = new Date('2026-10-20T10:00:00Z');
+    const stored = await withBusiness(t.db, business, (scope) => loadCaseFile(scope, business.caseFileId));
+    if (!stored) throw new Error('missing seed case');
+    const leadCase = {
+      caseId: stored.file.id,
+      jobId: business.jobId,
+      state: 'quoted',
+      thread: [],
+      channel: 'whatsapp',
+      window: { open: true },
+      identity: { proven: true },
+      workingHours: true,
+      brief: { category: null, fields: {}, questions: [] },
+      questionsAsked: 0,
+      callOffered: false,
+      prefersText: false,
+      spokeToPerson: false,
+      quote: null,
+      repliesToday: 0,
+      humanHoldsThread: false,
+    } as LeadCase;
+    const ports = leadAgentFor(t.db, business, () => at).ports(stored.file, leadCase);
+    const dates = async () =>
+      (await ports.proposeSlots!({ jobId: business.jobId, within: 'two_weeks' })).map((s) => s.date);
+    await withBusiness(t.db, business, async (scope) => {
+      for (let dayOfWeek = 1; dayOfWeek <= 5; dayOfWeek++)
+        await setStandingDay(
+          scope,
+          {
+            partyId: business.parties.contractor,
+            dayOfWeek,
+            startTime: '09:00',
+            endTime: '18:00',
+            isActive: true,
+            by: systemActor('test'),
+          },
+          new Date(at.getTime() - 60_000),
+        );
+      await releaseLead(scope, business.jobId, systemActor('test'), at, 'reassigned');
+      await setAllocationSetting(scope, 'allocation.strategy', 'as_built', systemActor('test'));
+    });
+    expect(await dates()).toEqual([]);
+    await withBusiness(t.db, business, (scope) =>
+      setAllocationSetting(scope, 'allocation.strategy', 'full_days', systemActor('test')),
+    );
+    const offered = await dates();
+    expect(offered.length).toBeGreaterThan(0);
+    // Monday to Friday of the two weeks from Tuesday 20 October, each a day his diary and route accept.
+    expect(offered).toEqual([
+      '2026-10-20',
+      '2026-10-21',
+      '2026-10-22',
+      '2026-10-23',
+      '2026-10-26',
+      '2026-10-27',
+      '2026-10-28',
+      '2026-10-29',
+      '2026-10-30',
+    ]);
+    await withBusiness(t.db, business, async (scope) => {
+      await assignLead(
+        scope,
+        { jobId: business.jobId, contractorPartyId: business.parties.contractor, by: systemActor('test') },
+        at,
+      );
+      await setAllocationSetting(scope, 'allocation.strategy', 'as_built', systemActor('test'));
+    });
   });
 
   it('opens one separate case on a retried side intent and keeps the current case', async () => {

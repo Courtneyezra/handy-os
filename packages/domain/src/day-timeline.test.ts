@@ -51,7 +51,12 @@ describe('walking a day', () => {
   });
 
   it('waits for the start of a told window and breaches an arrival after its end', () => {
-    const early = walkDay([job('a', { told: { from: h(11), to: h(13) } })], drives({}), MAX, FULL_WORKING_DAY);
+    const early = walkDay(
+      [job('a', { told: { from: h(11), to: h(13) } })],
+      drives({}),
+      MAX,
+      FULL_WORKING_DAY,
+    );
     expect(early.visits[0]!.arriveMinute).toBe(h(11));
     const late = walkDay(
       [job('a', { durationMinutes: 180 }), job('b', { told: { from: h(9), to: h(11) } })],
@@ -69,7 +74,12 @@ describe('walking a day', () => {
 });
 
 describe('inserting in order', () => {
-  const am: TimelineStop = job('am', { half: 'am', paid: true, bookedStartMinute: h(9), durationMinutes: 120 });
+  const am: TimelineStop = job('am', {
+    half: 'am',
+    paid: true,
+    bookedStartMinute: h(9),
+    durationMinutes: 120,
+  });
 
   it('keeps the order of the day and puts a job in the place with the least added drive', () => {
     const existing = [job('a'), job('b')];
@@ -81,14 +91,26 @@ describe('inserting in order', () => {
   });
 
   it('pins a job to its half: a pm job lands after the paid morning visit, never before it', () => {
-    const placed = insertOrdered([am], job('p', { half: 'pm' }), drives({ 'am>p': 10 }), MAX, FULL_WORKING_DAY);
+    const placed = insertOrdered(
+      [am],
+      job('p', { half: 'pm' }),
+      drives({ 'am>p': 10 }),
+      MAX,
+      FULL_WORKING_DAY,
+    );
     expect(placed?.position).toBe(1);
     expect(placed?.timeline.visits.find((v) => v.id === 'p')?.arriveMinute).toBe(h(14));
   });
 
   it('never puts a job before a paid visit it would push later', () => {
     // First in the morning, the new job and its drive would move the paid 09:00 visit.
-    const placed = insertOrdered([am], job('x', { half: 'am', durationMinutes: 30 }), drives({ 'am>x': 10 }), MAX, FULL_WORKING_DAY);
+    const placed = insertOrdered(
+      [am],
+      job('x', { half: 'am', durationMinutes: 30 }),
+      drives({ 'am>x': 10 }),
+      MAX,
+      FULL_WORKING_DAY,
+    );
     expect(placed?.position).toBe(1);
     expect(placed?.timeline.visits.find((v) => v.id === 'am')?.arriveMinute).toBe(h(9));
     // A whole-day job has no place beside it at all.
@@ -98,7 +120,13 @@ describe('inserting in order', () => {
 
   it('refuses a place that takes a told visit out of its window', () => {
     const told = job('t', { told: { from: h(9), to: h(10) } });
-    const placed = insertOrdered([told], job('n', { durationMinutes: 120 }), drives({ 't>n': 10 }), MAX, FULL_WORKING_DAY);
+    const placed = insertOrdered(
+      [told],
+      job('n', { durationMinutes: 120 }),
+      drives({ 't>n': 10 }),
+      MAX,
+      FULL_WORKING_DAY,
+    );
     expect(placed?.position).toBe(1);
     expect(placed?.timeline.visits.map((v) => v.id)).toEqual(['t', 'n']);
   });

@@ -490,7 +490,11 @@ async function proposeSlots(
             now,
             packer,
             ...(assigned
-              ? { handymen: [{ partyId: assigned.contractorPartyId, firstName: '', rating: null, miles: null }] }
+              ? {
+                  handymen: [
+                    { partyId: assigned.contractorPartyId, firstName: '', rating: null, miles: null },
+                  ],
+                }
               : {}),
             window: { from, through: addDays(from, count - 1), minutes: minutesNeeded, accept: true },
           })

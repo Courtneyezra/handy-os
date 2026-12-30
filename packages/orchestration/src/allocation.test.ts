@@ -6,7 +6,14 @@
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { partyActor, systemActor } from '@handy-os/contracts';
-import { appendEvent, queueSchema, schema, withBusiness, writeSetting, type BusinessScope } from '@handy-os/db';
+import {
+  appendEvent,
+  queueSchema,
+  schema,
+  withBusiness,
+  writeSetting,
+  type BusinessScope,
+} from '@handy-os/db';
 import {
   createTestDatabase,
   seedTestBusinesses,

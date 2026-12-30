@@ -825,7 +825,11 @@ export async function holdClaimDay(
     if (reachable && !reachable.includes(slot)) continue;
     // The placer's exact fit binds a new hold: read again under the diary locks, so a place it
     // rejected is never written by the capacity check alone. A hold already sold is kept as it stands.
-    if (packer && !soldDays && !(await placeAccepts(scope, jobId, contractorPartyId, placeWindow, now, packer)))
+    if (
+      packer &&
+      !soldDays &&
+      !(await placeAccepts(scope, jobId, contractorPartyId, placeWindow, now, packer))
+    )
       continue;
     return holdSlot(
       scope,

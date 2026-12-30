@@ -56,6 +56,8 @@ import { and, desc, eq, isNull, inArray } from 'drizzle-orm';
 import { flexibleThrough, pickableDays } from './flexible';
 import { insideTenantWindow, openChosenTenantPicks } from './tenant-picks';
 import { JobNotFoundError } from './matcher';
+import { toldWindowOf } from './day';
+import { placeAccepts } from './places';
 
 const { assignments, jobClaims, jobs } = schema;
 
@@ -343,6 +345,23 @@ export async function bookPaidDay(
   const { jobId, day, slot, minutes } = claim;
   const standing = await loadJobBooking(scope, jobId);
   if (standing?.status === 'confirmed') {
+    // A paid place passes only to a handyman the placer's exact fit accepts, inside the window sold.
+    if (
+      !(await placeAccepts(
+        scope,
+        jobId,
+        contractorPartyId,
+        {
+          onDay: standing.firstDay,
+          minutes: standing.minutes,
+          slot: standing.slot === 'am' || standing.slot === 'pm' ? standing.slot : undefined,
+          accept: standing.slot,
+          told: await toldWindowOf(scope, jobId),
+        },
+        now,
+      ))
+    )
+      throw new SlotUnavailableError(standing.firstDay, standing.slot);
     await transferBooking(scope, { bookingId: standing.id, toContractorPartyId: contractorPartyId, by }, now);
     return standing.id;
   }

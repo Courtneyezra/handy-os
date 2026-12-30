@@ -103,7 +103,10 @@ describe('placesFor', () => {
   it('puts the handyman already working nearby first on that Thursday afternoon, and names him for the date', async () => {
     await strategy('full_days');
     const placed = await inBusiness((scope) =>
-      placesFor(scope, newJob, { now: NOW, window: { onDay: THURSDAY, slot: 'pm', accept: 'pm', minutes: 60 } }),
+      placesFor(scope, newJob, {
+        now: NOW,
+        window: { onDay: THURSDAY, slot: 'pm', accept: 'pm', minutes: 60 },
+      }),
     );
     expect(placed?.strategy).toBe('full_days');
     expect(placed?.handymen.map((h) => h.partyId)).toEqual([people.bea, people.ann]);
@@ -125,7 +128,11 @@ describe('placesFor', () => {
   it('weighs only the one handyman named, as a claim by him does', async () => {
     await strategy('full_days');
     const placed = await inBusiness((scope) =>
-      placesFor(scope, newJob, { now: NOW, only: people.ann, window: { onDay: THURSDAY, slot: 'pm', accept: 'pm' } }),
+      placesFor(scope, newJob, {
+        now: NOW,
+        only: people.ann,
+        window: { onDay: THURSDAY, slot: 'pm', accept: 'pm' },
+      }),
     );
     expect(placed?.handymen.map((h) => h.partyId)).toEqual([people.ann]);
   });
