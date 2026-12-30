@@ -7,6 +7,7 @@
  */
 import { randomUUID, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { serve } from '@hono/node-server';
@@ -41,13 +42,7 @@ import {
   inspectionTimeline,
   type JourneyInspection,
 } from '../conversations/inspection';
-import {
-  benchClient,
-  guardedDescribe,
-  guardedTranscribe,
-  oneAtATime,
-  type BenchAccounting,
-} from './model-client';
+import { benchClient, guardedDescribe, guardedTranscribe, type BenchAccounting } from './model-client';
 import { drainBench, startBenchDatabase } from './shutdown';
 import { tracedDeskPass, tracedQueue } from './traced-queue';
 import { journeyScenarios, playScriptedJourney } from './journeys';
@@ -78,11 +73,11 @@ import {
   builtPage,
   checkBind,
   countsAsActivity,
-  refusalReason,
+  liveProviderIn,
   syntheticPhone,
-  withMonthlyCap,
+  releaseLock,
+  takeLock,
 } from './playground';
-import { rollingSpendPence, spendDir } from '@handy-os/evals';
 
 const { values: options } = parseArgs({
   options: {
@@ -92,16 +87,24 @@ const { values: options } = parseArgs({
     'max-run-gbp': { type: 'string' },
   },
 });
-const SCRIPTED = options.scripted;
 const PLAYGROUND = process.env.BENCH_PLAYGROUND === '1';
+// The playground plays only scripted journeys: it refuses to start beside a live provider, by name.
+const live = PLAYGROUND ? liveProviderIn(process.env) : null;
+if (live) throw new Error(`the playground runs no live provider; ${live} is set`);
+const SCRIPTED = options.scripted || PLAYGROUND;
+// One playground per machine: this process holds the lock while it serves and frees it when it ends.
+const LOCK_FILE = process.env.BENCH_LOCK_FILE ?? join(homedir(), '.handy-playground.lock');
+if (PLAYGROUND) {
+  takeLock(LOCK_FILE);
+  process.on('exit', () => releaseLock(LOCK_FILE));
+}
 /** The playground may bind only loopback or its verified Tailscale address; the ordinary bench is as it was. */
 const HOST = process.env.BENCH_HOST ?? '127.0.0.1';
 if (PLAYGROUND) checkBind(HOST);
-/** The playground's model key arrives in the environment; its commit is the one checked out. */
+/** The commit the playground's checkout holds. */
 const COMMIT = process.env.BENCH_COMMIT ?? null;
 /** The page the launcher built, served from this process. */
 const WEB_DIR = process.env.BENCH_WEB_DIR ?? null;
-const MONTH_CAP_PENCE = Math.round(Number(process.env.BENCH_MONTH_CAP_GBP ?? 'Infinity') * 100);
 const PORT = Number(process.env.BENCH_API_PORT ?? 4395);
 /** The one public origin: in the playground this process itself, otherwise the Vite server that proxies API paths here. */
 const ORIGIN = process.env.BENCH_ORIGIN ?? 'http://127.0.0.1:4396';
@@ -121,17 +124,13 @@ const log = (line: string) => console.log(`[bench ${new Date().toISOString()}] $
 
 // The model route, as production: the gateway (OpenRouter) for every model call, Gemini included,
 // unless the process opts out with HANDY_MODELS_DIRECT=1. Keys are read inside the process only.
-// The playground never takes the direct-provider route: it has the staging gateway key or it fails.
-const DIRECT = !PLAYGROUND && process.env.HANDY_MODELS_DIRECT === '1';
+const DIRECT = process.env.HANDY_MODELS_DIRECT === '1';
 if (!SCRIPTED && DIRECT) {
   loadEvalCredentials(process.env.BENCH_CREDENTIALS ?? '.env.anthropic', ['ANTHROPIC_API_KEY']);
   if (!process.env.ANTHROPIC_API_KEY) throw new Error('no model key loaded');
   // Optional, as production's GEMINI_API_KEY: direct mode describes photos and videos with Gemini.
   const gemini = process.env.BENCH_GEMINI_CREDENTIALS ?? '.env.gemini';
   if (existsSync(gemini)) loadEvalCredentials(gemini, ['GEMINI_API_KEY']);
-} else if (PLAYGROUND && !SCRIPTED) {
-  if (!process.env.OPENROUTER_API_KEY?.trim())
-    throw new Error('the playground needs the staging gateway key');
 } else if (!SCRIPTED) {
   // No Anthropic key in this process, so no call falls back off the gateway: everything is OpenRouter.
   loadEvalCredentials(options.credentials ?? process.env.BENCH_OPENROUTER_CREDENTIALS ?? '.env.openrouter', [
@@ -155,9 +154,9 @@ log(`photo and video description: ${DESCRIBING ? 'on' : 'off (no key for the des
 // Optional bench voice-note transcription uses a private Deepgram credential file. Without a key,
 // voice notes follow the product's "type it out" fallback; recorded-call transcription stays fake.
 const DEEPGRAM_CREDENTIALS = process.env.BENCH_DEEPGRAM_CREDENTIALS ?? '.env.deepgram';
-if (!SCRIPTED && !PLAYGROUND && existsSync(DEEPGRAM_CREDENTIALS))
+if (!SCRIPTED && existsSync(DEEPGRAM_CREDENTIALS))
   loadEvalCredentials(DEEPGRAM_CREDENTIALS, ['DEEPGRAM_API_KEY']);
-const DEEPGRAM_LOADED = !SCRIPTED && !PLAYGROUND && !!process.env.DEEPGRAM_API_KEY?.trim();
+const DEEPGRAM_LOADED = !SCRIPTED && !!process.env.DEEPGRAM_API_KEY?.trim();
 log(
   `voice-note transcription: ${DEEPGRAM_LOADED ? 'on (Deepgram key loaded)' : 'off (no Deepgram key: voice notes get the type-it-out reply)'}`,
 );
@@ -165,19 +164,16 @@ log(
 // ---- spend: every provider call is booked before the next can start --------------------------
 enableSpendMeter();
 const guardLines: string[] = [];
-// A zero or used-up budget still starts the page: model calls are refused with the reason instead.
-const floorGbp = (n: number) => (PLAYGROUND ? Math.max(0.01, n) : n);
-const realGuard = beginGuard({
+const guard = beginGuard({
   runId,
   kind: 'local-messaging-bench',
-  projectedPence: SCRIPTED || PLAYGROUND ? 0 : Math.min(300, CAP_GBP * 100),
+  projectedPence: SCRIPTED ? 0 : Math.min(300, CAP_GBP * 100),
   ...(SCRIPTED ? { dir: join(out, 'spend') } : {}),
   flags: {
     ...noSpendFlags(),
-    ...(PLAYGROUND ? { allowParallel: true } : {}),
-    maxRunGbp: floorGbp(CAP_GBP),
+    maxRunGbp: CAP_GBP,
     ...((options['max-day-gbp'] ?? process.env.BENCH_MAX_DAY_GBP)
-      ? { maxDayGbp: floorGbp(Number(options['max-day-gbp'] ?? process.env.BENCH_MAX_DAY_GBP)) }
+      ? { maxDayGbp: Number(options['max-day-gbp'] ?? process.env.BENCH_MAX_DAY_GBP) }
       : {}),
   },
   log: (line) => {
@@ -185,38 +181,10 @@ const realGuard = beginGuard({
     log(line);
   },
 });
-if (!realGuard && !PLAYGROUND) throw new Error(`spend guard refused: ${guardLines.join(' | ')}`);
-const refusedAtStart =
-  guardLines.find((line) => line.startsWith('REFUSED')) ?? 'the spend guard refused this run';
-const guard = (realGuard ?? {
-  spentPence: 0,
-  add: () => ({ spentPence: 0, dayPence: 0, stop: refusedAtStart }),
-  finish: () => undefined,
-}) as NonNullable<typeof realGuard>;
-/** One provider call at a time, so parallel calls cannot each pass a cap the others are about to use up. */
-const gate = PLAYGROUND ? oneAtATime() : undefined;
-/**
- * The one admission seam for provider calls. The playground holds each call's worst-case cost against
- * the run, day and monthly caps before it is made; the ordinary bench is the guard as it was.
- */
-const capped = PLAYGROUND
-  ? withMonthlyCap(
-      guard,
-      () => rollingSpendPence(spendDir(), new Date(), 30 * 24 * 60 * 60 * 1000),
-      MONTH_CAP_PENCE,
-      realGuard?.caps ?? { runPence: 0, dayPence: 0 },
-    )
-  : guard;
+if (!guard) throw new Error(`spend guard refused: ${guardLines.join(' | ')}`);
 const calls: unknown[] = [];
 const accounting: BenchAccounting = { failure: null, stopping: false };
-/** Why the newest turn was refused for spend, kept so the page can say so from its state poll. */
-let lastRefusal: { at: string; reason: string } | null = null;
-const noteRefusal = (reason: string) => {
-  lastRefusal = { at: new Date().toISOString(), reason };
-};
 const keep = (value: unknown) => {
-  const reason = refusalReason((value as { error?: unknown } | null)?.error);
-  if (reason) noteRefusal(reason);
   calls.push({ at: new Date().toISOString(), ...(redact(value) as object) });
   writeFileSync(join(out, 'calls.json'), JSON.stringify(calls, null, 2));
 };
@@ -226,7 +194,7 @@ const client: ModelClient = SCRIPTED
         throw new Error('Use a scripted golden journey in this mode');
       },
     }
-  : benchClient(modelLayer(), capped, keep, accounting, gate);
+  : benchClient(modelLayer(), guard, keep, accounting);
 
 // ---- database and seed -------------------------------------------------------------------------
 // With BENCH_PERSIST=1 the cluster, the files and the chat page's record outlive the process
@@ -446,10 +414,9 @@ const voiceNotes = DEEPGRAM_LOADED
             ),
           }),
         ),
-        capped,
+        guard!,
         keep,
         accounting,
-        gate,
       ),
       onFailure: (about: { turnId: string; stage: string; status?: number; reason?: string }) =>
         log(`voice note not transcribed ${JSON.stringify(about)}`),
@@ -477,10 +444,9 @@ const deskDeps: DeskWorkerDeps = {
               }
             : { OPENROUTER_API_KEY: process.env.OPENROUTER_API_KEY },
         }),
-        capped,
+        guard!,
         keep,
         accounting,
-        gate,
       ),
     },
   },
@@ -613,18 +579,12 @@ async function customerSends(
     ),
   );
 }
-/** Why a new turn is refused for spend: any cap on the admission seam, or a failed accounting. */
-function refusal(): string | null {
-  if (SCRIPTED || !PLAYGROUND) return null;
-  return capped.add(0).stop ?? accounting.failure;
-}
 function spend() {
   const reading = spendSince();
   return {
     spentPence: Math.round(guard!.spentPence * 100) / 100,
     capPence: CAP_GBP * 100,
-    stopped: !!capped.add(0).stop || !!accounting.failure,
-    refusal: refusal(),
+    stopped: guard!.add(0).stop || !!accounting.failure,
     accountingFailure: accounting.failure,
     calls: reading?.total.calls ?? 0,
     guard: guardLines,
@@ -739,7 +699,6 @@ const server = serve({
           trace: inspection.spans,
           inspection,
           timeline: inspectionTimeline(inspection),
-          lastRefusal,
           mode: SCRIPTED ? 'scripted' : 'live',
           playground: PLAYGROUND
             ? {
@@ -774,11 +733,6 @@ const server = serve({
             { error: 'Select Run golden journey; free chat requires live mode' },
             { status: 409 },
           );
-        const refused = refusal();
-        if (refused) {
-          noteRefusal(refused);
-          return Response.json({ error: `No new turns: ${refused}` }, { status: 429 });
-        }
         const input = (await request.json()) as {
           phone: string;
           body: string;

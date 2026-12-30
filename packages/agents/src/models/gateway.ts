@@ -71,7 +71,7 @@ import { cleanProductQuery } from './search-query';
 import { GATEWAY_KEY_ENV } from './gateway-switch';
 import type { ProviderToolDefinition } from './provider-tools';
 import { tell, type BalanceSink } from './balance';
-import { noteModelCall, beforeProviderCall, type ProviderRequest } from './spend-meter';
+import { noteModelCall, beforeProviderCall } from './spend-meter';
 import { type ModelCallRecord } from '@handy-os/desk';
 import { strictSchemaOfZod } from './schema-render';
 
@@ -221,8 +221,7 @@ export async function gatewayPost(
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), deps.timeoutMs ?? GATEWAY_TIMEOUT_MS);
   try {
-    const serialized = JSON.stringify(body);
-    beforeProviderCall(providerRequestOf(body, serialized));
+    beforeProviderCall();
     const res = await f(`${deps.baseUrl ?? GATEWAY_BASE_URL}${path}`, {
       method: 'POST',
       headers: {
@@ -230,7 +229,7 @@ export async function gatewayPost(
         Authorization: `Bearer ${key}`,
         'X-Title': 'HandyServices comms desk',
       },
-      body: serialized,
+      body: JSON.stringify(body),
       signal: controller.signal,
     });
     const text = await res.text();
@@ -270,23 +269,6 @@ export async function gatewayPost(
   } finally {
     clearTimeout(timer);
   }
-}
-
-/** What a spend guard prices before a gateway request leaves: the body as sent and the limits it states. */
-export function providerRequestOf(body: unknown, serialized: string): ProviderRequest {
-  const request = body as {
-    model?: unknown;
-    max_tokens?: unknown;
-    plugins?: Array<{ id?: unknown; max_results?: unknown } | null>;
-  } | null;
-  const limit = Number(request?.max_tokens);
-  const web = searchesWeb(body) ? request?.plugins?.find((p) => p?.id === 'web') : undefined;
-  return {
-    model: meteredModel(undefined, request?.model),
-    body: serialized,
-    maxOutputTokens: Number.isFinite(limit) && limit > 0 ? limit : null,
-    searches: web ? Math.max(1, Number(web.max_results) || 1) : 0,
-  };
 }
 
 /**

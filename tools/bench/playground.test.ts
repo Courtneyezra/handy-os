@@ -4,30 +4,21 @@ import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, write
 import { tmpdir } from 'node:os';
 import { createServer } from 'node:net';
 import { dirname, join, resolve } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-  GatewayModelClient,
-  enableSpendMeter,
-  resetSpendMeterForTests,
-  spendSince,
-  withProviderSpendGuard,
-  type ModelClient,
-  type ProviderRequest,
-} from '@handy-os/agents';
-import { SpendGuard } from '@handy-os/evals';
-import { benchClient, oneAtATime, requestWorstCasePence, type BenchAccounting } from './model-client';
+import { describe, expect, it } from 'vitest';
 import {
   IDLE_STOP_MS,
-  builtPage,
   IdleWatch,
+  LIVE_PROVIDER_VARIABLES,
+  builtPage,
   checkBind,
   checkoutRef,
   countsAsActivity,
-  readStagingKey,
+  liveProviderIn,
+  lockHolder,
+  releaseLock,
   supervise,
   takeLock,
   whenGroupGone,
-  withMonthlyCap,
   type Child,
 } from './playground';
 
@@ -45,8 +36,6 @@ const repoWithCommits = () => {
   git(repo, 'commit', '-q', '--allow-empty', '-m', 'two');
   return repo;
 };
-beforeEach(() => enableSpendMeter());
-afterEach(() => resetSpendMeterForTests());
 
 describe('checkout from a named ref', () => {
   it('runs a branch in its own folder and returns the commit it holds', () => {
@@ -85,109 +74,6 @@ describe('where it may listen', () => {
   });
 });
 
-const CAPS = { runPence: 2_000, dayPence: 2_000 };
-describe('spend caps at the provider seam', () => {
-  const guardIn = (dir: string, runPence = 2_000) =>
-    SpendGuard.begin({
-      runId: `playground-${Math.random()}`,
-      kind: 'local-messaging-bench',
-      projectedPence: 0,
-      caps: { runPence, dayPence: 2_000, allowParallel: true },
-      dir,
-    });
-  const scripted = () => {
-    const structured = vi.fn(async () => ({ output: { ok: true }, error: null }));
-    return { structured, client: { structured } as unknown as ModelClient };
-  };
-  const accounting = (): BenchAccounting => ({ failure: null, stopping: false });
-  const call = { role: 'lead', model: 'claude-haiku-5-5' } as never;
-
-  it('with a zero cap a scripted client is never called, and a call below the cap is; the stop says why', async () => {
-    const guard = guardIn(tmp());
-    const zero = scripted();
-    await expect(
-      benchClient(
-        zero.client,
-        withMonthlyCap(guard, () => 0, 0, CAPS),
-        vi.fn(),
-        accounting(),
-      ).structured(call),
-    ).rejects.toThrow(/monthly model cap/);
-    expect(zero.structured).not.toHaveBeenCalled();
-    const open = scripted();
-    await benchClient(
-      open.client,
-      withMonthlyCap(guard, () => 0, 10_000, CAPS),
-      vi.fn(),
-      accounting(),
-    ).structured(call);
-    expect(open.structured).toHaveBeenCalledOnce();
-    guard.finish('test');
-  });
-  it('counts what another instance spent this month before the next call is admitted', async () => {
-    const guard = guardIn(tmp());
-    let monthPence = 9_000;
-    const client = scripted();
-    const wrapped = benchClient(
-      client.client,
-      withMonthlyCap(guard, () => monthPence, 10_000, CAPS),
-      vi.fn(),
-      accounting(),
-    );
-    await wrapped.structured(call);
-    monthPence = 10_000;
-    await expect(wrapped.structured(call)).rejects.toThrow();
-    expect(client.structured).toHaveBeenCalledOnce();
-    guard.finish('test');
-  });
-  it("passes the real guard's own day cap through as the reason", () => {
-    const guard = guardIn(tmp());
-    const capped = withMonthlyCap(guard, () => 0, 10_000, CAPS);
-    expect(capped.add(1_999).stop).toBeNull();
-    expect(capped.add(2).stop).toMatch(/£20\.00/);
-    guard.finish('test');
-  });
-});
-
-describe('the staging key', () => {
-  const projects = JSON.stringify([
-    {
-      id: 'p-other',
-      name: 'handy-os-production',
-      environments: { edges: [{ node: { name: 'production' } }] },
-    },
-    {
-      id: 'p-staging',
-      name: 'handy-os-staging',
-      environments: { edges: [{ node: { name: 'staging' } }] },
-      services: { edges: [{ node: { name: 'worker' } }, { node: { name: 'api' } }] },
-    },
-  ]);
-  it('reads it for the named project, environment and service, whatever the checkout is linked to', () => {
-    const calls: string[][] = [];
-    const key = readStagingKey((_cmd, args) => {
-      calls.push(args);
-      return args[0] === 'list' ? projects : JSON.stringify({ OPENROUTER_API_KEY: ' sk-or-test-1 ' });
-    });
-    expect(key).toBe('sk-or-test-1');
-    expect(calls[1]).toEqual(['variables', '-p', 'p-staging', '-e', 'staging', '-s', 'worker', '--json']);
-  });
-  it('never puts the key in an error, and refuses a missing project or key', () => {
-    const leaked = 'sk-or-leak-me';
-    expect(() => readStagingKey((_c, args) => (args[0] === 'list' ? '[]' : leaked))).toThrow(
-      /could not read/,
-    );
-    try {
-      readStagingKey((_c, args) => (args[0] === 'list' ? projects : `{"OPENROUTER_API_KEY": "${leaked}"`));
-    } catch (error) {
-      expect(String(error)).not.toContain(leaked);
-    }
-    expect(() => readStagingKey((_c, args) => (args[0] === 'list' ? projects : '{}'))).toThrow(
-      /no OPENROUTER_API_KEY/,
-    );
-  });
-});
-
 describe('one playground at a time', () => {
   it('refuses a second launch while the first lives, and replaces the file of one that has gone', () => {
     const file = join(tmp(), 'launcher.pid');
@@ -206,146 +92,6 @@ describe('the lock takeover', () => {
     mkdirSync(`${file}.takeover`);
     expect(() => takeLock(file, 4444, () => false)).toThrow(/another launch is taking/);
     expect(readFileSync(file, 'utf8')).toBe('4242');
-  });
-});
-
-describe('one spend gate', () => {
-  it('runs provider calls one at a time, each after the last was booked, so parallel calls cannot share one cap', async () => {
-    const gate = oneAtATime();
-    const log: string[] = [];
-    const call = (name: string, ms: number) =>
-      gate(async () => {
-        log.push(`${name} start`);
-        await new Promise((r) => setTimeout(r, ms));
-        log.push(`${name} end`);
-        if (name === 'b') throw new Error('provider failed');
-      });
-    const results = await Promise.allSettled([call('a', 30), call('b', 5), call('c', 5)]);
-    expect(log).toEqual(['a start', 'a end', 'b start', 'b end', 'c start', 'c end']);
-    expect(results.map((r) => r.status)).toEqual(['fulfilled', 'rejected', 'fulfilled']);
-  });
-});
-
-describe('a call is reserved before it is made', () => {
-  const guardIn = () =>
-    SpendGuard.begin({
-      runId: `reserve-${Math.random()}`,
-      kind: 'local-messaging-bench',
-      projectedPence: 0,
-      caps: { runPence: 2_000, dayPence: 2_000, allowParallel: true },
-      dir: tmp(),
-    });
-  const search = {
-    role: 'lead',
-    model: 'claude-haiku-5-5',
-    query: 'Example wardrobe assembly time',
-    maxSearches: 1,
-  } as never;
-  const answer = {
-    model: 'anthropic/claude-haiku-5.5',
-    usage: { prompt_tokens: 4000, completion_tokens: 120 },
-    choices: [{ finish_reason: 'stop', message: { content: 'Three hours.' } }],
-  };
-  it('prices the request the gateway client is about to send: its exact body, output limit and searches', async () => {
-    let sent = '';
-    let seen: ProviderRequest | undefined;
-    const inner = new GatewayModelClient({
-      apiKey: 'test-key',
-      fetch: (async (_url: unknown, init: { body: string }) => {
-        sent = init.body;
-        return new Response(JSON.stringify(answer), { status: 200 });
-      }) as unknown as typeof fetch,
-    });
-    await withProviderSpendGuard({ before: (request) => void (seen = request), after: () => undefined }, () =>
-      inner.search!(search),
-    );
-    expect(seen!.body).toBe(sent);
-    expect(seen).toMatchObject({ model: 'claude-haiku-5-5', maxOutputTokens: 1500 });
-    expect(seen!.searches).toBeGreaterThanOrEqual(1);
-    const worst = requestWorstCasePence(seen)!;
-    expect(worst).toBeGreaterThanOrEqual(spendSince()!.total.pence);
-    expect(requestWorstCasePence({ ...seen!, model: 'not-a-priced-model' })).toBeNull();
-    expect(requestWorstCasePence({ ...seen!, maxOutputTokens: null })).toBeNull();
-    expect(requestWorstCasePence(undefined)).toBeNull();
-    expect(requestWorstCasePence({ ...seen!, body: seen!.body + 'x'.repeat(10_000) })!).toBeGreaterThan(
-      worst,
-    );
-  });
-  it('refuses a call whose worst case does not fit, holds the room while it runs and gives it back after', () => {
-    const guard = guardIn();
-    const capped = withMonthlyCap(guard, () => 0, 10_000, CAPS);
-    const first = capped.reserve(1_500);
-    expect(first.refused).toBeNull();
-    expect(capped.reserve(600).refused).toMatch(/does not fit under the caps/);
-    first.release();
-    first.release();
-    const second = capped.reserve(600);
-    expect(second.refused).toBeNull();
-    second.release();
-    expect(capped.reserve(null).refused).toMatch(/not priced/);
-    guard.finish('test');
-  });
-  it('counts what the month has spent and what the day has left, not only the run', () => {
-    const guard = guardIn();
-    expect(withMonthlyCap(guard, () => 9_900, 10_000, CAPS).reserve(200).refused).toMatch(/does not fit/);
-    expect(
-      withMonthlyCap(guard, () => 0, 10_000, { runPence: 2_000, dayPence: 100 }).reserve(200).refused,
-    ).toMatch(/does not fit/);
-    guard.finish('test');
-  });
-  it('never sends a request larger than the room to the provider, and gives the room back after a failed one', async () => {
-    const guard = guardIn();
-    const fetcher = vi.fn(async () => new Response(JSON.stringify(answer), { status: 200 }));
-    const inner = new GatewayModelClient({ apiKey: 'test-key', fetch: fetcher as unknown as typeof fetch });
-    const make = (room: number) =>
-      benchClient(
-        inner,
-        withMonthlyCap(guard, () => 0, 10_000, { runPence: room, dayPence: 2_000 }),
-        vi.fn(),
-        { failure: null, stopping: false },
-      );
-    const refused = await make(0.01).search!(search);
-    expect(refused.error).toMatch(/does not fit under the caps/);
-    expect(fetcher).not.toHaveBeenCalled();
-    const accepted = await make(100).search!(search);
-    expect(accepted.error).toBeNull();
-    expect(fetcher).toHaveBeenCalledOnce();
-    fetcher.mockImplementationOnce(async () => new Response('down', { status: 503 }));
-    const capped = withMonthlyCap(guard, () => 0, 10_000, { runPence: 100, dayPence: 2_000 });
-    await benchClient(inner, capped, vi.fn(), { failure: null, stopping: false }).search!(search);
-    expect(capped.reserve(99).refused).toBeNull();
-    guard.finish('test');
-  });
-});
-
-describe('parallel calls at the cap', () => {
-  it('admits only the call the cap leaves room for when two arrive together', async () => {
-    let used = false;
-    const structured = vi.fn(async () => {
-      await new Promise((r) => setTimeout(r, 20));
-      used = true;
-      return { output: { ok: true }, error: null };
-    });
-    const spend = { add: () => ({ spentPence: 0, dayPence: 0, stop: used ? 'cap reached' : null }) };
-    const call = { role: 'lead', model: 'claude-haiku-5-5' } as never;
-    const make = (gate?: ReturnType<typeof oneAtATime>) =>
-      benchClient(
-        { structured } as unknown as ModelClient,
-        spend,
-        vi.fn(),
-        { failure: null, stopping: false },
-        gate,
-      );
-    used = false;
-    const gated = make(oneAtATime());
-    const outcomes = await Promise.allSettled([gated.structured(call), gated.structured(call)]);
-    expect(outcomes.map((o) => o.status)).toEqual(['fulfilled', 'rejected']);
-    expect(structured).toHaveBeenCalledOnce();
-    used = false;
-    structured.mockClear();
-    const open = make();
-    await Promise.allSettled([open.structured(call), open.structured(call)]);
-    expect(structured).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -482,80 +228,107 @@ describe('the built page the API serves', () => {
   });
 });
 
-describe('a disposable launch of the playground process', () => {
-  it('serves its page and commit from one process, adds a customer to the same database, and drains then closes PostgreSQL on SIGTERM', async () => {
+describe('the playground refuses a live provider', () => {
+  it.each([
+    'OPENROUTER_API_KEY',
+    'ANTHROPIC_API_KEY',
+    'GEMINI_API_KEY',
+    'DEEPGRAM_API_KEY',
+    'HANDY_MODELS_DIRECT',
+  ])('names %s when it is set', (name) => {
+    expect(liveProviderIn({ [name]: 'x' })).toBe(name);
+  });
+  it('passes an environment with none, and an empty one', () => {
+    expect(liveProviderIn({ PATH: '/bin', OPENROUTER_API_KEY: '  ' })).toBeNull();
+  });
+});
+
+describe('the lock belongs to the serving process', () => {
+  it('shows its holder while it lives, and frees only its own lock', () => {
+    const file = join(tmp(), 'lock');
+    expect(lockHolder(file)).toBeNull();
+    takeLock(file, process.pid);
+    expect(lockHolder(file)).toBe(process.pid);
+    releaseLock(file, process.pid + 1);
+    expect(existsSync(file)).toBe(true);
+    releaseLock(file, process.pid);
+    expect(existsSync(file)).toBe(false);
+    writeFileSync(file, '99999999');
+    expect(lockHolder(file)).toBeNull();
+  });
+});
+
+describe('the real launcher, started and stopped', () => {
+  it('builds the ref, serves its page and commit, plays one scripted turn, refuses a second playground, and frees the lock on stop', async () => {
     const dir = tmp();
-    mkdirSync(join(dir, 'web', 'chat'), { recursive: true });
-    writeFileSync(join(dir, 'web', 'chat', 'index.html'), '<h1>playground page</h1>');
+    const root = resolve(import.meta.dirname, '..', '..');
+    const commit = git(root, 'rev-parse', 'HEAD');
     const port = await new Promise<number>((resolve) => {
       const probe = createServer().listen(0, '127.0.0.1', () => {
         const { port } = probe.address() as { port: number };
         probe.close(() => resolve(port));
       });
     });
-    const origin = `http://127.0.0.1:${port}`;
-    const commit = 'a'.repeat(40);
+    const lock = join(dir, 'lock');
+    const env = { ...process.env, BENCH_TAILSCALE_ADDR: '127.0.0.1', BENCH_LOCK_FILE: lock };
+    for (const name of LIVE_PROVIDER_VARIABLES) delete env[name];
+    const launch = () =>
+      spawn(
+        join(root, 'node_modules', '.bin', 'tsx'),
+        [
+          'tools/bench/playground-launch.ts',
+          '--ref',
+          commit,
+          '--port',
+          String(port),
+          '--folder',
+          join(dir, 'pg'),
+        ],
+        { cwd: root, env, detached: true },
+      );
     const output: string[] = [];
-    const root = resolve(import.meta.dirname, '..', '..');
-    const child = spawn(join(root, 'node_modules', '.bin', 'tsx'), ['tools/bench/server.ts'], {
-      cwd: root,
-      detached: true,
-      env: {
-        PATH: process.env.PATH,
-        HOME: process.env.HOME,
-        EVAL_SPEND_DIR: join(dir, 'spend'),
-        BENCH_PLAYGROUND: '1',
-        BENCH_PERSIST: '1',
-        BENCH_DATA_DIR: join(dir, 'data'),
-        BENCH_OUT_DIR: join(dir, 'out'),
-        BENCH_WEB_DIR: join(dir, 'web'),
-        BENCH_COMMIT: commit,
-        BENCH_REF: 'fix-branch',
-        BENCH_HOST: '127.0.0.1',
-        BENCH_API_PORT: String(port),
-        BENCH_WEB_PORT: String(port),
-        BENCH_ORIGIN: origin,
-        BENCH_MONTH_CAP_GBP: '1',
-        BENCH_MAX_DAY_GBP: '0.2',
-        BENCH_CAP_GBP: '0.2',
-        OPENROUTER_API_KEY: 'disposable-not-a-key',
-      },
-    });
+    const child = launch();
     child.stdout!.on('data', (chunk) => output.push(String(chunk)));
     child.stderr!.on('data', (chunk) => output.push(String(chunk)));
     const exit = new Promise<number | null>((resolve) => child.on('exit', resolve));
+    const origin = `http://127.0.0.1:${port}`;
     try {
-      let up = false;
-      for (let i = 0; i < 240 && !up; i++) {
-        up = await fetch(`${origin}/__bench/fixture`).then(
-          (r) => r.ok,
-          () => false,
-        );
-        if (!up) await new Promise((r) => setTimeout(r, 500));
-      }
-      expect(up, output.join('')).toBe(true);
-      expect(await (await fetch(`${origin}/chat/`)).text()).toBe('<h1>playground page</h1>');
-      const state = async () =>
-        (await (await fetch(`${origin}/__bench/state`)).json()) as {
-          playground: { commit: string; ref: string };
-          customers: string[];
-        };
-      expect((await state()).playground).toMatchObject({ commit, ref: 'fix-branch' });
-      const added = await fetch(`${origin}/__bench/new-customer`, { method: 'POST', headers: { origin } });
-      expect(added.status).toBe(200);
-      const { phone } = (await added.json()) as { phone: string };
-      expect(phone).toMatch(/^\+447700900\d{3}$/);
-      expect((await state()).customers).toEqual(expect.arrayContaining([phone]));
+      for (let i = 0; i < 1200 && !output.join('').includes('playground: '); i++)
+        await new Promise((r) => setTimeout(r, 500));
+      expect(output.join('')).toContain(`at ${commit.slice(0, 9)} on ${origin}/chat/`);
+      const page = await (await fetch(`${origin}/chat/`)).text();
+      expect(page).toMatch(/<script[^>]+src="\/assets\//);
+      const state = (await (await fetch(`${origin}/__bench/state`)).json()) as {
+        playground: { commit: string; ref: string };
+      };
+      expect(state.playground).toEqual(expect.objectContaining({ commit, ref: commit }));
+      const { scenarios } = (await (await fetch(`${origin}/__bench/journeys`)).json()) as {
+        scenarios: { id: string }[];
+      };
+      const turn = await fetch(`${origin}/__bench/journeys/run`, {
+        method: 'POST',
+        headers: { origin, 'content-type': 'application/json' },
+        body: JSON.stringify({ id: scenarios[0]!.id }),
+      });
+      expect(turn.status).toBe(200);
+      expect(((await turn.json()) as { paths: unknown[] }).paths.length).toBeGreaterThan(0);
+      expect(lockHolder(lock)).not.toBeNull();
+      const second = launch();
+      const secondOutput: string[] = [];
+      second.stderr!.on('data', (chunk) => secondOutput.push(String(chunk)));
+      expect(await new Promise((resolve) => second.on('exit', resolve))).not.toBe(0);
+      expect(secondOutput.join('')).toContain('a playground is already running');
       process.kill(child.pid!, 'SIGTERM');
       expect(await exit).toBe(0);
-      await whenGroupGone(child.pid!);
-      expect(output.join('')).toContain('stopped on SIGTERM');
+      expect(existsSync(lock)).toBe(false);
+      await expect(fetch(`${origin}/__bench/fixture`)).rejects.toThrow();
     } finally {
       try {
         process.kill(-child.pid!, 'SIGKILL');
       } catch {
         // already gone
       }
+      execFileSync('git', ['worktree', 'remove', '--force', join(dir, 'pg', 'src')], { cwd: root });
     }
-  }, 240_000);
+  }, 900_000);
 });

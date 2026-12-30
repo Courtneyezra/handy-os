@@ -1,10 +1,10 @@
 /**
  * The playground's rules, kept apart from the servers so a test can play each one: where it may
- * listen, how spend is admitted, when it stops for idleness, which checkout it runs and how its one
+ * listen, when it stops for idleness, which checkout it runs and how its one
  * process is kept. The launcher (playground-launch.ts) and the bench server use them.
  */
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, rmdirSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, rmdirSync, statSync, writeFileSync } from 'node:fs';
 import { extname, resolve, sep } from 'node:path';
 
 export const IDLE_STOP_MS = 2 * 60 * 60 * 1000;
@@ -23,66 +23,17 @@ export function syntheticPhone(n: number): string {
   return `+447700900${String(n).padStart(3, '0')}`;
 }
 
-/** The reason a spend refusal gives, read off the error a refused model call carries; null for any other error. */
-export function refusalReason(error: unknown): string | null {
-  return typeof error === 'string'
-    ? (/Bench spend (?:refused|cap reached): (.+)$/s.exec(error)?.[1] ?? null)
-    : null;
-}
-
-const pounds = (pence: number) => `£${(pence / 100).toFixed(2)}`;
-
-/**
- * The guard as every model, photo and voice call sees it, with the monthly cap on the same seam as the
- * run and day caps, reading the machine's ledger. `reserve` holds a call's worst-case cost before the
- * call is made and refuses when what is left cannot cover it; the hold is released once the real cost
- * has been booked, so no call can take the spend past a cap.
- */
-export function withMonthlyCap<V extends { spentPence: number; dayPence: number; stop: string | null }>(
-  guard: { add: (pence: number) => V },
-  monthPence: () => number,
-  monthCapPence: number,
-  caps: { runPence: number; dayPence: number },
-): {
-  add: (pence: number) => V;
-  reserve: (worstCasePence: number | null) => { refused: string | null; release: () => void };
-} {
-  let held = 0;
-  const add = (pence: number): V => {
-    const verdict = guard.add(pence);
-    const month = monthPence();
-    return month < monthCapPence
-      ? verdict
-      : {
-          ...verdict,
-          stop: `the monthly model cap of ${pounds(monthCapPence)} is reached (${pounds(month)} spent in the last 30 days)`,
-        };
-  };
-  const reserve = (worst: number | null) => {
-    const refuse = (refused: string) => ({ refused, release: () => undefined });
-    if (worst === null) return refuse('the model is not priced, so its worst-case cost cannot be reserved');
-    const verdict = add(0);
-    if (verdict.stop) return refuse(verdict.stop);
-    const room = Math.min(
-      caps.runPence - verdict.spentPence,
-      caps.dayPence - verdict.dayPence,
-      monthCapPence - monthPence(),
-    );
-    if (worst + held > room)
-      return refuse(
-        `this call could cost up to ${pounds(worst)}, which does not fit under the caps (${pounds(Math.max(0, room - held))} left)`,
-      );
-    held += worst;
-    let released = false;
-    return {
-      refused: null,
-      release: () => {
-        if (!released) held -= worst;
-        released = true;
-      },
-    };
-  };
-  return { add, reserve };
+/** The model keys the playground refuses to run beside: it plays only scripted, stub and replay providers. */
+export const LIVE_PROVIDER_VARIABLES = [
+  'OPENROUTER_API_KEY',
+  'ANTHROPIC_API_KEY',
+  'GEMINI_API_KEY',
+  'DEEPGRAM_API_KEY',
+  'HANDY_MODELS_DIRECT',
+] as const;
+/** The name of the first live provider the environment configures, or null. */
+export function liveProviderIn(env: NodeJS.ProcessEnv): string | null {
+  return LIVE_PROVIDER_VARIABLES.find((name) => !!env[name]?.trim()) ?? null;
 }
 
 /** A page poll is not use: only a request that does something keeps the playground up. */
@@ -121,10 +72,20 @@ const processAlive = (pid: number): boolean => {
   }
 };
 
+/** The process number holding the lock, or null when nobody does (no file, or its process has gone). */
+export function lockHolder(file: string, isAlive: (pid: number) => boolean = processAlive): number | null {
+  try {
+    const holder = Number(readFileSync(file, 'utf8'));
+    return holder > 0 && isAlive(holder) ? holder : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
- * One playground at a time: an exclusive file holding the launcher's process number. A second launch
- * is refused while that process lives. The file of a process that has gone is taken over only while
- * holding a second exclusive directory, so two launches cannot both decide it is theirs.
+ * One playground at a time: an exclusive file holding the serving process's number, taken by that
+ * process itself and removed when it exits. A second start is refused while that process lives. The file of a process that has gone is taken over only while
+ * holding a second exclusive directory, so two starts cannot both decide it is theirs.
  */
 export function takeLock(
   file: string,
@@ -141,7 +102,7 @@ export function takeLock(
   try {
     mkdirSync(turn);
   } catch {
-    throw new Error(`another launch is taking the playground lock; if none is, remove ${turn}`);
+    throw new Error(`another start is taking the playground lock; if none is, remove ${turn}`);
   }
   try {
     const holder = Number(readFileSync(file, 'utf8'));
@@ -151,6 +112,15 @@ export function takeLock(
     writeFileSync(file, String(pid));
   } finally {
     rmdirSync(turn);
+  }
+}
+
+/** Frees the lock, but only if this process still holds it. */
+export function releaseLock(file: string, pid = process.pid): void {
+  try {
+    if (Number(readFileSync(file, 'utf8')) === pid) rmSync(file);
+  } catch {
+    // no lock to free
   }
 }
 
@@ -187,44 +157,6 @@ export function checkoutRef(repo: string, ref: string, checkout: string): string
   }
   git(repo, 'worktree', 'add', '--detach', checkout, commit);
   return commit;
-}
-
-/**
- * The staging model key, read from the signed-in Railway CLI into memory. The project is looked up
- * by name, so a checkout's own link never decides which key is read. Nothing it reads is printed.
- */
-export function readStagingKey(
-  run: (cmd: string, args: string[]) => string = (cmd, args) =>
-    execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 30_000 }),
-): string {
-  type Edges = { edges?: { node?: { name?: string } }[] };
-  const has = (list: Edges | undefined, name: string) =>
-    !!list?.edges?.some((edge) => edge.node?.name === name);
-  let key: unknown;
-  try {
-    const projects = (
-      JSON.parse(run('railway', ['list', '--json'])) as {
-        id: string;
-        name: string;
-        environments?: Edges;
-        services?: Edges;
-      }[]
-    ).filter((project) => project.name === 'handy-os-staging');
-    const project = projects[0]!;
-    if (projects.length !== 1 || !has(project.environments, 'staging') || !has(project.services, 'worker'))
-      throw new Error('project');
-    key = (
-      JSON.parse(
-        run('railway', ['variables', '-p', project.id, '-e', 'staging', '-s', 'worker', '--json']),
-      ) as Record<string, unknown>
-    ).OPENROUTER_API_KEY;
-  } catch {
-    throw new Error(
-      "could not read staging's model key: the Railway CLI must be signed in with project handy-os-staging, environment staging and service worker",
-    );
-  }
-  if (typeof key !== 'string' || !key.trim()) throw new Error("staging's worker has no OPENROUTER_API_KEY");
-  return key.trim();
 }
 
 export interface Child {

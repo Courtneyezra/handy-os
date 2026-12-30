@@ -69,30 +69,20 @@ interface Meter {
 }
 let meter: Meter | null = null;
 const labels = new AsyncLocalStorage<string>();
-/** The provider request as it is about to be sent, for a guard that must price it before it leaves. */
-export interface ProviderRequest {
-  /** Our own id for the model asked for, as the meter prices it; unpriced when it is not one of ours. */
-  model: string;
-  /** The exact request body, as it is sent. */
-  body: string;
-  /** The request's own output limit; null when it states none. */
-  maxOutputTokens: number | null;
-  /** The most web searches the request lets the provider make. */
-  searches: number;
-}
-interface ProviderGuard {
-  before: (request?: ProviderRequest) => void;
+const providerGuards = new AsyncLocalStorage<{
+  before: () => void;
   after: (call: MeteredCall, response: unknown) => void;
-}
-const providerGuards = new AsyncLocalStorage<ProviderGuard>();
+}>();
 
-export function withProviderSpendGuard<T>(guard: ProviderGuard, fn: () => T): T {
+export function withProviderSpendGuard<T>(
+  guard: { before: () => void; after: (call: MeteredCall, response: unknown) => void },
+  fn: () => T,
+): T {
   return providerGuards.run(guard, fn);
 }
 
-/** Called by each provider client just before its request is sent; a guard's `before` may throw to stop it. */
-export function beforeProviderCall(request?: ProviderRequest): void {
-  providerGuards.getStore()?.before(request);
+export function beforeProviderCall(): void {
+  providerGuards.getStore()?.before();
 }
 
 export function providerSpendGuardActive(): boolean {
