@@ -1,4 +1,5 @@
 import { renderTimeline, type TimelineRow } from './inspector';
+import { renderTurns, turnsOf, type RecordedInspection } from './turns';
 /** Local messaging bench: the customer's WhatsApp, driven against the real intake. */
 interface Message {
   id: string;
@@ -29,7 +30,7 @@ interface State {
   media?: { describing: boolean; transcribing?: boolean };
   timeline: TimelineRow[];
   mode: 'scripted' | 'live';
-  inspection: { coverage: { complete: boolean; droppedSpans: number } };
+  inspection: RecordedInspection & { coverage: { complete: boolean; droppedSpans: number } };
 }
 
 function onAsync(element: HTMLElement, event: string, run: (event: Event) => Promise<unknown>): void {
@@ -49,18 +50,15 @@ interface JourneyResult {
   id: string;
   paths: {
     name: string;
-    inspection?: {
-      customer: string;
-      checkpoints: {
-        state: { messages: { id: string; at: string; direction: string; status: string; body: string }[] };
-      }[];
-    };
+    inspection?: RecordedInspection & { customer: string };
     timeline: TimelineRow[];
   }[];
 }
 let selectedJourney: JourneyResult | null = null;
 let selectedPath = 0;
 let traceHtml = '';
+// Staff read the turn view by default; the raw timeline stays behind Full trace.
+let traceMode: 'turns' | 'full' = 'turns';
 
 const time = (iso: string) =>
   new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
@@ -152,12 +150,16 @@ async function refresh() {
   const row = (m: Message) =>
     `<div class="row"><code>${time(m.at)} → ${esc((m as unknown as { to?: string }).to ?? '')} ${esc(m.channel ?? '')}</code>\n${linkify(m.body)}</div>`;
   const rows = selectedJourney?.paths[selectedPath]?.timeline ?? s.timeline;
+  const recorded = selectedJourney?.paths[selectedPath]?.inspection ?? s.inspection;
+  const intro = `<p>${selectedJourney ? 'Scripted golden journey' : 'Synthetic customer journey'} · ${rows.length} steps · ${s.inspection.coverage.complete ? 'all retained spans' : `${s.inspection.coverage.droppedSpans} spans dropped`}. Channel times use the customer clock; spans use execution time.</p>`;
   const view =
-    `<p>${selectedJourney ? 'Scripted golden journey' : 'Synthetic customer journey'} · ${rows.length} steps · ${s.inspection.coverage.complete ? 'all retained spans' : `${s.inspection.coverage.droppedSpans} spans dropped`}. Channel times use the customer clock; spans use execution time.</p>` +
-    renderTimeline(rows) +
-    `<h3>Handyman's phone (${esc(s.handyman.phone)})</h3>${s.handyman.messages.map(row).join('') || '<div class="row">nothing yet</div>'}` +
-    `<h3>Other outbound</h3>${s.otherOutbound.map(row).join('') || '<div class="row">nothing</div>'}` +
-    `<h3>Calls placed</h3><pre>${esc(JSON.stringify(s.calls, null, 2))}</pre>`;
+    traceMode === 'turns'
+      ? intro + renderTurns(turnsOf(recorded))
+      : intro +
+        renderTimeline(rows) +
+        `<h3>Handyman's phone (${esc(s.handyman.phone)})</h3>${s.handyman.messages.map(row).join('') || '<div class="row">nothing yet</div>'}` +
+        `<h3>Other outbound</h3>${s.otherOutbound.map(row).join('') || '<div class="row">nothing</div>'}` +
+        `<h3>Calls placed</h3><pre>${esc(JSON.stringify(s.calls, null, 2))}</pre>`;
   if (view !== traceHtml) {
     const opened = new Set(
       Array.from($('trace').querySelectorAll<HTMLDetailsElement>('details[open]')).map((d) => d.dataset.row),
@@ -377,3 +379,12 @@ $('journeyPath').addEventListener('change', () => {
   void refresh();
 });
 void loadJourneys();
+
+for (const button of document.querySelectorAll<HTMLButtonElement>('[data-trace-mode]'))
+  button.addEventListener('click', () => {
+    traceMode = button.dataset.traceMode === 'full' ? 'full' : 'turns';
+    for (const b of document.querySelectorAll<HTMLButtonElement>('[data-trace-mode]'))
+      b.setAttribute('aria-pressed', String(b === button));
+    traceHtml = '';
+    void refresh();
+  });

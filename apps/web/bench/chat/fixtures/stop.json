@@ -1,0 +1,1210 @@
+{
+  "source": "scripted journey 134-stop-and-unsubscribe, main path, trimmed to what the turn view reads",
+  "checkpoints": [
+    {
+      "n": 1,
+      "spanCursor": 11,
+      "state": {
+        "cases": [
+          {
+            "decisions": [
+              {
+                "decisionId": "b3584e6d-7ebc-47f5-adf1-dfac7be6735b",
+                "agent": "router",
+                "action": "communication.classified",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "8d5f723c-8b14-48b1-a3ad-d699130adfd8",
+                "agent": "router",
+                "action": "route.new_enquiry",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "92d1f7b6-d366-4beb-ac85-b1338a1eadf7",
+                "agent": "lead",
+                "action": "update_brief",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "9bcd7289-7e38-4ff6-bcac-1799ad0afa04",
+                "agent": "lead",
+                "action": "send_message",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "df46dbde-abab-4703-b849-db49b657bdf1",
+                "agent": "lead",
+                "action": "update_brief",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "afdd5f1f-b08a-430f-b4d3-33079433152b",
+                "agent": "lead",
+                "action": "turn.replied",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "9d2684a9-d69a-4913-a092-9d43a5b46730",
+                "agent": "router",
+                "action": "communication.classified",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "c3eadc18-155f-4a61-bd76-7fd32cb167cf",
+                "agent": "router",
+                "action": "route.new_enquiry",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "79b3fab3-29ce-466d-a07b-cea1d9e9f8ac",
+                "agent": "lead",
+                "action": "update_brief",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "3278d595-58aa-4b96-8891-c90e4a91e813",
+                "agent": "lead",
+                "action": "transition.ready",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "32265ffa-7a26-4fb3-9d49-5fa6c4af57a5",
+                "agent": "lead",
+                "action": "send_message",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "f1d5cea8-de8c-4efa-bf5d-4ff3ef0017f6",
+                "agent": "lead",
+                "action": "update_brief",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "9659a1ba-b7ab-4efe-a7d6-b41d659561e4",
+                "agent": "lead",
+                "action": "turn.replied",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "886748a6-fb25-4a71-ae57-966a2f15b135",
+                "agent": "lead",
+                "action": "gate.pass",
+                "skill": "scoping"
+              }
+            ]
+          }
+        ],
+        "messages": [
+          {
+            "id": "b9af0e64-0bf2-4677-9466-07a80ad8c49c",
+            "at": "2026-10-21T09:05:00.000Z",
+            "direction": "inbound",
+            "body": "Hi, can I get a quote please? clear front gutters and check the downpipe. I'm at NG10 3PQ.",
+            "status": "received"
+          },
+          {
+            "id": "70f17886-68cd-4726-a370-6fba390e03bc",
+            "at": "2026-10-21T09:05:09.000Z",
+            "direction": "outbound",
+            "body": "We can get that priced up for you.",
+            "status": "sent"
+          },
+          {
+            "id": "fd04fbda-21c0-4d2a-8511-a6efaf92908a",
+            "at": "2026-10-21T09:05:09.000Z",
+            "direction": "inbound",
+            "body": "That's everything, thanks.",
+            "status": "received"
+          },
+          {
+            "id": "0a86a59e-af27-4593-8bed-76792dc1d06e",
+            "at": "2026-10-21T09:05:18.000Z",
+            "direction": "outbound",
+            "body": "That's everything we need for your price.\n\nWe'll have your price over within the hour.",
+            "status": "sent"
+          },
+          {
+            "id": "b6829ac5-d13f-4f9a-8e3e-82fd566d2bb1",
+            "at": "2026-10-21T09:05:18.000Z",
+            "direction": "outbound",
+            "body": "Good news, Test's taking your job and will be in touch shortly.",
+            "status": "sent"
+          },
+          {
+            "id": "c6595313-32db-444b-863c-ffd02944a923",
+            "at": "2026-10-21T09:07:18.001Z",
+            "direction": "outbound",
+            "body": "Thanks Karen, your quote is ready.\n\n👉 See your quote: https://conversations.example.invalid/q/dJWNVFu8QOm9qZ2MaKoDowCZQWzM6VAHT9jXNs\n\nAny questions, just ask: we're happy to help.",
+            "status": "sent"
+          },
+          {
+            "id": "01180e28-9093-49e5-9566-436b844f1751",
+            "at": "2026-10-23T09:15:00.000Z",
+            "direction": "inbound",
+            "body": "STOP",
+            "status": "received"
+          },
+          {
+            "id": "f3ea1e12-371a-4d10-b9b9-bdf8fb1bf9b1",
+            "at": "2026-10-23T09:15:09.000Z",
+            "direction": "outbound",
+            "body": "No problem, you won't hear from us again.",
+            "status": "sent"
+          }
+        ],
+        "quotes": [
+          {
+            "version": {
+              "id": "d49228e3-733d-4896-be9e-760ccbb7244f",
+              "versionNo": 1,
+              "status": "approved",
+              "totalPence": 9500
+            }
+          }
+        ]
+      }
+    },
+    {
+      "n": 2,
+      "spanCursor": 17,
+      "state": {
+        "cases": [
+          {
+            "decisions": [
+              {
+                "decisionId": "b3584e6d-7ebc-47f5-adf1-dfac7be6735b",
+                "agent": "router",
+                "action": "communication.classified",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "8d5f723c-8b14-48b1-a3ad-d699130adfd8",
+                "agent": "router",
+                "action": "route.new_enquiry",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "92d1f7b6-d366-4beb-ac85-b1338a1eadf7",
+                "agent": "lead",
+                "action": "update_brief",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "9bcd7289-7e38-4ff6-bcac-1799ad0afa04",
+                "agent": "lead",
+                "action": "send_message",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "df46dbde-abab-4703-b849-db49b657bdf1",
+                "agent": "lead",
+                "action": "update_brief",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "afdd5f1f-b08a-430f-b4d3-33079433152b",
+                "agent": "lead",
+                "action": "turn.replied",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "9d2684a9-d69a-4913-a092-9d43a5b46730",
+                "agent": "router",
+                "action": "communication.classified",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "c3eadc18-155f-4a61-bd76-7fd32cb167cf",
+                "agent": "router",
+                "action": "route.new_enquiry",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "79b3fab3-29ce-466d-a07b-cea1d9e9f8ac",
+                "agent": "lead",
+                "action": "update_brief",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "3278d595-58aa-4b96-8891-c90e4a91e813",
+                "agent": "lead",
+                "action": "transition.ready",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "32265ffa-7a26-4fb3-9d49-5fa6c4af57a5",
+                "agent": "lead",
+                "action": "send_message",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "f1d5cea8-de8c-4efa-bf5d-4ff3ef0017f6",
+                "agent": "lead",
+                "action": "update_brief",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "9659a1ba-b7ab-4efe-a7d6-b41d659561e4",
+                "agent": "lead",
+                "action": "turn.replied",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "886748a6-fb25-4a71-ae57-966a2f15b135",
+                "agent": "lead",
+                "action": "gate.pass",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "2be81a78-0b1b-4c50-821b-8d6f26f2ada0",
+                "agent": "router",
+                "action": "communication.classified",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "223741b8-cb06-4c4e-a8c7-e84fbacc8911",
+                "agent": "router",
+                "action": "route.new_enquiry",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "8f478263-e2f4-4db3-98bb-0da6caec017c",
+                "agent": "lead",
+                "action": "turn.deterministic",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "1a171142-8b34-4cdf-8fef-212522ff942d",
+                "agent": "router",
+                "action": "communication.stop_resume_check",
+                "skill": "scoping"
+              }
+            ]
+          }
+        ],
+        "messages": [
+          {
+            "id": "b9af0e64-0bf2-4677-9466-07a80ad8c49c",
+            "at": "2026-10-21T09:05:00.000Z",
+            "direction": "inbound",
+            "body": "Hi, can I get a quote please? clear front gutters and check the downpipe. I'm at NG10 3PQ.",
+            "status": "received"
+          },
+          {
+            "id": "70f17886-68cd-4726-a370-6fba390e03bc",
+            "at": "2026-10-21T09:05:09.000Z",
+            "direction": "outbound",
+            "body": "We can get that priced up for you.",
+            "status": "sent"
+          },
+          {
+            "id": "fd04fbda-21c0-4d2a-8511-a6efaf92908a",
+            "at": "2026-10-21T09:05:09.000Z",
+            "direction": "inbound",
+            "body": "That's everything, thanks.",
+            "status": "received"
+          },
+          {
+            "id": "0a86a59e-af27-4593-8bed-76792dc1d06e",
+            "at": "2026-10-21T09:05:18.000Z",
+            "direction": "outbound",
+            "body": "That's everything we need for your price.\n\nWe'll have your price over within the hour.",
+            "status": "sent"
+          },
+          {
+            "id": "b6829ac5-d13f-4f9a-8e3e-82fd566d2bb1",
+            "at": "2026-10-21T09:05:18.000Z",
+            "direction": "outbound",
+            "body": "Good news, Test's taking your job and will be in touch shortly.",
+            "status": "sent"
+          },
+          {
+            "id": "c6595313-32db-444b-863c-ffd02944a923",
+            "at": "2026-10-21T09:07:18.001Z",
+            "direction": "outbound",
+            "body": "Thanks Karen, your quote is ready.\n\n👉 See your quote: https://conversations.example.invalid/q/dJWNVFu8QOm9qZ2MaKoDowCZQWzM6VAHT9jXNs\n\nAny questions, just ask: we're happy to help.",
+            "status": "sent"
+          },
+          {
+            "id": "01180e28-9093-49e5-9566-436b844f1751",
+            "at": "2026-10-23T09:15:00.000Z",
+            "direction": "inbound",
+            "body": "STOP",
+            "status": "received"
+          },
+          {
+            "id": "f3ea1e12-371a-4d10-b9b9-bdf8fb1bf9b1",
+            "at": "2026-10-23T09:15:09.000Z",
+            "direction": "outbound",
+            "body": "No problem, you won't hear from us again.",
+            "status": "sent"
+          },
+          {
+            "id": "3f083cca-a93e-4df3-b986-ee1477e2b575",
+            "at": "2026-10-23T09:16:09.000Z",
+            "direction": "inbound",
+            "body": "What was the price for the gutters again?",
+            "status": "received"
+          },
+          {
+            "id": "ca48c264-61e7-4d8f-b8d2-6ae2a09dde4b",
+            "at": "2026-10-23T09:16:18.000Z",
+            "direction": "outbound",
+            "body": "No problem. Do you want to keep hearing from us about your job? Reply YES if so.",
+            "status": "sent"
+          }
+        ],
+        "quotes": [
+          {
+            "version": {
+              "id": "d49228e3-733d-4896-be9e-760ccbb7244f",
+              "versionNo": 1,
+              "status": "approved",
+              "totalPence": 9500
+            }
+          }
+        ]
+      }
+    },
+    {
+      "n": 3,
+      "spanCursor": 22,
+      "state": {
+        "cases": [
+          {
+            "decisions": [
+              {
+                "decisionId": "b3584e6d-7ebc-47f5-adf1-dfac7be6735b",
+                "agent": "router",
+                "action": "communication.classified",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "8d5f723c-8b14-48b1-a3ad-d699130adfd8",
+                "agent": "router",
+                "action": "route.new_enquiry",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "92d1f7b6-d366-4beb-ac85-b1338a1eadf7",
+                "agent": "lead",
+                "action": "update_brief",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "9bcd7289-7e38-4ff6-bcac-1799ad0afa04",
+                "agent": "lead",
+                "action": "send_message",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "df46dbde-abab-4703-b849-db49b657bdf1",
+                "agent": "lead",
+                "action": "update_brief",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "afdd5f1f-b08a-430f-b4d3-33079433152b",
+                "agent": "lead",
+                "action": "turn.replied",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "9d2684a9-d69a-4913-a092-9d43a5b46730",
+                "agent": "router",
+                "action": "communication.classified",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "c3eadc18-155f-4a61-bd76-7fd32cb167cf",
+                "agent": "router",
+                "action": "route.new_enquiry",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "79b3fab3-29ce-466d-a07b-cea1d9e9f8ac",
+                "agent": "lead",
+                "action": "update_brief",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "3278d595-58aa-4b96-8891-c90e4a91e813",
+                "agent": "lead",
+                "action": "transition.ready",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "32265ffa-7a26-4fb3-9d49-5fa6c4af57a5",
+                "agent": "lead",
+                "action": "send_message",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "f1d5cea8-de8c-4efa-bf5d-4ff3ef0017f6",
+                "agent": "lead",
+                "action": "update_brief",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "9659a1ba-b7ab-4efe-a7d6-b41d659561e4",
+                "agent": "lead",
+                "action": "turn.replied",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "886748a6-fb25-4a71-ae57-966a2f15b135",
+                "agent": "lead",
+                "action": "gate.pass",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "2be81a78-0b1b-4c50-821b-8d6f26f2ada0",
+                "agent": "router",
+                "action": "communication.classified",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "223741b8-cb06-4c4e-a8c7-e84fbacc8911",
+                "agent": "router",
+                "action": "route.new_enquiry",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "8f478263-e2f4-4db3-98bb-0da6caec017c",
+                "agent": "lead",
+                "action": "turn.deterministic",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "1a171142-8b34-4cdf-8fef-212522ff942d",
+                "agent": "router",
+                "action": "communication.stop_resume_check",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "4603de1f-c9ff-40b1-a911-dac0e2613149",
+                "agent": "router",
+                "action": "communication.stop_resume_answer",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "eee59ed0-8e92-4929-972c-a16ce89b2a47",
+                "agent": "router",
+                "action": "communication.classified",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "b231ef38-2add-47f9-bd10-f29ffa953cee",
+                "agent": "router",
+                "action": "route.new_enquiry",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "0c5c3c5e-ff82-4302-a55d-509fe74a4bd9",
+                "agent": "lead",
+                "action": "turn.deterministic",
+                "skill": "scoping"
+              }
+            ]
+          }
+        ],
+        "messages": [
+          {
+            "id": "b9af0e64-0bf2-4677-9466-07a80ad8c49c",
+            "at": "2026-10-21T09:05:00.000Z",
+            "direction": "inbound",
+            "body": "Hi, can I get a quote please? clear front gutters and check the downpipe. I'm at NG10 3PQ.",
+            "status": "received"
+          },
+          {
+            "id": "70f17886-68cd-4726-a370-6fba390e03bc",
+            "at": "2026-10-21T09:05:09.000Z",
+            "direction": "outbound",
+            "body": "We can get that priced up for you.",
+            "status": "sent"
+          },
+          {
+            "id": "fd04fbda-21c0-4d2a-8511-a6efaf92908a",
+            "at": "2026-10-21T09:05:09.000Z",
+            "direction": "inbound",
+            "body": "That's everything, thanks.",
+            "status": "received"
+          },
+          {
+            "id": "0a86a59e-af27-4593-8bed-76792dc1d06e",
+            "at": "2026-10-21T09:05:18.000Z",
+            "direction": "outbound",
+            "body": "That's everything we need for your price.\n\nWe'll have your price over within the hour.",
+            "status": "sent"
+          },
+          {
+            "id": "b6829ac5-d13f-4f9a-8e3e-82fd566d2bb1",
+            "at": "2026-10-21T09:05:18.000Z",
+            "direction": "outbound",
+            "body": "Good news, Test's taking your job and will be in touch shortly.",
+            "status": "sent"
+          },
+          {
+            "id": "c6595313-32db-444b-863c-ffd02944a923",
+            "at": "2026-10-21T09:07:18.001Z",
+            "direction": "outbound",
+            "body": "Thanks Karen, your quote is ready.\n\n👉 See your quote: https://conversations.example.invalid/q/dJWNVFu8QOm9qZ2MaKoDowCZQWzM6VAHT9jXNs\n\nAny questions, just ask: we're happy to help.",
+            "status": "sent"
+          },
+          {
+            "id": "01180e28-9093-49e5-9566-436b844f1751",
+            "at": "2026-10-23T09:15:00.000Z",
+            "direction": "inbound",
+            "body": "STOP",
+            "status": "received"
+          },
+          {
+            "id": "f3ea1e12-371a-4d10-b9b9-bdf8fb1bf9b1",
+            "at": "2026-10-23T09:15:09.000Z",
+            "direction": "outbound",
+            "body": "No problem, you won't hear from us again.",
+            "status": "sent"
+          },
+          {
+            "id": "3f083cca-a93e-4df3-b986-ee1477e2b575",
+            "at": "2026-10-23T09:16:09.000Z",
+            "direction": "inbound",
+            "body": "What was the price for the gutters again?",
+            "status": "received"
+          },
+          {
+            "id": "ca48c264-61e7-4d8f-b8d2-6ae2a09dde4b",
+            "at": "2026-10-23T09:16:18.000Z",
+            "direction": "outbound",
+            "body": "No problem. Do you want to keep hearing from us about your job? Reply YES if so.",
+            "status": "sent"
+          },
+          {
+            "id": "edce35ac-a236-4736-97e2-38049a4dc021",
+            "at": "2026-10-23T09:17:18.000Z",
+            "direction": "inbound",
+            "body": "No, leave it",
+            "status": "received"
+          }
+        ],
+        "quotes": [
+          {
+            "version": {
+              "id": "d49228e3-733d-4896-be9e-760ccbb7244f",
+              "versionNo": 1,
+              "status": "approved",
+              "totalPence": 9500
+            }
+          }
+        ]
+      }
+    },
+    {
+      "n": 4,
+      "spanCursor": 27,
+      "state": {
+        "cases": [
+          {
+            "decisions": [
+              {
+                "decisionId": "b3584e6d-7ebc-47f5-adf1-dfac7be6735b",
+                "agent": "router",
+                "action": "communication.classified",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "8d5f723c-8b14-48b1-a3ad-d699130adfd8",
+                "agent": "router",
+                "action": "route.new_enquiry",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "92d1f7b6-d366-4beb-ac85-b1338a1eadf7",
+                "agent": "lead",
+                "action": "update_brief",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "9bcd7289-7e38-4ff6-bcac-1799ad0afa04",
+                "agent": "lead",
+                "action": "send_message",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "df46dbde-abab-4703-b849-db49b657bdf1",
+                "agent": "lead",
+                "action": "update_brief",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "afdd5f1f-b08a-430f-b4d3-33079433152b",
+                "agent": "lead",
+                "action": "turn.replied",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "9d2684a9-d69a-4913-a092-9d43a5b46730",
+                "agent": "router",
+                "action": "communication.classified",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "c3eadc18-155f-4a61-bd76-7fd32cb167cf",
+                "agent": "router",
+                "action": "route.new_enquiry",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "79b3fab3-29ce-466d-a07b-cea1d9e9f8ac",
+                "agent": "lead",
+                "action": "update_brief",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "3278d595-58aa-4b96-8891-c90e4a91e813",
+                "agent": "lead",
+                "action": "transition.ready",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "32265ffa-7a26-4fb3-9d49-5fa6c4af57a5",
+                "agent": "lead",
+                "action": "send_message",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "f1d5cea8-de8c-4efa-bf5d-4ff3ef0017f6",
+                "agent": "lead",
+                "action": "update_brief",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "9659a1ba-b7ab-4efe-a7d6-b41d659561e4",
+                "agent": "lead",
+                "action": "turn.replied",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "886748a6-fb25-4a71-ae57-966a2f15b135",
+                "agent": "lead",
+                "action": "gate.pass",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "2be81a78-0b1b-4c50-821b-8d6f26f2ada0",
+                "agent": "router",
+                "action": "communication.classified",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "223741b8-cb06-4c4e-a8c7-e84fbacc8911",
+                "agent": "router",
+                "action": "route.new_enquiry",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "8f478263-e2f4-4db3-98bb-0da6caec017c",
+                "agent": "lead",
+                "action": "turn.deterministic",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "1a171142-8b34-4cdf-8fef-212522ff942d",
+                "agent": "router",
+                "action": "communication.stop_resume_check",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "4603de1f-c9ff-40b1-a911-dac0e2613149",
+                "agent": "router",
+                "action": "communication.stop_resume_answer",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "eee59ed0-8e92-4929-972c-a16ce89b2a47",
+                "agent": "router",
+                "action": "communication.classified",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "b231ef38-2add-47f9-bd10-f29ffa953cee",
+                "agent": "router",
+                "action": "route.new_enquiry",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "0c5c3c5e-ff82-4302-a55d-509fe74a4bd9",
+                "agent": "lead",
+                "action": "turn.deterministic",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "6069e0cd-00f6-4782-bf7b-196911232f85",
+                "agent": "router",
+                "action": "communication.classified",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "1c3d527b-26c8-4a6e-b330-9a3cd3cb5ce5",
+                "agent": "router",
+                "action": "route.new_enquiry",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "56aa5436-6b3b-4aa8-8efd-0b917495ded5",
+                "agent": "lead",
+                "action": "turn.deterministic",
+                "skill": "scoping"
+              }
+            ]
+          }
+        ],
+        "messages": [
+          {
+            "id": "b9af0e64-0bf2-4677-9466-07a80ad8c49c",
+            "at": "2026-10-21T09:05:00.000Z",
+            "direction": "inbound",
+            "body": "Hi, can I get a quote please? clear front gutters and check the downpipe. I'm at NG10 3PQ.",
+            "status": "received"
+          },
+          {
+            "id": "70f17886-68cd-4726-a370-6fba390e03bc",
+            "at": "2026-10-21T09:05:09.000Z",
+            "direction": "outbound",
+            "body": "We can get that priced up for you.",
+            "status": "sent"
+          },
+          {
+            "id": "fd04fbda-21c0-4d2a-8511-a6efaf92908a",
+            "at": "2026-10-21T09:05:09.000Z",
+            "direction": "inbound",
+            "body": "That's everything, thanks.",
+            "status": "received"
+          },
+          {
+            "id": "0a86a59e-af27-4593-8bed-76792dc1d06e",
+            "at": "2026-10-21T09:05:18.000Z",
+            "direction": "outbound",
+            "body": "That's everything we need for your price.\n\nWe'll have your price over within the hour.",
+            "status": "sent"
+          },
+          {
+            "id": "b6829ac5-d13f-4f9a-8e3e-82fd566d2bb1",
+            "at": "2026-10-21T09:05:18.000Z",
+            "direction": "outbound",
+            "body": "Good news, Test's taking your job and will be in touch shortly.",
+            "status": "sent"
+          },
+          {
+            "id": "c6595313-32db-444b-863c-ffd02944a923",
+            "at": "2026-10-21T09:07:18.001Z",
+            "direction": "outbound",
+            "body": "Thanks Karen, your quote is ready.\n\n👉 See your quote: https://conversations.example.invalid/q/dJWNVFu8QOm9qZ2MaKoDowCZQWzM6VAHT9jXNs\n\nAny questions, just ask: we're happy to help.",
+            "status": "sent"
+          },
+          {
+            "id": "01180e28-9093-49e5-9566-436b844f1751",
+            "at": "2026-10-23T09:15:00.000Z",
+            "direction": "inbound",
+            "body": "STOP",
+            "status": "received"
+          },
+          {
+            "id": "f3ea1e12-371a-4d10-b9b9-bdf8fb1bf9b1",
+            "at": "2026-10-23T09:15:09.000Z",
+            "direction": "outbound",
+            "body": "No problem, you won't hear from us again.",
+            "status": "sent"
+          },
+          {
+            "id": "3f083cca-a93e-4df3-b986-ee1477e2b575",
+            "at": "2026-10-23T09:16:09.000Z",
+            "direction": "inbound",
+            "body": "What was the price for the gutters again?",
+            "status": "received"
+          },
+          {
+            "id": "ca48c264-61e7-4d8f-b8d2-6ae2a09dde4b",
+            "at": "2026-10-23T09:16:18.000Z",
+            "direction": "outbound",
+            "body": "No problem. Do you want to keep hearing from us about your job? Reply YES if so.",
+            "status": "sent"
+          },
+          {
+            "id": "edce35ac-a236-4736-97e2-38049a4dc021",
+            "at": "2026-10-23T09:17:18.000Z",
+            "direction": "inbound",
+            "body": "No, leave it",
+            "status": "received"
+          },
+          {
+            "id": "93309dda-1739-4232-99f3-1fc42a060bff",
+            "at": "2026-10-23T09:18:27.000Z",
+            "direction": "inbound",
+            "body": "Actually what was the price?",
+            "status": "received"
+          }
+        ],
+        "quotes": [
+          {
+            "version": {
+              "id": "d49228e3-733d-4896-be9e-760ccbb7244f",
+              "versionNo": 1,
+              "status": "approved",
+              "totalPence": 9500
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "spans": [
+    {
+      "id": "32395fd8bada99d9",
+      "seq": 1,
+      "kind": "workflow",
+      "name": "feed.post_job",
+      "parentId": null,
+      "error": null,
+      "flag": null,
+      "metadata": {}
+    },
+    {
+      "id": "8be6508d6fc916ee",
+      "seq": 2,
+      "kind": "workflow",
+      "name": "customer.handyman_assigned",
+      "parentId": null,
+      "error": null,
+      "flag": null,
+      "metadata": {}
+    },
+    {
+      "id": "64142c79caa8e199",
+      "seq": 3,
+      "kind": "workflow",
+      "name": "quote.send_link",
+      "parentId": null,
+      "error": null,
+      "flag": null,
+      "metadata": {}
+    },
+    {
+      "id": "36af1ae413151785",
+      "seq": 4,
+      "kind": "workflow",
+      "name": "quote.wait_update",
+      "parentId": null,
+      "error": null,
+      "flag": null,
+      "metadata": {}
+    },
+    {
+      "id": "6fdeb1e0be0509c8",
+      "seq": 5,
+      "kind": "workflow",
+      "name": "quote.wait_alert",
+      "parentId": null,
+      "error": null,
+      "flag": null,
+      "metadata": {}
+    },
+    {
+      "id": "852768962b4c984e",
+      "seq": 6,
+      "kind": "workflow",
+      "name": "quote.follow_up",
+      "parentId": null,
+      "error": null,
+      "flag": null,
+      "metadata": {}
+    },
+    {
+      "id": "d469f6e63e33ec4b",
+      "seq": 7,
+      "kind": "workflow",
+      "name": "quote.follow_up",
+      "parentId": null,
+      "error": null,
+      "flag": null,
+      "metadata": {}
+    },
+    {
+      "id": "0a88fbeab1246ad7",
+      "seq": 8,
+      "kind": "workflow",
+      "name": "quote.follow_up",
+      "parentId": null,
+      "error": null,
+      "flag": null,
+      "metadata": {}
+    },
+    {
+      "id": "1e57bffdb6974cb7",
+      "seq": 9,
+      "kind": "door",
+      "name": "synthetic customer turn",
+      "parentId": null,
+      "error": null,
+      "flag": null,
+      "metadata": {}
+    },
+    {
+      "id": "3ebc47b5e12df4a4",
+      "seq": 10,
+      "kind": "workflow",
+      "name": "communication.confirm_preference",
+      "parentId": "1e57bffdb6974cb7",
+      "error": null,
+      "flag": null,
+      "metadata": {}
+    },
+    {
+      "id": "ddb75176c6bf8064",
+      "seq": 11,
+      "kind": "guards",
+      "name": "guards pass",
+      "parentId": "3ebc47b5e12df4a4",
+      "error": null,
+      "flag": null,
+      "input": {
+        "reply": "No problem, you won't hear from us again."
+      },
+      "output": {
+        "figure": "pass",
+        "date_time_duration": "pass",
+        "commitment_fault": "pass",
+        "business_claim": "pass",
+        "disclosure": "pass",
+        "one_reply": "pass",
+        "ask_ledger": "pass",
+        "regulated": "pass",
+        "length": "pass",
+        "voice": "pass",
+        "held_part": "pass"
+      },
+      "metadata": {}
+    },
+    {
+      "id": "ae2aea57cc7f5d04",
+      "seq": 12,
+      "kind": "door",
+      "name": "synthetic customer turn",
+      "parentId": null,
+      "error": null,
+      "flag": null,
+      "metadata": {}
+    },
+    {
+      "id": "39071b954a33e270",
+      "seq": 13,
+      "kind": "model",
+      "name": "chat claude-haiku-5-5",
+      "parentId": "ae2aea57cc7f5d04",
+      "error": null,
+      "flag": null,
+      "metadata": {
+        "handy.cost_pence": 0
+      }
+    },
+    {
+      "id": "4ec5847d01e45ffa",
+      "seq": 14,
+      "kind": "router",
+      "name": "case_router",
+      "parentId": "ae2aea57cc7f5d04",
+      "error": null,
+      "flag": null,
+      "metadata": {}
+    },
+    {
+      "id": "c2bf9fdf3830a136",
+      "seq": 15,
+      "kind": "model",
+      "name": "chat claude-haiku-5-5",
+      "parentId": "4ec5847d01e45ffa",
+      "error": null,
+      "flag": null,
+      "metadata": {
+        "handy.cost_pence": 0
+      }
+    },
+    {
+      "id": "50de69caa90b211c",
+      "seq": 16,
+      "kind": "turn",
+      "name": "turn: text on whatsapp",
+      "parentId": "ae2aea57cc7f5d04",
+      "error": null,
+      "flag": "nothing was sent: system:desk-communication is in control of this customer since 2026-10-23T09:15:09.000Z (taken over at the desk); nothing automated goes to them until a person switches it back",
+      "input": {
+        "body": "What was the price for the gutters again?",
+        "media": [],
+        "stage": "ready"
+      },
+      "output": {
+        "decision": "none",
+        "delivered": false,
+        "channel": null,
+        "windowState": "open",
+        "bubbles": [],
+        "held": [],
+        "stageAfter": "ready",
+        "summary": null,
+        "note": "system:desk-communication is in control of this customer since 2026-10-23T09:15:09.000Z (taken over at the desk); nothing automated goes to them until a person switches it back"
+      },
+      "metadata": {}
+    },
+    {
+      "id": "37a543bca4d183b4",
+      "seq": 17,
+      "kind": "workflow",
+      "name": "communication.stop_resume_check",
+      "parentId": "ae2aea57cc7f5d04",
+      "error": null,
+      "flag": null,
+      "metadata": {}
+    },
+    {
+      "id": "185ca01f79db5045",
+      "seq": 18,
+      "kind": "door",
+      "name": "synthetic customer turn",
+      "parentId": null,
+      "error": null,
+      "flag": null,
+      "metadata": {}
+    },
+    {
+      "id": "29cb6c5183affbb8",
+      "seq": 19,
+      "kind": "model",
+      "name": "chat claude-haiku-5-5",
+      "parentId": "185ca01f79db5045",
+      "error": null,
+      "flag": null,
+      "metadata": {
+        "handy.cost_pence": 0
+      }
+    },
+    {
+      "id": "1922087325028120",
+      "seq": 20,
+      "kind": "router",
+      "name": "case_router",
+      "parentId": "185ca01f79db5045",
+      "error": null,
+      "flag": null,
+      "metadata": {}
+    },
+    {
+      "id": "35c8005cea9085b3",
+      "seq": 21,
+      "kind": "model",
+      "name": "chat claude-haiku-5-5",
+      "parentId": "1922087325028120",
+      "error": null,
+      "flag": null,
+      "metadata": {
+        "handy.cost_pence": 0
+      }
+    },
+    {
+      "id": "bb12f413c951727a",
+      "seq": 22,
+      "kind": "turn",
+      "name": "turn: text on whatsapp",
+      "parentId": "185ca01f79db5045",
+      "error": null,
+      "flag": "nothing was sent: system:desk-communication is in control of this customer since 2026-10-23T09:15:09.000Z (taken over at the desk); nothing automated goes to them until a person switches it back",
+      "input": {
+        "body": "No, leave it",
+        "media": [],
+        "stage": "ready"
+      },
+      "output": {
+        "decision": "none",
+        "delivered": false,
+        "channel": null,
+        "windowState": "open",
+        "bubbles": [],
+        "held": [],
+        "stageAfter": "ready",
+        "summary": null,
+        "note": "system:desk-communication is in control of this customer since 2026-10-23T09:15:09.000Z (taken over at the desk); nothing automated goes to them until a person switches it back"
+      },
+      "metadata": {}
+    },
+    {
+      "id": "33419eca8cd4c64b",
+      "seq": 23,
+      "kind": "door",
+      "name": "synthetic customer turn",
+      "parentId": null,
+      "error": null,
+      "flag": null,
+      "metadata": {}
+    },
+    {
+      "id": "9aac7f4755cafe99",
+      "seq": 24,
+      "kind": "model",
+      "name": "chat claude-haiku-5-5",
+      "parentId": "33419eca8cd4c64b",
+      "error": null,
+      "flag": null,
+      "metadata": {
+        "handy.cost_pence": 0
+      }
+    },
+    {
+      "id": "79a6e6836a97d151",
+      "seq": 25,
+      "kind": "router",
+      "name": "case_router",
+      "parentId": "33419eca8cd4c64b",
+      "error": null,
+      "flag": null,
+      "metadata": {}
+    },
+    {
+      "id": "f3533bfdc4bc32ac",
+      "seq": 26,
+      "kind": "model",
+      "name": "chat claude-haiku-5-5",
+      "parentId": "79a6e6836a97d151",
+      "error": null,
+      "flag": null,
+      "metadata": {
+        "handy.cost_pence": 0
+      }
+    },
+    {
+      "id": "85fafdb8392ac30f",
+      "seq": 27,
+      "kind": "turn",
+      "name": "turn: text on whatsapp",
+      "parentId": "33419eca8cd4c64b",
+      "error": null,
+      "flag": "nothing was sent: system:desk-communication is in control of this customer since 2026-10-23T09:15:09.000Z (taken over at the desk); nothing automated goes to them until a person switches it back",
+      "input": {
+        "body": "Actually what was the price?",
+        "media": [],
+        "stage": "ready"
+      },
+      "output": {
+        "decision": "none",
+        "delivered": false,
+        "channel": null,
+        "windowState": "open",
+        "bubbles": [],
+        "held": [],
+        "stageAfter": "ready",
+        "summary": null,
+        "note": "system:desk-communication is in control of this customer since 2026-10-23T09:15:09.000Z (taken over at the desk); nothing automated goes to them until a person switches it back"
+      },
+      "metadata": {}
+    }
+  ]
+}
