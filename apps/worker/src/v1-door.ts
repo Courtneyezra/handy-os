@@ -44,6 +44,7 @@ import {
   onCustomerDialEnded,
   recordCallRecording,
   noteBridgeRecording,
+  receiveEmail,
   receiveForm,
   receiveMessage,
   conversationOf,
@@ -221,6 +222,10 @@ interface DraftLine {
 interface Play {
   conversationId: string | null;
   phone: string;
+  /** The address the customer emails from, one of their own per play as their phone is. */
+  email: string;
+  /** The subject of the customer's first email once it is sent, which their later emails answer as `Re:`. */
+  emailSubject: string | null;
   partyId: string | null;
   jobId: string | null;
   quoteId: string | null;
@@ -295,6 +300,8 @@ const BEN_PHONE = '+441632960811';
 
 const fresh = (): Play => ({
   phone: '',
+  email: '',
+  emailSubject: null,
   conversationId: null,
   partyId: null,
   jobId: null,
@@ -610,6 +617,7 @@ const PICKS_JOURNEYS = [
   'old-stop-new-enquiry',
   'quoted-chat-closes-after-30-days',
   'watch-clears-a-held-card',
+  'email-enquiry-quoted-by-email',
   ...E2E_DIARY_JOURNEYS,
 ];
 
@@ -1157,6 +1165,8 @@ export function createV1Door(
   let benReplies = 0;
   let phones = 820;
   let play = fresh();
+  /** How the journey's customer opens an email: their name and the first email's subject. */
+  const opening: { name: string; subject: string | null } = { name: '', subject: null };
   /** What Ben's call on this beat showed, for the beat's checkpoints. */
   let lastCall: CallSeen | null = null;
   /** What a text or a call to the handyman's masked number on this beat did (WP6). */
@@ -1547,17 +1557,49 @@ export function createV1Door(
       { now },
     );
 
+  /**
+   * The customer's email as the provider keeps it, then taken in by its id as Resend's webhook has it
+   * taken in: the first opens the thread under the journey's subject, and each later one answers it.
+   */
+  const emailFromCustomer = (
+    emailId: string,
+    text: string,
+    attachments: ReadonlyArray<{ contentType: string; name: string; size: number }>,
+  ) => {
+    const subject = play.emailSubject ? `Re: ${play.emailSubject}` : (opening.subject ?? 'Enquiry');
+    play.emailSubject ??= subject;
+    providers.email.inbox.set(emailId, {
+      id: emailId,
+      from: `${opening.name} <${play.email}>`,
+      to: [business.businessEmail],
+      subject,
+      text,
+      html: null,
+      headers: {},
+      messageId: `<${emailId}@mail.example.invalid>`,
+      attachments: attachments.map((a, index) => ({
+        id: `a${index + 1}`,
+        filename: a.name,
+        contentType: a.contentType,
+        size: a.size,
+        inline: false,
+      })),
+    });
+    return receiveEmail(db, business, { emailId }, { email: providers.email, now });
+  };
+
   const customer = async (
     text: string,
     channel: 'whatsapp' | 'sms' | 'email' | 'form',
     attachments: string[] = [],
     burst: string[] = [],
   ): Promise<void> => {
-    if (channel === 'email') throw new Error('the door does not play email');
     if (burst.length && channel !== 'whatsapp') throw new Error('a burst is WhatsApp messages');
     // A burst is read as one: the scripted readings see its messages as the router and the desk join them.
     currentText = [text, ...burst].join('\n');
-    const inbound = attachments.map((name) => {
+    // An email is read back from the provider by its id, attachments included, as Resend's webhook is.
+    const emailId = channel === 'email' ? `em_${randomUUID()}` : null;
+    const inbound = attachments.map((name, index) => {
       const contentType = name.endsWith('.jpg')
         ? 'image/jpeg'
         : name.endsWith('.mp4')
@@ -1565,14 +1607,14 @@ export function createV1Door(
           : name.endsWith('.ogg')
             ? 'audio/ogg'
             : 'image/png';
-      const ref = `scripted/${randomUUID()}/${name}`;
-      providerMedia.set(ref, {
-        bytes: new Uint8Array(
-          readFileSync(join(existsSync(join(V1_MEDIA_DIR, name)) ? V1_MEDIA_DIR : JOURNEY_MEDIA_DIR, name)),
-        ),
-        contentType,
-      });
-      return { contentType, ref };
+      const ref = emailId
+        ? `resend/emails/${emailId}/attachments/a${index + 1}`
+        : `scripted/${randomUUID()}/${name}`;
+      const bytes = new Uint8Array(
+        readFileSync(join(existsSync(join(V1_MEDIA_DIR, name)) ? V1_MEDIA_DIR : JOURNEY_MEDIA_DIR, name)),
+      );
+      providerMedia.set(ref, { bytes, contentType });
+      return { contentType, ref, name, size: bytes.length };
     });
     const prefix = channel === 'whatsapp' ? 'whatsapp:' : '';
     const arrived =
@@ -1583,19 +1625,21 @@ export function createV1Door(
             { submissionId: randomUUID(), phone: play.phone, message: text },
             { now },
           )
-        : await recordInbound(
-            db,
-            business,
-            {
-              channel,
-              from: `${prefix}${play.phone}`,
-              to: `${prefix}${business.businessPhone}`,
-              body: text,
-              media: inbound,
-              providerMessageId: `SM${randomUUID().replaceAll('-', '')}`,
-            },
-            { now },
-          );
+        : emailId
+          ? await emailFromCustomer(emailId, text, inbound)
+          : await recordInbound(
+              db,
+              business,
+              {
+                channel,
+                from: `${prefix}${play.phone}`,
+                to: `${prefix}${business.businessPhone}`,
+                body: text,
+                media: inbound.map(({ contentType, ref }) => ({ contentType, ref })),
+                providerMessageId: `SM${randomUUID().replaceAll('-', '')}`,
+              },
+              { now },
+            );
     if (arrived.outcome !== 'recorded') throw new Error(`the message was ${arrived.outcome}`);
     play.partyId = arrived.partyId;
     // The rest of a burst lands a few seconds apart, before the quiet window lets anything read it.
@@ -2689,7 +2733,9 @@ export function createV1Door(
             error: beat.modelFails.error,
             left: beat.modelFails.calls,
           };
-        await customer(beat.text ?? '', beat.channel ?? 'whatsapp', beat.media, beat.burst);
+        // The first customer beat opens on the journey's start door, which the schema keeps off the beat.
+        const opens = beat === journey.stages[0]?.beats[0] ? journey.start?.door : undefined;
+        await customer(beat.text ?? '', beat.channel ?? opens ?? 'whatsapp', beat.media, beat.burst);
         return;
       }
       case 'stranger_missed_call': {
@@ -3692,7 +3738,9 @@ export function createV1Door(
   ): Promise<BeatObservation> => {
     const digits = play.phone.replaceAll(/\D/g, '');
     const mine = digits
-      ? wiresSince(sentAt, emailAt).filter((wire) => wire.to.replaceAll(/\D/g, '').endsWith(digits))
+      ? wiresSince(sentAt, emailAt).filter((wire) =>
+          wire.channel === 'email' ? wire.to === play.email : wire.to.replaceAll(/\D/g, '').endsWith(digits),
+        )
       : [];
     if (mine.some((wire) => /\/q\/|handy\.example\.invalid/i.test(wire.body))) play.linkSent = true;
     const stored = play.partyId
@@ -4049,6 +4097,9 @@ export function createV1Door(
       else if (journey.fixture === 'assigned-message') await prepareMessage(journey);
       else if (journey.fixture === 'balance-due') await prepareBalanceDue();
       else play.phone = PHONE[journey.id] ?? nextPhone();
+      play.email = `customer-${play.phone.replaceAll(/\D/g, '')}@example.invalid`;
+      opening.name = journey.persona.name;
+      opening.subject = journey.start?.subject ?? null;
       finishedJobId = null;
       finishedPartyId = null;
       completionConfirmed = false;
