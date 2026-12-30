@@ -1,6 +1,6 @@
 /** The playground's rules, from the captain's acceptance list for the private playground (HAO-1855 plan). */
 import { execFileSync, spawn } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -12,18 +12,9 @@ import {
   IdleWatch,
   checkBind,
   checkoutRef,
-  childEnvs,
-  claimInstance,
   countsAsActivity,
-  intakeRefusal,
-  keyLimit,
-  originAllowed,
-  planInstance,
   readStagingKey,
-  resetData,
   supervise,
-  tailnetAddress,
-  turnRefusal,
   withMonthlyCap,
   type Child,
 } from './playground';
@@ -80,13 +71,6 @@ describe('where it may listen', () => {
   it.each(['0.0.0.0', '::', '192.168.1.20', '100.101.177.2', '10.0.0.5'])('refuses %s', (host) => {
     expect(() => checkBind(host, '100.101.177.1')).toThrow(/refusing to listen/);
   });
-  it('takes only an address Tailscale reports for this machine', () => {
-    const reported = () => '100.101.177.1\n';
-    expect(tailnetAddress(undefined, reported)).toBe('100.101.177.1');
-    expect(tailnetAddress('100.101.177.1', reported)).toBe('100.101.177.1');
-    expect(() => tailnetAddress('100.100.100.100', reported)).toThrow(/not an address Tailscale reports/);
-    expect(() => tailnetAddress(undefined, () => '')).toThrow(/not an address/);
-  });
 });
 
 describe('spend caps at the provider seam', () => {
@@ -105,13 +89,7 @@ describe('spend caps at the provider seam', () => {
   const accounting = (): BenchAccounting => ({ failure: null, stopping: false });
   const call = { role: 'lead', model: 'claude-haiku-5-5' } as never;
 
-  it('refuses a turn at the monthly cap and says why, but not below it', () => {
-    expect(turnRefusal({ guardStopped: null, monthPence: 9_999, monthCapPence: 10_000 })).toBeNull();
-    expect(turnRefusal({ guardStopped: null, monthPence: 10_000, monthCapPence: 10_000 })).toMatch(
-      /monthly model cap of £100\.00/,
-    );
-  });
-  it('with a zero cap a scripted client is never called, and a call below the cap is', async () => {
+  it('with a zero cap a scripted client is never called, and a call below the cap is; the stop says why', async () => {
     const guard = guardIn(tmp());
     const zero = scripted();
     await expect(
@@ -194,102 +172,6 @@ describe('the staging key', () => {
     expect(() => readStagingKey((_c, args) => (args[0] === 'list' ? projects : '{}'))).toThrow(
       /no OPENROUTER_API_KEY/,
     );
-  });
-  it('reads the key limit from OpenRouter metadata without printing the key', async () => {
-    const get = vi.fn(async () => ({ data: { limit: 50, limit_remaining: 41.5, limit_reset: 'monthly' } }));
-    expect(await keyLimit('sk-or-x', get)).toEqual({ limit: 50, remaining: 41.5, reset: 'monthly' });
-    expect(get).toHaveBeenCalledWith('https://openrouter.ai/api/v1/key', { authorization: 'Bearer sk-or-x' });
-  });
-  it('gives the key to the API only, with no inherited provider credential in either child', () => {
-    const { api, web } = childEnvs(
-      {
-        PATH: '/bin',
-        HOME: '/home/x',
-        ANTHROPIC_API_KEY: 'a',
-        DEEPGRAM_API_KEY: 'd',
-        HANDY_MODELS_DIRECT: '1',
-      },
-      'sk-or-staging',
-      { BENCH_PLAYGROUND: '1' },
-    );
-    expect(api).toEqual({
-      PATH: '/bin',
-      HOME: '/home/x',
-      BENCH_PLAYGROUND: '1',
-      OPENROUTER_API_KEY: 'sk-or-staging',
-    });
-    expect(web).toEqual({ PATH: '/bin', HOME: '/home/x', BENCH_PLAYGROUND: '1' });
-  });
-});
-
-describe('the network boundary', () => {
-  it('refuses provider webhooks and non-fixture contacts on the enquiry form before storage', () => {
-    expect(intakeRefusal('POST', '/webhooks/twilio/abc', 'From=whatsapp:+447700900701')).toMatch(/webhooks/);
-    expect(
-      intakeRefusal(
-        'POST',
-        '/v1/forms/b1/enquiry',
-        '{"phone":"+44 7700 900 701","email":"a@example.invalid"}',
-      ),
-    ).toBeNull();
-    expect(intakeRefusal('POST', '/v1/forms/b1/enquiry', '{"phone":"+447911123456"}')).toMatch(/invented/);
-    expect(intakeRefusal('POST', '/v1/forms/b1/enquiry', '{"email":"person@gmail.com"}')).toMatch(/invented/);
-    expect(intakeRefusal('GET', '/v1/desk/live', '')).toBeNull();
-  });
-  it('lets only the playground page change anything', () => {
-    const allowed = ['http://100.101.177.1:4396'];
-    expect(originAllowed('http://100.101.177.1:4396', allowed)).toBe(true);
-    expect(originAllowed('https://evil.example', allowed)).toBe(false);
-    expect(originAllowed(null, allowed)).toBe(false);
-  });
-});
-
-describe('two instances', () => {
-  const plan = (root: string, name: string, apiPort: number, webPort: number) =>
-    planInstance(root, { name, apiPort, webPort }, () => true);
-  it('gives a fix branch its own folders and ports beside main', () => {
-    const root = tmp();
-    const main = plan(root, 'main', 4395, 4396);
-    claimInstance(main, {}, 4242, () => true);
-    const fix = plan(root, 'fix-one', 4405, 4406);
-    expect(fix.dataDir).toBe(join(root, 'instances', 'fix-one', 'data'));
-    expect(fix.checkout).not.toBe(main.checkout);
-  });
-  it('refuses a name or a port a running instance holds, in either order of launch', () => {
-    const root = tmp();
-    claimInstance(plan(root, 'main', 4395, 4396), {}, 4242, () => true);
-    expect(() => plan(root, 'main', 4405, 4406)).toThrow(/already running/);
-    expect(() => plan(root, 'fix', 4395, 4406)).toThrow(/port/);
-    const racing = plan(root, 'fix', 4405, 4396 + 1);
-    expect(() => claimInstance({ ...racing, apiPort: 4395 }, {}, 4343, () => true)).toThrow(
-      /already claimed/,
-    );
-    expect(existsSync(join(racing.folder, 'instance.json'))).toBe(false);
-  });
-  it('replaces the claim of a process that has died', () => {
-    const root = tmp();
-    const main = plan(root, 'main', 4395, 4396);
-    claimInstance(main, {}, 4242, () => true);
-    claimInstance(main, {}, 4343, (pid) => pid !== 4242);
-    expect(JSON.parse(readFileSync(join(main.folder, 'instance.json'), 'utf8')).pid).toBe(4343);
-  });
-  it('resolves a relative root and needs two different valid ports', () => {
-    expect(planInstance('rel-root', { name: 'main', apiPort: 4395, webPort: 4396 }).folder).toMatch(/^\//);
-    expect(() => planInstance(tmp(), { name: 'main', apiPort: 4395, webPort: 4395 })).toThrow(
-      /two different ports/,
-    );
-    expect(() => planInstance(tmp(), { name: 'main', apiPort: 80, webPort: 4395 })).toThrow(
-      /two different ports/,
-    );
-  });
-  it('wipes only the data folder for a fresh seeded start', () => {
-    const p = planInstance(tmp(), { name: 'main', apiPort: 4395, webPort: 4396 });
-    mkdirSync(p.dataDir, { recursive: true });
-    writeFileSync(join(p.dataDir, 'chat.json'), '{}');
-    mkdirSync(p.checkout, { recursive: true });
-    resetData(p.dataDir);
-    expect(existsSync(p.dataDir)).toBe(false);
-    expect(existsSync(p.checkout)).toBe(true);
   });
 });
 

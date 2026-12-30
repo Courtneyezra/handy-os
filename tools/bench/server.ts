@@ -69,12 +69,10 @@ import {
   RESET_EXIT_CODE,
   checkBind,
   countsAsActivity,
-  intakeRefusal,
-  originAllowed,
   syntheticPhone,
   withMonthlyCap,
 } from './playground';
-import { DAY_MS, rollingSpendPence, spendDir } from '@handy-os/evals';
+import { rollingSpendPence, spendDir } from '@handy-os/evals';
 
 const { values: options } = parseArgs({
   options: {
@@ -85,9 +83,11 @@ const { values: options } = parseArgs({
   },
 });
 const SCRIPTED = options.scripted;
-const HOST = checkBind(process.env.BENCH_HOST ?? '127.0.0.1');
-/** The playground: the model key arrives in the environment, the commit is the one checked out. */
 const PLAYGROUND = process.env.BENCH_PLAYGROUND === '1';
+/** The playground may bind only loopback or its verified Tailscale address; the ordinary bench is as it was. */
+const HOST = process.env.BENCH_HOST ?? '127.0.0.1';
+if (PLAYGROUND) checkBind(HOST);
+/** The playground's model key arrives in the environment; its commit is the one checked out. */
 const COMMIT = process.env.BENCH_COMMIT ?? null;
 const MONTH_CAP_PENCE = Math.round(Number(process.env.BENCH_MONTH_CAP_GBP ?? 'Infinity') * 100);
 const PORT = Number(process.env.BENCH_API_PORT ?? 4395);
@@ -184,7 +184,7 @@ const guard = (realGuard ?? {
 /** The one admission seam for provider calls: the guard's run and day caps, then the monthly cap. */
 const capped = withMonthlyCap(
   guard,
-  () => (PLAYGROUND ? rollingSpendPence(spendDir(), new Date(), 30 * DAY_MS) : 0),
+  () => (PLAYGROUND ? rollingSpendPence(spendDir(), new Date(), 30 * 24 * 60 * 60 * 1000) : 0),
   PLAYGROUND ? MONTH_CAP_PENCE : Infinity,
 );
 const calls: unknown[] = [];
@@ -344,6 +344,15 @@ const auth = {
 };
 const onError = (error: unknown, route: string) => log(`api error on ${route}: ${String(error)}`);
 const app = createApp({
+  // The playground stores only invented contacts: the channel parsers refuse every other sender, form phone and email.
+  ...(PLAYGROUND
+    ? {
+        stagingAllowlist: {
+          phones: [HANDYMAN_PHONE, ...Array.from({ length: 299 }, (_, i) => syntheticPhone(701 + i))],
+          emails: [],
+        },
+      }
+    : {}),
   auth,
   photos,
   payments,
@@ -565,7 +574,7 @@ async function customerSends(
 }
 /** Why a new turn is refused for spend: any cap on the admission seam, or a failed accounting. */
 function refusal(): string | null {
-  if (SCRIPTED) return null;
+  if (SCRIPTED || !PLAYGROUND) return null;
   return capped.add(0).stop ?? accounting.failure;
 }
 function spend() {
@@ -600,21 +609,14 @@ const server = serve({
     const url = new URL(request.url);
     const p = url.pathname;
     try {
-      if (PLAYGROUND) {
-        // The bench's own flows call the API in-process, so only a browser mutation or a stray intake reaches here.
-        if (
-          p.startsWith('/__bench/') &&
-          request.method !== 'GET' &&
-          !originAllowed(request.headers.get('origin'), ALLOWED_ORIGINS)
-        )
-          return Response.json({ error: 'this page is not the playground' }, { status: 403 });
-        const refused = intakeRefusal(
-          request.method,
-          p,
-          p.startsWith('/v1/forms/') ? await request.clone().text() : '',
-        );
-        if (refused) return Response.json({ error: refused }, { status: 403 });
-      }
+      // A browser change must come from the playground's own page, so another page cannot reset or bill it.
+      if (
+        PLAYGROUND &&
+        p.startsWith('/__bench/') &&
+        request.method !== 'GET' &&
+        !ALLOWED_ORIGINS.includes(request.headers.get('origin') ?? '')
+      )
+        return Response.json({ error: 'this page is not the playground' }, { status: 403 });
       if (p === '/__bench/fixture' || p === '/__e2e/fixture')
         return Response.json({ businessId: business.businessId, businessPhone: business.businessPhone });
       if (p === '/__bench/journeys/export') {

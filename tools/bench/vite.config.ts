@@ -16,7 +16,10 @@ export default defineConfig({
   root: new URL('../../apps/web/bench', import.meta.url).pathname,
   plugins: [react()],
   server: {
-    host: checkBind(process.env.BENCH_HOST ?? '127.0.0.1'),
+    host:
+      process.env.BENCH_PLAYGROUND === '1'
+        ? checkBind(process.env.BENCH_HOST ?? '127.0.0.1')
+        : (process.env.BENCH_HOST ?? '127.0.0.1'),
     port: Number(process.env.BENCH_WEB_PORT ?? 4396),
     strictPort: true,
     allowedHosts: process.env.BENCH_ALLOWED_HOST ? [process.env.BENCH_ALLOWED_HOST] : [],
