@@ -98,6 +98,14 @@ Two businesses sit in every test database, so a missing filter returns someone e
 
 **Add a package.** Add its directory and its entry in `boundaries.config.mjs`, and a row in the module map above.
 
+## Review finish line
+
+1. **Finish line first.** Every plan part lists its outcomes as a numbered acceptance list, each with the scenario or test that proves it, and names what it depends on that must already be on main. A part whose dependency is missing is split or sequenced before it starts. The reviewer judges the change against that list; a rule the list does not name becomes a follow-up, never a fix round.
+2. **Only errors block.** A finding blocks only when it breaks an item on the acceptance list, leaks data, loses money or a message, or blocks a rollback. Warnings and info go into one follow-up task per change and appear on the merge card; they never start a fix round.
+3. **Three rounds.** After three review rounds with findings, or when a finding returns after one fix, the change stops. The first mate makes the engineering call (ship what meets the list with the rest filed, cut scope, or redesign) and brings the captain only a product question.
+4. **One behavior per change.** A roadmap slice ships as several changes, each adding one behavior and staying under about 1,500 hand-written lines. New test or eval machinery merges on its own before the feature that uses it.
+5. **Scores and CI decide.** A feature that reads customer wording is judged by a fixed labelled set of messages and a pass rate agreed in its plan, with unclear messages routed to Ben. GitHub's checks are the test proof; no change repeats its tests ten times on the shared computer.
+
 ## Running the checks
 
 Node 24 and pnpm (the version in `package.json`). No service, credential or network is needed: most tests use an embedded Postgres (PGlite), one per test file. The contact overlap tests start a private real PostgreSQL process from packaged binaries.
