@@ -699,7 +699,9 @@ describe('the ops console metrics', () => {
     );
     for (const week of view.allocationTrend!) {
       expect(week.strategy).toBe('as_built');
-      expect(Object.keys(week.values)).toEqual(view.allocation!.measures.map((m) => m.key));
+      // Every week carries the same five measures with their jobs and its own recruiting gaps, not a bare count.
+      expect(week.measures.map((m) => m.key)).toEqual(view.allocation!.measures.map((m) => m.key));
+      expect(week.recruiting).toBeDefined();
     }
   });
 
