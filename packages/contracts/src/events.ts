@@ -893,6 +893,15 @@ export const EVENT_REGISTRY = {
   },
   'assignment.released': { subject: 'assignments', version: 1, payload: none },
   /**
+   * Ben decided to pay a handyman who started a job and left it nothing for it. No payable is made; the
+   * decision stands in the place of a part, so a part is decided once.
+   */
+  'assignment.part_waived': {
+    subject: 'assignments',
+    version: 1,
+    payload: z.strictObject({ jobId: id, contractorPartyId: id }),
+  },
+  /**
    * A handyman taken off a booked job the desk is moving is owed nothing for it and charged nothing:
    * his pay for the job is released with no penalty, whether the business moved it or he gave notice.
    */

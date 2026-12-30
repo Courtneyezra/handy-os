@@ -30,8 +30,39 @@ export const DeskVisitMoneyView = JobPayView.extend({
 });
 export type DeskVisitMoneyView = z.infer<typeof DeskVisitMoneyView>;
 
+/**
+ * A handyman who set off for or arrived at a job and then left it, as Ben's sign-off for the job shows him:
+ * the row he agreed to, and the part of it Ben has approved for him, if any. The handyman who finished
+ * the job is the job's own payout above, at his own row.
+ */
+export const LeftJobPartView = z.object({
+  contractorPartyId: id,
+  handymanName: z.string(),
+  /** What he agreed to take: the ceiling of Ben's part. */
+  agreedPayPence: z.number().int().nonnegative(),
+  /** Ben's part once decided: nothing up to the agreed pay. Null while he has not decided; 0 is a decision to pay nothing. */
+  partPence: z.number().int().nonnegative().nullable(),
+  /** The payable a part above nothing made; null until approved, and always null for a part of nothing. */
+  payoutId: id.nullable(),
+  /** What his part still owes him, and what has been paid, as the job's own payout reads. */
+  status: z.enum(['not_approved', 'owed', 'sending', 'paid', 'reversed']),
+  owedPence: z.number().int().nonnegative(),
+  paidPence: z.number().int().nonnegative(),
+  paidOn: z.iso.date().nullable(),
+  transferReference: z.string().nullable(),
+  /** What holds his part now: the job's own, then his own paperwork. */
+  blockers: z.array(z.string()),
+  /** The job's own holds alone: all that holds a decision to pay nothing, which makes no payable. */
+  jobHolds: z.array(z.string()),
+});
+export type LeftJobPartView = z.infer<typeof LeftJobPartView>;
+
 /** A job's payout also waits for its customer; a visit has none to wait for. */
-export const DeskJobMoneyView = DeskVisitMoneyView.extend({ customerPaid: z.boolean() });
+export const DeskJobMoneyView = DeskVisitMoneyView.extend({
+  customerPaid: z.boolean(),
+  /** Handymen who left the job after starting it; absent when none did. */
+  leftJob: z.array(LeftJobPartView).optional(),
+});
 export type DeskJobMoneyView = z.infer<typeof DeskJobMoneyView>;
 
 /** A finished home visit and its handyman's payment, as Ben pays it. */
@@ -52,3 +83,15 @@ export const ManualPayoutRequest = z.object({
   verified: z.literal(true),
 });
 export type ManualPayoutRequest = z.infer<typeof ManualPayoutRequest>;
+
+/** A job's transfer, which may name the payout of a handyman who left it: a visit has one payout and no such selector. */
+export const JobManualPayoutRequest = ManualPayoutRequest.extend({ payoutId: id.optional() });
+export type JobManualPayoutRequest = z.infer<typeof JobManualPayoutRequest>;
+
+/** Ben's part of the agreed pay for a handyman who left a started job: his own figure, in pence. */
+export const LeftJobPartRequest = z.object({
+  contractorPartyId: id,
+  /** Nothing is a decision to pay nothing; it creates no payable. */
+  partPence: z.number().int().nonnegative(),
+});
+export type LeftJobPartRequest = z.infer<typeof LeftJobPartRequest>;

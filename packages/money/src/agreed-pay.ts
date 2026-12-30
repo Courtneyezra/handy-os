@@ -12,6 +12,7 @@
  * sending or paid is read from the payout and the ledger, never stored on the row.
  */
 import {
+  partyActor,
   systemActor,
   type Actor,
   type AgreedPayBasis,
@@ -34,7 +35,7 @@ import {
   payTiersOf,
   type QuoteVersionView,
 } from '@handy-os/quoting';
-import { and, asc, desc, eq, gt, inArray, isNull, like, lte, max, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, gte, inArray, isNull, like, lte, max, or, sql } from 'drizzle-orm';
 import { loadCheckout, loadPaidCheckout } from './checkout';
 
 const { agreedPay, assignments, checkouts, events, jobs } = schema;
@@ -791,6 +792,83 @@ export async function liveAgreedPayOf(
   partyId?: string,
 ): Promise<AgreedPayRow | null> {
   return (await liveAgreedPay(scope, [jobId], partyId)).get(jobId) ?? null;
+}
+
+/**
+ * A handyman who set off for or arrived at the job and then lost it, with the newest row he agreed to:
+ * what Ben's sign-off shows and the ceiling of the part he may approve. Started means his own tap is on
+ * the record (its key names the assignment, or, for an older tap, his own within the time he held it);
+ * a handyman who gave the job back before any tap has nothing to be paid for. Anyone who holds the job again is its lead, not here.
+ */
+export async function leftJobRows(
+  scope: BusinessScope,
+  jobId: string,
+  partyId?: string,
+): Promise<AgreedPayRow[]> {
+  const released = await scope.tx
+    .select({
+      id: assignments.id,
+      partyId: assignments.contractorPartyId,
+      assignedAt: assignments.assignedAt,
+      releasedAt: assignments.releasedAt,
+    })
+    .from(assignments)
+    .where(
+      and(
+        eq(assignments.businessId, scope.businessId),
+        eq(assignments.jobId, jobId),
+        eq(assignments.role, 'lead'),
+        sql`${assignments.releasedAt} is not null`,
+        ...(partyId ? [eq(assignments.contractorPartyId, partyId)] : []),
+      ),
+    )
+    .orderBy(asc(assignments.releasedAt), asc(assignments.id));
+  const [live] = await scope.tx
+    .select({ partyId: assignments.contractorPartyId })
+    .from(assignments)
+    .where(
+      and(
+        eq(assignments.businessId, scope.businessId),
+        eq(assignments.jobId, jobId),
+        eq(assignments.role, 'lead'),
+        isNull(assignments.releasedAt),
+      ),
+    );
+  const out = new Map<string, AgreedPayRow>();
+  for (const assignment of released) {
+    if (assignment.partyId === live?.partyId) continue;
+    const [tap] = await scope.tx
+      .select({ id: events.id })
+      .from(events)
+      .where(
+        and(
+          eq(events.businessId, scope.businessId),
+          eq(events.type, 'job.progress_reported'),
+          or(
+            eq(events.idempotencyKey, `progress:${jobId}:on_my_way:${assignment.id}`),
+            eq(events.idempotencyKey, `progress:${jobId}:arrived:${assignment.id}`),
+            // A tap recorded before its key named the assignment: his own, inside the time he held the job.
+            and(
+              inArray(events.idempotencyKey, [`progress:${jobId}:on_my_way`, `progress:${jobId}:arrived`]),
+              eq(events.actor, partyActor(assignment.partyId)),
+              gte(events.occurredAt, assignment.assignedAt),
+              lte(events.occurredAt, assignment.releasedAt!),
+            ),
+          ),
+        ),
+      )
+      .limit(1);
+    if (!tap) continue;
+    const [row] = await scope.tx
+      .select()
+      .from(agreedPay)
+      .where(and(eq(agreedPay.businessId, scope.businessId), eq(agreedPay.assignmentId, assignment.id)))
+      .orderBy(desc(agreedPay.revision))
+      .limit(1);
+    // A later release of the same handyman replaces his earlier one.
+    if (row) out.set(assignment.partyId, rowOf(row));
+  }
+  return [...out.values()];
 }
 
 /**

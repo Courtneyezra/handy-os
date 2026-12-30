@@ -39,7 +39,8 @@ import {
   BenCallFacts,
   HandymanMessageRequest,
   JobReceiptRequest,
-  ManualPayoutRequest,
+  JobManualPayoutRequest,
+  LeftJobPartRequest,
   CisVerificationRequest,
   PayoutRecipientRequest,
   partyActor,
@@ -241,6 +242,7 @@ import {
   handymanStatements,
   handymanWeeklyStatements,
   jobPay,
+  approveLeftJobPartFromDesk,
   recordManualFromDesk,
   recordVerificationFromDesk,
   setRecipientFromDesk,
@@ -1145,7 +1147,7 @@ export function createApp(options: AppOptions): Hono<Env> {
       throw error;
     }
   });
-  for (const key of ['signOffJob', 'recordManualPayout'] as const) {
+  for (const key of ['signOffJob', 'recordManualPayout', 'approveLeftJobPart'] as const) {
     const route = API_ROUTES[key];
     app.post(route.path, async (c) => {
       const principal = c.get('principal');
@@ -1160,7 +1162,15 @@ export function createApp(options: AppOptions): Hono<Env> {
         const result = await withBusiness(auth.db, principal, (scope) =>
           key === 'signOffJob'
             ? signOffFromDesk(scope, principal, jobId, now)
-            : recordManualFromDesk(scope, principal, jobId, ManualPayoutRequest.parse(parsed.data), now),
+            : key === 'approveLeftJobPart'
+              ? approveLeftJobPartFromDesk(
+                  scope,
+                  principal,
+                  jobId,
+                  LeftJobPartRequest.parse(parsed.data),
+                  now,
+                )
+              : recordManualFromDesk(scope, principal, jobId, JobManualPayoutRequest.parse(parsed.data), now),
         );
         return c.json(route.response.parse(result));
       } catch (error) {
