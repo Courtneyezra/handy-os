@@ -454,6 +454,7 @@ async function preparePlay(
   let partyId: string | null = null;
   let seenSends = 0;
   let seenRefusedSends = 0;
+  let seenDecisions = 0;
   let seenCalls = 0;
   /** Inbound turns the desk passed to the handyman who holds the job. */
   const routedToHandyman = new Set<string>();
@@ -1263,6 +1264,15 @@ async function preparePlay(
     );
     const sendsRefused = (refusedSends?.n ?? 0) - seenRefusedSends;
     seenRefusedSends = refusedSends?.n ?? 0;
+    const decided = await database.admin<{ agent: string; skill: string | null; tool: string | null }>(
+      `select payload->>'agent' as agent, payload->>'skill' as skill, payload->>'tool' as tool from events
+        where business_id=$1 and type='agent.decided'
+          and subject_id in (select id from case_files where business_id=$1 and party_id=$2)
+        order by seq`,
+      [b, partyId],
+    );
+    const decisions = decided.slice(seenDecisions);
+    seenDecisions = decided.length;
     const [connected] = await database.admin<{ n: number }>(
       `select count(*)::int as n from calls
         where business_id=$1 and party_id=$2 and status='completed' and coalesce(duration_seconds, 0) > 0`,
@@ -1345,6 +1355,7 @@ async function preparePlay(
         : null,
       callbackFor,
       sendsRefused,
+      decisions,
       callConnected: (connected?.n ?? 0) > 0,
       at: now().getTime(),
       routerAttachments: routed.map((r) => r.attachment),

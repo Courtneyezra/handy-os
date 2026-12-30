@@ -31,6 +31,22 @@ export interface JourneyInspection {
   spans: TraceSpan[];
 }
 
+/**
+ * The decisions a checkpoint recorded: those on its cases that the checkpoint before it did not
+ * have, as the turn checks (`skill:`, `tool:`) read them off a turn.
+ */
+export function decisionsAt(inspection: JourneyInspection, n: number) {
+  const seen = new Set(
+    (inspection.checkpoints.find((c) => c.n === n - 1)?.state.cases ?? []).flatMap((c) =>
+      c.decisions.map((d) => d.decisionId),
+    ),
+  );
+  return (inspection.checkpoints.find((c) => c.n === n)?.state.cases ?? [])
+    .flatMap((c) => c.decisions)
+    .filter((d) => !seen.has(d.decisionId))
+    .map((d) => ({ agent: d.agent, skill: d.skill, tool: d.tool }));
+}
+
 /** Synthetic identities are a hard boundary on the full inspector, including exports. */
 export function syntheticPhone(phone: string): boolean {
   return /^\+447700900\d{3}$/.test(phone);
