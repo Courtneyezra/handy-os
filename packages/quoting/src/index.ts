@@ -14,6 +14,9 @@
  *   decideHeldQuote          the operator approves or declines what was held
  *   acceptOfferedQuote       the customer accepts extra work; it replaces the quote that stood
  *   declineOfferedQuote      the customer declines extra work; the quote that stood is untouched
+ *   redraftAcceptedQuote     Ben redrafts an accepted quote whose work changed: a stale scope is
+ *                            refused, and his redraft is offered beside the accepted price
+ *   acceptedPriceOf          the price the customer accepted, whatever scope it describes
  *   withdrawOfferWithin      extra work nobody answered is closed when the job is finished
  *   priceFoundWorkWithin     extra work a handyman described is priced as new lines
  *   offerFoundWorkWithin     he sends Handy's price of it to the customer
@@ -209,6 +212,9 @@ export {
   keptLinesPriced,
   quoteAsPicked,
   startManualQuote,
+  redraftAcceptedQuote,
+  type AcceptedRedraft,
+  type AcceptedRedraftInput,
   writeMakeSafeQuote,
   MAKE_SAFE_LINE_KEY,
   type MakeSafeQuote,
@@ -294,6 +300,7 @@ export {
   type QuoteEdit,
 } from './quote-edit';
 export {
+  acceptedPriceOf,
   findEngineDraft,
   listHeldQuoteVersions,
   loadCurrentQuoteVersions,
@@ -305,6 +312,7 @@ export {
   onSiteMinutes,
   longestPickMinutes,
   partsAsTimed,
+  type AcceptedPrice,
   type DraftedQuote,
   type JobQuote,
   type QuoteLineView,

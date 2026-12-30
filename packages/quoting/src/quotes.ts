@@ -2,12 +2,13 @@
  * Reading quotes: a version with its lines and their materials, a job's quote as it stands, and the
  * versions waiting for the operator. Nothing here writes; the one price writer is price-writer.ts.
  */
+import { STAGES_BEFORE_ACCEPTANCE } from '@handy-os/contracts';
 import { hasPendingQuoteInput, pendingQuoteInputs } from '@handy-os/desk';
 import type { EnvelopeBreach } from '@handy-os/domain';
 import { vatWithin } from '@handy-os/domain';
 import { IMPORTED_FLAG } from '@handy-os/money';
 import { schema, type BusinessScope } from '@handy-os/db';
-import { and, asc, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, notInArray, sql } from 'drizzle-orm';
 import type { PricedMaterial } from './engine-types';
 
 const { jobs, quotes, quoteVersions, quoteLines, quoteLineMaterials, skus } = schema;
@@ -262,6 +263,49 @@ export async function loadQuoteForJob(scope: BusinessScope, jobId: string): Prom
  */
 export async function readQuoteForJob(scope: BusinessScope, jobId: string): Promise<JobQuote | null> {
   return quoteForJob(scope, jobId, 'reading');
+}
+
+/** The price a customer accepted on a job: which version, what it came to, and the scope it describes. */
+export interface AcceptedPrice {
+  versionId: string;
+  versionNo: number;
+  totalPence: number;
+  depositPence: number;
+  scopeVersion: number;
+}
+
+/**
+ * The price the customer accepted, whatever scope it describes. A change to the work after acceptance
+ * moves the job to a new scope, and `loadQuoteForJob`, which reads only the current scope, then finds
+ * no price at all: this still reads the one they agreed. Null before acceptance, and on a closed job.
+ */
+export async function acceptedPriceOf(scope: BusinessScope, jobId: string): Promise<AcceptedPrice | null> {
+  const [row] = await scope.tx
+    .select({
+      versionId: quoteVersions.id,
+      versionNo: quoteVersions.versionNo,
+      totalPence: quoteVersions.totalPence,
+      depositPence: quoteVersions.depositPence,
+      scopeVersion: quoteVersions.scopeVersion,
+    })
+    .from(quoteVersions)
+    .innerJoin(
+      quotes,
+      and(eq(quotes.businessId, quoteVersions.businessId), eq(quotes.id, quoteVersions.quoteId)),
+    )
+    .innerJoin(jobs, and(eq(jobs.businessId, quotes.businessId), eq(jobs.id, quotes.jobId)))
+    .where(
+      and(
+        eq(quoteVersions.businessId, scope.businessId),
+        eq(jobs.id, jobId),
+        isNull(jobs.closedAt),
+        notInArray(jobs.stage, [...STAGES_BEFORE_ACCEPTANCE]),
+        eq(quoteVersions.status, 'approved'),
+      ),
+    )
+    .orderBy(desc(quoteVersions.versionNo))
+    .limit(1);
+  return row ?? null;
 }
 
 async function quoteForJob(
