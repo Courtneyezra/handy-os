@@ -239,7 +239,7 @@ export const SENDER_REGISTRY = {
   },
   /** Its fixed lines go on the channel the customer wrote on, SMS and email included (the founder's decision of 18 Nov 2026). */
   'system.case_router': {
-    what: 'ask which open case a message belongs to, acknowledge an escalation, or answer a greeting alone',
+    what: 'ask which open case a message belongs to, acknowledge an escalation, answer a greeting alone, or ask the one fixed guarantee question on a finished job',
     actor: { is: 'system', name: 'case_router' },
     purpose: 'service_reply',
     kind: 'operational',
@@ -276,6 +276,25 @@ export const SENDER_REGISTRY = {
     actor: { is: 'system', name: 'quote_wait' },
     purpose: 'service_reply',
     kind: 'operational',
+  },
+  /**
+   * The aftercare skill's check, a day or more after a job is done, that it went well: a message about
+   * the customer's own job, inside the window they opened by writing, so a service reply.
+   */
+  'system.aftercare_check_in': {
+    what: 'one friendly check after a job is done that the work went well, inside the customer’s open window',
+    actor: { is: 'system', name: 'aftercare_check_in' },
+    purpose: 'service_reply',
+    kind: 'operational',
+    respectsEveryOptOut: true,
+  },
+  /** The aftercare skill's one ask for a review, to a customer who answered the check kindly. Marketing, so consent and opt-outs bar it. */
+  'system.aftercare_review': {
+    what: 'one ask for a review, to a customer whose job went well, inside their open window',
+    actor: { is: 'system', name: 'aftercare_review' },
+    purpose: 'marketing',
+    kind: 'operational',
+    respectsEveryOptOut: true,
   },
 } as const satisfies Record<string, SenderEntry>;
 

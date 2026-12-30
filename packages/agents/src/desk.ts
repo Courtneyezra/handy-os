@@ -465,6 +465,8 @@ export interface DeskDeps extends CaseFileDeps {
    * booked or under way with one (`handymanWhoDidTheWork` in @handy-os/comms): the complaint is Ben's.
    */
   complaintToHandyman?: (file: CaseFile, turn: Turn) => Promise<{ firstName: string | null } | null>;
+  /** Whether this turn is the customer's first answer to the check the aftercare skill sent on the finished job. */
+  answersAftercareCheck?: (file: CaseFile, turn: Turn) => Promise<boolean>;
   /** Ruling 252: the booked job's picker, read from Scheduling. No move happens in chat. */
   dateChange?: (
     file: CaseFile,
@@ -2358,10 +2360,13 @@ export class Desk implements DeskLike {
       // question is not put again, since it is still on their screen (the golden conversation's
       // live run, 23 Oct 2026: "Thanks" and "Cheers" each got the question again and a card). One the
       // router's model read a question in is answered, whatever its words look like (batch 5).
+      // The first answer to the check the skill sent on a finished job ("Great, thanks") is the
+      // answer to a question, so the desk thanks her and the review ask can follow.
       if (
         plainAcknowledgement(turn.body, turn.media.length) &&
         !turn.unopened?.length &&
-        !ctx.questions?.length
+        !ctx.questions?.length &&
+        !(file.stage === 'done' && (await this.deps.answersAftercareCheck?.(file, turn)))
       ) {
         await this.recordLeadDecisions(
           ctx,

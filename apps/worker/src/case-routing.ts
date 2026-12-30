@@ -209,6 +209,7 @@ export function caseRouterInput(
   openCases: readonly OpenCase[],
   at: Date,
   landlord = false,
+  finishedCases: readonly OpenCase[] = [],
 ): CaseRouterInput {
   return {
     channel:
@@ -222,6 +223,7 @@ export function caseRouterInput(
     mediaCount: turn.media.length,
     contact: routerContact(role, landlord),
     openCases,
+    ...(finishedCases.length ? { finishedCases } : {}),
     at,
   };
 }
@@ -240,6 +242,7 @@ export function decisionArguments(route: CaseRoute): Record<string, string | num
     escalated: route.escalations.length > 0,
     ...(route.escalations.length ? { escalations: route.escalations.join('.') } : {}),
     ...(route.greeting ? { greeting: true } : {}),
+    ...(route.claimClarify ? { claimClarify: true } : {}),
     ...(route.continuation ? { continuation: true } : {}),
     ...(route.unsure ? { unsure: true } : {}),
     ...(route.pressedForPrice ? { pressedForPrice: true } : {}),
@@ -289,6 +292,8 @@ export type RoutedBurst = Pick<CaseRoute, 'caseId' | 'attachment' | 'escalations
   intent?: string;
   /** How sure it was, 0 to 1, when it recorded that. */
   confidence?: number;
+  /** A claim on the finished job it names that does not say whether the fault has happened: she is asked once. */
+  claimClarify?: true;
 };
 
 /** A reading the desk may tag the sender on: selling to us, with nothing in it Ben has to see. */
@@ -346,6 +351,7 @@ async function routingOnRecord(scope: BusinessScope, turnId: string): Promise<Ro
       ...(typeof args.confidence === 'number' ? { confidence: args.confidence } : {}),
       ask: args.ask === true,
       greeting: args.greeting === true,
+      ...(args.claimClarify === true ? { claimClarify: true as const } : {}),
       prefiltered: args.prefiltered === true,
       ...(args.urgency === 'urgent' || args.urgency === 'emergency' || args.urgency === 'none'
         ? { urgency: args.urgency }

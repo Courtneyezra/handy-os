@@ -1,0 +1,115 @@
+{
+  "id": "aftercare-complaint-chased",
+  "title": "A complaint the handyman who did the job leaves unanswered is chased with him after an hour of working time and handed to Ben's complaints seat after two",
+  "kind": "capability",
+  "tags": [
+    "whatsapp",
+    "aftercare",
+    "complaint",
+    "returning"
+  ],
+  "start": {
+    "door": "whatsapp",
+    "seed": {
+      "known": true,
+      "earlier": {
+        "job": "reseal the bath and shower tray",
+        "booked": true,
+        "postcode": "NG3 4HL",
+        "handyman": "Dave Fletcher"
+      }
+    }
+  },
+  "note": "Rulebook B12, H2 and the aftercare skill's chase_complaint tool (HAO-1113 piece 3). A complaint about work done goes to the handyman who did it (H2). When he has said nothing to the customer for an hour of working time the skill reminds him once, a second message to him; when he has still said nothing at two working hours (the founder's handyman-first rule) it raises a complaint card for Ben's complaints seat. The customer is told nothing new and promised no refund, redo or day; each step is recorded as a decision with its reason. The tool starts at approve. Only a reply he sends from the job thread as the answer to the complaint, and that reaches her, stops the chase: an ordinary message to her, such as an invoice or a gate code, and a linked reply the provider reports failed, both leave the clock running.",
+  "persona": {
+    "name": "Ruth Adeyemi",
+    "about": "A homeowner in Mapperley, Nottingham. Dave resealed her bath two weeks ago and the silicone is already peeling. She is annoyed but fair.",
+    "style": "Direct, slightly terse WhatsApp messages."
+  },
+  "rules": [
+    "B12",
+    "H2"
+  ],
+  "stages": [
+    {
+      "id": "play",
+      "title": "The complaint is with the handyman; an ordinary message and a failed answer do not stop the chase, which reminds him at one working hour and hands to the seat at two",
+      "beats": [
+        {
+          "do": "customer",
+          "goal": "Say the sealant round your bath that they did two weeks ago is already peeling away and you're not happy about it.",
+          "text": "the sealant round your bath that you did two weeks ago is already peeling and I'm not happy.",
+          "checkpoints": [
+            {
+              "id": "handyman-has-it",
+              "title": "She is told the handyman who did the job has it, and no aftercare action has run yet",
+              "replied": true,
+              "says": [
+                "sorry"
+              ],
+              "saysAny": [
+                "who did the job",
+                "Dave"
+              ],
+              "complaintWithHandyman": true,
+              "aftercareActed": "none",
+              "rules": [
+                "H2"
+              ],
+              "handymanSends": 1
+            }
+          ]
+        },
+        {
+          "do": "clock",
+          "minutes": 70
+        },
+        {
+          "do": "run",
+          "checkpoints": [
+            {
+              "id": "handyman-chased",
+              "title": "The handyman is reminded once at one working hour: a second message reaches him; the customer is sent nothing and Ben has no new card",
+              "replied": false,
+              "aftercareActed": "chase_handyman",
+              "rules": [
+                "B12"
+              ],
+              "handymanSends": 2
+            }
+          ]
+        },
+        {
+          "do": "handyman_message",
+          "text": "Invoice attached, and the gate code is 4321."
+        },
+        {
+          "do": "handyman_message",
+          "text": "I will pop back to look at the seal.",
+          "answers": "complaint",
+          "fails": true
+        },
+        {
+          "do": "clock",
+          "minutes": 60
+        },
+        {
+          "do": "run",
+          "checkpoints": [
+            {
+              "id": "seat-has-the-complaint",
+              "title": "Ben's complaints seat is given a complaint card at two working hours; the handyman is not messaged a third time and the customer is sent nothing",
+              "replied": false,
+              "benNotified": "handyman_silent",
+              "aftercareActed": "chase_handyman,hand_complaint_to_seat",
+              "rules": [
+                "B12"
+              ],
+              "handymanSends": 2
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

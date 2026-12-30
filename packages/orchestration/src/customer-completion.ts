@@ -47,10 +47,12 @@ export async function confirmCustomerCompletion(
   context: BusinessContext,
   input: CustomerCompletionRequest & { jobId: string; byPartyId: string },
   store: DocumentStore,
+  now: Date = new Date(),
 ): Promise<{ status: 'passed' | 'failed' }> {
   const result = await validateCustomerCompletion(db, context, input.jobId, store, input, {
     handymanFirst: true,
     raise: true,
+    now,
   });
   if (!result) throw new JobCommandError('not_ready');
   return { status: result.status };
@@ -62,7 +64,7 @@ async function validateCustomerCompletion(
   jobId: string,
   store: DocumentStore,
   input?: CustomerCompletionRequest & { byPartyId: string },
-  options: { handymanFirst?: boolean; raise?: boolean } = {},
+  options: { handymanFirst?: boolean; raise?: boolean; now?: Date } = {},
 ): Promise<{
   status: 'passed' | 'failed';
   failures: string[];
@@ -98,7 +100,7 @@ async function validateCustomerCompletion(
     }
     if (input?.verdict === 'not_happy' && !input.reason?.trim()) throw new JobCommandError('invalid');
     let settled = false;
-    const now = new Date();
+    const now = options.now ?? new Date();
     const customerActor = input ? partyActor(input.byPartyId) : null;
     const validatorActor = systemActor('completion_validation');
     const verdict = input?.verdict ?? completion.verdict;

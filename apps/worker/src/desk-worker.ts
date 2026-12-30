@@ -58,10 +58,11 @@ import {
   whichJobLine,
   emergencyDelivery,
   stopcockSentenceFor,
+  resolveException,
   type EnquiryLocation,
 } from '@handy-os/desk';
 import { reviewQuoteScope, scopeReviewLineTitles, lastSentQuote } from '@handy-os/quoting';
-import { systemActor } from '@handy-os/contracts';
+import { CLAIM_QUESTION, exceptionKey, systemActor } from '@handy-os/contracts';
 import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
 import { reconcileMediaReviews } from './media-review';
 import { handleCallTurn } from './post-call';
@@ -75,6 +76,7 @@ import { quotingLane } from './quote-draft';
 import { communicationOf, classifyInboundCommunication } from './communication-intake';
 import { amendableJob, reviewCommunicationScope, routeOf, type RouterReplyKind } from './desk-intake';
 import { scopeReprice } from './quote-reprice';
+import { awaitingCheckAnswer } from './aftercare';
 import { queueLandlordEmergencyNotice } from './landlord-reminder';
 import { deskInputGuard, type DeskClaimGuard } from './desk-currentness';
 
@@ -315,10 +317,24 @@ export function deskFor(db: Database, context: BusinessContext, deps: DeskWorker
           customerPartyId: stored.partyId,
           turnIds: turn.burst?.length ? turn.burst : [turn.id],
           conversationId: stored.conversationId,
+          // Only a conversation the router tied to finished work names its job; any other complaint finds it as before.
+          jobId: stored.file.stage === 'done' ? stored.jobId : null,
           by: systemActor('desk-complaint'),
           now: deps.now?.() ?? new Date(),
         });
         return passed ? { firstName: passed.firstName } : null;
+      }),
+    answersAftercareCheck: (file, turn) =>
+      withBusiness(db, context, async (scope) => {
+        const stored = await loadCaseFile(scope, file.id);
+        if (!stored?.jobId) return false;
+        return awaitingCheckAnswer(
+          scope,
+          stored.jobId,
+          stored.conversationId,
+          new Date(turn.at),
+          turn.burst?.length ? turn.burst : [turn.id],
+        );
       }),
     scoping: {
       ...deps.desk?.scoping,
@@ -690,6 +706,19 @@ export async function workDeskQueue(
                   number: ringUs?.address,
                 })
               : null;
+            if (kind === 'claim_question' && jobIds?.[0])
+              return {
+                claimQuestion: await sendClaimQuestion(
+                  db,
+                  context,
+                  { partyId, turnId, jobId: jobIds[0], channel: answerChannel(source?.channel) },
+                  {
+                    providers: deps.providers,
+                    now: deps.now,
+                    ...(claim ? { assertCurrent: (scope: BusinessScope) => claim.assertCurrent(scope) } : {}),
+                  },
+                ),
+              };
             const first = await sendMessage(
               db,
               context,
@@ -698,10 +727,7 @@ export async function workDeskQueue(
                 preparedThrough: turnId,
                 approver: systemActor('case_router'),
                 toPartyId: partyId,
-                // A text or an email is answered on the channel it came on (the founder's decision of 18 Nov 2026).
-                channel:
-                  emergencyReply?.channel ??
-                  (source?.channel === 'sms' || source?.channel === 'email' ? source.channel : 'whatsapp'),
+                channel: emergencyReply?.channel ?? answerChannel(source?.channel),
                 body:
                   emergencyReply?.body ??
                   (kind === 'question'
@@ -746,6 +772,81 @@ export async function workDeskQueue(
       : {}),
   };
   return runDeskQueue(db, context, queueDeps);
+}
+
+/** A text or an email is answered on the channel it came on (the founder's decision of 18 Nov 2026). */
+const answerChannel = (channel: string | undefined): 'whatsapp' | 'sms' | 'email' =>
+  channel === 'sms' || channel === 'email' ? channel : 'whatsapp';
+
+/**
+ * The one fixed guarantee question, sent on its own through the gate. Its gate record carries the finished job and
+ * the message it answers, so the sent turn is itself the proof it went and the wait for her answer needs no second
+ * write. A failure no provider took (no delivery id on the turn) is final for its key and never reached her, so it
+ * gets one more attempt under its own key, and the message-unsent card of the first is closed once the second goes.
+ * A failure the provider reported after taking the message stays with the gate's recovery card and is never sent
+ * again, and one still in flight is left to settle as sent or failed.
+ */
+export async function sendClaimQuestion(
+  db: Database,
+  context: BusinessContext,
+  input: { partyId: string; turnId: string; jobId: string; channel: 'whatsapp' | 'sms' | 'email' },
+  deps: Parameters<typeof sendMessage>[3],
+): Promise<'sent' | 'failed' | 'undelivered' | 'held' | 'in_flight'> {
+  const send = (keySuffix: string) =>
+    sendMessage(
+      db,
+      context,
+      {
+        sender: 'system.case_router',
+        preparedThrough: input.turnId,
+        approver: systemActor('case_router'),
+        toPartyId: input.partyId,
+        channel: input.channel,
+        body: CLAIM_QUESTION,
+        idempotencyKey: `case_claim_question:${input.turnId}${keySuffix}`,
+        jobId: input.jobId,
+        claimQuestionFor: input.turnId,
+      },
+      deps,
+    );
+  // The gate keeps every receipt a provider gave for the turn, though a failure after acceptance clears the current
+  // delivery id before an approved email fallback goes, so only the receipts say whether any provider ever took it.
+  const providerTook = (turnId: string) =>
+    withBusiness(db, context, async (scope) => {
+      const [row] = await scope.tx
+        .select({ deliveryId: schema.turns.deliveryId, receipts: schema.turns.deliveryReceipts })
+        .from(schema.turns)
+        .where(and(eq(schema.turns.businessId, scope.businessId), eq(schema.turns.id, turnId)));
+      return !!row && (!!row.deliveryId || row.receipts.length > 0);
+    });
+  const clearUnsent = (turnId: string) =>
+    withBusiness(db, context, (scope) =>
+      resolveException(scope, {
+        key: exceptionKey.messageUnsent(turnId),
+        resolution: 'cleared',
+        by: systemActor('case_router'),
+      }),
+    );
+  let result = await send('');
+  let replaced = false;
+  if (result.outcome === 'failed') {
+    if (await providerTook(result.turnId)) return 'undelivered';
+    if (result.duplicate) {
+      const first = result.turnId;
+      result = await send(':again');
+      replaced = true;
+      // One recovery stays for the question. Once the replacement went, is in flight (it settles later and
+      // closes only its own card) or failed (it raised its own card), the first try's card is closed; a refused
+      // replacement raised none, so the first stays.
+      if (result.outcome !== 'refused') await clearUnsent(first);
+    }
+  }
+  if (result.outcome === 'sent') return 'sent';
+  // A replacement that failed has used both keys: another replay would only find them failed and exhaust the
+  // inbound, so its holding line and recovery card would sit beside the unsent card that already owns it.
+  if (result.outcome === 'failed')
+    return replaced || (await providerTook(result.turnId)) ? 'undelivered' : 'failed';
+  return result.outcome === 'pending' || result.outcome === 'unknown' ? 'in_flight' : 'held';
 }
 
 /** Each job's display title, in the order asked, for the which-job question; null where a job has none. */

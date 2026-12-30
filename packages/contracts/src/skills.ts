@@ -15,7 +15,8 @@
 import type { AgentTool, AutonomyLevel } from './agent-tools';
 import type { ExceptionKind } from './exceptions';
 import { LEAD_AUTONOMY_AT_LAUNCH, type LeadState, type LeadTool } from './lead-agent';
-import type { QueueJobType } from './queue';
+import { HANDYMAN_FIRST_MINUTES, type QueueJobType } from './queue';
+import { QUOTE_GUARANTEE_MONTHS } from './settings';
 import type { JobStage, QuoteApprovalSource } from './vocabulary';
 
 export const SKILL_IDS = [
@@ -106,7 +107,7 @@ export const SKILLS = {
   job_day: {
     piece: 1,
     built: true,
-    stages: ['booked', 'post_job'],
+    stages: ['booked'],
     cardKinds: [],
     wakes: ['message', 'handyman_update'],
     tools: launchLevels([
@@ -156,11 +157,22 @@ export const SKILLS = {
   },
   aftercare: {
     piece: 3,
-    built: false,
-    stages: [],
+    built: true,
+    // The chat after the work is done is this skill's; the clock wakes its three tools. A failed
+    // completion check is its wake too, handled by the existing completion check and backstop (the
+    // handyman first, Ben's card at two working hours): the skill asks its customer nothing while
+    // that card stands (rule B13).
+    stages: ['post_job'],
+    // A complaint stays a seat's card for good: the skill acts on it first (it chases the handyman it
+    // was passed to) and raises it only when he stays silent, so it owns no card kind outright.
     cardKinds: [],
     wakes: ['message', 'clock'],
-    tools: {},
+    tools: {
+      ...launchLevels(['business_facts', 'send_message', 'read_case_notes', 'flag_human']),
+      check_in_after_job: 'approve',
+      ask_for_review: 'approve',
+      chase_complaint: 'approve',
+    },
     seat: 'complaints',
   },
   money: {
@@ -220,7 +232,40 @@ export const SKILLS = {
  * The two deterministic watch actions that run as rules: they act at approve and at auto alike, with
  * Ben reviewing afterwards, so only `never` stops them (HAO-1113's review, rules-review-after).
  */
-export const RULE_RUN_ACTIONS: readonly string[] = ['close_quiet_chat', 'clear_moot_hold'];
+export const RULE_RUN_ACTIONS: readonly string[] = [
+  'close_quiet_chat',
+  'clear_moot_hold',
+  'check_in_after_job',
+  'ask_for_review',
+  'chase_complaint',
+];
+
+/**
+ * When the aftercare skill's clock acts, counted from the job reaching `done`, or from the event named.
+ * A message to the customer goes only inside WhatsApp's 24-hour window, which a send outside it never
+ * may (it stays `never` on the ladder), so each ask has a span to wait for that window and then lapses.
+ */
+export const AFTERCARE_TIMING = {
+  /** The check that the work went well goes from a day after the job is done... */
+  checkInAfterHours: 24,
+  /** ...and lapses with the window still shut five days on. */
+  checkInLapsesAfterDays: 5,
+  /** A finished job's conversation can take her reply, a referral and a guarantee claim for as long as the workmanship guarantee runs. */
+  finishedChatLapsesAfterDays: Math.ceil(QUOTE_GUARANTEE_MONTHS * 30.5),
+  /** The desk answers the customer's reply first; the ask for a review follows it by this long... */
+  reviewAfterReplyMinutes: 30,
+  /** ...and goes while the reply still holds the window open. */
+  reviewWithinReplyHours: 20,
+  /**
+   * A complaint passed to a handyman is chased once when he has said nothing to the customer for this
+   * many working minutes (on the contact hours the handyman's nudge uses), half of Ben's wait...
+   */
+  complaintReminderWorkingMinutes: HANDYMAN_FIRST_MINUTES / 2,
+  /** ...and goes to the complaints seat after `HANDYMAN_FIRST_MINUTES` of them (the founder's 18 Nov 2026 decision, ruling 248). */
+} as const;
+
+/** The reason on the complaint card the aftercare skill raises when the handyman stayed silent. */
+export const COMPLAINT_HANDYMAN_SILENT_REASON = 'handyman_silent';
 
 /**
  * The held cards the watch skill clears with no person once their job has ended. Each is a card raised
@@ -468,3 +513,9 @@ export function skillOfState(state: LeadState): SkillId {
   if (!skill) throw new Error(`the lead state ${state} belongs to no skill`);
   return skill;
 }
+
+/**
+ * The one question aftercare asks when a guarantee request does not say whether the fault has happened. The case
+ * router's reply sends it on its own, so what the desk says never stands for it.
+ */
+export const CLAIM_QUESTION = 'Has the fault already happened, and what do you see?';

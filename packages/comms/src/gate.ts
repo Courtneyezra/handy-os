@@ -268,6 +268,13 @@ interface MessageContent {
   unansweredSince?: string;
   jobId?: string;
   quoteVersionId?: string;
+  /** The complaint's first turn this handyman reply answers; kept on the send's own record, never added later. */
+  answersComplaint?: string;
+  /**
+   * The customer message this send is the one fixed guarantee question for, on `jobId`. It rides on the send's own
+   * record, so a sent or delivered turn is itself the proof the question went, even after an interruption.
+   */
+  claimQuestionFor?: string;
 }
 
 export type PreparedThrough = number | string | readonly string[];
@@ -624,6 +631,10 @@ async function decide(
     message.sender === 'system.masked_handover' &&
     (!message.jobId || (await customerContactHeld(scope, message.jobId)));
   await lockContact(scope, message.toPartyId, addressedJobId);
+  // A request that waited on the lock may have lost to one that reserved this key while it waited: the first
+  // lookup was made before the lock, so it is made again under it.
+  const raced = await sendResultOf(scope, key);
+  if (raced) return { go: false, result: raced };
 
   const entry = senderEntry(message.sender);
   const refuse = async (
@@ -1104,6 +1115,8 @@ async function decide(
       ...(message.quoteVersionId ? { quoteVersionId: message.quoteVersionId } : {}),
       ...(postCallFollowup ? { postCallFollowup: true } : {}),
       ...(message.mediaReplyRequired ? { mediaReplyRequired: true } : {}),
+      ...(message.answersComplaint ? { answersComplaint: message.answersComplaint } : {}),
+      ...(message.claimQuestionFor ? { claimQuestionFor: message.claimQuestionFor } : {}),
       ...(jobId ? { jobId } : {}),
     },
     idempotencyKey: recordedKey(key),

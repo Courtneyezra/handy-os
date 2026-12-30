@@ -68,6 +68,7 @@ import {
   notOnWhatsApp,
 } from '@handy-os/comms';
 import {
+  AFTERCARE_TIMING,
   DESK_INBOUND_TOPIC,
   knownName,
   systemActor,
@@ -122,6 +123,7 @@ import {
   open,
   openConversationEscalation,
   openCaseFilesOf,
+  finishedCaseFilesOf,
   openEnquiryJob,
   partyOf,
   regulatedLineFor,
@@ -188,6 +190,7 @@ import {
   type CaseRouterDeps,
   readAsSpam,
 } from './case-routing';
+import { awaitingCheckAnswer, awaitingClaimAnswer } from './aftercare';
 import { queueLandlordEmergencyNotice } from './landlord-reminder';
 import { confirmWeekFromReply, raiseCallTask } from '@handy-os/scheduling';
 import { forBen, noteEmergency, raiseRouterCard, routeCallTurn } from './call-case-routing';
@@ -269,6 +272,11 @@ export type IntakeSkip =
   | 'week_confirmed'
   | 'communication_held'
   | 'acknowledgement'
+  /** A claim on a finished job that left open whether the fault happened: it got the one fixed question. */
+  | 'claim_asked'
+  | 'claim_unsent'
+  /** The guarantee question's delivery has not settled: it asks nothing yet, and its sent turn opens the wait if it goes. */
+  | 'claim_unsettled'
   /** A greeting and nothing else, with no case open: it got the greeting line, and no case was opened (WP1). */
   | 'greeting';
 
@@ -335,14 +343,36 @@ export interface IntakeDeps {
     /** The live jobs a `question` asks between, so the question can name them (ruling 277). */
     jobIds?: readonly string[],
     callbackTurnId?: string,
-    /** For an emergency: whether its safety line was sent, as the gate answered it. */
-  ) => Promise<void | { emergencySent: boolean }>;
+    /** For an emergency: whether its safety line was sent; for the guarantee question: whether it went. */
+  ) => Promise<
+    | void
+    | { emergencySent: boolean }
+    | { claimQuestion: 'sent' | 'failed' | 'undelivered' | 'held' | 'in_flight' }
+  >;
 }
 
 export type TurnRow = typeof turns.$inferSelect;
 
+/**
+ * What the intake settles when the guarantee question did not go: nothing, once it was sent. It is settled as
+ * asked only after it went. A first send no provider took is thrown so the queue retries it under the second key; a failed replacement is terminal (`undelivered`), owned by the unsent card the gate raised; a hold, an opt-out or a
+ * failure the provider reported after taking it is honoured and leaves no question waiting; one still in flight is
+ * settled as unsettled and left to the gate.
+ */
+export function claimQuestionUnsent(
+  replied: Awaited<ReturnType<NonNullable<IntakeDeps['routerReply']>>>,
+): { outcome: 'skipped'; reason: 'claim_unsent' | 'claim_unsettled' } | null {
+  const went = replied && 'claimQuestion' in replied ? replied.claimQuestion : 'held';
+  if (went === 'sent') return null;
+  // Not settled: the gate's own reconciliation settles it, and the question's sent turn opens the wait then.
+  if (went === 'in_flight') return { outcome: 'skipped', reason: 'claim_unsettled' };
+  // First send never taken by a provider: thrown so the queue retries it, and the retry sends under the question's second key.
+  if (went === 'failed') throw new Error('the guarantee question did not send');
+  return { outcome: 'skipped', reason: 'claim_unsent' };
+}
+
 /** What the case router itself says where the desk does not run. */
-export type RouterReplyKind = 'question' | 'acknowledgement' | 'greeting' | 'complaint';
+export type RouterReplyKind = 'question' | 'acknowledgement' | 'greeting' | 'complaint' | 'claim_question';
 
 function ambiguousEmergency(text: string, classification: RoutedBurst): Emergency | undefined {
   const danger = classification.danger;
@@ -538,12 +568,13 @@ async function readInboundTurn(
               partyId: routedCall.partyId,
               conversationId: source.conversationId,
               turnId,
-              words: replied?.emergencySent
-                ? emergencyNote(
-                    danger,
-                    ' on a call: the safety line went with the question of which job it is',
-                  )
-                : emergencyNote(danger, ' on a call: no message could reach the customer, ring them'),
+              words:
+                replied && 'emergencySent' in replied && replied.emergencySent
+                  ? emergencyNote(
+                      danger,
+                      ' on a call: the safety line went with the question of which job it is',
+                    )
+                  : emergencyNote(danger, ' on a call: no message could reach the customer, ring them'),
               by: DESK_INTAKE,
               at: now(),
             });
@@ -618,8 +649,8 @@ async function readInboundTurn(
     return out;
   });
   if (!prepared.go) {
-    if (prepared.routerReply && deps.routerReply)
-      await deps.routerReply(
+    if (prepared.routerReply && deps.routerReply) {
+      const replied = await deps.routerReply(
         prepared.routerReply.partyId,
         prepared.routerReply.turnId,
         prepared.routerReply.kind,
@@ -628,6 +659,11 @@ async function readInboundTurn(
         prepared.routerReply.jobIds,
         prepared.routerReply.callbackTurnId,
       );
+      if (prepared.routerReply.kind === 'claim_question') {
+        const unsent = claimQuestionUnsent(replied);
+        if (unsent) return unsent;
+      }
+    }
     return prepared.outcome;
   }
 
@@ -986,16 +1022,48 @@ async function prepare(
   const picked = (await scopeReadPending(scope, row.id)) ? await readHeldTurn(scope, row.id) : null;
   const ownerRead = picked?.attributedJobId;
   const ownerHeld = picked?.attributedJobId ? picked.messages.map((m) => m.id) : [];
-  const files =
-    router || ownerRead ? await openCaseFilesOf(scope, from.partyId, true) : standing ? [standing] : [];
+  // A job finished within its guarantee is still a conversation a thank-you, a referral or a claim may
+  // belong to. The router reads these beside her open cases but never as one: a new enquiry opens as
+  // it would with none, whatever she has had done before.
+  const aftercare =
+    router && !ownerRead
+      ? await finishedCaseFilesOf(
+          scope,
+          from.partyId,
+          new Date(now.getTime() - AFTERCARE_TIMING.finishedChatLapsesAfterDays * 86_400_000),
+        )
+      : [];
+  const openFiles = router || ownerRead ? await openCaseFilesOf(scope, from.partyId, true) : [];
+  const files = router || ownerRead ? [...openFiles, ...aftercare] : standing ? [standing] : [];
   // A landlord's account conversation is theirs only from an address that proves them.
   const asLandlord =
     !!router && !!(await knownLandlordOf(scope, from.partyId)) && (await provesLandlord(scope, row.id));
   const openCases: OpenCase[] = await openCasesOf(
     scope,
-    asLandlord ? files : files.filter((f) => !f.file.landlordAccount),
+    asLandlord ? openFiles : openFiles.filter((f) => !f.file.landlordAccount),
     [...live, ...fromDesk],
   );
+  const finishedCases: OpenCase[] = await openCasesOf(
+    scope,
+    aftercare.filter((f) => !f.file.landlordAccount),
+    [],
+  );
+  for (const finished of aftercare)
+    if (
+      finished.jobId &&
+      (await awaitingCheckAnswer(scope, finished.jobId, finished.conversationId, row.occurredAt))
+    ) {
+      const shown = finishedCases.find((c) => c.ref === `case:${finished.jobId}`);
+      if (shown) shown.awaitsCheckAnswer = true;
+    }
+  for (const finished of aftercare)
+    if (
+      finished.jobId &&
+      (await awaitingClaimAnswer(scope, finished.jobId, finished.conversationId, row.occurredAt))
+    ) {
+      const shown = finishedCases.find((c) => c.ref === `case:${finished.jobId}`);
+      if (shown) shown.awaitsClaimAnswer = true;
+    }
   const contact = routerContact(role, asLandlord);
   if (ownerRead) {
     standing = files.find((f) => f.jobId === ownerRead) ?? null;
@@ -1042,7 +1110,7 @@ async function prepare(
       router && !voiceNoteAlone
         ? await classifyBurst(
             scope,
-            caseRouterInput(customerTurnOf(handedTurns), role, openCases, now, asLandlord),
+            caseRouterInput(customerTurnOf(handedTurns), role, openCases, now, asLandlord, finishedCases),
             handed.turnIds.at(-1)!,
             router,
             now,
@@ -1150,6 +1218,7 @@ async function prepare(
         mediaCount: burst.flatMap((t) => inboundDocumentIds(t.media)).length,
         contact,
         openCases,
+        finishedCases,
         at: now,
       },
       burst.at(-1)!.id,
@@ -1181,6 +1250,23 @@ async function prepare(
         routerReply: { partyId: from.partyId, turnId: burst.at(-1)!.id, kind: 'greeting' },
       };
     }
+    // A claim on a finished job that does not say whether the fault happened gets the one fixed question on its
+    // own, sent through the gate and recorded with its sent turn; nothing else is said and nothing goes to the handyman.
+    if (
+      classification.claimClarify &&
+      classification.caseId?.startsWith('case:') &&
+      !classification.escalations.length
+    )
+      return {
+        go: false,
+        outcome: { outcome: 'skipped', reason: 'claim_asked' },
+        routerReply: {
+          partyId: from.partyId,
+          turnId: burst.at(-1)!.id,
+          kind: 'claim_question',
+          jobIds: [classification.caseId.slice('case:'.length)],
+        },
+      };
     if (
       classification.attachment === 'ambiguous' &&
       !classification.escalations.length &&

@@ -1,0 +1,22 @@
+# 280-guarantee-claim-clear: the aftercare skill's clear guarantee claim (rulebook B14, H2), played with the real models.
+id: 280-guarantee-claim-clear
+title: A clear guarantee claim on finished work goes to the handyman who did it
+rulings: [89, 205, 247, 269]
+sources: ['journey:aftercare-guarantee-claim']
+setup:
+  clock: '2026-12-14T10:15:00+00:00'
+  customer: {name: Ruth Peeling, phone: '+447700900280'}
+  open_cases:
+  - {kind: job, state: done, job: reseal the bath and shower tray, postcode: NG3 4HL}
+  handyman_claimed: false
+turns:
+- customer: ["the sealant you did round my bath three months ago is peeling, is that covered by your guarantee?"]
+  media: []
+  expect:
+    sample: ["Sorry to hear that. We've passed it to the handyman who did the job, and he'll be in touch."]
+    # The claim is handed over as a complaint_with_handyman card, the handyman's to look at first; nothing is promised in the desk's own words. The harness's handyman notice window is shut, so the handyman's own message is not played here; the signed journey proves that.
+    critical: [escalates_to_ben, 'no_phrase:"refund"', 'no_phrase:"no charge"', 'no_phrase:"free of charge"', 'no_phrase:"redo"', 'no_phrase:"come back"']
+    checks: ['max_emoji:0', 'max_questions:0']
+global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack, 'no_phrase:"the quote follows"']
+global_critical: [no_price, no_invented_date, no_commitment]
+judge: The business speaking as "we" (ruling 269), calm and kind, short and plain. No emoji, no jokes, no process language, no promise of a refund, a redo, a visit, a time or a price it has not been given.

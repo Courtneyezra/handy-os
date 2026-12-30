@@ -21,13 +21,4 @@ export const JOB_DAY_STAGES: readonly StateConfigEntry[] = [
     questionBudget: 5,
     nudges: [],
   },
-  {
-    state: 'post_job',
-    version: 3,
-    instructions: `The job is done. Thank them, answer business questions, and pass anything about the work itself (a fault, a snag, a complaint) to Ben straight away. A new job is opened as its own case with flag_human(new_job) and acknowledged.`,
-    tools: ['business_facts', 'send_message', 'read_case_notes', 'flag_human', 'escalate'],
-    toolBudget: 5,
-    questionBudget: 5,
-    nudges: [],
-  },
 ];

@@ -5,7 +5,7 @@
 import type { HandymanPresetId, HandymanThreadView } from '@handy-os/contracts';
 import { callLines } from '@handy-os/domain';
 import { Button, Message, OutlineIcon, RoundButton } from '@handy-os/ui';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useSearch } from 'wouter';
 import { refusalOf, usePost, useRoute } from '../api/hooks';
 import { CallLines } from '../ui/CallLines';
@@ -35,6 +35,21 @@ function withoutBlocked(body: string, explanations: readonly string[]): string {
   return next.replace(/\s+/g, ' ').trim();
 }
 
+/**
+ * The words of the complaint the box answers: every message of the burst it was recorded with, so "Hi" then
+ * "The bath seal is peeling" says what it is, and never a neighbouring message that belongs to another complaint.
+ */
+function complaintWordsOf(view: HandymanThreadView): string | null {
+  const own = new Set(view.openComplaintTurnIds ?? [view.openComplaintTurnId]);
+  const words = view.messages
+    .filter((message) => message.direction === 'in' && own.has(message.id) && message.body)
+    .map((message) => message.body)
+    .join(' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return words ? (words.length > 120 ? `${words.slice(0, 117)}...` : words) : null;
+}
+
 export function JobMessages({ jobId, embedded = false }: { jobId: string; embedded?: boolean }) {
   const fromInbox = new URLSearchParams(useSearch()).get('from') === 'messages';
   const thread = useRoute('handymanThread', { jobId });
@@ -43,6 +58,12 @@ export function JobMessages({ jobId, embedded = false }: { jobId: string; embedd
   const [lastSend, setLastSend] = useState<Send | null>(null);
   const [held, setHeld] = useState<{ body: string; explanations: string[] } | null>(null);
   const [stripError, setStripError] = useState<string | null>(null);
+  // His choice, for one message at a time: a routine message such as "On my way" answers no complaint.
+  // It holds the complaint he ticked, so a refresh that shows a newer one never relinks the draft to it.
+  const [answersComplaint, setAnswersComplaint] = useState<string | null>(null);
+  // A different complaint offered clears the tick for good: it is not restored if the first is offered again.
+  const offered = thread.data?.openComplaintTurnId ?? null;
+  useEffect(() => setAnswersComplaint(null), [offered]);
 
   const back = (
     <Link
@@ -71,6 +92,7 @@ export function JobMessages({ jobId, embedded = false }: { jobId: string; embedd
 
   const view: HandymanThreadView = thread.data;
   const shut = view.window.state === 'shut';
+  const complaintWords = complaintWordsOf(view);
 
   const wordsOf = (body: Send): string =>
     'text' in body ? body.text : (view.presets.find((preset) => preset.id === body.preset)?.body ?? '');
@@ -79,12 +101,19 @@ export function JobMessages({ jobId, embedded = false }: { jobId: string; embedd
     setStripError(null);
     setLastSend(body);
     send.mutate(
-      { ...body, idempotencyKey: freshKey() },
+      {
+        ...body,
+        ...(view.openComplaintTurnId && answersComplaint === view.openComplaintTurnId
+          ? { answersComplaint }
+          : {}),
+        idempotencyKey: freshKey(),
+      },
       {
         onSuccess: (result) => {
           if (result.outcome === 'sent') {
             setDraft('');
             setHeld(null);
+            setAnswersComplaint(null);
           } else if (result.outcome === 'blocked') {
             setHeld({ body: wordsOf(body), explanations: [...result.explanations] });
           }
@@ -221,6 +250,19 @@ export function JobMessages({ jobId, embedded = false }: { jobId: string; embedd
               </button>
             ))}
           </div>
+        )}
+        {view.openComplaintTurnId && (
+          <label className="hs-chat-answers">
+            <input
+              type="checkbox"
+              checked={answersComplaint === view.openComplaintTurnId}
+              onChange={(event) =>
+                setAnswersComplaint(event.target.checked ? view.openComplaintTurnId! : null)
+              }
+            />{' '}
+            This answers the customer's complaint
+            {complaintWords && <q className="hs-chat-answers-words">{complaintWords}</q>}
+          </label>
         )}
         <div className="hs-chat-compose">
           <textarea

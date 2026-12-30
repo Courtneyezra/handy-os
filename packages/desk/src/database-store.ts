@@ -117,6 +117,33 @@ export async function openCaseFilesOf(
   return rows.map(stored);
 }
 
+/**
+ * The conversations of jobs finished since `since` (stage `done`): a thank-you, a reply to the
+ * aftercare check, a referral or a guarantee question about a finished job is about that job, so the
+ * case router may attach it there instead of opening a scoping enquiry beside it.
+ */
+export async function finishedCaseFilesOf(
+  scope: BusinessScope,
+  partyId: string,
+  since: Date,
+): Promise<StoredCaseFile[]> {
+  const rows = await scope.tx
+    .select()
+    .from(caseFiles)
+    .where(
+      and(
+        eq(caseFiles.businessId, scope.businessId),
+        eq(caseFiles.partyId, partyId),
+        eq(caseFiles.stage, 'done'),
+        sql`exists (select 1 from events d where d.business_id = ${caseFiles.businessId}
+          and d.job_id = ${caseFiles.jobId} and d.type = 'job.stage_changed'
+          and d.payload->>'to' = 'done' and d.occurred_at > ${since})`,
+      ),
+    )
+    .orderBy(desc(caseFiles.openedAt));
+  return rows.map(stored);
+}
+
 /** The open and booked cases that are pieces of work: a landlord's account conversation is none. */
 export async function openWorkFilesOf(scope: BusinessScope, partyId: string): Promise<StoredCaseFile[]> {
   return (await openCaseFilesOf(scope, partyId, true)).filter((held) => !held.file.landlordAccount);
