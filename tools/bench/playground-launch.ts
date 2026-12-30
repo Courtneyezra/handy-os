@@ -1,21 +1,20 @@
 /**
- * Start the messaging playground from a branch or commit, in its own folder:
- *   pnpm bench:playground --ref <branch|commit> [--port 4396]
+ * Start the messaging playground from the current checkout, as it stands:
+ *   pnpm bench:playground [--port 4396]
  * One foreground process: the bench API listens on 127.0.0.1 only and serves the page, which is built
  * once from the checkout. It plays scripted journeys only: no model key reaches it. Only one runs at a
  * time: the whole launch runs under an operating-system file lock on one per-user file, taken
  * before anything is prepared, covering every port, and released by the system when the process ends.
  */
 import { execFileSync, spawn } from 'node:child_process';
-import { mkdirSync, existsSync } from 'node:fs';
+import { mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { checkoutRef, playgroundEnv } from './playground';
+import { playgroundEnv } from './playground';
 
 const { values } = parseArgs({
   options: {
-    ref: { type: 'string', default: 'main' },
     port: { type: 'string', default: '4396' },
     folder: { type: 'string' },
   },
@@ -27,7 +26,7 @@ if (!Number.isInteger(port) || port < 1024 || port >= 65536)
 const host = '127.0.0.1';
 
 const folder = resolve(values.folder ?? join(repo, 'eval-results', 'playground'));
-const [checkout, dataDir, webDir] = [join(folder, 'src'), join(folder, 'data'), join(folder, 'web')];
+const [dataDir, webDir] = [join(folder, 'data'), join(folder, 'web')];
 mkdirSync(folder, { recursive: true });
 // One playground per computer: `flock -F` runs this same command in place of itself under a lock on one
 // fixed per-user file, so the lock belongs to this process and whatever it starts, and the system frees
@@ -48,7 +47,10 @@ if (process.env.BENCH_LOCKED_BY !== lockFile) {
   if (code === 75) throw new Error(`a playground is already running on this computer; stop it first`);
   process.exit(code);
 }
-const commit = checkoutRef(repo, values.ref!, checkout);
+// The playground runs the checkout it is started from, as it stands: nothing is checked out, reset or cleaned.
+const git = (...args: string[]) => execFileSync('git', args, { cwd: repo, encoding: 'utf8' }).trim();
+const commit = git('rev-parse', 'HEAD');
+const ref = git('branch', '--show-current') || 'a detached commit';
 
 // Every process started here sees a few shell variables and the bench settings, and no credential.
 const env = playgroundEnv(process.env, {
@@ -58,27 +60,21 @@ const env = playgroundEnv(process.env, {
   BENCH_OUT_DIR: join(folder, 'out'),
   BENCH_WEB_DIR: webDir,
   BENCH_COMMIT: commit,
-  BENCH_REF: values.ref!,
+  BENCH_REF: ref,
   BENCH_HOST: host,
   BENCH_API_PORT: String(port),
   BENCH_WEB_PORT: String(port),
   BENCH_ORIGIN: `http://${host}:${port}`,
 });
-if (!existsSync(join(checkout, 'node_modules')))
-  execFileSync('pnpm', ['install', '--frozen-lockfile', '--prefer-offline'], {
-    cwd: checkout,
-    env,
-    stdio: 'inherit',
-  });
 // The page is built once, before anything is served.
 execFileSync(
-  join(checkout, 'node_modules', '.bin', 'vite'),
+  join(repo, 'node_modules', '.bin', 'vite'),
   ['build', '--config', 'tools/bench/vite.config.ts'],
-  { cwd: checkout, env, stdio: 'inherit' },
+  { cwd: repo, env, stdio: 'inherit' },
 );
 
-const child = spawn(join(checkout, 'node_modules', '.bin', 'tsx'), ['tools/bench/server.ts'], {
-  cwd: checkout,
+const child = spawn(join(repo, 'node_modules', '.bin', 'tsx'), ['tools/bench/server.ts'], {
+  cwd: repo,
   env,
   stdio: 'inherit',
 });
@@ -91,7 +87,7 @@ for (let i = 0; i < 180; i++) {
     () => false,
   );
   if (up) {
-    console.log(`playground: ${values.ref} at ${commit.slice(0, 9)} on http://${host}:${port}/chat/`);
+    console.log(`playground: ${ref} at ${commit.slice(0, 9)} on http://${host}:${port}/chat/`);
     break;
   }
   if ((await Promise.race([exited, new Promise((r) => setTimeout(() => r(null), 1000))])) !== null) break;

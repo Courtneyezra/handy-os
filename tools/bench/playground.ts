@@ -3,7 +3,6 @@
  * holds, when it stops for idleness, which checkout it runs and which page it serves. The launcher
  * (playground-launch.ts) and the bench server use them.
  */
-import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { getRequestListener } from '@hono/node-server';
@@ -116,29 +115,6 @@ export class IdleWatch {
       this.onIdle();
     }
   }
-}
-
-/** Check a branch or commit out into its own folder, detached; an unchanged clean checkout is reused. */
-export function checkoutRef(repo: string, ref: string, checkout: string): string {
-  const git = (cwd: string, ...args: string[]) =>
-    execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
-  let commit: string;
-  try {
-    commit = git(repo, 'rev-parse', '--verify', `${ref}^{commit}`);
-  } catch {
-    throw new Error(`no branch or commit named ${ref}`);
-  }
-  if (existsSync(checkout)) {
-    try {
-      if (git(checkout, 'rev-parse', 'HEAD') === commit && git(checkout, 'status', '--porcelain') === '')
-        return commit;
-    } catch {
-      // not a usable checkout: replaced below
-    }
-    git(repo, 'worktree', 'remove', '--force', checkout);
-  }
-  git(repo, 'worktree', 'add', '--detach', checkout, commit);
-  return commit;
 }
 
 const TYPES: Record<string, string> = {

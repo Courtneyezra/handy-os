@@ -64,17 +64,17 @@ For real conversations, use Ben's compact
 
 ## The playground
 
-`pnpm bench:playground --ref <branch|commit> [--port 4396]` runs the bench as a private playground in the
+`pnpm bench:playground [--port 4396]` runs the bench as a private playground in the
 foreground, on `http://127.0.0.1:<port>/chat/` and nowhere else. The page names the branch and commit it
-runs. The ref must already contain the playground (its own `server.ts` is what runs). Reaching it from
-another device is not built.
+runs. It runs the checkout it is started from, as it stands: nothing is checked out, reset or cleaned, so a
+saved case is never touched. Reaching it from another device is not built.
 
 It plays scripted journeys only. No model key reaches it, and the server refuses to start while any live
 provider is configured, naming it ([`playground.ts`](playground.ts) `liveProviderIn`). Live paid turns are a
 separate, later change.
 
 It is one process: the page is built once from the checkout (`vite build`), and the bench server serves it on
-the same port. The checkout, built page, data and run output live under `eval-results/playground`.
+the same port. The built page, data and run output live under `eval-results/playground`.
 
 - **One playground per computer** comes from an operating-system file lock (`flock`, so Linux) on one fixed
   per-user file (`$XDG_RUNTIME_DIR/handy-playground.lock`, else `~/.handy-playground.lock`). The launcher

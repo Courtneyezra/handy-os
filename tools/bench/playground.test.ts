@@ -1,6 +1,6 @@
 /** The playground's rules, from the captain's acceptance list for the private playground (HAO-1855 plan). */
 import { execFileSync, spawn } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { createServer } from 'node:net';
 import { dirname, join, resolve } from 'node:path';
@@ -10,7 +10,6 @@ import {
   IdleWatch,
   LIVE_PROVIDER_VARIABLES,
   builtPage,
-  checkoutRef,
   countsAsActivity,
   liveProviderIn,
   reachRefusal,
@@ -24,42 +23,6 @@ const git = (cwd: string, ...args: string[]) =>
     encoding: 'utf8',
   }).trim();
 const tmp = () => mkdtempSync(join(tmpdir(), 'playground-'));
-const repoWithCommits = () => {
-  const repo = tmp();
-  git(repo, 'init', '-q', '-b', 'main');
-  git(repo, 'commit', '-q', '--allow-empty', '-m', 'one');
-  git(repo, 'branch', 'fix-branch');
-  git(repo, 'commit', '-q', '--allow-empty', '-m', 'two');
-  return repo;
-};
-
-describe('checkout from a named ref', () => {
-  it('runs a branch in its own folder and returns the commit it holds', () => {
-    const repo = repoWithCommits();
-    const folder = `${repo}-src`;
-    const commit = checkoutRef(repo, 'fix-branch', folder);
-    expect(commit).toBe(git(repo, 'rev-parse', 'fix-branch'));
-    expect(git(folder, 'rev-parse', 'HEAD')).toBe(commit);
-    expect(commit).not.toBe(git(repo, 'rev-parse', 'main'));
-  });
-  it('refuses a ref that does not exist before touching a folder', () => {
-    const repo = repoWithCommits();
-    expect(() => checkoutRef(repo, 'no-such-branch', join(repo, 'src'))).toThrow(/no branch or commit/);
-    expect(existsSync(join(repo, 'src'))).toBe(false);
-  });
-  it('reuses an unchanged clean checkout with its run output, and replaces a changed one', () => {
-    const repo = repoWithCommits();
-    const folder = `${repo}-src`;
-    appendFileSync(join(repo, '.git', 'info', 'exclude'), 'run-output.txt\n');
-    checkoutRef(repo, 'fix-branch', folder);
-    writeFileSync(join(folder, 'run-output.txt'), 'kept');
-    checkoutRef(repo, 'fix-branch', folder);
-    expect(readFileSync(join(folder, 'run-output.txt'), 'utf8')).toBe('kept');
-    checkoutRef(repo, 'main', folder);
-    expect(git(folder, 'rev-parse', 'HEAD')).toBe(git(repo, 'rev-parse', 'main'));
-    expect(existsSync(join(folder, 'run-output.txt'))).toBe(false);
-  });
-});
 
 describe('one playground per port', () => {
   it('holds the bind, answers 503 until it is handed its handler, and refuses a second claim by name', async () => {
@@ -189,10 +152,12 @@ describe('who may reach the playground', () => {
 });
 
 describe('the real launcher, started and stopped', () => {
-  it('builds the ref, serves its page and commit, plays one scripted turn, adds an invented customer, refuses a second playground, and frees its port on stop', async () => {
+  it('builds the current checkout without touching it, serves its page and commit, plays one scripted turn, adds an invented customer, refuses a second playground, and frees its port on stop', async () => {
     const dir = tmp();
     const root = resolve(import.meta.dirname, '..', '..');
     const commit = git(root, 'rev-parse', 'HEAD');
+    const branch = git(root, 'branch', '--show-current') || 'a detached commit';
+    const before = git(root, 'status', '--porcelain');
     const port = await new Promise<number>((resolve) => {
       const probe = createServer().listen(0, '127.0.0.1', () => {
         const { port } = probe.address() as { port: number };
@@ -204,7 +169,7 @@ describe('the real launcher, started and stopped', () => {
     const launch = (onPort = port, folder = join(dir, 'pg')) =>
       spawn(
         join(root, 'node_modules', '.bin', 'tsx'),
-        ['tools/bench/playground-launch.ts', '--ref', commit, '--port', String(onPort), '--folder', folder],
+        ['tools/bench/playground-launch.ts', '--port', String(onPort), '--folder', folder],
         { cwd: root, env, detached: true },
       );
     const output: string[] = [];
@@ -222,7 +187,7 @@ describe('the real launcher, started and stopped', () => {
       const state = (await (await fetch(`${origin}/__bench/state`)).json()) as {
         playground: { commit: string; ref: string };
       };
-      expect(state.playground).toEqual(expect.objectContaining({ commit, ref: commit }));
+      expect(state.playground).toEqual(expect.objectContaining({ commit, ref: branch }));
       const { scenarios } = (await (await fetch(`${origin}/__bench/journeys`)).json()) as {
         scenarios: { id: string }[];
       };
@@ -247,13 +212,15 @@ describe('the real launcher, started and stopped', () => {
       process.kill(child.pid!, 'SIGTERM');
       expect(await exit).toBe(0);
       await expect(fetch(`${origin}/__bench/fixture`)).rejects.toThrow();
+      // Nothing in the checkout was checked out, reset, cleaned or written.
+      expect(git(root, 'status', '--porcelain')).toBe(before);
+      expect(git(root, 'rev-parse', 'HEAD')).toBe(commit);
     } finally {
       try {
         process.kill(-child.pid!, 'SIGKILL');
       } catch {
         // already gone
       }
-      execFileSync('git', ['worktree', 'remove', '--force', join(dir, 'pg', 'src')], { cwd: root });
     }
   }, 1_500_000);
 });
