@@ -838,10 +838,7 @@ describe('read the call, the failed draft and the seeded quote from the door', (
     ).toMatch(/not the redraft offered/);
     expect(score({ currentQuoteReadsNoPrice: true }, { currentQuote: null })).toBe('');
     expect(
-      score(
-        { currentQuoteReadsNoPrice: true },
-        { currentQuote: { versionNo: 2, status: 'approved', totalPence: 12700 } },
-      ),
+      score({ currentQuoteReadsNoPrice: true }, { currentQuote: { versionNo: 2, totalPence: 12700 } }),
     ).toMatch(/reads a price of 12700 pence/);
     expect(score({ redraftDecision: 'previewed' }, { redraftDecision: 'previewed' })).toBe('');
     expect(score({ redraftDecision: 'previewed' }, { redraftDecision: 'offered' })).toMatch(
