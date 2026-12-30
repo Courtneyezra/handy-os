@@ -23,7 +23,13 @@ const PLAYED = [1, 2, 3, 4, 5, 6, 7, 9];
 const deps = (more: Partial<CasesDeps> = {}) => {
   const casesDir = mkdtempSync(join(tmpdir(), 'cases-route-'));
   dirs.push(casesDir);
-  return { casesDir, sourceOf: async () => ({ inspection, played: PLAYED }), hasMedia: () => false, ...more };
+  return {
+    casesDir,
+    origin: 'http://bench.test',
+    sourceOf: async () => ({ inspection, played: PLAYED }),
+    hasMedia: () => false,
+    ...more,
+  };
 };
 const form = {
   journey: '01-two-jobs-has-parts',
@@ -75,22 +81,40 @@ it('replays only the turns the run played: a turn skipped because it was not ask
   expect(turns.flatMap((t) => t.customer)).toContain('NG7 1AA');
 });
 
-it('refuses a write with no origin or from another one, a journey that is not a bench journey, a non-JSON body and a body that is not a Mark bad form, writing nothing', async () => {
+it('refuses each broken variant of the write, writing nothing: no origin, another origin, another method, another type', async () => {
   const d = deps();
-  expect((await casesRoute(post(form, { origin: 'https://other.example' }), d)).status).toBe(403);
+  const send = (init: { method?: string; headers?: Record<string, string> }) =>
+    casesRoute(
+      new Request('http://bench.test/__bench/cases', {
+        method: init.method ?? 'POST',
+        headers: { 'content-type': 'application/json', origin: 'http://bench.test', ...init.headers },
+        ...(init.method === 'GET' ? {} : { body: JSON.stringify(form) }),
+      }),
+      d,
+    );
   const noOrigin = new Request('http://bench.test/__bench/cases', {
     method: 'POST',
-    headers: { 'content-type': 'application/json', host: 'bench.test' },
+    headers: { 'content-type': 'application/json' },
     body: JSON.stringify(form),
   });
   expect((await casesRoute(noOrigin, d)).status).toBe(403);
+  for (const origin of [
+    'https://other.example',
+    'http://bench.test:81',
+    'http://bench.test.evil.example',
+    'null',
+  ])
+    expect((await send({ headers: { origin } })).status, origin).toBe(403);
+  for (const method of ['PUT', 'PATCH', 'DELETE']) expect((await send({ method })).status, method).toBe(405);
+  for (const type of ['text/plain', 'application/x-www-form-urlencoded', 'application/jsonx', ''])
+    expect((await send({ headers: { 'content-type': type } })).status, type).toBe(415);
+  expect(readdirSync(d.casesDir)).toEqual([]);
+  expect((await send({ headers: { 'content-type': 'application/json; charset=utf-8' } })).status).toBe(200);
+});
+
+it('refuses a journey that is not a bench journey and a body that is not a Mark bad form, writing nothing', async () => {
+  const d = deps();
   expect((await casesRoute(post({ ...form, journey: '../../etc/passwd' }), d)).status).toBe(400);
-  const text = new Request('http://bench.test/__bench/cases', {
-    method: 'POST',
-    headers: { 'content-type': 'text/plain', host: 'bench.test', origin: 'http://bench.test' },
-    body: JSON.stringify(form),
-  });
-  expect((await casesRoute(text, d)).status).toBe(415);
   for (const bad of [
     { ...form, turn: 'x' },
     { ...form, ticks: 'questions' },
@@ -98,6 +122,20 @@ it('refuses a write with no origin or from another one, a journey that is not a 
     { note: 'x' },
   ])
     expect((await casesRoute(post(bad), d)).status).toBe(400);
+  expect(readdirSync(d.casesDir)).toEqual([]);
+});
+
+it('refuses the curated STOP journey and a turn that only runs when asked, with a plain message', async () => {
+  const d = deps({ sourceOf: async () => ({ inspection, played: [1, 2, 3, 4, 5, 6, 7, 8] }) });
+  const stop = await casesRoute(post({ ...form, journey: '134-stop-and-unsubscribe' }), d);
+  expect({ status: stop.status, reason: ((await stop.json()) as { reason: string }).reason }).toEqual({
+    status: 422,
+    reason: 'unsupported',
+  });
+  const asked = await casesRoute(post({ ...form, turn: 8 }), d);
+  const body = (await asked.json()) as { reason: string; error: string };
+  expect({ status: asked.status, reason: body.reason }).toEqual({ status: 422, reason: 'unsupported' });
+  expect(body.error).toMatch(/only runs when the desk asked/);
   expect(readdirSync(d.casesDir)).toEqual([]);
 });
 

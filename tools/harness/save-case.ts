@@ -47,7 +47,7 @@ export interface Tick {
 
 export class SaveRefused extends Error {
   constructor(
-    readonly reason: 'note_required' | 'not_confirmed' | 'bad_tick' | 'no_turn' | 'leftovers',
+    readonly reason: 'note_required' | 'not_confirmed' | 'bad_tick' | 'no_turn' | 'unsupported' | 'leftovers',
     message: string,
     readonly leftovers: Leftover[] = [],
   ) {
@@ -128,8 +128,13 @@ export function replayOfJourney(raw: unknown, path: number, played: number[]): R
   const prefix = played.map((n) => turns[n - 1]);
   if (!prefix.length || prefix.some((t) => !t))
     throw new SaveRefused('no_turn', 'the journey has no such turn to save');
-  if (!prefix.at(-1)!.customer)
-    throw new SaveRefused('no_turn', 'the marked turn has no customer message to save');
+  const marked = prefix.at(-1)!;
+  if (!marked.customer) throw new SaveRefused('no_turn', 'the marked turn has no customer message to save');
+  if (marked.if_asked)
+    throw new SaveRefused(
+      'unsupported',
+      'This turn only runs when the desk asked a question, so a case cannot replay it yet. Mark a turn that always runs.',
+    );
   return {
     setup: branch?.open_cases ? { ...file.setup, open_cases: branch.open_cases } : file.setup,
     turns: prefix,

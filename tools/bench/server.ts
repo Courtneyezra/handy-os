@@ -592,6 +592,7 @@ const server = serve({
       if (p === '/__bench/cases')
         return await casesRoute(request, {
           casesDir: CASES_DIR,
+          origin: ORIGIN,
           hasMedia: (phone) => inbound.some((m) => m.phone === phone && m.media),
           sourceOf: async (source) => {
             if ('journey' in source) {

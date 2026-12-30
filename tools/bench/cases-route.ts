@@ -20,6 +20,8 @@ import {
 
 export interface CasesDeps {
   casesDir: string;
+  /** The bench's own origin, as the page is served (`BENCH_ORIGIN`). */
+  origin: string;
   /** The recorded chat a request names: a live customer's, or one path of a scripted journey. */
   inspectionOf(
     source: { phone: string } | { journey: string; path: number },
@@ -28,6 +30,9 @@ export interface CasesDeps {
   hasMedia(phone: string): boolean;
   scenariosDir?: string;
 }
+
+/** The curated journey whose prefix keeps its silence by a rule Mark bad does not replay yet. */
+const UNSUPPORTED_JOURNEYS: readonly string[] = ['134-stop-and-unsubscribe'];
 
 const refuse = (status: number, error: string, reason?: string) =>
   Response.json({ error, ...(reason ? { reason } : {}) }, { status });
@@ -46,16 +51,10 @@ export async function casesRoute(request: Request, deps: CasesDeps): Promise<Res
       tools: PICKABLE_TOOLS,
       cases: listCases(deps.casesDir),
     });
-  // A browser always names its origin on a POST, so a request with none, or from another page, writes nothing:
-  // only the page the bench itself serves may ask for a file.
-  let host = '';
-  try {
-    host = new URL(request.headers.get('origin') ?? '').host;
-  } catch {
-    /* no readable origin: refused below */
-  }
-  if (!host || host !== request.headers.get('host')) return refuse(403, 'Not the bench page.', 'origin');
-  if (!request.headers.get('content-type')?.toLowerCase().startsWith('application/json'))
+  if (request.method !== 'POST') return refuse(405, 'Only GET and POST.', 'method');
+  // Only the page the bench itself serves may ask for a file: its origin exactly, which a browser always names on a POST.
+  if (request.headers.get('origin') !== deps.origin) return refuse(403, 'Not the bench page.', 'origin');
+  if (request.headers.get('content-type')?.split(';')[0]!.trim().toLowerCase() !== 'application/json')
     return refuse(415, 'Send JSON.', 'content_type');
   const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
   const turn = body?.turn;
@@ -76,6 +75,12 @@ export async function casesRoute(request: Request, deps: CasesDeps): Promise<Res
     !body.ticks.every(isTick)
   )
     return refuse(400, 'The request is not a Mark bad form.', 'shape');
+  if ('journey' in source && UNSUPPORTED_JOURNEYS.includes(source.journey))
+    return refuse(
+      422,
+      'This journey cannot be saved as a case yet: its replay is not supported.',
+      'unsupported',
+    );
   const found = await deps.sourceOf(source);
   if (!found) return refuse(404, 'No recorded chat to save from.', 'no_source');
   const { inspection } = found;
