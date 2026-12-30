@@ -7,11 +7,14 @@
  *   the run      one OpenTelemetry trace (`/api/public/otel/v1/traces`, OTLP/HTTP JSON), its id
  *                derived from the run id: a root span named `EVAL_HARNESS_TRACE`, tagged with the
  *                tier, its output the scoreboard (what the founder's scoreboard page reads back
- *                through the v2 observations API), and a child span per golden scenario, sweep
- *                customer and scoping fixture with its outcome
+ *                through the v2 observations API), and, for a live run, a child span per golden
+ *                scenario, sweep customer and scoping fixture with its outcome
  *   its scores   score events on the ingestion API, which keeps them past the cutover: on the run,
- *                its pass, the finish line, each measure's rate and each set's pass rate; on each
- *                item's span, its pass, and a sweep customer's quote, severe faults and tone
+ *                its pass, the finish line, each measure's rate and each set's pass rate; for a live
+ *                run, on each item's span, its pass, and a sweep customer's quote, severe faults and
+ *                tone
+ *
+ * A gate run sends the run alone (`publishesItems`).
  *
  * No full transcript; only a failure's short synthetic detail (at most 240 characters) for the
  * scoreboard accompanies ids, outcomes and numbers.
@@ -56,10 +59,17 @@ const attribute = (key: string, value: string | string[]): Attribute => ({
 });
 const nanos = (iso: string) => `${BigInt(Date.parse(iso)) * 1_000_000n}`;
 
-/** The run and its items as one trace, in OTLP/HTTP's JSON encoding. */
-export function harnessOtlp(board: EvalScoreboard, items: HarnessItems): Record<string, unknown> {
-  const run = board.runId;
-  const tags = [EVAL_HARNESS_TRACE, board.tier, 'synthetic'];
+/**
+ * Whether a run's items go to Langfuse as well as the run. CI sends a gate run on every push to
+ * main, about ten a day. Its items' results are already in the scoreboard the run's span carries and
+ * in the CI artifact, while sending each item and its scores spent about 1,100 of the Langfuse
+ * organisation's units a push: most of an allowance production's traces share, which ran out and
+ * stopped those traces in December 2026. A live run is dispatched by hand and keeps its items.
+ */
+export const publishesItems = (board: EvalScoreboard): boolean => board.tier === 'live';
+
+/** A span per golden scenario inside the gate, sweep customer and scoping fixture, with its outcome. */
+function itemSpans(items: HarnessItems): Span[] {
   const children: Span[] = [];
   for (const s of items.golden) {
     if (outsideGate(s.status)) continue;
@@ -90,6 +100,14 @@ export function harnessOtlp(board: EvalScoreboard, items: HarnessItems): Record<
       output: { pass: c.pass },
       metadata: { set: 'scoping' },
     });
+  return children;
+}
+
+/** The run, and a live run's items, as one trace, in OTLP/HTTP's JSON encoding. */
+export function harnessOtlp(board: EvalScoreboard, items: HarnessItems): Record<string, unknown> {
+  const run = board.runId;
+  const tags = [EVAL_HARNESS_TRACE, board.tier, 'synthetic'];
+  const children: Span[] = publishesItems(board) ? itemSpans(items) : [];
   const traceId = harnessTraceId(run);
   const root = spanId(run, 'run');
   const span = (s: Span, parent: string | null) => ({
@@ -131,7 +149,7 @@ export function harnessOtlp(board: EvalScoreboard, items: HarnessItems): Record<
   };
 }
 
-/** The run's and its items' scores, as ingestion score events on the run's trace. */
+/** The run's scores, and a live run's items' scores, as ingestion score events on the run's trace. */
 export function harnessScoreEvents(board: EvalScoreboard, items: HarnessItems): Event[] {
   const at = board.endedAt;
   const run = board.runId;
@@ -167,6 +185,7 @@ export function harnessScoreEvents(board: EvalScoreboard, items: HarnessItems): 
         ),
       ),
   ];
+  if (!publishesItems(board)) return events;
   for (const s of items.golden) {
     if (outsideGate(s.status)) continue;
     const key = `golden/${s.id}`;
@@ -231,10 +250,10 @@ export async function exportHarnessToLangfuse(
     // A batch is answered 207 with an error per event it refused; only their count is kept.
     rejected += ingestionErrors(await res.text());
   }
-  const spans =
-    1 + items.golden.filter((s) => !outsideGate(s.status)).length + items.sweep.length + items.scoping.length;
+  const spans = 1 + (publishesItems(board) ? itemSpans(items).length : 0);
   const trailer = `run ${board.runId} (trace ${harnessTraceId(board.runId)}) at ${config.baseUrl}`;
+  const spanCount = `${spans} span${spans === 1 ? '' : 's'}`;
   if (rejected)
-    return `Langfuse: ${spans} spans; ${rejected} of ${events.length} scores refused for ${trailer}`;
-  return `Langfuse: ${spans} spans and ${events.length} scores for ${trailer}`;
+    return `Langfuse: ${spanCount}; ${rejected} of ${events.length} scores refused for ${trailer}`;
+  return `Langfuse: ${spanCount} and ${events.length} scores for ${trailer}`;
 }
