@@ -630,6 +630,11 @@ export const QUEUE_REGISTRY = {
    * off drafts nothing.
    */
   'growth.weekly': { payload: z.strictObject({ runOn: z.iso.date() }), maxAttempts: 3 },
+  /**
+   * The weekly Search Console read, named for the Monday of the growth wake it comes before: the last 28
+   * days' clicks, impressions and position by page and query. Read-only; with no key, or on staging, it reads nothing.
+   */
+  'growth.search_console': { payload: z.strictObject({ runOn: z.iso.date() }), maxAttempts: 3 },
   /** A growth draft's fourteen days are up: it lapses unless the founder answered it. Queued at the draft's deadline. */
   'growth.draft_lapse': { payload: z.strictObject({ draftId: id }) },
   /** A founder's preview link has expired: the unsaved words kept for it are deleted. Queued at the link's expiry. */

@@ -32,6 +32,7 @@ import {
   rejectGrowthDraft,
   savePagePreviewEdit,
   signPagePreview,
+  takeSearchConsoleRefusal,
   unpublishPageRecord,
 } from '@handy-os/orchestration';
 import { saveOffer } from './offers';
@@ -64,10 +65,20 @@ async function jobTitles(scope: BusinessScope, ids: readonly string[]) {
   return titles;
 }
 
-async function viewOf(scope: BusinessScope, now: Date): Promise<GrowthDraftsView> {
+async function viewOf(
+  scope: BusinessScope,
+  now: Date,
+  by: ReturnType<typeof partyActor>,
+): Promise<GrowthDraftsView> {
   const waiting = await readWaitingGrowthDrafts(scope, now);
   const ids = [...new Set(waiting.flatMap((d) => d.reason.figures.flatMap((f) => f.jobIds)))];
-  return { waiting, jobs: await jobTitles(scope, ids), max: MAX_WAITING_GROWTH_DRAFTS };
+  return {
+    waiting,
+    jobs: await jobTitles(scope, ids),
+    max: MAX_WAITING_GROWTH_DRAFTS,
+    // Told here and marked told in the same transaction, so the founder sees a refused key once.
+    searchConsoleRefused: await takeSearchConsoleRefusal(scope, by, now),
+  };
 }
 
 /** A verdict answers with the draft's new state; the panel reads the waiting list again itself. */
@@ -118,7 +129,9 @@ const publishWith =
   };
 
 export function mountGrowth(ctx: OpsContext): void {
-  opsRead(ctx, 'growthDrafts', ({ scope, now }) => viewOf(scope, now));
+  opsRead(ctx, 'growthDrafts', ({ scope, principal, now }) =>
+    viewOf(scope, now, partyActor(principal.partyId)),
+  );
 
   opsRead(ctx, 'pageRecords', ({ scope }) => readPageRecords(scope));
 

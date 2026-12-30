@@ -17,7 +17,7 @@ import {
 } from '@handy-os/contracts';
 import { useQueryClient } from '@tanstack/react-query';
 import { Button } from '@handy-os/ui';
-import { useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'wouter';
 import { refusalOf, usePost, useRoute } from '../api/hooks';
 import { jobHref } from './HandymanWork';
@@ -500,8 +500,15 @@ function DraftingNote() {
 }
 
 export function GrowthDrafts({ waiting }: { waiting: number }) {
-  const drafts = useRoute('growthDrafts', undefined, { enabled: waiting > 0 });
+  // Always read: the answer also carries the one-time word that Google refused the Search Console key.
+  const drafts = useRoute('growthDrafts', undefined);
   const view: GrowthDraftsView | undefined = drafts.data;
+  // The server tells it once and a refetch no longer carries it, so it is held here while the panel is open.
+  const [refusedAt, setRefusedAt] = useState<string | null>(null);
+  const told = view?.searchConsoleRefused?.at;
+  useEffect(() => {
+    if (told) setRefusedAt(told);
+  }, [told]);
   const titles = new Map((view?.jobs ?? []).map((job) => [job.jobId, job.title]));
   return (
     <section aria-label="Waiting for your yes" className="fp-sec">
@@ -510,6 +517,12 @@ export function GrowthDrafts({ waiting }: { waiting: number }) {
         {waiting} of {MAX_WAITING_GROWTH_DRAFTS} places in use
       </p>
       <DraftingNote />
+      {refusedAt ? (
+        <p role="alert">
+          Google refused the key the agent reads your website&apos;s search figures with, so the figures stop
+          until a working key is added. The agent still drafts from paid jobs and the diary.
+        </p>
+      ) : null}
       {waiting === 0 ? (
         <p className="hs-mut">No page or offer is waiting for you.</p>
       ) : drafts.isPending ? (

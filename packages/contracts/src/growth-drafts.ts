@@ -677,7 +677,7 @@ const TRADE_CLAIM: Readonly<Record<string, string>> = {
   windows: 'window\\s+(?:repairs?|fitting)',
 };
 /** Whether the words offer a trade: its own name, its usual names, or its plural. */
-const tradeClaimed = (text: string, trade: string) =>
+export const tradeClaimed = (text: string, trade: string) =>
   new RegExp(
     `\\b(?:${trade.replace(/_/g, '[ _-]')}s?${TRADE_CLAIM[trade] ? `|${TRADE_CLAIM[trade]}` : ''})\\b`,
     'i',
@@ -811,6 +811,8 @@ export const GrowthDraftView = z.object({
 export type GrowthDraftView = z.infer<typeof GrowthDraftView>;
 
 export const GrowthDraftsView = z.object({
+  /** Set once, when the weekly Search Console read was refused by Google (a key that no longer works); never again until the next refusal after a good read. */
+  searchConsoleRefused: z.strictObject({ at: z.iso.datetime() }).nullable().default(null),
   waiting: z.array(GrowthDraftView),
   /** The title of each job a figure names, so a number opens its jobs. */
   jobs: z.array(z.object({ jobId: id, title: z.string() })),

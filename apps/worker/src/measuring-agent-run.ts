@@ -10,6 +10,8 @@ import { runCustomerPrice, runMeasuringAgent } from '@handy-os/quoting';
 
 const RUN_HOUR_UTC = 6;
 const DAY_MS = 86_400_000;
+/** The Search Console read goes on the clock this long before the Monday it feeds, so it is on the record first. */
+const SEARCH_CONSOLE_LEAD_MS = 12 * 3_600_000;
 
 /** The Monday, at six in the morning UTC, that follows `now`: as a date, and the instant. */
 export function nextAgentRun(now: Date): { runOn: string; at: Date } {
@@ -20,6 +22,7 @@ export function nextAgentRun(now: Date): { runOn: string; at: Date } {
 }
 
 export const GROWTH_WEEKLY_DEDUPE = (runOn: string) => `growth.weekly:${runOn}`;
+export const SEARCH_CONSOLE_DEDUPE = (runOn: string) => `growth.search_console:${runOn}`;
 export const MEASURING_AGENT_DEDUPE = (runOn: string) => `measuring_agent.weekly:${runOn}`;
 
 export async function scheduleMeasuringAgent(db: Database, business: { businessId: string }, now: Date) {
@@ -32,6 +35,17 @@ export async function scheduleMeasuringAgent(db: Database, business: { businessI
         payload: { runOn },
         dedupeKey: MEASURING_AGENT_DEDUPE(runOn),
         runAt: at,
+      },
+      now,
+    );
+    // Read-only and kept whether or not the founder has drafting on, so the first week after switching it on has figures.
+    await enqueueJob(
+      scope,
+      {
+        type: 'growth.search_console',
+        payload: { runOn },
+        dedupeKey: SEARCH_CONSOLE_DEDUPE(runOn),
+        runAt: new Date(Math.max(now.getTime(), at.getTime() - SEARCH_CONSOLE_LEAD_MS)),
       },
       now,
     );
