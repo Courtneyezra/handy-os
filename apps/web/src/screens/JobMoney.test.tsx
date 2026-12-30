@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { expect, it } from 'vitest';
 import type { DeskJobMoneyView } from '@handy-os/contracts';
 import { job, meAs, sheet } from '../test/fixtures';
+import { pathOf } from '../api/client';
 import { answer, renderApp } from '../test/harness';
 
 const jobId = sheet().job.jobId;
@@ -145,4 +146,150 @@ it('shows a reversed payout as reversed, with nothing to record', async () => {
   open({ ...money, payoutId: '00000000-0000-4000-8000-000000000713', owedPence: 0, status: 'reversed' });
   expect(await screen.findByText('This payout was reversed. Nothing is owed or paid on it.')).toBeVisible();
   expect(screen.queryByRole('button', { name: 'Record bank transfer' })).toBeNull();
+});
+
+const left = {
+  contractorPartyId: '00000000-0000-4000-8000-000000000a11',
+  handymanName: 'Joel Example',
+  agreedPayPence: 8800,
+  partPence: null,
+  payoutId: null,
+  status: 'not_approved' as const,
+  owedPence: 0,
+  paidPence: 0,
+  paidOn: null,
+  transferReference: null,
+  blockers: [],
+  jobHolds: [],
+};
+
+it('Ben types his own part for a handyman who left the job, in exact pounds and pence up to his row', async () => {
+  const { calls } = open(
+    { ...money, leftJob: [left] },
+    answer('approveLeftJobPart', { ...money, leftJob: [{ ...left, partPence: 4000 }] }, params),
+  );
+  const field = await screen.findByLabelText(/Part to pay him/);
+  const button = screen.getByRole('button', { name: 'Approve part for Joel Example' });
+  for (const wrong of ['88.01', '40.505', '1e2', '-5', '£40', '']) {
+    await userEvent.clear(field);
+    if (wrong) await userEvent.type(field, wrong);
+    expect(button).toBeDisabled();
+  }
+  await userEvent.clear(field);
+  await userEvent.type(field, '40.5');
+  expect(button).toBeEnabled();
+  await userEvent.clear(field);
+  await userEvent.type(field, '40');
+  await userEvent.click(button);
+  await waitFor(() =>
+    expect(calls.find((call) => call.path.endsWith('/left-job-part'))?.body).toEqual({
+      contractorPartyId: left.contractorPartyId,
+      partPence: 4000,
+    }),
+  );
+});
+
+it('sends a part of £0 as a decision to pay nothing', async () => {
+  const { calls } = open(
+    { ...money, leftJob: [left] },
+    answer('approveLeftJobPart', { ...money, leftJob: [{ ...left, partPence: 0 }] }, params),
+  );
+  await userEvent.type(await screen.findByLabelText(/Part to pay him/), '0.00');
+  await userEvent.click(screen.getByRole('button', { name: 'Approve part for Joel Example' }));
+  await waitFor(() =>
+    expect(calls.find((call) => call.path.endsWith('/left-job-part'))?.body).toEqual({
+      contractorPartyId: left.contractorPartyId,
+      partPence: 0,
+    }),
+  );
+});
+
+it('shows what holds a part and keeps its button shut until it is cleared', async () => {
+  open({
+    ...money,
+    leftJob: [{ ...left, blockers: ['balance_unpaid', 'tax_profile_missing'], jobHolds: ['balance_unpaid'] }],
+  });
+  await userEvent.type(await screen.findByLabelText(/Part to pay him/), '40');
+  expect(screen.getByRole('button', { name: 'Approve part for Joel Example' })).toBeDisabled();
+  const region = screen.getByRole('region', { name: 'Part for Joel Example' });
+  expect(region).toHaveTextContent('Customer balance unpaid');
+  expect(region).toHaveTextContent('Tax paperwork missing');
+});
+
+it('lets Ben decide £0 while only his paperwork is missing, but not while the job is held', async () => {
+  const paperwork = { ...left, blockers: ['tax_profile_missing'], jobHolds: [] };
+  const { unmount } = open({ ...money, leftJob: [paperwork] });
+  const field = await screen.findByLabelText(/Part to pay him/);
+  await userEvent.type(field, '0');
+  expect(screen.getByRole('button', { name: 'Approve part for Joel Example' })).toBeEnabled();
+  await userEvent.clear(field);
+  await userEvent.type(field, '40');
+  expect(screen.getByRole('button', { name: 'Approve part for Joel Example' })).toBeDisabled();
+  unmount();
+  open({ ...money, leftJob: [{ ...paperwork, blockers: ['balance_unpaid'], jobHolds: ['balance_unpaid'] }] });
+  await userEvent.type(await screen.findByLabelText(/Part to pay him/), '0');
+  expect(screen.getByRole('button', { name: 'Approve part for Joel Example' })).toBeDisabled();
+});
+
+it('pays, records and reverses the part through the same payment controls, against its own payout', async () => {
+  const owed = {
+    ...left,
+    partPence: 4000,
+    payoutId: '00000000-0000-4000-8000-000000000b22',
+    status: 'owed' as const,
+    owedPence: 3200,
+  };
+  const { calls } = open(
+    { ...money, leftJob: [owed] },
+    answer('recordManualPayout', { ...money, leftJob: [{ ...owed, status: 'paid' as const }] }, params),
+  );
+  const region = await screen.findByRole('region', { name: 'Payment to Joel Example' });
+  await userEvent.type(within(region).getByLabelText('Bank transfer reference'), 'PART-REF');
+  await userEvent.type(within(region).getByLabelText('Transfer date'), '2026-10-06');
+  await userEvent.click(within(region).getByRole('checkbox'));
+  await userEvent.click(within(region).getByRole('button', { name: 'Record bank transfer' }));
+  await waitFor(() =>
+    expect(calls.find((call) => call.path.endsWith('/manual-payout'))?.body).toEqual({
+      reference: 'PART-REF',
+      paidOn: '2026-10-06',
+      amountPence: 3200,
+      verified: true,
+      payoutId: owed.payoutId,
+    }),
+  );
+});
+
+it('reverses a paid part against its own payout, not the lead’s', async () => {
+  const partPayoutId = '00000000-0000-4000-8000-000000000b22';
+  const { calls } = open(
+    {
+      ...money,
+      payoutId: '00000000-0000-4000-8000-000000000b11',
+      leftJob: [
+        {
+          ...left,
+          partPence: 4000,
+          payoutId: partPayoutId,
+          status: 'paid' as const,
+          paidPence: 3200,
+          paidOn: '2026-10-06',
+          transferReference: 'PART-REF',
+        },
+      ],
+    },
+    answer(
+      'deskReversePayout',
+      { payoutId: partPayoutId, reversed: true, netPence: 3200 },
+      { payoutId: partPayoutId },
+    ),
+  );
+  const region = await screen.findByRole('region', { name: 'Payment to Joel Example' });
+  expect(region).toHaveTextContent('Paid on 2026-10-06. Reference: PART-REF');
+  await userEvent.selectOptions(within(region).getByLabelText('Why it is reversed'), 'paid_in_error');
+  await userEvent.click(within(region).getByRole('button', { name: 'Reverse the payout' }));
+  await waitFor(() =>
+    expect(calls.filter((call) => call.path.endsWith('/reverse')).map((call) => call.path)).toEqual([
+      pathOf('deskReversePayout', { payoutId: partPayoutId }),
+    ]),
+  );
 });

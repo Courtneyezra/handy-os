@@ -209,3 +209,90 @@ it('keeps Payments due on Today while a payment is unfinished, and takes it off 
     }),
   ]);
 });
+
+it('opens a part owed to a handyman who left with only his payment controls, not the lead’s', async () => {
+  const ready = job(12);
+  const partyId = '00000000-0000-4000-8000-000000000a11';
+  const left = {
+    contractorPartyId: partyId,
+    handymanName: 'Joel Example',
+    agreedPayPence: 8800,
+    partPence: 4000,
+    payoutId: job(14).jobId,
+    status: 'owed' as const,
+    owedPence: 3200,
+    paidPence: 0,
+    paidOn: null,
+    transferReference: null,
+    blockers: [],
+    jobHolds: [],
+  };
+  const jobMoney = { ...money, leftJob: [left] };
+  renderApp({
+    at: '/desk',
+    answers: {
+      ...answer('me', meAs('operator')),
+      ...answer('deskHome', emptyDeskHome()),
+      ...answer('deskExceptions', { items: [] }),
+      ...answer('settingProposals', { proposals: [] }),
+      ...answer('deskPayouts', {
+        jobs: [
+          {
+            jobId: ready.jobId,
+            title: 'Finished shelves',
+            handymanName: 'Joel Example',
+            leftJobPartyId: partyId,
+            money: { ...jobMoney, payoutId: left.payoutId, owedPence: 3200 },
+          },
+        ],
+        visits: [],
+      }),
+      ...answer('deskJobMoney', jobMoney, { jobId: ready.jobId }),
+    },
+  });
+  const card = await screen.findByRole('region', { name: 'Payments due' });
+  await userEvent.click(within(card).getByText('Finished shelves'));
+  expect(await within(card).findByRole('region', { name: 'Payment to Joel Example' })).toBeVisible();
+  expect(within(card).queryByRole('region', { name: 'Handyman payment' })).toBeNull();
+});
+
+it('tells Ben at the lead’s sign-off that a handyman who left still needs a decision on a part', async () => {
+  const ready = job(12);
+  const partyId = '00000000-0000-4000-8000-000000000a11';
+  const undecided = {
+    contractorPartyId: partyId,
+    handymanName: 'Joel Example',
+    agreedPayPence: 8800,
+    partPence: null,
+    payoutId: null,
+    status: 'not_approved' as const,
+    owedPence: 0,
+    paidPence: 0,
+    paidOn: null,
+    transferReference: null,
+    blockers: [],
+    jobHolds: [],
+  };
+  renderApp({
+    at: '/desk',
+    answers: {
+      ...answer('me', meAs('operator')),
+      ...answer('deskHome', emptyDeskHome()),
+      ...answer('deskExceptions', { items: [] }),
+      ...answer('settingProposals', { proposals: [] }),
+      ...answer('deskPayouts', {
+        jobs: [{ jobId: ready.jobId, title: 'Finished shelves', handymanName: 'Taylor Example', money }],
+        visits: [],
+      }),
+      ...answer('deskJobMoney', { ...money, leftJob: [undecided] }, { jobId: ready.jobId }),
+    },
+  });
+  const card = await screen.findByRole('region', { name: 'Payments due' });
+  await userEvent.click(within(card).getByText('Finished shelves'));
+  expect(await within(card).findByText(/Joel Example left this job and needs your decision/)).toBeVisible();
+  expect(within(card).getByRole('link', { name: 'Open the job' })).toHaveAttribute(
+    'href',
+    `/jobs/${ready.jobId}`,
+  );
+  expect(within(card).queryByRole('region', { name: /Part for/ })).toBeNull();
+});

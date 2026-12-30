@@ -105,11 +105,21 @@ number on it records the verification, so the two never disagree. Proved by
 `payout-run.test.ts` ("no payout without a verification record") and the V1 journey
 `weekly-payout-run-reconciles-to-ledger`.
 
-**A handyman released from a job is paid nothing for it.** Pay is worked for the handyman who holds
-the job at payout approval; `approvePayout` refuses one who never held it or was taken off it
-(`NotAssignedError`). So when the desk moves a booked job to another handyman, the first one's pay
-for it is released with the assignment, and no entry is posted: no penalty, whether the business
-moved it or he gave notice. Proved by `apps/api/src/job-move.test.ts`.
+**A handyman released from a job is paid nothing for it, unless he started it.** Pay is worked for the
+handyman who holds the job at payout approval; `approvePayout` refuses one who never held it or was taken
+off it (`NotAssignedError`). So when the desk moves a booked job to another handyman, the first one's pay
+for it is released with the assignment, and no entry is posted: no penalty, whether the business moved it
+or he gave notice. Proved by `apps/api/src/job-move.test.ts`.
+
+The one exception is a handyman who recorded on my way or arrived and then left (his tap is on the record,
+and his newest agreed row is read by `leftJobRows`). Ben sets a part for him at the job's sign-off, from
+£0 up to that row: `approvePayout` takes it only with `leftJob` (Ben's approval right, `approvals.decide`),
+never for the handyman who holds the job, never with materials, and once per handyman per job. A part of
+£0 is Ben's decision to pay nothing (`waiveLeftJobPart`, the `assignment.part_waived` event) and makes no
+payable. A part is an ordinary payout of its own, shown on the job's money view (`leftJob`), kept in Owed
+money until settled, and settled by Ben's recorded transfer against its `payoutId` (`recordManualPayout`).
+Nothing is worked out from his hours. Proved by the T11 tests in `apps/api/src/agreed-pay.test.ts` and
+`apps/api/src/picks-journeys.test.ts`.
 
 **Labour and materials are separated per line** before anything is withheld: `payoutLines` splits
 the accepted lines, so a labour figure never carries materials inside it. Proved by
@@ -460,6 +470,16 @@ invoice collection and its stricter opt-out rules are owned by
   lead handyman's payout is absent or not yet paid, including jobs waiting on blockers. It orders
   jobs by creation time, oldest first, with job id breaking ties, and has no newest-jobs cap. Each card
   shows the handyman, owed amount, materials and what is missing, and opens the job's payment controls.
+  A handyman who started the job and left it is not its lead: his part (see the rule above) is a separate
+  payout that Ben approves from the job's money view after the job is finished and paid for, never as
+  part of the lead's sign-off, and a part of £0 makes no payout. An unpaid part is its own line in the
+  list, after its job's lead line (job creation order, then payout). In Payments due its row opens only that
+  payee's controls, and the lead's row shows a note while a part is still undecided, with a link to the job; Owed
+  money opens the whole job. The lead's line stays until the lead's payout is paid. A part is held by the job's own
+  blockers and by its payout snapshot's paperwork; a £0 decision only by the job's. Its transfer is
+  recorded against its own payout (`payoutId` on the job's manual-payout request, which the lead's
+  default keeps with all its checks) and reversed through the same reversal. Neither closes the job:
+  `signOffJob` stays the lead's.
   Payout approval requires validated dual completion, completion photos, full customer payment,
   approved pay, a lead handyman and checked receipts. The money package's read-only `previewPayout`
   checks the same tax, agreement, self-billing and statement facts as approval, so missing paperwork
@@ -472,8 +492,9 @@ invoice collection and its stricter opt-out rules are owned by
   as separate figures. Nothing is owed on a job until payout approval makes a payout; after
   approval, owed is the net payable.
   Recording requires the exact approved amount, a bank reference, a non-future date and Ben's
-  confirmation that the transfer reached the handyman; current completion, photos, receipt and
-  customer-balance blockers still apply. Statement facts use the approved payout's snapshot.
+  confirmation that the transfer reached the handyman; current completion, photos and
+  customer-balance blockers still apply, and so do checked receipts for the lead's transfer (a part pays no
+  materials and is not held by them). Statement facts use the approved payout's snapshot.
   Recording moves the amount from owed to paid once and removes it from Ben's owed queue.
   The recording posts to the bank account and calls no payout provider. A bank reference may be
   reused across transfers; repeating the same payout record is idempotent, while a different

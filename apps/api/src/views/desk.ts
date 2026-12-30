@@ -462,7 +462,14 @@ export const storedExceptions: ExceptionSource = async (scope, now) => {
     scope,
     open.flatMap((row) => (row.kind === 'unassigned' && row.jobId ? [row.jobId] : [])),
   );
-  const failedPayoutIds = open.flatMap((row) => (row.kind === 'payout_failed' ? [row.context.payoutId] : []));
+  // A failed payout and an anomaly about a paid one are each shown with that payout's own payee and amount.
+  const failedPayoutIds = open.flatMap((row) =>
+    row.kind === 'payout_failed'
+      ? [row.context.payoutId]
+      : row.kind === 'anomaly' && row.context.payoutId
+        ? [row.context.payoutId]
+        : [],
+  );
   const failedPayouts = failedPayoutIds.length
     ? await scope.tx
         .select({ id: payouts.id, netPence: payouts.netPence, partyId: payouts.contractorPartyId })
@@ -483,7 +490,9 @@ export const storedExceptions: ExceptionSource = async (scope, now) => {
         ? [row.context.handymanPartyId]
         : row.kind === 'payout_failed'
           ? [payoutById.get(row.context.payoutId)?.partyId ?? row.context.payoutId]
-          : [],
+          : row.kind === 'anomaly' && row.context.payoutId
+            ? [payoutById.get(row.context.payoutId)?.partyId ?? row.context.payoutId]
+            : [],
   );
   // Ben places a job from its unassigned card, or from a failed completion check on a job nobody holds.
   const placing =
@@ -866,7 +875,8 @@ function toItem(
         stage: row.context.stage,
         amountPence: row.context.amountPence,
       };
-    case 'anomaly':
+    case 'anomaly': {
+      const payout = row.context.payoutId ? payoutById.get(row.context.payoutId) : undefined;
       return {
         ...shared,
         kind: 'anomaly',
@@ -874,7 +884,10 @@ function toItem(
         expectedPence: row.context.expectedPence,
         actualPence: row.context.actualPence,
         ...(row.context.payoutId ? { payoutId: row.context.payoutId } : {}),
+        ...(payout ? { payoutNetPence: payout.netPence } : {}),
+        ...(payout && names.get(payout.partyId) ? { payoutHandymanName: names.get(payout.partyId)! } : {}),
       };
+    }
     case 'held':
       return {
         ...shared,

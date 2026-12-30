@@ -15,6 +15,7 @@ import { seedLandlordFixtures } from './landlord-fixtures';
 import { seedLandlordApprovalFixtures } from './landlord-approval-fixtures';
 import { addCustomerMedia, seedCustomerPicksFixtures } from './customer-picks-fixtures';
 import { cancelDoors, refundsThrough, seedCancelFixtures } from './cancel-fixtures';
+import { leftJobDoors, seedLeftJobFixtures } from './left-job-fixtures';
 import { serve } from '@hono/node-server';
 import { apiPort, webOrigin as origin } from './addresses';
 import { createApp, createNoticeHub, PAYMENT_SIGNATURE_HEADER } from '@handy-os/api';
@@ -563,6 +564,8 @@ const cancelling = cancelDoors({
   providers,
   now,
 });
+const leftJobs = await seedLeftJobFixtures(database, business, now);
+const leftJobState = leftJobDoors({ database, business });
 const server = serve({
   hostname: '127.0.0.1',
   port: apiPort,
@@ -571,7 +574,8 @@ const server = serve({
     const door =
       (await onboarding(request, url)) ??
       (await landlordJoin(request, url)) ??
-      (await cancelling(request, url));
+      (await cancelling(request, url)) ??
+      (await leftJobState(request, url));
     if (door) return door;
     // Takes the live stream away and ends the open ones, or gives it back: what a dropped stream looks like.
     if (url.pathname === '/__e2e/live/drop' && request.method === 'POST') {
@@ -606,6 +610,9 @@ const server = serve({
         refundQuote,
         // Ben's "Cancel this job": jobs the customer books and pays, for the desk to cancel.
         cancel: cancelFixtures.quotes,
+        // Jobs a handyman started and left, finished by another, ready for Ben's sign-off.
+        leftJob: leftJobs.jobs,
+        leftJobPayee: leftJobs.leaver,
         addressQuote,
         inboxJobId: business.jobId,
         // A handyman on the desk's team, for the addresses that name one.
