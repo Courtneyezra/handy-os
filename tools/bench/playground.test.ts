@@ -90,7 +90,7 @@ describe('the lock takeover', () => {
     takeLock(file, 4242, () => true);
     // The first launch is mid-takeover when the second arrives: the second is refused, not allowed to overwrite.
     mkdirSync(`${file}.takeover`);
-    expect(() => takeLock(file, 4444, () => false)).toThrow(/another launch is taking/);
+    expect(() => takeLock(file, 4444, () => false)).toThrow(/another start is taking/);
     expect(readFileSync(file, 'utf8')).toBe('4242');
   });
 });
