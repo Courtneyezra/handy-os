@@ -62,6 +62,23 @@ including their inspection evidence, as artifacts. CI makes no live call for the
 For real conversations, use Ben's compact
 [conversation explanation view](../../apps/web/README.md#conversation-explanations).
 
+## The playground
+
+`pnpm bench:playground --ref <branch|commit> [--name main] [--api-port 4395] [--web-port 4396]` runs the bench
+as a private playground on the first mate's computer, reached over Tailscale (`BENCH_TAILSCALE_ADDR`, else
+`tailscale ip -4`) at `http://<tailscale address>:<web port>/chat/`. The page names the branch and commit it runs.
+Each instance has its own folder under `eval-results/playground/instances/<name>` (a detached git checkout in
+`src`, its data in `data`), so a fix branch runs beside main on other ports: `--ref inf/fix --name fix --api-port 4405 --web-port 4406`.
+
+- Only loopback and the Tailscale address may be bound ([`playground.ts`](playground.ts) `checkBind`); the API is
+  on loopback and the web page on the Tailscale address. Anything else is refused at start.
+- Live models use staging's OpenRouter key, read from the Railway sign-in (`railway variables -e staging -s worker`)
+  into the children's environment: never printed or written. Every call goes through `beginGuard`. The cap is
+  `--month-gbp` (default 100) per 30 days over the machine's spend ledger, and a day cap of a fifth of it. At a cap the
+  page refuses new turns and says why.
+- **New customer** restarts the bench on a freshly seeded database; customers are `+447700900xxx` numbers only.
+- With no request for 2 hours the bench stops itself and drains spend as on SIGTERM.
+
 ## Source classification
 
 The initial bench source was imported read-only from the existing untracked test chat on 4 November

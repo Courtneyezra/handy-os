@@ -25,11 +25,13 @@ interface State {
     capPence: number;
     stopped: boolean;
     accountingFailure: string | null;
+    refusal: string | null;
     calls: number;
   };
   media?: { describing: boolean; transcribing?: boolean };
   timeline: TimelineRow[];
   mode: 'scripted' | 'live';
+  playground: { commit: string | null; ref: string | null } | null;
   inspection: RecordedInspection & { coverage: { complete: boolean; droppedSpans: number } };
 }
 
@@ -110,7 +112,10 @@ async function refresh() {
       ? 'Voice notes are transcribed by the product (Deepgram; spends from the budget).'
       : 'Voice notes are not transcribed here (no Deepgram key), so the customer is asked to type it out.'
   }`;
-  if ($('note').textContent !== note) $('note').textContent = note;
+  const shown = s.playground
+    ? `Playground running ${s.playground.ref ?? 'a checkout'} at commit ${s.playground.commit?.slice(0, 9) ?? 'unknown'}. ${note}`
+    : note;
+  if ($('note').textContent !== shown) $('note').textContent = shown;
   $('me').textContent = phone;
   const pick = $<HTMLSelectElement>('pick');
   const options = s.customers.map((c) => `<option ${c === phone ? 'selected' : ''}>${c}</option>`).join('');
@@ -118,7 +123,8 @@ async function refresh() {
   const sp = $('spend');
   sp.textContent = `spend ${s.spend.spentPence.toFixed(1)}p of £${(s.spend.capPence / 100).toFixed(s.spend.capPence % 100 ? 2 : 0)} · ${s.spend.calls} calls`;
   sp.classList.toggle('stop', s.spend.stopped);
-  if (s.spend.stopped)
+  if (s.spend.refusal) sp.textContent += ` · NO NEW TURNS: ${s.spend.refusal}`;
+  else if (s.spend.stopped)
     sp.textContent += s.spend.accountingFailure
       ? ` · STOPPED: ${s.spend.accountingFailure}`
       : ' · CAP REACHED';
@@ -135,7 +141,7 @@ async function refresh() {
         }))
     : s.messages;
   $('me').textContent = selectedJourney?.paths[selectedPath]?.inspection?.customer ?? phone;
-  $<HTMLButtonElement>('send').disabled = s.mode === 'scripted' || !!selectedJourney;
+  $<HTMLButtonElement>('send').disabled = s.mode === 'scripted' || !!selectedJourney || !!s.spend.refusal;
   const lastMsg = shownMessages.at(-1);
   waiting = !!lastMsg && lastMsg.from === 'customer';
   const html =
@@ -217,9 +223,24 @@ $('text').addEventListener('keydown', (e) => {
   }
 });
 onAsync($('newCustomer'), 'click', async () => {
-  const r = (await (await fetch('/__bench/new-customer', { method: 'POST' })).json()) as { phone: string };
+  const r = (await (await fetch('/__bench/new-customer', { method: 'POST' })).json()) as {
+    phone?: string;
+    restarting?: boolean;
+  };
   selectedJourney = null;
-  phone = r.phone;
+  if (r.restarting) {
+    // The playground restarts on a freshly seeded database; wait for it, then take its first customer.
+    await new Promise((done) => setTimeout(done, 3000));
+    for (let up = false; !up;) {
+      await new Promise((done) => setTimeout(done, 1500));
+      up = await fetch('/__bench/playground').then(
+        (x) => x.ok,
+        () => false,
+      );
+    }
+    phone = '';
+    localStorage.removeItem('bench-phone');
+  } else phone = r.phone!;
   localStorage.setItem('bench-phone', phone);
   last = '';
   await refresh();

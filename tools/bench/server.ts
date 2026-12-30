@@ -64,6 +64,8 @@ import {
 import { PERSIST, DATA_DIR, benchPostgres, chatFile, persistentObjectStore, uploadsMap } from './persist';
 import { benchLocatePostcode } from './postcodes';
 import { loadEvalCredentials, redact } from '../v1/eval-evidence';
+import { IdleWatch, RESET_EXIT_CODE, checkBind, syntheticPhone, turnRefusal } from './playground';
+import { DAY_MS, rollingSpendPence, spendDir } from '@handy-os/evals';
 
 const { values: options } = parseArgs({
   options: {
@@ -74,7 +76,11 @@ const { values: options } = parseArgs({
   },
 });
 const SCRIPTED = options.scripted;
-const HOST = process.env.BENCH_HOST ?? '127.0.0.1';
+const HOST = checkBind(process.env.BENCH_HOST ?? '127.0.0.1');
+/** The playground: the model key arrives in the environment, the commit is the one checked out. */
+const PLAYGROUND = process.env.BENCH_PLAYGROUND === '1';
+const COMMIT = process.env.BENCH_COMMIT ?? null;
+const MONTH_CAP_PENCE = Math.round(Number(process.env.BENCH_MONTH_CAP_GBP ?? 'Infinity') * 100);
 const PORT = Number(process.env.BENCH_API_PORT ?? 4395);
 /** The one public origin: the Vite server that proxies API paths here. */
 const ORIGIN = process.env.BENCH_ORIGIN ?? 'http://127.0.0.1:4396';
@@ -99,7 +105,7 @@ if (!SCRIPTED && DIRECT) {
   // Optional, as production's GEMINI_API_KEY: direct mode describes photos and videos with Gemini.
   const gemini = process.env.BENCH_GEMINI_CREDENTIALS ?? '.env.gemini';
   if (existsSync(gemini)) loadEvalCredentials(gemini, ['GEMINI_API_KEY']);
-} else if (!SCRIPTED) {
+} else if (!SCRIPTED && !(PLAYGROUND && process.env.OPENROUTER_API_KEY)) {
   // No Anthropic key in this process, so no call falls back off the gateway: everything is OpenRouter.
   loadEvalCredentials(options.credentials ?? process.env.BENCH_OPENROUTER_CREDENTIALS ?? '.env.openrouter', [
     'OPENROUTER_API_KEY',
@@ -139,6 +145,7 @@ const guard = beginGuard({
   ...(SCRIPTED ? { dir: join(out, 'spend') } : {}),
   flags: {
     ...noSpendFlags(),
+    ...(PLAYGROUND ? { allowParallel: true } : {}),
     maxRunGbp: CAP_GBP,
     ...((options['max-day-gbp'] ?? process.env.BENCH_MAX_DAY_GBP)
       ? { maxDayGbp: Number(options['max-day-gbp'] ?? process.env.BENCH_MAX_DAY_GBP) }
@@ -473,8 +480,7 @@ const inbound: Inbound[] = kept?.inbound ?? [];
 let nextPhone = kept?.nextPhone ?? 701;
 const customers: string[] = kept?.customers ?? [];
 const newCustomer = () => {
-  if (nextPhone > 999) throw new Error('synthetic phone range exhausted');
-  const phone = `+447700900${String(nextPhone++).padStart(3, '0')}`;
+  const phone = syntheticPhone(nextPhone++);
   customers.push(phone);
   saveChat();
   return phone;
@@ -527,25 +533,43 @@ async function customerSends(
     ),
   );
 }
+/** Why the playground refuses a new turn for spend: the monthly cap, or the guard's run and day caps. */
+function refusal(): string | null {
+  if (SCRIPTED) return null;
+  return turnRefusal({
+    guardStopped: guard!.add(0).stop ?? (accounting.failure ? String(accounting.failure) : null),
+    monthPence: PLAYGROUND ? rollingSpendPence(spendDir(), new Date(), 30 * DAY_MS) : 0,
+    monthCapPence: PLAYGROUND ? MONTH_CAP_PENCE : Infinity,
+  });
+}
 function spend() {
   const reading = spendSince();
   return {
     spentPence: Math.round(guard!.spentPence * 100) / 100,
     capPence: CAP_GBP * 100,
     stopped: guard!.add(0).stop || !!accounting.failure,
+    refusal: refusal(),
     accountingFailure: accounting.failure,
     calls: reading?.total.calls ?? 0,
     guard: guardLines,
   };
 }
 
+const idle = new IdleWatch(() => {
+  log('no request for 2 hours: stopping');
+  void stop('idle');
+});
+if (PLAYGROUND) setInterval(() => idle.check(), 60_000).unref();
 const server = serve({
   hostname: HOST,
   port: PORT,
   fetch: async (request) => {
+    idle.touch();
     const url = new URL(request.url);
     const p = url.pathname;
     try {
+      if (p === '/__bench/playground')
+        return Response.json({ playground: PLAYGROUND, commit: COMMIT, ref: process.env.BENCH_REF ?? null });
       if (p === '/__bench/fixture' || p === '/__e2e/fixture')
         return Response.json({ businessId: business.businessId, businessPhone: business.businessPhone });
       if (p === '/__bench/journeys/export') {
@@ -629,10 +653,15 @@ const server = serve({
           inspection,
           timeline: inspectionTimeline(inspection),
           mode: SCRIPTED ? 'scripted' : 'live',
+          playground: PLAYGROUND ? { commit: COMMIT, ref: process.env.BENCH_REF ?? null } : null,
         });
       }
-      if (p === '/__bench/new-customer' && request.method === 'POST')
-        return Response.json({ phone: newCustomer() });
+      if (p === '/__bench/new-customer' && request.method === 'POST') {
+        if (!PLAYGROUND) return Response.json({ phone: newCustomer() });
+        // A playground customer starts on a freshly seeded database: the launcher wipes the data folder.
+        setTimeout(() => void stop('new customer', RESET_EXIT_CODE), 200);
+        return Response.json({ restarting: true });
+      }
       // What the customer attached, back to the chat page so it can show the photo or play the note.
       const upload = /^\/__bench\/media\/(ME[0-9a-f]{32})$/.exec(p);
       if (upload) {
@@ -647,6 +676,8 @@ const server = serve({
             { error: 'Select Run golden journey; free chat requires live mode' },
             { status: 409 },
           );
+        const refused = refusal();
+        if (refused) return Response.json({ error: `No new turns: ${refused}` }, { status: 429 });
         const input = (await request.json()) as {
           phone: string;
           body: string;
@@ -691,7 +722,7 @@ const server = serve({
 });
 log(`bench API on http://${HOST}:${PORT}, public origin ${ORIGIN}, evidence ${out}`);
 
-const stop = async (signal: string) => {
+const stop = async (signal: string, code = 0) => {
   if (accounting.stopping) return;
   await drainBench(
     accounting,
@@ -707,7 +738,7 @@ const stop = async (signal: string) => {
   log(`stopped on ${signal}`);
   saveChat(true);
   await database.close();
-  process.exit(0);
+  process.exit(code);
 };
 process.on('SIGTERM', () => void stop('SIGTERM'));
 process.on('SIGINT', () => void stop('SIGINT'));
