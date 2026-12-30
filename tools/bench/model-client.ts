@@ -76,7 +76,7 @@ export function benchClient(
     if (stopped) throw new Error(accounting.failure ? stopped : `Bench spend cap reached: ${stopped}`);
     const cursor = spendSince()?.cursor ?? 0;
     let pending = false;
-    let hold: { release: () => void } | null = null;
+    let hold = null as { release: () => void } | null;
     let result: R | null = null;
     let thrown: string | null = null;
     try {
@@ -219,7 +219,7 @@ export function guardedDescribe(
       if (accounting.stopping) return { ok: false, reason: 'Bench stopping' };
       if (accounting.failure || spend.add(0).stop)
         return { ok: false, reason: accounting.failure ?? 'bench spend cap reached' };
-      let hold: { release: () => void } | null = null;
+      let hold = null as { release: () => void } | null;
       try {
         const result = await withProviderSpendGuard(
           {
