@@ -8,7 +8,7 @@
  * day is left off this single-day plan; booking it across days comes later.
  */
 import { liveAgreedPay } from '@handy-os/money';
-import type { CustomerTimeframe, SuggestedDate, SuggestedDayView } from '@handy-os/contracts';
+import type { CustomerTimeframe, DiarySlot, SuggestedDate, SuggestedDayView } from '@handy-os/contracts';
 import { JOB_STAGES } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import {

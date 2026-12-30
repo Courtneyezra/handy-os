@@ -289,10 +289,10 @@ const group = (opened: number, booked: number, signals: [number, number, number]
 };
 const plain = (opened: number, booked: number) => group(opened, booked, [0, 0, 0]);
 // The fixture's booked job inside its free hour to hand back, since no fixture records a claim.
-const HAND_BACK_JOB = (f: Fixture) => ({
-  [`/v1/jobs/${f.dashboard.jobs.worktop}`]: (answer: unknown) =>
+const HAND_BACK_JOB = {
+  '/v1/jobs/*': (answer: unknown) =>
     JobSheet.parse({ ...(answer as object), handBackUntil: '2099-01-01T10:00:00.000Z' }),
-});
+};
 
 // The weekly figures of who got the jobs, with a week of invented counts under the strategy it ended with.
 const ALLOCATION_WEEK = {
