@@ -162,7 +162,8 @@ export function turnsOf(inspection: RecordedInspection): Turn[] {
   });
 }
 
-export function renderTurns(turns: Turn[]): string {
+/** `source` names the chat these turns are read from, kept on each Mark bad button so a later switch cannot change what is saved. */
+export function renderTurns(turns: Turn[], source = ''): string {
   const cost = turns.reduce((sum, t) => sum + t.costPence, 0);
   const band = `<div class="turn-band"><b>${turns.length} customer turn${turns.length === 1 ? '' : 's'}</b><span>model cost ${cost.toFixed(2)}p</span></div>`;
   const cards = turns.map((t) => {
@@ -186,7 +187,7 @@ export function renderTurns(turns: Turn[]): string {
       .filter((r) => !t.calls.some((c) => c.effect === `Refused: ${r}`))
       .map((r) => `<div class="refused"><b>Refused</b> ${escapeHtml(r)}</div>`)
       .join('');
-    return `<section class="turn" data-turn="${t.n}"><div class="turn-head"><b>Turn ${t.n}</b>${skill}<span class="cost">${t.costPence.toFixed(2)}p</span></div>
+    return `<section class="turn" data-turn="${t.n}"><div class="turn-head"><b>Turn ${t.n}</b>${skill}<span class="cost">${t.costPence.toFixed(2)}p</span>${t.customer.length ? `<button type="button" class="mark" data-mark="${t.n}" data-source="${escapeHtml(source)}">Mark bad</button>` : ''}</div>
       <p class="said">${t.customer.length ? t.customer.map((c) => `“${escapeHtml(clip(c, 160))}”`).join(' ') : '<i>no customer message</i>'}</p>
       ${calls || quotes ? `<ul>${calls}${quotes}</ul>` : ''}${refused}
       ${t.replies.map((r) => `<p class="reply">Handy: ${escapeHtml(clip(r, 160))}</p>`).join('')}

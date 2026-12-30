@@ -92,6 +92,15 @@ the same port. The checkout, built page, data and run output live under `eval-re
 - **No credential** reaches it: the launcher starts every process (install, page build, server) with a few
   shell variables and the bench settings only (`playgroundEnv`), and the scripted server loads no key file.
 
+## Mark bad
+
+Each turn card in the journey inspector has Mark bad: it asks what went wrong (required) and what a good
+reply says, offers one tick for each check it writes, and saves the turn and the customer turns before it
+as a failing golden case. Cases are written to `BENCH_CASES_DIR` (default
+`tools/conversations/scenarios`) as `NNN-marked-bad.yaml`; the Saved cases list shows each one. The
+route accepts only a POST of JSON whose Origin is exactly the bench's own (`BENCH_ORIGIN`). A scripted journey is saved only at a turn that always runs: a turn that runs only when the desk asked, and the STOP journey, are refused. A chat with a photo, video or voice note
+cannot be saved from a live customer; a scripted journey replays its own photos and events.
+
 ## Source classification
 
 The initial bench source was imported read-only from the existing untracked test chat on 4 November

@@ -46,7 +46,9 @@ import { benchClient, guardedDescribe, guardedTranscribe, type BenchAccounting }
 import { drainBench, startBenchDatabase } from './shutdown';
 import { tracedDeskPass, tracedQueue } from './traced-queue';
 import { journeyScenarios, playScriptedJourney } from './journeys';
+import { casesRoute } from './cases-route';
 import type { ScenarioResult } from '../conversations/run';
+import { SCENARIOS_DIR } from '../conversations/scenario';
 import { beginGuard, noSpendFlags } from '@handy-os/evals';
 import { createStubAuthProvider } from '@handy-os/identity';
 import { createFakeDocumentStore, createFakePaymentProvider, memoryObjectStore } from '@handy-os/money';
@@ -91,6 +93,8 @@ const PLAYGROUND = process.env.BENCH_PLAYGROUND === '1';
 const live = PLAYGROUND ? liveProviderIn(process.env) : null;
 if (live) throw new Error(`the playground runs no live provider; ${live} is set`);
 const SCRIPTED = options.scripted || PLAYGROUND;
+/** Where Mark bad writes its cases: the golden scenarios, where the fix's pull request picks them up. */
+const CASES_DIR = process.env.BENCH_CASES_DIR ?? SCENARIOS_DIR;
 /** The playground listens on loopback only; the ordinary bench is as it was. */
 const HOST = process.env.BENCH_HOST ?? '127.0.0.1';
 if (PLAYGROUND && HOST !== '127.0.0.1')
@@ -650,6 +654,25 @@ const fetchBench = async (request: Request): Promise<Response> => {
         journeyRunning = false;
       }
     }
+    if (p === '/__bench/cases')
+      return await casesRoute(request, {
+        casesDir: CASES_DIR,
+        origin: ORIGIN,
+        hasMedia: (phone) => inbound.some((m) => m.phone === phone && m.media),
+        sourceOf: async (source) => {
+          if ('journey' in source) {
+            const path = journeys.get(source.journey)?.paths[source.path];
+            return path?.inspection
+              ? { inspection: path.inspection, played: path.turns.map((t) => t.n) }
+              : undefined;
+          }
+          if (!customers.includes(source.phone)) return undefined;
+          const inspection = inspections.get(source.phone);
+          if (!inspection) return undefined;
+          await captureInspection(inspection, database.db, business.businessId, trace);
+          return { inspection };
+        },
+      });
     if (p === '/__bench/state' || p === '/__bench/export') {
       // A page left open across a restart asks for a customer this database does not have: give it the latest.
       const asked = url.searchParams.get('phone');
