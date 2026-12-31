@@ -8,8 +8,14 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { and, eq } from 'drizzle-orm';
-import { customerInputSequence, receiveMessage, sendMessage, setApprovedTemplates } from '@handy-os/comms';
-import { createCaseFile, loadCaseFile } from '@handy-os/desk';
+import {
+  customerInputSequence,
+  receiveMessage,
+  sendMessage,
+  setApprovedTemplates,
+  setConversationControl,
+} from '@handy-os/comms';
+import { createCaseFile, loadCaseFile, releaseThread, threadHold } from '@handy-os/desk';
 import { openConversation } from '@handy-os/desk/testing';
 import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
 import {
@@ -312,6 +318,15 @@ describe('Ben’s own words', () => {
         { providers, now: () => clock },
       );
 
+    // His message takes the chat, and the gate refuses the desk's sends to a held thread: the desk
+    // speaks again only once he hands it back.
+    const handBack = () =>
+      withBusiness(t.db, seeded.first, async (scope) => {
+        const by = partyActor(seeded.first.parties.operator);
+        await releaseThread(scope, { conversationId, by, idempotencyKey: randomUUID() });
+        // The job has a handyman, so a release leaves the chat with him; this one is about the desk's send.
+        await setConversationControl(scope, { conversationId, control: 'desk', by, jobId: job.jobId });
+      });
     await press('I have your key.');
     clock = minutesOn(1);
     const wire = providers.messaging.sendWhatsApp;
@@ -325,6 +340,7 @@ describe('Ben’s own words', () => {
     await press('See you at nine.');
     clock = minutesOn(2);
     providers.messaging.pace = async () => providers.messaging.failNext('whatsapp', HER_PHONE, 30008);
+    await handBack();
     await deskReplies('Lovely, thanks.\n---\nWhat is the postcode?');
     clock = minutesOn(3);
     await deskReplies('Morning.\n---\nAny photos?');
@@ -342,6 +358,16 @@ describe('Ben’s own words', () => {
       ['Morning.\n\nAny photos?', 'failed'],
       ['The tap is fitted.', 'failed'],
     ]);
+  });
+
+  it('leave the chat with the desk when the send failed for good, as the box told him nothing went (HAO-1431)', async () => {
+    const job = await quoted();
+    const conversationId = await customerWrites(job.customer);
+    const held = () =>
+      withBusiness(t.db, seeded.first, async (scope) => (await threadHold(scope, conversationId)).held);
+    providers.messaging.failNext('whatsapp', HER_PHONE, 30008);
+    await send(conversationId, { words: 'I have your key.', requestId: randomUUID(), jobId: job.jobId });
+    expect(await held()).toBe(false);
   });
 
   it('are not sent once her WhatsApp window has shut, and he is told why', async () => {
@@ -439,14 +465,14 @@ describe('Ben’s own words', () => {
     expect(toHer()).not.toContain('Hello');
   });
 
-  // A review of the follow-ups found that hers stop once she writes, and his own answer started none.
+  // HAO-952 part 4: a staff message takes the chat, and the quote's follow-ups wait for the AI's return.
   it.each([
     ['from the job', true],
     ['from the chat alone', false],
-  ])('time her quote’s follow-ups again from his answer, sent %s', async (_, fromJob) => {
+  ])('take the chat and time no follow-up from his answer, sent %s', async (_, fromJob) => {
     const job = await quoted();
     const conversationId = await customerWrites(job.customer);
-    if (!fromJob) await olderCase(job, conversationId);
+    await olderCase(job, conversationId);
     const link = await deliverQuoteNow(t.db, seeded.first, {
       jobId: job.jobId,
       quoteId: job.quoteId,
@@ -465,17 +491,282 @@ describe('Ben’s own words', () => {
       ...(fromJob ? { jobId: job.jobId } : {}),
     });
     if (answer.outcome !== 'sent') throw new Error(answer.outcome);
-    const queued = await t.admin<{ step: string; run_at: Date | string }>(
-      `select payload->>'step' as step, run_at from queue.jobs
+    const [held] = await t.admin<{ human_holds_thread: boolean; thread_held_by: string | null }>(
+      'select human_holds_thread, thread_held_by from conversations where business_id = $1 and id = $2',
+      [seeded.first.businessId, conversationId],
+    );
+    expect(held).toEqual({
+      human_holds_thread: true,
+      thread_held_by: `party:${seeded.first.parties.operator}`,
+    });
+    const took = await t.admin<{ payload: unknown }>(
+      `select payload from events where business_id = $1 and subject_id = $2 and type = 'human.took_thread'`,
+      [seeded.first.businessId, conversationId],
+    );
+    expect(took.map((row) => row.payload)).toEqual([{ via: 'staff_message' }]);
+    const queued = await t.admin<{ step: string }>(
+      `select payload->>'step' as step from queue.jobs
+        where business_id = $1 and type = 'quote.follow_up' and payload->>'anchorTurnId' = $2`,
+      [seeded.first.businessId, answer.turnId],
+    );
+    expect(queued).toEqual([]);
+
+    // He hands the chat back with nobody waiting: the follow-ups are timed from his last answer about the
+    // job, once; an answer that named no job is no anchor.
+    const back = await desk(API_ROUTES.deskReleaseThread.path.replace(':conversationId', conversationId), {});
+    expect(back.status).toBe(200);
+    const restarted = await t.admin<{ step: string }>(
+      `select payload->>'step' as step from queue.jobs
         where business_id = $1 and type = 'quote.follow_up' and payload->>'anchorTurnId' = $2 order by run_at`,
       [seeded.first.businessId, answer.turnId],
     );
-    // His answer at 11:35 on Tuesday: two hours on, 9 AM Wednesday, and 10 AM Thursday, UK time.
-    expect(queued.map((row) => [row.step, new Date(row.run_at)])).toEqual([
-      ['first', new Date('2026-10-06T12:35:00Z')],
-      ['second', new Date('2026-10-07T08:00:00Z')],
-      ['day_three', new Date('2026-10-08T09:00:00Z')],
-    ]);
+    expect(restarted.map((row) => row.step)).toEqual(fromJob ? ['first', 'second', 'day_three'] : []);
+  });
+
+  // Engineering call on HAO-1413: a reply about job B never times job A's quote reminders.
+  it('times no reminder of a quoted job from a reply about another live job of the same customer', async () => {
+    const jobA = await quoted();
+    const jobB = await seedQuoteFixture(t.db, seeded.first, {
+      handyman: jobA.handyman,
+      customer: jobA.customer,
+    });
+    const conversationId = await customerWrites(jobA.customer);
+    await olderCase(jobA, conversationId);
+    const link = await deliverQuoteNow(t.db, seeded.first, {
+      jobId: jobA.jobId,
+      quoteId: jobA.quoteId,
+      versionId: jobA.versionId,
+      providers,
+      publicSiteOrigin: WEB,
+      now: clock,
+    });
+    expect(link.outcome).toBe('sent');
+    clock = minutesOn(30);
+    await customerWrites(jobA.customer);
+    clock = minutesOn(35);
+    const answer = await send(conversationId, {
+      words: 'Yes, the parts for the other job are included.',
+      requestId: randomUUID(),
+      jobId: jobB.jobId,
+    });
+    if (answer.outcome !== 'sent') throw new Error(answer.outcome);
+    const back = await desk(API_ROUTES.deskReleaseThread.path.replace(':conversationId', conversationId), {});
+    expect(back.status).toBe(200);
+    const aOnTheReply = await t.admin<{ step: string }>(
+      `select payload->>'step' as step from queue.jobs
+        where business_id = $1 and type = 'quote.follow_up' and payload->>'anchorTurnId' = $2
+          and payload->>'versionId' = $3`,
+      [seeded.first.businessId, answer.turnId, jobA.versionId],
+    );
+    expect(aOnTheReply).toEqual([]);
+  });
+
+  // Engineering call on HAO-1413: a Release restarts reminders only for jobs with a case on the chat, so a
+  // landlord's repair quote with none is never booked from it.
+  it('queues no auto-booking when a chat with no case for a landlord’s tenant repair is released', async () => {
+    const job = await quoted();
+    const conversationId = await customerWrites(job.customer);
+    const link = await deliverQuoteNow(t.db, seeded.first, {
+      jobId: job.jobId,
+      quoteId: job.quoteId,
+      versionId: job.versionId,
+      providers,
+      publicSiteOrigin: WEB,
+      now: clock,
+    });
+    expect(link.outcome).toBe('sent');
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      await scope.tx
+        .update(schema.jobs)
+        .set({ tenantPartyId: seeded.first.parties.operator })
+        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, job.jobId)));
+      await appendEvent(scope, {
+        type: 'job.handed_to_landlord',
+        actor: TEST,
+        subjectId: job.jobId,
+        payload: {
+          landlordPartyId: job.customer,
+          tenantPartyId: seeded.first.parties.operator,
+          propertyId: randomUUID(),
+        },
+        idempotencyKey: `test:landlord:${job.jobId}`,
+        jobId: job.jobId,
+      });
+    });
+    clock = minutesOn(35);
+    const answer = await send(conversationId, {
+      words: 'Yes, the parts are included.',
+      requestId: randomUUID(),
+      jobId: job.jobId,
+    });
+    if (answer.outcome !== 'sent') throw new Error(answer.outcome);
+    const back = await desk(API_ROUTES.deskReleaseThread.path.replace(':conversationId', conversationId), {});
+    expect(back.status).toBe(200);
+    const booked = await t.admin<{ dedupe_key: string }>(
+      `select dedupe_key from queue.jobs
+        where business_id = $1 and type = 'landlord_plan.auto_book' and dedupe_key like $2`,
+      [seeded.first.businessId, `%:${answer.turnId}`],
+    );
+    expect(booked).toEqual([]);
+  });
+
+  // Engineering call on HAO-1413: a landlord's tenant repair is never timed, even with an open case, so a
+  // Release never books from its reminders.
+  it('queues no auto-booking and times no reminder for a landlord’s tenant repair held by an open case when the chat is released', async () => {
+    const job = await quoted();
+    const conversationId = await customerWrites(job.customer);
+    await olderCase(job, conversationId);
+    const link = await deliverQuoteNow(t.db, seeded.first, {
+      jobId: job.jobId,
+      quoteId: job.quoteId,
+      versionId: job.versionId,
+      providers,
+      publicSiteOrigin: WEB,
+      now: clock,
+    });
+    expect(link.outcome).toBe('sent');
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      await scope.tx
+        .update(schema.jobs)
+        .set({ tenantPartyId: seeded.first.parties.operator })
+        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, job.jobId)));
+      await appendEvent(scope, {
+        type: 'job.handed_to_landlord',
+        actor: TEST,
+        subjectId: job.jobId,
+        payload: {
+          landlordPartyId: job.customer,
+          tenantPartyId: seeded.first.parties.operator,
+          propertyId: randomUUID(),
+        },
+        idempotencyKey: `test:landlord:${job.jobId}`,
+        jobId: job.jobId,
+      });
+    });
+    clock = minutesOn(35);
+    const answer = await send(conversationId, {
+      words: 'Yes, the parts are included.',
+      requestId: randomUUID(),
+      jobId: job.jobId,
+    });
+    if (answer.outcome !== 'sent') throw new Error(answer.outcome);
+    const back = await desk(API_ROUTES.deskReleaseThread.path.replace(':conversationId', conversationId), {});
+    expect(back.status).toBe(200);
+    const booked = await t.admin<{ dedupe_key: string }>(
+      `select dedupe_key from queue.jobs
+        where business_id = $1 and type = 'landlord_plan.auto_book' and dedupe_key like $2`,
+      [seeded.first.businessId, `%:${answer.turnId}`],
+    );
+    expect(booked).toEqual([]);
+    const timed = await t.admin<{ step: string }>(
+      `select payload->>'step' as step from queue.jobs
+        where business_id = $1 and type = 'quote.follow_up' and payload->>'anchorTurnId' = $2`,
+      [seeded.first.businessId, answer.turnId],
+    );
+    expect(timed).toEqual([]);
+  });
+
+  // Engineering call on HAO-1413: a chat with no open case restarts no reminder on Release.
+  it('times no reminder of a quoted job when the chat has no open case', async () => {
+    const job = await quoted();
+    const conversationId = await customerWrites(job.customer);
+    const link = await deliverQuoteNow(t.db, seeded.first, {
+      jobId: job.jobId,
+      quoteId: job.quoteId,
+      versionId: job.versionId,
+      providers,
+      publicSiteOrigin: WEB,
+      now: clock,
+    });
+    expect(link.outcome).toBe('sent');
+    clock = minutesOn(35);
+    const answer = await send(conversationId, {
+      words: 'Yes, the parts are included.',
+      requestId: randomUUID(),
+      jobId: job.jobId,
+    });
+    if (answer.outcome !== 'sent') throw new Error(answer.outcome);
+    const back = await desk(API_ROUTES.deskReleaseThread.path.replace(':conversationId', conversationId), {});
+    expect(back.status).toBe(200);
+    const timed = await t.admin<{ step: string }>(
+      `select payload->>'step' as step from queue.jobs
+        where business_id = $1 and type = 'quote.follow_up' and payload->>'anchorTurnId' = $2`,
+      [seeded.first.businessId, answer.turnId],
+    );
+    expect(timed).toEqual([]);
+  });
+
+  // Engineering call on HAO-1413: a message waiting for another job leaves this job's reminders to its answer.
+  it('keeps a quoted job’s reminders timed from Ben’s answer while a message for another job waits unplaced', async () => {
+    const job = await quoted();
+    const conversationId = await customerWrites(job.customer);
+    await olderCase(job, conversationId);
+    const link = await deliverQuoteNow(t.db, seeded.first, {
+      jobId: job.jobId,
+      quoteId: job.quoteId,
+      versionId: job.versionId,
+      providers,
+      publicSiteOrigin: WEB,
+      now: clock,
+    });
+    expect(link.outcome).toBe('sent');
+    clock = minutesOn(35);
+    const answer = await send(conversationId, {
+      words: 'Yes, the parts are included.',
+      requestId: randomUUID(),
+      jobId: job.jobId,
+    });
+    if (answer.outcome !== 'sent') throw new Error(answer.outcome);
+    clock = minutesOn(40);
+    await customerWrites(job.customer);
+    const back = await desk(API_ROUTES.deskReleaseThread.path.replace(':conversationId', conversationId), {});
+    expect(back.status).toBe(200);
+    const restarted = await t.admin<{ step: string }>(
+      `select payload->>'step' as step from queue.jobs
+        where business_id = $1 and type = 'quote.follow_up' and payload->>'anchorTurnId' = $2 order by run_at`,
+      [seeded.first.businessId, answer.turnId],
+    );
+    expect(restarted.map((row) => row.step)).toEqual(['first', 'second', 'day_three']);
+  });
+
+  // Engineering call on HAO-1413: the signed-in Release route queues the return of a quoted customer's
+  // waiting message once.
+  it('queues the return of a quoted customer’s waiting message when the chat is released', async () => {
+    const job = await quoted();
+    const conversationId = await customerWrites(job.customer);
+    await olderCase(job, conversationId);
+    const link = await deliverQuoteNow(t.db, seeded.first, {
+      jobId: job.jobId,
+      quoteId: job.quoteId,
+      versionId: job.versionId,
+      providers,
+      publicSiteOrigin: WEB,
+      now: clock,
+    });
+    expect(link.outcome).toBe('sent');
+    clock = minutesOn(35);
+    const answer = await send(conversationId, {
+      words: 'I will fit it in two visits.',
+      requestId: randomUUID(),
+      jobId: job.jobId,
+    });
+    if (answer.outcome !== 'sent') throw new Error(answer.outcome);
+    clock = minutesOn(40);
+    await customerWrites(job.customer);
+    const [waiting] = await t.admin<{ id: string }>(
+      `select id from turns where business_id = $1 and conversation_id = $2 and direction = 'inbound'
+        order by occurred_at desc limit 1`,
+      [seeded.first.businessId, conversationId],
+    );
+    const back = await desk(API_ROUTES.deskReleaseThread.path.replace(':conversationId', conversationId), {});
+    expect(back.status).toBe(200);
+    const queued = await t.admin<{ payload: { turnIds: string[]; released: boolean } }>(
+      `select payload from queue.jobs where business_id = $1 and type = 'case.staff_return'
+          and payload->>'conversationId' = $2 and payload->>'released' = 'true'`,
+      [seeded.first.businessId, conversationId],
+    );
+    expect(queued).toHaveLength(1);
+    expect(queued[0]!.payload.turnIds).toContain(waiting!.id);
   });
 
   it('say why in words that read without a name', async () => {

@@ -193,6 +193,12 @@ export interface LeadCase {
 
   /** This turn's reply was refused by the send check: the pass writes it once more. */
   refusedReply?: { reply: string; reason: string };
+  /** A person holds the thread: this turn drafts a reply for them and nothing else is applied. */
+  draftOnly?: boolean;
+  /** The AI has just taken the chat back: update_brief is mounted for one thing only, a promise staff made. */
+  staffPromiseOnly?: boolean;
+  /** This answer is the one on the chat's return: staff's promise is recorded now. */
+  staffReturn?: boolean;
   releasedQuestion?: {
     itemId: string;
     message: number | null;

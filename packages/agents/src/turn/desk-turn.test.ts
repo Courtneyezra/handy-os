@@ -3730,6 +3730,7 @@ describe('the lead agent on the desk', () => {
       template: null,
       runId: expect.any(String),
       key: expect.stringMatching(/:lead$/),
+      sources: [expect.any(String)],
     });
     expect(decisions.flat().map((d) => [d.action, d.autonomy])).toContainEqual(['send_message', 'approve']);
   });
@@ -4011,7 +4012,7 @@ describe('the bench conversation: a turn that fails after its reply is staged', 
         toThanks,
       ],
       {
-        quoteAnswered: async (_file, reply) => void answered.push(reply),
+        quoteAnswered: async (_file, { answers, ...reply }) => void (answers && answered.push(reply)),
         enrich: (_file, leadCase) => {
           if (closing)
             closing.final.requestOutcomes = leadCase.requests!.map((request) => ({
@@ -4069,7 +4070,7 @@ describe('the bench conversation: a turn that fails after its reply is staged', 
           if (failure) throw failure;
           return { versionId: 'draft-1', openQuestions: [], awaitingAnswers: false };
         },
-        quoteAnswered: async (_file, reply) => void answered.push(reply),
+        quoteAnswered: async (_file, { answers, ...reply }) => void (answers && answered.push(reply)),
       },
     );
     const first = await door.message({ from: DRAMA_PHONE, text: 'Can you fit some doors?' });
@@ -4662,7 +4663,7 @@ it.each([false, true])(
         },
         final(),
       ],
-      { quoteAnswered: async (_file, reply) => void answered.push(reply) },
+      { quoteAnswered: async (_file, { answers, ...reply }) => void (answers && answered.push(reply)) },
       () => false,
       { now: () => now },
     );
@@ -4737,7 +4738,7 @@ it.each([
         { tools: [send(reply)] },
         closing,
       ],
-      { quoteAnswered: async (_file, reply) => void answered.push(reply) },
+      { quoteAnswered: async (_file, { answers, ...reply }) => void (answers && answered.push(reply)) },
       () => false,
       { models: { router: () => routerReading({ turnKind: reading }) } },
     );

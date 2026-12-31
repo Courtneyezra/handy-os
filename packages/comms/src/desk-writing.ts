@@ -231,6 +231,21 @@ async function landOnCase(
   });
 }
 
+/**
+ * A send that names no job (a conversation-level one with two live jobs, or none) is about no case in
+ * particular: its words stay on the send record and are not copied onto a case, where the lead would
+ * read them, and a promise in them be saved, as that job's.
+ */
+async function namesAJob(db: Database, context: BusinessContext, turnId: string): Promise<boolean> {
+  return withBusiness(db, context, async (scope) => {
+    const [turn] = await scope.tx
+      .select({ jobId: schema.turns.jobId })
+      .from(schema.turns)
+      .where(and(eq(schema.turns.businessId, scope.businessId), eq(schema.turns.id, turnId)));
+    return !!turn?.jobId;
+  });
+}
+
 export interface DeskSendInput extends DeskWritingTarget {
   /** The person at the desk who typed the words. */
   operatorPartyId: string;
@@ -266,12 +281,13 @@ export async function sendDeskMessage(
       channel: writing.channel,
       body,
       idempotencyKey,
+      takesChat: true,
       ...(input.jobId ? { jobId: input.jobId } : {}),
     },
     { providers: deps.providers, now: () => now },
   );
   if (sent.outcome !== 'sent') return fromGate(sent);
-  if (writing.stored)
+  if (writing.stored && (await namesAJob(db, context, sent.turnId)))
     await landOnCase(db, context, writing.stored.file.id, now, {
       partyId: writing.customerPartyId,
       approver,

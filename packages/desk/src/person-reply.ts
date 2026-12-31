@@ -38,6 +38,7 @@
  * Lifted from handyservices-app `server/comms-v2/desk/human-reply.ts`, which carried the operator's
  * reply alone; the handyman's checks are new with ruling 262.
  */
+import { closeStaffSuggestions } from './staff-suggestion';
 import type { Actor } from '@handy-os/contracts';
 import {
   appendTurn,
@@ -262,6 +263,8 @@ export interface PersonMessageSent {
   turnId: string;
   /** The same key the send carried at the gate, which stands in for a run on the conversation's record. */
   sendId: string;
+  /** The held item this message is the approved send of: its own approval releases it, so it is not closed as a stale draft. */
+  approvedItemId?: string;
 }
 
 /**
@@ -309,5 +312,7 @@ export function landPersonMessage(sent: PersonMessageSent, deps: CaseFileDeps = 
     measure: measureSend(sent.bubbles),
   });
   if (!kept.ok) return kept;
+  // Staff have answered: a draft the AI made for the chat they held is no longer theirs to send.
+  closeStaffSuggestions(sent.file, new Date(landed.value.at), undefined, sent.approvedItemId);
   return landed;
 }

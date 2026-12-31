@@ -318,8 +318,16 @@ routes in [`apps/api/src/ops/ladder.test.ts`](../../apps/api/src/ops/ladder.test
 (PRD.md requirement 11; section 7, non-negotiable 7). `takeThread` and `releaseThread` write the flag
 and `human.took_thread` or `human.released_thread` in the caller's transaction; a repeat changes
 nothing; only a person takes or releases a thread, and who may is the caller's to ask `can`
-(`threads.hold`). The database refuses a flag with nobody holding it. While a thread is held the
-desk calls no model for it and the outbound gate refuses every automated send to it. Proved by
+(`threads.hold`; `handBackThread`, below, is the one release a rule makes). The database refuses a
+flag with nobody holding it. While a thread is held the outbound gate refuses every automated send
+to it. Two holds differ. A thread Ben took with Take over is a mute: no model reads it and the clock
+never hands it back. A thread a staff message took (`via: staff_message`, from the desk's reply box) is drafted for:
+the lead agent writes the reply, nothing it asks for is applied, and the draft waits on Ben's desk as
+a proposed send (`staff-suggestion.ts`). That hold returns to the AI in one of two ways, both through
+`returnToDesk` (`staff-return.ts`): the customer has waited `desk.staff_handback_minutes` working
+minutes and the chat is still held, so the system hands it back with `handBackThread`; or a person
+releases it, which queues the same return for anyone left waiting. Set to 0, only a release returns
+it. Either way the customer's messages are read again by the normal intake. Proved by
 [`thread-hold.test.ts`](src/thread-hold.test.ts), the gate's case in
 [`gate.test.ts`](../comms/src/gate.test.ts), and journey `ben-takes-thread-agent-muted`. WP9's
 takeover controls use the `threadHolds` implementation of `ThreadHolds` over these same functions.

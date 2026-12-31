@@ -53,7 +53,16 @@ export function ThreadControl({
       )}
       <div className="hs-row" aria-label="The thread">
         {thread.held ? (
-          <Chip tone="a">{thread.by ? `${thread.by} holds this thread` : 'A person holds this thread'}</Chip>
+          <>
+            <Chip tone="a">
+              {thread.by ? `${thread.by} holds this thread` : 'A person holds this thread'}
+            </Chip>
+            {thread.returnsAfterMinutes ? (
+              <span>The AI returns if the customer waits {thread.returnsAfterMinutes} working minutes</span>
+            ) : thread.returnsAfterMinutes === 0 ? (
+              <span>Staff keep this chat until they release it</span>
+            ) : null}
+          </>
         ) : (
           <Chip tone="s">
             {thread.control === 'handyman' ? 'The handyman has the thread' : 'The desk is replying'}
