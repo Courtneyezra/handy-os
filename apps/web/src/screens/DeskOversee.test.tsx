@@ -275,7 +275,7 @@ it('draws the loop in eight stages, opens the jobs behind a count and sends a jo
   expect(stages[0]).toHaveTextContent('Switched off');
   expect(stages[3]).toHaveTextContent('The rules');
   expect(stages[2]).toHaveTextContent('The calls seat');
-  expect(stages[1]).toHaveTextContent('The Scoping skill'.replace('The ', ''));
+  expect(stages[1]).toHaveTextContent('Scoping skill');
 
   await userEvent.click(within(stages[1]!).getByRole('button', { name: '2 this week' }));
   await userEvent.click(
