@@ -53,7 +53,7 @@ import {
 } from '@handy-os/desk';
 import { addWorkingMinutes, CONTACT_HOURS } from '@handy-os/scheduling';
 import { StaleDeskInputError } from './desk-currentness';
-import { readReviewUrl } from '@handy-os/orchestration';
+import { readReviewUrl, reviewWords } from '@handy-os/orchestration';
 import { and, asc, desc, eq, gt, inArray, isNull, lt, lte, ne, notInArray, or, sql } from 'drizzle-orm';
 
 const { caseFiles, events, exceptions, jobCompletions, jobs, landlords, parties, turns } = schema;
@@ -77,10 +77,6 @@ type Tool = 'check_in_after_job' | 'ask_for_review' | 'chase_complaint';
 /** The words of the check, in the business's voice and promising nothing the guarantee has not said. */
 export const checkInWords = (firstName: string | null) =>
   `Hi ${firstName ?? 'there'}, it's Handy Services. We're checking that everything went well with your job. If anything isn't right, reply here and we'll look into it.`;
-
-/** The words of the one ask for a review. They claim no outcome: nothing in her answer was read for one. */
-export const reviewWords = (firstName: string | null, url: string) =>
-  `Thanks for letting us know, ${firstName ?? 'there'}. If you have a minute, a short review helps other people find us: ${url}`;
 
 /**
  * The level a tool stands at for this case, read under the ladder's own lock; null when it stands at

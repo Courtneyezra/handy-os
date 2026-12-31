@@ -409,6 +409,13 @@ export const FOUNDER_SETTINGS: readonly FounderSettingEntry[] = [
     keys: ['growth.drafting'],
     signer: 'founder',
   },
+  {
+    id: 'review_link',
+    group: 'policies',
+    label: 'Review link',
+    keys: ['aftercare.review_url'],
+    signer: 'founder',
+  },
   { id: 'autonomy', group: 'policies', label: 'How much the AI does', keys: [], signer: 'founder' },
 ];
 

@@ -79,7 +79,7 @@ import {
   revokeRole,
   type AuthIdentity,
 } from '@handy-os/identity';
-import { growthDraftingOn, setGrowthDrafting } from '@handy-os/orchestration';
+import { growthDraftingOn, readReviewUrl, setGrowthDrafting } from '@handy-os/orchestration';
 import { addTestHandyman, addTestJob } from '@handy-os/orchestration/testing';
 import {
   DEFAULT_QUOTE_PAGE,
@@ -2982,7 +2982,7 @@ describe('the 8am brief, the handymen, and the founder’s week', () => {
     ]);
     const setting = (view: typeof before, id: string) =>
       view.groups.flatMap((group) => group.settings).find((s) => s.id === id)!;
-    expect(before.groups.flatMap((group) => group.settings)).toHaveLength(26);
+    expect(before.groups.flatMap((group) => group.settings)).toHaveLength(27);
     // The captain's floor for tagging spam, 10 Dec 2026: 70%.
     expect(setting(before, 'spam_floor')).toMatchObject({
       source: 'default',
@@ -3194,6 +3194,51 @@ describe('the 8am brief, the handymen, and the founder’s week', () => {
       );
       await withBusiness(t.db, business, (scope) => revokeRole(scope, admin));
     }
+  });
+
+  // HAO-1940 milestone 7: the review link is set from the founder's Settings, not only the command line.
+  it('sets the Review link through its preview, refuses an operator and an address that is not https', async () => {
+    const business = seeded.second;
+    const path = (preview: boolean) => `/v1/founder/settings/review_link${preview ? '/preview' : ''}`;
+    const post = (as: 'owner' | 'operator', body: unknown, preview: boolean) =>
+      ask(path(preview), { as, in: business, method: 'POST', body });
+    const link = 'https://g.page/r/CaTBbeu5MahxEBM/review';
+
+    expect((await post('operator', { url: link }, true)).status).toBe(403);
+    expect((await post('operator', { edit: { url: link }, previewKey: 'x' }, false)).status).toBe(403);
+    const insecure = await post('owner', { url: 'http://g.page/r/CaTBbeu5MahxEBM/review' }, true);
+    expect(insecure.status).toBe(400);
+    expect(await insecure.json()).toMatchObject({
+      error: 'refused',
+      reason: 'The review link is an https address.',
+    });
+
+    const previewed = API_ROUTES.founderSettingPreview.response.parse(
+      await (await post('owner', { url: link }, true)).json(),
+    );
+    expect(previewed.changes).toEqual([{ label: 'Review link', before: 'None', after: link }]);
+    // The preview shows the message aftercare sends, with the link in it.
+    expect(previewed.notes[0]).toContain(
+      `If you have a minute, a short review helps other people find us: ${link}`,
+    );
+    expect(await withBusiness(t.db, business, (scope) => readReviewUrl(scope))).toBeNull();
+
+    const saved = await post(
+      'owner',
+      { edit: { url: link }, previewKey: previewed.previewKey, reason: 'Our Google page' },
+      false,
+    );
+    expect(saved.status).toBe(200);
+    expect(await withBusiness(t.db, business, (scope) => readReviewUrl(scope))).toBe(link);
+    const history = await withBusiness(t.db, business, (scope) =>
+      readSettingHistory(scope, 'aftercare.review_url'),
+    );
+    expect(history[0]).toMatchObject({ value: link, changedBy: partyActor(business.parties.owner) });
+    const view = await read('founderSettings', { as: 'owner', in: business });
+    expect(view.groups.flatMap((g) => g.settings).find((s) => s.id === 'review_link')).toMatchObject({
+      source: 'set',
+      edit: { url: link },
+    });
   });
 
   it('changes a setting only as previewed, held to its guardrails, and keeps who changed it and why', async () => {

@@ -629,6 +629,13 @@ export const SURFACES: Record<string, Shot[]> = {
       changes: WHO_BOOKS_TESTED,
       tall: true,
     },
+    {
+      name: 'settings-review-link',
+      person: 'owner',
+      path: () => '/founder/settings',
+      press: ['Show review link', 'Change review link'],
+      tall: true,
+    },
     ...as('owner', FOUNDER_OTHER),
     {
       name: 'metrics-allocation',

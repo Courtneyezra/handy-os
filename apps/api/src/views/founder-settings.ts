@@ -37,7 +37,7 @@ import {
   readTailoring,
 } from '@handy-os/desk';
 import { loadPaymentTerms } from '@handy-os/money';
-import { readAllocationSettings } from '@handy-os/orchestration';
+import { readAllocationSettings, readReviewUrl } from '@handy-os/orchestration';
 import {
   loadEmergencyRate,
   loadFlexConfig,
@@ -111,6 +111,7 @@ async function statements(
   const cancelling = await readCancellationPolicy(scope);
   const offered = Object.values(options).filter((option) => option.enabled);
   const rules = await readHouseRules(scope);
+  const reviewUrl = await readReviewUrl(scope);
 
   return {
     voice: { summary: 'As the desk’s instructions set it: “we”, for the business (ruling 269)' },
@@ -162,6 +163,12 @@ async function statements(
         stored.get('growth.drafting') === true
           ? 'On: the agent drafts a page and an offer each week for your yes'
           : 'Off: nothing is drafted until you switch it on',
+    },
+    review_link: {
+      summary: reviewUrl
+        ? `Happy customers are asked once to review at ${reviewUrl}`
+        : 'No link set: the agent asks for no review',
+      ...(reviewUrl ? { facts: [{ label: 'Link', value: reviewUrl }] } : {}),
     },
     ring_line: {
       summary: rules.ringLinePence
