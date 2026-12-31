@@ -45,6 +45,7 @@ const NOW = new Date('2026-10-26T10:00:00Z');
 const ORIGIN = 'https://api.handy-os.example.invalid';
 const by = systemActor('desk-home-test');
 const MINUTE = 60_000;
+const DAY = 24 * 60 * MINUTE;
 const ago = (minutes: number) => new Date(NOW.getTime() - minutes * MINUTE);
 
 let t: Awaited<ReturnType<typeof createTestDatabase>>;
@@ -55,6 +56,8 @@ let clock = NOW;
 const LOGINS = ['ben', 'handyman', 'customer'] as const;
 type Login = (typeof LOGINS)[number];
 
+// Each request builds its app, so a login runs a day past the clock the test has set. A fixed
+// date fails once a test sets the clock to the real time and the calendar passes that date.
 const app = () =>
   createApp({
     photos: memoryObjectStore(),
@@ -66,7 +69,7 @@ const app = () =>
         Object.fromEntries(
           LOGINS.map((login) => [
             login,
-            { provider: 'clerk', subject: `user_${login}`, expiresAt: new Date('2026-12-31T00:00:00Z') },
+            { provider: 'clerk', subject: `user_${login}`, expiresAt: new Date(clock.getTime() + DAY) },
           ]),
         ),
       ),
