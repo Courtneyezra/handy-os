@@ -472,6 +472,16 @@ session storage. Proved by `apps/api/src/oversee-work.test.ts`.
 Proved by [the screen regression](src/screens/DeskOversee.test.tsx), `apps/api/src/oversee.test.ts` and
 `tools/e2e/oversee.spec.ts`.
 
+**Operate** (`/desk/operate`, `approvals.decide`) draws what needs a person in the Headline band look beside today's
+desk, from the commitment record (`GET /v1/desk/operate`, `apps/api/src/views/operate.ts`, read through
+`src/r15/desk/operate-live.ts`): the first card open, the rest one line, and the three steps Ben has on each, take
+it, hand it to the founder, or record his decision in his own words. A chat held for a complaint says Handy is paused
+and its suggested reply stays out of the view. It covers the card kinds `complaint` and `escalation`; every other kind
+stays on today's desk, counted on the screen, until Operate covers it. The tile "Routine, not on your list" counts
+cards outside the rulebook's short list for Ben (rules H12 and H13). Proved by
+[the screen regression](src/screens/DeskOperate.test.tsx), `apps/api/src/operate.test.ts` and
+`tools/e2e/operate.spec.ts`.
+
 ## The customer's quote page
 
 A quote link opens the Express page (`src/quote/express/`), built to

@@ -87,9 +87,19 @@ export interface OperateScreenProps {
   /** All obligations of the moment; the screen lists those whose role is a person. The first is the lead. */
   obligations: readonly DeskObligation[];
   tiles: readonly OperateTile[];
-  /** What Handy did on its own, one line each. */
-  handyDid: readonly string[];
-  handyDidLink: string;
+  /** What Handy did on its own, one line each. A live screen has no such record yet and leaves it out. */
+  handyDid?: readonly string[];
+  handyDidLink?: string;
+  /** What stays on today's desk, where the live screen sends Ben for the kinds it does not cover. */
+  elsewhere?: { text: string; href: string; link: string };
+  /** What the lead card says when nothing needs a person. */
+  emptyTitle?: string;
+  /** Called with the obligation's id and the action's id when a button is pressed. */
+  onAction?: (obligationId: string, actionId: string) => void;
+  /** Shown instead of the buttons of the obligation it names, while Ben writes his decision. */
+  decision?: { obligationId: string; busy: boolean; onSave: (note: string) => void; onCancel: () => void };
+  /** A refusal from the last command, in words. */
+  failure?: string;
 }
 
 export interface CaseSubject extends DeskObligation {

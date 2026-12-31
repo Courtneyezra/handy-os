@@ -508,6 +508,14 @@ contract by `apps/api/src/views/oversee.ts` (the open commitments and the latest
 seats read all of them, and a role that never sees a price reads only what it holds, with no price and no
 closing evidence. Proved by `apps/api/src/oversee.test.ts`.
 
+Operate reads the same record for what needs a person (`benEntries`, the open commitments the desk is accountable
+for, with their cards) and acts on it: `apps/api/src/actions/operate.ts` takes a card through
+`acknowledgeCommitment`, and hands on or decides through the desk's own reassign and resolve, then runs
+`syncCommitments` so the record follows the card at once. The sweep also keeps a chat quiet while a complaint is
+open on it (`syncComplaintPauses`, through the conversation's control, which the one gate honours) and gives it back
+when the card closes, never a chat a person took by hand (rule H12). Proved by `apps/api/src/operate.test.ts` and
+`apps/worker/src/complaint-pause.test.ts`.
+
 ## Growth drafts (`growth-drafts.ts`)
 
 The Handy agent's growth drafts (a page or an offer, with the figures and jobs that chose it) wait in

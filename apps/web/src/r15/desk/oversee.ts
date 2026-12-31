@@ -36,7 +36,7 @@ export const overseeCounts = (view: ScreenView): Record<OverseeFilter, number> =
   return counts;
 };
 
-const WHEN = new Intl.DateTimeFormat('en-GB', {
+export const WHEN = new Intl.DateTimeFormat('en-GB', {
   timeZone: 'Europe/London',
   weekday: 'short',
   day: 'numeric',
@@ -48,7 +48,7 @@ const WHEN = new Intl.DateTimeFormat('en-GB', {
 
 const SUBJECT_WORD = { job: 'Job', chat: 'Conversation', visit: 'Home visit' } as const;
 
-const stateOf = (state: ScreenObligation['state']): ObligationState =>
+export const stateOf = (state: ScreenObligation['state']): ObligationState =>
   state === 'closed'
     ? 'closed'
     : state === 'taken' || state === 'held'
@@ -57,7 +57,7 @@ const stateOf = (state: ScreenObligation['state']): ObligationState =>
         ? 'waiting'
         : 'open';
 
-function holderOf(o: ScreenObligation): Holder {
+export function holderOf(o: ScreenObligation): Holder {
   if (!o.holder) return null;
   if (o.holder.kind === 'party') return { name: 'A person at the desk' };
   const id = o.holder.id;
@@ -66,7 +66,7 @@ function holderOf(o: ScreenObligation): Holder {
   return { name: `Handy · ${id.replace(/_/g, ' ')}` };
 }
 
-function acknowledgementOf(o: ScreenObligation): Acknowledgement | undefined {
+export function acknowledgementOf(o: ScreenObligation): Acknowledgement | undefined {
   if (o.acknowledgement.state === 'none') return undefined;
   return o.acknowledgement.state === 'pending'
     ? { status: 'awaiting' }

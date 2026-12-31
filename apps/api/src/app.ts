@@ -287,6 +287,8 @@ import {
 import { deskHome } from './views/home';
 import { overseeView } from './views/oversee';
 import { overseeWork } from './views/oversee-work';
+import { operateView } from './views/operate';
+import { acceptOperate, decideOperate, handOnOperate, type OperateDeps } from './actions/operate';
 import { servicesReader, type ServiceReaders } from './views/services';
 import { liveStream, type LiveNotices } from './live';
 import { askTheDesk } from './actions/ask-desk';
@@ -1139,6 +1141,7 @@ export function createApp(options: AppOptions): Hono<Env> {
   serve('deskDeadLetters', ({ scope }) => deadLetters(scope));
   serve('deskOversee', ({ scope, principal }) => overseeView(scope, principal));
   serve('deskOverseeWork', ({ scope }) => overseeWork(scope));
+  serve('deskOperate', ({ scope, principal, now }) => operateView(scope, principal, now));
   serve('deskEmail', ({ scope }) => emailLogList(scope));
   serve('deskEmailOne', ({ scope, params, requestUrl }) =>
     isUuid(params.emailId) ? emailLogOne(scope, params.emailId, photos, requestUrl) : Promise.resolve(null),
@@ -1637,7 +1640,10 @@ export function createApp(options: AppOptions): Hono<Env> {
       | 'deskHomeAccess'
       | 'deskHomeLetRooms'
       | 'tagSender'
-      | 'confirmSpam',
+      | 'confirmSpam'
+      | 'deskOperateAccept'
+      | 'deskOperateHandOn'
+      | 'deskOperateDecide',
   >(
     key: K,
     act: (ask: {
@@ -1851,8 +1857,11 @@ export function createApp(options: AppOptions): Hono<Env> {
     ),
   );
 
-  servePost('resolveException', ({ principal, params, body, now }) => {
-    const { resolution, note, amountPence, refundReason, editedBody, reply, versionId } = body as {
+  const resolveCard = (
+    principal: Principal,
+    exceptionId: string,
+    now: Date,
+    body: {
       resolution: Parameters<typeof resolveDeskException>[3];
       versionId?: string;
       note?: string;
@@ -1860,24 +1869,50 @@ export function createApp(options: AppOptions): Hono<Env> {
       reply?: true;
       amountPence?: number;
       refundReason?: RefundReason;
-    };
-    return resolveDeskException(
+    },
+  ) =>
+    resolveDeskException(
       auth.db,
       principal,
-      params.exceptionId ?? '',
-      resolution,
+      exceptionId,
+      body.resolution,
       now,
-      note,
+      body.note,
       notices && commands.quoteLinkUrl ? { ...notices, quoteLinkUrl: commands.quoteLinkUrl } : null,
       delivery ?? null,
-      amountPence,
+      body.amountPence,
       payments ?? null,
-      refundReason,
-      editedBody,
-      reply,
-      versionId,
+      body.refundReason,
+      body.editedBody,
+      body.reply,
+      body.versionId,
     );
+  servePost('resolveException', ({ principal, params, body, now }) =>
+    resolveCard(principal, params.exceptionId ?? '', now, body as Parameters<typeof resolveCard>[3]),
+  );
+  // Operate changes a card only through the desk's own resolve and reassign.
+  const operating = (principal: Principal, now: Date): OperateDeps => ({
+    resolve: (exceptionKey, note) =>
+      resolveCard(principal, exceptionKey, now, { resolution: 'cleared', note }),
+    reassignToFounder: (exceptionKey) =>
+      reassignDeskException(auth.db, principal, exceptionKey, { to: 'founder' } as ReassignBody, now),
   });
+  servePost('deskOperateAccept', ({ principal, params, now }) =>
+    acceptOperate(auth.db, principal, params.commitmentId ?? '', now),
+  );
+  servePost('deskOperateHandOn', ({ principal, params, now }) =>
+    handOnOperate(auth.db, principal, params.commitmentId ?? '', now, operating(principal, now)),
+  );
+  servePost('deskOperateDecide', ({ principal, params, body, now }) =>
+    decideOperate(
+      auth.db,
+      principal,
+      params.commitmentId ?? '',
+      (body as { note: string }).note,
+      now,
+      operating(principal, now),
+    ),
+  );
   servePost('closeAsSpam', ({ principal, params, now }) =>
     closeExceptionAsSpam(auth.db, principal, params.exceptionId ?? '', now),
   );

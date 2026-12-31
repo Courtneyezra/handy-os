@@ -77,6 +77,9 @@ area and then inside it, and an invented past customer whose one job is finished
 commitments the fixture's sweep made from the desk's cards stand in one column, each filter shows the cards its count
 says, and today's desk is still there.
 
+`operate.spec.ts` has Ben open Operate (`/desk/operate`) on his phone, take the complaint that needs a person and
+record his decision in words; the card leaves the list and today's desk is still there.
+
 `iphone.spec.ts` covers takeover/release ("Ben takes a thread on the job and releases it, and marks
 a held case scoped"). The payout browser check asserts the seeded real service run's visible sent
 amount and ledger reconciliation; it does not execute a payout through the UI.
