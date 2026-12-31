@@ -8,4 +8,4 @@ order, each with who runs it, this week's count, the open cards, and the last jo
 card kinds still reaching a person and the founder's untouched share. Two columns on a computer, one on a
 phone. Invented jobs and sample numbers; no price anywhere.
 
-Artifact: not yet published (the page is saved here as the record).
+Artifact: https://claude.ai/artifact/6VKceinxHHn2Qmbfouv1yx
