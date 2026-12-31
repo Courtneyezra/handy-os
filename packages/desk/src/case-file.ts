@@ -470,6 +470,8 @@ export interface HeldItem {
     threshold: number;
   };
   scopeReview?: { jobId: string; sourceTurnId: string; versionIds: string[] };
+  /** A reply the lead drafted for a person who holds the thread, bound to that hold (`staff-suggestion.ts`). */
+  staffSuggestion?: { holdId: string };
   requestId?: string;
   id: string;
   /** What was asked: the customer's words for the part held, or what the desk was doing. */
@@ -534,6 +536,8 @@ export interface SendProposal {
   offer?: 'now' | 'next_working_morning';
   /** The reply answers what the customer asked: approved and gone, the quote's follow-ups run from it. */
   answers?: boolean;
+  /** The customer messages the reply was written for (a burst's), so the pickup that returned any of them dates the reminders' clock when it is approved. */
+  sources?: string[];
 }
 
 /** Who marked a held item to keep, and when (`keepItem`). */

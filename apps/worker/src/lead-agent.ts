@@ -82,6 +82,7 @@ import {
   versionOffersEvenings,
   heldKindOf,
   projectEnquiry,
+  returnedBefore,
 } from '@handy-os/desk';
 import {
   instantPageFlexible,
@@ -633,10 +634,19 @@ export function leadAgentFor(
           },
         }
       : {}),
-    quoteAnswered: (_file, answer) =>
-      withBusiness(db, context, (scope) =>
-        requeueQuoteFollowUps(scope, { jobId: answer.jobId, anchorTurnId: answer.turnId }, now()),
-      ),
+    quoteAnswered: (file, answer) =>
+      withBusiness(db, context, async (scope) => {
+        // A reply to a customer who waited out a staff hold restarts the follow-ups from the handback,
+        // whether or not the model counted it as answering a request.
+        const returned = await returnedBefore(scope, file, answer.turnId, answer.sources);
+        if (!answer.answers && !returned) return;
+        await requeueQuoteFollowUps(
+          scope,
+          { jobId: answer.jobId, anchorTurnId: answer.turnId },
+          now(),
+          returned ?? undefined,
+        );
+      }),
     // The reply with the wait line went: the customer's one update and Ben's alert go on the clock.
     quoteWaitSent: (_file, wait) =>
       withBusiness(db, context, (scope) =>
@@ -1395,7 +1405,13 @@ export function leadScopedTurn(
 export async function startApprovedReplyNudges(
   db: Database,
   context: BusinessContext,
-  input: { caseFileId: string; fromTurnId: string; afterNudge?: number; answers?: boolean },
+  input: {
+    caseFileId: string;
+    fromTurnId: string;
+    afterNudge?: number;
+    answers?: boolean;
+    sourceTurnIds?: string[];
+  },
   nudges: LeadNudges,
   now: Date,
 ): Promise<void> {
@@ -1405,7 +1421,15 @@ export async function startApprovedReplyNudges(
   if (!stored || !turn || !party) throw new Error('the approved reply has no case, turn or party');
   const lead = leadAgentFor(db, context, () => now, nudges);
   const jobId = stored.file.contactJobId ?? stored.jobId;
-  if (jobId && input.answers) await lead.quoteAnswered!(stored.file, { jobId, turnId: turn.id });
+  // An approved reply that handed a held chat back restarts the reminders from the handback, even when
+  // the model did not count it as answering a request.
+  if (jobId)
+    await lead.quoteAnswered!(stored.file, {
+      jobId,
+      turnId: turn.id,
+      answers: !!input.answers,
+      ...(input.sourceTurnIds?.length ? { sources: input.sourceTurnIds } : {}),
+    });
   const current = leadCaseOf(stored.file, turn, party, { now, jobId });
   const config = await lead.config((await lead.enrich!(stored.file, current)).state);
   if (config && config.nudges.length > (input.afterNudge ?? 0))

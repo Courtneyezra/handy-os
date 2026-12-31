@@ -259,6 +259,8 @@ export async function readDayChats(
         and(
           eq(events.businessId, scope.businessId),
           eq(events.type, 'human.released_thread'),
+          // A failed send's rollback is recorded as a release but gives the chat to nobody.
+          sql`${events.idempotencyKey} not like 'human.released_thread:undo:%'`,
           inArray(events.subjectId, ids),
         ),
       );

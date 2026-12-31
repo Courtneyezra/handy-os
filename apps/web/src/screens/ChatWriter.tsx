@@ -41,8 +41,12 @@ export function ChatWriter({
     queryKey: ['deskWriting', { conversationId, jobId }],
     queryFn: () => client.get('deskWriting', { conversationId }, jobId ? { jobId } : {}),
   });
-  const send = usePost('deskSendMessage', { conversationId }, ['deskThread', 'deskWriting']);
-  const sendPickDay = usePost('deskSendPickDay', { conversationId }, ['deskThread', 'deskWriting']);
+  const send = usePost('deskSendMessage', { conversationId }, ['deskThread', 'deskJobThread', 'deskWriting']);
+  const sendPickDay = usePost('deskSendPickDay', { conversationId }, [
+    'deskThread',
+    'deskJobThread',
+    'deskWriting',
+  ]);
   const [pickDaySent, setPickDaySent] = useState(false);
   const ready = usePost('deskReadyWords', { jobId: jobId ?? '' }, []);
   const [words, setWords] = useState('');

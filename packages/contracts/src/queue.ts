@@ -113,6 +113,26 @@ export const QUEUE_REGISTRY = {
   'case.released': { payload: z.strictObject({ caseFileId: id, itemId: z.string().min(1) }) },
   /** A turn held because the model could not answer, run again by itself a few minutes later (desk/model-retry.ts). */
   'case.model_retry': { payload: z.strictObject({ caseFileId: id, itemId: z.string().min(1) }) },
+  /**
+   * A customer has waited on a chat staff hold (or staff handed it back): the chat goes back to the
+   * AI, which answers them (desk/staff-return.ts). `turnId` is the customer message that waited.
+   */
+  'case.staff_return': {
+    payload: z.strictObject({
+      /** The case the message sat on when queued; absent when the router had not placed it yet. */
+      caseFileId: id.optional(),
+      /** The chat: names it when no case did (`caseFileId` or this is always set). */
+      conversationId: id.optional(),
+      turnId: z.string().min(1),
+      holdId: id,
+      /** Queued by a person's Release (not the clock): it runs only once that release has happened. */
+      released: z.literal(true).optional(),
+      /** When the release happened: the return and its reminders are dated from it, not from when the job ran. */
+      releasedAt: z.string().datetime().optional(),
+      /** The messages that one handback owes an answer; a later look at it is confined to these, so a message written after the release is never swept in. */
+      turnIds: z.array(z.string().min(1)).optional(),
+    }),
+  },
   /** The price draft of a ready case the model did not write, run again by itself the same way. */
   'case.draft_retry': { payload: z.strictObject({ caseFileId: id, itemId: z.string().min(1) }) },
   /** Take in again a message whose intake failed. Dead after five tries, which cards Ben. */
@@ -148,6 +168,8 @@ export const QUEUE_REGISTRY = {
       afterNudge: z.number().int().min(1).max(5).optional(),
       /** The approved reply answers what the customer asked, so the quote's follow-ups run from it. */
       answers: z.literal(true).optional(),
+      /** The customer messages the approved reply was drafted for: the pickup that returned it dates the reminders' clock. */
+      sourceTurnIds: z.array(id).optional(),
     }),
   },
   'communication.confirm_preference': {
@@ -454,6 +476,8 @@ export const QUEUE_REGISTRY = {
       deferred: z.literal(true).optional(),
       /** The morning a send due out of hours was moved to. */
       movedTo: z.iso.datetime().optional(),
+      /** A chat staff held went back to the AI at this time: the reminders count from here, not from the old message. */
+      clockFrom: z.iso.datetime().optional(),
     }),
   },
   /**

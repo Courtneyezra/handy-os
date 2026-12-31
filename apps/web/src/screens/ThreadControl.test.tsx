@@ -95,6 +95,36 @@ describe('the thread on an exception', () => {
     ).toBe(true);
   });
 
+  // HAO-952 part 4: the label says who has the chat and when the AI returns.
+  it.each([
+    [10, 'The AI returns if the customer waits 10 working minutes'],
+    [0, 'Staff keep this chat until they release it'],
+  ])('says what happens next on a chat a staff message took (%s minutes)', async (minutes, words) => {
+    renderApp({
+      answers: {
+        ...base,
+        ...answer(
+          'deskJobThread',
+          { ...held, returnsAfterMinutes: minutes },
+          { jobId: complaint.job!.jobId },
+        ),
+      },
+      at: DESK_CARD,
+    });
+    const thread = await screen.findByLabelText('The thread');
+    expect(within(thread).getByText('Test Operator holds this thread')).toBeInTheDocument();
+    expect(within(thread).getByText(words)).toBeInTheDocument();
+  });
+
+  it('says nothing of a return on a chat taken with Take over', async () => {
+    renderApp({
+      answers: { ...base, ...answer('deskJobThread', held, { jobId: complaint.job!.jobId }) },
+      at: DESK_CARD,
+    });
+    const thread = await screen.findByLabelText('The thread');
+    expect(within(thread).queryByText(/The AI returns/)).not.toBeInTheDocument();
+  });
+
   it('shows nothing when there is no thread to hold', async () => {
     renderApp({ answers: base, at: DESK_CARD });
     expect(await screen.findByRole('heading', { name: 'Reseal the bath' })).toBeInTheDocument();

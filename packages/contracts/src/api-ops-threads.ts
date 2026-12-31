@@ -25,6 +25,11 @@ export const ThreadView = z.object({
   /** Who made the last change of control, by name when it was a person; null when nobody ever took it. */
   by: z.string().nullable(),
   since: z.iso.datetime().nullable(),
+  /**
+   * Set while a staff message holds the thread: the working minutes a customer waits before the AI
+   * answers them again. Absent for a thread taken with Take over, which only a release hands back.
+   */
+  returnsAfterMinutes: z.number().int().min(0).nullable().optional(),
   /** The customer the thread is with. */
   partyId: z.uuid(),
   /**

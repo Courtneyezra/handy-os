@@ -41,7 +41,7 @@ import {
 } from '@handy-os/db';
 import { recordInboundFailureEvidence } from '@handy-os/desk';
 import { withTraceAttributes } from '@handy-os/telemetry';
-import { and, asc, eq, gt, lte } from 'drizzle-orm';
+import { and, asc, eq, gt, lte, sql } from 'drizzle-orm';
 import { LostQueueClaimError, type ClaimGuard } from './claim';
 import {
   BurstFailedError,
@@ -137,12 +137,24 @@ async function recordSettled(
   settled: Settled,
   at: Date,
 ): Promise<void> {
+  // A row handed back to the desk (staff-return.ts) is picked up again: each pickup settles under its
+  // own key, counted from the settlements already on the turn, and a retry of one settles it once.
+  const [{ earlier = 0 } = {}] = await scope.tx
+    .select({ earlier: sql<number>`count(*)::int` })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.subjectId, row.turnId),
+        eq(events.type, 'turn.intake_settled'),
+      ),
+    );
   await appendEvent(scope, {
     type: 'turn.intake_settled',
     actor: DESK_INTAKE,
     subjectId: row.turnId,
     payload: settled,
-    idempotencyKey: `turn.intake_settled:${row.id}`,
+    idempotencyKey: `turn.intake_settled:${row.id}${earlier ? `:${earlier}` : ''}`,
     occurredAt: at,
   });
 }

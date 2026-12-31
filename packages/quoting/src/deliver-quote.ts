@@ -1149,6 +1149,7 @@ export async function requeueQuoteFollowUps(
   scope: BusinessScope,
   input: { jobId: string; anchorTurnId: string },
   now: Date,
+  clockFrom?: Date,
 ): Promise<void> {
   const [standing] = await scope.tx
     .select({ id: schema.quoteVersions.id })
@@ -1171,7 +1172,7 @@ export async function requeueQuoteFollowUps(
     .orderBy(desc(schema.quoteVersions.versionNo))
     .limit(1);
   if (!standing || !(await quoteLinkWasSent(scope, standing.id))) return;
-  await queueQuoteFollowUps(scope, { ...input, versionId: standing.id }, now);
+  await queueQuoteFollowUps(scope, { ...input, versionId: standing.id }, now, clockFrom);
 }
 
 /** Delivery truth for the current quote version, read through the outbound gate's own record. */

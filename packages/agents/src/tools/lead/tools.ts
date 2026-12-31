@@ -1298,6 +1298,40 @@ const updateBrief: LeadToolDef<{
     }),
   ),
   async run(args, ctx) {
+    // Staff's promise is saved only on the answer the chat's return gives, citing their own message,
+    // in every state that mounts this tool: nothing else may write the reserved fact.
+    if (
+      [...(args.typed_notes ?? []).map((note) => note), ...(args.notes ?? [])].some((note) => {
+        const key = 'fact' in note ? note.fact : note.key;
+        return (
+          key === 'staff_promise' &&
+          (!ctx.leadCase.staffReturn ||
+            ctx.leadCase.thread.find((m) => m.n === note.evidence_message)?.from !== 'ben')
+        );
+      })
+    )
+      return refuse(
+        'staff_promise is recorded only when the chat has just come back, citing staff’s message',
+      );
+    if (
+      ctx.leadCase.staffPromiseOnly &&
+      (args.fields.length ||
+        args.notes?.length ||
+        args.service_address ||
+        args.customer_timeframe ||
+        args.customer_name ||
+        args.offer_mention ||
+        args.settled_questions?.length ||
+        args.category !== null ||
+        args.typed_notes?.some(
+          (note) =>
+            note.fact !== 'staff_promise' ||
+            ctx.leadCase.thread.find((m) => m.n === note.evidence_message)?.from !== 'ben',
+        ))
+    )
+      return refuse(
+        'on this turn only a promise staff made is recorded: typed_notes fact staff_promise, citing their message',
+      );
     let customerName: string | null = null;
     if (args.customer_name) {
       customerName = knownName(args.customer_name.value);
