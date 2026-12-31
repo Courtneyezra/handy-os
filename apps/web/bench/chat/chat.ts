@@ -32,7 +32,7 @@ interface State {
   media?: { describing: boolean; transcribing?: boolean };
   timeline: TimelineRow[];
   mode: 'scripted' | 'live';
-  playground: { commit: string | null; ref: string | null } | null;
+  playground: { commit: string | null; ref: string | null; modified: boolean } | null;
   inspection: RecordedInspection & {
     customer: string;
     coverage: { complete: boolean; droppedSpans: number };
@@ -120,7 +120,7 @@ async function refresh() {
       : 'Voice notes are not transcribed here (no Deepgram key), so the customer is asked to type it out.'
   }`;
   const shown = s.playground
-    ? `Playground running ${s.playground.ref ?? 'a checkout'} at commit ${s.playground.commit?.slice(0, 9) ?? 'unknown'}. ${note}`
+    ? `Playground running ${s.playground.ref ?? 'a checkout'} at commit ${s.playground.commit?.slice(0, 9) ?? 'unknown'}${s.playground.modified ? ' with local changes' : ''}. ${note}`
     : note;
   if ($('note').textContent !== shown) $('note').textContent = shown;
   $('me').textContent = phone;

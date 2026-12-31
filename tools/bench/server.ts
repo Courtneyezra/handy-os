@@ -598,7 +598,15 @@ const idle = new IdleWatch(() => {
   void stop('idle');
 });
 if (PLAYGROUND) setInterval(() => idle.check(), 60_000).unref();
-const fetchBench = async (request: Request): Promise<Response> => {
+/** Requests still being answered: a stop waits for them before it touches the desk, the worker or the database. */
+const inFlight = new Set<Promise<unknown>>();
+const fetchBench = (request: Request): Promise<Response> => {
+  const answer = handleBench(request);
+  inFlight.add(answer);
+  void answer.finally(() => inFlight.delete(answer));
+  return answer;
+};
+const handleBench = async (request: Request): Promise<Response> => {
   if (countsAsActivity(request.method, new URL(request.url).pathname)) idle.touch();
   const url = new URL(request.url);
   const p = url.pathname;
@@ -616,7 +624,12 @@ const fetchBench = async (request: Request): Promise<Response> => {
       : null;
     if (refused) return Response.json({ error: refused.error }, { status: refused.status });
     if (p === '/__bench/fixture' || p === '/__e2e/fixture')
-      return Response.json({ businessId: business.businessId, businessPhone: business.businessPhone });
+      return Response.json({
+        businessId: business.businessId,
+        businessPhone: business.businessPhone,
+        // The launcher is ready only when it hears its own launch id, never another process's answer.
+        launch: process.env.BENCH_LAUNCH_ID ?? null,
+      });
     if (p === '/__bench/journeys/export') {
       const journey = journeys.get(url.searchParams.get('id') ?? '');
       const inspection = journey?.paths[Number(url.searchParams.get('path') ?? 0)]?.inspection;
@@ -717,6 +730,7 @@ const fetchBench = async (request: Request): Promise<Response> => {
         playground: PLAYGROUND
           ? {
               commit: COMMIT,
+              modified: process.env.BENCH_MODIFIED === '1',
               ref: process.env.BENCH_REF ?? null,
             }
           : null,
@@ -797,19 +811,31 @@ const fetchBench = async (request: Request): Promise<Response> => {
 const server = early ? early.serveWith(fetchBench) : serve({ hostname: HOST, port: PORT, fetch: fetchBench });
 log(`bench API on http://${HOST}:${PORT}, public origin ${ORIGIN}, evidence ${out}`);
 
+const closeServer = (() => {
+  let closing: Promise<void> | undefined;
+  return () =>
+    (closing ??= new Promise<void>((resolve, reject) => {
+      server.close((error) => (error ? reject(error) : resolve()));
+      // A connection that never ends must not hold the stop: the playground ends them all, then waits
+      // for the requests still being answered, so none runs against a stopped desk or closed database.
+      if (PLAYGROUND) (server as HttpServer).closeAllConnections();
+    }).then(async () => {
+      if (PLAYGROUND) await Promise.allSettled([...inFlight]);
+    }));
+})();
+/** In the playground a component stops only after the last request has been answered. */
+const afterRequests = async (stopIt: () => Promise<unknown>) => {
+  if (PLAYGROUND) await closeServer().catch(() => undefined);
+  await stopIt();
+};
 const stop = async (signal: string) => {
   if (accounting.stopping) return;
   await drainBench(
     accounting,
     [
-      () =>
-        new Promise<void>((resolve, reject) => {
-          server.close((error) => (error ? reject(error) : resolve()));
-          // A connection that never ends must not hold the stop: the playground ends them, then closes its database.
-          if (PLAYGROUND) (server as HttpServer).closeAllConnections();
-        }),
-      () => desk.stop(),
-      () => worker.stop(),
+      () => closeServer(),
+      () => afterRequests(() => desk.stop()),
+      () => afterRequests(() => worker.stop()),
       () => stallWatch.stop(),
     ],
     () => guard!.finish('stopped'),

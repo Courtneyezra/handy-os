@@ -296,6 +296,34 @@ describe('one running playground', () => {
     }
   }, 300_000);
 
+  it('answers the request it is in the middle of before it stops, and exits cleanly', async () => {
+    const port = await freePort();
+    const host = `127.0.0.1:${port}`;
+    const origin = `http://${host}`;
+    const run = start(port, 'drain');
+    try {
+      expect(await waitUp(port), run.output()).toBe(true);
+      const { scenarios } = JSON.parse((await send(port, 'GET', '/__bench/journeys', { host })).text) as {
+        scenarios: { id: string }[];
+      };
+      const playing = send(
+        port,
+        'POST',
+        '/__bench/journeys/run',
+        { host, origin, 'content-type': 'application/json' },
+        JSON.stringify({ id: scenarios[0]!.id }),
+      ).catch(() => null);
+      await new Promise((r) => setTimeout(r, 1000));
+      run.child.kill('SIGTERM');
+      expect(await run.exit).toBe(0);
+      await playing;
+      expect(run.output()).toContain('stopped on SIGTERM');
+      expect(run.output()).not.toMatch(/failed|Error:/);
+    } finally {
+      killGroup(run.child.pid!);
+    }
+  }, 600_000);
+
   it('stops cleanly even when a connection never ends, and the kept data reopens', async () => {
     const port = await freePort();
     const host = `127.0.0.1:${port}`;

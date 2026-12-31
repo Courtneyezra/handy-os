@@ -7,6 +7,7 @@
  * before anything is prepared, covering every port, and released by the system when the process ends.
  */
 import { execFileSync, spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -31,10 +32,7 @@ mkdirSync(folder, { recursive: true });
 // One playground per computer: `flock -F` runs this same command in place of itself under a lock on one
 // fixed per-user file, so the lock belongs to this process and whatever it starts, and the system frees
 // it when the last of them is gone. A held lock exits 75.
-const lockFile = join(
-  process.env.XDG_RUNTIME_DIR || homedir(),
-  process.env.XDG_RUNTIME_DIR ? 'handy-playground.lock' : '.handy-playground.lock',
-);
+const lockFile = join(homedir(), '.handy-playground.lock');
 if (process.env.BENCH_LOCKED_BY !== lockFile) {
   const locked = spawn(
     'flock',
@@ -51,6 +49,9 @@ if (process.env.BENCH_LOCKED_BY !== lockFile) {
 const git = (...args: string[]) => execFileSync('git', args, { cwd: repo, encoding: 'utf8' }).trim();
 const commit = git('rev-parse', 'HEAD');
 const ref = git('branch', '--show-current') || 'a detached commit';
+// Tracked or untracked changes mean the commit alone does not say what runs.
+const modified = git('status', '--porcelain') !== '';
+const launchId = randomUUID();
 
 // Every process started here sees a few shell variables and the bench settings, and no credential.
 const env = playgroundEnv(process.env, {
@@ -61,6 +62,8 @@ const env = playgroundEnv(process.env, {
   BENCH_WEB_DIR: webDir,
   BENCH_COMMIT: commit,
   BENCH_REF: ref,
+  BENCH_MODIFIED: modified ? '1' : '0',
+  BENCH_LAUNCH_ID: launchId,
   BENCH_HOST: host,
   BENCH_API_PORT: String(port),
   BENCH_WEB_PORT: String(port),
@@ -82,12 +85,16 @@ const child = spawn(join(repo, 'node_modules', '.bin', 'tsx'), ['tools/bench/ser
 for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP'] as const) process.on(signal, () => child.kill(signal));
 const exited = new Promise<number>((done) => child.on('exit', (code) => done(code ?? 1)));
 for (let i = 0; i < 180; i++) {
-  const up = await fetch(`http://${host}:${port}/__bench/fixture`).then(
-    (r) => r.ok,
-    () => false,
-  );
+  const up = await fetch(`http://${host}:${port}/__bench/fixture`)
+    .then((r) => r.json() as Promise<{ launch?: string | null }>)
+    .then(
+      (body) => body.launch === launchId,
+      () => false,
+    );
   if (up) {
-    console.log(`playground: ${ref} at ${commit.slice(0, 9)} on http://${host}:${port}/chat/`);
+    console.log(
+      `playground: ${ref} at ${commit.slice(0, 9)}${modified ? ' with local changes' : ''} on http://${host}:${port}/chat/`,
+    );
     break;
   }
   if ((await Promise.race([exited, new Promise((r) => setTimeout(() => r(null), 1000))])) !== null) break;

@@ -66,7 +66,7 @@ For real conversations, use Ben's compact
 
 `pnpm bench:playground [--port 4396]` runs the bench as a private playground in the
 foreground, on `http://127.0.0.1:<port>/chat/` and nowhere else. The page names the branch and commit it
-runs. It runs the checkout it is started from, as it stands: nothing is checked out, reset or cleaned, so a
+runs, and says when the checkout has local changes. It runs the checkout it is started from, as it stands: nothing is checked out, reset or cleaned, so a
 saved case is never touched. Reaching it from another device is not built.
 
 It plays scripted journeys only. No model key reaches it, and the server refuses to start while any live
@@ -77,7 +77,7 @@ It is one process: the page is built once from the checkout (`vite build`), and 
 the same port. The built page, data and run output live under `eval-results/playground`.
 
 - **One playground per computer** comes from an operating-system file lock (`flock`, so Linux) on one fixed
-  per-user file (`$XDG_RUNTIME_DIR/handy-playground.lock`, else `~/.handy-playground.lock`). The launcher
+  per-user file, `~/.handy-playground.lock`, wherever the launch comes from. The launcher
   takes it before it prepares anything, holds it for the process's life and the system releases it on exit,
   whatever port or folder a second launch names; it fails saying one is already running. The server also
   binds its port exclusively (`claimPort`) before it touches any data.

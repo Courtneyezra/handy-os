@@ -2,6 +2,7 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { createServer as createHttpServer } from 'node:http';
 import { createServer } from 'node:net';
 import { dirname, join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -158,13 +159,14 @@ describe('the real launcher, started and stopped', () => {
     const commit = git(root, 'rev-parse', 'HEAD');
     const branch = git(root, 'branch', '--show-current') || 'a detached commit';
     const before = git(root, 'status', '--porcelain');
+    const modified = before !== '';
     const port = await new Promise<number>((resolve) => {
       const probe = createServer().listen(0, '127.0.0.1', () => {
         const { port } = probe.address() as { port: number };
         probe.close(() => resolve(port));
       });
     });
-    const env: NodeJS.ProcessEnv = { ...process.env, XDG_RUNTIME_DIR: dir };
+    const env: NodeJS.ProcessEnv = { ...process.env, HOME: dir };
     for (const name of LIVE_PROVIDER_VARIABLES) delete env[name];
     const launch = (onPort = port, folder = join(dir, 'pg')) =>
       spawn(
@@ -181,13 +183,15 @@ describe('the real launcher, started and stopped', () => {
     try {
       for (let i = 0; i < 2800 && !output.join('').includes('playground: '); i++)
         await new Promise((r) => setTimeout(r, 500));
-      expect(output.join('')).toContain(`at ${commit.slice(0, 9)} on ${origin}/chat/`);
+      expect(output.join('')).toContain(
+        `at ${commit.slice(0, 9)}${modified ? ' with local changes' : ''} on ${origin}/chat/`,
+      );
       const page = await (await fetch(`${origin}/chat/`)).text();
       expect(page).toMatch(/<script[^>]+src="\/assets\//);
       const state = (await (await fetch(`${origin}/__bench/state`)).json()) as {
         playground: { commit: string; ref: string };
       };
-      expect(state.playground).toEqual(expect.objectContaining({ commit, ref: branch }));
+      expect(state.playground).toEqual(expect.objectContaining({ commit, ref: branch, modified }));
       const { scenarios } = (await (await fetch(`${origin}/__bench/journeys`)).json()) as {
         scenarios: { id: string }[];
       };
@@ -223,4 +227,34 @@ describe('the real launcher, started and stopped', () => {
       }
     }
   }, 1_500_000);
+});
+
+describe('the launcher without its own server', () => {
+  it('is not ready when another process answers on the port, and says nothing is running', async () => {
+    const root = resolve(import.meta.dirname, '..', '..');
+    const decoy = createHttpServer((_, res) => res.end('{"businessId":"x","launch":null}'));
+    await new Promise<void>((done) => decoy.listen(0, '127.0.0.1', () => done()));
+    const { port } = decoy.address() as { port: number };
+    const env: NodeJS.ProcessEnv = { ...process.env, HOME: tmp() };
+    for (const name of LIVE_PROVIDER_VARIABLES) delete env[name];
+    const output: string[] = [];
+    const child = spawn(
+      join(root, 'node_modules', '.bin', 'tsx'),
+      ['tools/bench/playground-launch.ts', '--port', String(port), '--folder', join(tmp(), 'pg')],
+      { cwd: root, env, detached: true },
+    );
+    child.stdout.on('data', (chunk) => output.push(String(chunk)));
+    child.stderr.on('data', (chunk) => output.push(String(chunk)));
+    try {
+      expect(await new Promise((done) => child.on('exit', done))).not.toBe(0);
+      expect(output.join('')).not.toContain('playground: ');
+    } finally {
+      decoy.close();
+      try {
+        process.kill(-child.pid!, 'SIGKILL');
+      } catch {
+        // already gone
+      }
+    }
+  }, 600_000);
 });
