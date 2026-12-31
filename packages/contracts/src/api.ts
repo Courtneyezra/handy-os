@@ -2443,6 +2443,8 @@ export const FOUNDER_SETTING_EDITS = {
   /** Whether the weekly run drafts pages and offers for the founder's yes. */
   growth_drafts: z.strictObject({ enabled: z.boolean() }),
   ring_line: z.strictObject({ pence: HOUSE_RULE_SETTINGS['calls.ring_line_pence'] }),
+  /** Where the aftercare skill sends a happy customer to review the business; empty stands the ask down. */
+  review_link: z.strictObject({ url: z.string().max(300) }),
 } as const;
 export type FounderSettingEditId = keyof typeof FOUNDER_SETTING_EDITS;
 export type FounderSettingEdit<K extends FounderSettingEditId = FounderSettingEditId> = z.infer<

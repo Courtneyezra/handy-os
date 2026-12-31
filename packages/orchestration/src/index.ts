@@ -229,6 +229,8 @@ export {
   readReviewUrl,
   setReviewUrl,
   REVIEW_URL_SETTING,
+  reviewWords,
+  isOpenableReviewUrl,
   readOutreachEnabled,
   setOutreachEnabled,
   OUTREACH_SETTING,

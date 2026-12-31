@@ -254,6 +254,10 @@ export async function setOutreachEnabled(
 /** The link the aftercare skill asks a happy customer to review the business at. */
 export const REVIEW_URL_SETTING = 'aftercare.review_url';
 
+/** The words of the one ask for a review. They claim no outcome: nothing in her answer was read for one. */
+export const reviewWords = (firstName: string | null, url: string) =>
+  `Thanks for letting us know, ${firstName ?? 'there'}. If you have a minute, a short review helps other people find us: ${url}`;
+
 /** The review link, or null while none is set: the skill's ask for a review then stands down. */
 export async function readReviewUrl(scope: BusinessScope): Promise<string | null> {
   const [row] = await scope.tx
@@ -266,7 +270,7 @@ export async function readReviewUrl(scope: BusinessScope): Promise<string | null
 }
 
 /** An https address with a host and no sign-in in it, as a browser opens it; nothing else is sent to a customer. */
-function isOpenableReviewUrl(value: string): boolean {
+export function isOpenableReviewUrl(value: string): boolean {
   if (value.length > 300 || /\s/.test(value)) return false;
   try {
     const url = new URL(value);
