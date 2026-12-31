@@ -3,7 +3,7 @@
  * spend guard, the stage list and what is recorded. The doors that touch staging are in ./doors.ts.
  */
 import { randomUUID } from 'node:crypto';
-import { productionHostRefusal } from '@handy-os/contracts';
+import { databaseHost } from '@handy-os/contracts';
 import { beginGuard, gbp, type SpendFlags } from '@handy-os/evals';
 
 /** In the order the loop walks them. The run stops at the first one it cannot pass. */
@@ -69,8 +69,11 @@ export function refusalFor(env: Record<string, string | undefined>): string | nu
   const host = env.HANDY_HOST?.trim();
   if (host !== 'staging')
     return `refused: HANDY_HOST is ${host ? `"${host}"` : 'not set'}, and the demo loop runs only on staging`;
-  const production = productionHostRefusal('the demo loop', env);
-  if (production) return `refused: ${production}`;
+  // NODE_ENV is production on staging too, so only the database host tells the two apart here.
+  const marker = env.HANDY_PRODUCTION_HOST_MARKER?.trim() ?? '';
+  const dbHost = databaseHost(env.DATABASE_URL?.trim() ?? '');
+  if (marker.length >= 8 && dbHost?.includes(marker))
+    return `refused: the database host carries HANDY_PRODUCTION_HOST_MARKER, so it is production's`;
   const key = env.STRIPE_SECRET_KEY?.trim() ?? '';
   if (!key.startsWith('sk_test_'))
     return 'refused: STRIPE_SECRET_KEY is not a Stripe test-mode key, and the demo loop pays only in test mode';

@@ -57,6 +57,15 @@ describe('the loop refuses to start', () => {
       /not a Stripe test-mode key/,
     ],
     ['Stripe has no key', { ...staging, STRIPE_SECRET_KEY: '' }, /not a Stripe test-mode key/],
+    [
+      'the database is production\u2019s',
+      {
+        ...staging,
+        HANDY_PRODUCTION_HOST_MARKER: 'prodendpoint',
+        DATABASE_URL: 'postgres://u:p@ep-prodendpoint.example.invalid/db',
+      },
+      /carries HANDY_PRODUCTION_HOST_MARKER/,
+    ],
     ['the switch is off', { ...staging, STAGING_DEMO_LOOP: '' }, /switched off/],
   ])('when %s', async (_name, env, reason) => {
     const seen: Stage[] = [];

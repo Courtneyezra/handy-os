@@ -24,14 +24,8 @@ export async function main(env: NodeJS.ProcessEnv = process.env): Promise<number
   const config = loadProductionConfig(env);
   const handle = openDatabase(config.databaseUrl);
   try {
-    const clerkSecretKey = env.CLERK_SECRET_KEY?.trim();
-    const handymanSubject = env.STAGING_CLERK_CONTRACTOR_SUBJECT?.trim();
-    if (!clerkSecretKey || !handymanSubject) {
-      console.log(
-        'refused: CLERK_SECRET_KEY and STAGING_CLERK_CONTRACTOR_SUBJECT are needed to act as the demo handyman',
-      );
-      return 2;
-    }
+    const clerkSecretKey = env.CLERK_SECRET_KEY?.trim() ?? '';
+    const handymanSubject = env.STAGING_CLERK_CONTRACTOR_SUBJECT?.trim() ?? '';
     const report = await playDemoLoop({
       env,
       doors: liveDoors({

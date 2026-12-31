@@ -163,13 +163,13 @@ It also needs `CLERK_SECRET_KEY` (staging's Clerk development key, which mints t
 
 Model spend goes through the eval spend guard with a cap of £1 a day (and per run), read from the model gateway's usage before and after each stage. At the cap the run stops and records why in its report. The guard's ledger is on the machine the run is on, so run it from one place.
 
-Aftercare asks a day after a job is done, so its stage reads the earlier demo jobs: the first morning it cannot pass, and records that.
+Aftercare asks a day after a job is done, and only inside the customer's open WhatsApp window, so its stage reads the earlier demo jobs. A customer who came by the web form has no open window, so expect this stage to stay stuck: that is a finding the demo shows, not a fault of the run.
 
 **Run it by hand** from a checkout linked to staging, with the staging variables in the environment (for example `railway run --environment staging pnpm staging:demo` with `STAGING_DEMO_LOOP=on`). Exit code 0 is a completed loop, 1 a loop stopped at a stage, 2 a refusal, 3 the spend cap.
 
 **Schedule it** as a Railway cron service in the `staging` environment running `pnpm staging:demo` once each morning; the schedule is a Railway setting applied by a person and is not part of `railway.ts`.
 
-**Switch it off** by setting `STAGING_DEMO_LOOP` to anything but `on` (or removing it): every run then refuses before touching anything. Remove the cron service to stop the schedule. Its jobs are ordinary invented staging data and go with the reset below.
+**Switch it off** by setting `STAGING_DEMO_LOOP` to anything but `on` (or removing it): every run then refuses before touching anything. Remove the cron service, once one is added, to stop the schedule. Its jobs are ordinary invented staging data and go with the reset below.
 
 ## Reset after sign-off
 

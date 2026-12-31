@@ -88,6 +88,10 @@ export function liveDoors(env: LiveEnv): DemoDoors {
       order by j.created_at desc limit 1`);
 
   async function clerkToken(): Promise<string> {
+    if (!env.clerkSecretKey || !env.handymanSubject)
+      throw new Stuck(
+        'CLERK_SECRET_KEY and STAGING_CLERK_CONTRACTOR_SUBJECT are not set, so the demo handyman cannot be acted for',
+      );
     const clerk = async (path: string, body: unknown) => {
       const res = await f(`https://api.clerk.com/v1${path}`, {
         method: 'POST',
