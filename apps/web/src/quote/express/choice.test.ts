@@ -4,6 +4,8 @@
  */
 import { describe, expect, it } from 'vitest';
 import {
+  bandAdds,
+  bandAdjusts,
   calendarDays,
   checkoutRequestFor,
   choiceShort,
@@ -323,6 +325,33 @@ describe('the words and rows for a choice', () => {
     expect(impliedStepPence(20_300, 20_000)).toBe(0);
     expect(impliedStepPence(19_900, 19_900)).toBe(0);
     expect(impliedStepPence(21_300, 21_300)).toBe(0);
+  });
+
+  it('reads a busy or quiet date back as its own row with its reason, so the rows add up to the total (HAO-1831)', () => {
+    const rows = priceRows(
+      {
+        jobs: { count: 1, pence: 20_000 },
+        options: [],
+        discountPence: 0,
+        premiumPence: 0,
+        routeBandPence: 0,
+        datePricePence: -1_000,
+        dateReason: 'A quiet day for us, so a little off',
+        tierLabel: null,
+        giftLabel: null,
+      },
+      { kind: 'day', day: '2026-10-14', slot: 'am' },
+    );
+    expect(rows.at(-1)).toEqual({ label: 'A quiet day for us, so a little off', pence: -1_000, good: true });
+    expect(rows.reduce((sum, row) => sum + row.pence, 0)).toBe(19_000);
+  });
+
+  it('treats a day with no route fee but a busy or quiet price as one the API alone totals (HAO-1831)', () => {
+    expect(bandAdjusts({ pence: 0, date: { pence: -1_000 } })).toBe(true);
+    expect(bandAdjusts({ pence: 0 })).toBe(false);
+    expect(bandAdjusts({ pence: 1_500 })).toBe(true);
+    expect(bandAdds({ pence: 1_500, date: { pence: 1_000 } })).toBe(2_500);
+    expect(bandAdds({ pence: 0, date: { pence: -1_000 } })).toBe(-1_000);
   });
 
   it('reads the fast-track booking back as its own row, so the rows add up to the total', () => {

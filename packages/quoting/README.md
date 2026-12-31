@@ -571,6 +571,21 @@ draftAgentQuote           the agent's lines -> Handy's price card and the price 
     A choice charged no band, including emergency-rate work, clears any previous band record.
     The handyman keeps the charged band net of its VAT (`dateRoutePayPence`, `src/pay.ts`). Proved
     by `src/route-bands.test.ts` and `apps/api/src/quote-choice.test.ts`;
+  - for Pick a Day, an optional busy or quiet price on each date beside its band (HAO-1822 part 7; off by
+    default). The booking engine reports how full a date is (`FlexDay.fullnessBps`, from
+    `dateFullness` in `packages/orchestration`); `withDatePrices` (`src/date-prices.ts`) turns it into
+    one signed whole-pound movement with a plain reason, inside the commercial bounds (minus 5% to plus
+    10% of the labour, 30 pounds at most), and freezes it on the band (`band.date`, `pricedBands`).
+    `quoting.date_prices` (`mode` busy_quiet, `killed`) is written through `setQuotingSetting` and
+    has the founder settings entry `date_prices`; the kill stops new prices and leaves frozen ones. A date
+    is priced once, only for a customer outside the standard-price holdout, only inside the
+    customer's window, never to a price that fails the contribution floor under both payment options for
+    the quote or any either-or option kept, and never once the customer holds the quote's link: a first
+    draft's dates are priced on its first refresh. A choice is charged the movement judged on the labour
+    actually sold (`datePenceFor`): a part of the scope takes no quiet discount, and a smaller scope
+    carries no more than its own bounds. A quiet movement is taken off the labour (`onLabour`); the
+    band alone is the handyman's pay, so none of this reaches it. The 3% saving for paying in full is
+    taken on the lines as charged. Proved by `src/date-prices.test.ts`;
   - for Priority (call C3a, 22 Oct 2026): its published `premium` on labour, the total with it
     (`premiumPence`) and its label, and no days, since its days are the diary's when the customer
     looks. The tier-capacity hook never touches it; optional commercial overrides are owned by the
