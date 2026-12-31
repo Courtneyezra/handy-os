@@ -272,8 +272,8 @@ model calls. Pre-warm is off by default. Set `HANDY_PREWARM_PROMPTS=1` with
 ## Running the checks
 
 `pnpm test` runs this package's tests on the embedded Postgres, and the durable workflow test on a
-disposable real PostgreSQL that `@handy-os/db/testing`'s `realPostgres` starts and removes. No
-service, credential or network is needed.
+disposable real PostgreSQL database that `@handy-os/db/testing`'s `realPostgres` clones on the run's
+one server and drops. No service, credential or network is needed.
 
 The router records one decision and erasable rationale before selecting a case, recording `ask`,
 or stopping a non-customer message; a retry reuses it. The which-job question follows the

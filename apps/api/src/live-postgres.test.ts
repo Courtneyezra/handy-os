@@ -87,7 +87,11 @@ it('carries a committed change to an open stream, never a rolled-back one, and e
   try {
     await vi.waitFor(async () =>
       expect(
-        (await t.admin("select count(*)::int as n from pg_stat_activity where query like 'LISTEN%'"))[0]?.n,
+        (
+          await t.admin(
+            "select count(*)::int as n from pg_stat_activity where datname = current_database() and query like 'LISTEN%'",
+          )
+        )[0]?.n,
       ).toBe(1),
     );
     const known = await withBusiness(t.db, seeded.first, newParty);
@@ -123,7 +127,7 @@ it('carries a committed change to an open stream, never a rolled-back one, and e
 
     // Drop the listener's connection: it comes back, and every open stream ends.
     await t.admin(
-      "select pg_terminate_backend(pid) from pg_stat_activity where query like 'LISTEN%' and pid <> pg_backend_pid()",
+      "select pg_terminate_backend(pid) from pg_stat_activity where datname = current_database() and query like 'LISTEN%' and pid <> pg_backend_pid()",
     );
     await vi.waitFor(() => expect(resumed).toBe(1), { timeout: 10_000 });
     while (!(await read())) {
