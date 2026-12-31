@@ -21,6 +21,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { QuoteFailure, type QuoteClient } from '../api';
 import { visitLines } from '../eitherOr';
 import {
+  bandAdjusts,
   calendarDays,
   checkoutRequestFor,
   defaultChoice,
@@ -275,7 +276,7 @@ export function useExpressChoice({
     client.price && (choice.kind === 'day' || choice.kind === 'priority') && choice.slot === 'evening'
       ? choice.day
       : null;
-  const banded = (Boolean(client.price) && (dayBand?.pence ?? 0) > 0) || eveningDay !== null;
+  const banded = (Boolean(client.price) && bandAdjusts(dayBand)) || eveningDay !== null;
   const bandedDay = banded && choice.kind === 'day' ? choice.day : eveningDay;
   const dayPrice = useQuery({
     queryKey: [...choiceKey, bandedDay, eveningDay ? 'evening' : null],
@@ -369,6 +370,13 @@ export function useExpressChoice({
     : exact
       ? (priceTier?.routeBandPence ?? 0)
       : (priced?.routeBandPence ?? 0);
+  // A busy or quiet day's own price, as the API charged it, and the reason it gave.
+  const datePricePence = paying
+    ? (paying.datePricePence ?? 0)
+    : exact
+      ? (priceTier?.datePricePence ?? 0)
+      : (priced?.datePricePence ?? 0);
+  const dateReason = datePricePence !== 0 ? dayBand?.date?.reason : undefined;
   const eveningPence = paying ? (paying.eveningPence ?? 0) : eveningDay ? (priced?.eveningPence ?? 0) : 0;
   // The fast-track booking's own line on Handy's instant price, as the API priced it.
   const fastTrackPence = exact
@@ -405,6 +413,8 @@ export function useExpressChoice({
     discountPence,
     premiumPence,
     routeBandPence,
+    ...(datePricePence ? { datePricePence } : {}),
+    ...(dateReason ? { dateReason } : {}),
     eveningPence,
     fastTrackPence,
     fixedPriceCoverPence,

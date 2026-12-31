@@ -130,9 +130,16 @@ function visitWords(
     }
     case 'day': {
       const band = state.parts.routeBandPence;
+      const date = state.parts.datePricePence ?? 0;
+      const reason = state.parts.dateReason;
       return {
         when: `${longDay(choice.day)} · ${part(choice.slot)}`,
-        note: band > 0 ? `This day adds ${pounds(band)}` : 'Standard day',
+        note:
+          date !== 0
+            ? `${reason ?? (date > 0 ? 'A busy day' : 'A quiet day')}: ${date > 0 ? 'adds' : 'takes off'} ${pounds(Math.abs(date))}${band > 0 ? `, and ${pounds(band)} travel` : ''}`
+            : band > 0
+              ? `This day adds ${pounds(band)}`
+              : 'Standard day',
         more: withWho,
       };
     }

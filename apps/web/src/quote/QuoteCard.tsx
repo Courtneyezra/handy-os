@@ -50,7 +50,7 @@ import { useNow } from '../lib/clock';
 import { AxaMark, isAxa } from './AxaMark';
 import { QuoteFailure, type QuoteClient } from './api';
 import { trackFailure, useTrackedFailure, type Track } from './express/track';
-import { impliedStepPence } from './express/choice';
+import { bandAdjusts, impliedStepPence } from './express/choice';
 import { TeamStrip } from './TeamStrip';
 import { CardBrandStrip } from './CardBrands';
 import { CategoryIcon } from './CategoryIcon';
@@ -253,7 +253,7 @@ export function QuoteCard({
     tierId === 'pick_a_day' ? (availableTier?.days.find((d) => d.day === day)?.band ?? null) : null;
   // An evening visit adds the fee the quote froze, so the API totals it for the day and slot picked.
   const evening = Boolean(client.price) && slot === 'evening' && day !== null;
-  const banded = (Boolean(client.price) && (dayBand?.pence ?? 0) > 0) || evening;
+  const banded = (Boolean(client.price) && bandAdjusts(dayBand)) || evening;
   const dayPrice = useQuery({
     queryKey: [...choiceKey, banded ? day : null, evening ? 'evening' : null],
     queryFn: () =>
@@ -342,6 +342,8 @@ export function QuoteCard({
   const premium = exact ? (tier?.premiumPence ?? 0) : (priced?.premiumPence ?? 0);
   const routeBand = banded ? (dayPrice.data?.routeBandPence ?? dayBand?.pence ?? 0) : 0;
   const eveningFee = evening ? (dayPrice.data?.eveningPence ?? 0) : 0;
+  // The day's busy or quiet price as the API charged it, with the reason it gave.
+  const dateMove = banded ? (dayPrice.data?.datePricePence ?? 0) : 0;
 
   const pay = useMutation({
     mutationFn: (request: QuoteCheckoutRequest) => client.checkout(request),
@@ -559,6 +561,12 @@ export function QuoteCard({
       ) : premium > 0 && tier ? (
         <p className="text-xs mt-1 font-semibold text-amber-400">
           {tier.label} adds {pounds(premium)}
+        </p>
+      ) : dateMove !== 0 ? (
+        <p className={`text-xs mt-1 font-semibold ${dateMove > 0 ? 'text-amber-400' : 'text-[#7DB00E]'}`}>
+          {dayBand?.date?.reason ?? (dateMove > 0 ? 'A busy day' : 'A quiet day')}:{' '}
+          {dateMove > 0 ? 'adds' : 'takes off'} {pounds(Math.abs(dateMove))}
+          {routeBand > 0 ? `, and ${pounds(routeBand)} for travel` : ''}
         </p>
       ) : routeBand > 0 || eveningFee > 0 ? (
         <p className="text-xs mt-1 font-semibold text-amber-400">
@@ -1131,11 +1139,14 @@ function DateGrid({
                   <div className="text-[10px] mt-0.5 text-amber-400">+{pounds(premiumPence)}</div>
                 ) : !isSelected && d.slots.length > 0 && d.slots.every((part) => part === 'evening') ? (
                   <div className="text-[10px] mt-0.5 font-semibold leading-tight text-amber-400">Evening</div>
-                ) : d.band?.label && !isSelected ? (
+                ) : (d.band?.label || d.band?.date) && !isSelected ? (
                   <div
-                    className={`text-[10px] mt-0.5 font-semibold leading-tight ${d.band.pence > 0 ? 'text-amber-400' : 'text-[#a3d65f]'}`}
+                    className={`text-[10px] mt-0.5 font-semibold leading-tight ${d.band.pence + (d.band.date?.pence ?? 0) > 0 ? 'text-amber-400' : 'text-[#a3d65f]'}`}
                   >
                     {d.band.label}
+                    {d.band.date
+                      ? `${d.band.label ? ' · ' : ''}${d.band.date.pence > 0 ? 'busy +' : 'quiet -'}${pounds(Math.abs(d.band.date.pence))}`
+                      : ''}
                   </div>
                 ) : d.reason && !isSelected ? (
                   <div className="text-[9px] mt-0.5 text-[#a3d65f] leading-tight">{d.reason}</div>

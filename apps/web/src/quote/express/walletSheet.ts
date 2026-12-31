@@ -8,6 +8,7 @@
 import type { PaymentOption } from '@handy-os/contracts';
 import { pounds, SLOT_LABELS } from '../format';
 import {
+  bandAdjusts,
   longDay,
   priceRows,
   shortDay,
@@ -124,7 +125,7 @@ export function walletVisitOptions(input: {
     const day = pick?.days.find((d) => d.day === choice.day);
     // The other daytime part of the same day costs the same: only a day with no route band is offered,
     // and never the evening, which adds its fee.
-    if (day && !(day.band?.pence ?? 0))
+    if (day && !bandAdjusts(day.band))
       for (const slot of day.slots)
         if (slot !== choice.slot && slot !== 'evening')
           add(`day:${choice.day}:${slot}`, { kind: 'day', day: choice.day, slot }, pick);
