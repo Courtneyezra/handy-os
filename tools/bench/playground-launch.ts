@@ -54,8 +54,10 @@ execFileSync(
 
 // The server reads its settings, and parses the command line, when it loads, so this process takes exactly
 // the clean environment.
+// Captured first: once the variables are unset there is nothing left to copy.
+const serverEnv = cleanEnv(settings);
 for (const key of Object.keys(process.env)) delete process.env[key];
-Object.assign(process.env, cleanEnv(settings));
+Object.assign(process.env, serverEnv);
 process.argv.splice(2);
 try {
   await import('./server.ts');
@@ -69,8 +71,7 @@ try {
     `playground: ${ref} at ${commit.slice(0, 9)}${modified ? ' with local changes' : ''} on http://${host}:${port}/chat/`,
   );
 } catch (error) {
-  // A failed start takes the one stop path: the server's own handler closes the database (and removes an
-  // unrecorded first launch) before the process exits 1. Before it has a handler there is nothing to close.
+  // A failed start takes the one stop path: the server's own handler closes the database before the process exits 1. Before it has a handler there is nothing to close.
   console.error(`playground: ${error instanceof Error ? error.message : String(error)}`);
   process.exitCode = 1;
   if (process.listenerCount('SIGTERM') === 0) process.exit(1);

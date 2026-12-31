@@ -70,7 +70,6 @@ import {
   DATA_DIR,
   benchPostgres,
   stopStartingCluster,
-  discardUnrecordedFirstLaunch,
   chatFile,
   persistentObjectStore,
   uploadsMap,
@@ -250,11 +249,13 @@ let stoppingEarly = false;
 const stopEarly = (signal: string) => {
   if (stoppingEarly) return log(`${signal} ignored: the stop is already running`);
   stoppingEarly = true;
-  // The database directory goes only after postgres has exited, and only for a first launch with no record.
+  // The database folder is never removed here: after postgres has exited, a launch that stopped before its
+  // chat record was written says where the folder is, and the next launch reuses it or refuses by that path.
   void (up.database ? up.database.close() : stopStartingCluster())
     .catch(() => undefined)
     .finally(() => {
-      discardUnrecordedFirstLaunch();
+      if (PERSIST && existsSync(DATA_DIR) && !existsSync(join(DATA_DIR, 'chat.json')))
+        log(`stopped before the first chat record: the database folder ${DATA_DIR} was left in place`);
       process.exit(process.exitCode ?? 0);
     });
 };

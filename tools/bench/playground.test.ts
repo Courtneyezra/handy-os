@@ -450,6 +450,21 @@ describe('the launcher before anything exists', () => {
     expect(record).toContain('CALL -n -F -E 75');
     expect(record).not.toMatch(/sk-or-caller|ghp-caller/);
   });
+  it('runs nothing outside env -i, the script folder lookup included', async () => {
+    const home = tmp();
+    const stubs = tmp();
+    const calls = join(home, 'calls.txt');
+    writeFileSync(join(stubs, 'dirname'), `#!/bin/sh\nenv >> "${calls}"\necho tools/bench\n`, {
+      mode: 0o755,
+    });
+    writeFileSync(join(stubs, 'flock'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    const child = run(home, join(home, 'pg'), {
+      PATH: `${stubs}:${process.env.PATH}`,
+      OPENROUTER_API_KEY: 'sk-or-caller',
+    });
+    expect(await new Promise((done) => child.on('exit', done))).toBe(0);
+    expect(existsSync(calls)).toBe(false);
+  });
   it('a start that fails after the database is up stops it through the one path, exits 1 and keeps the kept data', async () => {
     const home = tmp();
     const folder = join(home, 'pg');
@@ -480,4 +495,52 @@ describe('the launcher before anything exists', () => {
       }
     }
   }, 900_000);
+
+  it('gives the server the allowlisted variables it was started with, copied before any is unset', async () => {
+    const root = resolve(import.meta.dirname, '..', '..');
+    const home = tmp();
+    const probe = join(home, 'probe.mjs');
+    const seen = join(home, 'env.json');
+    writeFileSync(
+      probe,
+      `import { writeFileSync } from 'node:fs';\nprocess.on('exit', () => writeFileSync(${JSON.stringify(seen)}, JSON.stringify(process.env)));\n`,
+    );
+    const decoy = createHttpServer((_, res) => res.end('{}'));
+    await new Promise<void>((done) => decoy.listen(0, '127.0.0.1', () => done()));
+    const { port } = decoy.address() as { port: number };
+    const env: NodeJS.ProcessEnv = {
+      PATH: process.env.PATH,
+      HOME: home,
+      NODE_OPTIONS: `--import ${probe}`,
+      GITHUB_TOKEN: 'ghp-caller',
+    };
+    const child = spawn(
+      process.execPath,
+      [
+        '--import',
+        'tsx',
+        'tools/bench/playground-launch.ts',
+        '--port',
+        String(port),
+        '--folder',
+        join(home, 'pg'),
+      ],
+      { cwd: root, env, detached: true, stdio: 'ignore' },
+    );
+    try {
+      await new Promise((done) => child.on('exit', done));
+      const final = JSON.parse(readFileSync(seen, 'utf8')) as Record<string, string>;
+      expect(final.PATH).toBe(process.env.PATH);
+      expect(final.HOME).toBe(home);
+      expect(final.BENCH_PLAYGROUND).toBe('1');
+      expect(final.GITHUB_TOKEN).toBeUndefined();
+    } finally {
+      decoy.close();
+      try {
+        process.kill(-child.pid!, 'SIGKILL');
+      } catch {
+        // already gone
+      }
+    }
+  }, 600_000);
 });

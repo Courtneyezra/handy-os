@@ -31,7 +31,19 @@ const freePort = () =>
     });
   });
 
-let starting: { pg: { stop: () => Promise<unknown> }; startup: Promise<unknown> } | undefined;
+type Cluster = { stop: () => Promise<unknown> };
+let starting: { pg: Cluster; startup: Promise<unknown> } | undefined;
+
+/**
+ * The library's `stop` waits for the child's `exit` event, which never comes again once postgres has
+ * already exited (killed, or crashed before it was ready), so an exited child is not asked to stop.
+ */
+const stopCluster = async (pg: Cluster) => {
+  // The library keeps its child in a private field; only its exit state is read.
+  const child = (pg as { process?: { exitCode: number | null; signalCode: string | null } }).process;
+  if (child && (child.exitCode !== null || child.signalCode !== null)) return;
+  await pg.stop();
+};
 let abandoned = false;
 /**
  * Stops the cluster `benchPostgres` has begun and not yet returned: what is mid-start finishes or fails,
@@ -42,7 +54,7 @@ export const stopStartingCluster = async () => {
   const cluster = starting;
   starting = undefined;
   await cluster?.startup.catch(() => undefined);
-  await cluster?.pg.stop().catch(() => undefined);
+  await (cluster ? stopCluster(cluster.pg).catch(() => undefined) : undefined);
 };
 
 /**
@@ -76,13 +88,6 @@ const DETACHED_SPAWN =
     "import cp from 'node:child_process'; export const exec = cp.exec; export const spawn = (command, args, options) => cp.spawn(command, args, { ...options, detached: true });",
   );
 
-let freshStart = false;
-/** After a first launch stopped before its chat record was written, the half-made cluster would never reopen: remove it. */
-export function discardUnrecordedFirstLaunch() {
-  if (freshStart && !existsSync(join(DATA_DIR, 'chat.json')))
-    rmSync(join(DATA_DIR, 'pg'), { recursive: true, force: true });
-}
-
 /** As `realPostgres` (@handy-os/db/testing), on a cluster that outlives the process. */
 export async function benchPostgres(databaseName: string) {
   const dir = join(DATA_DIR, 'pg');
@@ -90,7 +95,6 @@ export async function benchPostgres(databaseName: string) {
   mkdirSync(DATA_DIR, { recursive: true });
   const port = await freePort();
   const EmbeddedPostgres = await embeddedPostgres();
-  freshStart = fresh;
   const pg = new EmbeddedPostgres({
     databaseDir: dir,
     port,
@@ -106,7 +110,10 @@ export async function benchPostgres(databaseName: string) {
     if (fresh) await pg.initialise();
     if (abandoned) throw new Error('stopped before the database started');
     await pg.start();
+    // A kept folder normally has the database already; one left by a launch that stopped early may not.
+    // A real fault shows at the migrations that follow.
     if (fresh) await pg.createDatabase(databaseName);
+    else await pg.createDatabase(databaseName).catch(() => undefined);
   })();
   starting = { pg, startup };
   await startup;
@@ -131,7 +138,7 @@ export async function benchPostgres(databaseName: string) {
     close: async () => {
       stopping = true;
       await Promise.all([applicationPool.end(), pool.end()]);
-      await pg.stop();
+      await stopCluster(pg);
     },
   };
 }

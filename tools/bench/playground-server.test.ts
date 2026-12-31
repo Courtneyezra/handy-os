@@ -380,8 +380,11 @@ describe('one way to stop', () => {
     240_000,
   );
 
-  it('a stop while the first launch is still starting leaves no database process, and the same folder starts again', async () => {
+  it('a stop while the first launch is still starting leaves the database folder, says where it is, and the next launch refuses by that path', async () => {
     const port = await freePort();
+    // A folder that was there before the launch holds what it held: the stop removes nothing.
+    mkdirSync(join(dir, 'data-early', 'pg'), { recursive: true });
+    writeFileSync(join(dir, 'data-early', 'notes.txt'), 'kept');
     const run = start(port, 'early');
     const pidFile = join(dir, 'data-early', 'pg', 'postmaster.pid');
     try {
@@ -391,14 +394,17 @@ describe('one way to stop', () => {
       run.child.kill('SIGINT');
       expect(await run.exit).toBe(0);
       expect(alive(pid)).toBe(false);
+      expect(existsSync(join(dir, 'data-early', 'pg', 'PG_VERSION'))).toBe(true);
+      expect(readFileSync(join(dir, 'data-early', 'notes.txt'), 'utf8')).toBe('kept');
+      expect(run.output()).toContain(`the database folder ${join(dir, 'data-early')} was left in place`);
     } finally {
       killGroup(run.child.pid!);
     }
     const again = start(port, 'early');
     try {
-      expect(await waitUp(port), again.output()).toBe(true);
-      again.child.kill('SIGINT');
-      expect(await again.exit).toBe(0);
+      expect(await again.exit).not.toBe(0);
+      expect(again.output()).toContain(`remove ${join(dir, 'data-early')} to start afresh`);
+      expect(existsSync(join(dir, 'data-early', 'pg', 'PG_VERSION'))).toBe(true);
     } finally {
       killGroup(again.child.pid!);
     }
@@ -436,7 +442,7 @@ describe('one way to stop', () => {
     }
   }, 600_000);
 
-  it('a second signal while the early stop runs is ignored, and the data directory goes only after postgres has exited', async () => {
+  it('a second signal while the early stop runs is ignored, and the database folder stays after postgres has exited', async () => {
     const run = start(await freePort(), 'twice');
     const pidFile = join(dir, 'data-twice', 'pg', 'postmaster.pid');
     try {
@@ -448,7 +454,7 @@ describe('one way to stop', () => {
       expect(await run.exit).toBe(0);
       expect(run.output()).toContain('ignored: the stop is already running');
       expect(alive(pid)).toBe(false);
-      expect(existsSync(join(dir, 'data-twice', 'pg'))).toBe(false);
+      expect(existsSync(join(dir, 'data-twice', 'pg', 'PG_VERSION'))).toBe(true);
     } finally {
       killGroup(run.child.pid!);
     }
