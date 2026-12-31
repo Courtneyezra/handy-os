@@ -502,6 +502,20 @@ export function knowledgeGapTopic(input: {
   return null;
 }
 
+/** What a draft's question must never carry: a postcode, an email address or a phone number. */
+const RE_PERSONAL = /\b[a-z]{1,2}\d[a-z\d]?\s*\d[a-z]{2}\b|\S+@\S+|\+?\d[\d\s-]{8,}\d/i;
+
+/**
+ * A question the agent flagged as a business question (`asked`) that no topic names still becomes a
+ * draft for Ben (K4, HAO-952 part 6), in the agent's own note of it and under "other", so the list
+ * learns every question the desk could not answer. A note carrying a postcode or contact detail adds nothing.
+ */
+function askedGap(note: string | undefined): { topic: KbTopic; question: string } | null {
+  const question = note?.replace(/\s+/g, ' ').trim().slice(0, 300);
+  if (!question || RE_PERSONAL.test(question)) return null;
+  return { topic: 'other', question };
+}
+
 /** A review item for Ben in his own words (the seed's staff-change note): no customer gap, so not keyed on a topic. */
 async function recordReviewItem(
   scope: BusinessScope,
@@ -533,11 +547,11 @@ async function recordReviewItem(
  */
 export async function recordKnowledgeGap(
   scope: BusinessScope,
-  input: { question: string; note?: string },
+  input: { question: string; note?: string; asked?: boolean },
   by: Actor,
   at: Date = new Date(),
 ): Promise<{ added: boolean }> {
-  const gap = knowledgeGapTopic(input);
+  const gap = knowledgeGapTopic(input) ?? (input.asked ? askedGap(input.note) : null);
   if (!gap) return { added: false };
   const question = gap.question;
   const same = (

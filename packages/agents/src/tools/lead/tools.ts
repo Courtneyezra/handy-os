@@ -116,7 +116,7 @@ import { linkIsUsable } from './types';
 import { pageSentenceList, pageStartDay, quotePageSentences } from './quote-page';
 import { nameAgain, ownToAnswer, unsureOfVideo, WHO_PRICED_SENTENCE, whoPricedAsked } from './own-to-answer';
 import { namesReading } from '../../turn/reply-style';
-import { repeatedPhrasing } from './repeats';
+import { repeatedPhrasing, saidOnceAlready } from './repeats';
 import { newBuildOf, scopingBriefOf } from './new-build';
 
 /** What the lead is told when it would hand Ben what is its own to answer (the founder, 26 Nov 2026). */
@@ -2620,14 +2620,19 @@ const stageReply: (
     const phrasing =
       safety || ctx.state.rephrase
         ? null
-        : repeatedPhrasing(c.thread, text, [
+        : (saidOnceAlready(
+            c.thread,
+            text,
+            cited.map((key) => known.find((entry) => entry.key === key)!.words),
+          ) ??
+          repeatedPhrasing(c.thread, text, [
             ...approvedWords,
             ...(approvedPaymentSentence ? [approvedPaymentSentence] : []),
             ...(ctx.state.quotePageSentences ?? []),
             ...(ctx.state.heldUntilSentence ? [ctx.state.heldUntilSentence] : []),
             ...(ctx.state.pricedBySentence ? [ctx.state.pricedBySentence] : []),
             ...bubblesOf(text).filter((bubble) => isCallInvitation(bubble)),
-          ]);
+          ]));
     // The price-on-its-way reply of an unnamed customer asks the name (the captain's answer on HAO-656's
     // review, F9). The step line asks for it, but a model can still send the reply without it, so that
     // is nudged once like phrasing: the reply is staged and goes as it is unless replaced, so the
