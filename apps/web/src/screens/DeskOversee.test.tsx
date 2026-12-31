@@ -64,11 +64,58 @@ const view: ScreenView = {
   ],
 };
 
+const JOB_WORK = {
+  id: JOB,
+  kind: 'job' as const,
+  title: 'Fit a new kitchen tap',
+  person: 'Priya Test',
+  place: 'NG1',
+  skill: 'quoted' as const,
+  state: 'waiting' as const,
+  lastUpdate: '2026-12-30T10:00:00.000Z',
+  nextStep: 'Review the quote',
+  dueLabel: 'Promised for Thu 31 Dec, 10:00',
+  closes: 'The card is resolved',
+  doneBy: 'Handy sent a message, Wed 30 Dec, 09:00',
+  nextHolder: 'Handy · quote',
+  steps: [],
+  lead: {
+    overview: ['2 messages: 1 from the customer, 1 from Handy.', 'Asked: “Can you fit a tap?”'],
+    stage: 'quoted' as const,
+  },
+  receipt: { label: 'Accepted by the whatsapp provider; delivery not confirmed', delivered: false },
+};
+const OTHER_WORK = {
+  ...JOB_WORK,
+  id: CHAT,
+  kind: 'chat' as const,
+  title: 'Conversation',
+  person: 'Sam Test',
+  place: 'NG7',
+  skill: 'scoping' as const,
+  state: 'needs_person' as const,
+  nextStep: 'Call the customer back',
+  lead: null,
+  receipt: null,
+};
+const work = {
+  business: BUSINESS,
+  activeSkills: ['scoping' as const, 'quoted' as const],
+  needsPerson: 1,
+  items: [JOB_WORK, OTHER_WORK],
+};
+
 const open = async () => {
+  sessionStorage.clear();
   renderApp({
     at: '/desk/oversee',
-    answers: { ...answer('me', meAs('operator')), ...answer('deskOversee', view) },
+    answers: {
+      ...answer('me', meAs('operator')),
+      ...answer('deskOversee', view),
+      ...answer('deskOverseeWork', work),
+    },
   });
+  await userEvent.click(await screen.findByRole('button', { name: 'Commitments' }));
   return screen.findByRole('list', { name: 'Commitments' });
 };
 
@@ -104,4 +151,49 @@ it('filters into Needs a person, Waiting on others and Closed, and counts each',
   await userEvent.click(pick(/^Closed 1$/));
   expect(list).toHaveTextContent('Decide the refund');
   expect(pick(/^Closed 1$/)).toHaveAttribute('aria-pressed', 'true');
+});
+
+it('lists the work by skill with counts, searches and filters, and keeps the chosen record on return', async () => {
+  sessionStorage.clear();
+  const mount = () =>
+    renderApp({
+      at: '/desk/oversee',
+      answers: {
+        ...answer('me', meAs('operator')),
+        ...answer('deskOversee', view),
+        ...answer('deskOverseeWork', work),
+      },
+    });
+  const first = mount();
+  const list = await screen.findByRole('list', { name: 'Work' });
+  expect(screen.getByLabelText('Skills and workload')).toHaveTextContent(
+    '2 active skills · 1 job needs a person',
+  );
+  expect(within(list).getAllByRole('listitem')).toHaveLength(2);
+
+  await userEvent.type(screen.getByRole('searchbox', { name: 'Search by job, name or place' }), 'ng7');
+  expect(within(list).getAllByRole('listitem')).toHaveLength(1);
+  await userEvent.clear(screen.getByRole('searchbox', { name: 'Search by job, name or place' }));
+  await userEvent.selectOptions(screen.getByLabelText('Filter by skill'), 'quoted');
+  expect(within(list).getAllByRole('listitem')).toHaveLength(1);
+
+  await userEvent.click(within(list).getByRole('button', { name: /Fit a new kitchen tap/ }));
+  const record = screen.getByRole('region', { name: 'Work record' });
+  expect(within(record).getByRole('link', { name: 'Fit a new kitchen tap' })).toHaveAttribute(
+    'href',
+    `/jobs/${JOB}`,
+  );
+  expect(within(record).getByRole('list', { name: 'Conversation overview' })).toHaveTextContent(
+    'Asked: “Can you fit a tap?”',
+  );
+  expect(
+    within(record).getByRole('list', { name: 'Stage overview' }).querySelector('[aria-current]'),
+  ).toHaveTextContent('Quoted');
+  expect(record).toHaveTextContent('Accepted by the whatsapp provider; delivery not confirmed');
+
+  first.unmount();
+  mount();
+  const again = await screen.findByRole('region', { name: 'Work record' });
+  expect(again).toHaveTextContent('Fit a new kitchen tap');
+  expect(screen.getByLabelText('Filter by skill')).toHaveValue('quoted');
 });

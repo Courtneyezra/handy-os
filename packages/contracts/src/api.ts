@@ -70,6 +70,7 @@ import {
 } from './settings';
 import { CAPABILITIES, ROLES, type Capability } from './roles';
 import { ScreenView } from './screen-view';
+import { OverseeWork } from './oversee-work';
 import { EvalScoreboardView } from './api-eval-scoreboard';
 import { OPS_INSIGHT_ROUTES } from './api-ops-insight';
 import { OPS_LADDER_ROUTES } from './api-ops-ladder';
@@ -5251,6 +5252,8 @@ export const API_ROUTES = {
    * given none.
    */
   deskOversee: { path: '/v1/desk/oversee', anyOf: ['desk.view_all'], response: ScreenView },
+  /** Oversee's work by skill: the same commitments grouped by job, conversation or visit, with each skill's last and next step. */
+  deskOverseeWork: { path: '/v1/desk/oversee/work', anyOf: ['desk.view_all'], response: OverseeWork },
   deskJobMoney: {
     path: '/v1/desk/jobs/:jobId/money',
     anyOf: ['desk.view_all'],
