@@ -8,6 +8,7 @@
 import { randomUUID, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import type { Server as HttpServer } from 'node:http';
+import type { Socket } from 'node:net';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { serve } from '@hono/node-server';
@@ -785,7 +786,7 @@ const handleBench = async (request: Request): Promise<Response> => {
 };
 const server = early ? early.serveWith(fetchBench) : serve({ hostname: HOST, port: PORT, fetch: fetchBench });
 /** Responses begun and not yet finished writing, per connection: a connection with none is idle. */
-const pendingResponses = new Map<import('node:net').Socket, number>();
+const pendingResponses = new Map<Socket, number>();
 if (PLAYGROUND) {
   const listening = server as HttpServer;
   listening.on('connection', (socket) => {
