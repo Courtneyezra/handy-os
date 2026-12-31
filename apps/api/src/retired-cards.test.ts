@@ -56,7 +56,7 @@ async function read(path: string) {
       now: () => NOW,
       clerkWebhookSigningSecret: null,
       provider: createStubAuthProvider({
-        ben: { provider: 'clerk', subject: 'user_ben', expiresAt: new Date('2026-12-31T00:00:00Z') },
+        ben: { provider: 'clerk', subject: 'user_ben', expiresAt: new Date(NOW.getTime() + 86_400_000) },
       }),
     },
   });
