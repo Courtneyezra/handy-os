@@ -21,11 +21,18 @@
  * the quiet-enquiry follow-up relies on the soft opt-in; the outbound gate reads both.
  */
 import { randomUUID } from 'node:crypto';
-import type { Actor, Channel, ConsentScope, OutboundPurpose, StopLiftReason } from '@handy-os/contracts';
+import type {
+  Actor,
+  Channel,
+  ConsentScope,
+  OutboundPurpose,
+  ReminderOfferVia,
+  StopLiftReason,
+} from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { and, asc, desc, eq, gt, isNull } from 'drizzle-orm';
 
-const { consents, partyIdentifiers, settings } = schema;
+const { consents, events, partyIdentifiers, settings } = schema;
 
 export interface OptOut {
   consentId: string;
@@ -305,6 +312,47 @@ export async function optOutBarring(
 ): Promise<OptOut | null> {
   const live = await optOutsOfParty(scope, partyId);
   return live.find((o) => optOutCovers(o.scope, purpose, sender)) ?? null;
+}
+
+// ---------------------------------------------------------------- the reminder opt-out offer
+
+/**
+ * Whether the party was ever offered a way to refuse quote reminders. A reminder is marketing sent
+ * under the soft opt-in, which needs a simple refusal offered when the number was taken (PECR reg 22;
+ * HAO-1956), so a party with no offer on record never gets one.
+ */
+export async function reminderOptOutOffered(scope: BusinessScope, partyId: string): Promise<boolean> {
+  const [offered] = await scope.tx
+    .select({ id: events.id })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.subjectId, partyId),
+        eq(events.type, 'reminder.opt_out_offered'),
+      ),
+    )
+    .limit(1);
+  return !!offered;
+}
+
+/** Record the offer once per party; a second offer, by any route, writes nothing. True when it was written. */
+export async function recordReminderOptOutOffer(
+  scope: BusinessScope,
+  offer: { partyId: string; via: ReminderOfferVia; by: Actor; channel?: Channel; at?: Date },
+): Promise<boolean> {
+  if (await reminderOptOutOffered(scope, offer.partyId)) return false;
+  await appendEvent(scope, {
+    type: 'reminder.opt_out_offered',
+    actor: offer.by,
+    subjectId: offer.partyId,
+    payload: { via: offer.via },
+    idempotencyKey: `reminder.opt_out_offered:${offer.partyId}`,
+    partyId: offer.partyId,
+    ...(offer.channel ? { channel: offer.channel } : {}),
+    ...(offer.at ? { occurredAt: offer.at } : {}),
+  });
+  return true;
 }
 
 // ---------------------------------------------------------------- marketing consent

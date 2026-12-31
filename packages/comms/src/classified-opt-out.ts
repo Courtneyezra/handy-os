@@ -9,7 +9,7 @@ export async function recordClassifiedOptOut(
   input: {
     partyId: string;
     turnIds: readonly string[];
-    kind: 'call_only' | 'all_contact' | 'calls_allowed';
+    kind: 'call_only' | 'all_contact' | 'calls_allowed' | 'marketing_only';
     at?: Date;
   },
 ): Promise<boolean> {
@@ -45,14 +45,15 @@ export async function recordClassifiedOptOut(
       partyId: source.partyId,
       channel: source.channel,
       turnId,
-      scope: input.kind === 'all_contact' ? 'all' : 'call',
+      scope: input.kind === 'all_contact' ? 'all' : input.kind === 'marketing_only' ? 'marketing' : 'call',
       by: partyActor(source.partyId),
     });
     if (recorded.obsolete) continue;
     current = true;
     // A preference is confirmed when it is newly recorded; a stop once, whoever recorded it first
     // (the inbound STOP keyword records it before this reading does): the captain's Q15 line.
-    if (input.kind === 'all_contact' || recorded.recorded) {
+    // A refusal of reminders is not confirmed by a fixed line: the desk answers the customer's words.
+    if (input.kind === 'all_contact' || (recorded.recorded && input.kind !== 'marketing_only')) {
       const contact = await conversationControl(scope, source.conversationId);
       const [job] = source.jobId
         ? await scope.tx

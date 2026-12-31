@@ -60,7 +60,7 @@ import { COMMUNICATION_SYSTEM, FakeModelClient, type ModelClient } from '@handy-
 import { routerReading } from '@handy-os/agents/testing';
 import { openConversation } from '@handy-os/desk/testing';
 import { PresentationDirectives } from '@handy-os/contracts';
-import { addIdentifier, recordOptOut } from '@handy-os/identity';
+import { addIdentifier, recordOptOut, recordReminderOptOutOffer } from '@handy-os/identity';
 import { createFakePaymentProvider } from '@handy-os/money';
 import { assignByOperator } from '@handy-os/orchestration';
 import {
@@ -261,8 +261,21 @@ async function newJob(customerPartyId: string) {
   });
 }
 
-/** A job of this customer's, priced through the engine and approved as Handy's price. */
-async function approvedQuote(customerPartyId: string, minutes = 60) {
+/**
+ * A job of this customer's, priced through the engine and approved as Handy's price. The customer was
+ * offered the refusal of reminders when they first wrote, as the desk's first reply does, unless
+ * `offered` is false: a chat begun before the offer existed (HAO-1956).
+ */
+async function approvedQuote(customerPartyId: string, minutes = 60, offered = true) {
+  if (offered)
+    await withBusiness(t.db, business, (scope) =>
+      recordReminderOptOutOffer(scope, {
+        partyId: customerPartyId,
+        via: 'desk_reply',
+        by: systemActor('desk'),
+        channel: 'whatsapp',
+      }),
+    );
   const jobId = await newJob(customerPartyId);
   return withBusiness(t.db, business, async (scope) => {
     await priceTestJob(scope, jobId, minutes);
@@ -481,8 +494,33 @@ const words = {
   call: (greeting: string, link: string) =>
     `${greeting}, if it would help to talk your quote through, just reply here and we'll give you a ring.\n\n👉 See your quote: ${link}`,
   second: (greeting: string, link: string) =>
-    `${greeting}, your quote's still there whenever you're ready. Just reply if you need us.\n\n👉 See your quote: ${link}`,
+    `${greeting}, your quote's still there whenever you're ready. Just reply if you need us.\n\n👉 See your quote: ${link}\n\nWe may send you a reminder about your quote. If you'd rather we didn't, just reply NO REMINDERS.`,
 };
+
+// HAO-1956 (the captain's route "offer the opt-out when we take the number"): the day-3 reminder and the
+// second follow-up read as marketing, so they go only where the refusal was offered and not taken up.
+describe('the refusal of reminders (HAO-1956)', () => {
+  const REFUSAL_LINE =
+    "We may send you a reminder about your quote. If you'd rather we didn't, just reply NO REMINDERS.";
+
+  it('sends the day-3 reminder and the second follow-up to a customer who was offered the refusal and did not take it', async () => {
+    const customer = await quotedCustomer();
+    await configureReminder(true);
+    await runUntil(at(customer.day, '12:00', 6));
+    await configureReminder(false);
+    expect((await followedUp(customer)).map((row) => row.step)).toEqual(['first', 'second', 'day_three']);
+    expect(customer.heard()[1]!.body.endsWith(REFUSAL_LINE)).toBe(true);
+  });
+
+  it('sends a chat begun before the offer existed only the first follow-up, and no reminder', async () => {
+    const customer = await quotedCustomer({ approve: (party) => approvedQuote(party, 60, false) });
+    await configureReminder(true);
+    await runUntil(at(customer.day, '12:00', 6));
+    await configureReminder(false);
+    expect((await followedUp(customer)).map((row) => row.step)).toEqual(['first']);
+    expect(customer.heard().map((m) => m.body)).toEqual([words.unopened('Hi Alex', customer.link)]);
+  });
+});
 
 describe('a quote that goes quiet', () => {
   it('is followed up two hours on and at 9 AM next day, and no more without the template', async () => {
@@ -763,7 +801,7 @@ describe('a quote sent by text', () => {
     expect(texts.map((m) => m.channel)).toEqual(['sms', 'sms', 'sms']);
     expect(texts.slice(1).map((m) => m.body)).toEqual([
       `Hi there, just checking your quote came through OK. It's all on the link, and you can book it there.\n\nSee your quote: ${link}`,
-      `Hi there, your quote's still there whenever you're ready. Just reply if you need us.\n\nSee your quote: ${link}`,
+      `Hi there, your quote's still there whenever you're ready. Just reply if you need us.\n\nSee your quote: ${link}\n\nWe may send you a reminder about your quote. If you'd rather we didn't, just reply NO REMINDERS.`,
     ]);
     expect(asked.calls).toEqual([]);
   });
@@ -1839,7 +1877,7 @@ describe('a follow-up the desk writes', () => {
     await runUntil(at(customer.day, '12:00', 6));
     expect(customer.heard().map((m) => m.body)).toEqual([
       `Hi Alex, anything unclear about the quote? Just reply here and we'll help.\n\n👉 See your quote: ${customer.link}`,
-      `Hi Alex, we're here when you're ready. Just reply if you need us.\n\n👉 See your quote: ${customer.link}`,
+      `Hi Alex, we're here when you're ready. Just reply if you need us.\n\n👉 See your quote: ${customer.link}\n\nWe may send you a reminder about your quote. If you'd rather we didn't, just reply NO REMINDERS.`,
     ]);
     expect(await variantsOf(customer)).toEqual([
       ['first', 'desk_written'],

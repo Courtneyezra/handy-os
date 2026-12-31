@@ -1,4 +1,5 @@
 /** The quote form on the home page. */
+import { REMINDER_OPT_OUT_LABEL } from '@handy-os/contracts';
 import { escapeHtml } from '../html';
 
 export const field = (label: string, input: string): string =>
@@ -8,6 +9,14 @@ export const field = (label: string, input: string): string =>
 export const HONEYPOT =
   '<div aria-hidden="true" style="position:absolute;left:-10000px;top:auto;width:1px;height:1px;overflow:hidden"><label>Leave this empty<input type="text" name="hp" tabindex="-1" autocomplete="off"></label></div>';
 
+/** The unticked box under the phone number: the forms script sends it as `noReminders`, ticked or not. */
+export const REMINDER_OPT_OUT_BOX = `<label class="field" style="grid-auto-flow:column;justify-content:start;align-items:center;gap:10px"><input type="checkbox" name="noReminders" style="width:auto"><span>${escapeHtml(REMINDER_OPT_OUT_LABEL)}</span></label>`;
+
+/** The quote form's note: the details are also used for the reminder the box above it can refuse. */
+export const QUOTE_PRIVACY_NOTE =
+  '<p class="form-note">We use what you send to reply, do the job and remind you about your quote. <a href="/privacy">Privacy</a></p>';
+
+/** The note on a form that never leads to a quote, so never to a reminder. */
 export const PRIVACY_NOTE =
   '<p class="form-note">We use what you send only to reply and do the job. <a href="/privacy">Privacy</a></p>';
 
@@ -19,11 +28,12 @@ ${field('What needs doing?', '<textarea name="message" rows="4" maxlength="4000"
 ${field('Postcode', '<input name="postcode" autocomplete="postal-code" maxlength="12">')}
 ${field('Your name', '<input name="name" autocomplete="name" maxlength="120">')}
 ${field('Mobile number', '<input name="phone" type="tel" autocomplete="tel" maxlength="40">')}
+${REMINDER_OPT_OUT_BOX}
 ${field('Email', '<input name="email" type="email" autocomplete="email" maxlength="254">')}
 </div>
 ${HONEYPOT}
 <button class="btn btn-amber" type="submit">Get my free quote</button>
 <p data-status role="status" class="form-status"></p>
-${PRIVACY_NOTE}
+${QUOTE_PRIVACY_NOTE}
 </form>`;
 }

@@ -3739,6 +3739,12 @@ export const FormEnquiryRequest = z.strictObject({
    * as a closed shape (`cleanTouch`); a field that is wrong is dropped, never a reason to refuse.
    */
   touch: TouchClaim.optional().catch(undefined),
+  /**
+   * The unticked box "Don't send me reminders about my quote": true when ticked, false when shown and
+   * left alone. A form that never showed the box (a page cached before it existed) leaves the field
+   * out, and records no offer, so no reminder goes to that customer.
+   */
+  noReminders: z.boolean().optional(),
   /** The hidden field a person never sees: a bot fills it in (the router's pre-filter, WP1). */
   honeypot: z.string().max(200).optional(),
   /** How long the form was open before it was sent, in milliseconds, as the page measured it. */

@@ -38,7 +38,7 @@ import {
   type CaseFile,
   type UrgencyReading,
 } from '@handy-os/desk';
-import { addressesOfParty, optOutsOfParty } from '@handy-os/identity';
+import { addressesOfParty, optOutsOfParty, reminderOptOutOffered } from '@handy-os/identity';
 import {
   BEFORE_BOOKING,
   customerWroteAfter,
@@ -151,7 +151,12 @@ export async function sendQuoteFollowUp(
   if (due.write && deps.writer && due.channel !== 'sms') {
     const written = await writeQuoteFollowUp(deps.writer, due.write);
     if (written) {
-      due.message.body = withQuoteLink(written, due.write.link, due.write.byText);
+      due.message.body = withQuoteLink(
+        written,
+        due.write.link,
+        due.write.byText,
+        due.write.line === 'second',
+      );
       variant = 'desk_written';
     }
   }
@@ -396,6 +401,9 @@ async function followUpDue(
   if (await handedBackSince(scope, anchor.conversationId, payload, anchor.at)) return null;
 
   if ((await optOutsOfParty(scope, partyId)).some((optOut) => optOut.scope !== 'call')) return null;
+  // The day-3 reminder and the second follow-up read as marketing: they go only where the refusal was
+  // offered when the number was taken (HAO-1956), never to a chat begun before it was.
+  if (step !== 'first' && !(await reminderOptOutOffered(scope, partyId))) return null;
   const conversation = await conversationOf(scope, partyId);
   if (conversation?.control === 'human' || conversation?.humanHoldsThread) return null;
   // The gate's own reading of a handyman holding the thread, so a quote given back to the desk is followed up.

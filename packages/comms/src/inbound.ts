@@ -54,6 +54,7 @@ import {
   partyArrivedFrom,
   recordFirstTouch,
   recordOptOut,
+  recordReminderOptOutOffer,
   type Address,
   type PartyIdentifier,
 } from '@handy-os/identity';
@@ -610,6 +611,8 @@ export interface FormEnquiry {
   postcode?: string | null;
   /** The offer key the page named; kept only if that offer is live (`InboundDeps.offerOf`). */
   offer?: string | null;
+  /** The reminder opt-out box: true ticked, false shown and left; undefined when the form never showed it. */
+  noReminders?: boolean;
   /** Where the customer first landed and the tags they came with; checked by `cleanTouch` before it is kept. */
   touch?: unknown;
   /** The bot check's signals (`formBotReason`): the hidden field, and how long the form was open. */
@@ -691,6 +694,25 @@ export async function receiveForm(
         ? await deps.offerOf(scope, { channel: 'form', body: form.message, offer: form.offer ?? null }, at)
         : null,
     });
+    // The box's two states both record that the refusal was offered; only a ticked one refuses.
+    if (form.noReminders !== undefined) {
+      await recordReminderOptOutOffer(scope, {
+        partyId: from!.partyId,
+        via: 'form',
+        by: INTAKE,
+        channel: 'form',
+        at,
+      });
+      if (form.noReminders)
+        await recordOptOut(scope, {
+          identifierId: from!.identifierId,
+          partyId: from!.partyId,
+          scope: 'marketing',
+          channel: 'form',
+          turnId: turn.turnId,
+          by: partyActor(from!.partyId),
+        });
+    }
     return { outcome: 'recorded', ...turn, partyId: from!.partyId, newParty, optOut: null };
   });
 }

@@ -77,6 +77,8 @@ export {
   optOutsOfParty,
   recordMarketingConsent,
   recordOptOut,
+  recordReminderOptOutOffer,
+  reminderOptOutOffered,
   recordCallConsent,
   newerCallPreference,
   withdrawMarketingConsent,

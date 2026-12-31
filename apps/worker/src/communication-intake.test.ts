@@ -30,6 +30,7 @@ import {
 } from '@handy-os/db/testing';
 import {
   PREFERENCE_CONFIRMATIONS,
+  REMINDER_OPT_OUT_LINE,
   STOP_RESUME_QUESTION,
   UNSURE_STOP_QUESTION,
   partyActor,
@@ -545,6 +546,55 @@ it('bypasses the model for an exact carrier keyword even with production intake 
   ]);
 });
 
+// HAO-1956: a refusal of reminders is a marketing-only opt-out, read in code and never a stop.
+it.each(['NO REMINDERS', "Please don't send me any more reminders"])(
+  'records %j as a marketing-only opt-out, with no model reading and no bar on service messages',
+  async (body) => {
+    const source = await inbound('whatsapp', body);
+    const client = clientFor('all_contact', 1);
+    await run(client, { caseRouter: true });
+    expect(
+      client.calls.some((call) => call.user.includes(body) && call.system === COMMUNICATION_SYSTEM),
+    ).toBe(false);
+    expect(await consents(source.partyId)).toEqual([
+      { scope: 'marketing', channel: 'whatsapp', recorded_from_turn_id: source.turnId },
+    ]);
+    expect(
+      await withBusiness(db.db, business, (scope) =>
+        optOutBarring(scope, source.partyId, 'service_reply', { channel: 'whatsapp' }),
+      ),
+    ).toBeNull();
+    expect(
+      await withBusiness(db.db, business, (scope) =>
+        optOutBarring(scope, source.partyId, 'marketing', { channel: 'whatsapp' }),
+      ),
+    ).not.toBeNull();
+  },
+);
+
+it('ends the desk’s first reply in a new chat with the refusal line, once, and not a later reply', async () => {
+  const first = await says(
+    'Can you fix my leaking tap?',
+    undefined,
+    clientFor('none', 1, 'I can help with the leaking tap. Is it dripping from the spout or the base?'),
+  );
+  expect(sentTo(first.phone)).toEqual([
+    'I can help with the leaking tap. Is it dripping from the spout or the base?',
+    REMINDER_OPT_OUT_LINE,
+  ]);
+  await says(
+    'It drips from the base.',
+    first.phone,
+    clientFor('none', 1, 'Thanks, that helps. Could you send a photo of it?'),
+  );
+  expect(sentTo(first.phone).filter((body) => body === REMINDER_OPT_OUT_LINE)).toHaveLength(1);
+  expect(
+    await db.admin(`select 1 from events where subject_id = $1 and type = 'reminder.opt_out_offered'`, [
+      first.partyId,
+    ]),
+  ).toHaveLength(1);
+});
+
 it.each(['STOP!', 'Unsubscribe.'])(
   'classifies punctuated %s and asks about an uncertain stop, with no card',
   async (body) => {
@@ -884,10 +934,11 @@ it('lifts a pending STOP recovery on YES without consulting a failing communicat
 it('lifts the stop when the answer to its question is a clear yes, and the desk answers again', async () => {
   // A customer the desk was answering: the thread goes back to it once the stop is lifted.
   const stop = await says('Can you clear my gutters?');
-  expect(sentTo(stop.phone)).toEqual(['What work do you need?']);
+  // The first reply to a new customer ends with the refusal of reminders, as a message of its own (HAO-1956).
+  expect(sentTo(stop.phone)).toEqual(['What work do you need?', REMINDER_OPT_OUT_LINE]);
   await says('STOP', stop.phone);
   await says('Sorry, my son sent that. Can you still quote for the gutters?', stop.phone);
-  expect(sentTo(stop.phone).slice(1)).toEqual([STOP_LINE, STOP_RESUME_QUESTION]);
+  expect(sentTo(stop.phone).slice(2)).toEqual([STOP_LINE, STOP_RESUME_QUESTION]);
   // A sure stop is honoured with no card.
   expect(await openCards(stop.conversationId)).toEqual([]);
   const answer = 'No problem at all, thanks for letting us know.';
@@ -912,7 +963,7 @@ it('lifts the stop when the answer to its question is a clear yes, and the desk 
     (await withBusiness(db.db, business, (scope) => conversationControl(scope, stop.conversationId))).control,
   ).not.toBe('human');
   // Messages flow again: the yes is answered as normal.
-  expect(sentTo(stop.phone).slice(3)).toEqual([answer]);
+  expect(sentTo(stop.phone).slice(4)).toEqual([answer]);
 });
 
 // The sweep of 5 Nov 2026 (s011): the customer answered the stop's question with a long yes and a
@@ -922,7 +973,7 @@ it('lifts the stop on a wordy yes that comes with a second message', async () =>
   const stop = await says('Can you put my TV on the wall?');
   await says('Stop', stop.phone);
   await says('So sorry, that was sent by mistake!', stop.phone);
-  expect(sentTo(stop.phone).slice(1)).toEqual([STOP_LINE, STOP_RESUME_QUESTION]);
+  expect(sentTo(stop.phone).slice(2)).toEqual([STOP_LINE, STOP_RESUME_QUESTION]);
   await inbound(
     'whatsapp',
     'Yes, please, I would very much like to keep going with getting my TV on the wall. Sorry again for the confusion.',
@@ -932,7 +983,7 @@ it('lifts the stop on a wordy yes that comes with a second message', async () =>
   await says('It is a 55 inch TV and the wall is brick.', stop.phone, clientFor('none', 1, answer));
   expect(await liveStops(stop.partyId)).toEqual([]);
   // Messages flow again: both are answered as normal.
-  expect(sentTo(stop.phone).slice(3)).toEqual([answer]);
+  expect(sentTo(stop.phone).slice(4)).toEqual([answer]);
 });
 
 it('keeps the stop when the answer is not a clear yes, and a later yes changes nothing', async () => {

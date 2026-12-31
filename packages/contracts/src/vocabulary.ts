@@ -219,6 +219,10 @@ export type MaskedSessionCloseReason = (typeof MASKED_SESSION_CLOSE_REASONS)[num
 export const CONSENT_KINDS = ['opt_out', 'consent'] as const;
 export type ConsentKind = (typeof CONSENT_KINDS)[number];
 
+/** Where the reminder opt-out was offered: the desk's first reply in a chat, or a web form's unticked box. */
+export const REMINDER_OFFER_VIAS = ['desk_reply', 'form'] as const;
+export type ReminderOfferVia = (typeof REMINDER_OFFER_VIAS)[number];
+
 export const CONSENT_SCOPES = ['marketing', 'all', 'call'] as const;
 export type ConsentScope = (typeof CONSENT_SCOPES)[number];
 

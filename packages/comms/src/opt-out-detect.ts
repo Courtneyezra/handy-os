@@ -13,6 +13,33 @@ export function detectOptOut(text: string | null | undefined): OptOutMatch | nul
 }
 
 /**
+ * A refusal of reminders alone ("NO REMINDERS", "please don't send me any more reminders", "stop the
+ * reminders"), the answer to the line offered when we took the number (HAO-1956). It is a marketing-only
+ * opt-out: a booked job's messages still go, so it is read apart from `detectOptOut`'s stop. A message
+ * that names no refusal beside "reminder" ("thanks for the reminder", "remind me tomorrow") is none.
+ */
+const REMINDER = String.raw`(?:(?:any|the|these|those|a|your)\s+)?(?:(?:more|further|other)\s+)?reminders?`;
+const REFUSES_REMINDERS = new RegExp(
+  [
+    String.raw`^(?:please\s+)?no(?:\s+more)?\s+reminders?(?:\s+(?:please|thanks|thank you))?$`,
+    String.raw`\bno(?:\s+more)?\s+reminders?\s+(?:please|thanks|thank you)\b`,
+    String.raw`\b(?:stop|cancel)\s+(?:(?:sending|texting|messaging)\s+)?(?:me\s+)?${REMINDER}`,
+    String.raw`\b(?:don'?t|do not|dont|never|no need to)\s+(?:send|text|message|whatsapp|give|bother)\s+(?:me\s+)?${REMINDER}`,
+    String.raw`\bi\s+(?:don'?t|do not|dont)\s+(?:want|need)\s+${REMINDER}`,
+  ].join('|'),
+);
+
+export function detectReminderRefusal(text: string | null | undefined): boolean {
+  const said = (text ?? '')
+    .toLowerCase()
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/[^a-z0-9'\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return REFUSES_REMINDERS.test(said);
+}
+
+/**
  * A stop put off or made conditional ("Can you stop with the messages for now, I'll be in touch when
  * I've decided"): never a sure stop, whatever a model reads, so it is asked about once (ruling 277;
  * the captain's Q16 b). The live runs of 26 and 27 Oct 2026 confirmed it as a stop.
