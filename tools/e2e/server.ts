@@ -54,6 +54,7 @@ import {
   setBusinessReviews,
   setContractorProfile,
   setHeroImage,
+  syncCommitments,
 } from '@handy-os/orchestration';
 import { createHash, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
@@ -497,6 +498,11 @@ if (process.env.HANDY_E2E_OFFER_PARITY === '1') {
 // The desk's live stream, fed as production feeds it: from the database's own notices.
 const liveHub = createNoticeHub();
 let liveDown = false;
+// What the worker's sweep does on its clock: the desk's cards become the commitments Oversee reads. The
+// fixture's cards are from October, before the record's own start, so the sweep is told to take them all.
+await withBusiness(database.db, business, (scope) =>
+  syncCommitments(scope, now(), { activeFrom: new Date(0) }),
+);
 await listenOn(database, EVENT_CHANNEL, (payload) => {
   const notice = parseNotice(payload);
   if (notice) liveHub.publish(notice);
