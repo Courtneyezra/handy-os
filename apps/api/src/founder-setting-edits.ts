@@ -79,6 +79,7 @@ import {
   loadServiceOptionsConfig,
   loadWelcomeGiftConfig,
   setPricingSetting,
+  loadDatePricesConfig,
   setQuotingSetting,
   tvMountMinimumPence,
 } from '@handy-os/quoting';
@@ -1076,6 +1077,39 @@ const growthDrafts: Editable<'growth_drafts'> = {
   },
 };
 
+const datePrices: Editable<'date_prices'> = {
+  async current(scope) {
+    const config = await loadDatePricesConfig(scope);
+    return { enabled: config.mode === 'busy_quiet', killed: config.killed };
+  },
+  check: () => [],
+  changes: (before, after) => [
+    ...changed('Busy and quiet date prices', before.enabled ? 'On' : 'Off', after.enabled ? 'On' : 'Off'),
+    ...changed('Stop new date prices', before.killed ? 'Stopped' : 'Not stopped', after.killed ? 'Stopped' : 'Not stopped'),
+  ],
+  async effects(_scope, edit) {
+    return {
+      quotes: [],
+      notes:
+        edit.enabled && !edit.killed
+          ? [
+              'Each Pick a Day date of a new quote can move from minus 5% to plus 10% of the labour, 30 pounds at most, by how full the handymen who could take the job already are.',
+              'Never below the contribution floor, never on a price already quoted or paid, and not for customers in the standard-price group. A handyman’s pay does not change.',
+            ]
+          : ['No new date price is written. Prices already frozen on a quote stay as quoted.'],
+    };
+  },
+  async apply(scope, edit, by, reason) {
+    await setQuotingSetting(
+      scope,
+      'quoting.date_prices',
+      { mode: edit.enabled ? 'busy_quiet' : 'off', killed: edit.killed },
+      by,
+      reason,
+    );
+  },
+};
+
 const EDITABLE: { [K in FounderSettingEditId]: Editable<K> } = {
   price_card: priceCard,
   date_options: dateOptions,
@@ -1096,6 +1130,7 @@ const EDITABLE: { [K in FounderSettingEditId]: Editable<K> } = {
   call_offer: callOffer,
   quote_call: quoteCall,
   growth_drafts: growthDrafts,
+  date_prices: datePrices,
   ring_line: ringLine,
 };
 

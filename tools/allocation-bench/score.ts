@@ -59,6 +59,8 @@ export interface DayChanges {
   extraRetimed: number;
   routeBandsPence: number;
   flexibleSavingsPence: number;
+  datePricesPence: number;
+  datePriceOffers: number;
   /** Visits that ended well before the diary said, in the world; whether or not anyone used the time. */
   earlyFinishes: number;
   gapsOffered: number;
@@ -109,6 +111,8 @@ export const noChanges = (): DayChanges => ({
   extraRetimed: 0,
   routeBandsPence: 0,
   flexibleSavingsPence: 0,
+  datePricesPence: 0,
+  datePriceOffers: 0,
   earlyFinishes: 0,
   gapsOffered: 0,
   gapsFilled: 0,
@@ -197,6 +201,10 @@ export interface Scores {
   extraWindowsBroken: number;
   routeBandsPounds: number;
   flexibleSavingsPounds: number;
+  /** The busy and quiet date prices the paid bookings carried, net of quiet discounts. */
+  datePricesPounds: number;
+  /** Customers whose offered dates carried at least one busy or quiet price: a variant nobody was shown cannot be judged. */
+  datePriceOffers: number;
   jobsOnQuietDaysShare: number | null;
   earlyFinishes: number;
   gapsOffered: number;
@@ -328,6 +336,8 @@ export function score(outcome: Outcome, period: { start: string; weeks: number }
     extraLaterRetimed: changes.extraRetimed,
     routeBandsPounds: round(changes.routeBandsPence / 100)!,
     flexibleSavingsPounds: round(changes.flexibleSavingsPence / 100)!,
+    datePricesPounds: round(changes.datePricesPence / 100)!,
+    datePriceOffers: changes.datePriceOffers,
     jobsOnQuietDaysShare: jobsDriven
       ? Math.round((10_000 * new Set(lone.flat().map((visit) => visit.jobIndex)).size) / jobsDriven) / 10_000
       : null,

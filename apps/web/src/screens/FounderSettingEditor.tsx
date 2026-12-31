@@ -140,6 +140,8 @@ function initialForm(id: FounderSettingEditId, edit: unknown): Form {
     fields.threshold = asPounds(e.thresholdPence);
   } else if (id === 'quote_call') {
     flags.enabled = (edit as FounderSettingEdit<'quote_call'>).enabled;
+  } else if (id === 'date_prices') {
+    Object.assign(flags, edit as FounderSettingEdit<'date_prices'>);
   } else if (id === 'growth_drafts') {
     flags.enabled = (edit as FounderSettingEdit<'growth_drafts'>).enabled;
   } else if (id === 'ring_line') {
@@ -286,6 +288,7 @@ function valueOf(id: FounderSettingEditId, edit: unknown, { fields, flags }: For
     return all({ policy: fields.policy, thresholdPence: threshold }, [threshold]);
   }
   if (id === 'quote_call') return { enabled: flags.enabled ?? false };
+  if (id === 'date_prices') return { enabled: flags.enabled ?? false, killed: flags.killed ?? false };
   if (id === 'growth_drafts') return { enabled: flags.enabled ?? false };
   if (id === 'ring_line') {
     const line = toPence(fields.line!);
@@ -768,6 +771,13 @@ function Fields({
         />
         <span>Big quotes offer a call</span>
       </label>
+    );
+  if (id === 'date_prices')
+    return (
+      <>
+        {flag('enabled', 'Price each Pick a Day date by how full it is')}
+        {flag('killed', 'Stop new date prices now (prices already quoted stay)')}
+      </>
     );
   if (id === 'growth_drafts')
     return (

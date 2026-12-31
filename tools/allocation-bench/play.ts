@@ -530,9 +530,12 @@ export async function playMonth(input: {
     );
   }
 
-  /** What a day adds to the standard price: its route band and, where the day carries one, its busy or quiet price. */
-  const dayAdds = (d: { band?: { pence: number; date?: { pence: number } } }) =>
-    (d.band?.pence ?? 0) + (d.band?.date?.pence ?? 0);
+  /**
+   * What a customer weighs a day by. Without a busy or quiet price among the days it is the route band,
+   * as before; with one, the total the page shows for the day, which carries the price's rounding.
+   */
+  const dayAdds = (d: { band?: { pence: number; date?: { pence: number } }; totalPence?: number }) =>
+    d.totalPence ?? d.band?.pence ?? 0;
 
   async function book(job: PlayedJob, jobId: string, token: string): Promise<void> {
     const opened = await page(token, 'view');
@@ -546,6 +549,7 @@ export async function playMonth(input: {
     const offered = (tier ? tier.days : (picks.instant?.days ?? [])) as Array<{
       day: string;
       slots: string[];
+      totalPence?: number;
       band?: { pence: number; date?: { pence: number } };
     }>;
     const [first] = (picks.instant?.days ?? []).map((d) => d.day).sort();
@@ -564,11 +568,13 @@ export async function playMonth(input: {
       if (!started.ok) return refused('same-day booking', started);
       return pay(job, jobId, token, started);
     }
-    const days = offered
-      .filter((d) => d.day > today && d.day <= through)
-      .sort((a, b) =>
-        job.takesSoonest ? a.day.localeCompare(b.day) : dayAdds(a) - dayAdds(b) || a.day.localeCompare(b.day),
-      );
+    const inWindow = offered.filter((d) => d.day > today && d.day <= through);
+    const datePriced = inWindow.some((d) => d.band?.date);
+    if (datePriced) changes.datePriceOffers += 1;
+    const weigh = (d: (typeof inWindow)[number]) => (datePriced ? dayAdds(d) : (d.band?.pence ?? 0));
+    const days = inWindow.sort((a, b) =>
+      job.takesSoonest ? a.day.localeCompare(b.day) : weigh(a) - weigh(b) || a.day.localeCompare(b.day),
+    );
     const flexible = job.books === 'let_us_pick' && picks.instant?.flexible;
     const chosen = days[0];
     if (!flexible && !chosen) return void (outcome.noDayInWindow += 1);
@@ -596,9 +602,10 @@ export async function playMonth(input: {
     });
     if (!paid.ok) return refused('payment', paid);
     const [checkout] = await t.admin<{
-      terms: { price?: { routeBandPence?: number; discountPence?: number } };
+      terms: { price?: { routeBandPence?: number; datePricePence?: number; discountPence?: number } };
     }>('select terms from checkouts where provider_reference = $1 and status = $2', [reference, 'paid']);
     changes.routeBandsPence += checkout?.terms.price?.routeBandPence ?? 0;
+    changes.datePricesPence += checkout?.terms.price?.datePricePence ?? 0;
     changes.flexibleSavingsPence += checkout?.terms.price?.discountPence ?? 0;
     const entry = { job, jobId, token, minutes: 0 };
     booked.set(jobId, entry);

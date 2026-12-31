@@ -2443,6 +2443,8 @@ export const FOUNDER_SETTING_EDITS = {
   /** Whether the weekly run drafts pages and offers for the founder's yes. */
   growth_drafts: z.strictObject({ enabled: z.boolean() }),
   ring_line: z.strictObject({ pence: HOUSE_RULE_SETTINGS['calls.ring_line_pence'] }),
+  /** Busy and quiet prices for Pick a Day dates: off by default; the kill stops new ones and leaves frozen prices as they are. */
+  date_prices: z.strictObject({ enabled: z.boolean(), killed: z.boolean() }),
 } as const;
 export type FounderSettingEditId = keyof typeof FOUNDER_SETTING_EDITS;
 export type FounderSettingEdit<K extends FounderSettingEditId = FounderSettingEditId> = z.infer<

@@ -40,6 +40,7 @@ import { loadPaymentTerms } from '@handy-os/money';
 import { readAllocationSettings } from '@handy-os/orchestration';
 import {
   loadEmergencyRate,
+  loadDatePricesConfig,
   loadFlexConfig,
   loadPriceCard,
   loadPricingSettings,
@@ -92,6 +93,7 @@ async function statements(
   const card = await loadPriceCard(scope);
   const emergency = await loadEmergencyRate(scope);
   const flex = await loadFlexConfig(scope);
+  const datePrices = await loadDatePricesConfig(scope);
   const gift = await loadWelcomeGiftConfig(scope);
   const quotePage = await loadQuotePageConfig(scope);
   const { checkout } = quotePage;
@@ -156,6 +158,13 @@ async function statements(
         ? `Quotes of ${pounds(rules.callThresholdPence)} or more offer a call`
         : 'Quotes offer no call',
       facts: [{ label: 'Big job from', value: pounds(rules.callThresholdPence) }],
+    },
+    date_prices: {
+      summary: datePrices.killed
+        ? 'Stopped: no new date price is written; frozen prices stay'
+        : datePrices.mode === 'busy_quiet'
+          ? 'On: each new Pick a Day date moves with how full it is'
+          : 'Off: every date is the standard price plus its route charge',
     },
     growth_drafts: {
       summary:

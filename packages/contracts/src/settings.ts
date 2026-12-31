@@ -318,6 +318,13 @@ export const FOUNDER_SETTINGS: readonly FounderSettingEntry[] = [
     signer: 'founder',
   },
   {
+    id: 'date_prices',
+    group: 'prices',
+    label: 'Busy and quiet date prices',
+    keys: ['quoting.date_prices'],
+    signer: 'founder',
+  },
+  {
     id: 'quote_page',
     group: 'prices',
     label: 'Quote page checkout',
