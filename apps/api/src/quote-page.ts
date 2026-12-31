@@ -74,7 +74,6 @@ import {
   isUuid,
   JOB_STAGES,
   partyActor,
-  EARLY_START_REQUEST,
   QUOTE_PAGE_ROUTES,
   QuoteCheckoutRequest,
   QuoteConcernRequest,
@@ -209,6 +208,8 @@ import {
   tenantPicksChosenOn,
   PaidDayUnavailableError,
   pickPaidDay,
+  earlyStartFor,
+  recordEarlyStartRequest,
 } from '@handy-os/orchestration';
 import {
   completeJob as presentBalance,
@@ -2062,11 +2063,9 @@ async function startCheckout(
       commitment: inProgress?.payUrl && inProgress.expiresAt > now ? inProgress : null,
     },
   );
-  // Priority starts inside the 14-day cancellation period: only at the customer's express request
-  // (CCR reg 36), which the booking keeps with the words they were shown.
-  const priority = choice.tier === 'priority';
-  if (priority && request.startWithinCancellationPeriod !== true)
-    throw new CheckoutRefused('early_start_required');
+  // Checkout asks for no tick: the yes to an early start comes after paying (`recordEarlyStartRequest`).
+  // A page opened before that sent one for Priority, and it is kept as the version it was given under.
+  const olderPageRequest = choice.tier === 'priority' && request.startWithinCancellationPeriod === true;
   const arrival = arrivalTold(choice, request.options ?? [], request.arrivalWindow);
 
   // A payment in progress keeps its window: the same choice is that payment, any other is refused.
@@ -2110,6 +2109,10 @@ async function startCheckout(
     },
   );
   if (inProgress?.payUrl && inProgress.expiresAt > now) {
+    // A retry from an older page still carries its tick: kept as that page's version 1 unless a yes is already on file.
+    if (olderPageRequest) {
+      await recordEarlyStartRequest(scope, { jobId: standing.jobId, how: 'older_page', by }, now);
+    }
     await recordCheckoutEconomics(scope, {
       versionId: version.id,
       jobId: standing.jobId,
@@ -2136,7 +2139,7 @@ async function startCheckout(
     // Priority names no day: its places in reach go in the packer's order. A day she chose is never reordered.
     const packer = instant ? await packerSettings(scope) : null;
     const inOrder =
-      instant && !choice.flexible && priority && choice.priorityThrough
+      instant && !choice.flexible && choice.tier === 'priority' && choice.priorityThrough
         ? await orderPlacesByStrategy(scope, standing.jobId, choice.places, now, packer)
         : choice.places;
     if (instant)
@@ -2151,7 +2154,7 @@ async function startCheckout(
                 by,
                 minutes,
                 holdMinutes: (windowEnds - now.getTime()) / 60_000,
-                ...(priority ? { earlyStartRequest: EARLY_START_REQUEST } : {}),
+                ...(olderPageRequest ? { earlyStartRequest: earlyStartFor('older_page') } : {}),
                 priorityThrough: choice.priorityThrough,
                 evenings,
                 quoteVersionId: version.id,
@@ -2178,7 +2181,7 @@ async function startCheckout(
             minutes,
             holdMinutes: (windowEnds - now.getTime()) / 60_000,
             by,
-            ...(priority ? { earlyStartRequest: EARLY_START_REQUEST } : {}),
+            ...(olderPageRequest ? { earlyStartRequest: earlyStartFor('older_page') } : {}),
           },
           now,
         );

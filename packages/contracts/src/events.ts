@@ -11,6 +11,7 @@ import {
   REVIEW_TAGS,
 } from './agent-tools';
 import {
+  EARLY_START_HOWS,
   HOME_CHECK_KINDS,
   HOME_PAPER_KINDS,
   HOME_PLACE_KINDS,
@@ -823,6 +824,15 @@ export const EVENT_REGISTRY = {
     payload: z.strictObject({ step: z.enum(['on_my_way', 'arrived']) }),
   },
   /**
+   * The handyman tapped I'm here on a visit that needs the customer's early-start yes and has none:
+   * she was asked at the door and the start is held until she says yes.
+   */
+  'job.early_start_door_asked': {
+    subject: 'jobs',
+    version: 1,
+    payload: z.strictObject({ bookingId: z.uuid() }),
+  },
+  /**
    * He said he is running late. `round` counts his reports that day: a customer is told once for
    * each, and a later report replaces what an earlier one has not yet sent. `later` is how many
    * visits after this one that day it reaches.
@@ -1588,6 +1598,20 @@ export const EVENT_REGISTRY = {
     subject: 'gap_offers',
     version: 1,
     payload: z.strictObject({ jobId: id, status: z.enum(GAP_OFFER_STATUSES).exclude(['pending']) }),
+  },
+  /**
+   * The customer's yes to starting inside the 14-day cancellation period (CCR 2013, reg 36) was
+   * recorded on the claim, with the version of the words and how it came. The words and the time are
+   * on the row.
+   */
+  'job_claim.early_start_requested': {
+    subject: 'job_claims',
+    version: 1,
+    payload: z.strictObject({
+      jobId: id,
+      requestVersion: z.number().int().positive(),
+      how: z.enum(EARLY_START_HOWS),
+    }),
   },
   'job_claim.changed': {
     subject: 'job_claims',
@@ -2874,6 +2898,15 @@ export const EVENT_REGISTRY = {
       slot: z.enum(DIARY_SLOTS),
       days: z.number().int().min(1),
       minutes: z.number().int().min(1),
+    }),
+  },
+  /** The same yes, recorded on the booking. */
+  'booking.early_start_requested': {
+    subject: 'bookings',
+    version: 1,
+    payload: z.strictObject({
+      requestVersion: z.number().int().positive(),
+      how: z.enum(EARLY_START_HOWS),
     }),
   },
   'booking.released': {

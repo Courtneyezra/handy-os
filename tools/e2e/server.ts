@@ -48,6 +48,7 @@ import {
   prepareProfilePhoto,
   prepareWorkExample,
   prepareTeamPhoto,
+  recordEarlyStartRequest,
   recordFoundPrice,
   confirmTeamMember,
   setQuoteVideos,
@@ -819,6 +820,23 @@ const server = serve({
           ),
         );
       return Response.json({ standings });
+    }
+    // Test-only door for the customer's early-start yes, which no checkout step takes now; it calls the
+    // real writer the confirmation's button uses.
+    if (url.pathname === '/__e2e/early-start-yes' && request.method === 'POST') {
+      const yes = await withBusiness(database.db, business, (scope) =>
+        recordEarlyStartRequest(
+          scope,
+          {
+            jobId: quote.jobId,
+            how: 'message',
+            wording: 'Yes, start as booked',
+            by: systemActor('iphone-fixture'),
+          },
+          now(),
+        ),
+      );
+      return Response.json(yes);
     }
     // Test-only door for the currently unhosted balance worker. Calls the real money service.
     if (url.pathname === '/__e2e/present-balance' && request.method === 'POST') {

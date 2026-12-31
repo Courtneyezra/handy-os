@@ -141,7 +141,8 @@ export type QuoteWalletKind = (typeof QUOTE_WALLET_KINDS)[number];
 
 /**
  * Why a tap on Book, or on a way to pay, did not go on to paying: no day to book, no day chosen, a
- * Priority day without the early start request, a price that is not in, or card fields unfinished.
+ * price that is not in, or card fields unfinished. `early_start` is no longer raised: a page opened
+ * before checkout stopped asking for a tick still reports it, so the record keeps the word.
  */
 export const QUOTE_BOOK_BLOCKS = ['no_days', 'day', 'early_start', 'window', 'pricing', 'card'] as const;
 export type QuoteBookBlock = (typeof QUOTE_BOOK_BLOCKS)[number];
@@ -195,7 +196,7 @@ export const QUOTE_SERVER_FAILURES = [
 ] as const;
 
 /** Refusals no route answers any more, kept so that one on record still reads. */
-const QUOTE_RETIRED_REFUSALS = ['offer_gone'] as const;
+const QUOTE_RETIRED_REFUSALS = ['offer_gone', 'early_start_required'] as const;
 
 /** Every reason a `refused` can carry: a route's own refusal, or a failure. */
 export const QuoteRefusalReason = z.union([
