@@ -31,6 +31,7 @@ const NOW = new Date('2026-10-26T10:00:00Z');
 const ORIGIN = 'https://api.handy-os.example.invalid';
 const APP_ORIGIN = 'https://app.handy-os.example.invalid';
 const by = systemActor('handymen-test');
+const DAY = 86_400_000;
 
 let t: Awaited<ReturnType<typeof createTestDatabase>>;
 let seeded: Awaited<ReturnType<typeof seedTestBusinesses>>;
@@ -49,6 +50,8 @@ const LOGINS = [
 ] as const;
 type Login = (typeof LOGINS)[number];
 
+// Each app is built when it is used, so a login runs a day past the clock the test has set,
+// never to a fixed date the calendar will pass.
 const appWith = (extra: Partial<Parameters<typeof createApp>[0]> = {}) =>
   createApp({
     photos: memoryObjectStore(),
@@ -62,7 +65,7 @@ const appWith = (extra: Partial<Parameters<typeof createApp>[0]> = {}) =>
         Object.fromEntries(
           LOGINS.map((login) => [
             login,
-            { provider: 'clerk', subject: `user_${login}`, expiresAt: new Date('2026-12-31T00:00:00Z') },
+            { provider: 'clerk', subject: `user_${login}`, expiresAt: new Date(clock.getTime() + DAY) },
           ]),
         ),
       ),
