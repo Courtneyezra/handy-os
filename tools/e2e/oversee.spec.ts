@@ -57,7 +57,7 @@ test('Ben reads the growth loop on Oversee, one column on a phone, and opens a j
 
   const stages = page.getByRole('list', { name: 'Growth loop' }).getByRole('listitem');
   await expect(stages).toHaveCount(8);
-  expect(await stages.evaluateAll((els) => els.map((el) => el.getAttribute('aria-label')))).toEqual([
+  expect(await Promise.all((await stages.all()).map((stage) => stage.getAttribute('aria-label')))).toEqual([
     'Outreach',
     'Enquiry',
     'Quote',
