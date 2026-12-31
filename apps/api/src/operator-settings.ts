@@ -183,7 +183,8 @@ export const OPERATOR_SETTINGS: readonly SettingRule[] = [
   {
     key: 'comms.approved_templates',
     kind: 'json',
-    about: 'the whole map of template purpose to approved ContentSid; it replaces the map held',
+    about:
+      'the map of template purpose to approved ContentSid; it replaces every purpose the code sends and keeps a stored one it no longer sends as it is',
     write: setApprovedTemplates,
   },
   {
