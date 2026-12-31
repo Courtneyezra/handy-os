@@ -8,6 +8,8 @@ test('Ben reads every live commitment on Oversee, one column on a phone, and fil
   await page.addInitScript(() => localStorage.setItem('iphone-person', 'operator'));
   await page.goto('/desk/oversee');
   await expect(page.getByRole('heading', { level: 1 })).toContainText('Everything Handy has promised');
+  // Oversee opens on Work by skill; the commitments are its second view.
+  await page.getByRole('group', { name: 'Oversee view' }).getByRole('button', { name: 'Commitments' }).tap();
 
   const list = page.getByRole('list', { name: 'Commitments' });
   const cards = list.getByRole('listitem');
