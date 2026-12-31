@@ -59,6 +59,19 @@ export const AGENT_TOOLS = [
   'message_prospect',
   'hand_over_call',
   'close_prospect',
+  // The booking skill's: it offers an unclaimed job round again, asks a paid customer for a day,
+  // asks the day-of-job questions, reads a changed contact back, tells the customer of extra work
+  // found on site, offers a return visit, rebooks a job whose handyman is ill, plans a project's
+  // next stage and closes a visit nobody was in for.
+  'offer_job_round',
+  'ask_paid_day',
+  'ask_day_of_job',
+  'confirm_contact_change',
+  'tell_extra_work',
+  'offer_return_visit',
+  'rebook_after_ill',
+  'plan_next_stage',
+  'close_wasted_visit',
 ] as const;
 export type AgentTool = (typeof AGENT_TOOLS)[number];
 
@@ -158,6 +171,16 @@ export const LAUNCH_AUTONOMY = {
   message_prospect: 'approve',
   hand_over_call: 'approve',
   close_prospect: 'approve',
+  // The booking skill's tools start at approve: each action is recorded for Ben's review first.
+  offer_job_round: 'approve',
+  ask_paid_day: 'approve',
+  ask_day_of_job: 'approve',
+  confirm_contact_change: 'approve',
+  tell_extra_work: 'approve',
+  offer_return_visit: 'approve',
+  rebook_after_ill: 'approve',
+  plan_next_stage: 'approve',
+  close_wasted_visit: 'approve',
 } as const satisfies Record<string, AutonomyLevel>;
 export type LadderAction = keyof typeof LAUNCH_AUTONOMY;
 

@@ -7,6 +7,8 @@ import { EXCEPTION_KINDS } from './exceptions';
 import { LAUNCH_AUTONOMY } from './agent-tools';
 import { LEAD_STATES } from './lead-agent';
 import {
+  BOOKING_TIMING,
+  WASTED_VISIT_TERMS,
   RULE_RUN_ACTIONS,
   SEAT_CARD_KINDS,
   SKILLS,
@@ -59,8 +61,8 @@ describe('a job’s owner', () => {
         skill === null ? null : SKILLS[skill].built ? skill : 'rules',
       );
     }
-    // Booking and money are not built: the rules keep a job there.
-    expect(jobOwner({ stage: 'accepted', openCardKinds: [] })).toBe('rules');
+    // Money is not built: the rules keep a done job. A paid job waiting for its day is the booking skill's.
+    expect(jobOwner({ stage: 'accepted', openCardKinds: [] })).toBe('booking');
     expect(jobOwner({ stage: 'done', openCardKinds: [] })).toBe('rules');
     expect(jobOwner({ stage: 'quoted', openCardKinds: [] })).toBe('quoted');
     expect(jobOwner({ stage: 'cancelled', openCardKinds: ['complaint'] })).toBeNull();
@@ -72,8 +74,8 @@ describe('a job’s owner', () => {
     );
     expect(jobOwner({ stage: 'done', openCardKinds: ['refund'] })).toBe('seat:sign_offs');
     expect(jobOwner({ stage: 'in_progress', openCardKinds: ['found_work'] })).toBe('job_day');
+    expect(jobOwner({ stage: 'accepted', openCardKinds: ['paid_without_date'] })).toBe('booking');
     // A card an unbuilt skill will resolve still goes to a person, so the skill's seat holds the job.
-    expect(jobOwner({ stage: 'accepted', openCardKinds: ['paid_without_date'] })).toBe('seat:calls');
     expect(jobOwner({ stage: 'done', openCardKinds: ['payment_failed'] })).toBe('seat:sign_offs');
   });
 });
@@ -124,5 +126,33 @@ describe('the outreach prep skill', () => {
   it('keeps the call it hands over with the outreach seat, and every other held card with the calls seat', () => {
     expect(cardOwner({ kind: 'held', reason: 'outreach_call_ready' })).toEqual({ seat: 'outreach' });
     expect(cardOwner({ kind: 'held', reason: 'no_bookable_dates' })).toEqual({ seat: 'calls' });
+  });
+});
+
+describe('the booking skill', () => {
+  it('is built, owns the two dispatch kinds, and starts every tool at approve', () => {
+    expect(SKILLS.booking.built).toBe(true);
+    expect([...SKILLS.booking.cardKinds].sort()).toEqual(['paid_without_date', 'unassigned']);
+    expect(Object.keys(SKILLS.booking.tools).sort()).toEqual([
+      'ask_day_of_job',
+      'ask_paid_day',
+      'close_wasted_visit',
+      'confirm_contact_change',
+      'offer_job_round',
+      'offer_return_visit',
+      'plan_next_stage',
+      'rebook_after_ill',
+      'tell_extra_work',
+    ]);
+    for (const [tool, level] of Object.entries(SKILLS.booking.tools)) {
+      expect(level, tool).toBe('approve');
+      expect(LAUNCH_AUTONOMY[tool as keyof typeof LAUNCH_AUTONOMY], tool).toBe('approve');
+      expect(RULE_RUN_ACTIONS, tool).toContain(tool);
+    }
+  });
+
+  it('keeps the wasted visit at £50 kept from the customer and £40 to the handyman (HAO-1136)', () => {
+    expect(WASTED_VISIT_TERMS).toEqual({ feePence: 5000, handymanPayPence: 4000 });
+    expect(BOOKING_TIMING.noOneInWaitMinutes).toBe(15);
   });
 });

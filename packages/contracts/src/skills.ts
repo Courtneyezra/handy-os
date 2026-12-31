@@ -148,11 +148,25 @@ export const SKILLS = {
   },
   booking: {
     piece: 4,
-    built: false,
+    built: true,
+    // Its work happens around the booked job's chat (rules B8 and B9) and on the handyman's taps, not
+    // in a lead state of its own: the booked state stays the job-day skill's.
     stages: [],
+    // It acts first on both kinds and raises the card only when its own step failed (a job still
+    // unclaimed, a customer still without a day), as aftercare does for a complaint.
     cardKinds: ['unassigned', 'paid_without_date'],
-    wakes: ['payment', 'handyman_update', 'clock'],
-    tools: {},
+    wakes: ['payment', 'handyman_update', 'clock', 'message'],
+    tools: {
+      offer_job_round: 'approve',
+      ask_paid_day: 'approve',
+      ask_day_of_job: 'approve',
+      confirm_contact_change: 'approve',
+      tell_extra_work: 'approve',
+      offer_return_visit: 'approve',
+      rebook_after_ill: 'approve',
+      plan_next_stage: 'approve',
+      close_wasted_visit: 'approve',
+    },
     seat: 'calls',
   },
   aftercare: {
@@ -254,6 +268,15 @@ export const RULE_RUN_ACTIONS: readonly string[] = [
   'message_prospect',
   'hand_over_call',
   'close_prospect',
+  'offer_job_round',
+  'ask_paid_day',
+  'ask_day_of_job',
+  'confirm_contact_change',
+  'tell_extra_work',
+  'offer_return_visit',
+  'rebook_after_ill',
+  'plan_next_stage',
+  'close_wasted_visit',
 ];
 
 /**
@@ -564,3 +587,32 @@ export function skillOfState(state: LeadState): SkillId {
  * router's reply sends it on its own, so what the desk says never stands for it.
  */
 export const CLAIM_QUESTION = 'Has the fault already happened, and what do you see?';
+
+/**
+ * When the booking skill's clock acts, and how long it waits before it hands a card to Ben. A message
+ * to the customer goes only inside WhatsApp's 24-hour window (`send_outside_window` stays `never`).
+ */
+export const BOOKING_TIMING = {
+  /** An unclaimed paid job is put back on the Feed first; Ben's `unassigned` card follows only if it is still unclaimed this long after. */
+  unclaimedFallbackMinutes: 120,
+  /** A paid job with no day is asked to pick one first; Ben's `paid_without_date` card follows only if she has not by then. */
+  paidDayFallbackHours: 24,
+  /** The day-of-job questions go once the job is booked, no later than a day before the visit (rule B8). */
+  dayOfJobAskBeforeVisitHours: 24,
+  /** A handyman who says he is ill is replaced the same hour; Ben is asked if nobody has taken the job this long after. */
+  illFallbackMinutes: 120,
+  /** A return visit the customer has not picked a day for goes to Ben after this long. */
+  returnVisitFallbackHours: 24,
+  /** A visit nobody is in for closes this long after the handyman's No one in tap, with the customer messaged and rung at once (HAO-1136). */
+  noOneInWaitMinutes: 15,
+} as const;
+
+/**
+ * What a wasted visit costs (HAO-1136, the captain's choice "£50 from what they paid; the rest moves
+ * to the new day"): the customer loses at most the fee, never billed more than she paid, and the
+ * handyman is paid a flat sum for the visit.
+ */
+export const WASTED_VISIT_TERMS = {
+  feePence: 5_000,
+  handymanPayPence: 4_000,
+} as const;

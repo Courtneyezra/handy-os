@@ -11,6 +11,7 @@
 import type { SkillId, StateConfigEntry } from '@handy-os/contracts';
 import { GROWTH_STAGES } from './growth/stages';
 import { AFTERCARE_STAGES } from './aftercare/stages';
+import { BOOKING_STAGES } from './booking/stages';
 import { JOB_DAY_STAGES } from './job-day/stages';
 import { LANDLORD_STAGES } from './landlord/stages';
 import { OUTREACH_PREP_STAGES } from './outreach-prep/stages';
@@ -27,6 +28,7 @@ export const SKILL_STAGES = {
   job_day: JOB_DAY_STAGES,
   landlord: LANDLORD_STAGES,
   aftercare: AFTERCARE_STAGES,
+  booking: BOOKING_STAGES,
   watch: WATCH_STAGES,
   growth: GROWTH_STAGES,
   outreach_prep: OUTREACH_PREP_STAGES,

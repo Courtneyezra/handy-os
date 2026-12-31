@@ -288,6 +288,18 @@ export const SENDER_REGISTRY = {
     kind: 'operational',
     respectsEveryOptOut: true,
   },
+  /**
+   * The booking skill's words about a customer's own booked job: the day to pick, the day-of-job
+   * questions, a changed contact read back, extra work found, a return visit, a handyman off ill,
+   * the next stage of a project. A service reply, inside the customer's open window.
+   */
+  'system.booking': {
+    what: 'the booking skill’s one message about the customer’s own booked job, inside their open window',
+    actor: { is: 'system', name: 'booking' },
+    purpose: 'service_reply',
+    kind: 'operational',
+    respectsEveryOptOut: true,
+  },
   /** The aftercare skill's one ask for a review, to a customer who answered the check kindly. Marketing, so consent and opt-outs bar it. */
   'system.aftercare_review': {
     what: 'one ask for a review, to a customer whose job went well, inside their open window',
