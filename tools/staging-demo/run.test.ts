@@ -34,7 +34,7 @@ function doorsThat(
         return behave[stage] ? behave[stage]() : `${stage} ok`;
       },
     ]),
-  ) as DemoDoors;
+  ) as unknown as DemoDoors;
 }
 
 const play = (o: { env?: Record<string, string>; doors: DemoDoors; spend?: () => Promise<number> }) =>
