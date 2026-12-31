@@ -490,6 +490,12 @@ pending (`goes-quiet-then-returns`, `web-form-lead`, `quote-to-booking`). Two cl
 open in the rulebook for the captain (X19 on date changes, X20 on a stop and Ben's list); `date-change` and
 `stop-and-opt-out` follow B4 and O1 meanwhile.
 
+`email-enquiry-quoted-by-email` is the email conversation (F1, F5): the worker's door puts each of the
+customer's emails in the fake provider's inbox and takes it in through the real email intake
+(`receiveEmail` in `packages/comms`), so her first email opens the conversation under the journey's
+`start.subject`, and a beat is scored on the emails that went to her own address.
+`apps/worker/src/email-journeys.test.ts` plays it from the signed file, quote-as-reply on.
+
 `ben-lifts-a-stop-messages-flow-again` plays a STOP, the silence while it stands, Ben's lift from
 the thread (`liftStop` in `packages/desk`), and the next message answered.
 
