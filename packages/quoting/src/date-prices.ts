@@ -12,7 +12,15 @@
  */
 import type { PaymentOption } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
-import { CommercialEnvelopeError, DEFAULT_COMMERCIAL_POLICY, datePriceFor } from '@handy-os/domain';
+import {
+  CommercialEnvelopeError,
+  DEFAULT_COMMERCIAL_POLICY,
+  commercialBounds,
+  customerWindow,
+  datePriceFor,
+  inWindow,
+} from '@handy-os/domain';
+import { ukDay } from '@handy-os/scheduling';
 import { and, eq } from 'drizzle-orm';
 import { commercialCohort } from './commercial-policy';
 import {
@@ -25,12 +33,14 @@ import {
 } from './economics';
 import {
   assertAcceptedCommercialEnvelope,
+  flexOptionsOf,
   type FlexDay,
   type FlexOption,
   type FlexOptions,
 } from './flex-options';
 import { loadDatePricesConfig, loadPriceFactors } from './quote-agent-settings';
 import { loadPricingSettings } from './settings';
+import { quoteAsPicked } from './price-writer';
 import type { QuoteVersionView } from './quotes';
 
 const PAYMENTS: readonly PaymentOption[] = ['deposit_then_balance', 'pay_in_full'];
@@ -41,22 +51,34 @@ const withoutFullness = (day: FlexDay): FlexDay => {
   return copy;
 };
 
-/** Whether new date prices may be written for this customer now. */
-async function pricesAllowed(scope: BusinessScope, version: QuoteVersionView): Promise<boolean> {
+/**
+ * What a date price may be written for now: null when none may, else the customer's window, which the
+ * quote page keeps the offered dates inside (a date outside it is never offered, so never priced).
+ */
+async function pricesAllowed(
+  scope: BusinessScope,
+  version: QuoteVersionView,
+  now: Date,
+): Promise<{ from: string; through: string } | null> {
   const config = await loadDatePricesConfig(scope);
-  if (config.mode !== 'busy_quiet' || config.killed) return false;
+  if (config.mode !== 'busy_quiet' || config.killed) return null;
   const [job] = await scope.tx
-    .select({ customerPartyId: schema.jobs.customerPartyId })
+    .select({
+      customerPartyId: schema.jobs.customerPartyId,
+      customerTimeframe: schema.jobs.customerTimeframe,
+      tenantPartyId: schema.jobs.tenantPartyId,
+    })
     .from(schema.jobs)
     .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, version.jobId)));
-  if (!job) return false;
-  return (
+  if (!job) return null;
+  const treated =
     commercialCohort(
       scope.businessId,
       job.customerPartyId,
       (await loadPriceFactors(scope)).commercial ?? DEFAULT_COMMERCIAL_POLICY,
-    ) === 'treatment'
-  );
+    ) === 'treatment';
+  if (!treated) return null;
+  return customerWindow(job.tenantPartyId ? null : job.customerTimeframe, ukDay(now));
 }
 
 /**
@@ -69,6 +91,7 @@ export async function withDatePrices(
   version: QuoteVersionView,
   options: FlexOptions,
   before: ReadonlySet<string>,
+  now: Date,
 ): Promise<FlexOptions> {
   const tier = options.tiers.find((option) => option.tier === 'pick_a_day');
   const wantsPrice = tier?.routeBands
@@ -83,21 +106,43 @@ export async function withDatePrices(
       days: option.days.map(withoutFullness),
     })),
   };
-  if (!tier || !wantsPrice.length || !(await pricesAllowed(scope, version))) return stripped;
+  const window = !tier || !wantsPrice.length ? null : await pricesAllowed(scope, version, now);
+  if (!tier || !window) return stripped;
 
   const labourPence = Math.max(0, version.labourPence - version.discountPence);
   const lines = version.lines.filter((line) => line.status !== 'declined');
+  // A date is sold on whichever either-or option the customer keeps, so each one's labour and lines
+  // must carry the movement too.
+  const sold = [{ lines, labourPence, tier }];
+  for (const option of version.alternatives.filter((line) => line.status !== 'declined')) {
+    const counted = version.lines.find((line) => line.eitherOr === option.eitherOr);
+    const picked = counted && (await quoteAsPicked(scope, version, [counted.lineKey]));
+    if (picked)
+      sold.push({
+        lines: picked.lines.filter((line) => line.status !== 'declined'),
+        labourPence: Math.max(0, picked.labourPence - picked.discountPence),
+        tier: flexOptionsOf(picked.flexOptions)?.tiers.find((o) => o.tier === 'pick_a_day') ?? tier,
+      });
+  }
   const context = await economicsFor(scope, version);
   const terms = await quotePaymentTerms(scope, version.pricing);
   const priced = new Map<string, NonNullable<FlexOption['days'][number]['band']>['date']>();
   for (const day of wantsPrice) {
+    if (!inWindow(window, day.date)) continue;
     const wanted = datePriceFor(labourPence, day.fullnessBps!);
     if (!wanted) continue;
     const band = day.band!;
     let pence = wanted.pence;
     for (; pence !== 0; pence -= Math.sign(pence) * 100) {
-      if (!context || !fitsFloor(context, lines, terms, tier, band.pence, pence)) continue;
-      if (fitsEnvelope(version, tier, band, pence)) break;
+      if (!context) continue;
+      const bounds = (labour: number) => commercialBounds(labour, 'initial');
+      const carried = sold.every(
+        (kept) =>
+          pence <= bounds(kept.labourPence).maxPence &&
+          pence >= bounds(kept.labourPence).minPence &&
+          fitsFloor(context, kept.lines, terms, kept.tier, band.pence, pence),
+      );
+      if (carried && fitsEnvelope(version, tier, band, pence)) break;
     }
     if (pence !== 0) priced.set(day.date, { ...wanted, pence });
   }

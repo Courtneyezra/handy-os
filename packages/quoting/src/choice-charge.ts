@@ -152,27 +152,33 @@ export async function chargeQuoteChoice(
   };
 }
 
-/** A sum added to the labour: shared over the labour lines, or every line where none is labour. */
+/**
+ * A sum added to the labour: shared over the labour lines, or every line where none is labour. A
+ * negative sum (a quiet day's reduction) is shared by its size and taken off, because `allocate`
+ * takes only a positive amount.
+ */
 function onLabour(lines: PricedLine[], addPence: number): PricedLine[] {
   const weights = lines.map((line) => (line.kind === 'labour' ? line.grossPence : 0));
   const on = allocate(
-    addPence,
+    Math.abs(addPence),
     weights.some((w) => w > 0) ? weights : lines.map((line) => line.grossPence || 1),
   );
-  return lines.map((line, i) => ({ ...line, grossPence: line.grossPence + on[i]! }));
+  const sign = Math.sign(addPence) || 1;
+  return lines.map((line, i) => ({ ...line, grossPence: line.grossPence + sign * on[i]! }));
 }
 
 /**
- * A day's frozen busy or quiet movement as this choice is charged. Whole scope pays what was frozen.
- * A part of the scope never takes a quiet day's discount, which the floor judged on the whole, and a
- * rise stays inside the commercial bounds of the labour kept.
+ * A day's frozen busy or quiet movement as this choice is charged, judged on the labour actually
+ * sold: a movement stays inside the commercial bounds of that labour, so a smaller scope (a part of
+ * the job, or the other either-or option) never carries a bigger one than it would have been priced
+ * with. A part of the scope never takes a quiet day's discount, which the floor judged on the whole.
  */
 export function datePenceFor(band: RouteBand, lines: readonly PricedLine[], partial: boolean): number {
   const frozen = band.date?.pence ?? 0;
-  if (!partial || frozen === 0) return frozen;
-  if (frozen < 0) return 0;
+  if (frozen === 0 || (partial && frozen < 0)) return 0;
   const labour = sumPence(lines.filter((line) => line.kind === 'labour').map((line) => line.grossPence));
-  return Math.trunc(Math.min(frozen, commercialBounds(labour, 'initial').maxPence) / 100) * 100;
+  const bounds = commercialBounds(labour, 'initial');
+  return Math.trunc(Math.min(bounds.maxPence, Math.max(bounds.minPence, frozen)) / 100) * 100;
 }
 
 /** The work's lines at the tier's discount or published premium, and Pick a Day's route band for the day. */

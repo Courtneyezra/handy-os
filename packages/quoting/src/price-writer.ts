@@ -639,7 +639,12 @@ async function writeQuoteFlexDays(
       scope,
       version,
       built,
-      new Set(Object.keys(held?.tiers.find((t) => t.tier === 'pick_a_day')?.pricedBands ?? {})),
+      // The days the first refresh of a version nobody has seen yet froze with a route band alone are
+      // still unpriced: only a version the customer can open keeps every band it holds.
+      mode === 'set' && ['draft', 'held'].includes(version.status) && version.versionNo === 1
+        ? new Set()
+        : new Set(Object.keys(held?.tiers.find((t) => t.tier === 'pick_a_day')?.pricedBands ?? {})),
+      now,
     );
     const economics = await checkStoredEconomics(scope, version, options, !stored);
     if (mode === 'renew' && JSON.stringify(options) === JSON.stringify(stored)) return false;

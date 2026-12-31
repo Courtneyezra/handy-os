@@ -615,9 +615,13 @@ export async function tiersOnPage(
       string,
       { totals: typeof totals; stepPence: number; work: Awaited<ReturnType<typeof chargeFor>> }
     >();
+    const routeBanded = days.some((day) => day.band);
     for (const day of days) {
       if (rule.tier !== 'pick_a_day' || !(day.band?.pence || day.band?.date)) {
         pricedDays.push({ ...day, totalPence: totals.totalPence });
+        // A day with no movement costs the tier's base, and competes for the cheapest like any other.
+        if (rule.tier === 'pick_a_day' && routeBanded)
+          bandedTotals.set(day.day, { totals, stepPence, work: charged });
         continue;
       }
       try {
@@ -630,7 +634,18 @@ export async function tiersOnPage(
           options: extra.priced,
           routeBandPence: work.routeBandPence,
         });
-        pricedDays.push({ ...day, totalPence: price.totalPence });
+        // The movement shown is the one this choice is charged: a smaller scope can carry less, or none.
+        const route = { ...day.band! };
+        delete route.date;
+        const frozen = day.band!.date;
+        pricedDays.push({
+          ...day,
+          band: {
+            ...route,
+            ...(frozen && work.datePricePence ? { date: { ...frozen, pence: work.datePricePence } } : {}),
+          },
+          totalPence: price.totalPence,
+        });
         bandedTotals.set(day.day, { totals: price, stepPence: stepped.stepPence, work });
       } catch (error) {
         if (error instanceof QuoteEconomicsError) continue;
