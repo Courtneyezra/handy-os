@@ -33,14 +33,12 @@ import {
 } from './economics';
 import {
   assertAcceptedCommercialEnvelope,
-  flexOptionsOf,
   type FlexDay,
   type FlexOption,
   type FlexOptions,
 } from './flex-options';
 import { loadDatePricesConfig, loadPriceFactors } from './quote-agent-settings';
 import { loadPricingSettings } from './settings';
-import { quoteAsPicked } from './price-writer';
 import type { QuoteVersionView } from './quotes';
 
 const PAYMENTS: readonly PaymentOption[] = ['deposit_then_balance', 'pay_in_full'];
@@ -94,11 +92,15 @@ export async function withDatePrices(
   now: Date,
 ): Promise<FlexOptions> {
   const tier = options.tiers.find((option) => option.tier === 'pick_a_day');
-  const wantsPrice = tier?.routeBands
-    ? tier.days.filter(
-        (day) => day.band && !day.band.date && !before.has(day.date) && day.fullnessBps != null,
-      )
-    : [];
+  // Only a single-scope quote is priced: one with either-or alternatives is sold at more than one
+  // scope, which the one frozen amount was not judged on.
+  const singleScope = !version.alternatives.some((line) => line.status !== 'declined');
+  const wantsPrice =
+    tier?.routeBands && singleScope
+      ? tier.days.filter(
+          (day) => day.band && !day.band.date && !before.has(day.date) && day.fullnessBps != null,
+        )
+      : [];
   const stripped: FlexOptions = {
     ...options,
     tiers: options.tiers.map((option) => ({
@@ -111,19 +113,7 @@ export async function withDatePrices(
 
   const labourPence = Math.max(0, version.labourPence - version.discountPence);
   const lines = version.lines.filter((line) => line.status !== 'declined');
-  // A date is sold on whichever either-or option the customer keeps, so each one's labour and lines
-  // must carry the movement too.
-  const sold = [{ lines, labourPence, tier }];
-  for (const option of version.alternatives.filter((line) => line.status !== 'declined')) {
-    const counted = version.lines.find((line) => line.eitherOr === option.eitherOr);
-    const picked = counted && (await quoteAsPicked(scope, version, [counted.lineKey]));
-    if (picked)
-      sold.push({
-        lines: picked.lines.filter((line) => line.status !== 'declined'),
-        labourPence: Math.max(0, picked.labourPence - picked.discountPence),
-        tier: flexOptionsOf(picked.flexOptions)?.tiers.find((o) => o.tier === 'pick_a_day') ?? tier,
-      });
-  }
+
   const context = await economicsFor(scope, version);
   const terms = await quotePaymentTerms(scope, version.pricing);
   const priced = new Map<string, NonNullable<FlexOption['days'][number]['band']>['date']>();
@@ -135,14 +125,14 @@ export async function withDatePrices(
     let pence = wanted.pence;
     for (; pence !== 0; pence -= Math.sign(pence) * 100) {
       if (!context) continue;
-      const bounds = (labour: number) => commercialBounds(labour, 'initial');
-      const carried = sold.every(
-        (kept) =>
-          pence <= bounds(kept.labourPence).maxPence &&
-          pence >= bounds(kept.labourPence).minPence &&
-          fitsFloor(context, kept.lines, terms, kept.tier, band.pence, pence),
-      );
-      if (carried && fitsEnvelope(version, tier, band, pence)) break;
+      const bounds = commercialBounds(labourPence, 'initial');
+      if (
+        pence <= bounds.maxPence &&
+        pence >= bounds.minPence &&
+        fitsFloor(context, lines, terms, tier, band.pence, pence) &&
+        fitsEnvelope(version, tier, band, pence)
+      )
+        break;
     }
     if (pence !== 0) priced.set(day.date, { ...wanted, pence });
   }

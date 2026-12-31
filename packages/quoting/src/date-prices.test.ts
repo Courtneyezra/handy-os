@@ -88,7 +88,10 @@ const day = (
   ...(fullnessBps === undefined ? {} : { fullnessBps }),
 });
 
-async function drafted(timeframe?: { urgency: 'urgent' }): Promise<{ jobId: string; versionId: string }> {
+async function drafted(
+  timeframe?: { urgency: 'urgent' },
+  eitherOr = false,
+): Promise<{ jobId: string; versionId: string }> {
   const jobId = await withBusiness(t.db, business, async (scope) => {
     const objectiveId = randomUUID();
     await scope.tx.insert(schema.objectives).values({
@@ -155,6 +158,20 @@ async function drafted(timeframe?: { urgency: 'urgent' }): Promise<{ jobId: stri
           confidence: 0.8,
           assumptions: [],
         },
+        ...(eitherOr
+          ? [
+              {
+                lineKey: 'tap_new',
+                insteadOf: 'tap',
+                description: 'Fit a new tap instead',
+                category: 'plumbing_minor' as const,
+                minutes: 90,
+                materials: [],
+                confidence: 0.8,
+                assumptions: [],
+              },
+            ]
+          : []),
       ],
       openQuestions: [],
       explanation: 'One small job.',
@@ -166,20 +183,22 @@ async function drafted(timeframe?: { urgency: 'urgent' }): Promise<{ jobId: stri
   return { jobId, versionId: draft.versionId };
 }
 
+const withEitherOr = () => drafted(undefined, true);
+
 const load = (versionId: string) =>
   withBusiness(t.db, business, async (scope) => (await loadQuoteVersion(scope, versionId))!);
 const pick = async (versionId: string) =>
   flexOptionsOf((await load(versionId)).flexOptions)!.tiers.find((o) => o.tier === 'pick_a_day')!;
 const dateOf = async (versionId: string, date: string) =>
   (await pick(versionId)).days.find((d) => d.date === date)?.band?.date;
-const renew = (versionId: string, days: FlexDay[]) =>
+const renew = (versionId: string, days: FlexDay[], minutes = 60) =>
   renewQuoteFlexDays(
     t.db,
     business,
     {
       versionId,
       pricedFor: partyActor(business.parties.contractor),
-      minutes: 60,
+      minutes,
       days: { pick_a_day: days },
     },
     NOW,
@@ -433,31 +452,49 @@ describe('a quiet date larger than its route charge', () => {
   });
 });
 
-describe('a date price on a part of the scope', () => {
-  const lines = [
-    { category: 'labour', kind: 'labour' as const, grossPence: 20_000, vatRateBps: 2000, vatRate: 0.2 },
-  ];
+describe('a date price read from the offer, never recomputed (HAO-1822 part 7)', () => {
   const band = (pence: number) => ({
     kind: 'nearby' as const,
     pence: 0,
     date: { pence, reason: 'r', fullnessBps: 9000 },
   });
 
-  it('pays what was frozen on the whole scope', () => {
-    expect(datePenceFor(band(2000), lines as never, false)).toBe(2000);
-    expect(datePenceFor(band(-1000), lines as never, false)).toBe(-1000);
+  it('reads the amount frozen at first issue exactly, and none for a part of the scope', () => {
+    expect(datePenceFor(band(2000), false)).toBe(2000);
+    expect(datePenceFor(band(-1000), false)).toBe(-1000);
+    expect(datePenceFor(band(2000), true)).toBe(0);
+    expect(datePenceFor(band(-1000), true)).toBe(0);
+    expect(datePenceFor({ kind: 'nearby', pence: 500 }, false)).toBe(0);
   });
 
-  it('keeps a whole scope’s rise inside the bounds of the labour actually sold', () => {
-    const smaller = [{ ...lines[0]!, grossPence: 10_000 }];
-    // £100 of labour allows £10: a £30 rise frozen on a £300 job comes down when the scope swaps to it.
-    expect(datePenceFor(band(3000), smaller as never, false)).toBe(1000);
-    expect(datePenceFor(band(-1500), smaller as never, false)).toBe(-500);
+  it('charges every offered date the amount its offer stores', async () => {
+    const { versionId } = await drafted();
+    await renew(versionId, [
+      day(DAYS[0]!, 9000),
+      day(DAYS[1]!, 500),
+      day(DAYS[2]!, 5000),
+      day(DAYS[3]!, 9500, { jobsThatDay: 0, addedDriveMinutes: 14 }),
+    ]);
+    await withBusiness(t.db, business, (scope) =>
+      decideQuoteLines(scope, { versionId, declined: [], by: partyActor(business.parties.customer) }),
+    );
+    const version = await load(versionId);
+    const days = (await pick(versionId)).days;
+    expect(days.some((d) => d.band?.date)).toBe(true);
+    for (const offered of days) {
+      const charged = await withBusiness(t.db, business, (scope) =>
+        chargeQuoteChoice(scope, version, { accepted: ['tap'], tier: 'pick_a_day', day: offered.date }),
+      );
+      expect(charged.datePricePence ?? 0).toBe(offered.band?.date?.pence ?? 0);
+    }
   });
 
-  it('gives a part of the scope no quiet discount, and keeps a rise inside 10% of the labour kept', () => {
-    expect(datePenceFor(band(-1000), lines as never, true)).toBe(0);
-    // £200 of labour allows £20; a frozen £30 rise on a smaller job comes down to its bound.
-    expect(datePenceFor(band(3000), lines as never, true)).toBe(2000);
+  it('prices nothing on a quote that offers an either-or alternative', async () => {
+    const { versionId } = await withEitherOr();
+    expect((await load(versionId)).alternatives).toHaveLength(1);
+    await renew(versionId, [day(DAYS[0]!, 9000), day(DAYS[1]!, 500)], 90);
+    const offered = (await pick(versionId)).days;
+    expect(offered.map((d) => d.date)).toEqual([DAYS[0], DAYS[1]]);
+    expect(offered.every((d) => !d.band?.date)).toBe(true);
   });
 });

@@ -407,6 +407,57 @@ describe('the quote page with lines to answer and date tiers', () => {
     ]);
   });
 
+  it('announces a quiet day’s own price from the API and charges the amount it showed (HAO-1822 part 7)', async () => {
+    const user = userEvent.setup();
+    const quiet = {
+      ...BANDED,
+      quote: {
+        ...BANDED.quote!,
+        dateTiers: BANDED.quote!.dateTiers.map((tier) =>
+          tier.tier === 'pick_a_day'
+            ? {
+                ...tier,
+                days: tier.days!.map((day) =>
+                  day.day === '2026-10-08'
+                    ? {
+                        ...day,
+                        band: {
+                          kind: 'nearby' as const,
+                          pence: 0,
+                          label: 'We’re nearby',
+                          date: { pence: -1_000, reason: 'A quiet day for us' },
+                        },
+                      }
+                    : day,
+                ),
+              }
+            : tier,
+        ),
+      },
+    };
+    const asked = renderPage(quiet, {
+      client: {
+        price: async () => ({
+          totalPence: 25_400,
+          discountPence: 0,
+          routeBandPence: 0,
+          datePricePence: -1_000,
+          vatPence: 0,
+          deposit: { duePence: 8_500, balancePence: 16_900 },
+        }),
+      },
+    });
+    await user.click(await screen.findByRole('radio', { name: /Pick a Day/ }));
+    await user.click(screen.getByRole('button', { name: /Thu 8 Oct/ }));
+    const note = await screen.findByText(/A quiet day for us: takes off £10/);
+    expect(note).toHaveAttribute('role', 'status');
+    expect(screen.getByRole('region', { name: 'Your price' })).toHaveTextContent('£254');
+    await user.click(screen.getByRole('button', { name: 'Book Thu 8 Oct · pay £85 deposit' }));
+    expect(asked.checkouts).toEqual([
+      { paymentOption: 'deposit_then_balance', tier: 'pick_a_day', day: '2026-10-08', slot: 'am' },
+    ]);
+  });
+
   it('keeps a banded day picked after a line is declined while the day is priced, and books it', async () => {
     const user = userEvent.setup();
     const asked = renderPage(BANDED, {

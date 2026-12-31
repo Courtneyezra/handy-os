@@ -4,12 +4,7 @@
  */
 import type { DiarySlot, FlexTier, PricedLine } from '@handy-os/contracts';
 import type { BusinessScope } from '@handy-os/db';
-import {
-  commercialBounds,
-  CommercialEnvelopeError,
-  priceStepDropPence,
-  type RouteBand,
-} from '@handy-os/domain';
+import { CommercialEnvelopeError, priceStepDropPence, type RouteBand } from '@handy-os/domain';
 import { allocate, paymentPlan, pricedLinesOfQuote, sumPence } from '@handy-os/money';
 import { assertCommercialSelection, CommercialScopeError } from './commercial-policy';
 import { emergencyChargeLines } from './emergency-charge';
@@ -168,17 +163,12 @@ function onLabour(lines: PricedLine[], addPence: number): PricedLine[] {
 }
 
 /**
- * A day's frozen busy or quiet movement as this choice is charged, judged on the labour actually
- * sold: a movement stays inside the commercial bounds of that labour, so a smaller scope (a part of
- * the job, or the other either-or option) never carries a bigger one than it would have been priced
- * with. A part of the scope never takes a quiet day's discount, which the floor judged on the whole.
+ * A day's busy or quiet movement exactly as it was frozen on the offer at first issue: never
+ * recomputed here, so the page and checkout read one amount. It was bounded and floor-checked on the
+ * whole scope, so a choice that keeps only part of that scope takes none of it.
  */
-export function datePenceFor(band: RouteBand, lines: readonly PricedLine[], partial: boolean): number {
-  const frozen = band.date?.pence ?? 0;
-  if (frozen === 0 || (partial && frozen < 0)) return 0;
-  const labour = sumPence(lines.filter((line) => line.kind === 'labour').map((line) => line.grossPence));
-  const bounds = commercialBounds(labour, 'initial');
-  return Math.trunc(Math.min(bounds.maxPence, Math.max(bounds.minPence, frozen)) / 100) * 100;
+export function datePenceFor(band: RouteBand, partial: boolean): number {
+  return partial ? 0 : (band.date?.pence ?? 0);
 }
 
 /** The work's lines at the tier's discount or published premium, and Pick a Day's route band for the day. */
@@ -203,7 +193,7 @@ async function chargeWork(
     const band = day ? routeBandFor(option, day) : null;
     if (band === 'unpriced') throw new DayUnpricedError(day);
     const routeBandPence = band?.pence ?? 0;
-    const datePricePence = band ? datePenceFor(band, lines, partial) : 0;
+    const datePricePence = band ? datePenceFor(band, partial) : 0;
     const added = routeBandPence + datePricePence;
     return {
       lines: added !== 0 ? onLabour(lines, added) : lines,

@@ -563,7 +563,11 @@ export function QuoteCard({
           {tier.label} adds {pounds(premium)}
         </p>
       ) : dateMove !== 0 ? (
-        <p className={`text-xs mt-1 font-semibold ${dateMove > 0 ? 'text-amber-400' : 'text-[#7DB00E]'}`}>
+        <p
+          role="status"
+          aria-live="polite"
+          className={`text-xs mt-1 font-semibold ${dateMove > 0 ? 'text-amber-400' : 'text-[#7DB00E]'}`}
+        >
           {dayBand?.date?.reason ?? (dateMove > 0 ? 'A busy day' : 'A quiet day')}:{' '}
           {dateMove > 0 ? 'adds' : 'takes off'} {pounds(Math.abs(dateMove))}
           {routeBand > 0 ? `, and ${pounds(routeBand)} for travel` : ''}

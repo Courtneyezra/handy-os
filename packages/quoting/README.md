@@ -579,11 +579,12 @@ draftAgentQuote           the agent's lines -> Handy's price card and the price 
     `quoting.date_prices` (`mode` busy_quiet, `killed`) is written through `setQuotingSetting` and
     has the founder settings entry `date_prices`; the kill stops new prices and leaves frozen ones. A date
     is priced once, only for a customer outside the standard-price holdout, only inside the
-    customer's window, never to a price that fails the contribution floor under both payment options for
-    the quote or any either-or option kept, and never once the customer holds the quote's link: a first
-    draft's dates are priced on its first refresh. A choice is charged the movement judged on the labour
-    actually sold (`datePenceFor`): a part of the scope takes no quiet discount, and a smaller scope
-    carries no more than its own bounds. A quiet movement is taken off the labour (`onLabour`); the
+    customer's window, only on a single-scope quote (one with an either-or alternative is not priced),
+    never to a price that fails the contribution floor under both payment options, and never once the
+    customer holds the quote's link: a first draft's dates are priced when its days are first stored
+    for issue. The amount stored on the offer is the only one: checkout and every page read it
+    (`datePenceFor`) and never recompute it; a choice that keeps only part of the scope takes none of
+    it. A quiet movement is taken off the labour (`onLabour`); the
     band alone is the handyman's pay, so none of this reaches it. The 3% saving for paying in full is
     taken on the lines as charged. Proved by `src/date-prices.test.ts`;
   - for Priority (call C3a, 22 Oct 2026): its published `premium` on labour, the total with it
