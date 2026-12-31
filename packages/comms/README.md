@@ -362,7 +362,8 @@ The operator-supported call settings listed in [the deployment guide](../../docs
 Each holds the value to what its reader accepts and writes
 it through the one settings writer: `setCallSetting`, `setPublicOrigin`, `setApprovedTemplates` and
 `setSenderSwitch`. The pool takes UK mobiles only and will not drop a number a handyman holds; a
-proposed template is taken only as `{ "id", "approved": true }`; only a sender the gate lets be
+proposed template is taken only as `{ "id", "approved": true }`, and a stored template purpose the
+code no longer sends is kept as stored and cannot be changed; only a sender the gate lets be
 switched has a switch. On a deployed business they are run by the
 [operator program](../../docs/deploy.md#the-operator-program). Proved by `src/settings.test.ts`.
 

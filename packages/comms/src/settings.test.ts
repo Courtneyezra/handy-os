@@ -1,7 +1,12 @@
 /** The comms settings' checked setters: what each stores, what each refuses, and the history it keeps. */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { APPROVED_TEMPLATES, APPROVED_TEMPLATE_SETTING, systemActor } from '@handy-os/contracts';
-import { readSettingHistory, withBusiness } from '@handy-os/db';
+import {
+  APPROVED_TEMPLATES,
+  APPROVED_TEMPLATE_SETTING,
+  PROPOSED_TEMPLATES,
+  systemActor,
+} from '@handy-os/contracts';
+import { readSettingHistory, withBusiness, writeSetting } from '@handy-os/db';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -268,6 +273,35 @@ describe("comms's checked setters", () => {
       expect(await setApprovedTemplates(scope, value, BY)).toEqual({ changed: true });
       const [latest] = await readSettingHistory(scope, APPROVED_TEMPLATE_SETTING);
       expect(latest).toMatchObject({ value, changedBy: BY });
+    });
+  });
+
+  // Production held landlord_plan_reminder_v1 after the reminder's words moved to a v2 template, and
+  // the setter refused every map that carried it, so no new approval could be recorded.
+  it('keeps a stored purpose the code no longer sends as it was stored, and refuses a change to it', async () => {
+    const STALE = 'landlord_plan_reminder_v1';
+    expect(Object.hasOwn(PROPOSED_TEMPLATES, STALE) || Object.hasOwn(APPROVED_TEMPLATES, STALE)).toBe(false);
+    const stored = { id: SID('d'), approved: true };
+    const notice = { id: SID('e'), approved: true };
+    const held = { [STALE]: stored, handy_handyman_notice: notice };
+    const history = (scope: Parameters<typeof readSettingHistory>[0]) =>
+      readSettingHistory(scope, APPROVED_TEMPLATE_SETTING);
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      await writeSetting(scope, { key: APPROVED_TEMPLATE_SETTING, value: { [STALE]: stored }, by: BY });
+      // Left out of the map given, it stays.
+      expect(await setApprovedTemplates(scope, { handy_handyman_notice: notice }, BY)).toEqual({
+        changed: true,
+      });
+      const versions = await history(scope);
+      expect(versions[0]?.value).toEqual(held);
+      // Given as it is stored, in any key order, the same map changes nothing.
+      const again = { handy_handyman_notice: notice, [STALE]: { approved: true, id: SID('d') } };
+      expect(await setApprovedTemplates(scope, again, BY)).toEqual({ changed: false });
+      for (const changed of [SID('d'), { id: SID('f'), approved: true }])
+        await expect(
+          setApprovedTemplates(scope, { handy_handyman_notice: notice, [STALE]: changed }, BY),
+        ).rejects.toThrow(/no longer sends/);
+      expect(await history(scope)).toEqual(versions);
     });
   });
 

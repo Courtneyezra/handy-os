@@ -301,8 +301,10 @@ The approved template copy, default ContentSids and variables are defined in
 The business setting `comms.approved_templates` can override each post-call purpose with its
 approved ContentSid, for example
 `{ "post_call_followup_v1": "<approved HX ContentSid>", "1_contact_generic": "<approved HX ContentSid>", "video_request": "<approved HX ContentSid>" }`.
-The setting is one map and `setting-set` replaces it whole, so give every purpose it should hold
-each time; the preview prints the map held beside the map given.
+The setting is one map and `setting-set` replaces every purpose the code sends, so give each one it
+should hold each time. A stored purpose the code no longer sends, such as a template renamed for new
+words, is kept as stored: leave it out or give it unchanged, since a change to it is refused. The
+preview prints the map held beside the map it becomes.
 
 Customer contact and accepted-offer review behavior are described in the product guide's
 [S9](../packages/comms/README.md#handyman-messages-and-calls) and
