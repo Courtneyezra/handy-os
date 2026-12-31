@@ -246,3 +246,47 @@ describe('a turn whose reply was refused for repeating ours', () => {
     expect(result.reply?.text).toBe(own);
   });
 });
+
+// K5 of the desk rulebook (HAO-952 part 6): an approved answer goes once per chat, and so does the
+// no-detail line. The first time always goes; the second is refused once and stays staged.
+describe('what the chat has been told once', () => {
+  const INSURANCE = {
+    versionId: 'insurance-v1',
+    key: 'insurance',
+    topic: 'insurance' as const,
+    question: 'Are you insured?',
+    words: 'Yes, we are fully insured with public liability cover through AXA.',
+  };
+  const withKnowledge = (c: LeadCase) => toolContext(c, { ports: { knowledge: () => [INSURANCE] } });
+  const told = tap(
+    ['customer', 'My kitchen tap keeps dripping, are you insured?'],
+    ['agent', `Fine to ask. ${INSURANCE.words}\n\nIs it one mixer tap or two separate ones?`],
+    ['customer', 'One mixer tap'],
+  );
+
+  it('sends the approved answer the first time it is volunteered', async () => {
+    const first = tap(['customer', 'My kitchen tap keeps dripping, are you insured?']);
+    const sent = await send(withKnowledge(first), `Fine to ask. ${INSURANCE.words} [kb:insurance]`);
+    expect(sent.refused).toBeUndefined();
+  });
+
+  it('refuses the same approved sentence in a later reply, once, and keeps it staged', async () => {
+    const ctx = withKnowledge(told);
+    const text = `Lovely, one mixer tap it is. ${INSURANCE.words} [kb:insurance]`;
+    expect((await send(ctx, text)).refused).toMatch(/approved answer the customer has been given already/);
+    expect(ctx.state.reply?.text).toContain('fully insured with public liability cover');
+  });
+
+  it('says the no-detail line once: the first goes, the second is refused', async () => {
+    const asked = tap(['customer', 'Do your guys wear uniforms?']);
+    expect((await send(toolContext(asked), "We don't have that detail to hand.")).refused).toBeUndefined();
+    const later = tap(
+      ['customer', 'Do your guys wear uniforms?'],
+      ['agent', "We don't have that detail to hand."],
+      ['customer', 'And do you have a van with your name on it?'],
+    );
+    expect((await send(toolContext(later), "We don't have that detail to hand.")).refused).toMatch(
+      /has gone in this conversation already/,
+    );
+  });
+});

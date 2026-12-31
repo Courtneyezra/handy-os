@@ -987,7 +987,9 @@ export function leadAgentFor(
         knowledge: () => withBusiness(db, context, approvedKnowledge),
         knowledgeGap: ({ question, note }) =>
           withBusiness(db, context, (scope) =>
-            recordKnowledgeGap(scope, { question, note }, systemActor('lead'), now()).then(() => undefined),
+            recordKnowledgeGap(scope, { question, note, asked: true }, systemActor('lead'), now()).then(
+              () => undefined,
+            ),
           ),
         nameQuote: async ({ name, organisation }) => {
           if (!c.jobId) return { ok: false, reason: 'not_found' };
