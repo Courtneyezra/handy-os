@@ -6,6 +6,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  rmSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
@@ -13,7 +14,7 @@ import { tmpdir } from 'node:os';
 import { createServer as createHttpServer } from 'node:http';
 import { createServer } from 'node:net';
 import { dirname, join, resolve } from 'node:path';
-import { describe, expect, it, vi } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import {
   IDLE_STOP_MS,
   IdleWatch,
@@ -34,7 +35,17 @@ const git = (cwd: string, ...args: string[]) =>
     cwd,
     encoding: 'utf8',
   }).trim();
-const tmp = () => mkdtempSync(join(tmpdir(), 'playground-'));
+const made: string[] = [];
+const tmp = () => {
+  const folder = mkdtempSync(join(tmpdir(), 'playground-'));
+  made.push(folder);
+  return folder;
+};
+// Every folder a test made is removed, and the run fails if one is still there.
+afterAll(() => {
+  for (const folder of made) rmSync(folder, { recursive: true, force: true });
+  expect(made.filter((folder) => existsSync(folder))).toEqual([]);
+});
 
 describe('one playground per port', () => {
   it('holds the bind, answers 503 until it is handed its handler, and refuses a second claim by name', async () => {
@@ -285,7 +296,7 @@ describe('the launcher without its own server', () => {
     child.stderr.on('data', (chunk) => output.push(String(chunk)));
     try {
       expect(await new Promise((done) => child.on('exit', done))).not.toBe(0);
-      expect(output.join('')).not.toContain('playground: ');
+      expect(output.join('')).not.toMatch(/playground: .* at [0-9a-f]{9}/);
     } finally {
       decoy.close();
       try {
@@ -351,8 +362,24 @@ describe('the folder the playground builds in', () => {
   });
 });
 
+/** The command lines of any process still running a database from this folder. */
+const clusterProcesses = (folder: string) => {
+  try {
+    return execFileSync('pgrep', ['-af', join(folder, 'data', 'pg')], { encoding: 'utf8' }).trim();
+  } catch {
+    return '';
+  }
+};
+
 describe('the launcher before anything exists', () => {
   const root = resolve(import.meta.dirname, '..', '..');
+  const freePort = () =>
+    new Promise<number>((done) => {
+      const probe = createServer().listen(0, '127.0.0.1', () => {
+        const { port } = probe.address() as { port: number };
+        probe.close(() => done(port));
+      });
+    });
   const run = (home: string, folder: string, more: NodeJS.ProcessEnv = {}, port = 4396) => {
     const env: NodeJS.ProcessEnv = { ...process.env, HOME: home, ...more };
     for (const name of LIVE_PROVIDER_VARIABLES) if (!(name in more)) delete env[name];
@@ -423,4 +450,34 @@ describe('the launcher before anything exists', () => {
     expect(record).toContain('CALL -n -F -E 75');
     expect(record).not.toMatch(/sk-or-caller|ghp-caller/);
   });
+  it('a start that fails after the database is up stops it through the one path, exits 1 and keeps the kept data', async () => {
+    const home = tmp();
+    const folder = join(home, 'pg');
+    const port = await freePort();
+    const first = run(home, folder, {}, port);
+    const seen: string[] = [];
+    first.stdout!.on('data', (chunk) => seen.push(String(chunk)));
+    const firstExit = new Promise<number | null>((done) => first.on('exit', done));
+    try {
+      for (let i = 0; i < 2800 && !seen.join('').includes('playground: '); i++)
+        await new Promise((r) => setTimeout(r, 500));
+      process.kill(first.pid!, 'SIGINT');
+      expect(await firstExit).toBe(0);
+      // A kept database that lost its chat record cannot start: the import fails after the database is up.
+      rmSync(join(folder, 'data', 'chat.json'));
+      const output: string[] = [];
+      const second = run(home, folder, {}, port);
+      second.stderr!.on('data', (chunk) => output.push(String(chunk)));
+      expect(await new Promise((done) => second.on('exit', done))).toBe(1);
+      expect(output.join('')).toContain('without its chat record');
+      expect(clusterProcesses(folder)).toBe('');
+      expect(existsSync(join(folder, 'data', 'pg', 'PG_VERSION'))).toBe(true);
+    } finally {
+      try {
+        process.kill(-first.pid!, 'SIGKILL');
+      } catch {
+        // already gone
+      }
+    }
+  }, 900_000);
 });

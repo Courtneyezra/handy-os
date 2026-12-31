@@ -31,25 +31,36 @@ const freePort = () =>
     });
   });
 
-let starting: { stop: () => Promise<unknown> } | undefined;
-/** Stops the cluster `benchPostgres` has begun and not yet returned, so a stop during start leaves no server. */
+let starting: { pg: { stop: () => Promise<unknown> }; startup: Promise<unknown> } | undefined;
+let abandoned = false;
+/**
+ * Stops the cluster `benchPostgres` has begun and not yet returned: what is mid-start finishes or fails,
+ * the server is stopped and has exited when this returns, and nothing starts after it.
+ */
 export const stopStartingCluster = async () => {
+  abandoned = true;
   const cluster = starting;
   starting = undefined;
-  await cluster?.stop().catch(() => undefined);
+  await cluster?.startup.catch(() => undefined);
+  await cluster?.pg.stop().catch(() => undefined);
 };
 
 /**
- * The embedded PostgreSQL class, loaded so the package's own exit hooks never exist: on load it hooks SIGHUP,
- * SIGINT and SIGTERM to stop its clusters and exit, which would run beside the bench's drain. Its hook
- * library is swapped for a no-op for this one import, so the bench's drain is the only stop.
+ * The embedded PostgreSQL class, loaded so that the bench's drain is the only thing that stops a cluster.
+ * Two swaps apply to this one import. The package's exit-hook library becomes a no-op: on load it hooks
+ * SIGHUP, SIGINT and SIGTERM to stop its clusters and exit, beside the drain. And the package's
+ * `child_process` spawns every process detached, in its own process group: a terminal's Ctrl-C reaches
+ * only node, so postgres is not cut off while the drain is still answering requests, and the drain
+ * stops it itself.
  */
 export async function embeddedPostgres() {
   const hooks = registerHooks({
     resolve(specifier, context, next) {
-      return specifier === 'async-exit-hook'
-        ? { url: 'data:text/javascript,export default () => {}', shortCircuit: true }
-        : next(specifier, context);
+      if (specifier === 'async-exit-hook')
+        return { url: 'data:text/javascript,export default () => {}', shortCircuit: true };
+      if (specifier === 'child_process' && context.parentURL?.includes('/embedded-postgres/'))
+        return { url: DETACHED_SPAWN, shortCircuit: true };
+      return next(specifier, context);
     },
   });
   try {
@@ -58,6 +69,12 @@ export async function embeddedPostgres() {
     hooks.deregister();
   }
 }
+
+const DETACHED_SPAWN =
+  'data:text/javascript,' +
+  encodeURIComponent(
+    "import cp from 'node:child_process'; export const exec = cp.exec; export const spawn = (command, args, options) => cp.spawn(command, args, { ...options, detached: true });",
+  );
 
 let freshStart = false;
 /** After a first launch stopped before its chat record was written, the half-made cluster would never reopen: remove it. */
@@ -85,10 +102,14 @@ export async function benchPostgres(databaseName: string) {
     onLog: () => {},
     onError: () => {},
   });
-  starting = pg;
-  if (fresh) await pg.initialise();
-  await pg.start();
-  if (fresh) await pg.createDatabase(databaseName);
+  const startup = (async () => {
+    if (fresh) await pg.initialise();
+    if (abandoned) throw new Error('stopped before the database started');
+    await pg.start();
+    if (fresh) await pg.createDatabase(databaseName);
+  })();
+  starting = { pg, startup };
+  await startup;
   const url = `postgres://postgres:fixture-only@127.0.0.1:${port}/${databaseName}`;
   // Main moves between restarts: its new migrations apply to the kept database.
   await runMigrations(url);

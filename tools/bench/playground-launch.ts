@@ -57,16 +57,23 @@ execFileSync(
 for (const key of Object.keys(process.env)) delete process.env[key];
 Object.assign(process.env, cleanEnv(settings));
 process.argv.splice(2);
-await import('./server.ts');
-const answered = await fetch(`http://${host}:${port}/__bench/fixture`, {
-  signal: AbortSignal.timeout(10_000),
-})
-  .then((r) => r.json() as Promise<{ launch?: string | null }>)
-  .then((body) => body.launch === launchId);
-if (!answered) {
-  console.error(`playground: ${host}:${port} is not answering as this launch`);
-  process.exit(1);
+try {
+  await import('./server.ts');
+  const answered = await fetch(`http://${host}:${port}/__bench/fixture`, {
+    signal: AbortSignal.timeout(10_000),
+  })
+    .then((r) => r.json() as Promise<{ launch?: string | null }>)
+    .then((body) => body.launch === launchId);
+  if (!answered) throw new Error(`${host}:${port} is not answering as this launch`);
+  console.log(
+    `playground: ${ref} at ${commit.slice(0, 9)}${modified ? ' with local changes' : ''} on http://${host}:${port}/chat/`,
+  );
+} catch (error) {
+  // A failed start takes the one stop path: the server's own handler closes the database (and removes an
+  // unrecorded first launch) before the process exits 1. Before it has a handler there is nothing to close.
+  console.error(`playground: ${error instanceof Error ? error.message : String(error)}`);
+  process.exitCode = 1;
+  if (process.listenerCount('SIGTERM') === 0) process.exit(1);
+  process.kill(process.pid, 'SIGTERM');
+  await new Promise(() => undefined);
 }
-console.log(
-  `playground: ${ref} at ${commit.slice(0, 9)}${modified ? ' with local changes' : ''} on http://${host}:${port}/chat/`,
-);

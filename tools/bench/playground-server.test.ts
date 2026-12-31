@@ -1,11 +1,11 @@
 /** The scripted playground's guarantees, played against the real server process: one instance by the port bind, loopback only, synthetic data only, private reach, a shutdown that always ends. */
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { request as httpRequest } from 'node:http';
 import { createServer, connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
 import { signTwilio } from '@handy-os/comms/testing';
 import pg from 'pg';
 import { formEnquiryPath } from '@handy-os/contracts';
@@ -21,6 +21,12 @@ const freePort = () =>
 const dir = mkdtempSync(join(tmpdir(), 'playground-server-'));
 mkdirSync(join(dir, 'web', 'chat'), { recursive: true });
 writeFileSync(join(dir, 'web', 'chat', 'index.html'), '<h1>page</h1>');
+
+// The folder every run's data, output and page go in is removed, and the run fails if it is still there.
+afterAll(() => {
+  rmSync(dir, { recursive: true, force: true });
+  expect(existsSync(dir)).toBe(false);
+});
 
 const killGroup = (pid: number) => {
   try {
@@ -397,4 +403,54 @@ describe('one way to stop', () => {
       killGroup(again.child.pid!);
     }
   }, 480_000);
+
+  it('a Ctrl-C to the whole process group answers the request in flight, then stops the database itself', async () => {
+    const port = await freePort();
+    const host = `127.0.0.1:${port}`;
+    const origin = `http://${host}`;
+    const run = start(port, 'group');
+    try {
+      expect(await waitUp(port), run.output()).toBe(true);
+      const pid = clusterPid('group');
+      const { scenarios } = JSON.parse((await send(port, 'GET', '/__bench/journeys', { host })).text) as {
+        scenarios: { id: string }[];
+      };
+      const playing = send(
+        port,
+        'POST',
+        '/__bench/journeys/run',
+        { host, origin, 'content-type': 'application/json' },
+        JSON.stringify({ id: scenarios[0]!.id }),
+      );
+      await new Promise((r) => setTimeout(r, 1000));
+      // A terminal's Ctrl-C signals every process in the foreground group, not one pid.
+      process.kill(-run.child.pid!, 'SIGINT');
+      const answered = await playing;
+      expect(answered.status).toBe(200);
+      expect(JSON.parse(answered.text)).toMatchObject({ id: scenarios[0]!.id });
+      expect(await run.exit).toBe(0);
+      expect(run.output()).toContain('stopped on SIGINT');
+      expect(alive(pid)).toBe(false);
+    } finally {
+      killGroup(run.child.pid!);
+    }
+  }, 600_000);
+
+  it('a second signal while the early stop runs is ignored, and the data directory goes only after postgres has exited', async () => {
+    const run = start(await freePort(), 'twice');
+    const pidFile = join(dir, 'data-twice', 'pg', 'postmaster.pid');
+    try {
+      for (let i = 0; i < 4800 && !existsSync(pidFile); i++) await new Promise((r) => setTimeout(r, 25));
+      expect(existsSync(pidFile), run.output()).toBe(true);
+      const pid = clusterPid('twice');
+      run.child.kill('SIGINT');
+      run.child.kill('SIGTERM');
+      expect(await run.exit).toBe(0);
+      expect(run.output()).toContain('ignored: the stop is already running');
+      expect(alive(pid)).toBe(false);
+      expect(existsSync(join(dir, 'data-twice', 'pg'))).toBe(false);
+    } finally {
+      killGroup(run.child.pid!);
+    }
+  }, 240_000);
 });

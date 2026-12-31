@@ -246,15 +246,20 @@ function saveChat(now = false) {
 }
 // Until the whole bench is up, a stop has only the database to close; it is the same close the drain ends with.
 const up: { database?: { close: () => Promise<unknown> } } = {};
-const stopEarly = () => {
+let stoppingEarly = false;
+const stopEarly = (signal: string) => {
+  if (stoppingEarly) return log(`${signal} ignored: the stop is already running`);
+  stoppingEarly = true;
+  // The database directory goes only after postgres has exited, and only for a first launch with no record.
   void (up.database ? up.database.close() : stopStartingCluster())
     .catch(() => undefined)
     .finally(() => {
       discardUnrecordedFirstLaunch();
-      process.exit(0);
+      process.exit(process.exitCode ?? 0);
     });
 };
-for (const signal of STOP_SIGNALS) process.on(signal, stopEarly);
+const earlyHandlers = STOP_SIGNALS.map((signal) => [signal, () => stopEarly(signal)] as const);
+for (const [signal, handler] of earlyHandlers) process.on(signal, handler);
 const database = await startBenchDatabase(async () =>
   PERSIST ? benchPostgres('handy_bench') : realPostgres('handy_bench'),
 );
@@ -857,7 +862,7 @@ const afterRequests = async (stopIt: () => Promise<unknown>) => {
   await stopIt();
 };
 const stop = async (signal: string) => {
-  if (accounting.stopping) return;
+  if (accounting.stopping || stoppingEarly) return log(`${signal} ignored: the stop is already running`);
   await drainBench(
     accounting,
     [
@@ -871,10 +876,10 @@ const stop = async (signal: string) => {
   log(`stopped on ${signal}`);
   saveChat(true);
   await database.close();
-  process.exit(0);
+  process.exit(process.exitCode ?? 0);
 };
+for (const [signal, handler] of earlyHandlers) process.removeListener(signal, handler);
 for (const signal of STOP_SIGNALS) {
-  process.removeListener(signal, stopEarly);
   process.on(signal, () => {
     void stop(signal);
   });
