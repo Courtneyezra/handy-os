@@ -64,6 +64,7 @@ import {
   runPaidDayAsk,
   runExtraWorkAnswer,
   runIllFallback,
+  raiseBookingNoticeUnsent,
   runIllRebook,
   runReturnVisitFallback,
   runReturnVisitOffer,
@@ -1041,9 +1042,25 @@ const deadRetry = <T extends 'case.model_retry' | 'case.draft_retry'>(
 /** How long after it ran out of tries a changed-work notice held for its pay is looked at again. */
 const NOTICE_RESUME_AFTER_MS = 60 * 60 * 1000;
 
+/** A booking notice's job out of tries: the customer was never told, so Ben has the card. */
+const bookingNoticeDied = (
+  work: { type: string; payload: { jobId: string } },
+  scope: BusinessScope,
+  at: Date,
+) =>
+  raiseBookingNoticeUnsent(scope, {
+    jobId: work.payload.jobId,
+    notice: work.type,
+    refusal: 'booking_notice_unsent',
+    at,
+  });
+
 /** What the worker does once a job of these types is given up on. */
 export function deadQueueHandlers(_deps: Pick<HandlerDependencies, 'db'>): DeadHandlers {
   return {
+    'booking.paid_day_ask': (work, scope, at) => bookingNoticeDied(work, scope, at),
+    'booking.ill_run': (work, scope, at) => bookingNoticeDied(work, scope, at),
+    'booking.return_visit_run': (work, scope, at) => bookingNoticeDied(work, scope, at),
     'call.recording.store': (work, scope) => escalateCallRecordingInScope(scope, work.payload.documentId),
     'inbound.message.retry': (work, scope, at) =>
       escalateInboundReceiptInScope(scope, {

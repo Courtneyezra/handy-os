@@ -52,6 +52,7 @@ import {
   BOOKING_AGENT_ACTOR,
   askPaidDayOrRaise,
   bookingStanding,
+  raiseBookingNoticeUnsent,
   recordBookingDecision,
   visitOf,
 } from './booking-skill';
@@ -315,6 +316,13 @@ export async function runIllRebook(
       at: now,
       arguments: { claimId: prepared.claimId },
     });
+    if (outcome === 'refused')
+      await raiseBookingNoticeUnsent(scope, {
+        jobId: work.jobId,
+        notice: 'booking.ill_run',
+        refusal: 'booking_notice_refused',
+        at: now,
+      });
     await enqueueJob(
       scope,
       {

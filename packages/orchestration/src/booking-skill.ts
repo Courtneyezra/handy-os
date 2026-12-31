@@ -17,6 +17,7 @@ import {
   caseFileOfJob,
   caseSegment,
   lockAutonomy,
+  raiseMessageUnsent,
   raisePaidWithoutDate,
   recordAgentDecision,
 } from '@handy-os/desk';
@@ -131,6 +132,22 @@ export async function recordBookingDecision(
     idempotencyKey: `booking:${input.tool}:${input.key}:${input.visit}`,
   });
 }
+
+/**
+ * A notice the booking skill owed the customer that never went (refused by the gate, or its job out
+ * of tries): Ben's `message_unsent` card, once per notice, so a lost message is never silent.
+ */
+export const raiseBookingNoticeUnsent = (
+  scope: BusinessScope,
+  input: { jobId: string; notice: string; refusal: string; at: Date },
+) =>
+  raiseMessageUnsent(scope, {
+    jobId: input.jobId,
+    key: `${input.notice}:${input.jobId}`,
+    refusal: input.refusal,
+    by: BOOKING_AGENT_ACTOR,
+    at: input.at,
+  });
 
 const HOUR_MS = 60 * 60_000;
 

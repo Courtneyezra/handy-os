@@ -626,6 +626,7 @@ export {
   askPaidDayOrRaise,
   bookingStanding,
   hasBookingDecision,
+  raiseBookingNoticeUnsent,
   recordBookingDecision,
   type BookingStanding,
   type BookingTool,
