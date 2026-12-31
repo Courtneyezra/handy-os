@@ -2474,7 +2474,6 @@ export async function choosePicksAlerts(
           claim.minutes,
           claim.slot,
           now,
-          true,
         );
         if (!taken) fits.set(partyId, { ...fit, bandRank: null, firstDay: null, places: [] });
       }

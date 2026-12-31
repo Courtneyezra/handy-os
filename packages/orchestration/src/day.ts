@@ -737,13 +737,11 @@ export async function resolverAccepts(
   minutes: number,
   slot: DiarySlot | undefined,
   now: Date,
-  /** The placer reads a long job as the writer's whole run of days; as built, only its first day. */
-  wholeRun = false,
 ): Promise<boolean> {
   const own = await ownBookingOf(scope, jobId);
-  // Work past a day, for the placer, is the writer's own sequence: his next working days from `day`,
+  // Work past a day is the writer's own sequence: his next working days from `day`,
   // within its length plus four days, each a whole day, read as one booking.
-  if (wholeRun && minutes > SLOT_CAPACITY_MIN.full_day) {
+  if (minutes > SLOT_CAPACITY_MIN.full_day) {
     const run = await capacityOverDays(
       scope,
       {
@@ -765,15 +763,11 @@ export async function resolverAccepts(
       ))
     );
   }
-  const first = minutes > SLOT_CAPACITY_MIN.full_day;
-  if (first) minutes = SLOT_CAPACITY_MIN.full_day;
-  const slots: DiarySlot[] = first
-    ? ['full_day']
-    : slot
-      ? [slot]
-      : minutes > SLOT_CAPACITY_MIN.am
-        ? ['full_day']
-        : ['am', 'pm', 'evening'];
+  const slots: DiarySlot[] = slot
+    ? [slot]
+    : minutes > SLOT_CAPACITY_MIN.am
+      ? ['full_day']
+      : ['am', 'pm', 'evening'];
   for (const one of slots)
     if (
       await bookingFits(
@@ -830,8 +824,11 @@ async function bestFit(
   };
   // A job past one working day is placed by its first day here; the rest of its sequence is the
   // booking check's (`resolverAccepts`), which the caller's `accept` asks.
-  const firstDay = Math.min(candidate.durationMinutes, FULL_DAY_WORK_MINUTES);
-  const evening = window.accept === 'evening';
+  // As built the fit keeps the job's whole length and the daytime shape, as before the placer.
+  const firstDay = strategy
+    ? Math.min(candidate.durationMinutes, FULL_DAY_WORK_MINUTES)
+    : candidate.durationMinutes;
+  const evening = !!strategy && window.accept === 'evening';
   if (!evening && !diary.some((day) => canTake(day, firstDay, 0))) return none;
   // His base joins the table so an empty day is weighed by its whole round trip, as suggestSlots does.
   const base = strategy ? await handymanBase(scope, partyId) : null;
@@ -900,7 +897,6 @@ async function bestFit(
         candidate.durationMinutes,
         window.accept === true ? undefined : window.accept,
         now,
-        true,
       ))
     )
       continue;
