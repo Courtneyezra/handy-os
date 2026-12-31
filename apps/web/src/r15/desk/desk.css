@@ -216,6 +216,16 @@
   background: var(--amber-100);
   color: var(--amber-800);
 }
+.r15d-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.r15d-oversee {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
 @container (max-width: 760px) {
   .r15d-canvas,
   .r15d-subjects {

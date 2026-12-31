@@ -488,6 +488,7 @@ export const SURFACES: Record<string, Shot[]> = {
       offers: '/desk/offers',
       knowledge: '/desk/knowledge',
       erasure: '/desk/erasure',
+      oversee: '/desk/oversee',
     }),
     teamDetails,
     // A home's record on the stage of Today: its people, jobs, photos, notes and file.

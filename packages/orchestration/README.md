@@ -503,6 +503,11 @@ time and its holder on. A closing is evidence by reference: the commitment's own
 opened and closed with its evidence; a card resolved before that moment is history and gets a commitment only
 if it already had one. Proved in `src/commitments.test.ts`, `apps/worker/src/job-owners.test.ts`.
 
+Oversee reads the record through `readCommitments` and `toScreenObligation`, built into the screen-view
+contract by `apps/api/src/views/oversee.ts` (the open commitments and the latest 50 closed): the desk's
+seats read all of them, and a role that never sees a price reads only what it holds, with no price and no
+closing evidence. Proved by `apps/api/src/oversee.test.ts`.
+
 ## Growth drafts (`growth-drafts.ts`)
 
 The Handy agent's growth drafts (a page or an offer, with the figures and jobs that chose it) wait in

@@ -49,6 +49,7 @@ import { JobPage } from './screens/JobPage';
 import { useSessionSeam, type SignedIn } from './session/session';
 import { AppShell } from './shell/AppShell';
 import { deskPlace } from './lib/deskPlace';
+import { DeskOversee } from './screens/DeskOversee';
 import { navFor, pageOpenTo } from './shell/nav';
 import { Button } from '@handy-os/ui';
 import { Empty, Notice, Splash } from './ui/states';
@@ -409,6 +410,11 @@ function ScreenRoutes({
       <Route path="/desk/queue">
         <Gate me={me} route="deskDeadLetters" founder>
           <DeskDeadLetters />
+        </Gate>
+      </Route>
+      <Route path="/desk/oversee">
+        <Gate me={me} route="deskOversee">
+          <DeskOversee />
         </Gate>
       </Route>
       <Route path="/desk/ladder">

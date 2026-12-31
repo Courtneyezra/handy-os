@@ -459,6 +459,14 @@ last error and payload identifiers. It offers no retry action. The
 [screen regression](src/screens/DeskDeadLetters.test.tsx) covers the list and empty state;
 [the worker guide](../worker/README.md#durable-workflows-dbos-transact) owns the exhaustion policy.
 
+**Oversee** (`/desk/oversee`, `desk.view_all`) draws every commitment of the business in the Headline band
+look beside today's desk: the holder, due time, next step and closing proof of each, under the filters All,
+Needs a person, Waiting on others and Closed, in two columns that fall to one on a phone. It is the
+screen-view contract (`GET /v1/desk/oversee`, `apps/api/src/views/oversee.ts`) read through
+`src/r15/desk/oversee.ts`. It is in the builder's tools under More. The Ask the desk bar is not part of it.
+Proved by [the screen regression](src/screens/DeskOversee.test.tsx), `apps/api/src/oversee.test.ts` and
+`tools/e2e/oversee.spec.ts`.
+
 ## The customer's quote page
 
 A quote link opens the Express page (`src/quote/express/`), built to
