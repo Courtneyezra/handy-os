@@ -89,6 +89,7 @@ export * from './customer-character';
 
 export * from './quote-link-keys';
 
+export * from './oversee-work';
 export * from './screen-view';
 export * from './screen-view-fixtures';
 export * from './commitments';
