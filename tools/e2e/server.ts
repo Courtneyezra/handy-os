@@ -18,6 +18,7 @@ import { cancelDoors, refundsThrough, seedCancelFixtures } from './cancel-fixtur
 import { leftJobDoors, seedLeftJobFixtures } from './left-job-fixtures';
 import { serve } from '@hono/node-server';
 import { apiPort, webOrigin as origin } from './addresses';
+import { raiseComplaint } from '@handy-os/desk';
 import { createApp, createNoticeHub, PAYMENT_SIGNATURE_HEADER } from '@handy-os/api';
 import {
   offerFlexDays,
@@ -500,9 +501,16 @@ const liveHub = createNoticeHub();
 let liveDown = false;
 // What the worker's sweep does on its clock: the desk's cards become the commitments Oversee reads. The
 // fixture's cards are from October, before the record's own start, so the sweep is told to take them all.
-await withBusiness(database.db, business, (scope) =>
-  syncCommitments(scope, now(), { activeFrom: new Date(0) }),
-);
+await withBusiness(database.db, business, async (scope) => {
+  // The complaint Ben takes on Operate (operate.spec.ts): the one card of a kind only a person settles.
+  await raiseComplaint(scope, {
+    jobId: dashboard.jobs.doors,
+    subjectId: 'e2e:doors-complaint',
+    by: systemActor('e2e-fixtures'),
+    at: now(),
+  });
+  await syncCommitments(scope, now(), { activeFrom: new Date(0) });
+});
 await listenOn(database, EVENT_CHANNEL, (payload) => {
   const notice = parseNotice(payload);
   if (notice) liveHub.publish(notice);
