@@ -134,11 +134,14 @@ export function PillButton({
   ghost,
   onClick,
   disabled,
+  pressed,
 }: {
   children: ReactNode;
   ghost?: boolean;
   onClick?: () => void;
   disabled?: boolean;
+  /** A button that switches a choice on or off says which it is. */
+  pressed?: boolean;
 }) {
   return (
     <button
@@ -146,6 +149,7 @@ export function PillButton({
       className={`bk-btn${ghost ? ' bk-btn-ghost' : ''}`}
       onClick={onClick}
       disabled={disabled}
+      aria-pressed={pressed}
     >
       {children}
     </button>

@@ -69,6 +69,7 @@ import {
   ServiceAreas,
 } from './settings';
 import { CAPABILITIES, ROLES, type Capability } from './roles';
+import { ScreenView } from './screen-view';
 import { EvalScoreboardView } from './api-eval-scoreboard';
 import { OPS_INSIGHT_ROUTES } from './api-ops-insight';
 import { OPS_LADDER_ROUTES } from './api-ops-ladder';
@@ -5244,6 +5245,12 @@ export const API_ROUTES = {
   },
   /** The queued work the worker gave up on, newest first. */
   deskDeadLetters: { path: '/v1/desk/queue/dead', anyOf: ['desk.view_all'], response: DeadLetterView },
+  /**
+   * Oversee: every commitment of the business as the screen-view contract, for the desk's own seats. The
+   * reader's role is the one the answer is checked against, so a role that never sees a price is
+   * given none.
+   */
+  deskOversee: { path: '/v1/desk/oversee', anyOf: ['desk.view_all'], response: ScreenView },
   deskJobMoney: {
     path: '/v1/desk/jobs/:jobId/money',
     anyOf: ['desk.view_all'],
