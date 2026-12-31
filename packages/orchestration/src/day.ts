@@ -926,7 +926,8 @@ async function bestFit(
       ? score.addedDriveMinutes
       : base
         ? Math.round(
-            (dayDrive.minutes(base.id, candidate.jobId) ?? 0) + (dayDrive.minutes(candidate.jobId, base.id) ?? 0),
+            (dayDrive.minutes(base.id, candidate.jobId) ?? 0) +
+              (dayDrive.minutes(candidate.jobId, base.id) ?? 0),
           )
         : score.addedDriveMinutes;
     if (strategy) {
