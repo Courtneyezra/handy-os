@@ -287,6 +287,8 @@
   padding: 0;
 }
 .r15d-ow-row {
+  color: var(--slate-900);
+  font: inherit;
   display: grid;
   gap: 2px;
   width: 100%;
