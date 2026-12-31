@@ -16,6 +16,7 @@ import {
   recordOptOut,
   optOutsOfParty,
   reminderOptOutOffered,
+  reminderRefusalsOf,
 } from '@handy-os/identity';
 import {
   createTestDatabase,
@@ -1155,42 +1156,56 @@ describe('the web form', () => {
   const submit = (enquiry: ReturnType<typeof form>, business: SeededBusiness = seeded.first) =>
     receiveForm(t.db, business, enquiry, { now });
 
-  // HAO-1956: the unticked box "Don't send me reminders about my quote".
-  describe('the reminder opt-out box', () => {
+  // HAO-1956, as the captain settled it: a form's address proves no one (ruling 126), so the box's
+  // answer stays on the enquiry and never reaches an existing customer's record.
+  describe('the reminder box', () => {
     const stateOf = async (partyId: string) =>
       withBusiness(t.db, seeded.first, async (scope) => ({
         offered: await reminderOptOutOffered(scope, partyId),
         optOuts: (await optOutsOfParty(scope, partyId)).map((o) => o.scope),
+        refusals: (await reminderRefusalsOf(scope, partyId)).size,
       }));
+    const choiceOn = async (turnId: string) =>
+      (
+        await t.admin<{ payload: { noReminders: boolean } }>(
+          `select payload from events where subject_id = $1 and type = 'enquiry.reminder_choice'`,
+          [turnId],
+        )
+      ).map((row) => row.payload.noReminders);
 
-    it('records the offer and no opt-out when it was shown and left unticked', async () => {
+    it('keeps an unticked box on the enquiry, and offers nothing to the customer', async () => {
       const result = await submit({ ...form(), noReminders: false });
       if (result.outcome !== 'recorded') throw new Error(result.outcome);
-      expect(await stateOf(result.partyId)).toEqual({ offered: true, optOuts: [] });
+      expect(await choiceOn(result.turnId)).toEqual([false]);
+      expect(await stateOf(result.partyId)).toEqual({ offered: false, optOuts: [], refusals: 0 });
     });
 
-    it('records the offer and a marketing-only opt-out when it was ticked', async () => {
+    it('makes a new customer who ticked it a marketing-only refusal, marked as the reminder refusal', async () => {
       const result = await submit({ ...form(), noReminders: true });
       if (result.outcome !== 'recorded') throw new Error(result.outcome);
-      expect(await stateOf(result.partyId)).toEqual({ offered: true, optOuts: ['marketing'] });
+      expect(await choiceOn(result.turnId)).toEqual([true]);
+      expect(await stateOf(result.partyId)).toEqual({ offered: false, optOuts: ['marketing'], refusals: 1 });
     });
 
-    it('records no offer from a form that never showed the box', async () => {
+    it.each([true, false])(
+      'leaves an existing customer whose phone matches untouched when the box says %s',
+      async (noReminders) => {
+        const enquiry = form();
+        const known = await submit(enquiry);
+        if (known.outcome !== 'recorded') throw new Error(known.outcome);
+        const again = await submit({ ...enquiry, submissionId: randomUUID(), noReminders });
+        if (again.outcome !== 'recorded') throw new Error(again.outcome);
+        expect(again).toMatchObject({ partyId: known.partyId, newParty: false });
+        expect(await choiceOn(again.turnId)).toEqual([noReminders]);
+        expect(await stateOf(known.partyId)).toEqual({ offered: false, optOuts: [], refusals: 0 });
+      },
+    );
+
+    it('keeps nothing from a form that never showed the box', async () => {
       const result = await submit(form());
       if (result.outcome !== 'recorded') throw new Error(result.outcome);
-      expect(await stateOf(result.partyId)).toEqual({ offered: false, optOuts: [] });
-    });
-
-    it('records the offer once for a customer who sends two forms', async () => {
-      const enquiry = form();
-      const first = await submit({ ...enquiry, noReminders: false });
-      if (first.outcome !== 'recorded') throw new Error(first.outcome);
-      await submit({ ...enquiry, submissionId: randomUUID(), noReminders: false });
-      const events = await t.admin(
-        `select 1 from events where subject_id = $1 and type = 'reminder.opt_out_offered'`,
-        [first.partyId],
-      );
-      expect(events).toHaveLength(1);
+      expect(await choiceOn(result.turnId)).toEqual([]);
+      expect(await stateOf(result.partyId)).toEqual({ offered: false, optOuts: [], refusals: 0 });
     });
   });
 

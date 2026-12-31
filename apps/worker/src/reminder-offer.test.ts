@@ -7,9 +7,9 @@
 import { randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, expect, it } from 'vitest';
-import { customerInputSequence, receiveMessage, sendMessage } from '@handy-os/comms';
+import { customerInputSequence, deliveryReported, receiveMessage, sendMessage } from '@handy-os/comms';
 import { createFakeProviders } from '@handy-os/comms/testing';
-import { partyActor, systemActor } from '@handy-os/contracts';
+import { REMINDER_OPT_OUT_LINE, partyActor, systemActor } from '@handy-os/contracts';
 import { schema, withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -17,8 +17,8 @@ import {
   type SeededBusiness,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { recordOptOut } from '@handy-os/identity';
-import { reminderOfferPort } from './reminder-offer';
+import { recordOptOut, reminderOptOutOffered } from '@handy-os/identity';
+import { REMINDER_OFFER_LINE, reminderOfferPort } from './reminder-offer';
 
 let t: TestDatabase;
 let business: SeededBusiness;
@@ -56,15 +56,71 @@ it('is due for a customer the desk has not written to or offered the refusal', a
   expect(await port().due(partyId)).toBe(true);
 });
 
-it('is no longer due once the offer is recorded', async () => {
+const sendOffer = async (partyId: string) => {
+  const sent = await sendMessage(
+    t.db,
+    business,
+    {
+      sender: 'system.greeting_followup',
+      approver: systemActor('greeting_followup'),
+      toPartyId: partyId,
+      channel: 'whatsapp',
+      body: `Hi, what can we help you with?\n\n${REMINDER_OPT_OUT_LINE}`,
+      lines: [REMINDER_OFFER_LINE],
+      preparedThrough: await withBusiness(t.db, business, (scope) => customerInputSequence(scope, partyId)),
+      idempotencyKey: `test:offer:${randomUUID()}`,
+    },
+    { providers, now },
+  );
+  if (sent.outcome !== 'sent') throw new Error(sent.outcome);
+  return sent;
+};
+const offered = (partyId: string) =>
+  withBusiness(t.db, business, (scope) => reminderOptOutOffered(scope, partyId));
+const report = (deliveryId: string, status: 'delivered' | 'failed') =>
+  deliveryReported(
+    t.db,
+    business,
+    { deliveryId, status, ...(status === 'failed' ? { code: 63016 } : {}) },
+    { providers, now },
+  );
+
+it('counts as offered once the message carrying the line went, and stays so when it is delivered', async () => {
   const { partyId } = await newCustomer();
-  await port().record(partyId, 'whatsapp', now());
+  expect(await offered(partyId)).toBe(false);
+  const sent = await sendOffer(partyId);
+  expect(await offered(partyId)).toBe(true);
   expect(await port().due(partyId)).toBe(false);
-  expect(
-    await t.admin(`select 1 from events where subject_id = $1 and type = 'reminder.opt_out_offered'`, [
-      partyId,
-    ]),
-  ).toHaveLength(1);
+  await report(sent.deliveryId!, 'delivered');
+  expect(await offered(partyId)).toBe(true);
+});
+
+it('takes the offer back when the provider reports the message failed', async () => {
+  const { partyId } = await newCustomer();
+  const sent = await sendOffer(partyId);
+  expect(await offered(partyId)).toBe(true);
+  await report(sent.deliveryId!, 'failed');
+  expect(await offered(partyId)).toBe(false);
+});
+
+it('does not count words that quote the line but went without its fixed-line record', async () => {
+  const { partyId } = await newCustomer();
+  const sent = await sendMessage(
+    t.db,
+    business,
+    {
+      sender: 'system.greeting_followup',
+      approver: systemActor('greeting_followup'),
+      toPartyId: partyId,
+      channel: 'whatsapp',
+      body: REMINDER_OPT_OUT_LINE,
+      preparedThrough: await withBusiness(t.db, business, (scope) => customerInputSequence(scope, partyId)),
+      idempotencyKey: `test:unrecorded:${randomUUID()}`,
+    },
+    { providers, now },
+  );
+  expect(sent.outcome).toBe('sent');
+  expect(await offered(partyId)).toBe(false);
 });
 
 it('is not due for a chat the desk had already written in before the offer existed', async () => {

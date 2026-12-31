@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   detectOptOut,
   detectReminderRefusal,
+  reminderRefusalIn,
   isBareAcknowledgement,
   isClearYes,
   qualifiedStop,
@@ -254,6 +255,8 @@ describe('a refusal of reminders', () => {
     'Can you stop sending reminders?',
     "I don't want any more reminders",
     'NO REMINDERS 🙏',
+    'No quote reminders',
+    'Thanks, but please no reminders. Cheers',
   ])('is read from %j', (body) => {
     expect(detectReminderRefusal(body)).toBe(true);
   });
@@ -265,10 +268,27 @@ describe('a refusal of reminders', () => {
     'Can you send me a reminder on Friday?',
     'STOP',
     'I did not get the reminder',
+    "Don't stop sending reminders",
+    'Please do not stop the reminders, they help',
     '',
     null,
   ])('is not read from %j', (body) => {
     expect(detectReminderRefusal(body)).toBe(false);
+  });
+
+  // The reviewer's case: an email reply keeps its normal subject and carries the refusal in the body.
+  it.each([
+    [{ subject: 'Re: Your quote from Handy', body: 'NO REMINDERS' }, 'standalone'],
+    [{ subject: 'Re: Your quote from Handy', body: 'No reminders please.\n\nThanks' }, 'standalone'],
+    [{ subject: 'NO REMINDERS', body: '' }, 'standalone'],
+    [
+      { subject: 'Re: Your quote', body: 'No reminders. Also please stop all messages and delete my data' },
+      'mixed',
+    ],
+    [{ subject: 'Re: Your quote', body: 'No reminders please.\n\nSam Jones' }, 'mixed'],
+    [{ subject: 'Re: Your quote', body: 'Thanks, I will book on Friday' }, null],
+  ] as const)('reads %j as %s', (message, expected) => {
+    expect(reminderRefusalIn(message)).toBe(expected);
   });
 
   it('is no stop: a plain STOP is read by detectOptOut and a refusal of reminders is not', () => {

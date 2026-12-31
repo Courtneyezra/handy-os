@@ -38,7 +38,14 @@ import {
   type CaseFile,
   type UrgencyReading,
 } from '@handy-os/desk';
-import { addressesOfParty, optOutsOfParty, reminderOptOutOffered } from '@handy-os/identity';
+import {
+  addressesOfParty,
+  hasMarketingConsent,
+  marketingNeedsConsent,
+  optOutsOfParty,
+  reminderOptOutOffered,
+  reminderRefusalsOf,
+} from '@handy-os/identity';
 import {
   BEFORE_BOOKING,
   customerWroteAfter,
@@ -180,6 +187,7 @@ export async function sendQuoteFollowUp(
         // The payment can land while the words are written: the send reads it again before it goes.
         assertCurrent: async (scope: BusinessScope, own) => {
           await claim.assertCurrent(scope);
+          if (!(await mayStillSend(scope, due.partyId, work.payload.step))) throw new FollowUpStoppedError();
           if (await paidOrBooked(scope, work.payload.jobId, work.payload.versionId))
             throw new FollowUpStoppedError();
           // Read once the send is under way, where the contact is held, never at the reservation.
@@ -196,6 +204,28 @@ export async function sendQuoteFollowUp(
     await withBusiness(db, context, (scope) =>
       recordFollowUp(scope, work.payload, result, now, due.line, variant),
     );
+}
+
+/**
+ * Whether the customer's wishes still let this step go. Any stop ends the first follow-up as ever,
+ * except a refusal of reminders, which it leaves alone (HAO-1956). The second follow-up and the day-3
+ * reminder read as marketing, so they also need the refusal to have been shown when the number was
+ * taken, and consent where the business asks for it. Read at the send boundary again, so a refusal
+ * that lands while the words are written wins.
+ */
+async function mayStillSend(
+  scope: BusinessScope,
+  partyId: string,
+  step: QueueWork<'quote.follow_up'>['payload']['step'],
+): Promise<boolean> {
+  const refusals = step === 'first' ? await reminderRefusalsOf(scope, partyId) : new Set<string>();
+  const stops = (await optOutsOfParty(scope, partyId)).filter(
+    (optOut) => optOut.scope !== 'call' && !refusals.has(optOut.consentId),
+  );
+  if (stops.length) return false;
+  if (step === 'first') return true;
+  if (!(await reminderOptOutOffered(scope, partyId))) return false;
+  return !(await marketingNeedsConsent(scope)) || (await hasMarketingConsent(scope, partyId));
 }
 
 /**
@@ -230,7 +260,9 @@ async function handedBackSince(
 
 class FollowUpStoppedError extends Error {
   constructor() {
-    super('the customer paid or booked, or the chat was handed back, before the follow-up went');
+    super(
+      'the customer paid, booked, asked for no more, or had the chat handed back, before the follow-up went',
+    );
     this.name = 'FollowUpStoppedError';
   }
 }
@@ -400,10 +432,7 @@ async function followUpDue(
   // A chat handed back after this schedule's own clock began is timed again from that handback.
   if (await handedBackSince(scope, anchor.conversationId, payload, anchor.at)) return null;
 
-  if ((await optOutsOfParty(scope, partyId)).some((optOut) => optOut.scope !== 'call')) return null;
-  // The day-3 reminder and the second follow-up read as marketing: they go only where the refusal was
-  // offered when the number was taken (HAO-1956), never to a chat begun before it was.
-  if (step !== 'first' && !(await reminderOptOutOffered(scope, partyId))) return null;
+  if (!(await mayStillSend(scope, partyId, step))) return null;
   const conversation = await conversationOf(scope, partyId);
   if (conversation?.control === 'human' || conversation?.humanHoldsThread) return null;
   // The gate's own reading of a handyman holding the thread, so a quote given back to the desk is followed up.

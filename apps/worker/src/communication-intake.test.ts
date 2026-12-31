@@ -36,7 +36,7 @@ import {
   partyActor,
   systemActor,
 } from '@handy-os/contracts';
-import { loadPrincipal, optOutBarring } from '@handy-os/identity';
+import { loadPrincipal, optOutBarring, reminderOptOutOffered } from '@handy-os/identity';
 import { assignByOperator } from '@handy-os/orchestration';
 import {
   listOpenExceptions,
@@ -547,30 +547,65 @@ it('bypasses the model for an exact carrier keyword even with production intake 
 });
 
 // HAO-1956: a refusal of reminders is a marketing-only opt-out, read in code and never a stop.
-it.each(['NO REMINDERS', "Please don't send me any more reminders"])(
-  'records %j as a marketing-only opt-out, with no model reading and no bar on service messages',
-  async (body) => {
-    const source = await inbound('whatsapp', body);
+it.each([
+  ['whatsapp', 'NO REMINDERS'],
+  ['whatsapp', "Please don't send me any more reminders"],
+  ['email', 'NO REMINDERS'],
+  ['sms', 'No quote reminders'],
+] as const)(
+  'records %s %j as a marketing-only opt-out, with no model reading and no bar on service messages',
+  async (channel, body) => {
+    const source = await inbound(channel, body);
     const client = clientFor('all_contact', 1);
     await run(client, { caseRouter: true });
     expect(
       client.calls.some((call) => call.user.includes(body) && call.system === COMMUNICATION_SYSTEM),
     ).toBe(false);
     expect(await consents(source.partyId)).toEqual([
-      { scope: 'marketing', channel: 'whatsapp', recorded_from_turn_id: source.turnId },
+      { scope: 'marketing', channel, recorded_from_turn_id: source.turnId },
     ]);
     expect(
       await withBusiness(db.db, business, (scope) =>
-        optOutBarring(scope, source.partyId, 'service_reply', { channel: 'whatsapp' }),
+        optOutBarring(scope, source.partyId, 'service_reply', { channel }),
       ),
     ).toBeNull();
     expect(
       await withBusiness(db.db, business, (scope) =>
-        optOutBarring(scope, source.partyId, 'marketing', { channel: 'whatsapp' }),
+        optOutBarring(scope, source.partyId, 'marketing', { channel }),
       ),
     ).not.toBeNull();
   },
 );
+
+it('keeps a stop that comes with the refusal of reminders, and records both', async () => {
+  const source = await inbound('whatsapp', 'No reminders, and please stop all messages from you now');
+  const client = clientFor('all_contact', 1);
+  await run(client, { caseRouter: true });
+  expect(
+    client.calls.some(
+      (call) => call.system === COMMUNICATION_SYSTEM && call.user.includes('stop all messages'),
+    ),
+  ).toBe(true);
+  expect((await consents(source.partyId)).map((row) => row.scope).sort()).toEqual(['all', 'marketing']);
+});
+
+it('reads a refusal that sits inside other words by the model as ever, and still keeps the refusal', async () => {
+  const source = await inbound('whatsapp', 'Thanks for the quote. No reminders please. Can you do Friday?');
+  const client = clientFor('none', 1);
+  await run(client, { caseRouter: true });
+  expect(
+    client.calls.some((call) => call.system === COMMUNICATION_SYSTEM && call.user.includes('Friday')),
+  ).toBe(true);
+  expect(await consents(source.partyId)).toEqual([
+    { scope: 'marketing', channel: 'whatsapp', recorded_from_turn_id: source.turnId },
+  ]);
+});
+
+it('does not read "don\'t stop sending reminders" as a refusal', async () => {
+  const source = await inbound('whatsapp', "Please don't stop sending reminders, they help");
+  await run(clientFor('none', 1), { caseRouter: true });
+  expect(await consents(source.partyId)).toEqual([]);
+});
 
 it('ends the desk’s first reply in a new chat with the refusal line, once, and not a later reply', async () => {
   const first = await says(
@@ -588,11 +623,41 @@ it('ends the desk’s first reply in a new chat with the refusal line, once, and
     clientFor('none', 1, 'Thanks, that helps. Could you send a photo of it?'),
   );
   expect(sentTo(first.phone).filter((body) => body === REMINDER_OPT_OUT_LINE)).toHaveLength(1);
-  expect(
-    await db.admin(`select 1 from events where subject_id = $1 and type = 'reminder.opt_out_offered'`, [
-      first.partyId,
-    ]),
-  ).toHaveLength(1);
+  expect(await withBusiness(db.db, business, (scope) => reminderOptOutOffered(scope, first.partyId))).toBe(
+    true,
+  );
+});
+
+// The first reply by email is one letter: the line sits above the close, never after it or after a break.
+it('puts the refusal line in an email letter before its close, with no bubble break', async () => {
+  const before = providers.email.sent.length;
+  const source = await inbound('email', 'Can you fix my leaking tap?');
+  await run(
+    clientFor('none', 1, 'I can help with the leaking tap. Is it dripping from the spout or the base?'),
+    {
+      caseRouter: true,
+    },
+  );
+  await queuePass();
+  const letters = providers.email.sent.slice(before).map((message) => message.text ?? '');
+  expect(letters).toHaveLength(1);
+  const letter = letters[0]!;
+  expect(letter).not.toContain('---');
+  expect(letter.endsWith(`${REMINDER_OPT_OUT_LINE}\n\nThanks,\nBen\nHandy Services`)).toBe(true);
+  expect(await withBusiness(db.db, business, (scope) => reminderOptOutOffered(scope, source.partyId))).toBe(
+    true,
+  );
+});
+
+// A bare hello is answered by the case router, not the desk's composer, and is a first reply too.
+it('puts the refusal line on the greeting that answers a bare hello, once', async () => {
+  const first = await says('Hi', undefined, clientFor('none', 1));
+  const greeting = sentTo(first.phone);
+  expect(greeting).toHaveLength(1);
+  expect(greeting[0]!.endsWith(REMINDER_OPT_OUT_LINE)).toBe(true);
+  expect(await withBusiness(db.db, business, (scope) => reminderOptOutOffered(scope, first.partyId))).toBe(
+    true,
+  );
 });
 
 it.each(['STOP!', 'Unsubscribe.'])(

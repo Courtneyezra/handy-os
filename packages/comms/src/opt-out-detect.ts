@@ -13,31 +13,67 @@ export function detectOptOut(text: string | null | undefined): OptOutMatch | nul
 }
 
 /**
- * A refusal of reminders alone ("NO REMINDERS", "please don't send me any more reminders", "stop the
- * reminders"), the answer to the line offered when we took the number (HAO-1956). It is a marketing-only
- * opt-out: a booked job's messages still go, so it is read apart from `detectOptOut`'s stop. A message
- * that names no refusal beside "reminder" ("thanks for the reminder", "remind me tomorrow") is none.
+ * A refusal of quote reminders ("NO REMINDERS", "No quote reminders", "please don't send me any more
+ * reminders", "stop the reminders"), the answer to the line offered when we took the number (HAO-1956).
+ * It is a marketing-only opt-out apart from `detectOptOut`'s stop. It is read a sentence or line at a
+ * time, so "Don't stop sending reminders" and "thanks for the reminder" refuse nothing, and an email's
+ * subject is read apart from its body: a body of "NO REMINDERS" under "Re: Your quote" is a refusal.
  */
-const REMINDER = String.raw`(?:(?:any|the|these|those|a|your)\s+)?(?:(?:more|further|other)\s+)?reminders?`;
+const REMINDER = String.raw`(?:(?:quote|quotes|any|the|these|those|a|your|further|more|other|future)\s+)*reminders?`;
 const REFUSES_REMINDERS = new RegExp(
   [
-    String.raw`^(?:please\s+)?no(?:\s+more)?\s+reminders?(?:\s+(?:please|thanks|thank you))?$`,
-    String.raw`\bno(?:\s+more)?\s+reminders?\s+(?:please|thanks|thank you)\b`,
-    String.raw`\b(?:stop|cancel)\s+(?:(?:sending|texting|messaging)\s+)?(?:me\s+)?${REMINDER}`,
-    String.raw`\b(?:don'?t|do not|dont|never|no need to)\s+(?:send|text|message|whatsapp|give|bother)\s+(?:me\s+)?${REMINDER}`,
-    String.raw`\bi\s+(?:don'?t|do not|dont)\s+(?:want|need)\s+${REMINDER}`,
+    String.raw`(?:^|\b(?:but|and|so|just|please|thanks|thank you)\s+)no\s+(?:more\s+|further\s+)?${REMINDER}(?:\s+(?:please|thanks|thank you))?$`,
+    String.raw`\b(?:stop|cancel|end)\s+(?:(?:sending|texting|messaging|emailing)\s+)?(?:me\s+)?${REMINDER}`,
+    String.raw`\b(?:stop|cancel)\s+reminding\s+me`,
+    String.raw`\b(?:dont|do not|never|no need to)\s+(?:send|text|message|whatsapp|email|give|bother)\s+(?:me\s+)?(?:with\s+)?${REMINDER}`,
+    String.raw`\b(?:dont|do not|never)\s+remind\s+me`,
+    String.raw`\bi\s+(?:dont|do not)\s+(?:want|need)\s+${REMINDER}`,
+    String.raw`\bno\s+(?:more|further)\s+${REMINDER}`,
   ].join('|'),
 );
+const KEEPS_REMINDERS = /\b(?:dont|do not|never|not|no need to)\s+(?:stop|cancel|end)\b/;
+const COURTESY = new Set(
+  'please pls thanks thank you ta cheers hi hello hey dear regards kind best many thx re'.split(' '),
+);
 
-export function detectReminderRefusal(text: string | null | undefined): boolean {
-  const said = (text ?? '')
-    .toLowerCase()
-    .replace(/[\u2018\u2019]/g, "'")
-    .replace(/[^a-z0-9'\s]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-  return REFUSES_REMINDERS.test(said);
+const segmentsOf = (text: string | null | undefined): string[] =>
+  (text ?? '')
+    .split(/[\n.!?;]+/)
+    .map((segment) =>
+      segment
+        .toLowerCase()
+        .replace(/[\u2018\u2019]/g, "'")
+        .replace(/'/g, '')
+        .replace(/[^a-z0-9\s]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim(),
+    )
+    .filter(Boolean);
+
+const refuses = (segment: string) => REFUSES_REMINDERS.test(segment) && !KEEPS_REMINDERS.test(segment);
+const courtesy = (segment: string) => segment.split(' ').every((word) => COURTESY.has(word));
+
+/**
+ * `standalone` when the message is nothing but the refusal and courtesies, so nothing else needs
+ * reading; `mixed` when it also says something else, which is still read as it always was; null when
+ * it refuses no reminders.
+ */
+export function reminderRefusalIn(message: {
+  subject?: string | null;
+  body: string | null | undefined;
+}): 'standalone' | 'mixed' | null {
+  const body = segmentsOf(message.body);
+  const subject = segmentsOf(message.subject);
+  const inBody = body.some(refuses);
+  const inSubject = subject.some(refuses);
+  if (!inBody && !inSubject) return null;
+  const rest = (inBody ? body : subject).filter((segment) => !refuses(segment) && !courtesy(segment));
+  const alone = inBody ? rest.length === 0 : body.every(courtesy);
+  return alone ? 'standalone' : 'mixed';
 }
+
+export const detectReminderRefusal = (text: string | null | undefined): boolean =>
+  reminderRefusalIn({ body: text }) !== null;
 
 /**
  * A stop put off or made conditional ("Can you stop with the messages for now, I'll be in touch when

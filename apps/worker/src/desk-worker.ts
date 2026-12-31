@@ -64,14 +64,14 @@ import {
   type EnquiryLocation,
 } from '@handy-os/desk';
 import { reviewQuoteScope, scopeReviewLineTitles, lastSentQuote } from '@handy-os/quoting';
-import { CLAIM_QUESTION, exceptionKey, systemActor } from '@handy-os/contracts';
+import { CLAIM_QUESTION, REMINDER_OPT_OUT_LINE, exceptionKey, systemActor } from '@handy-os/contracts';
 import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
 import { reconcileMediaReviews } from './media-review';
 import { handleCallTurn } from './post-call';
 import { callFirst } from './call-first';
 import { dateChangeLane } from './date-change';
 import { createDeskGate } from './desk-gate';
-import { reminderOfferPort } from './reminder-offer';
+import { REMINDER_OFFER_LINE, reminderOfferDue, reminderOfferPort } from './reminder-offer';
 import { runDeskQueue, type QueueDeps, type QueuePass } from './desk-queue';
 import type { LeadNudges } from './dbos/lead-nudges';
 import { leadAgentFor } from './lead-agent';
@@ -733,6 +733,12 @@ export async function workDeskQueue(
                   },
                 ),
               };
+            // A bare hello is the customer's first reply from the desk like any other (HAO-1956): it
+            // carries the reminder opt-out, as no emergency, complaint or escalation answer does.
+            const offer =
+              !emergencyReply &&
+              kind === 'greeting' &&
+              (await withBusiness(db, context, (scope) => reminderOfferDue(scope, partyId)));
             const first = await sendMessage(
               db,
               context,
@@ -747,10 +753,13 @@ export async function workDeskQueue(
                   (kind === 'question'
                     ? question
                     : kind === 'greeting'
-                      ? DEFAULT_FIXED_LINES.greeting
+                      ? offer
+                        ? `${DEFAULT_FIXED_LINES.greeting}\n\n${REMINDER_OPT_OUT_LINE}`
+                        : DEFAULT_FIXED_LINES.greeting
                       : kind === 'complaint'
                         ? DEFAULT_FIXED_LINES.complaint
                         : DEFAULT_FIXED_LINES.escalation_ack),
+                ...(offer ? { lines: [REMINDER_OFFER_LINE] } : {}),
                 // Its own key beside an emergency's: the which-job question for the same turn follows it.
                 idempotencyKey: `case_${emergencyReply ? 'emergency' : kind}:${turnId}`,
               },

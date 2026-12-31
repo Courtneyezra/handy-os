@@ -21,18 +21,12 @@
  * the quiet-enquiry follow-up relies on the soft opt-in; the outbound gate reads both.
  */
 import { randomUUID } from 'node:crypto';
-import type {
-  Actor,
-  Channel,
-  ConsentScope,
-  OutboundPurpose,
-  ReminderOfferVia,
-  StopLiftReason,
-} from '@handy-os/contracts';
+import { REMINDER_OPT_OUT_LINE_KIND } from '@handy-os/contracts';
+import type { Actor, Channel, ConsentScope, OutboundPurpose, StopLiftReason } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
-import { and, asc, desc, eq, gt, isNull } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
 
-const { consents, events, partyIdentifiers, settings } = schema;
+const { consents, conversations, events, partyIdentifiers, settings, turns } = schema;
 
 export interface OptOut {
   consentId: string;
@@ -308,51 +302,94 @@ export async function optOutBarring(
   scope: BusinessScope,
   partyId: string,
   purpose: OutboundPurpose,
-  sender: { passesDoNotContact?: boolean; respectsEveryOptOut?: boolean; channel?: Channel } = {},
+  sender: {
+    passesDoNotContact?: boolean;
+    respectsEveryOptOut?: boolean;
+    passesReminderRefusal?: boolean;
+    channel?: Channel;
+  } = {},
 ): Promise<OptOut | null> {
   const live = await optOutsOfParty(scope, partyId);
-  return live.find((o) => optOutCovers(o.scope, purpose, sender)) ?? null;
+  const refusals = sender.passesReminderRefusal ? await reminderRefusalsOf(scope, partyId) : null;
+  return live.find((o) => !refusals?.has(o.consentId) && optOutCovers(o.scope, purpose, sender)) ?? null;
 }
 
 // ---------------------------------------------------------------- the reminder opt-out offer
 
 /**
- * Whether the party was ever offered a way to refuse quote reminders. A reminder is marketing sent
- * under the soft opt-in, which needs a simple refusal offered when the number was taken (PECR reg 22;
- * HAO-1956), so a party with no offer on record never gets one.
+ * Whether the customer was shown a way to refuse quote reminders: a message to them that carried the
+ * offer's line went and was not reported failed. A reminder is marketing sent under the soft opt-in,
+ * which needs a simple refusal offered when the number was taken (PECR reg 22; HAO-1956), so a party
+ * with no such message never gets one. It reads the gate's own record of the send, so a delivery that
+ * fails later, or a retried send, changes the answer with the turn and nothing else is kept.
  */
 export async function reminderOptOutOffered(scope: BusinessScope, partyId: string): Promise<boolean> {
   const [offered] = await scope.tx
-    .select({ id: events.id })
-    .from(events)
+    .select({ id: turns.id })
+    .from(turns)
+    .innerJoin(
+      conversations,
+      and(eq(conversations.businessId, turns.businessId), eq(conversations.id, turns.conversationId)),
+    )
     .where(
       and(
-        eq(events.businessId, scope.businessId),
-        eq(events.subjectId, partyId),
-        eq(events.type, 'reminder.opt_out_offered'),
+        eq(turns.businessId, scope.businessId),
+        eq(conversations.partyId, partyId),
+        eq(turns.direction, 'outbound'),
+        sql`${turns.lines} @> ${JSON.stringify([{ kind: REMINDER_OPT_OUT_LINE_KIND }])}::jsonb`,
+        sql`(${turns.status} = 'delivered' or (${turns.status} = 'sent' and not ${turns.deliveryReceipts} @> '[{"status":"failed"}]'::jsonb))`,
       ),
     )
     .limit(1);
   return !!offered;
 }
 
-/** Record the offer once per party; a second offer, by any route, writes nothing. True when it was written. */
-export async function recordReminderOptOutOffer(
+/** Mark a live marketing opt-out as the customer's refusal of reminders, once, when it was just recorded. */
+export async function recordReminderRefusal(
   scope: BusinessScope,
-  offer: { partyId: string; via: ReminderOfferVia; by: Actor; channel?: Channel; at?: Date },
-): Promise<boolean> {
-  if (await reminderOptOutOffered(scope, offer.partyId)) return false;
+  refusal: { consentId: string; partyId: string; turnId: string; channel?: Channel; by: Actor },
+): Promise<void> {
   await appendEvent(scope, {
-    type: 'reminder.opt_out_offered',
-    actor: offer.by,
-    subjectId: offer.partyId,
-    payload: { via: offer.via },
-    idempotencyKey: `reminder.opt_out_offered:${offer.partyId}`,
-    partyId: offer.partyId,
-    ...(offer.channel ? { channel: offer.channel } : {}),
-    ...(offer.at ? { occurredAt: offer.at } : {}),
+    type: 'reminder.refused',
+    actor: refusal.by,
+    subjectId: refusal.consentId,
+    payload: { turnId: refusal.turnId },
+    idempotencyKey: `reminder.refused:${refusal.consentId}`,
+    partyId: refusal.partyId,
+    ...(refusal.channel ? { channel: refusal.channel } : {}),
   });
-  return true;
+}
+
+/**
+ * The party's live opt-outs other than a refusal of quote reminders. What a customer's invoice and
+ * balance messages are held to: refusing quote reminders never stops a message about money owed.
+ */
+export async function optOutsExceptReminderRefusals(
+  scope: BusinessScope,
+  partyId: string,
+): Promise<OptOut[]> {
+  const refusals = await reminderRefusalsOf(scope, partyId);
+  return (await optOutsOfParty(scope, partyId)).filter((optOut) => !refusals.has(optOut.consentId));
+}
+
+/** The ids of the party's opt-outs that are only a refusal of quote reminders. */
+export async function reminderRefusalsOf(scope: BusinessScope, partyId: string): Promise<Set<string>> {
+  const live = await optOutsOfParty(scope, partyId);
+  if (!live.length) return new Set();
+  const marked = await scope.tx
+    .select({ id: events.subjectId })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.type, 'reminder.refused'),
+        inArray(
+          events.subjectId,
+          live.map((o) => o.consentId),
+        ),
+      ),
+    );
+  return new Set(marked.map((row) => row.id));
 }
 
 // ---------------------------------------------------------------- marketing consent

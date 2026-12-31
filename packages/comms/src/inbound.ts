@@ -54,7 +54,7 @@ import {
   partyArrivedFrom,
   recordFirstTouch,
   recordOptOut,
-  recordReminderOptOutOffer,
+  recordReminderRefusal,
   type Address,
   type PartyIdentifier,
 } from '@handy-os/identity';
@@ -611,7 +611,7 @@ export interface FormEnquiry {
   postcode?: string | null;
   /** The offer key the page named; kept only if that offer is live (`InboundDeps.offerOf`). */
   offer?: string | null;
-  /** The reminder opt-out box: true ticked, false shown and left; undefined when the form never showed it. */
+  /** The reminder box: true ticked, false shown and left; undefined when the form never showed it. Kept on the enquiry. */
   noReminders?: boolean;
   /** Where the customer first landed and the tags they came with; checked by `cleanTouch` before it is kept. */
   touch?: unknown;
@@ -694,17 +694,20 @@ export async function receiveForm(
         ? await deps.offerOf(scope, { channel: 'form', body: form.message, offer: form.offer ?? null }, at)
         : null,
     });
-    // The box's two states both record that the refusal was offered; only a ticked one refuses.
+    // A form's address proves no one (ruling 126), so the box's answer stays on the enquiry. Only a
+    // customer this form created has no record it could change, and a refusal there only narrows.
     if (form.noReminders !== undefined) {
-      await recordReminderOptOutOffer(scope, {
+      await appendEvent(scope, {
+        type: 'enquiry.reminder_choice',
+        actor: INTAKE,
+        subjectId: turn.turnId,
+        payload: { noReminders: form.noReminders },
+        idempotencyKey: `enquiry.reminder_choice:${turn.turnId}`,
         partyId: from!.partyId,
-        via: 'form',
-        by: INTAKE,
         channel: 'form',
-        at,
       });
-      if (form.noReminders)
-        await recordOptOut(scope, {
+      if (form.noReminders && newParty) {
+        const refusal = await recordOptOut(scope, {
           identifierId: from!.identifierId,
           partyId: from!.partyId,
           scope: 'marketing',
@@ -712,6 +715,15 @@ export async function receiveForm(
           turnId: turn.turnId,
           by: partyActor(from!.partyId),
         });
+        if (refusal.recorded)
+          await recordReminderRefusal(scope, {
+            consentId: refusal.consentId,
+            partyId: from!.partyId,
+            turnId: turn.turnId,
+            channel: 'form',
+            by: partyActor(from!.partyId),
+          });
+      }
     }
     return { outcome: 'recorded', ...turn, partyId: from!.partyId, newParty, optOut: null };
   });

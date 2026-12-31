@@ -12,7 +12,7 @@
  * One field is hidden from people and left empty: a bot that fills in every field fills it in, and
  * the form route drops the submission without saying so (the router's pre-filter, WP1).
  */
-import { REMINDER_OPT_OUT_LABEL, type FormEnquiryRequest } from '@handy-os/contracts';
+import { REMINDER_OPT_OUT_LABEL, REMINDER_USE_NOTE, type FormEnquiryRequest } from '@handy-os/contracts';
 import { Body, Button, Card, Screen, TopBar } from '@handy-os/ui';
 import { useMutation } from '@tanstack/react-query';
 import { useRef, useState, type FormEvent, type ReactNode } from 'react';
@@ -200,8 +200,7 @@ export function EnquiryPage({ client, message: initialMessage = '' }: EnquiryPag
                 </div>
               )}
               <p className="hs-tiny hs-mut">
-                We use what you send to reply to you, quote for the job and remind you about your quote.{' '}
-                <PrivacyLink />
+                {REMINDER_USE_NOTE} <PrivacyLink />
               </p>
               <Button type="submit" variant="hy" busy={send.isPending}>
                 {send.isPending ? 'Sending' : 'Send'}

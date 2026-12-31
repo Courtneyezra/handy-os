@@ -3742,8 +3742,9 @@ export const FormEnquiryRequest = z.strictObject({
   touch: TouchClaim.optional().catch(undefined),
   /**
    * The unticked box "Don't send me reminders about my quote": true when ticked, false when shown and
-   * left alone. A form that never showed the box (a page cached before it existed) leaves the field
-   * out, and records no offer, so no reminder goes to that customer.
+   * left alone. It is kept on the enquiry and never changes an existing customer's record, since a form's
+   * address proves no one. A page cached before the box existed leaves the field out; the pages also send
+   * the enquiry again without it when a route deployed earlier refuses the field.
    */
   noReminders: z.boolean().optional(),
   /** The hidden field a person never sees: a bot fills it in (the router's pre-filter, WP1). */

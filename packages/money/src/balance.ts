@@ -49,7 +49,7 @@ import {
   type BusinessScope,
   type Database,
 } from '@handy-os/db';
-import { addressesOfParty, optOutsOfParty, payerNameOfJob } from '@handy-os/identity';
+import { addressesOfParty, optOutsExceptReminderRefusals, payerNameOfJob } from '@handy-os/identity';
 import { and, asc, eq, inArray, isNotNull, isNull, ne, like } from 'drizzle-orm';
 import { balanceInvoice, type BalanceInvoiceView } from './balance-view';
 import { addDays, formatDate, ukDate } from './dates';
@@ -246,7 +246,9 @@ async function loadParty(
 
 async function deliveryFor(scope: BusinessScope, customerPartyId: string, send: 'invoice' | 'reminder') {
   const addresses = await addressesOfParty(scope, customerPartyId);
-  const optedOut = (await optOutsOfParty(scope, customerPartyId)).filter((optOut) => optOut.scope !== 'call');
+  const optedOut = (await optOutsExceptReminderRefusals(scope, customerPartyId)).filter(
+    (optOut) => optOut.scope !== 'call',
+  );
   return invoiceDeliveryPlan(
     send,
     {
@@ -736,7 +738,7 @@ export async function requestOpeningBalances(
         .for('update');
       if (!invoice) throw new NotFoundError('invoice', invoiceId);
       const view = await balanceInvoice(scope, invoiceId);
-      const optedOut = (await optOutsOfParty(scope, invoice.customerPartyId)).some(
+      const optedOut = (await optOutsExceptReminderRefusals(scope, invoice.customerPartyId)).some(
         (optOut) => optOut.scope !== 'call',
       );
       const plan = await deliveryFor(scope, invoice.customerPartyId, 'invoice');
@@ -978,7 +980,9 @@ export async function runInvoiceReminder(
     if (!isCustomerStep(input.step)) return { notices: [], skipped: 'escalation' as const };
     if (
       (await isOpeningInvoice(scope, invoice.id)) &&
-      (await optOutsOfParty(scope, invoice.customerPartyId)).some((optOut) => optOut.scope !== 'call')
+      (await optOutsExceptReminderRefusals(scope, invoice.customerPartyId)).some(
+        (optOut) => optOut.scope !== 'call',
+      )
     )
       return { notices: [], skipped: 'suppressed' as const };
     const plan = await deliveryFor(scope, invoice.customerPartyId, 'reminder');
@@ -1139,7 +1143,7 @@ export async function balanceExceptions(scope: BusinessScope, now: Date): Promis
     const view = await balanceInvoice(scope, invoice.id);
     if (view.balancePence === 0 || !view.presentedAt) continue;
     const daysSincePresented = Math.floor((now.getTime() - view.presentedAt.getTime()) / DAY_MS);
-    const optedOut = (await optOutsOfParty(scope, invoice.customerPartyId)).filter(
+    const optedOut = (await optOutsExceptReminderRefusals(scope, invoice.customerPartyId)).filter(
       (optOut) => optOut.scope !== 'call',
     );
     const stopped = strongestOptOut(optedOut.map((optOut) => optOut.scope));

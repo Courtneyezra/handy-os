@@ -61,6 +61,13 @@ it('shows the box unticked, after the phone number and before the email', () => 
   expect(order).not.toContain(-1);
 });
 
+// The two-column form grid would put a lone box in a column of its own, away from the number.
+it('groups the box with the phone number in one grid cell', () => {
+  const cell = find('input[name=noReminders]').closest('.form-grid > div')!;
+  expect(cell.querySelector('input[name=phone]')).not.toBeNull();
+  expect(cell.querySelector('input[name=email]')).toBeNull();
+});
+
 it('says the details are also used for reminders', () => {
   expect(window.document.querySelector('.form-note')!.textContent).toBe(
     'We use what you send to reply, do the job and remind you about your quote. Privacy',
@@ -69,4 +76,26 @@ it('says the details are also used for reminders', () => {
 
 it.each([true, false])('sends the box as it was left (ticked: %s)', async (tick) => {
   expect((await submit(tick)).noReminders).toBe(tick);
+});
+
+// HAO-1956 review: a route deployed before the box refuses its field with a 422; the request must
+// still arrive, without a choice that would let a reminder follow.
+it('sends the enquiry again without the box when a route deployed earlier refuses the field', async () => {
+  window.fetch = (_url: string, init: { body: string }) => {
+    posted.push(JSON.parse(init.body));
+    return Promise.resolve(
+      Response.json(posted.length === 1 ? { error: 'invalid_form' } : { ok: true }, {
+        status: posted.length === 1 ? 422 : 201,
+      }),
+    );
+  };
+  find('textarea[name=message]').value = 'The kitchen tap drips';
+  find('input[name=phone]').value = '07700 900456';
+  find('input[name=noReminders]').checked = true;
+  window.document.querySelector('form')!.requestSubmit();
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  expect(posted).toHaveLength(2);
+  expect(posted[0]).toMatchObject({ noReminders: true });
+  expect(posted[1]).not.toHaveProperty('noReminders');
+  expect(find('form').getAttribute('data-sent')).toBe('1');
 });

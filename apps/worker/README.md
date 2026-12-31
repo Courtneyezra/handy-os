@@ -91,11 +91,11 @@ stops them. A turn the desk runs again by itself after the model failed it is ju
 itself: its reply queues them again only when it answers a question the customer asked. The quoted
 stage has no nudge.
 
-| Follow-up | When, in UK time                                                                                                                                                                                                                                                                                                         | Sender and form                                            |
-| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------- |
-| First     | 2 hours after the quote or the answer, or 1 hour after their last step on the quote page if that is later (urgent: 1 hour, or 30 minutes after the last step; no rush: 9 AM next day, or where that would miss WhatsApp's window, the latest time between 8 AM and 8 PM still inside it, never before the standard time) | `system.quote_followup`, desk's words or the approved ones |
-| Second    | 9 AM the next day, never on the first's day; none when WhatsApp's window would shut before it                                                                                                                                                                                                                            | `system.quote_followup`, desk's words or the approved ones |
-| Day 3     | 10 AM on the third calendar day, counting the day of the quote or answer as the first; skipped if it misses that day                                                                                                                                                                                                     | `system.lead_followup`, `quote_reminder_day3_v1`           |
+| Follow-up | When, in UK time                                                                                                                                                                                                                                                                                                         | Sender and form                                                                          |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------- |
+| First     | 2 hours after the quote or the answer, or 1 hour after their last step on the quote page if that is later (urgent: 1 hour, or 30 minutes after the last step; no rush: 9 AM next day, or where that would miss WhatsApp's window, the latest time between 8 AM and 8 PM still inside it, never before the standard time) | `system.quote_followup`, desk's words or the approved ones                               |
+| Second    | 9 AM the next day, never on the first's day; none when WhatsApp's window would shut before it                                                                                                                                                                                                                            | `system.quote_followup`, desk's words or the approved ones, ending with the refusal line |
+| Day 3     | 10 AM on the third calendar day, counting the day of the quote or answer as the first; skipped if it misses that day                                                                                                                                                                                                     | `system.lead_followup`, `quote_reminder_day3_v1`                                         |
 
 - The first two go between 8 AM and 8 PM on any day. On WhatsApp they go only while the window has at
   least 30 minutes left, never as a template. A link or answer that went by text or email, at once or
@@ -118,6 +118,15 @@ stage has no nudge.
   stop (to everything or to marketing) or said they are not ready; once the job has closed or a newer
   quote stands; while a change they asked for waits for the handyman; while Ben or the job's handyman
   holds the thread; or over a held message.
+- The second follow-up and the day-3 reminder read as marketing (PECR reg 22; HAO-1956, rule A14), so
+  they also need the refusal of reminders to have been offered when the number was taken: a delivered
+  message to the customer whose fixed lines carry `reminder_opt_out` (`reminderOptOutOffered`,
+  @handy-os/identity), never a chat begun before. They stop for any opt-out and for no marketing
+  consent where the business asks for it, and `mayStillSend` reads all of it again as the message
+  goes. The first follow-up keeps its service treatment: a refusal of reminders (a marketing opt-out
+  marked `reminder.refused`) does not stop it, though any other stop does, and the sender registry's
+  `passesReminderRefusal` says so to the gate. `reminder-offer.ts` decides who is offered the line on
+  a first reply.
 - A follow-up waits 30 minutes, once, when the customer was on the quote page in the last 30 minutes
   or was sent anything in the last hour. One of the first two more than 12 hours late is dropped; the
   night it waits for the morning does not count.
