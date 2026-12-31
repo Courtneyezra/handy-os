@@ -737,11 +737,13 @@ export async function resolverAccepts(
   minutes: number,
   slot: DiarySlot | undefined,
   now: Date,
+  /** The placer reads a long job as the writer's whole run of days; as built, only its first day. */
+  wholeRun = false,
 ): Promise<boolean> {
   const own = await ownBookingOf(scope, jobId);
-  // Work past a day is the writer's own sequence: his next working days from `day`, within its length
-  // plus four days, each a whole day, read as one booking.
-  if (minutes > SLOT_CAPACITY_MIN.full_day) {
+  // Work past a day, for the placer, is the writer's own sequence: his next working days from `day`,
+  // within its length plus four days, each a whole day, read as one booking.
+  if (wholeRun && minutes > SLOT_CAPACITY_MIN.full_day) {
     const run = await capacityOverDays(
       scope,
       {
@@ -763,11 +765,15 @@ export async function resolverAccepts(
       ))
     );
   }
-  const slots: DiarySlot[] = slot
-    ? [slot]
-    : minutes > SLOT_CAPACITY_MIN.am
-      ? ['full_day']
-      : ['am', 'pm', 'evening'];
+  const first = minutes > SLOT_CAPACITY_MIN.full_day;
+  if (first) minutes = SLOT_CAPACITY_MIN.full_day;
+  const slots: DiarySlot[] = first
+    ? ['full_day']
+    : slot
+      ? [slot]
+      : minutes > SLOT_CAPACITY_MIN.am
+        ? ['full_day']
+        : ['am', 'pm', 'evening'];
   for (const one of slots)
     if (
       await bookingFits(
@@ -894,6 +900,7 @@ async function bestFit(
         candidate.durationMinutes,
         window.accept === true ? undefined : window.accept,
         now,
+        true,
       ))
     )
       continue;

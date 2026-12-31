@@ -777,7 +777,7 @@ export async function holdClaimDay(
       packer,
       // The handyman the sold version priced this day for comes before whoever holds the job: a
       // hold from another checkout is not this payment's choice.
-      holder: soldFor ?? own?.contractorPartyId ?? (await pricedForOf(scope, jobId, day)),
+      holder: packer ? (soldFor ?? own?.contractorPartyId ?? (await pricedForOf(scope, jobId, day))) : null,
       window: placeWindow,
     })
   )?.handymen;
@@ -2474,6 +2474,7 @@ export async function choosePicksAlerts(
           claim.minutes,
           claim.slot,
           now,
+          true,
         );
         if (!taken) fits.set(partyId, { ...fit, bandRank: null, firstDay: null, places: [] });
       }
