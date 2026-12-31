@@ -348,12 +348,17 @@ export async function openSentJob(scope: BusinessScope, jobId: string, now: Date
 const unclaimedReason = ({ priorityThrough }: Pick<ClaimRow, 'priorityThrough'>) =>
   priorityThrough ? ('unclaimed_priority' as const) : ('unclaimed' as const);
 
-/** A paid job still unclaimed thirty minutes after it went up: Ben is alerted. */
+/**
+ * A paid job still unclaimed thirty minutes after it went up: Ben is alerted. `offerFirst` is the
+ * booking skill's chance to act before him: when it answers true the job has been put back up and no
+ * card is raised.
+ */
 export async function alertUnclaimed(
   scope: BusinessScope,
   claimId: string,
   now: Date,
-): Promise<'alerted' | 'skipped'> {
+  offerFirst?: (claim: ClaimRow) => Promise<boolean>,
+): Promise<'alerted' | 'offered' | 'skipped'> {
   if (!isUuid(claimId)) return 'skipped';
   const named = and(eq(jobClaims.businessId, scope.businessId), eq(jobClaims.id, claimId));
   const [found] = await scope.tx.select({ jobId: jobClaims.jobId }).from(jobClaims).where(named);
@@ -362,6 +367,7 @@ export async function alertUnclaimed(
   await lockJob(scope, found.jobId);
   const [claim] = await scope.tx.select().from(jobClaims).where(named);
   if (!claim || claim.status !== 'open') return 'skipped';
+  if (offerFirst && (await offerFirst(claim))) return 'offered';
   await raiseUnassigned(scope, { jobId: claim.jobId, reason: unclaimedReason(claim), by: PICKS, at: now });
   return 'alerted';
 }
@@ -1868,6 +1874,8 @@ async function repost(
   by: Actor,
   now: Date,
   reason: 'handed_back' | 'dropped_claim' | 'unclaimed',
+  /** False: the caller raises Ben's card itself later, if the job is still unclaimed. */
+  raiseCard = true,
 ): Promise<string> {
   const urgent = reason !== 'handed_back';
   const repostId = randomUUID();
@@ -1901,7 +1909,7 @@ async function repost(
     jobId: input.jobId,
   });
   await afterOpened(scope, reposted!, now);
-  if (reason === 'handed_back') return repostId;
+  if (reason === 'handed_back' || !raiseCard) return repostId;
   await raiseUnassigned(scope, {
     jobId: input.jobId,
     reason: reason === 'unclaimed' ? unclaimedReason(input) : reason,
@@ -1920,7 +1928,7 @@ async function repost(
  */
 export async function putBackOnFeed(
   scope: BusinessScope,
-  input: { jobId: string; by: Actor },
+  input: { jobId: string; by: Actor; raiseCard?: boolean },
   now: Date,
 ): Promise<{ claimId: string } | null> {
   const job = await lockJob(scope, input.jobId);
@@ -1932,7 +1940,7 @@ export async function putBackOnFeed(
     const held = await holdPaidDay(scope, live, input.by, now);
     if (!held) return null;
     await setClaim(scope, held, { status: 'cancelled', closedAt: now }, input.by, now);
-    return { claimId: await repost(scope, held, input.by, now, 'unclaimed') };
+    return { claimId: await repost(scope, held, input.by, now, 'unclaimed', input.raiseCard) };
   }
   if (live?.status === 'open') return { claimId: live.id };
   const booking = await loadJobBooking(scope, input.jobId);
@@ -1955,6 +1963,7 @@ export async function putBackOnFeed(
     input.by,
     now,
     'dropped_claim',
+    input.raiseCard,
   );
   return { claimId };
 }

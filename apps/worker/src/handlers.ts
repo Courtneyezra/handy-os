@@ -60,7 +60,7 @@ import {
   sendAvailabilityNotice,
   sendQuoteWaitUpdate,
   postJobToFeed,
-  alertUnclaimed,
+  alertUnclaimedOrOfferRound,
   bookUnpickedFlexible,
   choosePicksAlerts,
   closeInstantCheckout,
@@ -909,7 +909,7 @@ export function queueHandlers({
     'picks.ben_owns': async () => 'retired',
     'picks.unclaimed': (work, now) =>
       withBusiness(db, { businessId: work.businessId }, (scope) =>
-        alertUnclaimed(scope, work.payload.claimId, now),
+        alertUnclaimedOrOfferRound(scope, work.payload.claimId, now),
       ),
     'picks.flex_due': (work, now) =>
       withBusiness(db, { businessId: work.businessId }, (scope) =>

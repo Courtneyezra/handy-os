@@ -14,7 +14,7 @@
  * except the ones named in `WAITING`, each with whose build it waits on.
  */
 import { createHash, randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   notifyCustomerOfHandyman,
   receiveMessage,
@@ -68,7 +68,8 @@ import {
   type ObservedPricePage,
 } from '@handy-os/evals';
 import { lineMaterialsAtMarkup, priceBand } from '@handy-os/domain';
-import { raiseUnassigned } from '@handy-os/desk';
+import { createCaseFile, demoteAction, raiseUnassigned } from '@handy-os/desk';
+import { openConversation } from '@handy-os/desk/testing';
 import { HANDYMAN_NOTICE_TEMPLATE, notifyHandyman } from '@handy-os/comms';
 import { addIdentifier, createStubAuthProvider, linkLogin, loadPrincipal } from '@handy-os/identity';
 import {
@@ -80,6 +81,7 @@ import {
 } from '@handy-os/money';
 import {
   alertUnclaimed,
+  alertUnclaimedOrOfferRound,
   assignByOperator,
   confirmJobFile,
   prepareJobFile,
@@ -195,6 +197,8 @@ const CAST: Cast[] = [
 
 let t: TestDatabase;
 let business: SeededBusiness;
+/** The unclaimed alert goes through the booking skill's offer-round step first (the worker's handler does). */
+let bookingSkill = false;
 let reset: () => Promise<void>;
 beforeAll(async () => {
   vi.useFakeTimers({ toFake: ['Date'] });
@@ -375,7 +379,9 @@ function picksDoor(
             });
             break;
           case 'picks.unclaimed':
-            await scoped((scope) => alertUnclaimed(scope, p.claimId!, now));
+            await scoped((scope) =>
+              (bookingSkill ? alertUnclaimedOrOfferRound : alertUnclaimed)(scope, p.claimId!, now),
+            );
             break;
           case 'picks.flex_due':
             await scoped((scope) => bookUnpickedFlexible(scope, p.claimId!, now));
@@ -3016,6 +3022,99 @@ describe('a paid instant job keeps its day', () => {
     expect(alerted!.n).toBeGreaterThan(0);
     expect((await claim('Tariq')).status).toBe(200);
   }, 300_000);
+
+  // Intent: HAO-1120, the booking skill's dispatch: an unclaimed paid job goes round once more with
+  // every handyman alerted again, and Ben's card follows only if it is still unclaimed after that.
+  describe('with the booking skill acting first', () => {
+    const decisions = async (jobId: string) =>
+      (
+        await t.admin<{ n: number }>(
+          `select count(*)::int as n from events where business_id = $1 and job_id = $2
+              and type = 'agent.decided' and payload->>'tool' = 'offer_job_round'`,
+          [business.businessId, jobId],
+        )
+      )[0]!.n;
+    const newAlerts = async (jobId: string) =>
+      (
+        await t.admin<{ n: number }>(
+          `select count(*)::int as n from picks_alerts a join job_claims c on c.business_id = a.business_id and c.id = a.subject_id
+            where c.business_id = $1 and c.job_id = $2 and c.urgent`,
+          [business.businessId, jobId],
+        )
+      )[0]!.n;
+    /** A paid job always has its chat's case file: the skill records its decision there. */
+    const withCaseFile = async (jobId: string) => {
+      const [{ party }] = await t.admin<{ party: string }>(
+        'select customer_party_id as party from jobs where business_id = $1 and id = $2',
+        [business.businessId, jobId],
+      );
+      const { file } = openConversation(
+        { personId: party, text: 'Can you fit a new door handle?' },
+        {
+          newId: (prefix) =>
+            prefix === 'case' || prefix === 'turn' ? randomUUID() : `${prefix}_${randomUUID()}`,
+        },
+      );
+      await scoped((scope) =>
+        createCaseFile(scope, {
+          file,
+          conversationId: business.conversationId,
+          partyId: party,
+          jobId,
+          by: BY,
+        }),
+      );
+    };
+    const paidWithCaseFile = async () => {
+      const job = await paidWithABarredHolder({ others: true });
+      await withCaseFile(job.jobId);
+      return job;
+    };
+    beforeEach(() => void (bookingSkill = true));
+    afterEach(() => void (bookingSkill = false));
+
+    it('offers it round first, alerts the handymen again, and raises Ben’s card only if it is still unclaimed', async () => {
+      const job = await paidWithCaseFile();
+      expect(await openCards(job.jobId)).not.toContain('unassigned');
+      wait(31);
+      await job.runQueue();
+      expect(await openCards(job.jobId)).not.toContain('unassigned');
+      expect(await claimsOf(job.jobId)).toEqual([
+        { status: 'cancelled', urgent: false, booking: null },
+        { status: 'open', urgent: true, booking: null },
+      ]);
+      expect(await decisions(job.jobId)).toBe(1);
+      await job.runQueue();
+      expect(await newAlerts(job.jobId)).toBeGreaterThan(0);
+
+      wait(31);
+      await job.runQueue();
+      expect(await openCards(job.jobId)).toContain('unassigned');
+      expect(await decisions(job.jobId)).toBe(1);
+    }, 300_000);
+
+    it('lets a handyman claim the second offer, and Ben never has a card', async () => {
+      const job = await paidWithCaseFile();
+      wait(31);
+      await job.runQueue();
+      await job.runQueue();
+      expect((await job.claim('Tariq')).status).toBe(200);
+      wait(31);
+      await job.runQueue();
+      expect(await openCards(job.jobId)).not.toContain('unassigned');
+    }, 300_000);
+
+    it('goes straight to Ben’s card when the tool is at never', async () => {
+      const job = await paidWithCaseFile();
+      await scoped((scope) =>
+        demoteAction(scope, { action: 'offer_job_round', segment: null, by: BY, at: new Date() }),
+      );
+      wait(31);
+      await job.runQueue();
+      expect(await openCards(job.jobId)).toContain('unassigned');
+      expect(await decisions(job.jobId)).toBe(0);
+    }, 300_000);
+  });
 
   it('leaves the job with Ben when he offers it round and no diary can take its day', async () => {
     const { jobId, exceptionId, desk, unvet } = await paidAndUnclaimed();

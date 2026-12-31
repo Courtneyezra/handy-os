@@ -638,3 +638,7 @@ refuses to promote them (`closed_at_approve`) and shows these rows, and `read_gr
 control, and the ladder service refuses to demote them (`fixed_level`) and reads any stored level as the fixed one. Proved in `src/growth-skill.test.ts`,
 `apps/worker/src/growth-weekly.test.ts`, `packages/desk/src/ladder.test.ts` and the signed journey
 `growth-draft-to-paid` (`tools/v1/growth-draft-to-paid.test.ts`).
+
+## The booking skill (`booking-*.ts`)
+
+The one Handy agent's booking skill (`SKILLS.booking`) takes the `unassigned` card for a paid job nobody claimed off Ben's pile. `offer_job_round` (B16, `booking-dispatch.ts`): after 30 minutes unclaimed, `alertUnclaimedOrOfferRound` puts the job back on the Feed once (`putBackOnFeed`), which alerts every eligible handyman again, and records the decision; the unclaimed alert queued with that repost raises Ben's card if it is still unclaimed. A tool at never, a job that cannot go back up or one already offered round for that payment goes to Ben's card at once. `booking-skill.ts` holds the level (`bookingStanding`) and the decision record. The skill's other steps (the paid job's day picker, day-of-job questions, extra work answers, return visits, sickness cover) are not built.

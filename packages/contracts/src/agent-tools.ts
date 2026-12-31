@@ -59,6 +59,8 @@ export const AGENT_TOOLS = [
   'message_prospect',
   'hand_over_call',
   'close_prospect',
+  // The booking skill's: it offers an unclaimed job round again before Ben hears of it.
+  'offer_job_round',
 ] as const;
 export type AgentTool = (typeof AGENT_TOOLS)[number];
 
@@ -158,6 +160,8 @@ export const LAUNCH_AUTONOMY = {
   message_prospect: 'approve',
   hand_over_call: 'approve',
   close_prospect: 'approve',
+  // The booking skill's tool starts at approve: each action is recorded for Ben's review first.
+  offer_job_round: 'approve',
 } as const satisfies Record<string, AutonomyLevel>;
 export type LadderAction = keyof typeof LAUNCH_AUTONOMY;
 

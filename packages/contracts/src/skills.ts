@@ -17,7 +17,7 @@ import type { ExceptionKind } from './exceptions';
 import { LEAD_AUTONOMY_AT_LAUNCH, type LeadState, type LeadTool } from './lead-agent';
 import { HANDYMAN_FIRST_MINUTES, type QueueJobType } from './queue';
 import { QUOTE_GUARANTEE_MONTHS } from './settings';
-import type { JobStage, QuoteApprovalSource } from './vocabulary';
+import { JOB_UNCLAIMED_ALERT_MINUTES, type JobStage, type QuoteApprovalSource } from './vocabulary';
 
 export const SKILL_IDS = [
   'scoping',
@@ -148,11 +148,18 @@ export const SKILLS = {
   },
   booking: {
     piece: 4,
-    built: false,
+    built: true,
+    // Its work happens on the clock, not in a lead state of its own.
     stages: [],
+    // It acts first on the unassigned kind and raises the card only when its own step failed (a job
+    // still unclaimed after it was offered round again), as aftercare does for a complaint. Every card
+    // kind has one owner, so paid_without_date is listed too, but its step is not built yet: Ben still
+    // takes that card.
     cardKinds: ['unassigned', 'paid_without_date'],
     wakes: ['payment', 'handyman_update', 'clock'],
-    tools: {},
+    tools: {
+      offer_job_round: 'approve',
+    },
     seat: 'calls',
   },
   aftercare: {
@@ -254,6 +261,7 @@ export const RULE_RUN_ACTIONS: readonly string[] = [
   'message_prospect',
   'hand_over_call',
   'close_prospect',
+  'offer_job_round',
 ];
 
 /**
@@ -564,3 +572,15 @@ export function skillOfState(state: LeadState): SkillId {
  * router's reply sends it on its own, so what the desk says never stands for it.
  */
 export const CLAIM_QUESTION = 'Has the fault already happened, and what do you see?';
+
+/**
+ * When the booking skill's clock acts, and how long it waits before it hands a card to Ben. A message
+ * to the customer goes only inside WhatsApp's 24-hour window (`send_outside_window` stays `never`).
+ */
+export const BOOKING_TIMING = {
+  /**
+   * An unclaimed paid job is put back on the Feed once; the unclaimed alert queued with that repost
+   * (`JOB_UNCLAIMED_ALERT_MINUTES`) raises Ben's `unassigned` card if it is still unclaimed then.
+   */
+  unclaimedFallbackMinutes: JOB_UNCLAIMED_ALERT_MINUTES,
+} as const;

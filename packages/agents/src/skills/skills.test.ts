@@ -33,8 +33,8 @@ describe('the skill folders', () => {
 
   it('give a skill no tool that none of its stages mounts, unless the clock wakes it', () => {
     for (const [id, stages] of Object.entries(SKILL_STAGES)) {
-      // The watch, growth and outreach prep skills read no chat stage: the clock wakes them, so their tools mount nowhere in a turn.
-      if (id === 'watch' || id === 'growth' || id === 'outreach_prep') continue;
+      // The watch, growth, outreach prep and booking skills read no chat stage: the clock wakes them, so their tools mount nowhere in a turn.
+      if (id === 'watch' || id === 'growth' || id === 'outreach_prep' || id === 'booking') continue;
       const mounted = new Set(stages.flatMap((s) => s.tools));
       // A tool the clock runs as a rule mounts in no turn, so it is the register's alone.
       const clock = Object.keys(SKILLS[id as keyof typeof SKILLS].tools).filter((tool) =>
