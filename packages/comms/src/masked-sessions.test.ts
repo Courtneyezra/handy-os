@@ -233,7 +233,7 @@ describe('number changes serialize with session lifecycle', () => {
         async () =>
           (
             await pg.admin<{ n: number }>(
-              "select count(*)::int as n from pg_locks where locktype = 'advisory' and not granted",
+              "select count(*)::int as n from pg_locks where locktype = 'advisory' and not granted and database = (select oid from pg_database where datname = current_database())",
             )
           )[0]!.n,
       )
