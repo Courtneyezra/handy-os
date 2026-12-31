@@ -132,13 +132,14 @@ async function state(jobId: string) {
             slot: b.slot,
             minutes: b.minutes,
             starts: b.startsAt?.toISOString() ?? null,
+            days: b.days,
           }
         : null,
       events: ev.map((e) => e.type).sort(),
       books: (
-        await scope.tx.execute(
+        (await scope.tx.execute(
           sql`select (select count(*)::int from payments) as payments, (select count(*)::int from invoices) as invoices, (select count(*)::int from ledger_entries) as ledger, (select count(*)::int from turns where direction = 'outbound') as notices_sent, (select count(*)::int from queue.jobs) as queued`,
-        )
+        )) as { rows: unknown[] }
       ).rows,
     };
   });
@@ -245,6 +246,7 @@ const EXPECTED: unknown = {
       slot: 'pm',
       minutes: 60,
       starts: '2026-11-12T14:00:00.000Z',
+      days: ['2026-11-12'],
     },
     events: ['booking.held', 'job.created', 'task.created'],
     books: [
@@ -269,6 +271,7 @@ const EXPECTED: unknown = {
       slot: 'pm',
       minutes: 60,
       starts: '2026-11-12T14:00:00.000Z',
+      days: ['2026-11-12'],
     },
     events: ['booking.held', 'job.created', 'task.created'],
     books: [
@@ -293,6 +296,7 @@ const EXPECTED: unknown = {
       slot: 'full_day',
       minutes: 300,
       starts: '2026-11-13T09:00:00.000Z',
+      days: ['2026-11-13'],
     },
     events: ['booking.held', 'job.created', 'task.created'],
     books: [
@@ -317,6 +321,7 @@ const EXPECTED: unknown = {
       slot: 'am',
       minutes: 60,
       starts: '2026-11-16T09:00:00.000Z',
+      days: ['2026-11-16'],
     },
     events: ['booking.held', 'job.created', 'task.created'],
     books: [
@@ -341,6 +346,7 @@ const EXPECTED: unknown = {
       slot: 'pm',
       minutes: 60,
       starts: '2026-11-17T14:00:00.000Z',
+      days: ['2026-11-17'],
     },
     events: ['booking.held', 'job.created', 'task.created'],
     books: [
@@ -365,6 +371,7 @@ const EXPECTED: unknown = {
       slot: 'pm',
       minutes: 60,
       starts: '2026-11-12T14:00:00.000Z',
+      days: ['2026-11-12'],
     },
     events: ['booking.held', 'job.created', 'task.created'],
     books: [
@@ -389,6 +396,7 @@ const EXPECTED: unknown = {
       slot: 'full_day',
       minutes: 1200,
       starts: '2026-11-18T09:00:00.000Z',
+      days: ['2026-11-18', '2026-11-19', '2026-11-20'],
     },
     events: ['booking.held', 'job.created', 'task.created'],
     books: [
@@ -412,6 +420,7 @@ const EXPECTED: unknown = {
       slot: 'am',
       minutes: 60,
       starts: '2026-11-19T09:00:00.000Z',
+      days: ['2026-11-19'],
     },
     events: ['assignment.made', 'booking.confirmed', 'booking.held', 'job.created', 'task.created'],
     books: [
@@ -436,6 +445,7 @@ const EXPECTED: unknown = {
       slot: 'am',
       minutes: 60,
       starts: '2026-11-12T09:00:00.000Z',
+      days: ['2026-11-12'],
     },
     events: [
       'assignment.made',
@@ -466,6 +476,7 @@ const EXPECTED: unknown = {
       slot: 'pm',
       minutes: 60,
       starts: '2026-11-12T14:00:00.000Z',
+      days: ['2026-11-12'],
     },
     events: ['assignment.made', 'booking.confirmed', 'booking.held', 'job.created', 'task.created'],
     books: [
