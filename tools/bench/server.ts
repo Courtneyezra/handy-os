@@ -787,7 +787,7 @@ const server = early ? early.serveWith(fetchBench) : serve({ hostname: HOST, por
 log(`bench API on http://${HOST}:${PORT}, public origin ${ORIGIN}, evidence ${out}`);
 
 /** How long a stop lets admitted requests finish before it ends a connection that has not. */
-const STOP_GRACE_MS = Number(process.env.BENCH_STOP_GRACE_MS ?? 30_000);
+const STOP_GRACE_MS = Number(process.env.BENCH_STOP_GRACE_MS ?? 300_000);
 const closeServer = (() => {
   let closing: Promise<void> | undefined;
   return () =>

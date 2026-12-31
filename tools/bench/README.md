@@ -86,7 +86,7 @@ the same port. The built page, data and run output live under `eval-results/play
 - **Only invented contacts** are stored: webhooks, forms and staff writers check the same `+447700900xxx` list with
   no emails, and **New customer** hands out numbers from that range only.
 - **Shutdown** is a clean stop of the process's own database: the server stops taking requests, answers
-  the ones it admitted (a connection still open after 30 seconds is ended), the drain runs, then the
+  the ones it admitted (a connection still open after 5 minutes is ended), the drain runs, then the
   database closes and the process exits 0. Nothing is ever killed. It also stops itself after 2 hours with
   no request that does something (the page's own polling does not count).
 - **No credential** reaches it: the launcher starts every process (page build, server) with a few

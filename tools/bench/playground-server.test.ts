@@ -278,7 +278,7 @@ describe('one running playground', () => {
     const port = await freePort();
     const host = `127.0.0.1:${port}`;
     const origin = `http://${host}`;
-    const run = start(port, 'drain');
+    const run = start(port, 'drain', { BENCH_STOP_GRACE_MS: '600000' });
     try {
       expect(await waitUp(port), run.output()).toBe(true);
       const { scenarios } = JSON.parse((await send(port, 'GET', '/__bench/journeys', { host })).text) as {

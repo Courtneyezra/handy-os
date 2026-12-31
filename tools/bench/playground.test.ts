@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { createServer as createHttpServer } from 'node:http';
 import { createServer } from 'node:net';
 import { dirname, join, resolve } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   IDLE_STOP_MS,
   IdleWatch,
@@ -265,8 +265,9 @@ describe('the playground build', () => {
   it('writes only inside the playground folder, cache included', async () => {
     const folder = join(tmp(), 'owned');
     process.env.BENCH_WEB_DIR = join(folder, 'web');
+    vi.resetModules();
     try {
-      const config = (await import(`./vite.config?${Date.now()}`)).default as {
+      const config = (await import('./vite.config')).default as {
         cacheDir?: string;
         build?: { outDir?: string };
       };
