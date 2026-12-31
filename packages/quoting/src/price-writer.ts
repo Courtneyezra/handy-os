@@ -545,6 +545,16 @@ async function fittingFlexDays(
  */
 type FlexWrite = 'set' | 'retain' | 'renew';
 
+/** Whether the customer has been given the quote's link, so every date it holds has been put to them. */
+async function quoteLinkExists(scope: BusinessScope, quoteId: string): Promise<boolean> {
+  const [link] = await scope.tx
+    .select({ id: schema.quoteLinks.id })
+    .from(schema.quoteLinks)
+    .where(and(eq(schema.quoteLinks.businessId, scope.businessId), eq(schema.quoteLinks.quoteId, quoteId)))
+    .limit(1);
+  return Boolean(link);
+}
+
 async function writeQuoteFlexDays(
   db: Database,
   context: BusinessContext,
@@ -639,11 +649,11 @@ async function writeQuoteFlexDays(
       scope,
       version,
       built,
-      // The days the first refresh of a version nobody has seen yet froze with a route band alone are
-      // still unpriced: only a version the customer can open keeps every band it holds.
-      mode === 'set' && ['draft', 'held'].includes(version.status) && version.versionNo === 1
-        ? new Set()
-        : new Set(Object.keys(held?.tiers.find((t) => t.tier === 'pick_a_day')?.pricedBands ?? {})),
+      // A link to the quote is what puts its dates in front of the customer: until one exists, a date
+      // an earlier write froze with a route band alone is still unpriced, and gets its price now.
+      (await quoteLinkExists(scope, version.quoteId))
+        ? new Set(Object.keys(held?.tiers.find((t) => t.tier === 'pick_a_day')?.pricedBands ?? {}))
+        : new Set(),
       now,
     );
     const economics = await checkStoredEconomics(scope, version, options, !stored);

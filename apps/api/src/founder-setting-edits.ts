@@ -1085,7 +1085,11 @@ const datePrices: Editable<'date_prices'> = {
   check: () => [],
   changes: (before, after) => [
     ...changed('Busy and quiet date prices', before.enabled ? 'On' : 'Off', after.enabled ? 'On' : 'Off'),
-    ...changed('Stop new date prices', before.killed ? 'Stopped' : 'Not stopped', after.killed ? 'Stopped' : 'Not stopped'),
+    ...changed(
+      'Stop new date prices',
+      before.killed ? 'Stopped' : 'Not stopped',
+      after.killed ? 'Stopped' : 'Not stopped',
+    ),
   ],
   async effects(_scope, edit) {
     return {

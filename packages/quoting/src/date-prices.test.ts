@@ -23,8 +23,15 @@ import { chargeQuoteChoice, datePenceFor } from './choice-charge';
 import { setCostAssumptions } from './economics';
 import { flexOptionsOf, type FlexDay } from './flex-options';
 import { dateRouteChosenOf, payOf } from './pay';
-import { decideQuoteLines, draftAgentQuote, recordDateRouteChoice, renewQuoteFlexDays } from './price-writer';
+import {
+  decideQuoteLines,
+  draftAgentQuote,
+  recordDateRouteChoice,
+  renewQuoteFlexDays,
+  setQuoteFlexDays,
+} from './price-writer';
 import { setQuotingSetting } from './quote-agent-settings';
+import { createQuoteLink } from './quote-links';
 import { loadQuoteVersion } from './quotes';
 
 const TEST = systemActor('test');
@@ -81,7 +88,7 @@ const day = (
   ...(fullnessBps === undefined ? {} : { fullnessBps }),
 });
 
-async function drafted(): Promise<{ jobId: string; versionId: string }> {
+async function drafted(timeframe?: { urgency: 'urgent' }): Promise<{ jobId: string; versionId: string }> {
   const jobId = await withBusiness(t.db, business, async (scope) => {
     const objectiveId = randomUUID();
     await scope.tx.insert(schema.objectives).values({
@@ -104,6 +111,7 @@ async function drafted(): Promise<{ jobId: string; versionId: string }> {
       objectiveId,
       customerPartyId: business.parties.customer,
       stage: 'scoping',
+      ...(timeframe ? { customerTimeframe: timeframe } : {}),
     });
     await appendEvent(scope, {
       type: 'job.created',
@@ -181,6 +189,40 @@ const labourOf = async (versionId: string) => {
   return version.labourPence - version.discountPence;
 };
 
+const setDays = (versionId: string, days: FlexDay[]) =>
+  setQuoteFlexDays(
+    t.db,
+    business,
+    {
+      versionId,
+      pricedFor: partyActor(business.parties.contractor),
+      minutes: 60,
+      days: { pick_a_day: days },
+    },
+    NOW,
+  );
+
+describe('the first offer of a draft nobody has seen (HAO-1822 part 7: a fixed busy or quiet price on first offer)', () => {
+  it('prices a date its draft froze with a route band alone', async () => {
+    const { versionId } = await drafted();
+    expect((await pick(versionId)).days.map((d) => d.date)).toEqual([DAYS[0]]);
+    expect(await setDays(versionId, [day(DAYS[0]!, 9000), day(DAYS[1]!, 1000)])).toBe(true);
+    expect(await dateOf(versionId, DAYS[0]!)).toMatchObject({ fullnessBps: 9000 });
+    expect((await dateOf(versionId, DAYS[0]!))!.pence).toBeGreaterThan(0);
+    expect((await dateOf(versionId, DAYS[1]!))!.pence).toBeLessThan(0);
+  });
+});
+
+describe('only a date the customer can be offered is priced (HAO-1195)', () => {
+  it('leaves a date beyond an urgent customer’s window at the standard price', async () => {
+    const { versionId } = await drafted({ urgency: 'urgent' });
+    // Urgent keeps dates to today and the next two days; every test date is days past that.
+    await renew(versionId, [day(DAYS[1]!, 9000)]);
+    expect(await dateOf(versionId, DAYS[1]!)).toBeUndefined();
+    expect((await pick(versionId)).days.map((d) => d.date)).toContain(DAYS[1]);
+  });
+});
+
 describe('busy and quiet dates, stored by the price writer', () => {
   it('prices a busy date up and a quiet date down inside the bounds, with a reason, and leaves a middle date', async () => {
     const { versionId } = await drafted();
@@ -234,6 +276,10 @@ describe('busy and quiet dates, stored by the price writer', () => {
 
   it('never moves a date already priced, nor prices one already shown at the standard price', async () => {
     const { versionId } = await drafted();
+    // The customer has the quote's link, so the first date has been put to them at the standard price.
+    await withBusiness(t.db, business, async (scope) =>
+      createQuoteLink(scope, { quoteId: (await loadQuoteVersion(scope, versionId))!.quoteId, by: TEST }),
+    );
     await renew(versionId, [day(DAYS[0]!, 9000), day(DAYS[1]!, 9000)]);
     const first = await dateOf(versionId, DAYS[1]!);
     expect(first).toBeDefined();
@@ -364,6 +410,29 @@ describe('what a customer is charged and what the handyman is paid', () => {
   });
 });
 
+describe('a quiet date larger than its route charge', () => {
+  it('charges the reduction off the labour and keeps the band as the handyman’s pay', async () => {
+    const { versionId } = await drafted();
+    await renew(versionId, [day(DAYS[1]!, 1000, { jobsThatDay: 2, addedDriveMinutes: 3 })]);
+    await withBusiness(t.db, business, (scope) =>
+      decideQuoteLines(scope, { versionId, declined: [], by: partyActor(business.parties.customer) }),
+    );
+    const version = await load(versionId);
+    const band = (await pick(versionId)).days.find((d) => d.date === DAYS[1])!.band!;
+    expect(band.pence).toBe(0);
+    expect(band.date!.pence).toBeLessThan(0);
+    const standard = await withBusiness(t.db, business, (scope) =>
+      chargeQuoteChoice(scope, version, { accepted: ['tap'], tier: 'pick_a_day' }),
+    );
+    const quiet = await withBusiness(t.db, business, (scope) =>
+      chargeQuoteChoice(scope, version, { accepted: ['tap'], tier: 'pick_a_day', day: DAYS[1]! }),
+    );
+    const total = (c: typeof quiet) => c.lines.reduce((sum, line) => sum + line.grossPence, 0);
+    expect(total(quiet)).toBe(total(standard) + band.date!.pence);
+    expect(quiet.datePricePence).toBe(band.date!.pence);
+  });
+});
+
 describe('a date price on a part of the scope', () => {
   const lines = [
     { category: 'labour', kind: 'labour' as const, grossPence: 20_000, vatRateBps: 2000, vatRate: 0.2 },
@@ -377,6 +446,13 @@ describe('a date price on a part of the scope', () => {
   it('pays what was frozen on the whole scope', () => {
     expect(datePenceFor(band(2000), lines as never, false)).toBe(2000);
     expect(datePenceFor(band(-1000), lines as never, false)).toBe(-1000);
+  });
+
+  it('keeps a whole scope’s rise inside the bounds of the labour actually sold', () => {
+    const smaller = [{ ...lines[0]!, grossPence: 10_000 }];
+    // £100 of labour allows £10: a £30 rise frozen on a £300 job comes down when the scope swaps to it.
+    expect(datePenceFor(band(3000), smaller as never, false)).toBe(1000);
+    expect(datePenceFor(band(-1500), smaller as never, false)).toBe(-500);
   });
 
   it('gives a part of the scope no quiet discount, and keeps a rise inside 10% of the labour kept', () => {
