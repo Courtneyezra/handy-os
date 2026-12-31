@@ -6,7 +6,7 @@
  * holds, and the record then follows the card in the same request.
  */
 import {
-  isOperateKind,
+  isOperateCard,
   partyActor,
   type ExceptionActionResult,
   type OperateAccepted,
@@ -43,7 +43,7 @@ async function openCard(scope: BusinessScope, principal: Principal, commitmentId
       ),
     );
   if (!card || card.resolvedAt || row.state === 'closed') throw new DeskActionError(409, 'stale');
-  if (!isOperateKind(card.kind)) throw new DeskActionError(400, 'bad_request');
+  if (!isOperateCard(card)) throw new DeskActionError(400, 'bad_request');
   if (card.assignee === 'founder' && !can(principal, 'business.manage'))
     throw new DeskActionError(403, 'forbidden');
   return { row, card };

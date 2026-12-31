@@ -19,6 +19,7 @@ import {
   type OutreachProspectAnswer,
 } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
+import { asksForCall } from '@handy-os/desk';
 import { addIdentifier, createParty, findPartyByAddress, parseEmail } from '@handy-os/identity';
 import { and, asc, eq, gt, isNull, notExists, sql } from 'drizzle-orm';
 
@@ -213,9 +214,10 @@ export async function readOutreachFacts(
   const closed = mine.find((e) => e.type === 'outreach.closed');
   const handed = mine.find((e) => e.type === 'outreach.call_handed');
   let repliedAt: Date | null = null;
+  let askedForCall = false;
   if (messagedAt[0]) {
-    const [reply] = await scope.tx
-      .select({ at: turns.occurredAt })
+    const replies = await scope.tx
+      .select({ at: turns.occurredAt, body: turns.body, redactedAt: turns.redactedAt })
       .from(turns)
       .innerJoin(
         conversations,
@@ -229,9 +231,9 @@ export async function readOutreachFacts(
           gt(turns.occurredAt, messagedAt[0]),
         ),
       )
-      .orderBy(asc(turns.occurredAt))
-      .limit(1);
-    repliedAt = reply?.at ?? null;
+      .orderBy(asc(turns.occurredAt));
+    repliedAt = replies[0]?.at ?? null;
+    askedForCall = replies.some((reply) => !reply.redactedAt && asksForCall(reply.body));
   }
   const [job] = await scope.tx
     .select({ id: jobs.id })
@@ -248,6 +250,7 @@ export async function readOutreachFacts(
     kind: (added.payload as { kind: OutreachKind }).kind,
     messagedAt,
     repliedAt,
+    askedForCall,
     wonJob: !!job,
     handedOverAt: handed?.at ?? null,
     closedReason: closed ? (closed.payload as { reason: OutreachCloseReason }).reason : null,

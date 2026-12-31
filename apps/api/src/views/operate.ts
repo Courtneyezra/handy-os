@@ -11,7 +11,7 @@ import {
   benReasonOf,
   checkScreenView,
   COMMITMENT_NEXT_ACTIONS,
-  isOperateKind,
+  isOperateCard,
   OPERATE_ACTIONS,
   type OperateItem,
   type OperateView,
@@ -47,7 +47,7 @@ export async function operateView(
   ).length;
   const routineReachedBen = routineWorkReachedBen(entries.map((e) => ({ id: e.card.id, ...e.asked }))).length;
   const mine = entries
-    .filter((e) => isOperateKind(e.card.kind))
+    .filter((e) => isOperateCard(e.card))
     .sort((a, b) => a.commitment.dueAt.getTime() - b.commitment.dueAt.getTime());
   const onTodaysDesk = entries.length - mine.length;
 
@@ -58,7 +58,7 @@ export async function operateView(
   const subjects = new Map<string, ScreenSubject>();
   const items: OperateItem[] = [];
   for (const { commitment: row, card, asked } of mine) {
-    if (!isOperateKind(card.kind)) continue;
+    if (!isOperateCard(card)) continue;
     const { ref, kind, word } = subjectOf(row);
     if (!subjects.has(ref.id))
       subjects.set(ref.id, {
@@ -83,6 +83,11 @@ export async function operateView(
       },
       handyPaused: quiet,
       suggestionHidden: quiet,
+      assignee: row.holderPartyId ? 'A person at the desk has taken it' : 'Nobody has taken it yet',
+      nextStep:
+        card.kind === 'held'
+          ? 'Ring the prospect from your own phone: taking the call does not dial, and a logged call is not a booking'
+          : COMMITMENT_NEXT_ACTIONS[row.nextActionId as keyof typeof COMMITMENT_NEXT_ACTIONS],
       actions: [
         ...(row.acknowledgement === 'acknowledged'
           ? []

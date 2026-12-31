@@ -25,7 +25,7 @@ export const OVERSEE_LEAD_STAGES = ['enquiry', 'quoted', 'booked', 'done'] as co
 
 export const OverseeWorkItem = z.strictObject({
   id: z.uuid(),
-  kind: z.enum(['job', 'chat', 'visit']),
+  kind: z.enum(['job', 'chat', 'visit', 'outreach']),
   title: text,
   person: text.nullable(),
   place: text.nullable(),
@@ -59,6 +59,8 @@ export const OverseeWorkItem = z.strictObject({
     .nullable(),
   /** The last message Handy sent, as its provider reports it. A send the provider accepted is not a delivery. */
   receipt: z.strictObject({ label: text, delivered: z.boolean() }).nullable(),
+  /** Only the outreach run: the Operate item of the call it handed over, when there is one. */
+  callCommitmentId: z.uuid().optional(),
 });
 export type OverseeWorkItem = z.infer<typeof OverseeWorkItem>;
 

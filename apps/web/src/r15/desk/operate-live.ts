@@ -13,12 +13,13 @@ export const OPERATE_BAND: BandWords = {
   sub: 'Take it, hand it on, or record your decision. Everything else Handy carries on with.',
 };
 
-const KIND_WORD = { complaint: 'Complaint', escalation: 'Needs a person' } as const;
+const KIND_WORD = { complaint: 'Complaint', escalation: 'Needs a person', held: 'Call a prospect' } as const;
 const REASON_WORD: Record<string, string> = {
   complaint: 'a complaint about us',
   legal: 'a legal question or threat',
   safety: 'a safety matter',
   urgent: 'an urgent job',
+  outreach_call_ready: 'a prospect asked to be called',
 };
 
 function obligationOf(item: OperateItem, view: OperateView): DeskObligation {
@@ -34,7 +35,7 @@ function obligationOf(item: OperateItem, view: OperateView): DeskObligation {
     holder: holderOf(o),
     state: stateOf(o.state),
     dueAt: o.dueLabel ?? (o.dueAt ? WHEN.format(new Date(o.dueAt)) : 'No time set'),
-    nextAction: o.nextAction?.label ?? 'Nothing next',
+    nextAction: item.kind === 'held' ? item.nextStep : (o.nextAction?.label ?? 'Nothing next'),
     closureEvidence: 'The card is resolved with your decision',
     acknowledgement: acknowledgementOf(o),
     handyPaused: item.handyPaused,

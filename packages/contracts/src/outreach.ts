@@ -69,6 +69,8 @@ export interface OutreachFacts {
   messagedAt: readonly Date[];
   /** When the prospect first wrote back after our first message, or null. */
   repliedAt: Date | null;
+  /** A reply since our first message asks to be rung; wanting an email or a quote link does not. */
+  askedForCall: boolean;
   /** The prospect opened a job after being added. */
   wonJob: boolean;
   handedOverAt: Date | null;
@@ -78,7 +80,7 @@ export interface OutreachFacts {
 export function outreachStage(facts: OutreachFacts): OutreachStage {
   if (facts.closedReason) return 'closed';
   if (facts.handedOverAt) return 'handed_over';
-  if (facts.repliedAt) return facts.kind === 'win_back' ? 'replied' : 'ready';
+  if (facts.repliedAt) return facts.kind !== 'win_back' && facts.askedForCall ? 'ready' : 'replied';
   if (facts.messagedAt.length >= 2) return 'followed_up';
   if (facts.messagedAt.length === 1) return 'messaged';
   return 'new';

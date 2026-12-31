@@ -17,6 +17,7 @@ const facts = (over: Partial<OutreachFacts>): OutreachFacts => ({
   kind: 'partner',
   messagedAt: [],
   repliedAt: null,
+  askedForCall: false,
   wonJob: false,
   handedOverAt: null,
   closedReason: null,
@@ -33,8 +34,13 @@ describe('where a prospect stands', () => {
     expect(outreachStage(facts({ closedReason: 'no_reply' }))).toBe('closed');
   });
 
-  it('is ready for a call when a partner or a referral answered, and only replied for a past customer', () => {
-    const replied = { messagedAt: [at('2026-12-01T09:00:00Z')], repliedAt: at('2026-12-02T10:00:00Z') };
+  it('is ready for a call when a partner or a referral asked to be rung, and only replied for a past customer or a reply wanting email', () => {
+    const replied = {
+      messagedAt: [at('2026-12-01T09:00:00Z')],
+      repliedAt: at('2026-12-02T10:00:00Z'),
+      askedForCall: true,
+    };
+    expect(outreachStage(facts({ kind: 'partner', ...replied, askedForCall: false }))).toBe('replied');
     expect(outreachStage(facts({ kind: 'partner', ...replied }))).toBe('ready');
     expect(outreachStage(facts({ kind: 'referral', ...replied }))).toBe('ready');
     expect(outreachStage(facts({ kind: 'win_back', ...replied }))).toBe('replied');
@@ -66,7 +72,7 @@ describe('the next step', () => {
   });
 
   it('hands a ready prospect to a person once, and asks a past customer’s reply of nobody', () => {
-    const replied = { messagedAt: [sent], repliedAt: day(1) };
+    const replied = { messagedAt: [sent], repliedAt: day(1), askedForCall: true };
     expect(nextOutreachStep(facts({ kind: 'referral', ...replied }), day(1))).toEqual({
       step: 'hand_over_call',
     });
@@ -74,6 +80,7 @@ describe('the next step', () => {
       nextOutreachStep(facts({ kind: 'referral', ...replied, handedOverAt: day(1) }), day(2)),
     ).toBeNull();
     expect(nextOutreachStep(facts({ kind: 'win_back', ...replied }), day(1))).toBeNull();
+    expect(nextOutreachStep(facts({ kind: 'partner', ...replied, askedForCall: false }), day(1))).toBeNull();
   });
 
   it('closes a prospect as won as soon as a job opens, even one a person was about to ring', () => {
@@ -81,7 +88,12 @@ describe('the next step', () => {
       step: 'close',
       reason: 'won',
     });
-    expect(nextOutreachStep(facts({ messagedAt: [sent], repliedAt: day(1), wonJob: true }), day(1))).toEqual({
+    expect(
+      nextOutreachStep(
+        facts({ messagedAt: [sent], repliedAt: day(1), askedForCall: true, wonJob: true }),
+        day(1),
+      ),
+    ).toEqual({
       step: 'close',
       reason: 'won',
     });

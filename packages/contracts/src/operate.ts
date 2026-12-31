@@ -86,7 +86,7 @@ export const BEN_SHORT_LIST: readonly BenReason[] = [
     id: 'outreach_call',
     rule: 'U3',
     label: 'A prospect who is ready for a call',
-    matches: (c) => c.kind === 'held' && c.reason === 'outreach_call_ready',
+    matches: (c) => c.kind === 'held' && c.reason === OUTREACH_CALL_READY,
   },
 ];
 
@@ -98,10 +98,22 @@ export const benReasonOf = (card: BenCard): BenReason | null =>
  * The card kinds Operate can decide on its own. Every other kind stays on today's desk until Operate
  * covers it; the view counts them so Ben knows to look there.
  */
-export const OPERATE_KINDS = ['complaint', 'escalation'] as const satisfies readonly ExceptionKind[];
+export const OPERATE_KINDS = ['complaint', 'escalation', 'held'] as const satisfies readonly ExceptionKind[];
 export type OperateKind = (typeof OPERATE_KINDS)[number];
-export const isOperateKind = (kind: string): kind is OperateKind =>
-  (OPERATE_KINDS as readonly string[]).includes(kind);
+
+/**
+ * Whether Operate decides this card. A `held` card is Operate's only for the one reason that is a call
+ * for a person (a prospect asked to be rung); every other held card stays on today's desk.
+ */
+export const isOperateCard = <C extends { kind: string; reason: string }>(
+  card: C,
+): card is C & { kind: OperateKind } =>
+  card.kind === 'complaint' ||
+  card.kind === 'escalation' ||
+  (card.kind === 'held' && card.reason === OUTREACH_CALL_READY);
+
+/** The one `held` reason Operate covers: the outreach skill's call-ready prospect (rule U3). */
+export const OUTREACH_CALL_READY = 'outreach_call_ready';
 
 export const OPERATE_ACTIONS = {
   accept: 'Take it',
@@ -123,6 +135,10 @@ export const OperateItem = z.strictObject({
   handyPaused: z.boolean(),
   /** Handy's own suggested reply is kept from the screen until Ben acts. */
   suggestionHidden: z.boolean(),
+  /** Who has it: the person who took it, or that nobody has yet. Never a name or a contact. */
+  assignee: z.string().min(1),
+  /** What happens next, in the desk's own words. For a call: it is made from the person's own phone. */
+  nextStep: z.string().min(1),
   actions: z.array(z.strictObject({ id: z.enum(['accept', 'hand_on', 'decide']), label: z.string().min(1) })),
 });
 export type OperateItem = z.infer<typeof OperateItem>;
