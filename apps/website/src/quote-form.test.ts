@@ -41,7 +41,7 @@ beforeEach(() => {
 });
 afterEach(() => window.close());
 
-const find = (selector: string) => window.document.querySelector<HTMLInputElement>(selector)!;
+const find = (selector: string) => window.document.querySelector(selector)!;
 
 async function submit(tick: boolean) {
   find('textarea[name=message]').value = 'The kitchen tap drips';
@@ -55,11 +55,10 @@ async function submit(tick: boolean) {
 it('shows the box unticked, after the phone number and before the email', () => {
   const box = find('input[name=noReminders]');
   expect(box.checked).toBe(false);
-  expect(box.closest('label')!.textContent!.trim()).toBe("Don't send me reminders about my quote");
-  const phone = find('input[name=phone]');
-  const email = find('input[name=email]');
-  expect(phone.compareDocumentPosition(box) & window.Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  expect(box.compareDocumentPosition(email) & window.Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(box.closest('label')!.textContent.trim()).toBe("Don't send me reminders about my quote");
+  const order = ['name="phone"', 'name="noReminders"', 'name="email"'].map((field) => markup.indexOf(field));
+  expect(order).toEqual([...order].sort((a, b) => a - b));
+  expect(order).not.toContain(-1);
 });
 
 it('says the details are also used for reminders', () => {
