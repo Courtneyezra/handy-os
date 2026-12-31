@@ -13,6 +13,7 @@ The shelf of Handy OS's mock-ups and design drawings, each saved as a file here 
 | `stages/05_desk-agents-at-work/`       | the playable Desk showing the agent, its skills and runs        |
 | `stages/06_playground-turn-view/`      | the playground's turn view, quote and STOP journeys             |
 | `stages/07_playground-trace-timeline/` | the playground's trace timeline: strip, lanes, waterfall, story |
+| `stages/08_oversee-loop/`              | Oversee's Loop view: the eight stages of the growth loop        |
 
 ## Saving a new mock-up
 

@@ -54,6 +54,11 @@ function recall(): Memory {
   }
 }
 
+/** Make the next Work by skill open this job's record, with the filters cleared so the job is in the list. */
+export function rememberJob(id: string) {
+  sessionStorage.setItem(MEMORY_KEY, JSON.stringify({ ...FRESH, selected: id }));
+}
+
 export function filterWork(items: readonly OverseeWorkItem[], m: Memory): OverseeWorkItem[] {
   const needle = m.q.trim().toLowerCase();
   return items.filter(
