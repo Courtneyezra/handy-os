@@ -88,7 +88,7 @@ const outreachEvents = (partyId: string) =>
 const openCards = () => withBusiness(t.db, business, (scope) => listOpenExceptions(scope));
 
 /** The prospect writes back by email, in the conversation the gate opened when we wrote to them. */
-async function writesBack(partyId: string, at: Date) {
+async function writesBack(partyId: string, at: Date, body = 'Yes please, ring me') {
   await withBusiness(t.db, business, async (scope) => {
     const [conversation] = await scope.tx
       .select({ id: schema.conversations.id })
@@ -104,7 +104,7 @@ async function writesBack(partyId: string, at: Date) {
       direction: 'inbound',
       channel: 'email',
       status: 'received',
-      body: 'Yes please, ring me',
+      body,
       retentionClass: 'conversation',
       occurredAt: at,
     });
@@ -284,6 +284,18 @@ describe('a partner such as a letting agent', () => {
     if (!answer.ok) throw new Error(`refused: ${answer.refusal}`);
     return answer.partyId;
   }
+
+  it('raises no call for a reply that asks for examples by email, and one when she then asks to be rung (HAO-1815)', async () => {
+    await on();
+    const partyId = await named();
+    expect(await run(EARLY)).toEqual({ ...nothing, messaged: 1 });
+    await writesBack(partyId, early(1), 'Interesting, could you send some examples of your work by email?');
+    expect(await run(early(1))).toEqual(nothing);
+    expect(await openCards()).toEqual([]);
+    await writesBack(partyId, early(2), 'Actually, please give me a call on Thursday.');
+    expect(await run(early(2))).toEqual({ ...nothing, handedOver: 1 });
+    expect(await openCards()).toHaveLength(1);
+  });
 
   it('is emailed by the agent, and a person is asked only once she answers', async () => {
     await on();

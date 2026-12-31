@@ -40,6 +40,8 @@ const view: OperateView = {
       },
       handyPaused: true,
       suggestionHidden: true,
+      assignee: 'Nobody has taken it yet',
+      nextStep: 'Resolve the card',
       actions: [
         { id: 'accept', label: 'Take it' },
         { id: 'hand_on', label: 'Hand to the founder' },
@@ -64,6 +66,8 @@ const view: OperateView = {
       },
       handyPaused: false,
       suggestionHidden: false,
+      assignee: 'Nobody has taken it yet',
+      nextStep: 'Resolve the card',
       actions: [
         { id: 'accept', label: 'Take it' },
         { id: 'hand_on', label: 'Hand to the founder' },
@@ -157,4 +161,29 @@ it('says so when nothing needs a person', async () => {
     },
   });
   expect(await screen.findByRole('region', { name: 'Nothing needs a person right now' })).toBeVisible();
+});
+
+it('draws a prospect who asked for a call with the phone next step, from the same Operate view (HAO-1815)', async () => {
+  const call = {
+    ...view.items[0]!,
+    commitmentId: 'f0000000-0000-4000-8000-0000000000f1',
+    kind: 'held' as const,
+    reason: 'outreach_call_ready',
+    rule: 'U3',
+    handyPaused: false,
+    suggestionHidden: false,
+    nextStep:
+      'Ring the prospect from your own phone: taking the call does not dial, and a logged call is not a booking',
+  };
+  renderApp({
+    at: '/desk/operate',
+    answers: {
+      ...answer('me', meAs('operator')),
+      ...answer('deskOperate', { ...view, items: [call] }),
+    },
+  });
+  const card = await screen.findByRole('article', { name: 'Fit a new kitchen tap' });
+  expect(card).toHaveTextContent('Call a prospect');
+  expect(card).toHaveTextContent('taking the call does not dial');
+  expect(card).toHaveTextContent('rule U3 of the desk rulebook');
 });

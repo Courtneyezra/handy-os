@@ -21,7 +21,7 @@ import {
   readOutreachEnabled,
   readOutreachFacts,
 } from '@handy-os/orchestration';
-import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, sql } from 'drizzle-orm';
 
 const WHEN = new Intl.DateTimeFormat('en-GB', {
   timeZone: 'Europe/London',
@@ -33,7 +33,7 @@ const WHEN = new Intl.DateTimeFormat('en-GB', {
   hourCycle: 'h23',
 });
 
-const { events, parties, turns, conversations, partyIdentifiers, jobs, bookings } = schema;
+const { events, parties, turns, conversations, jobs, bookings } = schema;
 
 /** More prospects than this are not read: outreach takes up a handful a day. */
 export const OUTREACH_PROSPECT_LIMIT = 500;
@@ -76,7 +76,11 @@ export async function overseeOutreach(
   now: Date,
 ): Promise<OverseeOutreach> {
   const added = await scope.tx
-    .select({ partyId: events.subjectId, name: parties.displayName })
+    .select({
+      partyId: events.subjectId,
+      name: parties.displayName,
+      mergedInto: parties.mergedIntoPartyId,
+    })
     .from(events)
     .innerJoin(parties, and(eq(parties.businessId, events.businessId), eq(parties.id, events.subjectId)))
     .where(and(eq(events.businessId, scope.businessId), eq(events.type, 'outreach.prospect_added')))
@@ -93,28 +97,8 @@ export async function overseeOutreach(
     if (facts) prospects.push({ ...row, facts });
   }
 
-  const emails = ids.length
-    ? await scope.tx
-        .select({ partyId: partyIdentifiers.partyId, value: partyIdentifiers.value })
-        .from(partyIdentifiers)
-        .where(
-          and(
-            eq(partyIdentifiers.businessId, scope.businessId),
-            eq(partyIdentifiers.kind, 'email'),
-            isNull(partyIdentifiers.erasedAt),
-          ),
-        )
-    : [];
-  // An address several parties hold is one person written to once: the earliest prospect keeps it, the rest are duplicates.
-  const holders = new Map<string, string[]>();
-  for (const { partyId, value } of emails) holders.set(value, [...(holders.get(value) ?? []), partyId]);
-  const duplicates = new Set<string>();
-  for (const [, who] of holders) {
-    if (who.length < 2) continue;
-    const mine = ids.filter((id) => who.includes(id));
-    const heldByOthers = who.some((id) => !ids.includes(id));
-    for (const id of heldByOthers ? mine : mine.slice(1)) duplicates.add(id);
-  }
+  // An address belongs to one party, so a duplicate is a prospect whose party was merged into another.
+  const duplicates = new Set(prospects.filter((p) => p.mergedInto).map((p) => p.partyId));
 
   const refused = ids.length
     ? await scope.tx
@@ -268,7 +252,7 @@ export async function overseeOutreach(
       ),
       checkRow(
         'duplicate',
-        'Duplicates: one address is one prospect',
+        'Duplicates: a prospect merged into another party is not written to twice',
         [...duplicates].map((id) => ref('party', id)),
       ),
     ],
