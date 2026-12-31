@@ -5,6 +5,7 @@ import { gate as taxonomyGate } from '@handy-os/domain';
 import {
   GATE_TAXONOMY,
   REMINDER_OPT_OUT_LINE,
+  REMINDER_OPT_OUT_LINE_KIND,
   UNSURE_STOP_QUESTION,
   launchAutonomy,
 } from '@handy-os/contracts';
@@ -226,6 +227,7 @@ import {
   type CallReply,
   type Party,
   type Proposal,
+  EMAIL_SIGN_OFF,
   type RenderedBubble,
   type ReplyChannel,
   type ReplyShape,
@@ -489,13 +491,11 @@ export interface DeskDeps extends CaseFileDeps {
   ) => Promise<{ url: string; feePence: number } | null>;
   communicationThreshold?: number;
   /**
-   * The reminder opt-out offer (HAO-1956). `due` is true only for a customer never offered it and never
-   * written to before; `record` puts the offer on record once a reply carrying it has gone.
+   * The reminder opt-out offer (HAO-1956). `due` is true only for a customer never shown it and never
+   * written to before. The offer is on record once the send that carries it is, as a fixed line on
+   * the turn, so nothing else is written.
    */
-  reminderOffer?: {
-    due: (partyId: string) => Promise<boolean>;
-    record: (partyId: string, channel: ReplyChannel, at: Date) => Promise<void>;
-  };
+  reminderOffer?: { due: (partyId: string) => Promise<boolean> };
   readCommunication?: (
     file: CaseFile,
     turn: Turn,
@@ -4995,11 +4995,10 @@ export class Desk implements DeskLike {
   > {
     // A reply in words, never a template, and the first this customer has had: it ends with the offer.
     const offerLine: FixedLine | undefined =
-      ctx &&
       !input.template &&
       !input.lines.some((line) => line.kind === 'emergency' || line.kind === 'safety') &&
       (await this.deps.reminderOffer?.due(party.personId))
-        ? { kind: 'reminder_opt_out', text: REMINDER_OPT_OUT_LINE, kbId: null }
+        ? { kind: REMINDER_OPT_OUT_LINE_KIND, text: REMINDER_OPT_OUT_LINE, kbId: null }
         : undefined;
     for (const attachment of [
       input.attachmentLine,
@@ -5017,7 +5016,13 @@ export class Desk implements DeskLike {
       )
         input = { ...input, bubbles: withoutOwnGasRefusal(input.bubbles, attachment.text) };
       if (!input.bubbles.some((bubble) => bubble.text.includes(attachment.text)))
-        input = { ...input, bubbles: [...input.bubbles, { text: attachment.text, gapMs: 0 }] };
+        input = {
+          ...input,
+          bubbles:
+            attachment === offerLine && input.channel === 'email'
+              ? withOfferInLetter(input.bubbles, attachment.text)
+              : [...input.bubbles, { text: attachment.text, gapMs: 0 }],
+        };
       if (!input.lines.some((line) => line.kind === attachment.kind && line.text === attachment.text))
         input = { ...input, lines: [...input.lines, attachment] };
     }
@@ -5050,8 +5055,6 @@ export class Desk implements DeskLike {
           party,
           ctx?.typing && input.channel === 'whatsapp' ? { ...input, typingFor: ctx.typing.messageId } : input,
         );
-        if (out.ok && out.bubbles.some((bubble) => bubble.text.includes(REMINDER_OPT_OUT_LINE)))
-          await this.deps.reminderOffer?.record(party.personId, out.channel, this.now());
         if (out.ok && ctx) {
           for (const key of ['voiceNoteLine', 'stopCheckLine', 'breakInLine', 'gasLine'] as const) {
             const line = ctx[key];
@@ -6174,6 +6177,21 @@ function pricePressedOnUnknownJob(file: CaseFile, turn: Turn, route: Route | nul
  * bubble after the lead's three). A reply that never turned the gas down is as it was, and the line
  * goes after it.
  */
+/**
+ * An email is one letter, not bubbles: the offer goes in its last paragraph before the close the email
+ * adapter put under the words, never after the sign-off and never as a bubble of its own.
+ */
+function withOfferInLetter(bubbles: RenderedBubble[], line: string): RenderedBubble[] {
+  const last = bubbles[bubbles.length - 1];
+  if (!last) return [{ text: line, gapMs: 0 }];
+  const closed = last.text.endsWith(EMAIL_SIGN_OFF);
+  const words = closed ? last.text.slice(0, -EMAIL_SIGN_OFF.length).trimEnd() : last.text.trimEnd();
+  return [
+    ...bubbles.slice(0, -1),
+    { ...last, text: `${words}\n\n${line}${closed ? `\n\n${EMAIL_SIGN_OFF}` : ''}` },
+  ];
+}
+
 function withoutOwnGasRefusal(bubbles: RenderedBubble[], line: string): RenderedBubble[] {
   let placed = false;
   return bubbles

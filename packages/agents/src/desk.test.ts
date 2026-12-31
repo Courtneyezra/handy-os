@@ -26,7 +26,7 @@ import {
   type CaseFile,
 } from '@handy-os/desk';
 import { DRAMA_PHONE, DRAMA_SECOND_PHONE } from '@handy-os/desk/testing';
-import { HOME_PLACE_WORDS, UNSURE_STOP_QUESTION } from '@handy-os/contracts';
+import { HOME_PLACE_WORDS, REMINDER_OPT_OUT_LINE, UNSURE_STOP_QUESTION } from '@handy-os/contracts';
 import { DESK_APPROVER, DESK_SENDER, type GateResult } from './gate';
 import { emergencyLineFor, REGULATED_NOTICE_FACT, type CallOfferActs } from './desk';
 import { StubDoor, callRepliesRead, composerWrites, routerReading, scopingReading } from './testing';
@@ -2240,6 +2240,61 @@ describe('media receipt before analysis', () => {
     await door.desk.handleTurn(file, incoming);
     expect(door.gate.sent).toHaveLength(2);
     expect(door.gate.sent.filter((m) => m.body === MEDIA_RECEIPT_TEXT)).toHaveLength(1);
+  });
+
+  // HAO-1956: a media receipt can be the first thing a customer hears from us, so it carries the offer
+  // of the refusal of reminders, and the composed reply after it does not repeat it.
+  it('offers the refusal of reminders on a first receipt, and not again on the reply after it', async () => {
+    vi.useFakeTimers();
+    let offered = true;
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const door = tapDoor(["What's the postcode for the job?"], {
+      reminderOffer: {
+        due: async () => {
+          const due = offered;
+          offered = false;
+          return due;
+        },
+      },
+      scoping: {
+        describe: async () => {
+          await pending;
+          return {
+            ok: true,
+            description: 'A tap',
+            confidence: 'high',
+            model: 'fake',
+            usage: null,
+            durationMs: 0,
+          };
+        },
+      },
+    });
+    const reply = door.message({
+      from: DRAMA_PHONE,
+      text: '',
+      media: [
+        {
+          id: 'photo-offer',
+          kind: 'image',
+          mime: 'image/jpeg',
+          path: '/tmp/fake-photo',
+          url: null,
+          description: null,
+        },
+      ],
+    });
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(door.gate.sent.map((m) => m.body)).toEqual([
+      `${MEDIA_RECEIPT_TEXT}\n---\n${REMINDER_OPT_OUT_LINE}`,
+    ]);
+    expect(door.gate.sent[0]!.lines.map((line) => line.kind)).toEqual(['reminder_opt_out']);
+    finish();
+    await reply;
+    expect(door.gate.sent.filter((m) => m.body.includes(REMINDER_OPT_OUT_LINE))).toHaveLength(1);
   });
 
   it('sends only the composed reply for promptly answered media with a question', async () => {

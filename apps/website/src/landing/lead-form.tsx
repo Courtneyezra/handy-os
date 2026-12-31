@@ -1,7 +1,7 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowRight, Camera, Loader2 } from 'lucide-react';
-import { REMINDER_OPT_OUT_LABEL } from '@handy-os/contracts';
+import { REMINDER_OPT_OUT_LABEL, REMINDER_USE_NOTE } from '@handy-os/contracts';
 import { firstTouch, useLanding, whatsappUrl } from './context';
 import { BUTTON, SUBMIT_BUTTON } from './parts';
 
@@ -68,21 +68,26 @@ export function LeadForm() {
       const place = postcode.trim();
       const isPostcode = place.length <= POSTCODE_MAX;
       submission.current ??= crypto.randomUUID();
-      const reply = await fetch(enquiryPath, {
-        method: 'POST',
-        headers: { accept: 'application/json', 'content-type': 'application/json' },
-        body: JSON.stringify({
-          submissionId: submission.current,
-          message: `${tree?.enquiryPrefix ?? ''}${isPostcode ? job.trim() : `${job.trim()}\nAddress: ${place}`}`,
-          phone: phone.trim(),
-          noReminders,
-          ...(isPostcode ? { postcode: place } : {}),
-          ...(trap ? { honeypot: trap } : {}),
-          ...(currentOffer ? { offer: currentOffer.key } : {}),
-          ...(firstTouch() ? { touch: firstTouch() } : {}),
-          elapsedMs: Date.now() - opened.current,
-        }),
-      });
+      const request = {
+        submissionId: submission.current,
+        message: `${tree?.enquiryPrefix ?? ''}${isPostcode ? job.trim() : `${job.trim()}\nAddress: ${place}`}`,
+        phone: phone.trim(),
+        ...(isPostcode ? { postcode: place } : {}),
+        ...(trap ? { honeypot: trap } : {}),
+        ...(currentOffer ? { offer: currentOffer.key } : {}),
+        ...(firstTouch() ? { touch: firstTouch() } : {}),
+        elapsedMs: Date.now() - opened.current,
+      };
+      const post = (body: object) =>
+        fetch(enquiryPath, {
+          method: 'POST',
+          headers: { accept: 'application/json', 'content-type': 'application/json' },
+          body: JSON.stringify(body),
+        });
+      // A route deployed before the box refuses its field with a 422: the enquiry goes again without
+      // it, so a rollout or rollback loses no request, and with no choice on it no reminder follows.
+      let reply = await post({ ...request, noReminders });
+      if (reply.status === 422) reply = await post(request);
       if (!reply.ok) throw new Error(String(reply.status));
       setSent(true);
       setNotice({
@@ -112,6 +117,7 @@ export function LeadForm() {
     setJob('');
     setPostcode('');
     setPhone('');
+    setNoReminders(false);
     setSent(false);
   };
 
@@ -220,11 +226,11 @@ export function LeadForm() {
             />
           </div>
 
-          <label className="flex items-center gap-2 text-sm text-slate-300">
+          <label className="flex items-center gap-3 min-h-11 text-sm text-slate-300">
             <input
               type="checkbox"
               name="noReminders"
-              className="w-4 h-4"
+              className="w-5 h-5"
               checked={noReminders}
               onChange={(event) => setNoReminders(event.target.checked)}
             />
@@ -271,6 +277,8 @@ export function LeadForm() {
           >
             {sending ? <Loader2 className="animate-spin" /> : (words?.button ?? 'Request Call Back')}
           </button>
+
+          <p className="text-xs text-slate-400 text-center">{REMINDER_USE_NOTE}</p>
 
           <div className="text-center pt-4 border-t border-white/5 mt-4">
             <p className="text-sm text-slate-400 mb-1">In a hurry? Call us directly:</p>

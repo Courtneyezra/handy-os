@@ -37,13 +37,20 @@ export function createEnquiryClient({
 }: EnquiryClientOptions): EnquiryClient {
   return {
     async submit(body) {
-      let response: Response;
-      try {
-        response = await request(`${baseUrl}${formEnquiryPath(businessId)}`, {
+      const post = (sent: FormEnquiryRequest) =>
+        request(`${baseUrl}${formEnquiryPath(businessId)}`, {
           method: 'POST',
           headers: { accept: 'application/json', 'content-type': 'application/json' },
-          body: JSON.stringify(body),
+          body: JSON.stringify(sent),
         });
+      let response: Response;
+      try {
+        response = await post(body);
+        // A route deployed before the reminder box refuses its field with a 422: the enquiry goes again
+        // without it, so a rollout or rollback loses no request, and with no choice on it no reminder follows.
+        if (response.status === 422 && body.noReminders !== undefined) {
+          response = await post({ ...body, noReminders: undefined });
+        }
       } catch {
         throw new EnquiryFailure(0, 'unreachable', []);
       }

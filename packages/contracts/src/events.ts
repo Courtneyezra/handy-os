@@ -30,7 +30,6 @@ import {
   CHANNELS,
   CONSENT_KINDS,
   CONSENT_SCOPES,
-  REMINDER_OFFER_VIAS,
   STOP_LIFT_REASONS,
   CONVERSATION_CONTROLS,
   DOCUMENT_KINDS,
@@ -1163,14 +1162,23 @@ export const EVENT_REGISTRY = {
     payload: z.strictObject({ reason: z.enum(STOP_LIFT_REASONS).optional() }),
   },
   /**
-   * The customer was offered a way to refuse quote reminders when we took their number (PECR reg 22's
-   * soft opt-in, HAO-1956): once per party, by the desk's first reply or by a form's unticked box. A
-   * reminder goes only where this is on record and no marketing opt-out followed.
+   * A refusal of quote reminders ("NO REMINDERS", or a ticked box on a form that made a new customer),
+   * kept beside its marketing opt-out (HAO-1956). It tells the first quote follow-up, which stays a
+   * service message, from a marketing withdrawal that bars it too.
    */
-  'reminder.opt_out_offered': {
-    subject: 'parties',
+  'reminder.refused': {
+    subject: 'consents',
     version: 1,
-    payload: z.strictObject({ via: z.enum(REMINDER_OFFER_VIAS) }),
+    payload: z.strictObject({ turnId: id }),
+  },
+  /**
+   * What a web form's reminder box said, kept on the enquiry itself: a form's address proves no one
+   * (ruling 126), so the choice never reaches an existing customer's record (HAO-1956).
+   */
+  'enquiry.reminder_choice': {
+    subject: 'turns',
+    version: 1,
+    payload: z.strictObject({ noReminders: z.boolean() }),
   },
   'document.recorded': {
     subject: 'documents',

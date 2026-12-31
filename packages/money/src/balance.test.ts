@@ -19,6 +19,7 @@ import {
   createParty,
   liftOptOut,
   recordOptOut,
+  recordReminderRefusal,
   optOutsOfParty,
   setPayerName,
 } from '@handy-os/identity';
@@ -1553,6 +1554,51 @@ describe('collecting opening invoices', () => {
     expect((await exceptionsAt(7)).find((row) => row.invoiceId === invoiceId)).toBeUndefined();
     expect(await reminder()).toMatchObject({ sent: 2, skipped: null });
     expect(sent.notices.at(-1)?.sender).toBe('system.opening_invoice');
+  });
+
+  // HAO-1956: a customer who replied NO REMINDERS refused quote reminders only; what they owe is
+  // chased as ever.
+  it('still sends the invoice reminder after a refusal of quote reminders', async () => {
+    const prepared = await opening();
+    const invoiceId = prepared.invoice.invoiceId;
+    const { provider } = countingProvider();
+    const sent = recording();
+    await requestOpeningBalances(
+      t.db,
+      seeded.first,
+      { invoiceId, by: TEST, dryRun: false },
+      { provider, deliver: sent.deliver, at },
+    );
+    let refusal!: { consentId: string };
+    await first(async (scope) => {
+      refusal = await recordOptOut(scope, {
+        partyId: seeded.first.parties.customer,
+        identifierId: seeded.first.customerPhoneIdentifierId,
+        scope: 'marketing',
+        by: TEST,
+      });
+      await recordReminderRefusal(scope, {
+        consentId: refusal.consentId,
+        partyId: seeded.first.parties.customer,
+        turnId: randomUUID(),
+        by: TEST,
+      });
+    });
+    expect(
+      (await first((scope) => balanceExceptions(scope, new Date(at.getTime() + 7 * DAY)))).find(
+        (row) => row.invoiceId === invoiceId,
+      )?.reason,
+    ).not.toBe('do_not_contact');
+    expect(
+      await runInvoiceReminder(
+        t.db,
+        seeded.first,
+        { invoiceId, step: 7, now: new Date(at.getTime() + 7 * DAY) },
+        { deliver: sent.deliver },
+      ),
+    ).toMatchObject({ sent: 2, skipped: null });
+    expect(sent.notices.at(-1)?.sender).toBe('system.opening_invoice');
+    await first((scope) => liftOptOut(scope, { consentId: refusal.consentId, by: TEST }));
   });
 
   it('skips every live opt-out, including STOP, and suppresses later reminders', async () => {

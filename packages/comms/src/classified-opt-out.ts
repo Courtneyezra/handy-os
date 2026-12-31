@@ -1,7 +1,7 @@
 import { and, eq } from 'drizzle-orm';
 import { schema, enqueueJob, type BusinessScope } from '@handy-os/db';
 import { partyActor } from '@handy-os/contracts';
-import { recordOptOut, recordCallConsent } from '@handy-os/identity';
+import { recordOptOut, recordCallConsent, recordReminderRefusal } from '@handy-os/identity';
 import { conversationControl } from './conversations';
 
 export async function recordClassifiedOptOut(
@@ -49,6 +49,15 @@ export async function recordClassifiedOptOut(
       by: partyActor(source.partyId),
     });
     if (recorded.obsolete) continue;
+    // A marketing withdrawal already held stays what it was; only a refusal made here is marked as one.
+    if (input.kind === 'marketing_only' && recorded.recorded)
+      await recordReminderRefusal(scope, {
+        consentId: recorded.consentId,
+        partyId: source.partyId,
+        turnId,
+        channel: source.channel,
+        by: partyActor(source.partyId),
+      });
     current = true;
     // A preference is confirmed when it is newly recorded; a stop once, whoever recorded it first
     // (the inbound STOP keyword records it before this reading does): the captain's Q15 line.

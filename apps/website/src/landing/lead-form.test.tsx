@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /** The captain's words for these pages: their forms reach Handy OS (HAO-280). */
-import { FormEnquiryRequest, formEnquiryPath } from '@handy-os/contracts';
+import { FormEnquiryRequest, REMINDER_USE_NOTE, formEnquiryPath } from '@handy-os/contracts';
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -14,15 +14,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function sendForm(
-  place: string,
-  tickReminders = false,
-): Promise<{ path: string; enquiry: FormEnquiryRequest }> {
-  const sent: { path: string; body: string }[] = [];
-  vi.stubGlobal('fetch', (path: string, init: { body: string }) => {
-    sent.push({ path, body: init.body });
-    return Promise.resolve(new Response('{"ok":true}', { status: 202 }));
-  });
+function renderForm() {
   render(
     <LandingContext.Provider
       value={{
@@ -43,6 +35,24 @@ async function sendForm(
       <LeadForm />
     </LandingContext.Provider>,
   );
+}
+
+async function fillIn(person: ReturnType<typeof userEvent.setup>) {
+  await person.type(screen.getByLabelText('What needs doing?'), 'The kitchen tap drips');
+  await person.type(screen.getByLabelText('Postcode or address'), 'DE1 1AA');
+  await person.type(screen.getByLabelText('Phone number'), '07700 900456');
+}
+
+async function sendForm(
+  place: string,
+  tickReminders = false,
+): Promise<{ path: string; enquiry: FormEnquiryRequest }> {
+  const sent: { path: string; body: string }[] = [];
+  vi.stubGlobal('fetch', (path: string, init: { body: string }) => {
+    sent.push({ path, body: init.body });
+    return Promise.resolve(new Response('{"ok":true}', { status: 202 }));
+  });
+  renderForm();
   const person = userEvent.setup();
   await person.type(screen.getByLabelText('What needs doing?'), 'The kitchen tap drips');
   await person.type(screen.getByLabelText('Postcode or address'), place);
@@ -80,3 +90,47 @@ it.each([false, true])(
     expect(enquiry.noReminders).toBe(ticked);
   },
 );
+
+// HAO-1956 review: a route deployed before the box refuses its field with a 422, and a customer's
+// request must still arrive, without a choice that would let a reminder follow.
+it('sends the enquiry again without the box when a route deployed earlier refuses the field', async () => {
+  const sent: { body: string }[] = [];
+  vi.stubGlobal('fetch', (_path: string, init: { body: string }) => {
+    sent.push({ body: init.body });
+    return Promise.resolve(
+      sent.length === 1
+        ? Response.json({ error: 'invalid_form' }, { status: 422 })
+        : new Response('{"ok":true}', { status: 202 }),
+    );
+  });
+  renderForm();
+  const person = userEvent.setup();
+  await fillIn(person);
+  await person.click(screen.getByRole('checkbox', { name: "Don't send me reminders about my quote" }));
+  await person.click(screen.getByRole('button', { name: 'Request Call Back' }));
+  await screen.findByRole('heading', { name: 'Request Received!' });
+  expect(sent).toHaveLength(2);
+  expect(JSON.parse(sent[0]!.body).noReminders).toBe(true);
+  expect(JSON.parse(sent[1]!.body)).not.toHaveProperty('noReminders');
+  expect(JSON.parse(sent[1]!.body).submissionId).toBe(JSON.parse(sent[0]!.body).submissionId);
+});
+
+it('starts another request with the box unticked, never carrying the last choice over', async () => {
+  vi.stubGlobal('fetch', () => Promise.resolve(new Response('{"ok":true}', { status: 202 })));
+  renderForm();
+  const person = userEvent.setup();
+  await fillIn(person);
+  await person.click(screen.getByRole('checkbox', { name: "Don't send me reminders about my quote" }));
+  await person.click(screen.getByRole('button', { name: 'Request Call Back' }));
+  await screen.findByRole('heading', { name: 'Request Received!' });
+  await person.click(screen.getByRole('button', { name: /Send another request/ }));
+  const box = screen.getByRole('checkbox', { name: "Don't send me reminders about my quote" });
+  expect((box as HTMLInputElement).checked).toBe(false);
+});
+
+it('says by the Send button that the details are also used for the reminder', () => {
+  renderForm();
+  const note = screen.getByText(REMINDER_USE_NOTE);
+  const send = screen.getByRole('button', { name: 'Request Call Back' });
+  expect(note.compareDocumentPosition(send) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
+});

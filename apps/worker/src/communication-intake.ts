@@ -12,7 +12,7 @@ import {
 import {
   conversationControl,
   detectOptOut,
-  detectReminderRefusal,
+  reminderRefusalIn,
   isSpamAddress,
   knownSuppliersOf,
   recordClassifiedOptOut,
@@ -219,15 +219,17 @@ async function classifySingleCommunication(
   // The messages before this one, so a preference stated there is context, never read again as new.
   const at = input.turns.findIndex((t) => t.id === turnId);
   const earlier = input.turns.slice(0, at === -1 ? input.turns.length : at);
-  // A plain refusal of reminders is a marketing-only opt-out, never a stop and never left to the model.
-  const refusesReminders = !exact && detectReminderRefusal(turnWords(input.row));
+  // A refusal of reminders is a marketing-only opt-out beside whatever else the message says. One that
+  // says nothing else needs no model; any other words (a stop, no calls, an erasure) are read as ever.
+  const refusal = exact ? null : reminderRefusalIn(input.row);
+  const refusesReminders = refusal !== null;
   const reading = exact
     ? {
         verdict: { kind: 'all_contact', confidence: 1 } as CommunicationVerdict,
         scopeAmendment: false,
         call: null,
       }
-    : refusesReminders || isBareYes(turnWords(input.row))
+    : refusal === 'standalone' || isBareYes(turnWords(input.row))
       ? {
           verdict: { kind: 'none', confidence: 1 } as CommunicationVerdict,
           scopeAmendment: false,
