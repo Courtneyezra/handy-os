@@ -7,7 +7,6 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { signTwilio } from '@handy-os/comms/testing';
-import { randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { formEnquiryPath } from '@handy-os/contracts';
 
