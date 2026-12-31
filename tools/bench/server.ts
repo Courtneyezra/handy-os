@@ -201,6 +201,12 @@ const client: ModelClient = SCRIPTED
     }
   : benchClient(modelLayer(), guard, keep, accounting);
 
+// A kept database is started, stopped and refused only by the launcher, which owns the whole stop (the page
+// build, the lock and the drain): a start that did not come through it would leave its database running on
+// any error before the drain is registered.
+if (PERSIST && !process.env.BENCH_LAUNCH_ID)
+  throw new Error('the persistent bench starts through tools/bench/playground.sh (pnpm bench:playground)');
+
 // ---- database and seed -------------------------------------------------------------------------
 // With BENCH_PERSIST=1 the cluster, the files and the chat page's record outlive the process
 // (./persist.ts), and a restart against a kept database re-seeds nothing.

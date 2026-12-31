@@ -49,7 +49,7 @@ from production's `HANDY_POSTCODE_LOCATIONS` is: no handyman fits the job, the p
 and the customer is told "We'll come back to you".
 
 `BENCH_PERSIST=1` keeps the synthetic database, objects, chat, complete trace history and inspection
-checkpoints under ignored `eval-results/bench-data`. Give each bench its own `BENCH_DATA_DIR`.
+checkpoints; `server.ts` refuses it unless the playground launcher started it (`pnpm bench:playground`, below), because the launcher alone owns the database's start and stop.
 See [collector retention](../../packages/telemetry/README.md#collector-retention) for coverage limits.
 Older persisted sessions that predate trace persistence cannot recover old spans.
 Keep exports before discarding the local data directory.

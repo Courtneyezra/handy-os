@@ -47,6 +47,8 @@ function start(port: number, name: string, extra: Record<string, string> = {}) {
       EVAL_SPEND_DIR: join(dir, `spend-${name}`),
       BENCH_PLAYGROUND: '1',
       BENCH_PERSIST: '1',
+      // What the launcher sets; the server refuses a persistent start without it.
+      BENCH_LAUNCH_ID: 'launcher',
       BENCH_DATA_DIR: join(dir, `data-${name}`),
       BENCH_OUT_DIR: join(dir, `out-${name}`),
       BENCH_WEB_DIR: join(dir, 'web'),
@@ -359,6 +361,23 @@ const alive = (pid: number) => {
 const clusterPid = (name: string) =>
   Number(readFileSync(join(dir, `data-${name}`, 'pg', 'postmaster.pid'), 'utf8').split('\n')[0]);
 
+describe('a persistent start outside the launcher', () => {
+  it('is refused before any database exists', async () => {
+    const run = start(await freePort(), 'direct', { BENCH_LAUNCH_ID: '' });
+    try {
+      const outcome = await Promise.race([
+        run.exit,
+        new Promise((r) => setTimeout(() => r('serving'), 30_000)),
+      ]);
+      expect(outcome, run.output()).toBe(1);
+      expect(run.output()).toContain('starts through tools/bench/playground.sh');
+      expect(existsSync(join(dir, 'data-direct', 'pg'))).toBe(false);
+    } finally {
+      killGroup(run.child.pid!);
+    }
+  }, 120_000);
+});
+
 describe('one way to stop', () => {
   it.each(['SIGHUP', 'SIGINT', 'SIGTERM'] as const)(
     'a %s goes only through the bench drain, which ends with the database process gone',
@@ -380,7 +399,7 @@ describe('one way to stop', () => {
     240_000,
   );
 
-  it('a stop while the first launch is still starting leaves the database folder, says where it is, and the next launch refuses by that path', async () => {
+  it('a stop while the first launch is still starting leaves the database folder and says where it is', async () => {
     const port = await freePort();
     // A folder that was there before the launch holds what it held: the stop removes nothing.
     mkdirSync(join(dir, 'data-early', 'pg'), { recursive: true });
@@ -399,14 +418,6 @@ describe('one way to stop', () => {
       expect(run.output()).toContain(`the database folder ${join(dir, 'data-early')} was left in place`);
     } finally {
       killGroup(run.child.pid!);
-    }
-    const again = start(port, 'early');
-    try {
-      expect(await again.exit).not.toBe(0);
-      expect(again.output()).toContain(`remove ${join(dir, 'data-early')} to start afresh`);
-      expect(existsSync(join(dir, 'data-early', 'pg', 'PG_VERSION'))).toBe(true);
-    } finally {
-      killGroup(again.child.pid!);
     }
   }, 480_000);
 

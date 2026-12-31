@@ -6,6 +6,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -450,6 +451,17 @@ describe('the launcher before anything exists', () => {
     expect(record).toContain('CALL -n -F -E 75');
     expect(record).not.toMatch(/sk-or-caller|ghp-caller/);
   });
+  it('changes into the checkout it is in, whatever CDPATH names', async () => {
+    const home = tmp();
+    const stubs = tmp();
+    const decoy = tmp();
+    mkdirSync(join(decoy, 'tools', 'bench'), { recursive: true });
+    const where = join(home, 'where.txt');
+    writeFileSync(join(stubs, 'flock'), `#!/bin/sh\npwd -P > "${where}"\n`, { mode: 0o755 });
+    const child = run(home, join(home, 'pg'), { PATH: `${stubs}:${process.env.PATH}`, CDPATH: decoy });
+    expect(await new Promise((done) => child.on('exit', done))).toBe(0);
+    expect(readFileSync(where, 'utf8').trim()).toBe(realpathSync(root));
+  });
   it('runs nothing outside env -i, the script folder lookup included', async () => {
     const home = tmp();
     const stubs = tmp();
@@ -484,7 +496,7 @@ describe('the launcher before anything exists', () => {
       const second = run(home, folder, {}, port);
       second.stderr!.on('data', (chunk) => output.push(String(chunk)));
       expect(await new Promise((done) => second.on('exit', done))).toBe(1);
-      expect(output.join('')).toContain('without its chat record');
+      expect(output.join('')).toContain(`remove ${join(folder, 'data')} to start afresh`);
       expect(clusterProcesses(folder)).toBe('');
       expect(existsSync(join(folder, 'data', 'pg', 'PG_VERSION'))).toBe(true);
     } finally {
