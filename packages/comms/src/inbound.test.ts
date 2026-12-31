@@ -9,7 +9,14 @@ import { partyActor, systemActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import { listOpenExceptions, readCommunicationRecovery, resolveException } from '@handy-os/desk';
 import { eq } from 'drizzle-orm';
-import { optOutBarring, recordMarketingConsent, hasMarketingConsent, recordOptOut } from '@handy-os/identity';
+import {
+  optOutBarring,
+  recordMarketingConsent,
+  hasMarketingConsent,
+  recordOptOut,
+  optOutsOfParty,
+  reminderOptOutOffered,
+} from '@handy-os/identity';
 import {
   createTestDatabase,
   failure,
@@ -1147,6 +1154,45 @@ describe('the web form', () => {
   });
   const submit = (enquiry: ReturnType<typeof form>, business: SeededBusiness = seeded.first) =>
     receiveForm(t.db, business, enquiry, { now });
+
+  // HAO-1956: the unticked box "Don't send me reminders about my quote".
+  describe('the reminder opt-out box', () => {
+    const stateOf = async (partyId: string) =>
+      withBusiness(t.db, seeded.first, async (scope) => ({
+        offered: await reminderOptOutOffered(scope, partyId),
+        optOuts: (await optOutsOfParty(scope, partyId)).map((o) => o.scope),
+      }));
+
+    it('records the offer and no opt-out when it was shown and left unticked', async () => {
+      const result = await submit({ ...form(), noReminders: false });
+      if (result.outcome !== 'recorded') throw new Error(result.outcome);
+      expect(await stateOf(result.partyId)).toEqual({ offered: true, optOuts: [] });
+    });
+
+    it('records the offer and a marketing-only opt-out when it was ticked', async () => {
+      const result = await submit({ ...form(), noReminders: true });
+      if (result.outcome !== 'recorded') throw new Error(result.outcome);
+      expect(await stateOf(result.partyId)).toEqual({ offered: true, optOuts: ['marketing'] });
+    });
+
+    it('records no offer from a form that never showed the box', async () => {
+      const result = await submit(form());
+      if (result.outcome !== 'recorded') throw new Error(result.outcome);
+      expect(await stateOf(result.partyId)).toEqual({ offered: false, optOuts: [] });
+    });
+
+    it('records the offer once for a customer who sends two forms', async () => {
+      const enquiry = form();
+      const first = await submit({ ...enquiry, noReminders: false });
+      if (first.outcome !== 'recorded') throw new Error(first.outcome);
+      await submit({ ...enquiry, submissionId: randomUUID(), noReminders: false });
+      const events = await t.admin(
+        `select 1 from events where subject_id = $1 and type = 'reminder.opt_out_offered'`,
+        [first.partyId],
+      );
+      expect(events).toHaveLength(1);
+    });
+  });
 
   it('records a new person with the phone as E.164 and the email lower case, both unproven, and the job as a turn', async () => {
     const enquiry = form();

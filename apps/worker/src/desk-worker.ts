@@ -71,6 +71,7 @@ import { handleCallTurn } from './post-call';
 import { callFirst } from './call-first';
 import { dateChangeLane } from './date-change';
 import { createDeskGate } from './desk-gate';
+import { reminderOfferPort } from './reminder-offer';
 import { runDeskQueue, type QueueDeps, type QueuePass } from './desk-queue';
 import type { LeadNudges } from './dbos/lead-nudges';
 import { leadAgentFor } from './lead-agent';
@@ -481,6 +482,7 @@ export function deskFor(db: Database, context: BusinessContext, deps: DeskWorker
         held: false,
         by: null,
       },
+    reminderOffer: reminderOfferPort(db, context),
     readCommunication: (_file, turn) =>
       withBusiness(db, context, async (scope) => {
         const sources = await scope.tx

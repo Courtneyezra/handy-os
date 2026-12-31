@@ -1,6 +1,7 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowRight, Camera, Loader2 } from 'lucide-react';
+import { REMINDER_OPT_OUT_LABEL } from '@handy-os/contracts';
 import { firstTouch, useLanding, whatsappUrl } from './context';
 import { BUTTON, SUBMIT_BUTTON } from './parts';
 
@@ -32,6 +33,7 @@ export function LeadForm() {
   const [job, setJob] = useState('');
   const [postcode, setPostcode] = useState('');
   const [phone, setPhone] = useState('');
+  const [noReminders, setNoReminders] = useState(false);
   const [trap, setTrap] = useState('');
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState(false);
@@ -73,6 +75,7 @@ export function LeadForm() {
           submissionId: submission.current,
           message: `${tree?.enquiryPrefix ?? ''}${isPostcode ? job.trim() : `${job.trim()}\nAddress: ${place}`}`,
           phone: phone.trim(),
+          noReminders,
           ...(isPostcode ? { postcode: place } : {}),
           ...(trap ? { honeypot: trap } : {}),
           ...(currentOffer ? { offer: currentOffer.key } : {}),
@@ -216,6 +219,17 @@ export function LeadForm() {
               maxLength={40}
             />
           </div>
+
+          <label className="flex items-center gap-2 text-sm text-slate-300">
+            <input
+              type="checkbox"
+              name="noReminders"
+              className="w-4 h-4"
+              checked={noReminders}
+              onChange={(event) => setNoReminders(event.target.checked)}
+            />
+            <span>{REMINDER_OPT_OUT_LABEL}</span>
+          </label>
 
           {/* Only a bot sees this field, and fills it in. */}
           <input

@@ -30,6 +30,7 @@ import {
   CHANNELS,
   CONSENT_KINDS,
   CONSENT_SCOPES,
+  REMINDER_OFFER_VIAS,
   STOP_LIFT_REASONS,
   CONVERSATION_CONTROLS,
   DOCUMENT_KINDS,
@@ -1177,6 +1178,16 @@ export const EVENT_REGISTRY = {
     subject: 'consents',
     version: 1,
     payload: z.strictObject({ reason: z.enum(STOP_LIFT_REASONS).optional() }),
+  },
+  /**
+   * The customer was offered a way to refuse quote reminders when we took their number (PECR reg 22's
+   * soft opt-in, HAO-1956): once per party, by the desk's first reply or by a form's unticked box. A
+   * reminder goes only where this is on record and no marketing opt-out followed.
+   */
+  'reminder.opt_out_offered': {
+    subject: 'parties',
+    version: 1,
+    payload: z.strictObject({ via: z.enum(REMINDER_OFFER_VIAS) }),
   },
   'document.recorded': {
     subject: 'documents',

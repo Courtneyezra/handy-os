@@ -48,7 +48,7 @@
  * it: a thanks for media that arrived well before the turn being answered says it is late and goes
  * after the reply to what the customer has just said (`lateMediaAckLine`).
  */
-import type { QuoteFollowUpLine } from '@handy-os/contracts';
+import { REMINDER_OPT_OUT_LINE, type QuoteFollowUpLine } from '@handy-os/contracts';
 import type { TurnMedia } from './case-file';
 
 export type FixedLineKind =
@@ -268,6 +268,7 @@ export interface FixedLine {
   kind:
     | FixedLineKind
     | 'communication_preference'
+    | 'reminder_opt_out'
     | 'quote_progress'
     | 'neutral_open'
     | 'same_address'
@@ -422,10 +423,18 @@ export function quoteFollowUpWords(
     call: "if it would help to talk your quote through, just reply here and we'll give you a ring.",
     second: "your quote's still there whenever you're ready. Just reply if you need us.",
   }[line];
-  return withQuoteLink(`${opening} ${input.firstName ?? 'there'}, ${said}`, input.link, !!input.byText);
+  return withQuoteLink(
+    `${opening} ${input.firstName ?? 'there'}, ${said}`,
+    input.link,
+    !!input.byText,
+    line === 'second',
+  );
 }
 
-/** A follow-up's words with the link to the quote under them, the same frame whoever wrote the words. */
-export function withQuoteLink(words: string, link: string, byText: boolean): string {
-  return `${words}\n\n${byText ? '' : '👉 '}See your quote: ${link}`;
+/**
+ * A follow-up's words with the link to the quote under them, the same frame whoever wrote the words.
+ * The second follow-up reads as marketing, so it ends with the way to refuse (HAO-1956).
+ */
+export function withQuoteLink(words: string, link: string, byText: boolean, optOut = false): string {
+  return `${words}\n\n${byText ? '' : '👉 '}See your quote: ${link}${optOut ? `\n\n${REMINDER_OPT_OUT_LINE}` : ''}`;
 }

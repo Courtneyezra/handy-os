@@ -12,6 +12,7 @@ import {
 import {
   conversationControl,
   detectOptOut,
+  detectReminderRefusal,
   isSpamAddress,
   knownSuppliersOf,
   recordClassifiedOptOut,
@@ -218,13 +219,15 @@ async function classifySingleCommunication(
   // The messages before this one, so a preference stated there is context, never read again as new.
   const at = input.turns.findIndex((t) => t.id === turnId);
   const earlier = input.turns.slice(0, at === -1 ? input.turns.length : at);
+  // A plain refusal of reminders is a marketing-only opt-out, never a stop and never left to the model.
+  const refusesReminders = !exact && detectReminderRefusal(turnWords(input.row));
   const reading = exact
     ? {
         verdict: { kind: 'all_contact', confidence: 1 } as CommunicationVerdict,
         scopeAmendment: false,
         call: null,
       }
-    : isBareYes(turnWords(input.row))
+    : refusesReminders || isBareYes(turnWords(input.row))
       ? {
           verdict: { kind: 'none', confidence: 1 } as CommunicationVerdict,
           scopeAmendment: false,
@@ -276,6 +279,13 @@ async function classifySingleCommunication(
     if (prior) return prior.blocked;
     const kind = confident ? read.verdict!.kind : quieter ? 'call_only' : null;
     let preferenceCurrent = true;
+    if (refusesReminders)
+      await recordClassifiedOptOut(scope, {
+        partyId: input.partyId,
+        turnIds: [turnId],
+        kind: 'marketing_only',
+        at: deps.now(),
+      });
     if (kind === 'call_only' || kind === 'calls_allowed' || kind === 'all_contact') {
       preferenceCurrent = await recordClassifiedOptOut(scope, {
         partyId: input.partyId,

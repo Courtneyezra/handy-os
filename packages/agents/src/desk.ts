@@ -2,7 +2,12 @@ import { questionAfterPostcode, scopingQuestionsIn, RE_MEDIA_ASK } from './tools
 import { runawayIn } from './turn/runaway';
 import { gateBriefOf, leadCaseOf } from './turn/desk-case';
 import { gate as taxonomyGate } from '@handy-os/domain';
-import { GATE_TAXONOMY, UNSURE_STOP_QUESTION, launchAutonomy } from '@handy-os/contracts';
+import {
+  GATE_TAXONOMY,
+  REMINDER_OPT_OUT_LINE,
+  UNSURE_STOP_QUESTION,
+  launchAutonomy,
+} from '@handy-os/contracts';
 import { communicationBlocks, communicationThreshold, withPreferenceEvidence } from './router/communication';
 import { detectOptOut, isBareYes, qualifiedStop } from '@handy-os/comms';
 /**
@@ -483,6 +488,14 @@ export interface DeskDeps extends CaseFileDeps {
     now: Date,
   ) => Promise<{ url: string; feePence: number } | null>;
   communicationThreshold?: number;
+  /**
+   * The reminder opt-out offer (HAO-1956). `due` is true only for a customer never offered it and never
+   * written to before; `record` puts the offer on record once a reply carrying it has gone.
+   */
+  reminderOffer?: {
+    due: (partyId: string) => Promise<boolean>;
+    record: (partyId: string, channel: ReplyChannel, at: Date) => Promise<void>;
+  };
   readCommunication?: (
     file: CaseFile,
     turn: Turn,
@@ -4980,12 +4993,21 @@ export class Desk implements DeskLike {
       }
     | { ok: false; reason: string }
   > {
+    // A reply in words, never a template, and the first this customer has had: it ends with the offer.
+    const offerLine: FixedLine | undefined =
+      ctx &&
+      !input.template &&
+      !input.lines.some((line) => line.kind === 'emergency' || line.kind === 'safety') &&
+      (await this.deps.reminderOffer?.due(party.personId))
+        ? { kind: 'reminder_opt_out', text: REMINDER_OPT_OUT_LINE, kbId: null }
+        : undefined;
     for (const attachment of [
       input.attachmentLine,
       ctx?.voiceNoteLine,
       ctx?.stopCheckLine,
       ctx?.breakInLine,
       ctx?.gasLine,
+      offerLine,
     ]) {
       if (!attachment) continue;
       // Ben's gas line says it once: a sentence of the lead's own turning the gas down goes (golden 120).
@@ -5028,6 +5050,8 @@ export class Desk implements DeskLike {
           party,
           ctx?.typing && input.channel === 'whatsapp' ? { ...input, typingFor: ctx.typing.messageId } : input,
         );
+        if (out.ok && out.bubbles.some((bubble) => bubble.text.includes(REMINDER_OPT_OUT_LINE)))
+          await this.deps.reminderOffer?.record(party.personId, out.channel, this.now());
         if (out.ok && ctx) {
           for (const key of ['voiceNoteLine', 'stopCheckLine', 'breakInLine', 'gasLine'] as const) {
             const line = ctx[key];

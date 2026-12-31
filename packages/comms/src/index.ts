@@ -313,6 +313,7 @@ export {
 export { gatherHandymanNoticeCards } from './handyman-whatsapp-card';
 export {
   detectOptOut,
+  detectReminderRefusal,
   isBareAcknowledgement,
   isBareYes,
   isClearYes,

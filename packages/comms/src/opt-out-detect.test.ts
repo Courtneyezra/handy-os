@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { detectOptOut, isBareAcknowledgement, isClearYes, qualifiedStop } from './opt-out-detect';
+import {
+  detectOptOut,
+  detectReminderRefusal,
+  isBareAcknowledgement,
+  isClearYes,
+  qualifiedStop,
+} from './opt-out-detect';
 import { optOutCovers } from '@handy-os/identity';
 
 describe('carrier keyword boundary', () => {
@@ -234,4 +240,39 @@ describe('a qualified stop', () => {
     'unsubscribe',
     null,
   ])('does not read %s as qualified', (body) => expect(qualifiedStop(body)).toBe(false));
+});
+
+// HAO-1956: the customer's answer to the line offered when we took their number.
+describe('a refusal of reminders', () => {
+  it.each([
+    'NO REMINDERS',
+    'No reminders please',
+    'no more reminders!',
+    "Please don't send me any reminders",
+    'Dont text me reminders thanks',
+    'stop the reminders',
+    'Can you stop sending reminders?',
+    "I don't want any more reminders",
+    'NO REMINDERS 🙏',
+  ])('is read from %j', (body) => {
+    expect(detectReminderRefusal(body)).toBe(true);
+  });
+
+  it.each([
+    'Thanks for the reminder',
+    'Please remind me tomorrow',
+    'No worries, I will book it tonight',
+    'Can you send me a reminder on Friday?',
+    'STOP',
+    'I did not get the reminder',
+    '',
+    null,
+  ])('is not read from %j', (body) => {
+    expect(detectReminderRefusal(body)).toBe(false);
+  });
+
+  it('is no stop: a plain STOP is read by detectOptOut and a refusal of reminders is not', () => {
+    expect(detectOptOut('NO REMINDERS')).toBeNull();
+    expect(detectOptOut('STOP')).toMatchObject({ scope: 'all' });
+  });
 });
