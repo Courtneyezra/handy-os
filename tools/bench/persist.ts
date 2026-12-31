@@ -8,6 +8,7 @@
  * Without the flag the bench is as before: a fresh cluster each start, removed on stop.
  */
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { registerHooks } from 'node:module';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { Pool } from 'pg';
@@ -38,13 +39,41 @@ export const stopStartingCluster = async () => {
   await cluster?.stop().catch(() => undefined);
 };
 
+/**
+ * The embedded PostgreSQL class, loaded so the package's own exit hooks never exist: on load it hooks SIGHUP,
+ * SIGINT and SIGTERM to stop its clusters and exit, which would run beside the bench's drain. Its hook
+ * library is swapped for a no-op for this one import, so the bench's drain is the only stop.
+ */
+export async function embeddedPostgres() {
+  const hooks = registerHooks({
+    resolve(specifier, context, next) {
+      return specifier === 'async-exit-hook'
+        ? { url: 'data:text/javascript,export default () => {}', shortCircuit: true }
+        : next(specifier, context);
+    },
+  });
+  try {
+    return (await import('embedded-postgres')).default;
+  } finally {
+    hooks.deregister();
+  }
+}
+
+let freshStart = false;
+/** After a first launch stopped before its chat record was written, the half-made cluster would never reopen: remove it. */
+export function discardUnrecordedFirstLaunch() {
+  if (freshStart && !existsSync(join(DATA_DIR, 'chat.json')))
+    rmSync(join(DATA_DIR, 'pg'), { recursive: true, force: true });
+}
+
 /** As `realPostgres` (@handy-os/db/testing), on a cluster that outlives the process. */
 export async function benchPostgres(databaseName: string) {
   const dir = join(DATA_DIR, 'pg');
   const fresh = !existsSync(join(dir, 'PG_VERSION'));
   mkdirSync(DATA_DIR, { recursive: true });
   const port = await freePort();
-  const { default: EmbeddedPostgres } = await import('embedded-postgres');
+  const EmbeddedPostgres = await embeddedPostgres();
+  freshStart = fresh;
   const pg = new EmbeddedPostgres({
     databaseDir: dir,
     port,

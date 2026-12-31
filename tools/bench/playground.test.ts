@@ -226,7 +226,6 @@ describe('the real launcher, started and stopped', () => {
       const secondOutput: string[] = [];
       second.stderr!.on('data', (chunk) => secondOutput.push(String(chunk)));
       expect(await new Promise((resolve) => second.on('exit', resolve))).not.toBe(0);
-      expect(secondOutput.join('')).toContain('a playground is already running');
       expect(existsSync(join(dir, 'other'))).toBe(false);
       // The pid started is the server's (flock -F execs in place): a signal to it reaches the drain, and the lock goes with it.
       process.kill(child.pid!, 'SIGTERM');
@@ -352,24 +351,8 @@ describe('the folder the playground builds in', () => {
   });
 });
 
-/** The command lines of any process still running a database from this folder. */
-const clusterProcesses = (folder: string) => {
-  try {
-    return execFileSync('pgrep', ['-af', join(folder, 'data', 'pg')], { encoding: 'utf8' }).trim();
-  } catch {
-    return '';
-  }
-};
-
 describe('the launcher before anything exists', () => {
   const root = resolve(import.meta.dirname, '..', '..');
-  const freePort = () =>
-    new Promise<number>((done) => {
-      const probe = createServer().listen(0, '127.0.0.1', () => {
-        const { port } = probe.address() as { port: number };
-        probe.close(() => done(port));
-      });
-    });
   const run = (home: string, folder: string, more: NodeJS.ProcessEnv = {}, port = 4396) => {
     const env: NodeJS.ProcessEnv = { ...process.env, HOME: home, ...more };
     for (const name of LIVE_PROVIDER_VARIABLES) if (!(name in more)) delete env[name];
@@ -391,7 +374,6 @@ describe('the launcher before anything exists', () => {
       const second = run(home, folder);
       second.stderr!.on('data', (chunk) => output.push(String(chunk)));
       expect(await new Promise((done) => second.on('exit', done))).toBe(75);
-      expect(output.join('')).toContain('a playground is already running');
       expect(readdirSync(home)).toEqual(['.handy-playground.lock']);
     } finally {
       process.kill(-holder.pid!, 'SIGKILL');
@@ -423,23 +405,22 @@ describe('the launcher before anything exists', () => {
       'TERM',
     ]);
   });
-  it('fails clearly, and exits, when the server is not ready in time', async () => {
-    const output: string[] = [];
+  it('runs nothing before the lock, so no process but the locked one ever sees the caller environment', async () => {
     const home = tmp();
-    const folder = join(home, 'pg');
-    const child = run(home, folder, { BENCH_READY_TIMEOUT_MS: '1' }, await freePort());
-    child.stderr!.on('data', (chunk) => output.push(String(chunk)));
-    try {
-      expect(await new Promise((done) => child.on('exit', done))).toBe(1);
-      expect(output.join('')).toContain('did not become ready within');
-      // The stop that follows closes what had begun: no database process of this folder is left.
-      expect(clusterProcesses(folder)).toBe('');
-    } finally {
-      try {
-        process.kill(-child.pid!, 'SIGKILL');
-      } catch {
-        // already gone
-      }
-    }
-  }, 600_000);
+    const stubs = tmp();
+    const calls = join(home, 'calls.txt');
+    writeFileSync(join(stubs, 'flock'), `#!/bin/sh\necho "CALL $*" >> "${calls}"\nenv >> "${calls}"\n`, {
+      mode: 0o755,
+    });
+    const child = run(home, join(home, 'pg'), {
+      PATH: `${stubs}:${process.env.PATH}`,
+      OPENROUTER_API_KEY: 'sk-or-caller',
+      GITHUB_TOKEN: 'ghp-caller',
+    });
+    expect(await new Promise((done) => child.on('exit', done))).toBe(0);
+    const record = readFileSync(calls, 'utf8');
+    expect(record.match(/^CALL /gm)).toHaveLength(1);
+    expect(record).toContain('CALL -n -F -E 75');
+    expect(record).not.toMatch(/sk-or-caller|ghp-caller/);
+  });
 });

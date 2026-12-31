@@ -52,17 +52,11 @@ execFileSync(
   { cwd: repo, env: cleanEnv(settings), stdio: 'inherit' },
 );
 
-const readyMs = Number(process.env.BENCH_READY_TIMEOUT_MS ?? 180_000);
-// The server reads its settings, and parses the command line, when it loads, so this process takes exactly the clean environment.
+// The server reads its settings, and parses the command line, when it loads, so this process takes exactly
+// the clean environment.
 for (const key of Object.keys(process.env)) delete process.env[key];
 Object.assign(process.env, cleanEnv(settings));
 process.argv.splice(2);
-const stalled = setTimeout(() => {
-  console.error(`playground: the server did not become ready within ${readyMs / 1000} seconds`);
-  // The server's own stop closes its database before the process ends and frees the lock.
-  process.exitCode = 1;
-  process.kill(process.pid, 'SIGTERM');
-}, readyMs);
 await import('./server.ts');
 const answered = await fetch(`http://${host}:${port}/__bench/fixture`, {
   signal: AbortSignal.timeout(10_000),
@@ -73,7 +67,6 @@ if (!answered) {
   console.error(`playground: ${host}:${port} is not answering as this launch`);
   process.exit(1);
 }
-clearTimeout(stalled);
 console.log(
   `playground: ${ref} at ${commit.slice(0, 9)}${modified ? ' with local changes' : ''} on http://${host}:${port}/chat/`,
 );

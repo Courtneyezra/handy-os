@@ -70,6 +70,7 @@ import {
   DATA_DIR,
   benchPostgres,
   stopStartingCluster,
+  discardUnrecordedFirstLaunch,
   chatFile,
   persistentObjectStore,
   uploadsMap,
@@ -248,7 +249,10 @@ const up: { database?: { close: () => Promise<unknown> } } = {};
 const stopEarly = () => {
   void (up.database ? up.database.close() : stopStartingCluster())
     .catch(() => undefined)
-    .finally(() => process.exit(process.exitCode ?? 0));
+    .finally(() => {
+      discardUnrecordedFirstLaunch();
+      process.exit(0);
+    });
 };
 for (const signal of STOP_SIGNALS) process.on(signal, stopEarly);
 const database = await startBenchDatabase(async () =>
@@ -867,7 +871,7 @@ const stop = async (signal: string) => {
   log(`stopped on ${signal}`);
   saveChat(true);
   await database.close();
-  process.exit(process.exitCode ?? 0);
+  process.exit(0);
 };
 for (const signal of STOP_SIGNALS) {
   process.removeListener(signal, stopEarly);

@@ -374,18 +374,27 @@ describe('one way to stop', () => {
     240_000,
   );
 
-  it('a stop while the database is still starting leaves no database process', async () => {
-    const run = start(await freePort(), 'early');
+  it('a stop while the first launch is still starting leaves no database process, and the same folder starts again', async () => {
+    const port = await freePort();
+    const run = start(port, 'early');
     const pidFile = join(dir, 'data-early', 'pg', 'postmaster.pid');
     try {
       for (let i = 0; i < 4800 && !existsSync(pidFile); i++) await new Promise((r) => setTimeout(r, 25));
       expect(existsSync(pidFile), run.output()).toBe(true);
       const pid = clusterPid('early');
-      run.child.kill('SIGTERM');
-      await run.exit;
+      run.child.kill('SIGINT');
+      expect(await run.exit).toBe(0);
       expect(alive(pid)).toBe(false);
     } finally {
       killGroup(run.child.pid!);
     }
-  }, 240_000);
+    const again = start(port, 'early');
+    try {
+      expect(await waitUp(port), again.output()).toBe(true);
+      again.child.kill('SIGINT');
+      expect(await again.exit).toBe(0);
+    } finally {
+      killGroup(again.child.pid!);
+    }
+  }, 480_000);
 });

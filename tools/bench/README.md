@@ -79,7 +79,7 @@ by default, holds the built page, data and run output.
 
 - **One playground per computer** comes from an operating-system file lock (`flock`, so Linux) on one fixed
   per-user file, `~/.handy-playground.lock`. `playground.sh` takes it before anything else exists, so a
-  refused launch (exit 75, "already running") creates no folder, and then runs the launcher in the same
+  refused launch (exit 75, silent) creates no folder, and then runs the launcher in the same
   process, so the server itself holds the lock until it exits, whatever port or folder a second launch
   names. No marker from a parent is trusted. The server also binds its port exclusively (`claimPort`)
   before it touches any data.
@@ -93,7 +93,7 @@ by default, holds the built page, data and run output.
 - **Shutdown** is a clean stop of the process's own database. There is no wrapper: SIGTERM, SIGINT or
   SIGHUP reaches the server, which stops taking requests, answers the ones it admitted (a connection with
   an unfinished answer is kept, and one still open after 5 minutes is ended), runs the drain, closes the
-  database and exits 0. The launcher fails clearly if the server is not ready within 3 minutes. It also stops itself after 2 hours with
+  database and exits 0. It is a foreground process: Ctrl-C is the one way to stop it, through that drain. The embedded database's own exit hooks are never loaded (`embeddedPostgres`), and a stop before the first launch has recorded its chat record removes the half-made cluster so the folder starts again. It also stops itself after 2 hours with
   no request that does something (the page's own polling does not count).
 - **No credential** reaches it: the launcher starts every process (page build, server) with a few
   shell variables and the bench settings only (`playgroundEnv`), and the scripted server loads no key file.
