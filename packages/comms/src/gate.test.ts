@@ -889,6 +889,39 @@ describe('the key of a person’s next try', () => {
     );
   });
 
+  // Restart of a stopped reminder: a try the gate stopped before any provider was asked is replaced, a
+  // try a provider rejected is not.
+  it('replaces a try its own guard stopped before the provider, never one the provider rejected', async () => {
+    const customer = await whatsappCustomer();
+    await receiveWhatsApp(customer.phone);
+    const stopped = await reply(customer.partyId);
+    await expect(
+      sendMessage(t.db, seeded.first, stopped, {
+        providers,
+        now: () => NOW,
+        assertCurrent: async (_scope, own) => {
+          if (own) throw new Error('no longer current');
+        },
+      }),
+    ).rejects.toThrow('no longer current');
+    expect(
+      await withBusiness(t.db, seeded.first, (scope) => sendResultOf(scope, stopped.idempotencyKey)),
+    ).toMatchObject({ outcome: 'failed' });
+    expect(
+      await withBusiness(t.db, seeded.first, (scope) => nextTryKey(scope, stopped.idempotencyKey, true)),
+    ).toBe(`${stopped.idempotencyKey}:try:2`);
+
+    const rejectedMessage = await reply(customer.partyId, { runId: 'provider-rejects' });
+    providers.messaging.failNext('whatsapp', customer.phone, 63003);
+    providers.messaging.failNext('sms', customer.phone, 30003);
+    expect((await send(rejectedMessage)).outcome).toBe('failed');
+    expect(
+      await withBusiness(t.db, seeded.first, (scope) =>
+        nextTryKey(scope, rejectedMessage.idempotencyKey, true),
+      ),
+    ).toBe(rejectedMessage.idempotencyKey);
+  });
+
   it('keeps the key of a message that went, even with a refusal recorded after it', async () => {
     const customer = await whatsappCustomer();
     const message = await reply(customer.partyId);

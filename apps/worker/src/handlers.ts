@@ -34,6 +34,7 @@ import {
 import type { ModelClient } from '@handy-os/agents';
 import { queueMaxAttempts, quotePagePath, systemActor, type GrowthDrafter } from '@handy-os/contracts';
 import { enqueueJob, withBusiness, type BusinessScope, type Database } from '@handy-os/db';
+import { staffReturnDue } from './staff-return';
 import {
   CHECKOUT_CLOCK,
   completeJob as presentBalance,
@@ -107,6 +108,7 @@ import {
   raiseLateVisit,
   releaseForDraftRetry,
   releaseForModelRetry,
+  returnToDesk,
 } from '@handy-os/desk';
 import type { LeadNudges } from './dbos/lead-nudges';
 import {
@@ -263,6 +265,14 @@ export function queueHandlers({
       );
       if (!released) return 'skipped';
       return run({ businessId: work.businessId }, work.payload.caseFileId, work.payload.itemId);
+    },
+    'case.staff_return': async (work, now) => {
+      // The waiting customer's message is read again by the normal intake; its answer restarts the quote
+      // follow-ups as any answer does. Only a release with nobody waiting restarts them directly (the API).
+      const returned = await withBusiness(db, { businessId: work.businessId }, (scope) =>
+        returnToDesk(scope, { ...work.payload, at: now, dueAt: staffReturnDue }),
+      );
+      return returned.outcome === 'run' ? 'ran' : 'skipped';
     },
     'case.draft_retry': async (work, now) => {
       const run = scopedCase?.();

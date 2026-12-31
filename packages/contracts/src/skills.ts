@@ -449,6 +449,7 @@ export const CLOCK_EFFECTS = [
  */
 export const RULE_SKILL = {
   'case.released': 'scoping',
+  'case.staff_return': 'scoping',
   'case.model_retry': 'scoping',
   'case.draft_retry': 'scoping',
   'inbound.message.retry': 'scoping',

@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, gte, notInArray } from 'drizzle-orm';
+import { and, desc, eq, gt, gte, notInArray, notLike } from 'drizzle-orm';
 import { putsOff, writeQuoteFollowUp, type ModelClient } from '@handy-os/agents';
 import {
   conversationOf,
@@ -9,6 +9,7 @@ import {
   resolveApprovedTemplate,
   sendMessage,
   sendResultOf,
+  nextTryKey,
   type GateDeps,
   type OutboundMessage,
   type PreparedThrough,
@@ -82,6 +83,8 @@ export interface QuoteFollowUpDeps {
 /** What a follow-up that may go now is sent with. */
 interface Due {
   partyId: string;
+  conversationId: string;
+  anchorAt: Date;
   channel: 'whatsapp' | 'sms' | 'email';
   line: QuoteFollowUpLine;
   message: Pick<OutboundMessage, 'body' | 'subject' | 'template'> & { preparedThrough: PreparedThrough };
@@ -124,9 +127,13 @@ export async function sendQuoteFollowUp(
   if (!work.claim) throw new LostQueueClaimError();
   const claim = work.claim;
   const context = { businessId: work.businessId };
-  const key = sendKey(work.payload);
+  let key = sendKey(work.payload);
   const due = await withBusiness(db, context, async (scope) => {
     await claim.assertCurrent(scope);
+    // A handback's restart goes under the next numbered key only when every earlier try at this
+    // reminder was stopped or refused with no delivery id, so no provider took it; a try that may have
+    // gone, or is still going, keeps its key.
+    if (work.payload.clockFrom) key = await nextTryKey(scope, key, true);
     // A retry after the send was put on the record only has the follow-up left to record.
     const prior = await sendResultOf(scope, key);
     if (prior) {
@@ -166,15 +173,18 @@ export async function sendQuoteFollowUp(
         ...deps.gate,
         now: () => now,
         // The payment can land while the words are written: the send reads it again before it goes.
-        assertCurrent: async (scope: BusinessScope) => {
+        assertCurrent: async (scope: BusinessScope, own) => {
           await claim.assertCurrent(scope);
           if (await paidOrBooked(scope, work.payload.jobId, work.payload.versionId))
-            throw new PaidOrBookedError();
+            throw new FollowUpStoppedError();
+          // Read once the send is under way, where the contact is held, never at the reservation.
+          if (own && (await handedBackSince(scope, due.conversationId, work.payload, due.anchorAt)))
+            throw new FollowUpStoppedError();
         },
       },
     );
   } catch (error) {
-    if (error instanceof PaidOrBookedError) return;
+    if (error instanceof FollowUpStoppedError) return;
     throw error;
   }
   if (result.outcome === 'sent')
@@ -183,10 +193,40 @@ export async function sendQuoteFollowUp(
     );
 }
 
-class PaidOrBookedError extends Error {
+/**
+ * Whether the chat was handed back after this schedule's own clock began. A restart's jobs carry
+ * `clockFrom`, so a Release before a reminder is due, or a second one after a restart, leaves the
+ * older clock stopped: a restart's clock is its release's own time, so only a later release counts.
+ * It is read again at the send boundary, so a handback while the words were written wins.
+ */
+async function handedBackSince(
+  scope: BusinessScope,
+  conversationId: string,
+  payload: QueueWork<'quote.follow_up'>['payload'],
+  anchorAt: Date,
+): Promise<boolean> {
+  const clockStarted = payload.clockFrom ? new Date(payload.clockFrom) : anchorAt;
+  const [handedBack] = await scope.tx
+    .select({ id: events.id })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.subjectId, conversationId),
+        eq(events.type, 'human.released_thread'),
+        // The rollback of a send that failed hands nothing back.
+        notLike(events.idempotencyKey, 'human.released_thread:undo:%'),
+        gt(events.occurredAt, clockStarted),
+      ),
+    )
+    .limit(1);
+  return !!handedBack;
+}
+
+class FollowUpStoppedError extends Error {
   constructor() {
-    super('the customer paid or booked before the follow-up went');
-    this.name = 'PaidOrBookedError';
+    super('the customer paid or booked, or the chat was handed back, before the follow-up went');
+    this.name = 'FollowUpStoppedError';
   }
 }
 
@@ -352,6 +392,8 @@ async function followUpDue(
   if (page.names.has('paid')) return null;
 
   if (await customerWroteAfter(scope, partyId, anchor)) return null;
+  // A chat handed back after this schedule's own clock began is timed again from that handback.
+  if (await handedBackSince(scope, anchor.conversationId, payload, anchor.at)) return null;
 
   if ((await optOutsOfParty(scope, partyId)).some((optOut) => optOut.scope !== 'call')) return null;
   const conversation = await conversationOf(scope, partyId);
@@ -388,6 +430,7 @@ async function followUpDue(
           step,
           ...(deferred ? { deferred: true as const } : {}),
           ...(movedTo ? { movedTo } : {}),
+          ...(payload.clockFrom ? { clockFrom: payload.clockFrom } : {}),
         },
         dedupeKey: `${sendKey(payload)}:${runAt.toISOString()}${deferred ? ':deferred' : ''}`,
         runAt,
@@ -397,18 +440,20 @@ async function followUpDue(
     return null;
   };
 
+  // After a chat staff held went back, the wait counts from then, so a long hold cannot make a reminder late before it starts.
+  const clockAt = payload.clockFrom ? new Date(payload.clockFrom) : anchor.at;
   const urgency = urgencyOfCases(cases);
   let at: Date | null;
-  if (step === 'first') at = firstFollowUpDue(anchor.at, page.lastAt, urgency, windowEndsAt);
+  if (step === 'first') at = firstFollowUpDue(clockAt, page.lastAt, urgency, windowEndsAt);
   else if (step === 'second') {
-    const first = firstFollowUpDue(anchor.at, page.lastAt, urgency, windowEndsAt);
+    const first = firstFollowUpDue(clockAt, page.lastAt, urgency, windowEndsAt);
     // When the first went, or when it is still to go; one that never went holds nothing back.
     at = secondFollowUpDue(
-      anchor.at,
+      clockAt,
       sent.get('first')?.at ?? (first.getTime() >= now.getTime() ? first : null),
       windowEndsAt,
     );
-  } else at = dayThreeFollowUpDue(anchor.at);
+  } else at = dayThreeFollowUpDue(clockAt);
   if (!at) return null;
   if (now.getTime() < at.getTime()) return again(at, !!payload.deferred);
   if (step === 'day_three') {
@@ -468,7 +513,14 @@ async function followUpDue(
     const template = { id: QUOTE_REMINDER_TEMPLATE, variables: { '1': firstName ?? '', '2': address } };
     // Until the approved template is configured there is nothing to send: the words never go as text.
     if (!(await resolveApprovedTemplate(scope, template, partyId))) return null;
-    return { partyId, channel, line: 'day_three', message: { body: '', template, preparedThrough } };
+    return {
+      partyId,
+      conversationId: anchor.conversationId,
+      anchorAt: anchor.at,
+      channel,
+      line: 'day_three',
+      message: { body: '', template, preparedThrough },
+    };
   }
   let line: QuoteFollowUpLine = step === 'first' ? await firstLineOf(scope, versionId) : 'second';
   // The customer has opened the quote and not booked: from the call threshold, one who has not
@@ -493,6 +545,8 @@ async function followUpDue(
       : undefined;
   return {
     partyId,
+    conversationId: anchor.conversationId,
+    anchorAt: anchor.at,
     channel,
     line,
     message: {

@@ -4,6 +4,7 @@ import { recordOffer } from './call-offer';
 import { jobContactPartyId, appendEvent, enqueueJob, schema, type BusinessScope } from '@handy-os/db';
 import { and, asc, desc, eq, inArray, isNotNull, isNull, lt, sql } from 'drizzle-orm';
 import {
+  coveredByReply,
   holdItem,
   optOutItem,
   partyOf,
@@ -13,6 +14,8 @@ import {
   type SendProposal,
 } from './case-file';
 import { loadCaseFile, saveCaseFile, openCaseFilesOf } from './database-store';
+import { latestTake, lockedHold } from './thread-hold';
+import { replyAfter, turnJob } from './staff-return';
 import { landPersonMessage } from './person-reply';
 import {
   changesFrozenWith,
@@ -460,17 +463,60 @@ async function lockRecovery(scope: BusinessScope, row: OpenException<'held'>): P
   return !!open;
 }
 
+/**
+ * A reply drafted for a staff hold goes only while that hold stands and the customer message it
+ * answers is still unanswered: after a handback or a staff reply it is no longer the right words.
+ */
+async function stillTheDraftOf(
+  scope: BusinessScope,
+  stored: NonNullable<Awaited<ReturnType<typeof loadCaseFile>>>,
+  item: HeldItem,
+  own?: string,
+): Promise<boolean> {
+  const hold = await lockedHold(scope, stored.conversationId);
+  const take = await latestTake(scope, stored.conversationId);
+  if (!hold.held || !take || take.id !== item.staffSuggestion?.holdId) return false;
+  const source = stored.file.turns.find((turn) => turn.id === item.turnId);
+  if (!source || coveredByReply(stored.file, source)) return false;
+  // The case learns of a staff reply after the gate has confirmed it: the send record, read under the
+  // contact lock, is what says the customer has been answered since.
+  // The approval's own reservation is on the record by now; only another reply since the message counts.
+  const reply = await replyAfter(scope, stored.conversationId, new Date(source.at), {
+    jobId: await turnJob(scope, source.id),
+    ...(own ? { except: own } : {}),
+  });
+  return reply === 'none';
+}
+
+/** Whether an approved proposal's words still stand: a draft for a staff hold only while that hold and its unanswered message do. */
+export async function proposedSendStillStands(
+  scope: BusinessScope,
+  proposed: { caseFileId: string; itemId: string },
+  own?: string,
+): Promise<boolean> {
+  const stored = await loadCaseFile(scope, proposed.caseFileId);
+  const item = stored?.file.held.find((held) => held.id === proposed.itemId);
+  if (!stored || !item) return false;
+  return item.staffSuggestion ? stillTheDraftOf(scope, stored, item, own) : true;
+}
+
 /** The send a card holds for approval, while its item is open; null for any other card. */
 export async function readProposedSend(
   scope: BusinessScope,
   row: OpenException<'held'>,
 ): Promise<ProposedSend | null> {
-  if (!(await lockRecovery(scope, row))) return null;
   const recovery = row.context.recovery;
   if (!recovery?.caseFileId || !recovery.itemId) return null;
+  // A staff suggestion takes the contact's lock before the card's, as `returnToDesk` does, so an
+  // approval and a return cannot wait on each other.
+  const probe = await loadCaseFile(scope, recovery.caseFileId);
+  if (probe?.file.held.some((held) => held.id === recovery.itemId && held.staffSuggestion))
+    await lockedHold(scope, probe.conversationId);
+  if (!(await lockRecovery(scope, row))) return null;
   const stored = await loadCaseFile(scope, recovery.caseFileId);
   const item = stored?.file.held.find((held) => held.id === recovery.itemId);
   if (!stored || !item || !isSendProposal(item)) return null;
+  if (item.staffSuggestion && !(await stillTheDraftOf(scope, stored, item))) return null;
   return {
     caseFileId: stored.file.id,
     itemId: item.id,
@@ -795,6 +841,7 @@ export async function resolveCommunicationRecovery(
             bubbles: input.sent.body.split(/\n{2,}/).map((text) => ({ text, gapMs: 0 })),
             turnId: input.sent.turnId,
             sendId: `approved:${item.id}`,
+            approvedItemId: item.id,
           },
           { now: () => input.at },
         );
@@ -826,6 +873,7 @@ export async function resolveCommunicationRecovery(
               fromTurnId: input.sent.turnId,
               ...(item.proposal.nudge ? { afterNudge: item.proposal.nudge } : {}),
               ...(item.proposal.answers ? { answers: true as const } : {}),
+              ...(item.proposal.sources?.length ? { sourceTurnIds: item.proposal.sources } : {}),
             },
             dedupeKey: `lead.nudges.start:${input.sent.turnId}`,
           },

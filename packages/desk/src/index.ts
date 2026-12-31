@@ -50,6 +50,8 @@ export * from './sign-off';
 export * from './sms';
 export * from './store';
 export * from './thread-hold';
+export * from './staff-suggestion';
+export * from './staff-return';
 // The desk's trace is OpenTelemetry (@handy-os/telemetry); the names the desk's callers used are kept here.
 export {
   note,

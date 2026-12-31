@@ -44,6 +44,24 @@ import { namesAddressed, unsureOfVideo } from '../tools/lead/own-to-answer';
 
 export { LEAD_SYSTEM };
 
+/** The AI is about to answer after staff wrote to the customer by hand: the one turn on which their promise is saved. */
+export function staffPromisePending(c: Pick<LeadCase, 'thread'>): boolean {
+  const lastStaff = c.thread.findLastIndex((m) => m.from === 'ben');
+  return lastStaff >= 0 && !c.thread.slice(lastStaff + 1).some((m) => m.from === 'agent');
+}
+
+/**
+ * What staff wrote to the customer by hand is settled for every reply after it (the captain's rule
+ * for a chat that goes back to the AI: staff's words are facts the AI may not contradict).
+ */
+export function staffFacts(c: Pick<LeadCase, 'thread' | 'staffReturn'>): string[] {
+  const written = c.thread.filter((m) => m.from === 'ben').map((m) => m.n);
+  if (!written.length) return [];
+  return [
+    `staff wrote to this customer by hand in message ${written.join(', ')}: what they said is settled. Never contradict it, keep to anything they promised or offered, and answer in line with it.${c.staffReturn ? ' The chat has just come back to you: when they promised or offered something, record it once with update_brief typed_notes fact staff_promise, naming what they promised and citing their message.' : ''}`,
+  ];
+}
+
 /** Whether we have already told this customer of the offer they came from. */
 const told = (c: Pick<LeadCase, 'offer' | 'thread'>): boolean =>
   c.thread.some(
@@ -569,6 +587,12 @@ export function renderCase(
     ...landlordRecordFacts(c),
     ...letHomeFacts(c),
     ...landlordFacts(c),
+    ...staffFacts(c),
+    ...(c.draftOnly
+      ? [
+          'draft only: a member of staff holds this chat, so your reply is shown to them and not sent. Write the one reply they could send, with send_message. Do not update the brief, change the case or start a quote.',
+        ]
+      : []),
     ...(awaitsFormAcknowledgement(c)
       ? [
           'For a new web-form enquiry, send web_enquiry_ack_context to acknowledge their enquiry without a call offer; the desk fills the enquiry variable. The normal call-offer rules apply on later turns.',

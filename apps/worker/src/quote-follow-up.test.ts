@@ -18,6 +18,7 @@ import {
   customerInputSequence,
   deliveryReported,
   keepInboundForRetry,
+  sendDeskMessage,
   receiveEmail,
   receiveMessage,
   sendMessage,
@@ -46,12 +47,17 @@ import {
 import {
   createCaseFile,
   holdItem,
+  loadCaseFile,
   missingFor,
+  queueStaffReturnNow,
   recordCustomerPicture,
+  releaseThread,
   takeThread,
+  threadHold,
   transitionJobStage,
 } from '@handy-os/desk';
-import { FakeModelClient, type ModelClient } from '@handy-os/agents';
+import { COMMUNICATION_SYSTEM, FakeModelClient, type ModelClient } from '@handy-os/agents';
+import { routerReading } from '@handy-os/agents/testing';
 import { openConversation } from '@handy-os/desk/testing';
 import { PresentationDirectives } from '@handy-os/contracts';
 import { addIdentifier, recordOptOut } from '@handy-os/identity';
@@ -75,7 +81,8 @@ import {
 import { holdAsBefore, priceTestJob } from '@handy-os/quoting/testing';
 import { and, eq } from 'drizzle-orm';
 import { deadQueueHandlers, queueHandlers } from './handlers';
-import { startApprovedReplyNudges } from './lead-agent';
+import { deskFor, PRODUCTION_DESK_FLAGS, workDeskQueue, type DeskWorkerDeps } from './desk-worker';
+import { leadScopedTurn, startApprovedReplyNudges } from './lead-agent';
 import { createWorker } from './queue';
 
 const ORIGIN = 'https://quotes.example.invalid';
@@ -107,13 +114,18 @@ const templateOf = (message: FakeProviders['messaging']['sent'][number]) =>
 let nextDay = Date.parse('2027-11-01T00:00:00Z');
 /** UK clocks go forward: from here the typed times would no longer be UK times. */
 let summerTime = Date.parse('2028-03-26T00:00:00Z');
+/** Each winter's first day (the day after the clocks go back) and the last day before they go forward. */
+const WINTERS = [
+  ['2028-10-30', '2029-03-25'],
+  ['2029-10-29', '2030-03-31'],
+] as const;
+let winter = 0;
 function freshDay(): string {
   if (nextDay + 7 * DAY > summerTime) {
-    if (nextDay >= Date.parse('2028-10-30T00:00:00Z'))
-      throw new Error('out of winter days for another customer');
-    // The next winter, from the day after the clocks go back.
-    nextDay = Date.parse('2028-10-30T00:00:00Z');
-    summerTime = Date.parse('2029-03-25T00:00:00Z');
+    const next = WINTERS[winter++];
+    if (!next) throw new Error('out of winter days for another customer');
+    nextDay = Date.parse(`${next[0]}T00:00:00Z`);
+    summerTime = Date.parse(`${next[1]}T00:00:00Z`);
   }
   const day = new Date(nextDay).toISOString().slice(0, 10);
   nextDay += 4 * DAY;
@@ -1940,4 +1952,408 @@ describe('the first follow-up by how urgent they read', () => {
       ['first', at(customer.day, '09:00', 1)],
     ]);
   });
+});
+
+// HAO-952 part 4, the quoted chat: the captain's rule that the quote follow-up clock restarts when the
+// AI takes the chat back, not on the staff message. Ben's Send is the real desk send; his Release is the
+// route's own three steps (the thread, the customer left waiting, the reminders), as `deskReleaseThread`
+// runs them.
+describe('a quoted customer Ben writes to (staff keep the chat)', () => {
+  it('goes quiet while Ben holds the chat and is reminded two hours after he hands it back', async () => {
+    const customer = await quotedCustomer();
+    const conversationId = (await withBusiness(t.db, business, (scope) =>
+      conversationOf(scope, customer.partyId),
+    ))!.conversationId;
+    await readsAs(customer, 'none', 'Can you fit a shelf?');
+    clock = at(customer.day, '10:30').getTime();
+    const sent = await sendDeskMessage(
+      t.db,
+      business,
+      {
+        conversationId,
+        operatorPartyId: business.parties.operator,
+        words: 'Ben here: I will fit it on your first visit.',
+        requestId: randomUUID(),
+        jobId: customer.jobId,
+      },
+      { providers, now },
+    );
+    expect(sent.outcome).toBe('sent');
+    const held = await withBusiness(t.db, business, (scope) => threadHold(scope, conversationId));
+    expect(held).toMatchObject({ held: true, by: partyActor(business.parties.operator) });
+    // The first reminder was due at noon: held, none goes that day (the quiet-quote rule for a held chat).
+    await runUntil(at(customer.day, '15:00'));
+    expect(customer.heard()).toEqual([]);
+    expect(await followedUp(customer)).toEqual([]);
+    // Ben hands the chat back at 3 PM: nobody waits, so the reminders start from that moment.
+    await withBusiness(t.db, business, async (scope) => {
+      await releaseThread(scope, {
+        conversationId,
+        by: partyActor(business.parties.operator),
+        at: now(),
+        idempotencyKey: `test:release:${customer.jobId}`,
+      });
+      const back = await queueStaffReturnNow(scope, { conversationId, at: now() });
+      expect(back.queued).toBe(0);
+      for (const anchor of back.followUps) await requeueQuoteFollowUps(scope, anchor, now(), now());
+    });
+    await runUntil(at(customer.day, '16:59'));
+    expect(customer.heard()).toEqual([]);
+    await runUntil(at(customer.day, '17:00'));
+    expect((await followedUp(customer)).map((row) => [row.step, row.at])).toEqual([
+      ['first', at(customer.day, '17:00')],
+    ]);
+    expect(customer.heard()).toHaveLength(1);
+  });
+});
+
+describe('a quoted customer who writes while Ben holds the chat', () => {
+  // The waiting-customer branch of the plan's journey: Ben's Release queues the AI's return for the
+  // message left waiting, and the quote reminders neither go on the old clock nor restart before that
+  // answer: the AI's reply restarts them from the handback (`quoteAnswered`, `returnedBefore`).
+  it('is answered by the return, not by a reminder, and no reminder restarts from the Release itself', async () => {
+    const customer = await quotedCustomer();
+    const conversationId = (await withBusiness(t.db, business, (scope) =>
+      conversationOf(scope, customer.partyId),
+    ))!.conversationId;
+    clock = at(customer.day, '10:15').getTime();
+    await sendDeskMessage(
+      t.db,
+      business,
+      {
+        conversationId,
+        operatorPartyId: business.parties.operator,
+        words: 'Ben here: I will fit it on your first visit.',
+        requestId: randomUUID(),
+      },
+      { providers, now },
+    );
+    clock = at(customer.day, '10:20').getTime();
+    await writesIn(customer.phone, 'Can that be a Friday?');
+    clock = at(customer.day, '10:30').getTime();
+    const back = await withBusiness(t.db, business, async (scope) => {
+      await releaseThread(scope, {
+        conversationId,
+        by: partyActor(business.parties.operator),
+        at: now(),
+        idempotencyKey: `test:release-waiting:${customer.jobId}`,
+      });
+      return queueStaffReturnNow(scope, { conversationId, at: now() });
+    });
+    expect(back.queued).toBe(1);
+    expect(back.followUps).toEqual([]);
+    // Nothing restarts the reminders until the AI has answered, and the original noon reminder is gone.
+    await runUntil(at(customer.day, '14:00'));
+    expect(customer.heard()).toEqual([]);
+    expect(await followedUp(customer)).toEqual([]);
+  });
+});
+
+describe('a chat handed back twice before the first reminder is due', () => {
+  it('sends nothing at the old time or on the first handback’s clock, only on the second’s', async () => {
+    const customer = await quotedCustomer();
+    const conversationId = (await withBusiness(t.db, business, (scope) =>
+      conversationOf(scope, customer.partyId),
+    ))!.conversationId;
+    await readsAs(customer, 'none', 'Can you fit a shelf?');
+    const handBack = async (time: string) => {
+      clock = at(customer.day, time).getTime();
+      await withBusiness(t.db, business, async (scope) => {
+        await releaseThread(scope, {
+          conversationId,
+          by: partyActor(business.parties.operator),
+          at: now(),
+          idempotencyKey: `test:release:${time}:${customer.jobId}`,
+        });
+        const back = await queueStaffReturnNow(scope, { conversationId, at: now() });
+        for (const anchor of back.followUps) await requeueQuoteFollowUps(scope, anchor, now(), now());
+      });
+    };
+    const send = async (time: string, words: string) => {
+      clock = at(customer.day, time).getTime();
+      await sendDeskMessage(
+        t.db,
+        business,
+        {
+          conversationId,
+          operatorPartyId: business.parties.operator,
+          words,
+          requestId: randomUUID(),
+          jobId: customer.jobId,
+        },
+        { providers, now },
+      );
+    };
+    await send('10:15', 'Ben here: I will fit it on your first visit.');
+    await handBack('10:30');
+    await send('10:50', 'Ben here: one more thing.');
+    await handBack('11:00');
+    // The 12:30 reminder belongs to the first handback, which the second one replaced.
+    await runUntil(at(customer.day, '12:59'));
+    expect(customer.heard()).toEqual([]);
+    await runUntil(at(customer.day, '13:00'));
+    expect((await followedUp(customer)).map((row) => [row.step, row.at])).toEqual([
+      ['first', at(customer.day, '13:00')],
+    ]);
+  });
+});
+
+describe('a chat handed back while the reminder is being written', () => {
+  // The review's race: the schedule's checks pass, staff take and hand back the chat while the model
+  // writes, and the gate then finds a free chat. The send boundary reads the handback again.
+  it('sends nothing on the old clock', async () => {
+    const customer = await quotedCustomer();
+    const conversationId = (await withBusiness(t.db, business, (scope) =>
+      conversationOf(scope, customer.partyId),
+    ))!.conversationId;
+    await readsAs(customer, 'none', 'Can you fit a shelf?');
+    let wrote = false;
+    const inner = new FakeModelClient({
+      specialist: () => ({
+        text: "Hi Sam, anything unclear about the quote? Just reply here and we'll help.",
+      }),
+    });
+    writer = {
+      structured: async (call) => {
+        await withBusiness(t.db, business, async (scope) => {
+          const by = partyActor(business.parties.operator);
+          await takeThread(scope, {
+            conversationId,
+            by,
+            at: now(),
+            idempotencyKey: `test:race-take:${customer.jobId}`,
+          });
+          await releaseThread(scope, {
+            conversationId,
+            by,
+            at: new Date(now().getTime() + 1000),
+            idempotencyKey: `test:race-release:${customer.jobId}`,
+          });
+        });
+        wrote = true;
+        return inner.structured(call);
+      },
+    };
+    await runUntil(at(customer.day, '12:00'));
+    expect(wrote).toBe(true);
+    expect(customer.heard()).toEqual([]);
+    expect(await followedUp(customer)).toEqual([]);
+    // The stopped send's record must not spend the replacement: a handback's restart goes at its own due time.
+    clock = at(customer.day, '12:05').getTime();
+    await withBusiness(t.db, business, async (scope) => {
+      const back = await queueStaffReturnNow(scope, { conversationId, at: now() });
+      for (const anchor of back.followUps) await requeueQuoteFollowUps(scope, anchor, now(), now());
+    });
+    await runUntil(at(customer.day, '14:04'));
+    expect(customer.heard()).toEqual([]);
+    await runUntil(at(customer.day, '14:05'));
+    expect((await followedUp(customer)).map((row) => [row.step, row.at])).toEqual([
+      ['first', at(customer.day, '14:05')],
+    ]);
+  });
+});
+
+// HAO-952 part 4, the quoted waiting-customer journey on one fictional chat, run twice: Ben's Release, and
+// the customer's ten-minute wait. The model is scripted and the provider a recorder, so this shows what the
+// host queues, answers and keeps, not a real model's wording. Each run shows, for that customer: the answer
+// that keeps to Ben's two visits, the durable settlement of the waiting message, the saved note citing
+// Ben's own Send, and the reminder going two hours after the handback against the answer, no sooner.
+// Each journey first reads the turns earlier tests left unread, a pass of 25 at a time.
+const JOURNEY_TIMEOUT = 180_000;
+describe('a quoted customer who waited while Ben held the chat', () => {
+  const TWO_VISITS = 'Ben here: I will fit it in two visits.';
+  const ANSWER = 'Yes, as Ben said it is two visits.';
+  const journey = async (via: 'release' | 'timed') => {
+    const customer = await quotedCustomer();
+    const conversationId = (await withBusiness(t.db, business, (scope) =>
+      conversationOf(scope, customer.partyId),
+    ))!.conversationId;
+    await readsAs(customer, 'none', 'Can you fix a dripping tap?');
+    const client = new FakeModelClient({
+      router: (call) =>
+        call.system === COMMUNICATION_SYSTEM
+          ? { communication: { kind: 'none', confidence: 1 } }
+          : routerReading({ continuity: 'continue', intent: 'question', asks: [], turnKind: 'question' }),
+      specialist: () => ({}),
+      lead: ({ messages, user }) => {
+        if (messages?.at(-1)?.role === 'tool_results')
+          return { final: { rationale: 'Answered the customer.', outcome: 'replied', declined: false } };
+        const staff = /(\d+)\. ben: \\"Ben here: I will fit it in two visits/.exec(user)?.[1];
+        return {
+          tools: [
+            ...(staff
+              ? [
+                  {
+                    name: 'update_brief',
+                    input: {
+                      category: null,
+                      fields: [],
+                      typed_notes: [
+                        {
+                          fact: 'staff_promise',
+                          value: 'two visits',
+                          confidence: 0.95,
+                          evidence_message: Number(staff),
+                        },
+                      ],
+                    },
+                  },
+                ]
+              : []),
+            { name: 'send_message', input: { text: ANSWER, template: null } },
+          ],
+        };
+      },
+    });
+    const deskDeps: DeskWorkerDeps = { providers, now, desk: { client }, ...PRODUCTION_DESK_FLAGS };
+    const pass = () =>
+      createWorker({
+        db: t.db,
+        clock: now,
+        handlers: queueHandlers({
+          db: t.db,
+          providers,
+          comms: { providers, now },
+          payments: createFakePaymentProvider(),
+          webBaseUrl: ORIGIN,
+          scopedCase: () => async (context, caseFileId, releasedItemId) =>
+            leadScopedTurn(
+              t.db,
+              context,
+              (assertCurrent) => deskFor(t.db, context, { ...deskDeps, assertCurrent }),
+              now,
+            )(caseFileId, releasedItemId),
+        }),
+        deadHandlers: deadQueueHandlers({ db: t.db }),
+      }).runDue();
+    // A pass reads at most 25 turns, and the customers before this one left theirs unread.
+    const work = async () => {
+      for (let round = 0; round < 20; round++)
+        if (!(await workDeskQueue(t.db, business, deskDeps)).turns.length) return;
+      throw new Error('the desk queue did not empty');
+    };
+    const toHer = () =>
+      providers.messaging.sent.filter((m) => m.to.endsWith(customer.phone)).map((m) => m.body);
+    const before = toHer().length;
+
+    clock = at(customer.day, '10:15').getTime();
+    const sent = await sendDeskMessage(
+      t.db,
+      business,
+      {
+        conversationId,
+        operatorPartyId: business.parties.operator,
+        words: TWO_VISITS,
+        requestId: randomUUID(),
+        jobId: customer.jobId,
+      },
+      { providers, now },
+    );
+    if (sent.outcome !== 'sent') throw new Error(sent.outcome);
+    expect(await withBusiness(t.db, business, (scope) => threadHold(scope, conversationId))).toMatchObject({
+      held: true,
+      by: partyActor(business.parties.operator),
+    });
+
+    const wroteAt = at(customer.day, '10:20');
+    clock = wroteAt.getTime();
+    await writesIn(customer.phone, 'Can you do it in one visit?');
+    clock += 8_000;
+    await work();
+    expect(toHer().slice(before)).toEqual([TWO_VISITS]);
+
+    const [waitingTurn] = await t.admin<{ id: string }>(
+      `select id from turns where business_id = $1 and conversation_id = $2 and direction = 'inbound'
+          and body = 'Can you do it in one visit?'`,
+      [business.businessId, conversationId],
+    );
+    const settlements = async () =>
+      (
+        await t.admin<{ id: string }>(
+          `select id from events where business_id = $1 and type = 'turn.intake_settled' and subject_id = $2`,
+          [business.businessId, waitingTurn!.id],
+        )
+      ).length;
+    // Read once while Ben held the chat; the return reads it again and settles it under its own key.
+    const settledWhileHeld = await settlements();
+    expect(settledWhileHeld).toBe(1);
+
+    // The handback: Ben's Release, or ten working minutes after she wrote.
+    let handedBack: Date;
+    if (via === 'release') {
+      clock = at(customer.day, '10:30').getTime();
+      handedBack = now();
+      const back = await withBusiness(t.db, business, async (scope) => {
+        await releaseThread(scope, {
+          conversationId,
+          by: partyActor(business.parties.operator),
+          at: handedBack,
+          idempotencyKey: `test:journey-release:${customer.jobId}`,
+        });
+        return queueStaffReturnNow(scope, { conversationId, at: handedBack });
+      });
+      expect(back.queued).toBe(1);
+    } else {
+      // Ten working minutes after she wrote, whatever time the queue gave the job.
+      handedBack = new Date(wroteAt.getTime() + 10 * MINUTE);
+      clock = handedBack.getTime();
+    }
+    await pass();
+    clock += 8_000;
+    await work();
+
+    expect(toHer().slice(before)).toEqual([TWO_VISITS, ANSWER]);
+    expect(await withBusiness(t.db, business, (scope) => threadHold(scope, conversationId))).toEqual({
+      held: false,
+      by: null,
+    });
+    const [answer] = await t.admin<{ id: string; status: string }>(
+      `select id, status from turns where business_id = $1 and conversation_id = $2 and direction = 'outbound'
+          and body = $3`,
+      [business.businessId, conversationId, ANSWER],
+    );
+    expect(['sent', 'delivered']).toContain(answer!.status);
+    const [caseRow] = await t.admin<{ id: string }>(
+      'select id from case_files where business_id = $1 and conversation_id = $2 order by created_at limit 1',
+      [business.businessId, conversationId],
+    );
+    const file = (await withBusiness(t.db, business, (scope) => loadCaseFile(scope, caseRow!.id)))!.file;
+    expect(await settlements()).toBe(settledWhileHeld + 1);
+    const [staffTurn] = await t.admin<{ id: string }>(
+      `select id from turns where business_id = $1 and conversation_id = $2 and body = $3 and job_id = $4`,
+      [business.businessId, conversationId, TWO_VISITS, customer.jobId],
+    );
+    const note = file.facts.find((fact) => fact.key === 'brief_note:staff_promise');
+    expect(note).toBeDefined();
+    expect(JSON.stringify(note)).toContain(staffTurn!.id);
+
+    // The reminder is timed from the handback against the answer: nothing before two hours, one then.
+    const dueAt = new Date(handedBack.getTime() + 2 * HOUR);
+    await runUntil(new Date(dueAt.getTime() - MINUTE));
+    expect(customer.heard()).toEqual([]);
+    await runUntil(dueAt);
+    expect((await followedUp(customer)).map((row) => [row.step, row.at])).toEqual([['first', dueAt]]);
+    const timed = await t.admin<{ step: string }>(
+      `select payload->>'step' as step from queue.jobs
+        where business_id = $1 and type = 'quote.follow_up' and payload->>'anchorTurnId' = $2
+          and payload->>'step' = 'first'`,
+      [business.businessId, answer!.id],
+    );
+    expect(timed).toEqual([{ step: 'first' }]);
+  };
+
+  it(
+    'is answered, settled, noted and reminded from the handback after Ben presses Release',
+    async () => {
+      await journey('release');
+    },
+    JOURNEY_TIMEOUT,
+  );
+  it(
+    'is answered, settled, noted and reminded from the handback after ten working minutes',
+    async () => {
+      await journey('timed');
+    },
+    JOURNEY_TIMEOUT,
+  );
 });

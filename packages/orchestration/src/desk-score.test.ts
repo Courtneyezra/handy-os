@@ -13,6 +13,7 @@ import {
   dayBefore,
   dayWindow,
   deskScoreView,
+  readDayChats,
   recordDeskScore,
   scoreChat,
   scoreDay,
@@ -274,5 +275,22 @@ describe('recordDeskScore on a database', () => {
       first.businessId,
     ]);
     expect(JSON.stringify(stored)).not.toMatch(/hinges|quote:|example/);
+  });
+  it("reads a failed send's rollback as no handback, and a real Release as one", async () => {
+    await withBusiness(t.db, first, async (scope) => {
+      const release = (key: string, at: number) =>
+        appendEvent(scope, {
+          type: 'human.released_thread',
+          actor: STAFF,
+          subjectId: first.conversationId,
+          payload: {},
+          idempotencyKey: key,
+          occurredAt: new Date(at),
+        });
+      await release(`human.released_thread:undo:desk_score_test_failed_send`, minutes(5));
+      await release(`human.released_thread:desk_score_test_release`, minutes(10));
+    });
+    const read = await withBusiness(t.db, first, (scope) => readDayChats(scope, DAY, new Date(until)));
+    expect(read.chats[0]!.releasedAt).toEqual([minutes(10)]);
   });
 });

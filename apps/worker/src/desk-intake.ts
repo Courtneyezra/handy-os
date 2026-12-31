@@ -36,6 +36,7 @@
  * is being written (it is its own turn, answered next), and the clock pass.
  */
 import { randomUUID } from 'node:crypto';
+import { staffReturnDue } from './staff-return';
 import {
   attributeTurnToJob,
   inboundDocumentIds,
@@ -145,6 +146,7 @@ import {
   formReachOf,
   releasedBurst,
   tagReadAsSpam,
+  scheduleStaffReturn,
 } from '@handy-os/desk';
 import {
   loadQuoteForJob,
@@ -536,6 +538,24 @@ async function readInboundTurn(
     await deps.claim?.assertCurrent(scope);
     await resetEndedContact(scope, turnId, now());
   });
+  // The wait on a chat a staff message holds is committed here, in a step of its own: routing, the router
+  // model or a later rollback cannot delay or delete it. It is tied to this message and the hold, and
+  // needs no case. Whether the message is one the AI would answer is checked when the wait runs out.
+  await withBusiness(db, context, async (scope) => {
+    await deps.claim?.assertCurrent(scope);
+    const [received] = await scope.tx
+      .select({ conversationId: turns.conversationId, at: turns.occurredAt, direction: turns.direction })
+      .from(turns)
+      .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, turnId)));
+    if (received?.direction === 'inbound')
+      await scheduleStaffReturn(scope, {
+        conversationId: received.conversationId,
+        turnId,
+        turnAt: received.at,
+        at: now(),
+        dueAt: staffReturnDue,
+      });
+  });
   if (deps.caseRouter) {
     // A call is routed by what was said before it is put on a job (PRD.md requirement 1; WP2).
     const router = deps.caseRouter;
@@ -704,6 +724,21 @@ async function readInboundTurn(
         if (file.scopeReviewTurnId !== reviewed || file.stage !== stage || file.gateReopen !== gateReopen)
           Object.assign(held, await saveCaseFile(scope, held, { by: DESK_INTAKE, now: now() }));
       });
+    // A customer who writes on a chat a staff message took waits on a clock, from their oldest unanswered
+    // message and before anything is drafted or routed, so a slow or failed draft cannot postpone it.
+    await withBusiness(db, context, async (scope) => {
+      await deps.claim?.assertCurrent(scope);
+      const oldest = file.turns.find((t) => t.id === turnIds[0]);
+      if (oldest)
+        await scheduleStaffReturn(scope, {
+          caseFileId: held.file.id,
+          conversationId: held.conversationId,
+          turnId: oldest.id,
+          turnAt: new Date(oldest.at),
+          at: now(),
+          dueAt: staffReturnDue,
+        });
+    });
     // A message on a live job is his, a booked job's date change included (rulings 274, 275); the
     // desk reads it only when the router sent it to Ben first.
     let read: DeskResult | null = null;

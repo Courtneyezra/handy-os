@@ -1197,13 +1197,31 @@ export const EVENT_REGISTRY = {
   'human.took_thread': {
     subject: 'conversations',
     version: 1,
-    payload: z.strictObject({ caseFileId: id.optional() }),
+    /** `via` is set when a staff message took the thread, which the customer's wait can hand back. */
+    payload: z.strictObject({
+      caseFileId: id.optional(),
+      via: z.literal('staff_message').optional(),
+      /** The take this one puts back after a failed send displaced it: the hold, and its waiting work, carry on as that take. */
+      restores: id.optional(),
+    }),
   },
-  /** The person released the thread: the lead agent answers the customer's next turn again. */
+  /** The thread went back to the desk, by a person's release or, after a staff message, by the customer's wait (the actor is then `system:staff_return`). */
   'human.released_thread': {
     subject: 'conversations',
     version: 1,
     payload: z.strictObject({ caseFileId: id.optional() }),
+  },
+  /**
+   * A customer message written while a staff message held the chat went back to the desk's inbound
+   * queue to be read again as new (the wait ran out, or a person pressed Release). It is spent by the
+   * message's next intake settlement: the AI's read in between is the return reply, the one that may
+   * save a promise staff made. `rollback` marks the pickup that follows a failed Send's undo: it keeps
+   * the message from being picked up twice, and carries no promise and restarts no reminder.
+   */
+  'turn.returned_to_desk': {
+    subject: 'turns',
+    version: 1,
+    payload: z.strictObject({ holdId: id, rollback: z.literal(true).optional() }),
   },
   'turn.recorded': {
     subject: 'turns',

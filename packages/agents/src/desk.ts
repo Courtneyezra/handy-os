@@ -121,6 +121,7 @@ import {
   isDraftRetry,
   isCallOfferLine,
   isModelRetry,
+  markStaffSuggestions,
   isReady,
   newerMessageAnswered,
   questionsOf,
@@ -340,6 +341,14 @@ export interface CallOfferActs {
 /** Twilio shows the indicator for 25 seconds; asking again every 20 keeps it up. */
 const TYPING_REPEAT_MS = 20_000;
 
+/** The ladder's actions that put words or an offer in front of the customer. */
+const SPEAKING_ACTIONS: ReadonlySet<string> = new Set([
+  'send_message',
+  'offer_call',
+  'business_facts',
+  'nudge',
+]);
+
 export interface DeskDeps extends CaseFileDeps {
   /** THE ONE EXIT. Every word the desk sends goes through this and nowhere else. */
   gate: OutboundGate;
@@ -495,10 +504,21 @@ export interface DeskDeps extends CaseFileDeps {
   modelHealth?: (report: TurnHealthReport) => Promise<void> | void;
   /**
    * Whether a person holds this customer's thread (@handy-os/desk `takeThread`; PRD.md section 7,
-   * non-negotiable 7). Held, no model is called and nothing is composed or sent until it is released;
-   * the gate refuses an automated send to a held thread besides. Unset, no thread is ever held.
+   * non-negotiable 7). Held by Take over, no model is called and nothing is composed or sent until it
+   * is released. Held by a staff message (`suggest`, the take's id), the lead only drafts a reply for Ben
+   * (`suggestWhileHeld`). The gate refuses an automated send to a held thread besides. Unset, no thread
+   * is ever held.
    */
-  threadHold?: (file: CaseFile, partyId: string) => Promise<{ held: boolean; by: string | null }>;
+  threadHold?: (
+    file: CaseFile,
+    partyId: string,
+  ) => Promise<{ held: boolean; by: string | null; suggest?: string; returned?: string[] }>;
+  /**
+   * While a person holds the thread, the lead agent still reads a customer's message and writes the
+   * reply it would send, which waits on Ben's desk as a proposed send and goes nowhere
+   * (`suggestWhileHeld`). Off, a held thread's turn is read by nobody, as before.
+   */
+  suggestWhileHeld?: boolean;
   /**
    * The lead agent (docs/handover/WORK-PACKAGES.md WP3). Present, a customer's turn that passes the
    * deterministic stops is the lead agent's turn loop (./turn/), and the router's lanes, the
@@ -618,6 +638,10 @@ interface RunContext {
   updatePending?: boolean;
   /** The update question was asked on an earlier message and still waits: this reply does not ask it again. */
   updateAskedBefore?: boolean;
+  /** This run only suggests: a person holds the thread, so every reply the lead writes waits for Ben. */
+  suggest?: boolean;
+  /** The chat was just handed back from a staff hold: staff's promise is saved on this answer. */
+  returned?: boolean;
   /** This run starts the draft owed to the turn and nothing else (`DeskHooks.redraft`). */
   redraft?: boolean;
   runId: string;
@@ -1625,6 +1649,7 @@ export class Desk implements DeskLike {
         : null);
     let classifiedRoute: Route | null = null;
     const threadHeld = await this.deps.threadHold?.(file, party.personId);
+    if (threadHeld?.returned?.includes(turn.id)) ctx.returned = true;
     if (!optOut) {
       try {
         if (
@@ -1909,18 +1934,21 @@ export class Desk implements DeskLike {
         'hold',
       );
     }
-    if (controlled) {
+    // A staff message takes human control of the chat as well as the thread; the desk still drafts for them.
+    const suggesting = !!(threadHeld?.held && threadHeld.suggest && this.deps.suggestWhileHeld);
+    if (controlled && !suggesting) {
       return this.nothing(file, party.personId, runId, calls, controlRefusal(controlled));
     }
-    // A person holds the thread: the agent is muted. The turn is on the file for them to read, its
-    // photos described, and nothing is composed, held or sent until they release it.
+    // A person holds the thread: the agent sends nothing. The turn is on the file for them to read and its
+    // photos described; after a staff message the lead also drafts a reply for Ben, and after Take over
+    // it composes nothing, until the chat is released or handed back.
     const hold = threadHeld;
     if (hold?.held) {
       if (turn.media.length)
         calls.push(
           ...(await describeOnTurn(file, turn, party, { ...this.deps.scoping, now: this.now })).calls,
         );
-      return this.nothing(file, party.personId, runId, calls, threadHeldNote(hold.by));
+      return this.suggestWhileHeld(file, turn, party, ctx, client, calls, runId, hold.by, hold.suggest);
     }
 
     // 0. Nothing stops a conversation whole (rulings 247, 254). A conversation held because the
@@ -4597,6 +4625,51 @@ export class Desk implements DeskLike {
   }
 
   /**
+   * A person holds the thread: the lead agent reads the customer's message and writes what it would
+   * say, and the ladder holds that reply for Ben at approve, so nothing goes to the customer. The
+   * hold stands, so the gate refuses an automated send besides. Where no suggestion can be made (the
+   * lead agent is not running, the case is closed) the turn is left unread as before.
+   */
+  private async suggestWhileHeld(
+    file: CaseFile,
+    turn: Turn,
+    party: Party,
+    ctx: RunContext,
+    client: ModelClient,
+    calls: ModelCallRecord[],
+    runId: string,
+    by: string | null,
+    holdId?: string,
+  ): Promise<DeskResult> {
+    if (!holdId || !this.deps.suggestWhileHeld || !this.deps.lead || isClosed(file.stage))
+      return this.nothing(file, party.personId, runId, calls, threadHeldNote(by));
+    ctx.suggest = true;
+    const before = new Set(file.held.map((item) => item.id));
+    const result = await this.leadTurn(file, turn, party, client, ctx, calls);
+    markStaffSuggestions(file, before, holdId);
+    return { ...result, note: `${threadHeldNote(by)}; a suggested reply is on the desk: ${result.note}` };
+  }
+
+  /** The lead agent's ports as this run reads them: a run that only suggests holds every way of speaking for Ben. */
+  private leadDepsFor(ctx: RunContext): LeadDeskDeps {
+    const lead = this.deps.lead!;
+    if (!ctx.suggest) return lead;
+    return {
+      ...lead,
+      ports: (file, leadCase) => {
+        const ports = lead.ports(file, leadCase);
+        return {
+          ...ports,
+          autonomy: async (action) => {
+            const level = (await ports.autonomy?.(action)) ?? launchAutonomy(action);
+            return SPEAKING_ACTIONS.has(action) && level === 'auto' ? 'approve' : level;
+          },
+        };
+      },
+    };
+  }
+
+  /**
    * The typing indicator while the lead writes the reply to a customer's WhatsApp message: shown now
    * and again every 20 seconds (Twilio ends it after 25) until the reply's send begins, where the
    * gate takes over between bubbles. It starts on the customer's inbound turn only, after the held,
@@ -4624,7 +4697,7 @@ export class Desk implements DeskLike {
     if (!messageId || !typing)
       return this.leadTurnWriting(file, turn, party, client, ctx, calls, trigger, nudge);
     // A reply the ladder holds for Ben or hands to a person is not one the desk will send.
-    const lead = this.deps.lead!;
+    const lead = this.leadDepsFor(ctx);
     const leadCase = leadCaseOf(file, turn, party, {
       now: this.now(),
       jobId: ctx.jobId ?? file.contactJobId ?? null,
@@ -4658,18 +4731,19 @@ export class Desk implements DeskLike {
       file.requests?.filter((request) => request.turnId === turn.id && request.outcome === 'unresolved') ??
       [];
     const holds: HeldItem[] = [];
+    const lead = this.leadDepsFor(ctx);
     const quoteBefore = file.job.quoteRef;
     const outcome = await leadDeskTurn(
       file,
       turn,
       party,
       {
-        ...this.deps.lead!,
+        ...lead,
         recordDecisions: (...args) => this.recordLeadDecisions(ctx, ...args),
-        ...(this.deps.lead!.recordTurn
+        ...(lead.recordTurn
           ? {
               recordTurn: (file, turn, entries) =>
-                this.deps.lead!.recordTurn!(
+                lead.recordTurn!(
                   file,
                   turn,
                   entries.map((entry) =>
@@ -4683,7 +4757,7 @@ export class Desk implements DeskLike {
                 ),
             }
           : {}),
-        ...(this.deps.lead!.onReady || !this.deps.quoting
+        ...(lead.onReady || !this.deps.quoting
           ? {}
           : {
               onReady: async (_file, leadCase) => {
@@ -4743,6 +4817,8 @@ export class Desk implements DeskLike {
         ...(ctx.questions?.length ? { questions: ctx.questions } : {}),
         ...(ctx.asksNothing ? { asksNothing: true } : {}),
         ...(ctx.rerun ? { rerun: true } : {}),
+        ...(ctx.suggest ? { suggest: true } : {}),
+        ...(ctx.returned ? { returned: true } : {}),
         ...(this.deps.callOffer ? { callFirst: !!(await this.callOfferSwitch()).deps } : {}),
         client,
         fileDeps: this.fileDeps(),

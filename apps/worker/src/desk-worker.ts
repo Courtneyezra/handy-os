@@ -47,6 +47,8 @@ import {
   requiresScopeReview,
   approvedScopeJobIds,
   raiseQuoteReview,
+  dropJoblessStaffCopies,
+  landStaffHistoryOnReturn,
   threadHoldOfParty,
   asksForCall,
   offerAnswerOf,
@@ -464,8 +466,17 @@ export function deskFor(db: Database, context: BusinessContext, deps: DeskWorker
             at: new Date(notice.at),
           });
         })),
-    threadHold: async (_file, partyId) =>
-      (await withBusiness(db, context, (scope) => threadHoldOfParty(scope, partyId))) ?? {
+    suggestWhileHeld: true,
+    threadHold: async (file, partyId) =>
+      (await withBusiness(db, context, async (scope) => {
+        const hold = await threadHoldOfParty(scope, partyId);
+        await dropJoblessStaffCopies(scope, file);
+        // Once the chat is known to have come back, the case that reads the waiting message carries what
+        // staff sent, even when it opened only now.
+        if (hold?.returned && file.turns.some((turn) => hold.returned?.includes(turn.id)))
+          await landStaffHistoryOnReturn(scope, file, partyId, hold.returned);
+        return hold;
+      })) ?? {
         held: false,
         by: null,
       },

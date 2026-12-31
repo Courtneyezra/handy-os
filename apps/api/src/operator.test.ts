@@ -343,6 +343,7 @@ describe('setting-set', () => {
       'outreach.enabled': ['true', true],
       'matching.offer_timeout_minutes': ['10', 10],
       'picks.hand_back_minutes': ['90', 90],
+      'desk.staff_handback_minutes': ['15', 15],
       'allocation.strategy': ['as_built', 'as_built'],
       'allocation.head_start_minutes': ['5', 5],
       'allocation.late_handback': ['bar', 'bar'],
