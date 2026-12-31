@@ -85,6 +85,7 @@ import {
   systemActor,
   type CallStatus,
   type StagingAllowlist,
+  STAGING_DEMO_CUSTOMER,
 } from '@handy-os/contracts';
 import { withBusiness, type Database } from '@handy-os/db';
 import {
@@ -666,9 +667,16 @@ export function createChannelRoutes(deps: ChannelRouteDeps): (request: Request) 
         error: 'invalid',
         fields: [...new Set(parsed.error.issues.map((i) => String(i.path[0] ?? 'form')))],
       });
+    // Staging's daily demo loop posts this one invented pair, and only the pair: a stranger who
+    // borrows its number or its address with anything else is still refused.
+    const demoLoop =
+      !!deps.stagingAllowlist &&
+      parsePhone(parsed.data.phone ?? '') === STAGING_DEMO_CUSTOMER.phone &&
+      parseEmail(parsed.data.email ?? '') === STAGING_DEMO_CUSTOMER.email;
     if (
-      (parsed.data.phone && !phoneAllowed(parsed.data.phone)) ||
-      (parsed.data.email && !emailAllowed(parsed.data.email))
+      !demoLoop &&
+      ((parsed.data.phone && !phoneAllowed(parsed.data.phone)) ||
+        (parsed.data.email && !emailAllowed(parsed.data.email)))
     )
       return formJson(403, { error: 'sender not allowlisted' });
     const result = await receiveForm(deps.db, { businessId }, parsed.data, inbound);

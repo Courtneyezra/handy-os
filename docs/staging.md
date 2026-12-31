@@ -149,6 +149,28 @@ Run `pnpm check` locally before a staging release; tests use fakes, embedded Pos
 
 This deployment delivers messages and rings call legs only to the contacts in `STAGING_ALLOWED_PHONES` and `STAGING_ALLOWED_EMAILS`; test end to end from those phones and mailboxes. Stripe test-mode Checkout and refunds use the existing payment adapter; manual contractor payment recording follows [the money guide](../packages/money/README.md#not-built). Configure the Stripe test webhook on the staging origin and use only test-mode payment methods for deposit, balance and refund sign-off. Automated checks continue to use the fake payment provider and mocked Stripe transport; a green automated run does not prove the externally configured Stripe test webhook. Verify unsafe key prefixes and a production database marker refuse boot, `/ready` succeeds, unauthenticated private routes refuse access, and each linked demo account receives only its role's access. Review the event record and exceptions queue after each invented enquiry.
 
+## The daily demo loop
+
+Each morning staging can hold one fresh invented job that walked the loop, so the job can be opened in Oversee to see where it stopped. `pnpm staging:demo` plays one invented customer (`Demo loop 31 Dec 2026` style name, the drama-range number and the `.invalid` address in `STAGING_DEMO_CUSTOMER`, `packages/contracts/src/production-env.ts`; an invented Nottingham address) through the product's own doors, in this order: the web enquiry form, the desk's scoping, Handy's price, the quote link, a Stripe test-mode payment that books the demo handyman's day, his on-my-way, arrived and complete steps with photos, the customer's sign-off, the balance paid in test mode, and aftercare's check-in. Search Oversee's work list for `Demo loop` to find the job. The run records each stage it passed and the first stage it could not pass (`firstStuck`) as JSON, printed to the log and written to `STAGING_DEMO_REPORT_DIR` (the system temp folder when unset).
+
+It refuses to start, naming why, unless all of these hold:
+
+- `HANDY_HOST` is `staging`, and the database host does not carry `HANDY_PRODUCTION_HOST_MARKER`.
+- `STRIPE_SECRET_KEY` starts `sk_test_`.
+- `STAGING_DEMO_LOOP` is `on`.
+
+It also needs `CLERK_SECRET_KEY` (staging's Clerk development key, which mints the demo handyman's session) and `STAGING_CLERK_CONTRACTOR_SUBJECT` (seeded above). Nothing reaches a real phone or inbox: the enquiry form admits exactly the demo pair on top of the allowlist, and staging's providers still send only to the allowlist, so the demo customer is sent nothing. A stranger on any other drama-range number is refused as before.
+
+Model spend goes through the eval spend guard with a cap of £1 a day (and per run), read from the model gateway's usage before and after each stage. At the cap the run stops and records why in its report. The guard's ledger is on the machine the run is on, so run it from one place.
+
+Aftercare asks a day after a job is done, so its stage reads the earlier demo jobs: the first morning it cannot pass, and records that.
+
+**Run it by hand** from a checkout linked to staging, with the staging variables in the environment (for example `railway run --environment staging pnpm staging:demo` with `STAGING_DEMO_LOOP=on`). Exit code 0 is a completed loop, 1 a loop stopped at a stage, 2 a refusal, 3 the spend cap.
+
+**Schedule it** as a Railway cron service in the `staging` environment running `pnpm staging:demo` once each morning; the schedule is a Railway setting applied by a person and is not part of `railway.ts`.
+
+**Switch it off** by setting `STAGING_DEMO_LOOP` to anything but `on` (or removing it): every run then refuses before touching anything. Remove the cron service to stop the schedule. Its jobs are ordinary invented staging data and go with the reset below.
+
 ## Reset after sign-off
 
 Staging data is never copied anywhere: do not export, back up, branch or download its records. Use invented names, job details, addresses, message content and media; the only exception is identifiers of allowlisted consenting testers.

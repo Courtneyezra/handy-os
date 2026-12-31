@@ -147,6 +147,17 @@ export interface ObjectStorageConfig {
   secretAccessKey: string;
 }
 
+/**
+ * The invented customer of staging's daily demo loop (docs/staging.md, "The daily demo loop"):
+ * a drama-range number and a `.invalid` address no one can own. The enquiry form admits exactly this
+ * pair on top of the allowlist and nothing else; staging's providers still send only to the
+ * allowlist, so nothing is ever sent to it.
+ */
+export const STAGING_DEMO_CUSTOMER = {
+  phone: '+447700900431',
+  email: 'demo-loop@handy-demo.invalid',
+} as const;
+
 /** Who staging may reach: every send and every call leg to anyone else is refused. */
 export interface StagingAllowlist {
   /** E.164. */
