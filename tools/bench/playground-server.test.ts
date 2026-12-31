@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
 import { signTwilio } from '@handy-os/comms/testing';
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
-import { formEnquiryPath, landlordOfferPath } from '@handy-os/contracts';
+import { formEnquiryPath } from '@handy-os/contracts';
 
 const root = resolve(import.meta.dirname, '..', '..');
 const freePort = () =>
@@ -198,7 +198,7 @@ describe('one running playground', () => {
       expect((await form('+447700900703', '22222222-2222-4222-8222-222222222222')).status).toBe(201);
       expect(await rowsFor('a', '+447700900703')).toBe(1);
 
-      // The voice webhook hangs up on a non-fixture caller, and the landlord offer form refuses their number.
+      // The voice webhook hangs up on a non-fixture caller.
       const voice = (from: string) => {
         const path = `/webhooks/twilio/${businessId}/voice`;
         const body = new URLSearchParams({
@@ -220,27 +220,6 @@ describe('one running playground', () => {
       };
       expect((await voice('+447700900500')).text).toContain('<Hangup');
       expect(await rowsFor('a', '+447700900500')).toBe(0);
-      const landlord = (mobile: string) =>
-        send(
-          port,
-          'POST',
-          landlordOfferPath(businessId),
-          { host, 'content-type': 'application/json' },
-          JSON.stringify({
-            submissionId: randomUUID(),
-            name: 'Pat Example',
-            mobile,
-            kind: 'landlord',
-            homes: 3,
-            callFirst: true,
-            elapsedMs: 9000,
-          }),
-        );
-      // The landlord path takes any invented (drama-range) number by design, so its refusal is shown with a number outside that range.
-      expect((await landlord('07911 123456')).status).toBe(422);
-      expect(await rowsFor('a', '+447911123456')).toBe(0);
-      expect((await landlord('07700 900704')).status).toBe(200);
-      expect(await rowsFor('a', '+447700900704')).toBe(1);
 
       // Private reach: another host name (a rebound DNS name), or a change from another site's page, is refused.
       expect((await send(port, 'GET', '/__bench/fixture', { host: 'evil.example' })).status).toBe(421);
@@ -312,11 +291,14 @@ describe('one running playground', () => {
         '/__bench/journeys/run',
         { host, origin, 'content-type': 'application/json' },
         JSON.stringify({ id: scenarios[0]!.id }),
-      ).catch(() => null);
+      );
       await new Promise((r) => setTimeout(r, 1000));
       run.child.kill('SIGTERM');
+      // The request admitted before the stop gets its whole answer, then the process exits 0.
+      const answered = await playing;
+      expect(answered.status).toBe(200);
+      expect(JSON.parse(answered.text)).toMatchObject({ id: scenarios[0]!.id });
       expect(await run.exit).toBe(0);
-      await playing;
       expect(run.output()).toContain('stopped on SIGTERM');
       expect(run.output()).not.toMatch(/failed|Error:/);
     } finally {
@@ -327,7 +309,7 @@ describe('one running playground', () => {
   it('stops cleanly even when a connection never ends, and the kept data reopens', async () => {
     const port = await freePort();
     const host = `127.0.0.1:${port}`;
-    const run = start(port, 'hang');
+    const run = start(port, 'hang', { BENCH_STOP_GRACE_MS: '2000' });
     try {
       expect(await waitUp(port), run.output()).toBe(true);
       const added = await addCustomer(port);

@@ -168,11 +168,11 @@ describe('the real launcher, started and stopped', () => {
     });
     const env: NodeJS.ProcessEnv = { ...process.env, HOME: dir };
     for (const name of LIVE_PROVIDER_VARIABLES) delete env[name];
-    const launch = (onPort = port, folder = join(dir, 'pg')) =>
+    const launch = (onPort = port, folder = join(dir, 'pg'), more: NodeJS.ProcessEnv = {}) =>
       spawn(
         join(root, 'node_modules', '.bin', 'tsx'),
         ['tools/bench/playground-launch.ts', '--port', String(onPort), '--folder', folder],
-        { cwd: root, env, detached: true },
+        { cwd: root, env: { ...env, ...more }, detached: true },
       );
     const output: string[] = [];
     const child = launch();
@@ -208,7 +208,9 @@ describe('the real launcher, started and stopped', () => {
       const after = (await (await fetch(`${origin}/__bench/state`)).json()) as { customers: string[] };
       expect(after.customers).toContain(phone);
       // The lock is one per computer, so a launch on another port and in another folder is refused too, before it prepares anything.
-      const second = launch(port + 1, join(dir, 'other'));
+      // A lock marker inherited from the launch's own parent does not skip the lock, whatever it names.
+      const forged = `${join(dir, '.handy-playground.lock')}:${process.pid}`;
+      const second = launch(port + 1, join(dir, 'other'), { BENCH_LOCKED_BY: forged });
       const secondOutput: string[] = [];
       second.stderr!.on('data', (chunk) => secondOutput.push(String(chunk)));
       expect(await new Promise((resolve) => second.on('exit', resolve))).not.toBe(0);
@@ -257,4 +259,21 @@ describe('the launcher without its own server', () => {
       }
     }
   }, 600_000);
+});
+
+describe('the playground build', () => {
+  it('writes only inside the playground folder, cache included', async () => {
+    const folder = join(tmp(), 'owned');
+    process.env.BENCH_WEB_DIR = join(folder, 'web');
+    try {
+      const config = (await import(`./vite.config?${Date.now()}`)).default as {
+        cacheDir?: string;
+        build?: { outDir?: string };
+      };
+      expect(config.build?.outDir).toBe(join(folder, 'web'));
+      expect(config.cacheDir).toBe(join(folder, 'cache'));
+    } finally {
+      delete process.env.BENCH_WEB_DIR;
+    }
+  });
 });

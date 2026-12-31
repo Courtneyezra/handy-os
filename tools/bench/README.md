@@ -83,13 +83,13 @@ the same port. The built page, data and run output live under `eval-results/play
   binds its port exclusively (`claimPort`) before it touches any data.
 - **Loopback only**: the server refuses a `BENCH_HOST` other than `127.0.0.1`, and answers only its own Host
   and, for changes, its own Origin (`reachRefusal`).
-- **Only invented contacts** are stored: webhooks, forms, staff and landlord writers and **New customer** all
-  check the same `+447700900xxx` list with no emails. New customer writes through the intake path into the
-  database already running; nothing is wiped, and the page says so when the number range is used up.
-- **Shutdown** is a clean stop of the process's own database: `server.close` and every open connection are
-  ended, the drain runs, then the database closes and the process exits 0. Nothing is ever killed. It also
-  stops itself after 2 hours with no request that does something (the page's own polling does not count).
-- **No credential** reaches it: the launcher starts every process (install, page build, server) with a few
+- **Only invented contacts** are stored: webhooks, forms and staff writers check the same `+447700900xxx` list with
+  no emails, and **New customer** hands out numbers from that range only.
+- **Shutdown** is a clean stop of the process's own database: the server stops taking requests, answers
+  the ones it admitted (a connection still open after 30 seconds is ended), the drain runs, then the
+  database closes and the process exits 0. Nothing is ever killed. It also stops itself after 2 hours with
+  no request that does something (the page's own polling does not count).
+- **No credential** reaches it: the launcher starts every process (page build, server) with a few
   shell variables and the bench settings only (`playgroundEnv`), and the scripted server loads no key file.
 
 ## Mark bad

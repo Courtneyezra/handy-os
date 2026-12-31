@@ -29,10 +29,7 @@ import {
   createFakeTranscriber,
   signTwilio,
 } from '@handy-os/comms/testing';
-import { systemActor, type ProductionConfig } from '@handy-os/contracts';
-import { withBusiness } from '@handy-os/db';
-import { ensureConversation } from '@handy-os/comms';
-import { partyArrivedFrom } from '@handy-os/identity';
+import { type ProductionConfig } from '@handy-os/contracts';
 import { realPostgres, seedTestBusinesses } from '@handy-os/db/testing';
 import { TraceCollector, span, withTrace, type TraceSpan } from '@handy-os/telemetry';
 import {
@@ -77,7 +74,6 @@ import {
   countsAsActivity,
   liveProviderIn,
   reachRefusal,
-  syntheticPhone,
 } from './playground';
 
 const { values: options } = parseArgs({
@@ -340,7 +336,7 @@ const auth = {
 const onError = (error: unknown, route: string) => log(`api error on ${route}: ${String(error)}`);
 /** The playground stores only invented contacts: staff, landlord and channel writers all read this one list. */
 const FIXTURE_CONTACTS = {
-  phones: [HANDYMAN_PHONE, ...Array.from({ length: 299 }, (_, i) => syntheticPhone(701 + i))],
+  phones: [HANDYMAN_PHONE, ...Array.from({ length: 299 }, (_, i) => `+447700900${701 + i}`)],
   emails: [],
 };
 const app = createApp({
@@ -512,27 +508,14 @@ const desk = startDeskLoop(
 const inbound: Inbound[] = kept?.inbound ?? [];
 let nextPhone = kept?.nextPhone ?? 701;
 const customers: string[] = kept?.customers ?? [];
-/** A new invented customer: their contact and conversation are written through the intake path, into the database already running. */
-const newCustomer = async () => {
-  const phone = syntheticPhone(nextPhone);
-  if (PLAYGROUND && !FIXTURE_CONTACTS.phones.includes(phone)) throw new Error('not a fixture contact');
-  const by = systemActor('bench');
-  await withBusiness(database.db, context, async (scope) => {
-    const from = await partyArrivedFrom(scope, {
-      address: { kind: 'phone_e164', value: phone },
-      channel: 'whatsapp',
-      createdFrom: 'whatsapp',
-      displayName: 'Bench Customer',
-      by,
-    });
-    await ensureConversation(scope, from.partyId, by);
-  });
-  nextPhone++;
+const newCustomer = () => {
+  if (nextPhone > 999) throw new Error('synthetic phone range exhausted');
+  const phone = `+447700900${String(nextPhone++).padStart(3, '0')}`;
   customers.push(phone);
   saveChat();
   return phone;
 };
-if (!customers.length) await newCustomer();
+if (!customers.length) newCustomer();
 const hex = (n: number) => randomBytes(n).toString('hex');
 async function customerSends(
   phone: string,
@@ -736,16 +719,8 @@ const handleBench = async (request: Request): Promise<Response> => {
           : null,
       });
     }
-    if (p === '/__bench/new-customer' && request.method === 'POST') {
-      try {
-        return Response.json({ phone: await newCustomer() });
-      } catch (error) {
-        return Response.json(
-          { error: String(error instanceof Error ? error.message : error) },
-          { status: 409 },
-        );
-      }
-    }
+    if (p === '/__bench/new-customer' && request.method === 'POST')
+      return Response.json({ phone: newCustomer() });
     // What the customer attached, back to the chat page so it can show the photo or play the note.
     const upload = /^\/__bench\/media\/(ME[0-9a-f]{32})$/.exec(p);
     if (upload) {
@@ -811,17 +786,27 @@ const handleBench = async (request: Request): Promise<Response> => {
 const server = early ? early.serveWith(fetchBench) : serve({ hostname: HOST, port: PORT, fetch: fetchBench });
 log(`bench API on http://${HOST}:${PORT}, public origin ${ORIGIN}, evidence ${out}`);
 
+/** How long a stop lets admitted requests finish before it ends a connection that has not. */
+const STOP_GRACE_MS = Number(process.env.BENCH_STOP_GRACE_MS ?? 30_000);
 const closeServer = (() => {
   let closing: Promise<void> | undefined;
   return () =>
-    (closing ??= new Promise<void>((resolve, reject) => {
-      server.close((error) => (error ? reject(error) : resolve()));
-      // A connection that never ends must not hold the stop: the playground ends them all, then waits
-      // for the requests still being answered, so none runs against a stopped desk or closed database.
-      if (PLAYGROUND) (server as HttpServer).closeAllConnections();
-    }).then(async () => {
-      if (PLAYGROUND) await Promise.allSettled([...inFlight]);
-    }));
+    (closing ??= (async () => {
+      const closed = new Promise<void>((resolve, reject) =>
+        server.close((error) => (error ? reject(error) : resolve())),
+      );
+      if (!PLAYGROUND) return closed;
+      const http = server as HttpServer;
+      // Admitted requests are answered first; only a connection still open after the grace (a body that
+      // never arrives) is ended, so a stop is never held by one and never cuts off an answer.
+      http.closeIdleConnections();
+      const cut = setTimeout(() => http.closeAllConnections(), STOP_GRACE_MS);
+      while (inFlight.size) {
+        await Promise.allSettled([...inFlight]);
+        http.closeIdleConnections();
+      }
+      await closed.finally(() => clearTimeout(cut));
+    })());
 })();
 /** In the playground a component stops only after the last request has been answered. */
 const afterRequests = async (stopIt: () => Promise<unknown>) => {

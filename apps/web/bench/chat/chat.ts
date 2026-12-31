@@ -240,12 +240,7 @@ $('text').addEventListener('keydown', (e) => {
   }
 });
 onAsync($('newCustomer'), 'click', async () => {
-  const res = await fetch('/__bench/new-customer', { method: 'POST' });
-  const r = (await res.json()) as { phone?: string; error?: string };
-  if (!res.ok || !r.phone) {
-    $('journeyStatus').textContent = `No new customer: ${r.error ?? 'the playground did not answer'}`;
-    return;
-  }
+  const r = (await (await fetch('/__bench/new-customer', { method: 'POST' })).json()) as { phone: string };
   selectedJourney = null;
   phone = r.phone;
   localStorage.setItem('bench-phone', phone);

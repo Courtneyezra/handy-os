@@ -10,7 +10,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join, resolve, sep } from 'node:path';
 import { parseArgs } from 'node:util';
 import { playgroundEnv } from './playground';
 
@@ -27,17 +27,25 @@ if (!Number.isInteger(port) || port < 1024 || port >= 65536)
 const host = '127.0.0.1';
 
 const folder = resolve(values.folder ?? join(repo, 'eval-results', 'playground'));
+// The build empties its output folder, so that folder must be one the playground owns, never the checkout.
+if (repo === folder || repo.startsWith(folder + sep))
+  throw new Error('--folder must not be, or hold, the checkout');
 const [dataDir, webDir] = [join(folder, 'data'), join(folder, 'web')];
 mkdirSync(folder, { recursive: true });
 // One playground per computer: `flock -F` runs this same command in place of itself under a lock on one
 // fixed per-user file, so the lock belongs to this process and whatever it starts, and the system frees
 // it when the last of them is gone. A held lock exits 75.
 const lockFile = join(homedir(), '.handy-playground.lock');
-if (process.env.BENCH_LOCKED_BY !== lockFile) {
+// The marker names this launch's own process, so a marker inherited from any other process never matches:
+// the re-run under the lock is a child of the process that started it, and nothing else.
+if (process.env.BENCH_LOCKED_BY !== `${lockFile}:${process.ppid}`) {
   const locked = spawn(
     'flock',
     ['-n', '-F', '-E', '75', lockFile, process.execPath, ...process.execArgv, ...process.argv.slice(1)],
-    { stdio: 'inherit', env: { ...process.env, BENCH_LOCKED_BY: lockFile } },
+    {
+      stdio: 'inherit',
+      env: playgroundEnv(process.env, { BENCH_LOCKED_BY: `${lockFile}:${process.pid}` }),
+    },
   );
   for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP'] as const)
     process.on(signal, () => locked.kill(signal));
@@ -46,7 +54,8 @@ if (process.env.BENCH_LOCKED_BY !== lockFile) {
   process.exit(code);
 }
 // The playground runs the checkout it is started from, as it stands: nothing is checked out, reset or cleaned.
-const git = (...args: string[]) => execFileSync('git', args, { cwd: repo, encoding: 'utf8' }).trim();
+const git = (...args: string[]) =>
+  execFileSync('git', args, { cwd: repo, encoding: 'utf8', env: playgroundEnv(process.env, {}) }).trim();
 const commit = git('rev-parse', 'HEAD');
 const ref = git('branch', '--show-current') || 'a detached commit';
 // Tracked or untracked changes mean the commit alone does not say what runs.

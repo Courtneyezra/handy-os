@@ -17,6 +17,8 @@ export default defineConfig({
   // The playground builds only the chat page, once, into the folder its API process serves.
   ...(process.env.BENCH_WEB_DIR
     ? {
+        // Vite's dependency cache would otherwise land in the checkout's node_modules.
+        cacheDir: new URL('../cache', `file://${process.env.BENCH_WEB_DIR}/`).pathname,
         build: {
           outDir: process.env.BENCH_WEB_DIR,
           emptyOutDir: true,

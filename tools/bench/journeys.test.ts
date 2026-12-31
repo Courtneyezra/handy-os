@@ -77,11 +77,3 @@ for (const id of JOURNEY_IDS)
       resetSpendMeterForTests();
     }
   }, 180_000);
-
-// HAO-1855 playground-private, acceptance 4: customers are invented numbers in Ofcom's drama range only.
-it('hands out only +447700900xxx numbers and refuses past the range', async () => {
-  const { syntheticPhone } = await import('./playground');
-  for (let n = 701; n <= 999; n++) expect(syntheticPhone(n)).toMatch(/^\+447700900\d{3}$/);
-  expect(syntheticPhone(701)).toBe('+447700900701');
-  expect(() => syntheticPhone(1000)).toThrow(/exhausted/);
-});
