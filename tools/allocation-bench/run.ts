@@ -3,6 +3,7 @@ import type { SeededBusiness, TestDatabase } from '@handy-os/db/testing';
 import { createTestDatabase, seedTestBusinesses, snapshotTestDatabase } from '@handy-os/db/testing';
 import { scenarioClock } from './clock';
 import { benchDrive, playMonth } from './play';
+import { withRoadTable } from './road-table';
 import { drawMonth, type Scenario } from './scenario';
 import { score, type Outcome, type Scores } from './score';
 import type { Variant } from './variants';
@@ -23,7 +24,7 @@ export async function openBench(): Promise<Bench> {
       const clock = scenarioClock(new Date(`${scenario.start}T06:00:00Z`));
       let outcome: Outcome;
       try {
-        outcome = await playMonth({ t, business, month, variant, clock });
+        outcome = await withRoadTable(variant.roads, () => playMonth({ t, business, month, variant, clock }));
       } finally {
         clock.restore();
       }

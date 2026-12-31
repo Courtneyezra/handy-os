@@ -124,7 +124,8 @@ describe('production on Railway', () => {
     expect(SITE_ADDRESS).toBe('my.handyservices.app');
     // Railway refuses a custom domain in a config file: the address is added in the dashboard.
     expect(all.web?.networking?.customDomains).toBeUndefined();
-    for (const name of ['api', 'worker', 'vroom', 'osrm']) expect(all[name]?.networking, name).toBeUndefined();
+    for (const name of ['api', 'worker', 'vroom', 'osrm'])
+      expect(all[name]?.networking, name).toBeUndefined();
     for (const [name, port] of Object.entries(PORTS)) {
       expect(variables(all[name]!).PORT, name).toBe(String(port));
     }
@@ -146,7 +147,8 @@ describe('production on Railway', () => {
     });
     expect(variables(all.worker!).HANDY_VROOM_URL).toBe('http://vroom.railway.internal:3000');
     // The road table is declared but not connected: a person sets HANDY_OSRM_URL at the switch-on.
-    for (const name of ['api', 'worker']) expect(variables(all[name]!), name).not.toHaveProperty('HANDY_OSRM_URL');
+    for (const name of ['api', 'worker'])
+      expect(variables(all[name]!), name).not.toHaveProperty('HANDY_OSRM_URL');
   });
 
   it('gives the API and the worker the whole boot contract, holding no value that is not fixed', async () => {

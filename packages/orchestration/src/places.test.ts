@@ -13,7 +13,8 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import { confirmBooking, holdSlot, type LatLng } from '@handy-os/scheduling';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { driveMinutes } from './travel';
 import { packerFits } from './day';
 import { placesFor } from './places';
 import { vetHandyman } from './picks';
@@ -229,5 +230,57 @@ describe('the traffic check of a booked day', () => {
     expect(calls).toEqual([]);
     expect(check).toBeDefined();
     await outside('none');
+  });
+});
+
+/** Part 6, our own road table: configured by `HANDY_OSRM_URL`, used only once the engine is on. */
+describe('our own road table', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+  const PLACES = [
+    { id: 'a', latitude: 52.9867, longitude: -1.1462 },
+    { id: 'b', latitude: 52.95, longitude: -1.16 },
+  ];
+  const road = () => {
+    const asked = vi.fn(async (url: string) => {
+      void url;
+      return new Response(
+        JSON.stringify({
+          code: 'Ok',
+          durations: [
+            [0, 1260],
+            [1320, 0],
+          ],
+          distances: [
+            [0, 9000],
+            [9100, 0],
+          ],
+        }),
+      );
+    });
+    vi.stubGlobal('fetch', asked);
+    vi.stubEnv('HANDY_OSRM_URL', 'http://osrm.railway.internal:5000');
+    return asked;
+  };
+
+  it('is asked once the engine is on, with one-kilometre cells only, and gives the table minutes', async () => {
+    await strategy('full_days');
+    const asked = road();
+    const drive = await inBusiness((scope) => driveMinutes(scope, PLACES, { persist: false }));
+    expect(asked).toHaveBeenCalledTimes(1);
+    expect(asked.mock.calls[0]![0]).toBe(
+      'http://osrm.railway.internal:5000/table/v1/driving/-1.15,52.99;-1.16,52.95?annotations=duration,distance',
+    );
+    expect([drive.minutes('a', 'b'), drive.minutes('b', 'a')]).toEqual([21, 22]);
+  });
+
+  it('is never asked while allocation.strategy is as_built: the drive stays the straight-line estimate', async () => {
+    await strategy('as_built');
+    const asked = road();
+    const drive = await inBusiness((scope) => driveMinutes(scope, PLACES, { persist: false }));
+    expect(asked).not.toHaveBeenCalled();
+    expect(drive.minutes('a', 'b')).toBe(6);
   });
 });

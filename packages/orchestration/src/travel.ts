@@ -1,6 +1,6 @@
 /**
  * Travel time for the suggested day. A customer's location stays here: the only provider that may
- * be asked is a self-hosted OSRM, on this machine, a private network, or a host the operator names
+ * be asked is a self-hosted OSRM, on this machine, a private network (Railway's included), or a host the operator names
  * in `HANDY_OSRM_ALLOWED_HOSTS` (none by default). Anything else is refused. It is asked only with
  * coordinates rounded to a cell of about a kilometre, never a door or a postcode. With no base URL
  * configured, the drive is estimated on this machine and nothing is asked at all.
@@ -14,6 +14,7 @@ import { systemActor, type TravelTimeSource } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { locationKey, postcodeDistrict, type DriveTable } from '@handy-os/domain';
 import { distanceMiles, type LatLng } from '@handy-os/scheduling';
+import { readAllocationSettings } from './settings';
 import { and, eq, inArray } from 'drizzle-orm';
 
 const { travelTimes } = schema;
@@ -59,6 +60,8 @@ const octets = (host: string): number[] | null => {
 /** Loopback, a private network (RFC 1918), or the shared space a tailnet uses (100.64.0.0/10). */
 const privateHost = (host: string): boolean => {
   if (host === 'localhost' || host.endsWith('.localhost')) return true;
+  // Railway's private network: a name under it resolves only inside the project (the road table's own name).
+  if (host.endsWith('.railway.internal')) return true;
   const v4 = octets(host);
   if (v4) {
     const [a = -1, b = -1] = v4;
@@ -241,7 +244,13 @@ export async function driveMinutes(
   places: readonly TravelPlace[],
   options: { provider?: TravelTimeProvider; persist?: boolean; deadline?: AbortSignal } = {},
 ): Promise<DriveTable> {
-  const provider = options.provider ?? configuredTravelTime();
+  // Road times are part of the booking engine: while `allocation.strategy` is `as_built`, a configured
+  // table is left unasked and every drive is the estimate it always was.
+  const provider =
+    options.provider ??
+    ((await readAllocationSettings(scope)).strategy === 'as_built'
+      ? estimateTravelTime()
+      : configuredTravelTime());
   const cells = new Map<string, Cell>();
   for (const place of places) {
     const point = pointOf(place);

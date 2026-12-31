@@ -19,6 +19,7 @@ const REFUSED = [
   'http://8.8.8.8:5000',
   'http://172.32.0.1:5000',
   'http://[2001:db8::1]:5000',
+  'http://osrm.railway.internal.handy.example:5000',
   'ftp://10.0.0.8/osrm',
   'not a url',
 ];
@@ -30,6 +31,7 @@ const OURS = [
   'http://172.16.4.2:5000',
   'http://192.168.1.20:5000',
   'http://100.101.102.103:5000',
+  'http://osrm.railway.internal:5000',
   'http://[::1]:5000',
   'http://[fd12:3456::8]:5000',
 ];
