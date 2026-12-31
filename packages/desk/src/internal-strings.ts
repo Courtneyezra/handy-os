@@ -416,6 +416,11 @@ export const HELD_ITEM: Census<HeldItem> = {
     why: 'authoritative scope review provenance',
     read: (review) => [review.jobId, review.sourceTurnId, ...review.versionIds],
   },
+  staffSuggestion: {
+    kind: 'minted',
+    why: 'the id of the staff take a draft reply was written under',
+    read: (draft) => [draft.holdId],
+  },
   requestId: { kind: 'minted', why: 'source request identity' },
   id: { kind: 'minted', why: "the held item's id" },
   asked: { kind: 'value', why: "the customer's words for the part held" },
@@ -436,7 +441,7 @@ export const HELD_ITEM: Census<HeldItem> = {
   proposal: {
     kind: 'minted',
     why: 'the run and send key of a reply held for approval, and its template; its words are a value',
-    read: (p) => [p.runId, p.key, p.unansweredSince, p.template?.id],
+    read: (p) => [p.runId, p.key, p.unansweredSince, p.template?.id, ...(p.sources ?? [])],
   },
 };
 

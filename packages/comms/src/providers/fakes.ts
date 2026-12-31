@@ -22,6 +22,8 @@ export interface FakeMessagingProvider extends MessagingProvider {
   >;
   /** Refuse the next sends on a channel to a number with a provider error code (null: no code at all). */
   failNext(channel: 'whatsapp' | 'sms', to: string, code: number | null): void;
+  /** Sends go through again: `failNext` refuses every send to that address until this is called. */
+  clearFailures(): void;
   /** Stop refusing sends on a channel to a number that `failNext` made fail. */
   stopFailing(channel: 'whatsapp' | 'sms', to: string): void;
   /**
@@ -67,6 +69,7 @@ export function createFakeMessagingProvider(
       paced.push(ms);
     },
     failNext: (channel, to, code) => void failures.set(`${channel}:${to}`, code),
+    clearFailures: () => failures.clear(),
     stopFailing: (channel, to) => void failures.delete(`${channel}:${to}`),
     async lineType(phone) {
       lookedUp.push(phone);

@@ -17,10 +17,12 @@ extra work, completion and rebooking coverage. No signed journey is changed by t
 
 ## Real PostgreSQL overlap
 
-`pnpm test:contention` also runs as part of `pnpm test`. It starts a disposable PostgreSQL 17.6
-process on loopback, with data under ignored `eval-results/postgres/`, applies the production
-migrations and uses the actual `handy_app` role and RLS. It stops and removes its own cluster only.
-No shared database, Docker daemon, service credentials or existing PostgreSQL installation is used.
+`pnpm test:contention` also runs as part of `pnpm test`. Each file gets its own database on the
+run's one disposable PostgreSQL 17.6 server on loopback, with data under ignored
+`eval-results/postgres/`, cloned from a template with the production migrations applied, and uses
+the actual `handy_app` role and RLS. The file drops its database; the run stops and removes its own
+server only (`tools/test-postgres.ts`). No shared database, Docker daemon, service credentials or
+existing PostgreSQL installation is used.
 The pinned development dependency supplies the binaries; pnpm permits its Linux x64 hydration
 script, which creates the packaged library symlinks. CI runs on Linux x64. Other platforms need
 the corresponding binary package's hydration script allowed before running these tests.

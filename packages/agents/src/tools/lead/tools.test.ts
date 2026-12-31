@@ -2504,6 +2504,62 @@ it('keeps extra detail in text notes and retains note safety checks', async () =
   expect(ctx.leadCase.brief.fields).not.toHaveProperty('room');
 });
 
+// Captain's choice on HAO-1413 (staff promises): they are saved only when the AI takes the chat back, and
+// nothing else on a quoted case may change that turn.
+it('records a promise staff made on the return turn and nothing else', async () => {
+  const ctx = toolContext(
+    leadCase({
+      staffPromiseOnly: true,
+      staffReturn: true,
+      thread: thread(['customer', 'Is the quote final?'], ['ben', 'I will bring the washers with me']),
+    }),
+  );
+  const note = (fact: string) => ({
+    category: null,
+    fields: {},
+    notes: '',
+    typed_notes: [{ fact, value: 'Ben brings the washers', confidence: 1, evidence_message: 2 }],
+  });
+  expect((await runLeadTool('update_brief', note('postcode'), ALL, ctx)).refused).toMatch(/only a promise/);
+  expect(
+    (await runLeadTool('update_brief', { ...note('staff_promise'), notes: 'extra' }, ALL, ctx)).refused,
+  ).toMatch(/only a promise/);
+  expect(
+    (await runLeadTool('update_brief', { ...note('staff_promise'), category: 'tap_replacement' }, ALL, ctx))
+      .refused,
+  ).toMatch(/only a promise/);
+  const asked = note('staff_promise');
+  asked.typed_notes[0]!.evidence_message = 1;
+  expect((await runLeadTool('update_brief', asked, ALL, ctx)).refused).toMatch(
+    /staff_promise is recorded only/,
+  );
+  expect((await runLeadTool('update_brief', note('staff_promise'), ALL, ctx)).refused).toBeUndefined();
+  expect(ctx.leadCase.brief.notes?.staff_promise?.evidence).toBe(2);
+});
+
+// The same rule where the state already mounts the ordinary brief writer: outside the chat's return the
+// reserved fact is refused, even citing staff's own message.
+it('refuses the staff promise fact outside the chat’s return, in a state with the ordinary brief tool', async () => {
+  const ctx = toolContext(
+    leadCase({
+      thread: thread(['customer', 'Is the quote final?'], ['ben', 'I will bring the washers with me']),
+    }),
+  );
+  const promise = {
+    category: null,
+    fields: {},
+    notes: '',
+    typed_notes: [
+      { fact: 'staff_promise', value: 'Ben brings the washers', confidence: 1, evidence_message: 2 },
+    ],
+  };
+  expect((await runLeadTool('update_brief', promise, ALL, ctx)).refused).toMatch(
+    /staff_promise is recorded only/,
+  );
+  ctx.leadCase.staffReturn = true;
+  expect((await runLeadTool('update_brief', promise, ALL, ctx)).refused).toBeUndefined();
+});
+
 it('builds closed category schemas with taxonomy enum values and rejects extra keys and wrong values', () => {
   for (const category of GATE_TAXONOMY.categories) {
     const schema = briefInputSchema(category.id);

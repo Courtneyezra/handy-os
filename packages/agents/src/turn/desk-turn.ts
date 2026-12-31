@@ -1,4 +1,5 @@
 import { rethrowObsoleteWork } from '../currentness';
+import { staffPromisePending } from './prompt';
 /**
  * The lead agent's turn on the desk (docs/handover/WORK-PACKAGES.md WP3: the turn loop extracted
  * from the desk). The Desk runs its deterministic stops first, an opt-out, a person in control or
@@ -64,6 +65,7 @@ import {
   nextPictureQuestion,
   whosePlaceSaid,
   recordWritingStyle,
+  presentationOf,
   recordPresentation,
   setStage,
   turnsAsRead,
@@ -192,7 +194,14 @@ export interface LeadDeskDeps {
    * A reply answering a question of the customer's on a job has gone (`turnId`): where their quote
    * link is out, the host times its follow-ups again from this answer. Absent, nothing follows it.
    */
-  quoteAnswered?(file: CaseFile, answer: { jobId: string; turnId: string }): Promise<void>;
+  /**
+   * A reply went on a case with a job. `answers`: the model reported it answered a request the quote
+   * follow-ups wait on; a reply to a customer who waited out a staff hold restarts them either way.
+   */
+  quoteAnswered?(
+    file: CaseFile,
+    answer: { jobId: string; turnId: string; answers: boolean; sources?: string[] },
+  ): Promise<void>;
   /**
    * The nudge schedule (WP3: DBOS sleeps with cancellation on reply). `sent` starts the state's
    * schedule after a reply to a customer's turn; `replied` cancels the schedule a customer's new
@@ -302,6 +311,14 @@ export interface DeskHooks {
    * any reply it sent, are on record under the turn's id, so this run logs and sends under its run id.
    */
   rerun?: boolean;
+  /**
+   * A person holds the thread: the turn only drafts the reply for them. Nothing the model asks for
+   * is applied to the case (no brief, stage, quote or close), so the draft has no effect until
+   * they send it.
+   */
+  suggest?: boolean;
+  /** The chat just went back from a staff hold: staff's promise is saved on this answer, and no other. */
+  returned?: boolean;
   client: ModelClient;
   fileDeps: CaseFileDeps;
   send(input: {
@@ -1065,6 +1082,19 @@ async function quoteWentAsReply(
 }
 
 /**
+ * A draft for a chat staff hold changes nothing: the ports that write to a quote, the stage, the home or the
+ * knowledge gaps are absent, so those tools refuse, and only the reply is staged for a person.
+ */
+const DRAFT_ONLY_PORTS = {
+  nameQuote: undefined,
+  transitionStage: undefined,
+  deliverQuote: undefined,
+  knowledgeGap: undefined,
+  recordHomeIssue: undefined,
+  landlordChanges: undefined,
+} as const;
+
+/**
  * The lead's turn, with its notes put on Ben's activity list once the reply's fate is known: every
  * flag is a note that holds nothing, reply or none (the `lead_flag` reason). A note nobody could
  * keep is held instead, so it is not lost. What they asked on a turn whose draft waits for its
@@ -1074,17 +1104,23 @@ export async function leadDeskTurn(
   file: CaseFile,
   turn: Turn,
   party: Party,
-  lead: LeadDeskDeps,
+  leadDeps: LeadDeskDeps,
   hooks: DeskHooks,
   trigger: LeadTrigger = 'inbound',
 ): Promise<LeadDeskOutcome> {
+  // A draft for a chat staff hold changes nothing, so every port that writes is absent for the whole
+  // turn, delivery included, and only its reply is staged.
+  const lead: LeadDeskDeps = hooks.suggest
+    ? { ...leadDeps, ports: (f, c) => ({ ...leadDeps.ports(f, c), ...DRAFT_ONLY_PORTS }) }
+    : leadDeps;
   const flags: string[] = [];
   const awaitingDraft: string[] = [];
-  recordCustomerPicture(file, [], hooks.fileDeps);
+  // A draft for a chat staff hold records nothing on the case.
+  if (!hooks.suggest) recordCustomerPicture(file, [], hooks.fileDeps);
   const outcome = await leadTurn(file, turn, party, lead, hooks, trigger, flags, awaitingDraft);
   // The customer context is read afresh on each customer turn: the shadow version records it for Ben
   // and changes nothing the customer sees.
-  if (trigger === 'inbound') readCaseContext(file, hooks.fileDeps);
+  if (trigger === 'inbound' && !hooks.suggest) readCaseContext(file, hooks.fileDeps);
   let held = outcome.held;
   // An approved template answers no question. With no words of the lead's gone, Ben's draft card waits
   // for the retries and the quote a retry sends reads no question: this is the one time he can be told.
@@ -1111,7 +1147,7 @@ async function leadTurn(
   // Decisions are logged once a key: under the turn's id, a rerun's would be dropped as the first run's.
   const loggedTurnId = trigger === 'inbound' && !hooks.rerun ? turn.id : null;
   const factsSince = file.facts.length;
-  if (trigger === 'inbound') await confirmedSameAddress(file, turn, party, lead, hooks);
+  if (trigger === 'inbound' && !hooks.suggest) await confirmedSameAddress(file, turn, party, lead, hooks);
   const read = leadCaseOf(file, turn, party, {
     now: hooks.now,
     jobId: hooks.jobId,
@@ -1172,6 +1208,7 @@ async function leadTurn(
       at: release.at,
     };
   }
+  if (hooks.suggest) leadCase.draftOnly = true;
   // The failed run handed the turn's ask to a person on the item the rule has taken back. This run
   // serves it again, so the lead can report it answered as on the turn itself.
   if (hooks.rerun) {
@@ -1213,7 +1250,15 @@ async function leadTurn(
   }
   // A landlord with a repair price waiting reads it back in any state.
   const configFor = async (c: LeadCase) => {
-    const entry = await lead.config(c.state);
+    let entry = await lead.config(c.state);
+    // The answer on the chat's return saves the promise staff made, even in a state with no brief tool.
+    if (entry && !hooks.suggest && hooks.returned && staffPromisePending(c)) {
+      c.staffReturn = true;
+      if (!entry.tools.includes('update_brief')) {
+        entry = { ...entry, tools: [...entry.tools, 'update_brief' as const] };
+        c.staffPromiseOnly = true;
+      }
+    }
     return entry && c.landlordRepairs && !c.quote
       ? {
           ...entry,
@@ -1308,27 +1353,34 @@ async function leadTurn(
           const said = signals.flatMap((s) =>
             turns[s.evidence_message - 1] ? [{ ...s, turnId: turns[s.evidence_message - 1]!.id }] : [],
           );
-          for (const why of recordSaidContext(file, said, hooks.fileDeps)) hooks.log(why);
-          const proposals = picture.flatMap((s) =>
-            turns[s.message - 1] ? [{ ...s, turnId: turns[s.message - 1]!.id }] : [],
-          );
-          for (const why of recordCustomerPicture(file, proposals, hooks.fileDeps)) {
-            hooks.log(why);
-            // A dispute with what staff set is Ben's; an ambiguous statement is a notice on the
-            // picture, read in his context view, and puts nothing on his queue.
-            if (pictureChangeNeedsCard(why)) await hooks.card?.(why);
+          // A draft for a chat staff hold records nothing the customer said: the case learns it when the
+          // AI takes the message again, or staff answer it.
+          if (!hooks.suggest) {
+            for (const why of recordSaidContext(file, said, hooks.fileDeps)) hooks.log(why);
+            const proposals = picture.flatMap((s) =>
+              turns[s.message - 1] ? [{ ...s, turnId: turns[s.message - 1]!.id }] : [],
+            );
+            for (const why of recordCustomerPicture(file, proposals, hooks.fileDeps)) {
+              hooks.log(why);
+              // A dispute with what staff set is Ben's; an ambiguous statement is a notice on the
+              // picture, read in his context view, and puts nothing on his queue.
+              if (pictureChangeNeedsCard(why)) await hooks.card?.(why);
+            }
+            const styleTurn = style ? turns[style.message - 1] : undefined;
+            if (style && styleTurn) {
+              recordWritingStyle(file, { style: style.style, turnId: styleTurn.id }, hooks.fileDeps);
+              c.writingStyle = style.style;
+            }
           }
-          const styleTurn = style ? turns[style.message - 1] : undefined;
-          if (style && styleTurn) {
-            recordWritingStyle(file, { style: style.style, turnId: styleTurn.id }, hooks.fileDeps);
-            c.writingStyle = style.style;
-          }
-          readCaseContext(file, hooks.fileDeps);
-          const presentation = recordPresentation(
-            file,
-            { purpose: 'reply', sourceTurnId: turn.id, key: hooks.runId },
-            hooks.fileDeps,
-          );
+          // A draft leaves no receipt on the case: it is read, not recorded.
+          if (!hooks.suggest) readCaseContext(file, hooks.fileDeps);
+          const presentation = hooks.suggest
+            ? presentationOf(file)
+            : recordPresentation(
+                file,
+                { purpose: 'reply', sourceTurnId: turn.id, key: hooks.runId },
+                hooks.fileDeps,
+              );
           c.presentation = presentation;
           c.presentationQuestion = nextPictureQuestion(file) ?? undefined;
           // What this turn's own words said counts before the reply is written.
@@ -1336,6 +1388,7 @@ async function leadTurn(
           return presentation;
         },
         escalate: async ({ reason, note }) => {
+          if (hooks.suggest) return { ok: false, reason: 'this reply is only a draft for a person' };
           // One card a matter: a reason the router or an earlier turn already put on Ben's desk is
           // not raised again (the founder's decision of 18 Nov 2026 raises each as an escalation, ranked as one).
           if (!file.held.some((item) => escalationsInHold(item.reason).includes(reason as Escalation)))
@@ -1428,6 +1481,7 @@ async function leadTurn(
 
   /** A pass's effects applied to the case, and the draft a ready case starts. */
   const apply = async (r: LeadTurnResult, c: LeadCase): Promise<Applied> => {
+    if (hooks.suggest) return { held: false, reopened: false, undrafted: false };
     for (const effect of r.effects) {
       if (effect.kind !== 'flag_human' || effect.reason !== 'new_job') continue;
       if (!lead.openCase) throw new Error('the second-case operation is not configured');
@@ -1696,7 +1750,9 @@ async function leadTurn(
   // taken out. A quote that could not go now falls back to the reply as written, and its queued send
   // tries again. With nothing of the lead's riding in it, a question the customer asked beside the
   // price goes to Ben on a card that holds nothing (`unansweredNote`).
-  const readied = !!hooks.redraft || result.effects.some((e) => e.kind === 'transition' && e.to === 'ready');
+  const readied =
+    !hooks.suggest &&
+    (!!hooks.redraft || result.effects.some((e) => e.kind === 'transition' && e.to === 'ready'));
   // An approved quote that could not go when it was readied goes with any later reply of the desk's.
   // A reply waiting for Ben carries nothing, and nor does one while a change to the work is being
   // confirmed or re-priced.
@@ -2006,6 +2062,7 @@ async function leadTurn(
           ...(hooks.nudge ? { unansweredSince: hooks.nudge.fromTurnId, nudge: hooks.nudge.nudge } : {}),
           ...(offer?.kind === 'offer_call' ? { offer: offer.when } : {}),
           ...(answers ? { answers } : {}),
+          sources: messagesOf(turn),
         },
       );
       return { result, sent: null, held: true, note: 'lead agent: the reply waits for Ben to approve it' };
@@ -2085,9 +2142,9 @@ async function leadTurn(
         source: { kind: 'thread', turnId: sent.turnId },
         by: LEAD_FACT_BY,
       });
-    if (answers && hooks.jobId)
+    if (hooks.jobId)
       await lead
-        .quoteAnswered?.(file, { jobId: hooks.jobId, turnId: sent.turnId })
+        .quoteAnswered?.(file, { jobId: hooks.jobId, turnId: sent.turnId, answers })
         .catch((error: unknown) => {
           rethrowObsoleteWork(error);
           hooks.log(`lead agent: the quote's follow-ups were not timed again (${messageOf(error)})`);

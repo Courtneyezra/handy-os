@@ -41,7 +41,7 @@ const cardRow = (scope: BusinessScope, id: string) =>
 const waiters = async () =>
   (
     await t.admin<{ n: number }>(
-      `select count(*)::int as n from pg_stat_activity where wait_event_type = 'Lock'`,
+      `select count(*)::int as n from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`,
     )
   )[0]!.n;
 

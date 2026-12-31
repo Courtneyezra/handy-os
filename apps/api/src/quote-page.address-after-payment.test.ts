@@ -331,7 +331,7 @@ describe("Ben's card for a missing address", () => {
     expect(await checkAfterCard(jobId, now)).toBe('saved_or_ended');
   });
 
-  it('comes at once on Priority', async () => {
+  it('comes at once on Priority, which no longer asks for an early start', async () => {
     // 7am in the UK: an ordinary booking for tomorrow would wait until 8am for its card.
     now = new Date('2026-10-06T06:00:00Z');
     const handyman = await seedFixtureHandyman(t.db, seeded.first, 'Sam Sample', NOW);
@@ -348,7 +348,6 @@ describe("Ben's card for a missing address", () => {
       day: priority.days[0]!.day,
       slot: priority.days[0]!.slots[0],
       paymentOption: 'deposit_then_balance',
-      startWithinCancellationPeriod: true,
     });
     expect(await check(fixture.jobId, now)).toBe('raised');
     expect(await cards(fixture.jobId)).toEqual([{ kind: 'held', reason: 'address_missing' }]);

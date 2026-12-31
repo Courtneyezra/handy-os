@@ -54,7 +54,8 @@
     "unclear-job-no-offers.json": "891ecf13687dac0b58e503334cdf06a131316c3c58e6609774706a6c6966ca73",
     "watch-clears-a-held-card.json": "207d3171768747b43612166b14f2a742b4bc8d5df7bdcf29dff45b1e43a90213",
     "web-form-lead.json": "9b2c9657d72c7233a96b0493c0e9ecc87c0bc56177aec8f0600ae6a0485e6580",
-    "yes-please-ring-me.json": "6479b23feb5de6a5d84a245723ca65f7b0f913c8355c1d8edcc5ffba3365fc20"
+    "yes-please-ring-me.json": "6479b23feb5de6a5d84a245723ca65f7b0f913c8355c1d8edcc5ffba3365fc20",
+    "email-enquiry-quoted-by-email.json": "7a2caa6c720b7cf807cf8e231ebb6dde148b7bc7fc952a1dec372d2813993149"
   },
   "revisions": [
     {
@@ -278,6 +279,11 @@
       "date": "2026-12-29",
       "decision": "Growth skill (HAO-1300, piece 8 of the skill register): growth-draft-to-paid is a new journey, played through the API's real routes by the growth fixture, with the growth_wake, growth_founder_approves and growth_offer_job_paid beats. The weekly wake drafts a page and an offer, nothing reaches a customer until the founder approves it, and a job from the offer reaches invoice.paid under it. No signed file changed.",
       "files": ["growth-draft-to-paid.json"]
+    },
+    {
+      "date": "2026-12-30",
+      "decision": "Email as a channel of the one Handy agent: email-enquiry-quoted-by-email is a new journey. A customer who emails is answered by email, her answer by email stays on the one conversation, and her price link reaches her by email; the end-to-end door now plays email through the real email intake. No signed file changed.",
+      "files": ["email-enquiry-quoted-by-email.json"]
     }
   ]
 }

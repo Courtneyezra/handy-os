@@ -137,6 +137,59 @@ describe('Ben writes to a customer from a card', () => {
     ]);
   });
 
+  // HAO-952 part 4: a message takes the chat, and the label says who has it without the live stream.
+  it('shows who holds the chat, and Release, as soon as his message is sent', async () => {
+    const taken = { value: false };
+    const answers: Answers = {
+      ...answer('me', meAs('operator', 'Test Operator')),
+      ...answer('deskExceptions', { items: [unhappy] }),
+      ...answer('deskHome', emptyDeskHome()),
+      ...answer('settingProposals', { proposals: [] }),
+      ...answer('jobSheet', sheet({ viewer: 'desk' }), { jobId: JOB }),
+      ...answer('deskThread', thread, { conversationId: CHAT }),
+      [WRITING]: { channel: 'whatsapp', blocked: null },
+      ...answer(
+        'deskSendMessage',
+        { outcome: 'sent', turnId: uuid(70), channel: 'whatsapp' },
+        { conversationId: CHAT },
+      ),
+    };
+    const heldByHim = {
+      ...holding,
+      control: 'human' as const,
+      held: true,
+      by: 'Test Operator',
+      since: minutesAgo(0),
+    };
+    // The server takes the chat when the message goes, so the next read of either thread says so.
+    const [jobThread] = Object.keys(answer('deskJobThread', holding, { jobId: JOB }));
+    const [chatThread] = Object.keys(answer('deskThread', thread, { conversationId: CHAT }));
+    Object.defineProperty(answers, jobThread!, {
+      enumerable: true,
+      get: () => (taken.value ? heldByHim : holding),
+    });
+    Object.defineProperty(answers, chatThread!, {
+      enumerable: true,
+      get: () => (taken.value ? { ...thread, ...heldByHim } : thread),
+    });
+    const sendKey = `POST ${SEND}`;
+    const sent = answers[sendKey];
+    Object.defineProperty(answers, sendKey, {
+      enumerable: true,
+      get: () => {
+        taken.value = true;
+        return sent;
+      },
+    });
+    renderApp({ at: `/desk/item/${encodeURIComponent(unhappy.id)}`, answers });
+    const words = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: 'Write to Priya' });
+    expect(screen.queryByText('Test Operator holds this thread')).toBeNull();
+    await userEvent.type(words, 'I will sort it.');
+    await userEvent.click(screen.getByRole('button', { name: 'Send' }));
+    expect(await screen.findByText('Test Operator holds this thread')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Release/ })).toBeInTheDocument();
+  });
+
   // A send whose answer was lost may have gone: pressed again, it is the same send to the server.
   it('keeps the same send when a lost one is pressed again, and starts a new one once the words change', async () => {
     const { calls } = open([noDay], { [`POST ${SEND}`]: refusal(502, 'bad_gateway') });

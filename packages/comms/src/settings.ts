@@ -6,6 +6,7 @@
  *
  * Proved by settings.test.ts.
  */
+import { isDeepStrictEqual } from 'node:util';
 import {
   APPROVED_TEMPLATES,
   APPROVED_TEMPLATE_SETTING,
@@ -72,11 +73,15 @@ const isContentSid = (value: unknown): value is string =>
   typeof value === 'string' && CONTENT_SID.test(value);
 
 /**
- * Set the approved-template overrides (`comms.approved_templates`), whole: the value given replaces
- * the one held. Every key is a purpose the code sends (`APPROVED_TEMPLATES` or `PROPOSED_TEMPLATES`)
- * and every id is a ContentSid. An approved purpose takes its ContentSid, bare or as `{ "id" }`. A
- * proposed purpose takes only `{ "id", "approved": true }`: entering a SID alone does not attest
- * that Meta approved that copy, so it is refused here rather than stored and silently never sent.
+ * Set the approved-template overrides (`comms.approved_templates`): the value given replaces every
+ * purpose the code sends (`APPROVED_TEMPLATES` or `PROPOSED_TEMPLATES`) in the one held, and every id
+ * is a ContentSid. An approved purpose takes its ContentSid, bare or as `{ "id" }`. A proposed purpose
+ * takes only `{ "id", "approved": true }`: entering a SID alone does not attest that Meta approved
+ * that copy, so it is refused here rather than stored and silently never sent.
+ *
+ * A stored purpose the code no longer sends, such as a template renamed for new words, is kept exactly
+ * as stored whether or not it is given, so a rollback to code that sends it still finds its approval.
+ * Given, it must be as stored; any other purpose the code does not send is refused.
  */
 export async function setApprovedTemplates(
   scope: BusinessScope,
@@ -85,11 +90,27 @@ export async function setApprovedTemplates(
 ): Promise<{ changed: boolean }> {
   const refuse = (problem: string) => new CommsSettingError(APPROVED_TEMPLATE_SETTING, problem);
   if (!isRecord(value)) throw refuse('an object of purpose to template is needed');
-  const checked: Record<string, string | { id: string; approved?: true }> = {};
+  const [row] = await scope.tx
+    .select({ value: settings.value })
+    .from(settings)
+    .where(and(eq(settings.businessId, scope.businessId), eq(settings.key, APPROVED_TEMPLATE_SETTING)))
+    .for('update');
+  const sent = (purpose: string) =>
+    Object.hasOwn(PROPOSED_TEMPLATES, purpose) || Object.hasOwn(APPROVED_TEMPLATES, purpose);
+  const held = row?.value;
+  const kept = Object.entries(isRecord(held) ? held : {}).filter(([purpose]) => !sent(purpose));
+  const checked: Record<string, unknown> = Object.fromEntries(kept);
   for (const [purpose, entry] of Object.entries(value)) {
     const proposed = Object.hasOwn(PROPOSED_TEMPLATES, purpose);
-    if (!proposed && !Object.hasOwn(APPROVED_TEMPLATES, purpose))
-      throw refuse(`${JSON.stringify(purpose)} is not a template purpose`);
+    if (!sent(purpose)) {
+      if (!Object.hasOwn(checked, purpose))
+        throw refuse(`${JSON.stringify(purpose)} is not a template purpose`);
+      if (!isDeepStrictEqual(entry, checked[purpose]))
+        throw refuse(
+          `${JSON.stringify(purpose)} is stored but the code no longer sends it: it is kept as stored and cannot be changed`,
+        );
+      continue;
+    }
     if (!proposed && isContentSid(entry)) {
       checked[purpose] = entry;
       continue;
@@ -109,6 +130,9 @@ export async function setApprovedTemplates(
       throw refuse(`${purpose} is proposed copy: it needs "approved": true beside its id`);
     checked[purpose] = entry.approved ? { id: entry.id, approved: true } : { id: entry.id };
   }
+  // jsonb holds keys in its own order and writeSetting compares text, so the same map in another key
+  // order is caught here rather than recorded as a new version.
+  if (row && isDeepStrictEqual(checked, held)) return { changed: false };
   const { changed } = await writeSetting(scope, { key: APPROVED_TEMPLATE_SETTING, value: checked, by });
   return { changed };
 }

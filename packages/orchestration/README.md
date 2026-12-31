@@ -67,10 +67,21 @@ freeing his held day and withdrawing his price (`lapseOffer`).
   the customer's one message about it. Whoever books it books what she chose at checkout, as a
   booking with a named handyman does (`bookPaidDay`): no task for a line she declined, a task for the
   gift she took (the welcome gift or the offer's; `the offer’s gift under customer picks` in
-  `apps/api/src/picks-journeys.test.ts` proves it), and Priority's
-  express request to start inside the cancellation period, which the claim keeps
-  (`job_claims.early_start_request`) on every day it holds and on a repost.
+  `apps/api/src/picks-journeys.test.ts` proves it), and her request to start inside the cancellation
+  period, which the claim keeps (`job_claims.early_start_request`) on every day it holds and on a
+  repost. Checkout no longer asks for it: an older page's tick still arrives as version 1; otherwise it
+  is a yes given after paying, for any eligible visit. The one writer of the request is `recordEarlyStartRequest` (`early-start.ts`): the exact words its caller showed (required), version 3, the time and how it came, with its event on the booking and the claim. A yes already on a row stays as first said (an older page's tick stays version 1), and the job is locked while it is written.
   Proved by the picks journeys ("a paid instant job keeps its day").
+- **The ask at the door** (`src/door-yes.ts`): when the handyman taps I'm here on a visit that needs the
+  customer's early-start yes (`needsEarlyStartYes`, read from the job's paid checkout) and has none,
+  `reportProgress` records no arrival. The customer is sent the Yes message once (`early_start_door_v1`,
+  or the same words by text), his app says to wait for her (`waitingForYes`, `earlyStartWaitWords`), and a
+  `job.early_start_door_wait` job falls due after `EARLY_START_DOOR_WAIT_MINUTES`. If the yes
+  (`recordEarlyStartRequest`) has not landed and he is still waiting, Ben has an `early_start_unanswered`
+  held card: move the visit past the 14 days, or cancel it from its page, which refunds everything
+  (`jobCancel` takes a job held at the door although its stage moved when he set off). A landlord's or
+  manager's job, a tenant's repair a landlord pays for, a visit after the 14th day and a job with no paid
+  checkout are never held. The tap that records her yes is the confirmation part's.
 - **A paid customer with no date picks one** (`src/paid-day.ts`): while the `paid_without_date` card is
   open and no claim or confirmed booking stands, `pickPaidDay` books a day from the lead's diary, or from
   every eligible handyman's where nobody leads the job, at the price already paid, and clears the card. An evening she did not pay for adds its fee once she has agreed to the figure; a daytime day gives back an evening she did pay for. An evening that ends a paid two-hour window also needs her agreeing to the window's credit, kept apart from the evening fee.
@@ -440,6 +451,29 @@ that suit the handyman's route, each with a plain-English route reason and no pr
 The sidecar's build and Railway configuration are documented in
 [the routing sidecar guide](../../deploy/vroom/README.md).
 
+## The one placer (`places.ts`, HAO-1822 part 3)
+
+`placesFor(scope, jobId, { now, handymen?, only?, limit?, holder?, window?, packer? })` is the one place
+a handyman and a day are chosen for a job. Switched off: while `allocation.strategy` is `as_built` it
+answers null and every caller keeps the order it had; setting `as_built` again is the way back.
+
+- **Layers.** Who may (`eligibleHandymen`: vetted, insured, his skills, in radius), what is open (the
+  resolver through the booking check, `window.accept`, which holds the same-day cut-offs at 12:00 and
+  15:00, business-only evenings of three hours at most and a long job's visits within its length plus
+  four days; and the day timeline), then the packer's order (`packerOrder`). It writes nothing: callers
+  commit through the diary, the price card and the gate, and the price never changes with a place.
+- **The day timeline** (`@handy-os/domain` `walkDay`, `insertOrdered`, `src/day-timeline.ts`) walks a
+  day in order with the drive from the stop before, a merchant stop, the arrival window the customer
+  was told and the real finish of each visit. A new job goes in by ordered insertion, pinned to the
+  half asked for (`window.slot`); a position that moves a paid visit or takes a told visit out of its
+  window is refused. A booked job's told window is read from its newest paid checkout.
+- **Callers through it today.** A claim's day (`holdClaimDay`), a sick-day hand-on (`handOnShutDay`)
+  and the quote's dates (`suggestPackedTierDays`, up to ten nearest, each date's band from the best
+  eligible handyman for it). The other packer callers in `picks.ts` still read `packerFits`,
+  `packedOrder` and `packedPlaceOrder` directly, the layers `placesFor` is built on.
+- **Proved in** `src/places.test.ts`, `src/allocation.test.ts`, `src/day-packer.test.ts` and
+  `packages/domain/src/day-timeline.test.ts`.
+
 ## Night make-safe visits (`night-make-safe.ts`, `night-notices.ts`)
 
 HAO-765, piece 3. A tenant's danger-now emergency at a landlord-plan home with a saved card in good
@@ -502,6 +536,11 @@ time and its holder on. A closing is evidence by reference: the commitment's own
 `COMMITMENTS_ACTIVE_FROM`, however late it runs, so a card raised and resolved between two sweeps is
 opened and closed with its evidence; a card resolved before that moment is history and gets a commitment only
 if it already had one. Proved in `src/commitments.test.ts`, `apps/worker/src/job-owners.test.ts`.
+
+Oversee reads the record through `readCommitments` and `toScreenObligation`, built into the screen-view
+contract by `apps/api/src/views/oversee.ts` (the open commitments and the latest 50 closed): the desk's
+seats read all of them, and a role that never sees a price reads only what it holds, with no price and no
+closing evidence. Proved by `apps/api/src/oversee.test.ts`.
 
 ## Growth drafts (`growth-drafts.ts`)
 

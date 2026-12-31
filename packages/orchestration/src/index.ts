@@ -424,6 +424,8 @@ export {
   type PicksHandyman,
 } from './picks';
 export { dayOnOffer, paidDayPicker, PaidDayUnavailableError, pickPaidDay } from './paid-day';
+export { doorYesWait, earlyStartYesNeeded, runDoorWait } from './door-yes';
+export { earlyStartFor, recordEarlyStartRequest, type EarlyStartRecorded } from './early-start';
 export { answerGap, gapAskWords, lapseGap, offerGap, sendGapAsk } from './gaps';
 export {
   arrangeTeam,
@@ -608,3 +610,4 @@ export { jobsNobodyCouldTake, type NobodyCouldTakeRow } from './nobody-could-tak
 export { allocationWeek, type AllocationMeasure, type AllocationWeek } from './allocation-week';
 export { firstToPrice, packerFits } from './day';
 export { packedOrder, packerSettings, lastAtProperty } from './allocation';
+export { placeAccepts, placesFor, type PlacesFor, type PlacesForInput } from './places';

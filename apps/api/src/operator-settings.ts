@@ -25,6 +25,7 @@ import {
   type RetentionKind,
 } from '@handy-os/compliance';
 import type { BusinessScope } from '@handy-os/db';
+import { setStaffHandbackMinutes, StaffHandbackError } from '@handy-os/desk';
 import { MoneySettingError, setMoneySetting } from '@handy-os/money';
 import {
   MatchingSettingError,
@@ -182,7 +183,8 @@ export const OPERATOR_SETTINGS: readonly SettingRule[] = [
   {
     key: 'comms.approved_templates',
     kind: 'json',
-    about: 'the whole map of template purpose to approved ContentSid; it replaces the map held',
+    about:
+      'the map of template purpose to approved ContentSid; it replaces every purpose the code sends and keeps a stored one it no longer sends as it is',
     write: setApprovedTemplates,
   },
   {
@@ -338,6 +340,13 @@ export const OPERATOR_SETTINGS: readonly SettingRule[] = [
     write: (scope, value, by) => setHandBackMinutes(scope, value, by),
   },
   {
+    key: 'desk.staff_handback_minutes',
+    kind: 'integer',
+    about:
+      'working minutes (8am to 8pm) a customer waits on a chat a staff message took before the AI answers them, 0 to 240 (10); 0 keeps the chat with staff until they release it',
+    write: (scope, value, by) => setStaffHandbackMinutes(scope, { minutes: value as number, by }),
+  },
+  {
     key: 'allocation.strategy',
     kind: 'text',
     about:
@@ -417,6 +426,7 @@ function refusalOf(key: string, error: unknown): unknown {
     error instanceof MatchingSettingError ||
     error instanceof QuoteWaitSettingError ||
     error instanceof AvailabilitySettingError ||
+    error instanceof StaffHandbackError ||
     error instanceof RetentionSettingError
   )
     return new OperatorRefusal(error.message);

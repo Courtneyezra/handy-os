@@ -10,6 +10,7 @@
  * mark on the case's customer context reading, right or wrong (`markCustomerContext`), the shadow
  * version's precision measure: nothing the customer sees changes.
  */
+import { requeueQuoteFollowUps } from '@handy-os/quoting';
 import {
   isUuid,
   partyActor,
@@ -35,6 +36,8 @@ import {
   setStaffPicture,
   saveCaseFile,
   readOffers,
+  queueStaffReturnNow,
+  staffReturnMinutes,
   threadHolds,
   type ThreadHoldState,
   type ThreadHolds,
@@ -63,6 +66,7 @@ async function viewOf(scope: BusinessScope, state: ThreadHoldState): Promise<Thr
     held: state.held,
     by: state.by ? await nameOf(scope, state.by) : null,
     since: state.since?.toISOString() ?? null,
+    returnsAfterMinutes: await staffReturnMinutes(scope, state.conversationId),
   };
 }
 
@@ -220,6 +224,12 @@ export function mountThreads(ctx: OpsContext, holds: ThreadHolds = threadHolds):
         throw error;
       });
       if (!result) throw new OpsRefusal(404, 'not_found');
+      // The customer left waiting is answered at once, as when their wait runs out.
+      if (key === 'deskReleaseThread' && result.changed) {
+        const back = await queueStaffReturnNow(scope, { conversationId: params.conversationId!, at: now });
+        // A case nobody waits on has no return to run, so its quote follow-ups restart from here.
+        for (const anchor of back.followUps) await requeueQuoteFollowUps(scope, anchor, now, now);
+      }
       return { ...(await viewOf(scope, result.state)), changed: result.changed };
     });
   opsWrite(ctx, 'deskSummariseCall', async ({ scope, params, now }) => {

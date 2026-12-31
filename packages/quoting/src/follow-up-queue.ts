@@ -24,6 +24,8 @@ export async function queueQuoteFollowUps(
   scope: BusinessScope,
   input: { jobId: string; versionId: string; anchorTurnId: string },
   now: Date,
+  /** The clock starts here, not at the anchor: a chat staff held went back to the AI, and the wait counts from then. */
+  clockFrom?: Date,
 ): Promise<void> {
   const [anchor] = await scope.tx
     .select({
@@ -65,25 +67,27 @@ export async function queueQuoteFollowUps(
     return;
   }
   if (anchor.channel !== 'whatsapp' && anchor.channel !== 'sms' && anchor.channel !== 'email') return;
+  // After a handback the wait counts from it, even when the reply that carries the reminder went later.
+  const sentAt = clockFrom ?? anchor.at;
   const windowEndsAt =
     anchor.channel === 'whatsapp' ? await customerWhatsappWindowEnds(scope, anchor.partyId) : null;
-  const first = firstFollowUpDue(anchor.at, null, await followUpUrgencyOf(scope, input.jobId), windowEndsAt);
+  const first = firstFollowUpDue(sentAt, null, await followUpUrgencyOf(scope, input.jobId), windowEndsAt);
   const times: [QuoteFollowUpStep, Date][] = [
     ['first', first],
     // With no time left for it, it still runs the next morning, and records nothing if that is so.
-    [
-      'second',
-      secondFollowUpDue(anchor.at, first, windowEndsAt) ?? secondFollowUpDue(anchor.at, first, null)!,
-    ],
+    ['second', secondFollowUpDue(sentAt, first, windowEndsAt) ?? secondFollowUpDue(sentAt, first, null)!],
   ];
-  if (anchor.channel === 'whatsapp') times.push(['day_three', dayThreeFollowUpDue(anchor.at)]);
+  if (anchor.channel === 'whatsapp') times.push(['day_three', dayThreeFollowUpDue(sentAt)]);
   for (const [step, runAt] of times)
     await enqueueJob(
       scope,
       {
         type: 'quote.follow_up',
-        payload: { ...input, step },
-        dedupeKey: quoteFollowUpJobKey(input.versionId, step, input.anchorTurnId),
+        payload: { ...input, step, ...(clockFrom ? { clockFrom: clockFrom.toISOString() } : {}) },
+        // A restart from a handback is its own queueing: the anchor's earlier jobs ran under the hold and stopped.
+        dedupeKey:
+          quoteFollowUpJobKey(input.versionId, step, input.anchorTurnId) +
+          (clockFrom ? `:from:${clockFrom.toISOString()}` : ''),
         runAt,
       },
       now,

@@ -298,6 +298,28 @@ describe('taking and releasing a thread', () => {
     });
   });
 
+  // HAO-952 part 4: the label says when the AI returns, for a chat a staff message took and for none else.
+  it('says how long the customer waits before the AI returns, only on a chat a staff message took', async () => {
+    const conversationId = enquiryConversation;
+    const view = async () =>
+      API_ROUTES.deskThread.response.parse(await (await ask('deskThread', { conversationId })).json());
+    await ask('deskTakeThread', { conversationId });
+    expect((await view()).returnsAfterMinutes ?? null).toBeNull();
+    await ask('deskReleaseThread', { conversationId });
+    await withBusiness(t.db, seeded.first, (scope) =>
+      takeThread(scope, {
+        conversationId,
+        by: partyActor(seeded.first.parties.operator),
+        via: 'staff_message',
+        at: NOW,
+        idempotencyKey: 'staff-message-label',
+      }),
+    );
+    expect(await view()).toMatchObject({ held: true, returnsAfterMinutes: 10 });
+    await ask('deskReleaseThread', { conversationId });
+    expect((await view()).returnsAfterMinutes ?? null).toBeNull();
+  });
+
   it('hands a released enquiry back to the desk', async () => {
     await ask('deskTakeThread', { conversationId: enquiryConversation });
     const released = await (await ask('deskReleaseThread', { conversationId: enquiryConversation })).json();

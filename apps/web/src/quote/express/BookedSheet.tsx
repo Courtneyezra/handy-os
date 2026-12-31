@@ -12,7 +12,7 @@ import { Check, MessageCircle } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useClock } from '../../lib/clock';
 import { bookingLabel, pounds, ukDayOf, whatsappLink } from '../format';
-import { calendarLink, skinOf } from '../Sections';
+import { calendarLink, cancellationWordsFor, skinOf } from '../Sections';
 import '../tailwind.css';
 import './express.css';
 import type { WalletBillingAddress } from './wallet';
@@ -125,6 +125,9 @@ export function BookedSheet({
                 </span>
               </li>
             </ol>
+          )}
+          {booking && cancellationWordsFor(view) && (
+            <p className="ex-booked-cancel">{cancellationWordsFor(view)}</p>
           )}
           <div className="ex-booked-actions">
             {calendar && (

@@ -82,6 +82,7 @@ import {
   versionOffersEvenings,
   heldKindOf,
   projectEnquiry,
+  returnedBefore,
 } from '@handy-os/desk';
 import {
   instantPageFlexible,
@@ -89,7 +90,10 @@ import {
   instantPageStart,
   instantPageWhen,
   instantPageToday,
+  jobNeeds,
   nobodyEligible,
+  packerSettings,
+  placesFor,
   quotePicksView,
   quoteWaitFor,
   recordHomeIssue,
@@ -473,18 +477,34 @@ async function proposeSlots(
           isNull(schema.assignments.releasedAt),
         ),
       );
-    if (!assigned) return [];
     const today = ukDay(now);
     const remaining = 7 - ((weekdayOf(today) + 6) % 7);
     const from = within === 'next_week' ? addDays(today, remaining) : today;
     const count = within === 'this_week' ? remaining : within === 'next_week' ? 7 : remaining + 7;
+    // The one placer's answer while allocation.strategy is on: the days its fit accepts for the job's
+    // real length, with or without a handyman assigned. Off, nothing is offered unassigned, as built.
+    const packer = await packerSettings(scope);
+    const minutesNeeded = packer ? (await jobNeeds(scope, jobId)).minutes : 0;
+    const placed =
+      packer && minutesNeeded > 0
+        ? await placesFor(scope, jobId, {
+            now,
+            packer,
+            ...(assigned
+              ? {
+                  handymen: [
+                    { partyId: assigned.contractorPartyId, firstName: '', rating: null, miles: null },
+                  ],
+                }
+              : {}),
+            window: { from, through: addDays(from, count - 1), minutes: minutesNeeded, accept: true },
+          })
+        : null;
+    if (!assigned) return (placed?.dates ?? []).map((d) => ({ date: d.day, reason: null }));
+    const placedDays = new Set(placed?.dates.map((d) => d.day));
     const days = await capacityOverDays(
       scope,
-      {
-        contractorPartyId: assigned.contractorPartyId,
-        from,
-        days: count,
-      },
+      { contractorPartyId: assigned.contractorPartyId, from, days: count },
       now,
     );
     // The evening is offered as the quote page offers it: on a quote that promises it, for work that
@@ -502,7 +522,8 @@ async function proposeSlots(
         )
       : 0;
     return days.flatMap((d) => {
-      const daytime = d.offered && d.freeMinutes.am + d.freeMinutes.pm > 0;
+      const daytime =
+        d.offered && d.freeMinutes.am + d.freeMinutes.pm > 0 && (!placed || placedDays.has(d.day));
       const evening =
         evenings && openDays([d], minutes, { evenings: true }).some((o) => o.slots.includes('evening'));
       return daytime || evening
@@ -633,10 +654,19 @@ export function leadAgentFor(
           },
         }
       : {}),
-    quoteAnswered: (_file, answer) =>
-      withBusiness(db, context, (scope) =>
-        requeueQuoteFollowUps(scope, { jobId: answer.jobId, anchorTurnId: answer.turnId }, now()),
-      ),
+    quoteAnswered: (file, answer) =>
+      withBusiness(db, context, async (scope) => {
+        // A reply to a customer who waited out a staff hold restarts the follow-ups from the handback,
+        // whether or not the model counted it as answering a request.
+        const returned = await returnedBefore(scope, file, answer.turnId, answer.sources);
+        if (!answer.answers && !returned) return;
+        await requeueQuoteFollowUps(
+          scope,
+          { jobId: answer.jobId, anchorTurnId: answer.turnId },
+          now(),
+          returned ?? undefined,
+        );
+      }),
     // The reply with the wait line went: the customer's one update and Ben's alert go on the clock.
     quoteWaitSent: (_file, wait) =>
       withBusiness(db, context, (scope) =>
@@ -977,7 +1007,9 @@ export function leadAgentFor(
         knowledge: () => withBusiness(db, context, approvedKnowledge),
         knowledgeGap: ({ question, note }) =>
           withBusiness(db, context, (scope) =>
-            recordKnowledgeGap(scope, { question, note }, systemActor('lead'), now()).then(() => undefined),
+            recordKnowledgeGap(scope, { question, note, asked: true }, systemActor('lead'), now()).then(
+              () => undefined,
+            ),
           ),
         nameQuote: async ({ name, organisation }) => {
           if (!c.jobId) return { ok: false, reason: 'not_found' };
@@ -1395,7 +1427,13 @@ export function leadScopedTurn(
 export async function startApprovedReplyNudges(
   db: Database,
   context: BusinessContext,
-  input: { caseFileId: string; fromTurnId: string; afterNudge?: number; answers?: boolean },
+  input: {
+    caseFileId: string;
+    fromTurnId: string;
+    afterNudge?: number;
+    answers?: boolean;
+    sourceTurnIds?: string[];
+  },
   nudges: LeadNudges,
   now: Date,
 ): Promise<void> {
@@ -1405,7 +1443,15 @@ export async function startApprovedReplyNudges(
   if (!stored || !turn || !party) throw new Error('the approved reply has no case, turn or party');
   const lead = leadAgentFor(db, context, () => now, nudges);
   const jobId = stored.file.contactJobId ?? stored.jobId;
-  if (jobId && input.answers) await lead.quoteAnswered!(stored.file, { jobId, turnId: turn.id });
+  // An approved reply that handed a held chat back restarts the reminders from the handback, even when
+  // the model did not count it as answering a request.
+  if (jobId)
+    await lead.quoteAnswered!(stored.file, {
+      jobId,
+      turnId: turn.id,
+      answers: !!input.answers,
+      ...(input.sourceTurnIds?.length ? { sources: input.sourceTurnIds } : {}),
+    });
   const current = leadCaseOf(stored.file, turn, party, { now, jobId });
   const config = await lead.config((await lead.enrich!(stored.file, current)).state);
   if (config && config.nudges.length > (input.afterNudge ?? 0))

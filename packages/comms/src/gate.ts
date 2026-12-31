@@ -13,6 +13,7 @@ import { resolveApprovedTemplate } from './approved-templates';
 import { isLandlordNotice, landlordNoticeTemplate } from './landlord-notices';
 import {
   takeThread,
+  staffSendFailed,
   typingGap,
   withoutBoldMarks,
   withoutDashPunctuation,
@@ -67,6 +68,7 @@ import {
   PRICE_ARRIVED_TEMPLATE,
   BOOKING_CONFIRMATION_TEMPLATE,
   BOOKING_REMINDER_TEMPLATE,
+  EARLY_START_DOOR_TEMPLATE,
   EXTRA_WORK_ASK_TEMPLATE,
   VISIT_RUNNING_LATE_TEMPLATE,
   QUOTE_READY_TEMPLATE,
@@ -265,6 +267,12 @@ interface MessageContent {
    * (`sendProposedReply`): by SMS they answer as the desk's would. Read for `desk.human_reply` only.
    */
   heldDraft?: boolean;
+  /**
+   * Written in the desk's reply box: the message takes the chat for the person who wrote it, in the
+   * transaction that records it and under the contact's lock, so no automated reply can land between.
+   * Read for `desk.human_reply` only.
+   */
+  takesChat?: boolean;
   unansweredSince?: string;
   jobId?: string;
   quoteVersionId?: string;
@@ -362,7 +370,8 @@ export type SendResult =
   | { outcome: 'unknown'; turnId: string; attempts: SendAttempt[]; duplicate?: true };
 
 export interface GateDeps {
-  assertCurrent?: (scope: BusinessScope) => Promise<void>;
+  /** `own` names the turn this send reserved, which the check must not count as someone else's reply. */
+  assertCurrent?: (scope: BusinessScope, own?: { turnId: string }) => Promise<void>;
   providers: Providers;
   now?: () => Date;
   /** One line about something that failed without stopping the send, such as a typing indicator. */
@@ -486,6 +495,7 @@ const CLOSED_WINDOW_TEMPLATES: Partial<Record<SenderKey, readonly string[]>> = {
     PRICE_ARRIVED_TEMPLATE,
     BOOKING_CONFIRMATION_TEMPLATE,
     BOOKING_REMINDER_TEMPLATE,
+    EARLY_START_DOOR_TEMPLATE,
     VISIT_RUNNING_LATE_TEMPLATE,
     EXTRA_WORK_ASK_TEMPLATE,
   ],
@@ -543,9 +553,9 @@ export async function sendMessage(
   if (!decision.go) return decision.result;
   let guardRejected = false;
   const transportGuard = deps.assertCurrent
-    ? async (scope: BusinessScope) => {
+    ? async (scope: BusinessScope, own?: { turnId: string }) => {
         try {
-          await deps.assertCurrent!(scope);
+          await deps.assertCurrent!(scope, own);
         } catch (error) {
           guardRejected = true;
           throw error;
@@ -1048,11 +1058,12 @@ async function decide(
     );
   }
   const opened = conversation ?? (await ensureConversation(scope, message.toPartyId, who));
-  if (message.sender === 'desk.human_reply' && opened.control === 'handyman')
+  if (message.sender === 'desk.human_reply' && (opened.control === 'handyman' || message.takesChat))
     await takeThread(scope, {
       conversationId: opened.conversationId,
       by: who,
       at: now,
+      via: 'staff_message',
       idempotencyKey: `human_reply:${message.idempotencyKey}`,
     });
   // Someone at the desk is writing to them: a call the router sent to Ben first is picked up.
@@ -1063,11 +1074,13 @@ async function decide(
       ? await emailStandIn(scope, message.sender, message.toPartyId, opened.emailThread)
       : null;
   const turnId = randomUUID();
-  // With more than one live job, or once the conversation's job has ended, that job is not hers to
-  // assume: the turn names none.
+  // With more than one live job (staff's own hold on the chat hides none), or once the conversation's job
+  // has ended, that job is not hers to assume: the turn names none.
   const jobId =
     message.jobId ??
-    ((await liveJobsOf(scope, message.toPartyId)).length > 1 ? null : await unendedJob(scope, opened.jobId));
+    ((await liveJobsOf(scope, message.toPartyId, true)).length > 1
+      ? null
+      : await unendedJob(scope, opened.jobId));
   const [work] = jobId
     ? await scope.tx
         .select({ scopeVersion: jobs.scopeVersion })
@@ -1328,14 +1341,21 @@ export async function sendResultOf(scope: BusinessScope, key: string): Promise<S
  * two sends race under one key. Bubble receipts are not read, so a caller's sends must never go as
  * bubbles: only the desk's own sender and the call bridge split a reply into them.
  */
-export async function nextTryKey(scope: BusinessScope, key: string): Promise<string> {
+export async function nextTryKey(
+  scope: BusinessScope,
+  key: string,
+  /** Pass over a try the gate recorded as stopped before any provider was asked, as well as a refused one. */
+  stoppedBefore = false,
+): Promise<string> {
   const first = key.trim();
   for (let attempt = 1; ; attempt += 1) {
     const tryKey = attempt === 1 ? first : `${first}:try:${attempt}`;
     const prior = await sendResultOf(scope, tryKey);
-    if (prior?.outcome !== 'refused') return tryKey;
+    // A send stopped after it was put on the record (a reminder a handback overtook at transport) settles
+    // as `failed`, not refused; the recorded-turn check below still keeps any a provider took.
+    if (prior?.outcome !== 'refused' && !(stoppedBefore && prior?.outcome === 'failed')) return tryKey;
     const recorded = await scope.tx
-      .select({ status: turns.status, deliveryId: turns.deliveryId })
+      .select({ id: turns.id, status: turns.status, deliveryId: turns.deliveryId })
       .from(events)
       .innerJoin(turns, and(eq(turns.businessId, events.businessId), eq(turns.id, events.subjectId)))
       .where(
@@ -1346,6 +1366,23 @@ export async function nextTryKey(scope: BusinessScope, key: string): Promise<str
         ),
       );
     if (recorded.some((turn) => turn.status !== 'failed' || turn.deliveryId !== null)) return tryKey;
+    if (prior?.outcome === 'failed') {
+      // A failure is passed over only when the gate recorded it with no provider asked: a guard stop
+      // writes `turn.send_failed:<turn>:0`, while a provider's rejection counts at least one attempt.
+      for (const turn of recorded) {
+        const [stopped] = await scope.tx
+          .select({ id: events.id })
+          .from(events)
+          .where(
+            and(
+              eq(events.businessId, scope.businessId),
+              eq(events.type, 'turn.send_failed'),
+              eq(events.idempotencyKey, `turn.send_failed:${turn.id}:0`),
+            ),
+          );
+        if (!stopped) return tryKey;
+      }
+    }
   }
 }
 
@@ -1652,7 +1689,7 @@ async function contactMayDeliver(
   channel: MessageChannel,
   assertCurrent?: GateDeps['assertCurrent'],
 ): Promise<boolean> {
-  await assertCurrent?.(scope);
+  await assertCurrent?.(scope, { turnId: plan.turnId });
   if (plan.bursts && channel === 'whatsapp') {
     const [turn] = await scope.tx
       .select({ status: turns.status, channel: turns.channel })
@@ -1709,6 +1746,9 @@ async function contactMayDeliver(
     )
     .orderBy(asc(schema.conversations.id))
     .for('update');
+  // Read again with the contact and conversation held: a Release that committed after the first read
+  // is seen here, and none can commit between this read and the provider send.
+  await assertCurrent?.(scope, { turnId: plan.turnId });
   if (
     plan.entry.actor.is === 'party' &&
     plan.entry.actor.assignedToCustomer &&
@@ -2194,6 +2234,10 @@ async function settle(
         }),
       };
     }
+    // A staff message that took the chat and did not go leaves it as it was: the desk tells them nothing
+    // was sent, so the AI must not stay muted.
+    if (plan.sender === 'desk.human_reply')
+      await staffSendFailed(scope, { conversationId: plan.conversationId, turnId: plan.turnId, at: now });
     await noteUndelivered(scope, {
       jobId: plan.jobId,
       conversationId: plan.conversationId,
@@ -2683,6 +2727,9 @@ async function noteReport(
     channel,
   });
   if (plan && whatsappFailure) return { plan, whatsappFailure, recorded };
+  // The provider's later word that it failed for good undoes a staff message's take as an immediate failure does.
+  if (recorded.sender === 'desk.human_reply')
+    await staffSendFailed(scope, { conversationId: turn.conversationId, turnId: turn.id, at: now });
   await noteUndelivered(scope, {
     jobId: turn.jobId,
     conversationId: turn.conversationId,

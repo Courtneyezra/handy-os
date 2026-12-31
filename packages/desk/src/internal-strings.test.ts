@@ -433,6 +433,7 @@ describe('the census: the set is exactly what the provenance tables say', () => 
       sourceTurnId: x('Held.scopeReview.sourceTurnId'),
       versionIds: [x('Held.scopeReview.versionId')],
     },
+    staffSuggestion: { holdId: x('Held.staffSuggestion.holdId') },
     requestId: x('Held.requestId'),
     id: x('Held.id'),
     asked: x('Held.asked'),

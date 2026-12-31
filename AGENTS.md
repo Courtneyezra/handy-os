@@ -64,6 +64,7 @@ Each of these happens in exactly one place. Do not add a second.
 - **One gate**: `sendMessage` in `packages/comms`. A message leaves only through it. Enforced by the lint.
 - **One price writer**: `packages/quoting`'s `price-writer.ts`. Enforced by the lint.
 - **One resolver**: `dayCapacity` and `capacityOverDays` in `packages/scheduling`. Built.
+- **One placer**: `placesFor` in `packages/orchestration` (`places.ts`) chooses every handyman and day at booking, over the resolver and the day timeline (`insertOrdered` in `packages/domain`); callers commit through today's writers. Built, switched off: it answers null while `allocation.strategy` is `as_built`.
 - **One agreed pay**: `agreePay` in `packages/money` writes a handyman's pay, and `liveAgreedPay` reads it. Built.
 - **One ledger**: `postEntry` in `packages/money`. Money moves only as postings. Enforced by the database.
 - **One settings writer**: `writeSetting` in `packages/db`, for a key in `SETTINGS_REGISTRY`, with its history in `setting_versions`. Enforced by the lint and the database.
@@ -108,7 +109,7 @@ Two businesses sit in every test database, so a missing filter returns someone e
 
 ## Running the checks
 
-Node 24 and pnpm (the version in `package.json`). No service, credential or network is needed: most tests use an embedded Postgres (PGlite), one per test file. The contact overlap tests start a private real PostgreSQL process from packaged binaries.
+Node 24 and pnpm (the version in `package.json`). No service, credential or network is needed: most tests use an embedded Postgres (PGlite), one per test file. Tests that need a real PostgreSQL share one private server per run, started from packaged binaries when a file first asks; each file gets its own database cloned from a migrated template, and the server and its data go when the run ends, however it ends (`tools/test-postgres.ts`). A run uses at most two workers, however it is started (`vitest.config.ts`).
 
 ```
 pnpm install
@@ -142,7 +143,7 @@ These are copies of the signed specification. They are not edited to fit the cod
 - `docs/rulings.md`: the captain's 290 numbered answers on what the desk should do. Where it came from, how to tell whether it is behind, and its classification pass: `docs/rulings-provenance.md`.
 - `docs/desk-rulebook.md`: the desk's rules by stage of a chat, each with its sources. Signed in part: on 12 Dec 2026 the captain signed the rules from F1 to C12 with no open disagreement and no design-audit source (Q5, a design-audit proposal, was held). Every other rule keeps its status: `signed` on a record answer or standing direction, otherwise `new` or `conflict`. A new decision changes the rule, which stays `new` until the captain signs it; code that departs from a rule is a code defect.
 - New desk decisions enter `docs/desk-rulebook.md` in the same pull request that changes the code, a test or a journey for them: a rule added or changed, with its source, or an answer marked overtaken. A decision that is not in the rulebook is not a rule the desk follows. `pnpm evals:list` and `pnpm test` fail when code, a test or a journey cites an answer the rulebook marks overtaken (`packages/evals/src/overtaken.ts`); cite the rule that replaced it. The citations already there are frozen in `packages/evals/overtaken-baseline.json`, and the file shrinks as they are fixed.
-- `packages/evals/journeys/`: the forty-two journeys. The fifteen desk journeys are re-signed against `docs/desk-rulebook.md`: each checkpoint cites its rule in `rules` (but two Feed checkpoints of quote-to-booking, which are no desk rule), and `apps/worker/src/desk-journeys-signed.test.ts` plays the seven that are not pending from the signed file; `apps/worker/src/watch-journeys.test.ts` plays the two of the watch skill, `apps/worker/src/aftercare-journeys.test.ts` the seven of the aftercare skill, `apps/api/src/desk-home.test.ts` plays the Ask the desk bar's, and `tools/v1/growth-draft-to-paid.test.ts` plays the growth skill's weekly draft to a paid job through the real worker. Six pending scenarios come from the desk design audit. Each file's sha256 is in
+- `packages/evals/journeys/`: the forty-three journeys. The fifteen desk journeys are re-signed against `docs/desk-rulebook.md`: each checkpoint cites its rule in `rules` (but two Feed checkpoints of quote-to-booking, which are no desk rule), and `apps/worker/src/desk-journeys-signed.test.ts` plays the seven that are not pending from the signed file; `apps/worker/src/watch-journeys.test.ts` plays the two of the watch skill, `apps/worker/src/aftercare-journeys.test.ts` the seven of the aftercare skill, `apps/api/src/desk-home.test.ts` plays the Ask the desk bar's, `apps/worker/src/email-journeys.test.ts` plays the email conversation through the real email intake, and `tools/v1/growth-draft-to-paid.test.ts` plays the growth skill's weekly draft to a paid job through the real worker. Six pending scenarios come from the desk design audit. Each file's sha256 is in `packages/evals/journeys.signed.json`.
 
 ## Data protection
 

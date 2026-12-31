@@ -113,6 +113,40 @@ describe('the knowledge base store', () => {
     },
   );
 
+  // K4 of the desk rulebook (HAO-952 part 6): a business question the agent flagged goes on the list
+  // even when no topic names it, in the agent's own note of it.
+  it('drafts a flagged business question that names no topic, once, and never one with a postcode in it', async () => {
+    const note = 'Asked whether we bring dust sheets';
+    expect(
+      await inFirst((scope) =>
+        recordKnowledgeGap(scope, { question: 'dust sheets?', note, asked: true }, BEN),
+      ),
+    ).toEqual({
+      added: true,
+    });
+    expect(
+      await inFirst((scope) =>
+        recordKnowledgeGap(scope, { question: 'dust sheets??', note, asked: true }, BEN),
+      ),
+    ).toEqual({
+      added: false,
+    });
+    expect(
+      await inFirst((scope) =>
+        recordKnowledgeGap(
+          scope,
+          { question: 'x', note: 'Asked about the job at DE23 8QL', asked: true },
+          BEN,
+        ),
+      ),
+    ).toEqual({
+      added: false,
+    });
+    const draft = (await inFirst(listKnowledgeBase)).filter((e) => e.question === note);
+    expect(draft).toHaveLength(1);
+    expect(draft[0]).toMatchObject({ topic: 'other', status: 'draft', approved: null });
+  });
+
   it("reads the topic from the agent's note when the customer's words carry none", () => {
     expect(
       knowledgeGapTopic({ question: 'and Derby?', note: 'customer asks whether we cover Derby' }),

@@ -147,3 +147,39 @@ export function repeatedPhrasing(
     ? `this reply opens "${opening}", as one of your last two replies did`
     : null;
 }
+
+/** The fewest words a sentence of an approved entry needs to count as that entry said: shorter ones are everyday words. */
+const ONCE_MIN_WORDS = 4;
+const RE_NO_DETAIL = /we don['’]t have that detail to hand/i;
+
+/**
+ * Why this reply says again what the chat has been told once, or null (K5, the desk design audit,
+ * HAO-952 part 6): an approved answer is volunteered once per chat and the no-detail line goes once
+ * per chat. `cited` are the words of the entries the reply cites. Judged on what we sent, so a
+ * customer's own question never makes it the first time.
+ */
+export function saidOnceAlready(
+  thread: readonly Pick<LeadMessage, 'from' | 'text'>[],
+  text: string,
+  cited: readonly string[],
+): string | null {
+  const ours = thread
+    .filter((m) => m.from === 'agent' && !isQuoteMessage(m.text))
+    .map((m) => ` ${wordsOf(m.text).join(' ')} `);
+  if (!ours.length) return null;
+  const reply = ` ${wordsOf(text).join(' ')} `;
+  for (const words of cited) {
+    const again = sentencesOf(words).find((sentence) => {
+      const plain = wordsOf(sentence);
+      const joined = ` ${plain.join(' ')} `;
+      return (
+        plain.length >= ONCE_MIN_WORDS && reply.includes(joined) && ours.some((said) => said.includes(joined))
+      );
+    });
+    if (again)
+      return `"${again}" is an approved answer the customer has been given already in this conversation, and one goes once: leave it out and say only what is new, or, when nothing is, one short sentence pointing back to it (for example "as we said above")`;
+  }
+  if (RE_NO_DETAIL.test(text) && thread.some((m) => m.from === 'agent' && RE_NO_DETAIL.test(m.text)))
+    return 'the "We don\'t have that detail to hand" line has gone in this conversation already and goes once: do not say it again, in a few words of your own say this is not something you can say for sure on here; flag_human with fact_not_approved still puts the question on Ben\'s list';
+  return null;
+}

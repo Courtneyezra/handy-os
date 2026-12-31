@@ -158,7 +158,7 @@ it('settles a prepared operational send as superseded if input changes before tr
     providers,
     now,
     assertCurrent: async (scope) => {
-      if (++checks !== 2) return;
+      if (++checks !== 3) return;
       const [original] = await scope.tx
         .select()
         .from(schema.turns)
@@ -185,7 +185,7 @@ it('settles a prepared operational send as superseded if input changes before tr
       });
     },
   });
-  expect(checks).toBe(2);
+  expect(checks).toBe(3);
   expect(result).toMatchObject({ outcome: 'refused', reason: 'superseded' });
   expect(providers.messaging.sent).toHaveLength(0);
   expect(await sendMessage(db.db, business, message, { providers, now })).toMatchObject({

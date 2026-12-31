@@ -11,9 +11,10 @@
  * (`nextTryKey`), so a reply refused while its cause stood can go once the cause is gone.
  */
 import type { Actor, HeldReplyRefusal } from '@handy-os/contracts';
-import { withBusiness, type BusinessContext, type Database } from '@handy-os/db';
+import { withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
 import {
   claimProposedSend,
+  proposedSendStillStands,
   releaseProposedSendClaim,
   resolveCommunicationRecovery,
   type OpenException,
@@ -100,7 +101,14 @@ export async function sendProposedReply(
   const idempotencyKey = await withBusiness(db, context, (scope) =>
     nextTryKey(scope, proposedSendKey(proposed.itemId)),
   );
-  const sent = await sendMessage(
+  // Rechecked inside the gate's own decision, so a release or a staff answer between the claim and the
+  // send stops the old words.
+  class DraftObsolete extends Error {}
+  const stillStands = async (scope: BusinessScope, own?: { turnId: string }) => {
+    await deps.assertCurrent?.(scope, own);
+    if (!(await proposedSendStillStands(scope, proposed, own?.turnId))) throw new DraftObsolete();
+  };
+  const outcome = await sendMessage(
     db,
     context,
     {
@@ -115,8 +123,10 @@ export async function sendProposedReply(
       ...(proposed.jobId ? { jobId: proposed.jobId } : {}),
       idempotencyKey,
     },
-    deps,
-  );
+    { ...deps, assertCurrent: stillStands },
+  ).catch((error: unknown) => (error instanceof DraftObsolete ? error : Promise.reject(error)));
+  if (outcome instanceof DraftObsolete) return refuse('That reply is out of date: the chat has moved on.');
+  const sent = outcome;
   if (sent.outcome !== 'sent') {
     if (sent.outcome === 'refused' || sent.outcome === 'failed') await release();
     const why = whyNotSent(sent, proposal.channel);

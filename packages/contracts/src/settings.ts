@@ -189,6 +189,8 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
 
   'policy.refund_limit_pence': value('desk'),
   'desk.tailoring': value('desk'),
+  /** Working minutes a customer waits on a chat staff hold before the AI answers them (`staffHandbackMinutes`). */
+  'desk.staff_handback_minutes': value('desk'),
   'policy.cancellation': value('desk'),
   // The areas the business works in, each with its postcode districts and places (`ServiceAreas`).
   // It replaced `area.districts` (a bare district list) on 26 Nov 2026; nothing reads that key.

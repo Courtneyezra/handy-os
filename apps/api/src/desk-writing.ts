@@ -26,11 +26,11 @@ import { jobContactPartyId, schema, withBusiness, type BusinessScope, type Datab
 import { openException } from '@handy-os/desk';
 import { can, type Principal } from '@handy-os/identity';
 import { paidDayPicker } from '@handy-os/orchestration';
-import { createQuoteLink, loadQuoteForJob, requeueQuoteFollowUps } from '@handy-os/quoting';
-import { and, desc, eq } from 'drizzle-orm';
+import { createQuoteLink, loadQuoteForJob } from '@handy-os/quoting';
+import { and, eq } from 'drizzle-orm';
 import type { Context, Hono } from 'hono';
 
-const { caseFiles, jobs, parties } = schema;
+const { jobs, parties } = schema;
 
 export interface DeskWritingDeps {
   db: Database;
@@ -60,17 +60,6 @@ async function quoteLinkToken(
 ) {
   const quote = quoteLinkUrl && (await loadQuoteForJob(scope, jobId));
   return quote ? (await createQuoteLink(scope, { quoteId: quote.quoteId, by })).token : null;
-}
-
-/** The job of the conversation's case his words land on when no job is named: its latest, open first. */
-async function caseJobOf(scope: BusinessScope, conversationId: string): Promise<string | null> {
-  const [row] = await scope.tx
-    .select({ jobId: caseFiles.jobId })
-    .from(caseFiles)
-    .where(and(eq(caseFiles.businessId, scope.businessId), eq(caseFiles.conversationId, conversationId)))
-    .orderBy(desc(caseFiles.isOpen), desc(caseFiles.openedAt), desc(caseFiles.createdAt))
-    .limit(1);
-  return row?.jobId ?? null;
 }
 
 /** The words ready for a card's button, with the customer's own link. Null when the job is unknown. */
@@ -181,14 +170,8 @@ export function mountDeskWriting<E extends { Variables: { principal: Principal }
       { providers: deps.providers, now: deps.now },
     );
     if (result.outcome === 'absent') return refuse(c, 404, 'not_found');
-    // Their follow-ups stopped when they wrote; a question Ben answers himself would otherwise leave
-    // the quote unfollowed for good. Nothing is queued where no quote link of the job has gone.
-    if (result.outcome === 'sent')
-      await withBusiness(deps.db, principal, async (scope) => {
-        const about = jobId ?? (await caseJobOf(scope, conversationId));
-        if (about)
-          await requeueQuoteFollowUps(scope, { jobId: about, anchorTurnId: result.turnId }, deps.now());
-      });
+    // Their words took the chat, so no quote follow-up goes while they hold it; the follow-ups are timed
+    // again from the handback when the chat returns (packages/desk/src/staff-return.ts).
     return c.json(send.response.parse(result));
   });
 

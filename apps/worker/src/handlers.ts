@@ -34,6 +34,7 @@ import {
 import type { ModelClient } from '@handy-os/agents';
 import { queueMaxAttempts, quotePagePath, systemActor, type GrowthDrafter } from '@handy-os/contracts';
 import { enqueueJob, withBusiness, type BusinessScope, type Database } from '@handy-os/db';
+import { staffReturnDue } from './staff-return';
 import {
   CHECKOUT_CLOCK,
   completeJob as presentBalance,
@@ -51,6 +52,7 @@ import {
   runAddressAsk,
   runAddressCheck,
   runDayMove,
+  runDoorWait,
   sendHomeVisitLateNotice,
   sendLateNotice,
   revalidateCustomerCompletion,
@@ -107,6 +109,7 @@ import {
   raiseLateVisit,
   releaseForDraftRetry,
   releaseForModelRetry,
+  returnToDesk,
 } from '@handy-os/desk';
 import type { LeadNudges } from './dbos/lead-nudges';
 import {
@@ -263,6 +266,14 @@ export function queueHandlers({
       );
       if (!released) return 'skipped';
       return run({ businessId: work.businessId }, work.payload.caseFileId, work.payload.itemId);
+    },
+    'case.staff_return': async (work, now) => {
+      // The waiting customer's message is read again by the normal intake; its answer restarts the quote
+      // follow-ups as any answer does. Only a release with nobody waiting restarts them directly (the API).
+      const returned = await withBusiness(db, { businessId: work.businessId }, (scope) =>
+        returnToDesk(scope, { ...work.payload, at: now, dueAt: staffReturnDue }),
+      );
+      return returned.outcome === 'run' ? 'ran' : 'skipped';
     },
     'case.draft_retry': async (work, now) => {
       const run = scopedCase?.();
@@ -754,6 +765,9 @@ export function queueHandlers({
         ...(webBaseUrl ? { webBaseUrl } : {}),
         now,
       }),
+    // The handyman has waited at the door for the customer's early-start yes: Ben has the card if none came.
+    'job.early_start_door_wait': (work, now) =>
+      runDoorWait(db, { businessId: work.businessId }, work.payload, now),
     'booking.address_ask': async (work, now) => {
       const outcome = await runAddressAsk(db, { businessId: work.businessId }, work.payload, {
         gate: comms ?? (providers ? { providers } : null),

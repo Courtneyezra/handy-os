@@ -258,6 +258,11 @@ test('customer and handyman: quote, deposit, visit, extra work, photos, receipt,
   await page.getByRole('link', { name: 'Back', exact: true }).tap();
   await page.getByRole('button', { name: "I'm on my way" }).tap();
   await shot(page, info, '05-handyman-on-way');
+  // The visit is inside the 14 days and checkout asks for no tick, so the customer's yes comes first.
+  expect(await request.post('/__e2e/early-start-yes').then((response) => response.json())).toMatchObject({
+    bookings: 1,
+  });
+  await page.reload();
   await page.getByRole('button', { name: "I'm here" }).tap();
   await shot(page, info, '06-handyman-arrived');
   await page.evaluate(STAND_IN_CAMERA);

@@ -9,6 +9,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { createApp, PAYMENT_SIGNATURE_HEADER } from '@handy-os/api';
 import { receiveMessage } from '@handy-os/comms';
 import { createFakeProviders } from '@handy-os/comms/testing';
+import { customerSaidYes } from '@handy-os/orchestration/testing';
 import {
   API_ROUTES,
   BUSINESS_HEADER,
@@ -957,6 +958,8 @@ export async function playMonth(input: {
     if (!booking || booking.first_day !== day || nameOf.get(booking.contractor_party_id) !== name) return;
     if ((await leadOf(entry.jobId)) !== name) return;
     entry.job.foundWork = null;
+    // The bench is about the day's packing, not the ask at the door: her yes is on record before he arrives.
+    await customerSaidYes(t.db, business, entry.jobId, new Date());
     for (const step of ['on_my_way', 'arrived']) {
       const progress = await asHandyman(name, 'jobProgress', { jobId: entry.jobId }, { step });
       if (!progress.ok) return refused('job progress', progress);

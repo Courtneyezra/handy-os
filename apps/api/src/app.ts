@@ -285,6 +285,8 @@ import {
   deskTeamRecord,
 } from './views/team';
 import { deskHome } from './views/home';
+import { overseeView } from './views/oversee';
+import { overseeWork } from './views/oversee-work';
 import { servicesReader, type ServiceReaders } from './views/services';
 import { liveStream, type LiveNotices } from './live';
 import { askTheDesk } from './actions/ask-desk';
@@ -1135,6 +1137,8 @@ export function createApp(options: AppOptions): Hono<Env> {
     }
   }
   serve('deskDeadLetters', ({ scope }) => deadLetters(scope));
+  serve('deskOversee', ({ scope, principal }) => overseeView(scope, principal));
+  serve('deskOverseeWork', ({ scope }) => overseeWork(scope));
   serve('deskEmail', ({ scope }) => emailLogList(scope));
   serve('deskEmailOne', ({ scope, params, requestUrl }) =>
     isUuid(params.emailId) ? emailLogOne(scope, params.emailId, photos, requestUrl) : Promise.resolve(null),

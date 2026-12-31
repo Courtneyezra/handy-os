@@ -449,6 +449,7 @@ export const CLOCK_EFFECTS = [
  */
 export const RULE_SKILL = {
   'case.released': 'scoping',
+  'case.staff_return': 'scoping',
   'case.model_retry': 'scoping',
   'case.draft_retry': 'scoping',
   'inbound.message.retry': 'scoping',
@@ -489,6 +490,7 @@ export const RULE_SKILL = {
   'materials.import': 'quoted',
   'customer.handyman_assigned': 'job_day',
   'job.cancelled_notice': 'job_day',
+  'job.early_start_door_wait': 'job_day',
   'masked.relay': 'job_day',
   'masked.reassigned': 'job_day',
   'handyman.notify': 'job_day',
