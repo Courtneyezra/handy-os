@@ -579,7 +579,6 @@ export type Beat =
   | (BeatBase & { do: 'pick_paid_day' })
   /** The handyman taps that he is too ill to work the visit booked for today. */
   | (BeatBase & { do: 'handyman_ill' })
-  /** The handyman has set off and arrived; he taps that nobody is in. */
   /** The handyman has set off and arrived; he taps that the job needs a return visit. */
   | (BeatBase & { do: 'handyman_return_visit' });
 
@@ -1612,6 +1611,8 @@ export function validateJourney(j: unknown, mediaDir?: string | readonly string[
             (typeof c.aftercareActed !== 'string' || !c.aftercareActed.trim())
           )
             problems.push(`${cat}: aftercareActed names the recorded actions, comma-joined, or none`);
+          if (c.bookingActed !== undefined && (typeof c.bookingActed !== 'string' || !c.bookingActed.trim()))
+            problems.push(`${cat}: bookingActed names the recorded tools, comma-joined, or none`);
           if (c.handymanSends !== undefined && (!Number.isInteger(c.handymanSends) || c.handymanSends < 0))
             problems.push(`${cat}: handymanSends must be a whole number from 0`);
           for (const f of ['guaranteeQuestions', 'guaranteeQuestionSends'] as const)

@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+  BOOKING_BEATS,
   checkpointsOf,
   JOURNEY_MEDIA_DIR,
   JOURNEYS_DIR,
@@ -304,6 +305,23 @@ describe('validateJourney', () => {
     expect(problems).toMatch(/lines must be \[\{ line, minutes\?/);
     expect(problems).toMatch(/offersMade must be a whole number from 0/);
     expect(problems).toMatch(/offerOpen must be true or false/);
+  });
+
+  it('takes each booking beat with a bookingActed checkpoint, and refuses a blank one', () => {
+    for (const kind of BOOKING_BEATS) {
+      const j = minimal();
+      beatsOf(j).push({
+        do: kind,
+        checkpoints: [{ id: 'acted', title: 'The booking skill acted', bookingActed: 'ask_paid_day' }],
+      });
+      expect(validateJourney(j), kind).toEqual([]);
+    }
+    const blank = minimal();
+    beatsOf(blank).push({
+      do: 'pick_paid_day',
+      checkpoints: [{ id: 'acted', title: 'Acted', bookingActed: ' ' }],
+    });
+    expect(validateJourney(blank).join('\n')).toMatch(/bookingActed names the recorded tools/);
   });
 
   it('refuses a checkpoint on a beat that shows the customer nothing, a bad regex and a repeated id', () => {
