@@ -799,13 +799,16 @@ const closeServer = (() => {
       const http = server as HttpServer;
       // Admitted requests are answered first; only a connection still open after the grace (a body that
       // never arrives) is ended, so a stop is never held by one and never cuts off an answer.
-      http.closeIdleConnections();
+      // A connection turns idle only after its answer is written, which is after the request settles, so
+      // idle ones are swept until the server has closed.
+      const sweep = setInterval(() => http.closeIdleConnections(), 50);
       const cut = setTimeout(() => http.closeAllConnections(), STOP_GRACE_MS);
-      while (inFlight.size) {
-        await Promise.allSettled([...inFlight]);
-        http.closeIdleConnections();
-      }
-      await closed.finally(() => clearTimeout(cut));
+      await closed.finally(() => {
+        clearInterval(sweep);
+        clearTimeout(cut);
+      });
+      // A client that left mid-request leaves its handler running: it too settles before anything stops.
+      while (inFlight.size) await Promise.allSettled([...inFlight]);
     })());
 })();
 /** In the playground a component stops only after the last request has been answered. */
