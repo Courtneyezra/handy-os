@@ -218,23 +218,21 @@ it('retains existing signal owners and removes database-added exit handlers', as
   const databaseExit = () => {};
   process.on('SIGINT', own);
   process.on('SIGTERM', own);
-  process.on('SIGHUP', own);
   try {
     const result = {};
     expect(
       await startBenchDatabase(async () => {
         process.on('SIGINT', databaseExit);
         process.on('SIGTERM', databaseExit);
-        process.on('SIGHUP', databaseExit);
         return result;
       }),
     ).toBe(result);
-    for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
+    for (const signal of ['SIGINT', 'SIGTERM'] as const) {
       expect(process.listeners(signal)).toContain(own);
       expect(process.listeners(signal)).not.toContain(databaseExit);
     }
   } finally {
-    for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) {
+    for (const signal of ['SIGINT', 'SIGTERM'] as const) {
       process.removeListener(signal, own);
       process.removeListener(signal, databaseExit);
     }

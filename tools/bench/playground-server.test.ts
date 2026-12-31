@@ -1,6 +1,6 @@
 /** The scripted playground's guarantees, played against the real server process: one instance by the port bind, loopback only, synthetic data only, private reach, a shutdown that always ends. */
-import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawn } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { request as httpRequest } from 'node:http';
 import { createServer, connect } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -46,10 +46,6 @@ function start(port: number, name: string, extra: Record<string, string> = {}) {
       HOME: process.env.HOME,
       EVAL_SPEND_DIR: join(dir, `spend-${name}`),
       BENCH_PLAYGROUND: '1',
-      BENCH_PERSIST: '1',
-      // What the launcher sets; the server refuses a persistent start without it.
-      BENCH_LAUNCH_ID: 'launcher',
-      BENCH_DATA_DIR: join(dir, `data-${name}`),
       BENCH_OUT_DIR: join(dir, `out-${name}`),
       BENCH_WEB_DIR: join(dir, 'web'),
       BENCH_COMMIT: 'a'.repeat(40),
@@ -89,12 +85,6 @@ const waitUp = async (port: number) => {
   }
   return false;
 };
-const customersOf = async (port: number) =>
-  (
-    JSON.parse((await send(port, 'GET', '/__bench/state', { host: `127.0.0.1:${port}` })).text) as {
-      customers: string[];
-    }
-  ).customers;
 const addCustomer = async (port: number) =>
   (
     JSON.parse(
@@ -107,11 +97,18 @@ const addCustomer = async (port: number) =>
     ) as { phone: string }
   ).phone;
 
-/** How many contact rows the running playground's database holds for a number, read from its own folder. */
-const rowsFor = async (name: string, phone: string) => {
-  const pidFile = readFileSync(join(dir, `data-${name}`, 'pg', 'postmaster.pid'), 'utf8').split('\n');
+/** The database process the running server started: its pid and port, read from its command line. */
+const clusterOf = (server: number) => {
+  const line = execFileSync('pgrep', ['-P', String(server), '-af', 'postgres'], { encoding: 'utf8' })
+    .trim()
+    .split('\n')[0]!;
+  return { pid: Number(line.split(' ')[0]), port: /-p (\d+)/.exec(line)![1]! };
+};
+
+/** How many contact rows the running playground's database holds for a number. */
+const rowsFor = async (server: number, phone: string) => {
   const client = new pg.Client({
-    connectionString: `postgres://postgres:fixture-only@127.0.0.1:${pidFile[3]}/handy_bench`,
+    connectionString: `postgres://postgres:fixture-only@127.0.0.1:${clusterOf(server).port}/handy_bench`,
   });
   await client.connect();
   try {
@@ -191,8 +188,8 @@ describe('one running playground', () => {
       };
       expect((await twilio('+447700900500')).status).toBe(403);
       expect((await twilio('+447700900702')).status).toBe(200);
-      expect(await rowsFor('a', '+447700900500')).toBe(0);
-      expect(await rowsFor('a', '+447700900702')).toBe(1);
+      expect(await rowsFor(first.child.pid!, '+447700900500')).toBe(0);
+      expect(await rowsFor(first.child.pid!, '+447700900702')).toBe(1);
       const form = (phone: string, id: string) =>
         send(
           port,
@@ -202,9 +199,9 @@ describe('one running playground', () => {
           JSON.stringify({ submissionId: id, message: 'hello', phone }),
         );
       expect((await form('+447700900500', '11111111-1111-4111-8111-111111111111')).status).toBe(403);
-      expect(await rowsFor('a', '+447700900500')).toBe(0);
+      expect(await rowsFor(first.child.pid!, '+447700900500')).toBe(0);
       expect((await form('+447700900703', '22222222-2222-4222-8222-222222222222')).status).toBe(201);
-      expect(await rowsFor('a', '+447700900703')).toBe(1);
+      expect(await rowsFor(first.child.pid!, '+447700900703')).toBe(1);
 
       // The voice webhook hangs up on a non-fixture caller.
       const voice = (from: string) => {
@@ -227,7 +224,7 @@ describe('one running playground', () => {
         );
       };
       expect((await voice('+447700900500')).text).toContain('<Hangup');
-      expect(await rowsFor('a', '+447700900500')).toBe(0);
+      expect(await rowsFor(first.child.pid!, '+447700900500')).toBe(0);
 
       // Private reach: another host name (a rebound DNS name), or a change from another site's page, is refused.
       expect((await send(port, 'GET', '/__bench/fixture', { host: 'evil.example' })).status).toBe(421);
@@ -260,24 +257,13 @@ describe('one running playground', () => {
           403,
         );
       }
-      const added = await addCustomer(port);
+      await addCustomer(port);
 
       // Clean shutdown: SIGTERM drains, closes the database and frees the port.
       process.kill(first.child.pid!, 'SIGTERM');
       expect(await first.exit).toBe(0);
       expect(first.output()).toContain('stopped on SIGTERM');
       await expect(send(port, 'GET', '/__bench/fixture', { host })).rejects.toThrow();
-
-      // The kept data reopens cleanly: the same folder starts again and still holds the customer.
-      const again = start(port, 'a');
-      try {
-        expect(await waitUp(port), again.output()).toBe(true);
-        expect(await customersOf(port)).toContain(added);
-        process.kill(again.child.pid!, 'SIGTERM');
-        expect(await again.exit).toBe(0);
-      } finally {
-        killGroup(again.child.pid!);
-      }
     } finally {
       killGroup(first.child.pid!);
     }
@@ -314,13 +300,12 @@ describe('one running playground', () => {
     }
   }, 600_000);
 
-  it('stops cleanly even when a connection never ends, and the kept data reopens', async () => {
+  it('stops cleanly even when a connection never ends', async () => {
     const port = await freePort();
     const host = `127.0.0.1:${port}`;
     const run = start(port, 'hang', { BENCH_STOP_GRACE_MS: '2000' });
     try {
       expect(await waitUp(port), run.output()).toBe(true);
-      const added = await addCustomer(port);
       // A form post whose body never arrives is a request in flight that never ends.
       const { businessId } = JSON.parse((await send(port, 'GET', '/__bench/fixture', { host })).text) as {
         businessId: string;
@@ -335,15 +320,6 @@ describe('one running playground', () => {
       expect(await run.exit).toBe(0);
       expect(run.output()).toContain('stopped on SIGTERM');
       hung.destroy();
-      const again = start(port, 'hang');
-      try {
-        expect(await waitUp(port), again.output()).toBe(true);
-        expect(await customersOf(port)).toContain(added);
-        process.kill(again.child.pid!, 'SIGTERM');
-        expect(await again.exit).toBe(0);
-      } finally {
-        killGroup(again.child.pid!);
-      }
     } finally {
       killGroup(run.child.pid!);
     }
@@ -358,35 +334,16 @@ const alive = (pid: number) => {
     return false;
   }
 };
-const clusterPid = (name: string) =>
-  Number(readFileSync(join(dir, `data-${name}`, 'pg', 'postmaster.pid'), 'utf8').split('\n')[0]);
-
-describe('a persistent start outside the launcher', () => {
-  it('is refused before any database exists', async () => {
-    const run = start(await freePort(), 'direct', { BENCH_LAUNCH_ID: '' });
-    try {
-      const outcome = await Promise.race([
-        run.exit,
-        new Promise((r) => setTimeout(() => r('serving'), 30_000)),
-      ]);
-      expect(outcome, run.output()).toBe(1);
-      expect(run.output()).toContain('starts through tools/bench/playground.sh');
-      expect(existsSync(join(dir, 'data-direct', 'pg'))).toBe(false);
-    } finally {
-      killGroup(run.child.pid!);
-    }
-  }, 120_000);
-});
 
 describe('one way to stop', () => {
-  it.each(['SIGHUP', 'SIGINT', 'SIGTERM'] as const)(
+  it.each(['SIGINT', 'SIGTERM'] as const)(
     'a %s goes only through the bench drain, which ends with the database process gone',
     async (signal) => {
       const port = await freePort();
       const run = start(port, `sig-${signal}`);
       try {
         expect(await waitUp(port), run.output()).toBe(true);
-        const pid = clusterPid(`sig-${signal}`);
+        const { pid } = clusterOf(run.child.pid!);
         expect(alive(pid)).toBe(true);
         run.child.kill(signal);
         expect(await run.exit).toBe(0);
@@ -399,28 +356,6 @@ describe('one way to stop', () => {
     240_000,
   );
 
-  it('a stop while the first launch is still starting leaves the database folder and says where it is', async () => {
-    const port = await freePort();
-    // A folder that was there before the launch holds what it held: the stop removes nothing.
-    mkdirSync(join(dir, 'data-early', 'pg'), { recursive: true });
-    writeFileSync(join(dir, 'data-early', 'notes.txt'), 'kept');
-    const run = start(port, 'early');
-    const pidFile = join(dir, 'data-early', 'pg', 'postmaster.pid');
-    try {
-      for (let i = 0; i < 4800 && !existsSync(pidFile); i++) await new Promise((r) => setTimeout(r, 25));
-      expect(existsSync(pidFile), run.output()).toBe(true);
-      const pid = clusterPid('early');
-      run.child.kill('SIGINT');
-      expect(await run.exit).toBe(0);
-      expect(alive(pid)).toBe(false);
-      expect(existsSync(join(dir, 'data-early', 'pg', 'PG_VERSION'))).toBe(true);
-      expect(readFileSync(join(dir, 'data-early', 'notes.txt'), 'utf8')).toBe('kept');
-      expect(run.output()).toContain(`the database folder ${join(dir, 'data-early')} was left in place`);
-    } finally {
-      killGroup(run.child.pid!);
-    }
-  }, 480_000);
-
   it('a Ctrl-C to the whole process group answers the request in flight, then stops the database itself', async () => {
     const port = await freePort();
     const host = `127.0.0.1:${port}`;
@@ -428,7 +363,7 @@ describe('one way to stop', () => {
     const run = start(port, 'group');
     try {
       expect(await waitUp(port), run.output()).toBe(true);
-      const pid = clusterPid('group');
+      const { pid } = clusterOf(run.child.pid!);
       const { scenarios } = JSON.parse((await send(port, 'GET', '/__bench/journeys', { host })).text) as {
         scenarios: { id: string }[];
       };
@@ -452,22 +387,4 @@ describe('one way to stop', () => {
       killGroup(run.child.pid!);
     }
   }, 600_000);
-
-  it('a second signal while the early stop runs is ignored, and the database folder stays after postgres has exited', async () => {
-    const run = start(await freePort(), 'twice');
-    const pidFile = join(dir, 'data-twice', 'pg', 'postmaster.pid');
-    try {
-      for (let i = 0; i < 4800 && !existsSync(pidFile); i++) await new Promise((r) => setTimeout(r, 25));
-      expect(existsSync(pidFile), run.output()).toBe(true);
-      const pid = clusterPid('twice');
-      run.child.kill('SIGINT');
-      run.child.kill('SIGTERM');
-      expect(await run.exit).toBe(0);
-      expect(run.output()).toContain('ignored: the stop is already running');
-      expect(alive(pid)).toBe(false);
-      expect(existsSync(join(dir, 'data-twice', 'pg', 'PG_VERSION'))).toBe(true);
-    } finally {
-      killGroup(run.child.pid!);
-    }
-  }, 240_000);
 });

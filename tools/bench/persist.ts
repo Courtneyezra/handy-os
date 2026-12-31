@@ -8,7 +8,6 @@
  * Without the flag the bench is as before: a fresh cluster each start, removed on stop.
  */
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
-import { registerHooks } from 'node:module';
 import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { Pool } from 'pg';
@@ -31,70 +30,13 @@ const freePort = () =>
     });
   });
 
-type Cluster = { stop: () => Promise<unknown> };
-let starting: { pg: Cluster; startup: Promise<unknown> } | undefined;
-
-/**
- * The library's `stop` waits for the child's `exit` event, which never comes again once postgres has
- * already exited (killed, or crashed before it was ready), so an exited child is not asked to stop.
- */
-const stopCluster = async (pg: Cluster) => {
-  // The library keeps its child in a private field; only its exit state is read.
-  const child = (pg as { process?: { exitCode: number | null; signalCode: string | null } }).process;
-  if (child && (child.exitCode !== null || child.signalCode !== null)) return;
-  await pg.stop();
-};
-let abandoned = false;
-/**
- * Stops the cluster `benchPostgres` has begun and not yet returned: what is mid-start finishes or fails,
- * the server is stopped and has exited when this returns, and nothing starts after it.
- */
-export const stopStartingCluster = async () => {
-  abandoned = true;
-  const cluster = starting;
-  starting = undefined;
-  await cluster?.startup.catch(() => undefined);
-  await (cluster ? stopCluster(cluster.pg).catch(() => undefined) : undefined);
-};
-
-/**
- * The embedded PostgreSQL class, loaded so that the bench's drain is the only thing that stops a cluster.
- * Two swaps apply to this one import. The package's exit-hook library becomes a no-op: on load it hooks
- * SIGHUP, SIGINT and SIGTERM to stop its clusters and exit, beside the drain. And the package's
- * `child_process` spawns every process detached, in its own process group: a terminal's Ctrl-C reaches
- * only node, so postgres is not cut off while the drain is still answering requests, and the drain
- * stops it itself.
- */
-export async function embeddedPostgres() {
-  const hooks = registerHooks({
-    resolve(specifier, context, next) {
-      if (specifier === 'async-exit-hook')
-        return { url: 'data:text/javascript,export default () => {}', shortCircuit: true };
-      if (specifier === 'child_process' && context.parentURL?.includes('/embedded-postgres/'))
-        return { url: DETACHED_SPAWN, shortCircuit: true };
-      return next(specifier, context);
-    },
-  });
-  try {
-    return (await import('embedded-postgres')).default;
-  } finally {
-    hooks.deregister();
-  }
-}
-
-const DETACHED_SPAWN =
-  'data:text/javascript,' +
-  encodeURIComponent(
-    "import cp from 'node:child_process'; export const exec = cp.exec; export const spawn = (command, args, options) => cp.spawn(command, args, { ...options, detached: true });",
-  );
-
 /** As `realPostgres` (@handy-os/db/testing), on a cluster that outlives the process. */
 export async function benchPostgres(databaseName: string) {
   const dir = join(DATA_DIR, 'pg');
   const fresh = !existsSync(join(dir, 'PG_VERSION'));
   mkdirSync(DATA_DIR, { recursive: true });
   const port = await freePort();
-  const EmbeddedPostgres = await embeddedPostgres();
+  const { default: EmbeddedPostgres } = await import('embedded-postgres');
   const pg = new EmbeddedPostgres({
     databaseDir: dir,
     port,
@@ -106,21 +48,12 @@ export async function benchPostgres(databaseName: string) {
     onLog: () => {},
     onError: () => {},
   });
-  const startup = (async () => {
-    if (fresh) await pg.initialise();
-    if (abandoned) throw new Error('stopped before the database started');
-    await pg.start();
-    // A kept folder normally has the database already; one left by a launch that stopped early may not.
-    // A real fault shows at the migrations that follow.
-    if (fresh) await pg.createDatabase(databaseName);
-    else await pg.createDatabase(databaseName).catch(() => undefined);
-  })();
-  starting = { pg, startup };
-  await startup;
+  if (fresh) await pg.initialise();
+  await pg.start();
+  if (fresh) await pg.createDatabase(databaseName);
   const url = `postgres://postgres:fixture-only@127.0.0.1:${port}/${databaseName}`;
   // Main moves between restarts: its new migrations apply to the kept database.
   await runMigrations(url);
-  starting = undefined;
   const applicationPool = new Pool({ connectionString: url, max: 10 });
   const pool = new Pool({ connectionString: url, max: 3 });
   let stopping = false;
@@ -138,7 +71,7 @@ export async function benchPostgres(databaseName: string) {
     close: async () => {
       stopping = true;
       await Promise.all([applicationPool.end(), pool.end()]);
-      await stopCluster(pg);
+      await pg.stop();
     },
   };
 }

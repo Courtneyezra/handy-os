@@ -49,7 +49,7 @@ from production's `HANDY_POSTCODE_LOCATIONS` is: no handyman fits the job, the p
 and the customer is told "We'll come back to you".
 
 `BENCH_PERSIST=1` keeps the synthetic database, objects, chat, complete trace history and inspection
-checkpoints; `server.ts` refuses it unless the playground launcher started it (`pnpm bench:playground`, below), because the launcher alone owns the database's start and stop.
+checkpoints. The playground never sets it.
 See [collector retention](../../packages/telemetry/README.md#collector-retention) for coverage limits.
 Older persisted sessions that predate trace persistence cannot recover old spans.
 Keep exports before discarding the local data directory.
@@ -75,7 +75,8 @@ separate, later change.
 
 It is one process: the launcher builds the page once from the checkout (`vite build`) into its own folder,
 then becomes the bench server, which serves the page on the same port. The folder, `eval-results/playground`
-by default, holds the built page, data and run output.
+by default, holds the built page and run output. The database is the ordinary throwaway bench database: it is
+started for the run and removed when the playground stops, so nothing is kept between runs.
 
 - **One playground per computer** comes from an operating-system file lock (`flock`, so Linux) on one fixed
   per-user file, `~/.handy-playground.lock`. `playground.sh` takes it before anything else exists, so a
@@ -90,10 +91,10 @@ by default, holds the built page, data and run output.
   and, for changes, its own Origin (`reachRefusal`).
 - **Only invented contacts** are stored: webhooks, forms and staff writers check the same `+447700900xxx` list with
   no emails, and **New customer** hands out numbers from that range only.
-- **Shutdown** is a clean stop of the process's own database. There is no wrapper: SIGTERM, SIGINT or
-  SIGHUP reaches the server, which stops taking requests, answers the ones it admitted (a connection with
+- **Shutdown** is a clean stop of the process's own database. There is no wrapper: SIGTERM or SIGINT
+  reaches the server, which stops taking requests, answers the ones it admitted (a connection with
   an unfinished answer is kept, and one still open after 5 minutes is ended), runs the drain, closes the
-  database and exits 0. It is a foreground process: Ctrl-C is the one way to stop it, through that drain. The embedded database's own exit hooks are never loaded (`embeddedPostgres`), and a stop before the first launch has recorded its chat record leaves the database folder in place and logs its path; the next launch reuses it or refuses by that path, and nothing removes it. It also stops itself after 2 hours with
+  database and exits 0. It is a foreground process: Ctrl-C is the one way to stop it, through that drain. It also stops itself after 2 hours with
   no request that does something (the page's own polling does not count).
 - **No credential** reaches it: the launcher starts every process (page build, server) with a few
   shell variables and the bench settings only (`playgroundEnv`), and the scripted server loads no key file.

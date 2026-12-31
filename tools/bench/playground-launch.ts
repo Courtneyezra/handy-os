@@ -3,7 +3,7 @@
  *   pnpm bench:playground [--port 4396]
  * Run by playground.sh under an operating-system lock this very process holds until it ends. The
  * launcher prepares its own marked folder, builds the page once into it, then becomes the bench
- * server: one process answers, drains on SIGTERM, SIGINT or SIGHUP, and frees the lock. It plays
+ * server: one process answers, drains on SIGTERM or SIGINT, and frees the lock. It plays
  * scripted journeys only: no model key reaches it.
  */
 import { execFileSync } from 'node:child_process';
@@ -33,8 +33,6 @@ const modified = git('status', '--porcelain') !== '';
 const launchId = randomUUID();
 const settings = {
   BENCH_PLAYGROUND: '1',
-  BENCH_PERSIST: '1',
-  BENCH_DATA_DIR: join(folder, 'data'),
   BENCH_OUT_DIR: join(folder, 'out'),
   BENCH_WEB_DIR: join(folder, 'web'),
   BENCH_COMMIT: commit,

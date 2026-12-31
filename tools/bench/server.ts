@@ -41,7 +41,7 @@ import {
   type JourneyInspection,
 } from '../conversations/inspection';
 import { benchClient, guardedDescribe, guardedTranscribe, type BenchAccounting } from './model-client';
-import { STOP_SIGNALS, drainBench, startBenchDatabase } from './shutdown';
+import { drainBench, startBenchDatabase } from './shutdown';
 import { tracedDeskPass, tracedQueue } from './traced-queue';
 import { journeyScenarios, playScriptedJourney } from './journeys';
 import { casesRoute } from './cases-route';
@@ -65,15 +65,7 @@ import {
   STALL_WATCH_INTERVAL_MS,
   watchCustomerWaiting,
 } from '@handy-os/worker';
-import {
-  PERSIST,
-  DATA_DIR,
-  benchPostgres,
-  stopStartingCluster,
-  chatFile,
-  persistentObjectStore,
-  uploadsMap,
-} from './persist';
+import { PERSIST, DATA_DIR, benchPostgres, chatFile, persistentObjectStore, uploadsMap } from './persist';
 import { benchLocatePostcode } from './postcodes';
 import { loadEvalCredentials, redact } from '../v1/eval-evidence';
 import {
@@ -201,12 +193,6 @@ const client: ModelClient = SCRIPTED
     }
   : benchClient(modelLayer(), guard, keep, accounting);
 
-// A kept database is started, stopped and refused only by the launcher, which owns the whole stop (the page
-// build, the lock and the drain): a start that did not come through it would leave its database running on
-// any error before the drain is registered.
-if (PERSIST && !process.env.BENCH_LAUNCH_ID)
-  throw new Error('the persistent bench starts through tools/bench/playground.sh (pnpm bench:playground)');
-
 // ---- database and seed -------------------------------------------------------------------------
 // With BENCH_PERSIST=1 the cluster, the files and the chat page's record outlive the process
 // (./persist.ts), and a restart against a kept database re-seeds nothing.
@@ -249,28 +235,9 @@ function saveChat(now = false) {
     now,
   );
 }
-// Until the whole bench is up, a stop has only the database to close; it is the same close the drain ends with.
-const up: { database?: { close: () => Promise<unknown> } } = {};
-let stoppingEarly = false;
-const stopEarly = (signal: string) => {
-  if (stoppingEarly) return log(`${signal} ignored: the stop is already running`);
-  stoppingEarly = true;
-  // The database folder is never removed here: after postgres has exited, a launch that stopped before its
-  // chat record was written says where the folder is, and the next launch reuses it or refuses by that path.
-  void (up.database ? up.database.close() : stopStartingCluster())
-    .catch(() => undefined)
-    .finally(() => {
-      if (PERSIST && existsSync(DATA_DIR) && !existsSync(join(DATA_DIR, 'chat.json')))
-        log(`stopped before the first chat record: the database folder ${DATA_DIR} was left in place`);
-      process.exit(process.exitCode ?? 0);
-    });
-};
-const earlyHandlers = STOP_SIGNALS.map((signal) => [signal, () => stopEarly(signal)] as const);
-for (const [signal, handler] of earlyHandlers) process.on(signal, handler);
 const database = await startBenchDatabase(async () =>
   PERSIST ? benchPostgres('handy_bench') : realPostgres('handy_bench'),
 );
-up.database = database;
 const kept = PERSIST && !(database as { fresh?: boolean }).fresh ? chat.load() : null;
 if (PERSIST && !(database as { fresh?: boolean }).fresh && !kept)
   throw new Error(`a kept database without its chat record: remove ${DATA_DIR} to start afresh`);
@@ -869,7 +836,7 @@ const afterRequests = async (stopIt: () => Promise<unknown>) => {
   await stopIt();
 };
 const stop = async (signal: string) => {
-  if (accounting.stopping || stoppingEarly) return log(`${signal} ignored: the stop is already running`);
+  if (accounting.stopping) return log(`${signal} ignored: the stop is already running`);
   await drainBench(
     accounting,
     [
@@ -885,8 +852,7 @@ const stop = async (signal: string) => {
   await database.close();
   process.exit(process.exitCode ?? 0);
 };
-for (const [signal, handler] of earlyHandlers) process.removeListener(signal, handler);
-for (const signal of STOP_SIGNALS) {
+for (const signal of ['SIGINT', 'SIGTERM'] as const) {
   process.on(signal, () => {
     void stop(signal);
   });
