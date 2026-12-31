@@ -1,6 +1,14 @@
 /** The playground's rules, from the captain's acceptance list for the private playground (HAO-1855 plan). */
 import { execFileSync, spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { createServer as createHttpServer } from 'node:http';
 import { createServer } from 'node:net';
@@ -16,6 +24,8 @@ import {
   reachRefusal,
   claimPort,
   playgroundEnv,
+  claimFolder,
+  OWNER_MARK,
 } from './playground';
 
 const git = (cwd: string, ...args: string[]) =>
@@ -169,11 +179,11 @@ describe('the real launcher, started and stopped', () => {
     const env: NodeJS.ProcessEnv = { ...process.env, HOME: dir };
     for (const name of LIVE_PROVIDER_VARIABLES) delete env[name];
     const launch = (onPort = port, folder = join(dir, 'pg'), more: NodeJS.ProcessEnv = {}) =>
-      spawn(
-        join(root, 'node_modules', '.bin', 'tsx'),
-        ['tools/bench/playground-launch.ts', '--port', String(onPort), '--folder', folder],
-        { cwd: root, env: { ...env, ...more }, detached: true },
-      );
+      spawn('sh', ['tools/bench/playground.sh', '--port', String(onPort), '--folder', folder], {
+        cwd: root,
+        env: { ...env, ...more },
+        detached: true,
+      });
     const output: string[] = [];
     const child = launch();
     child.stdout!.on('data', (chunk) => output.push(String(chunk)));
@@ -208,16 +218,35 @@ describe('the real launcher, started and stopped', () => {
       const after = (await (await fetch(`${origin}/__bench/state`)).json()) as { customers: string[] };
       expect(after.customers).toContain(phone);
       // The lock is one per computer, so a launch on another port and in another folder is refused too, before it prepares anything.
-      // A lock marker inherited from the launch's own parent does not skip the lock, whatever it names.
-      const forged = `${join(dir, '.handy-playground.lock')}:${process.pid}`;
-      const second = launch(port + 1, join(dir, 'other'), { BENCH_LOCKED_BY: forged });
+      const second = launch(port + 1, join(dir, 'other'));
       const secondOutput: string[] = [];
       second.stderr!.on('data', (chunk) => secondOutput.push(String(chunk)));
       expect(await new Promise((resolve) => second.on('exit', resolve))).not.toBe(0);
       expect(secondOutput.join('')).toContain('a playground is already running');
+      expect(existsSync(join(dir, 'other'))).toBe(false);
+      // The pid started is the server's (flock -F execs in place): a signal to it reaches the drain, and the lock goes with it.
       process.kill(child.pid!, 'SIGTERM');
       expect(await exit).toBe(0);
       await expect(fetch(`${origin}/__bench/fixture`)).rejects.toThrow();
+      // Saved and reopened: the same folder starts again with the customer it kept, and stops on SIGHUP.
+      const output2: string[] = [];
+      const again = launch();
+      again.stdout!.on('data', (chunk) => output2.push(String(chunk)));
+      const exit2 = new Promise<number | null>((resolve) => again.on('exit', resolve));
+      try {
+        for (let i = 0; i < 2800 && !output2.join('').includes('playground: '); i++)
+          await new Promise((r) => setTimeout(r, 500));
+        const kept = (await (await fetch(`${origin}/__bench/state`)).json()) as { customers: string[] };
+        expect(kept.customers).toContain(phone);
+        process.kill(again.pid!, 'SIGHUP');
+        expect(await exit2).toBe(0);
+      } finally {
+        try {
+          process.kill(-again.pid!, 'SIGKILL');
+        } catch {
+          // already gone
+        }
+      }
       // Nothing in the checkout was checked out, reset, cleaned or written.
       expect(git(root, 'status', '--porcelain')).toBe(before);
       expect(git(root, 'rev-parse', 'HEAD')).toBe(commit);
@@ -241,9 +270,13 @@ describe('the launcher without its own server', () => {
     for (const name of LIVE_PROVIDER_VARIABLES) delete env[name];
     const output: string[] = [];
     const child = spawn(
-      join(root, 'node_modules', '.bin', 'tsx'),
-      ['tools/bench/playground-launch.ts', '--port', String(port), '--folder', join(tmp(), 'pg')],
-      { cwd: root, env, detached: true },
+      'sh',
+      ['tools/bench/playground.sh', '--port', String(port), '--folder', join(tmp(), 'pg')],
+      {
+        cwd: root,
+        env,
+        detached: true,
+      },
     );
     child.stdout.on('data', (chunk) => output.push(String(chunk)));
     child.stderr.on('data', (chunk) => output.push(String(chunk)));
@@ -277,4 +310,88 @@ describe('the playground build', () => {
       delete process.env.BENCH_WEB_DIR;
     }
   });
+});
+
+describe('the folder the playground builds in', () => {
+  const checkout = resolve(import.meta.dirname, '..', '..');
+  it('creates and marks a new folder, and reuses one it marked', () => {
+    const folder = join(tmp(), 'a', 'pg');
+    expect(claimFolder(folder, checkout)).toBe(folder);
+    expect(existsSync(join(folder, OWNER_MARK))).toBe(true);
+    expect(claimFolder(folder, checkout)).toBe(folder);
+  });
+  it('refuses an existing folder it did not make, and leaves every file in it', () => {
+    const folder = tmp();
+    writeFileSync(join(folder, 'notes.txt'), 'mine');
+    mkdirSync(join(folder, 'web'));
+    expect(() => claimFolder(folder, checkout)).toThrow('was not made by the playground');
+    expect(readdirSync(folder).sort()).toEqual(['notes.txt', 'web']);
+    expect(readFileSync(join(folder, 'notes.txt'), 'utf8')).toBe('mine');
+  });
+  it('refuses the checkout and a folder that holds it', () => {
+    expect(() => claimFolder(checkout, checkout)).toThrow('is or holds the checkout');
+    expect(() => claimFolder(dirname(checkout), checkout)).toThrow('is or holds the checkout');
+  });
+  it('refuses a link inside its folder, so the build never empties anything outside it', () => {
+    const outside = tmp();
+    writeFileSync(join(outside, 'keep.txt'), 'x');
+    const folder = join(tmp(), 'pg');
+    claimFolder(folder, checkout);
+    symlinkSync(outside, join(folder, 'web'));
+    expect(() => claimFolder(folder, checkout)).toThrow('is a link');
+    expect(readdirSync(outside)).toEqual(['keep.txt']);
+  });
+});
+
+describe('the launcher before anything exists', () => {
+  const root = resolve(import.meta.dirname, '..', '..');
+  const freePort = () =>
+    new Promise<number>((done) => {
+      const probe = createServer().listen(0, '127.0.0.1', () => {
+        const { port } = probe.address() as { port: number };
+        probe.close(() => done(port));
+      });
+    });
+  const run = (home: string, folder: string, more: NodeJS.ProcessEnv = {}, port = 4396) => {
+    const env: NodeJS.ProcessEnv = { ...process.env, HOME: home, ...more };
+    for (const name of LIVE_PROVIDER_VARIABLES) delete env[name];
+    return spawn('sh', ['tools/bench/playground.sh', '--port', String(port), '--folder', folder], {
+      cwd: root,
+      env,
+      detached: true,
+    });
+  };
+  it('refuses while another process holds the lock, creates nothing, and exits 75', async () => {
+    const home = tmp();
+    const holder = spawn('flock', ['-n', join(home, '.handy-playground.lock'), 'sleep', '600'], {
+      detached: true,
+    });
+    try {
+      await new Promise((r) => setTimeout(r, 1000));
+      const folder = join(home, 'pg');
+      const output: string[] = [];
+      const second = run(home, folder);
+      second.stderr!.on('data', (chunk) => output.push(String(chunk)));
+      expect(await new Promise((done) => second.on('exit', done))).toBe(75);
+      expect(output.join('')).toContain('a playground is already running');
+      expect(readdirSync(home)).toEqual(['.handy-playground.lock']);
+    } finally {
+      process.kill(-holder.pid!, 'SIGKILL');
+    }
+  });
+  it('fails clearly, and exits, when the server is not ready in time', async () => {
+    const output: string[] = [];
+    const child = run(tmp(), join(tmp(), 'pg'), { BENCH_READY_TIMEOUT_MS: '1' }, await freePort());
+    child.stderr!.on('data', (chunk) => output.push(String(chunk)));
+    try {
+      expect(await new Promise((done) => child.on('exit', done))).toBe(1);
+      expect(output.join('')).toContain('did not become ready within');
+    } finally {
+      try {
+        process.kill(-child.pid!, 'SIGKILL');
+      } catch {
+        // already gone
+      }
+    }
+  }, 600_000);
 });

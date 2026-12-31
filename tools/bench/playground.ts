@@ -3,10 +3,19 @@
  * holds, when it stops for idleness, which checkout it runs and which page it serves. The launcher
  * (playground-launch.ts) and the bench server use them.
  */
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { getRequestListener } from '@hono/node-server';
-import { extname, resolve, sep } from 'node:path';
+import { extname, join, resolve, sep } from 'node:path';
 
 export const IDLE_STOP_MS = 2 * 60 * 60 * 1000;
 
@@ -134,4 +143,31 @@ export function builtPage(dir: string, pathname: string): Response | null {
   return new Response(readFileSync(file), {
     headers: { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream' },
   });
+}
+
+/** The file that says a folder was made by the playground, and so may be built into and emptied. */
+export const OWNER_MARK = '.handy-playground-owned';
+/**
+ * The folder the playground builds, keeps its data and writes its evidence in. It creates and marks a
+ * new one itself. An existing folder without the mark is refused and never touched, and so is one that
+ * is or holds the checkout, so nothing the playground empties can lie outside a folder it made. Returns
+ * the folder's real path.
+ */
+export function claimFolder(wanted: string, checkout: string): string {
+  const folder = resolve(wanted);
+  if (!existsSync(folder)) {
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, OWNER_MARK), 'made by the Handy playground\n');
+    return realpathSync(folder);
+  }
+  const repo = realpathSync(checkout);
+  const real = realpathSync(folder);
+  if (real === repo || repo.startsWith(real + sep))
+    throw new Error(`${folder} is or holds the checkout; choose another --folder`);
+  if (!lstatSync(folder).isDirectory() || !existsSync(join(real, OWNER_MARK)))
+    throw new Error(`${folder} exists and was not made by the playground; it is left untouched`);
+  for (const name of readdirSync(real))
+    if (lstatSync(join(real, name)).isSymbolicLink())
+      throw new Error(`${join(real, name)} is a link; the playground builds only inside its own folder`);
+  return real;
 }

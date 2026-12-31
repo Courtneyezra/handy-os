@@ -73,21 +73,27 @@ It plays scripted journeys only. No model key reaches it, and the server refuses
 provider is configured, naming it ([`playground.ts`](playground.ts) `liveProviderIn`). Live paid turns are a
 separate, later change.
 
-It is one process: the page is built once from the checkout (`vite build`), and the bench server serves it on
-the same port. The built page, data and run output live under `eval-results/playground`.
+It is one process: the launcher builds the page once from the checkout (`vite build`) into its own folder,
+then becomes the bench server, which serves the page on the same port. The folder, `eval-results/playground`
+by default, holds the built page, data and run output.
 
 - **One playground per computer** comes from an operating-system file lock (`flock`, so Linux) on one fixed
-  per-user file, `~/.handy-playground.lock`, wherever the launch comes from. The launcher
-  takes it before it prepares anything, holds it for the process's life and the system releases it on exit,
-  whatever port or folder a second launch names; it fails saying one is already running. The server also
-  binds its port exclusively (`claimPort`) before it touches any data.
+  per-user file, `~/.handy-playground.lock`. `playground.sh` takes it before anything else exists, so a
+  refused launch (exit 75, "already running") creates no folder, and then runs the launcher in the same
+  process, so the server itself holds the lock until it exits, whatever port or folder a second launch
+  names. No marker from a parent is trusted. The server also binds its port exclusively (`claimPort`)
+  before it touches any data.
+- **Owned output**: the playground creates its folder and marks it (`claimFolder`). It refuses, and never
+  clears, an existing folder without the mark, one that is or holds the checkout, or one holding a link,
+  so the build's emptying of its own `web` folder can reach nothing else.
 - **Loopback only**: the server refuses a `BENCH_HOST` other than `127.0.0.1`, and answers only its own Host
   and, for changes, its own Origin (`reachRefusal`).
 - **Only invented contacts** are stored: webhooks, forms and staff writers check the same `+447700900xxx` list with
   no emails, and **New customer** hands out numbers from that range only.
-- **Shutdown** is a clean stop of the process's own database: the server stops taking requests, answers
-  the ones it admitted (a connection still open after 5 minutes is ended), the drain runs, then the
-  database closes and the process exits 0. Nothing is ever killed. It also stops itself after 2 hours with
+- **Shutdown** is a clean stop of the process's own database. There is no wrapper: SIGTERM, SIGINT or
+  SIGHUP reaches the server, which stops taking requests, answers the ones it admitted (a connection with
+  an unfinished answer is kept, and one still open after 5 minutes is ended), runs the drain, closes the
+  database and exits 0. The launcher fails clearly if the server is not ready within 3 minutes. It also stops itself after 2 hours with
   no request that does something (the page's own polling does not count).
 - **No credential** reaches it: the launcher starts every process (page build, server) with a few
   shell variables and the bench settings only (`playgroundEnv`), and the scripted server loads no key file.
