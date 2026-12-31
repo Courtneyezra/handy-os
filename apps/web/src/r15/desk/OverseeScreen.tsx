@@ -9,7 +9,8 @@ import {
   overseeCounts,
   type OverseeFilter,
 } from './oversee';
-import type { ScreenView } from '@handy-os/contracts';
+import type { OverseeWork, ScreenView } from '@handy-os/contracts';
+import { OverseeWorkPanel } from './OverseeWorkPanel';
 
 const BAND: HeadlineProps = {
   label: 'Desk · Oversee',
@@ -24,7 +25,16 @@ const STATE_WORD = { open: 'Open', held: 'Taken', waiting: 'Waiting', closed: 'C
  * Desk Oversee: every commitment of the business with its holder, due time, next step and closing
  * proof, under four filters. Cards sit in two columns and fall to one on a phone.
  */
-export function OverseeScreen({ view, initial = 'all' }: { view: ScreenView; initial?: OverseeFilter }) {
+export function OverseeScreen({
+  view,
+  work,
+  initial = 'all',
+}: {
+  view: ScreenView;
+  work?: OverseeWork;
+  initial?: OverseeFilter;
+}) {
+  const [tab, setTab] = useState<'work' | 'commitments'>(work ? 'work' : 'commitments');
   const [filter, setFilter] = useState<OverseeFilter>(initial);
   const counts = overseeCounts(view);
   const cards = overseeCards(view, filter);
@@ -32,39 +42,58 @@ export function OverseeScreen({ view, initial = 'all' }: { view: ScreenView; ini
     <div className="r15d-frame" data-screen="desk-oversee">
       <BandFrame headline={BAND}>
         <div className="r15d-main">
-          <div className="r15d-filters" role="group" aria-label="Filter commitments">
-            {OVERSEE_FILTERS.map((name) => (
-              <PillButton
-                key={name}
-                ghost={filter !== name}
-                pressed={filter === name}
-                onClick={() => setFilter(name)}
-              >
-                {`${OVERSEE_FILTER_LABELS[name]} ${counts[name]}`}
+          {work ? (
+            <div className="r15d-filters" role="group" aria-label="Oversee view">
+              <PillButton ghost={tab !== 'work'} pressed={tab === 'work'} onClick={() => setTab('work')}>
+                Work by skill
               </PillButton>
-            ))}
-          </div>
-          {cards.length ? (
-            <ul className="r15d-subjects r15d-oversee" aria-label="Commitments">
-              {cards.map((o) => (
-                <li key={o.id} className="bk-card r15d-card" aria-label={o.title}>
-                  <div className="r15d-head">
-                    <div>
-                      <div className="bk-eyebrow">{o.kindLabel}</div>
-                      <h2 className="bk-title">{o.title}</h2>
-                    </div>
-                    <span className={`r15d-state r15d-state-${o.state}`}>{STATE_WORD[o.state]}</span>
-                  </div>
-                  <Fields o={o} />
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <section className="bk-card r15d-card" aria-label="Nothing here">
-              <h2 className="bk-title">Nothing here</h2>
-              <p className="r15d-meta">No commitment is under this filter.</p>
-            </section>
-          )}
+              <PillButton
+                ghost={tab !== 'commitments'}
+                pressed={tab === 'commitments'}
+                onClick={() => setTab('commitments')}
+              >
+                Commitments
+              </PillButton>
+            </div>
+          ) : null}
+          {work && tab === 'work' ? <OverseeWorkPanel work={work} /> : null}
+          {tab === 'commitments' ? (
+            <>
+              <div className="r15d-filters" role="group" aria-label="Filter commitments">
+                {OVERSEE_FILTERS.map((name) => (
+                  <PillButton
+                    key={name}
+                    ghost={filter !== name}
+                    pressed={filter === name}
+                    onClick={() => setFilter(name)}
+                  >
+                    {`${OVERSEE_FILTER_LABELS[name]} ${counts[name]}`}
+                  </PillButton>
+                ))}
+              </div>
+              {cards.length ? (
+                <ul className="r15d-subjects r15d-oversee" aria-label="Commitments">
+                  {cards.map((o) => (
+                    <li key={o.id} className="bk-card r15d-card" aria-label={o.title}>
+                      <div className="r15d-head">
+                        <div>
+                          <div className="bk-eyebrow">{o.kindLabel}</div>
+                          <h2 className="bk-title">{o.title}</h2>
+                        </div>
+                        <span className={`r15d-state r15d-state-${o.state}`}>{STATE_WORD[o.state]}</span>
+                      </div>
+                      <Fields o={o} />
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <section className="bk-card r15d-card" aria-label="Nothing here">
+                  <h2 className="bk-title">Nothing here</h2>
+                  <p className="r15d-meta">No commitment is under this filter.</p>
+                </section>
+              )}
+            </>
+          ) : null}
         </div>
       </BandFrame>
     </div>

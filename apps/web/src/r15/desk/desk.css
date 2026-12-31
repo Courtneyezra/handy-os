@@ -256,3 +256,86 @@
     align-items: flex-start;
   }
 }
+.r15d-ow {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+.r15d-ow-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.r15d-ow-tools input {
+  flex: 1 1 220px;
+}
+.r15d-ow-panes {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+  gap: 14px;
+  align-items: start;
+}
+.r15d-ow-list,
+.r15d-ow-rows {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.r15d-ow-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.r15d-ow-row {
+  color: var(--slate-900);
+  font: inherit;
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  text-align: left;
+  cursor: pointer;
+}
+.r15d-ow-row[aria-pressed='true'] {
+  outline: 2px solid var(--amber-400);
+}
+.r15d-ow-back {
+  display: none;
+  justify-self: start;
+}
+.r15d-ow-stages {
+  display: flex;
+  gap: 6px;
+  list-style: none;
+  margin: 8px 0;
+  padding: 0;
+}
+.r15d-ow-stages li {
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--slate-100);
+  color: var(--slate-500);
+  font-size: 13px;
+}
+.r15d-ow-stages li[aria-current='step'] {
+  background: var(--amber-100);
+  color: var(--amber-800);
+  font-weight: 600;
+}
+.r15d-ow-chat,
+.r15d-ow-steps {
+  margin: 8px 0;
+  padding-left: 18px;
+  font-size: 13.5px;
+}
+@container (max-width: 760px) {
+  .r15d-ow-panes {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .r15d-ow[data-pane='list'] .r15d-ow-detail,
+  .r15d-ow[data-pane='detail'] .r15d-ow-list {
+    display: none;
+  }
+  .r15d-ow-back {
+    display: inline-block;
+  }
+}
