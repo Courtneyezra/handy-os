@@ -25,6 +25,7 @@ import {
   claimPort,
   playgroundEnv,
   claimFolder,
+  buildPaths,
   OWNER_MARK,
 } from './playground';
 
@@ -178,7 +179,7 @@ describe('the real launcher, started and stopped', () => {
     });
     const env: NodeJS.ProcessEnv = { ...process.env, HOME: dir };
     for (const name of LIVE_PROVIDER_VARIABLES) delete env[name];
-    const launch = (onPort = port, folder = join(dir, 'pg'), more: NodeJS.ProcessEnv = {}) =>
+    const launch = (onPort = port, folder = join(dir, 'pg with space'), more: NodeJS.ProcessEnv = {}) =>
       spawn('sh', ['tools/bench/playground.sh', '--port', String(onPort), '--folder', folder], {
         cwd: root,
         env: { ...env, ...more },
@@ -196,6 +197,9 @@ describe('the real launcher, started and stopped', () => {
       expect(output.join('')).toContain(
         `at ${commit.slice(0, 9)}${modified ? ' with local changes' : ''} on ${origin}/chat/`,
       );
+      // A folder name with a space stays one folder: the page is built in it and nothing is written beside it.
+      expect(existsSync(join(dir, 'pg with space', 'web', 'chat', 'index.html'))).toBe(true);
+      expect(readdirSync(dir).filter((name) => name.includes('%'))).toEqual([]);
       const page = await (await fetch(`${origin}/chat/`)).text();
       expect(page).toMatch(/<script[^>]+src="\/assets\//);
       const state = (await (await fetch(`${origin}/__bench/state`)).json()) as {
@@ -296,7 +300,7 @@ describe('the launcher without its own server', () => {
 
 describe('the playground build', () => {
   it('writes only inside the playground folder, cache included', async () => {
-    const folder = join(tmp(), 'owned');
+    const folder = claimFolder(join(tmp(), 'owned with space'), resolve(import.meta.dirname, '..', '..'));
     process.env.BENCH_WEB_DIR = join(folder, 'web');
     vi.resetModules();
     try {
@@ -309,6 +313,11 @@ describe('the playground build', () => {
     } finally {
       delete process.env.BENCH_WEB_DIR;
     }
+  });
+  it('refuses a build folder the playground did not mark, so nothing outside it is emptied', () => {
+    const unmarked = tmp();
+    expect(() => buildPaths(join(unmarked, 'web'))).toThrow('was not made by the playground');
+    expect(readdirSync(unmarked)).toEqual([]);
   });
 });
 
@@ -343,6 +352,15 @@ describe('the folder the playground builds in', () => {
   });
 });
 
+/** The command lines of any process still running a database from this folder. */
+const clusterProcesses = (folder: string) => {
+  try {
+    return execFileSync('pgrep', ['-af', join(folder, 'data', 'pg')], { encoding: 'utf8' }).trim();
+  } catch {
+    return '';
+  }
+};
+
 describe('the launcher before anything exists', () => {
   const root = resolve(import.meta.dirname, '..', '..');
   const freePort = () =>
@@ -354,7 +372,7 @@ describe('the launcher before anything exists', () => {
     });
   const run = (home: string, folder: string, more: NodeJS.ProcessEnv = {}, port = 4396) => {
     const env: NodeJS.ProcessEnv = { ...process.env, HOME: home, ...more };
-    for (const name of LIVE_PROVIDER_VARIABLES) delete env[name];
+    for (const name of LIVE_PROVIDER_VARIABLES) if (!(name in more)) delete env[name];
     return spawn('sh', ['tools/bench/playground.sh', '--port', String(port), '--folder', folder], {
       cwd: root,
       env,
@@ -379,13 +397,43 @@ describe('the launcher before anything exists', () => {
       process.kill(-holder.pid!, 'SIGKILL');
     }
   });
+  it('hands the server an environment with no credential of the caller, and what it needs', async () => {
+    const home = tmp();
+    const stubs = tmp();
+    const seen = join(home, 'seen.txt');
+    writeFileSync(join(stubs, 'node'), `#!/bin/sh\nenv > "${seen}"\n`, { mode: 0o755 });
+    const child = run(home, join(home, 'pg'), {
+      PATH: `${stubs}:${process.env.PATH}`,
+      OPENROUTER_API_KEY: 'sk-or-caller',
+      GITHUB_TOKEN: 'ghp-caller',
+      RAILWAY_TOKEN: 'rw-caller',
+      TERM: 'xterm',
+      LANG: 'C.UTF-8',
+    });
+    expect(await new Promise((done) => child.on('exit', done))).toBe(0);
+    const names = readFileSync(seen, 'utf8')
+      .split('\n')
+      .filter(Boolean)
+      .map((line) => line.split('=')[0] ?? '');
+    // The shell the stub runs in adds its own bookkeeping variables; everything else is the allowlist.
+    expect(names.filter((n) => !['PWD', 'OLDPWD', 'SHLVL', '_'].includes(n)).sort()).toEqual([
+      'HOME',
+      'LANG',
+      'PATH',
+      'TERM',
+    ]);
+  });
   it('fails clearly, and exits, when the server is not ready in time', async () => {
     const output: string[] = [];
-    const child = run(tmp(), join(tmp(), 'pg'), { BENCH_READY_TIMEOUT_MS: '1' }, await freePort());
+    const home = tmp();
+    const folder = join(home, 'pg');
+    const child = run(home, folder, { BENCH_READY_TIMEOUT_MS: '1' }, await freePort());
     child.stderr!.on('data', (chunk) => output.push(String(chunk)));
     try {
       expect(await new Promise((done) => child.on('exit', done))).toBe(1);
       expect(output.join('')).toContain('did not become ready within');
+      // The stop that follows closes what had begun: no database process of this folder is left.
+      expect(clusterProcesses(folder)).toBe('');
     } finally {
       try {
         process.kill(-child.pid!, 'SIGKILL');

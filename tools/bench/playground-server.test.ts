@@ -1,6 +1,6 @@
 /** The scripted playground's guarantees, played against the real server process: one instance by the port bind, loopback only, synthetic data only, private reach, a shutdown that always ends. */
 import { spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { request as httpRequest } from 'node:http';
 import { createServer, connect } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -32,7 +32,7 @@ const killGroup = (pid: number) => {
 
 function start(port: number, name: string, extra: Record<string, string> = {}) {
   const output: string[] = [];
-  const child = spawn(join(root, 'node_modules', '.bin', 'tsx'), ['tools/bench/server.ts'], {
+  const child = spawn(process.execPath, ['--import', 'tsx', 'tools/bench/server.ts'], {
     cwd: root,
     detached: true,
     env: {
@@ -340,4 +340,52 @@ describe('one running playground', () => {
       killGroup(run.child.pid!);
     }
   }, 600_000);
+});
+
+const alive = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+const clusterPid = (name: string) =>
+  Number(readFileSync(join(dir, `data-${name}`, 'pg', 'postmaster.pid'), 'utf8').split('\n')[0]);
+
+describe('one way to stop', () => {
+  it.each(['SIGHUP', 'SIGINT', 'SIGTERM'] as const)(
+    'a %s goes only through the bench drain, which ends with the database process gone',
+    async (signal) => {
+      const port = await freePort();
+      const run = start(port, `sig-${signal}`);
+      try {
+        expect(await waitUp(port), run.output()).toBe(true);
+        const pid = clusterPid(`sig-${signal}`);
+        expect(alive(pid)).toBe(true);
+        run.child.kill(signal);
+        expect(await run.exit).toBe(0);
+        expect(run.output()).toContain(`stopped on ${signal}`);
+        expect(alive(pid)).toBe(false);
+      } finally {
+        killGroup(run.child.pid!);
+      }
+    },
+    240_000,
+  );
+
+  it('a stop while the database is still starting leaves no database process', async () => {
+    const run = start(await freePort(), 'early');
+    const pidFile = join(dir, 'data-early', 'pg', 'postmaster.pid');
+    try {
+      for (let i = 0; i < 4800 && !existsSync(pidFile); i++) await new Promise((r) => setTimeout(r, 25));
+      expect(existsSync(pidFile), run.output()).toBe(true);
+      const pid = clusterPid('early');
+      run.child.kill('SIGTERM');
+      await run.exit;
+      expect(alive(pid)).toBe(false);
+    } finally {
+      killGroup(run.child.pid!);
+    }
+  }, 240_000);
 });

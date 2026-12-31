@@ -59,7 +59,9 @@ Object.assign(process.env, cleanEnv(settings));
 process.argv.splice(2);
 const stalled = setTimeout(() => {
   console.error(`playground: the server did not become ready within ${readyMs / 1000} seconds`);
-  process.exit(1);
+  // The server's own stop closes its database before the process ends and frees the lock.
+  process.exitCode = 1;
+  process.kill(process.pid, 'SIGTERM');
 }, readyMs);
 await import('./server.ts');
 const answered = await fetch(`http://${host}:${port}/__bench/fixture`, {

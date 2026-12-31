@@ -41,7 +41,7 @@ import {
   type JourneyInspection,
 } from '../conversations/inspection';
 import { benchClient, guardedDescribe, guardedTranscribe, type BenchAccounting } from './model-client';
-import { drainBench, startBenchDatabase } from './shutdown';
+import { STOP_SIGNALS, drainBench, startBenchDatabase } from './shutdown';
 import { tracedDeskPass, tracedQueue } from './traced-queue';
 import { journeyScenarios, playScriptedJourney } from './journeys';
 import { casesRoute } from './cases-route';
@@ -65,7 +65,15 @@ import {
   STALL_WATCH_INTERVAL_MS,
   watchCustomerWaiting,
 } from '@handy-os/worker';
-import { PERSIST, DATA_DIR, benchPostgres, chatFile, persistentObjectStore, uploadsMap } from './persist';
+import {
+  PERSIST,
+  DATA_DIR,
+  benchPostgres,
+  stopStartingCluster,
+  chatFile,
+  persistentObjectStore,
+  uploadsMap,
+} from './persist';
 import { benchLocatePostcode } from './postcodes';
 import { loadEvalCredentials, redact } from '../v1/eval-evidence';
 import {
@@ -235,9 +243,18 @@ function saveChat(now = false) {
     now,
   );
 }
+// Until the whole bench is up, a stop has only the database to close; it is the same close the drain ends with.
+const up: { database?: { close: () => Promise<unknown> } } = {};
+const stopEarly = () => {
+  void (up.database ? up.database.close() : stopStartingCluster())
+    .catch(() => undefined)
+    .finally(() => process.exit(process.exitCode ?? 0));
+};
+for (const signal of STOP_SIGNALS) process.on(signal, stopEarly);
 const database = await startBenchDatabase(async () =>
   PERSIST ? benchPostgres('handy_bench') : realPostgres('handy_bench'),
 );
+up.database = database;
 const kept = PERSIST && !(database as { fresh?: boolean }).fresh ? chat.load() : null;
 if (PERSIST && !(database as { fresh?: boolean }).fresh && !kept)
   throw new Error(`a kept database without its chat record: remove ${DATA_DIR} to start afresh`);
@@ -850,8 +867,11 @@ const stop = async (signal: string) => {
   log(`stopped on ${signal}`);
   saveChat(true);
   await database.close();
-  process.exit(0);
+  process.exit(process.exitCode ?? 0);
 };
-process.on('SIGTERM', () => void stop('SIGTERM'));
-process.on('SIGINT', () => void stop('SIGINT'));
-process.on('SIGHUP', () => void stop('SIGHUP'));
+for (const signal of STOP_SIGNALS) {
+  process.removeListener(signal, stopEarly);
+  process.on(signal, () => {
+    void stop(signal);
+  });
+}

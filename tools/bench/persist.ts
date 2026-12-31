@@ -30,6 +30,14 @@ const freePort = () =>
     });
   });
 
+let starting: { stop: () => Promise<unknown> } | undefined;
+/** Stops the cluster `benchPostgres` has begun and not yet returned, so a stop during start leaves no server. */
+export const stopStartingCluster = async () => {
+  const cluster = starting;
+  starting = undefined;
+  await cluster?.stop().catch(() => undefined);
+};
+
 /** As `realPostgres` (@handy-os/db/testing), on a cluster that outlives the process. */
 export async function benchPostgres(databaseName: string) {
   const dir = join(DATA_DIR, 'pg');
@@ -48,12 +56,14 @@ export async function benchPostgres(databaseName: string) {
     onLog: () => {},
     onError: () => {},
   });
+  starting = pg;
   if (fresh) await pg.initialise();
   await pg.start();
   if (fresh) await pg.createDatabase(databaseName);
   const url = `postgres://postgres:fixture-only@127.0.0.1:${port}/${databaseName}`;
   // Main moves between restarts: its new migrations apply to the kept database.
   await runMigrations(url);
+  starting = undefined;
   const applicationPool = new Pool({ connectionString: url, max: 10 });
   const pool = new Pool({ connectionString: url, max: 3 });
   let stopping = false;

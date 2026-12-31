@@ -15,7 +15,7 @@ import {
 } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { getRequestListener } from '@hono/node-server';
-import { extname, join, resolve, sep } from 'node:path';
+import { dirname, extname, join, resolve, sep } from 'node:path';
 
 export const IDLE_STOP_MS = 2 * 60 * 60 * 1000;
 
@@ -170,4 +170,17 @@ export function claimFolder(wanted: string, checkout: string): string {
     if (lstatSync(join(real, name)).isSymbolicLink())
       throw new Error(`${join(real, name)} is a link; the playground builds only inside its own folder`);
   return real;
+}
+
+/**
+ * Where the page build writes: its output folder and Vite's cache, both inside the marked folder the
+ * output folder sits in. A path is joined, never built as a URL, so a folder name with spaces stays
+ * as it is on disk. Refused unless the folder carries the playground's mark.
+ */
+export function buildPaths(webDir: string): { outDir: string; cacheDir: string } {
+  const outDir = resolve(webDir);
+  const folder = dirname(outDir);
+  if (!existsSync(join(folder, OWNER_MARK)))
+    throw new Error(`${folder} was not made by the playground; the build writes nowhere in it`);
+  return { outDir, cacheDir: join(folder, 'cache') };
 }

@@ -1,5 +1,6 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import { buildPaths } from './playground';
 const api = `http://127.0.0.1:${process.env.BENCH_API_PORT ?? 4395}`;
 const paths = [
   '/v1',
@@ -16,17 +17,20 @@ export default defineConfig({
   plugins: [react()],
   // The playground builds only the chat page, once, into the folder its API process serves.
   ...(process.env.BENCH_WEB_DIR
-    ? {
-        // Vite's dependency cache would otherwise land in the checkout's node_modules.
-        cacheDir: new URL('../cache', `file://${process.env.BENCH_WEB_DIR}/`).pathname,
-        build: {
-          outDir: process.env.BENCH_WEB_DIR,
-          emptyOutDir: true,
-          rollupOptions: {
-            input: new URL('../../apps/web/bench/chat/index.html', import.meta.url).pathname,
+    ? (() => {
+        const { outDir, cacheDir } = buildPaths(process.env.BENCH_WEB_DIR);
+        return {
+          // Vite's dependency cache would otherwise land in the checkout's node_modules.
+          cacheDir,
+          build: {
+            outDir,
+            emptyOutDir: true,
+            rollupOptions: {
+              input: new URL('../../apps/web/bench/chat/index.html', import.meta.url).pathname,
+            },
           },
-        },
-      }
+        };
+      })()
     : {}),
   server: {
     host: process.env.BENCH_HOST ?? '127.0.0.1',

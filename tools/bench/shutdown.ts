@@ -1,5 +1,8 @@
 import type { BenchAccounting } from './model-client';
 
+/** The signals that stop the bench, and only through its own drain. */
+export const STOP_SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
+
 export async function drainBench(
   accounting: BenchAccounting,
   drains: (() => Promise<unknown>)[],
@@ -11,7 +14,7 @@ export async function drainBench(
 }
 
 export async function startBenchDatabase<T>(start: () => Promise<T>): Promise<T> {
-  const signals = ['SIGINT', 'SIGTERM'] as const;
+  const signals = STOP_SIGNALS;
   const previous = new Map(signals.map((signal) => [signal, process.listeners(signal)]));
   try {
     return await start();
