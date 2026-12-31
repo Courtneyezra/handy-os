@@ -20,6 +20,7 @@ import {
 } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { and, desc, eq, gte, isNotNull, isNull, or, sql } from 'drizzle-orm';
+import { syncComplaintPauses } from './complaint-pause';
 import { closeCommitment, holdCommitment, openCommitment, reviseCommitment } from './commitments';
 
 const { commitments, events, exceptions } = schema;
@@ -251,5 +252,6 @@ export async function syncCommitments(
     });
     result.closed += 1;
   }
+  await syncComplaintPauses(scope, at);
   return result;
 }

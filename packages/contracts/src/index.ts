@@ -62,6 +62,7 @@ export * from './roles';
 export * from './skills';
 export * from './growth-drafts';
 export * from './growth-read';
+export * from './operate';
 export * from './outreach';
 export * from './search-console';
 export * from './website-pages';

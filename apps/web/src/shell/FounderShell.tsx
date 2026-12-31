@@ -28,6 +28,7 @@ const OUTSIDE_THE_DESK: readonly string[] = [
   '/desk/review',
   '/desk/metrics',
   '/desk/queue',
+  '/desk/operate',
   '/desk/oversee',
 ];
 
