@@ -42,6 +42,7 @@ export const BUILDER_TOOLS: readonly NavItem[] = [
   { href: '/desk/ladder', label: 'Autonomy', route: 'opsLadder', founder: true },
   { href: '/desk/review', label: 'Review', route: 'opsReview' },
   { href: '/desk/metrics', label: 'Metrics', route: 'opsMetrics', founder: true },
+  { href: '/desk/operate', label: 'Operate', route: 'deskOperate' },
   { href: '/desk/oversee', label: 'Oversee', route: 'deskOversee' },
   { href: '/desk/queue', label: 'Stuck work', route: 'deskDeadLetters', founder: true },
 ];

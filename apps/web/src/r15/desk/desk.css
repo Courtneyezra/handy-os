@@ -339,3 +339,15 @@
     display: inline-block;
   }
 }
+.r15d-decision {
+  display: grid;
+  gap: 12px;
+}
+.r15d-decision textarea {
+  width: 100%;
+  box-sizing: border-box;
+  font: inherit;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--bk-line, #d7dbe3);
+}

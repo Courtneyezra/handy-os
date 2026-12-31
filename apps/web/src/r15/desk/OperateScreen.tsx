@@ -1,9 +1,19 @@
 import { BandFrame } from '@handy-os/ui';
 import './desk.css';
-import { Actions, Facts, Fields } from './parts';
+import { Actions, DecisionNote, Facts, Fields } from './parts';
 import type { DeskObligation, OperateScreenProps } from './types';
 
-function LeadCard({ o, position }: { o: DeskObligation; position: string }) {
+function LeadCard({
+  o,
+  position,
+  onAction,
+  decision,
+}: {
+  o: DeskObligation;
+  position: string;
+  onAction: OperateScreenProps['onAction'];
+  decision: OperateScreenProps['decision'];
+}) {
   return (
     <article className="bk-card r15d-card" aria-label={o.title}>
       <div className="bk-eyebrow">{`${o.kindLabel} · ${position}`}</div>
@@ -23,7 +33,11 @@ function LeadCard({ o, position }: { o: DeskObligation; position: string }) {
         </p>
       ) : null}
       {o.note ? <p className="r15d-note">{o.note}</p> : null}
-      <Actions o={o} />
+      {decision?.obligationId === o.id ? (
+        <DecisionNote busy={decision.busy} onSave={decision.onSave} onCancel={decision.onCancel} />
+      ) : (
+        <Actions o={o} onAction={onAction} />
+      )}
     </article>
   );
 }
@@ -44,7 +58,18 @@ function OneLine({ o, position }: { o: DeskObligation; position: string }) {
  * Desk Operate: only the obligations a person is accountable for. The first is the lead, drawn open;
  * the rest take one line, so the layout follows the moment. Nothing here reads data.
  */
-export function OperateScreen({ band, obligations, tiles, handyDid, handyDidLink }: OperateScreenProps) {
+export function OperateScreen({
+  band,
+  obligations,
+  tiles,
+  handyDid,
+  handyDidLink,
+  elsewhere,
+  emptyTitle,
+  onAction,
+  decision,
+  failure,
+}: OperateScreenProps) {
   const mine = obligations.filter((o) => o.accountable.kind === 'person');
   const [lead, ...rest] = mine;
   const open = mine.filter((o) => o.state !== 'closed');
@@ -53,8 +78,22 @@ export function OperateScreen({ band, obligations, tiles, handyDid, handyDidLink
       <BandFrame headline={band}>
         <div className="r15d-canvas">
           <div className="r15d-main">
+            {failure ? (
+              <p role="alert" className="r15d-note">
+                {failure}
+              </p>
+            ) : null}
             {lead ? (
-              <LeadCard o={lead} position={lead.state === 'closed' ? 'closed' : `1 of ${open.length}`} />
+              <LeadCard
+                o={lead}
+                position={lead.state === 'closed' ? 'closed' : `1 of ${open.length}`}
+                onAction={onAction}
+                decision={decision}
+              />
+            ) : emptyTitle ? (
+              <section className="bk-card r15d-card" aria-label={emptyTitle}>
+                <h2 className="bk-title">{emptyTitle}</h2>
+              </section>
             ) : null}
             {rest.map((o, index) => (
               <OneLine
@@ -73,15 +112,26 @@ export function OperateScreen({ band, obligations, tiles, handyDid, handyDidLink
                 </li>
               ))}
             </ul>
-            <section className="bk-card r15d-card" aria-label="Handy did">
-              <div className="bk-eyebrow">Handy did · sample</div>
-              <ul className="r15d-list">
-                {handyDid.map((line) => (
-                  <li key={line}>{line}</li>
-                ))}
-              </ul>
-              <span className="r15d-go">{handyDidLink}</span>
-            </section>
+            {handyDid ? (
+              <section className="bk-card r15d-card" aria-label="Handy did">
+                <div className="bk-eyebrow">Handy did · sample</div>
+                <ul className="r15d-list">
+                  {handyDid.map((line) => (
+                    <li key={line}>{line}</li>
+                  ))}
+                </ul>
+                <span className="r15d-go">{handyDidLink}</span>
+              </section>
+            ) : null}
+            {elsewhere ? (
+              <section className="bk-card r15d-card" aria-label="Today’s desk">
+                <div className="bk-eyebrow">Still on today’s desk</div>
+                <p className="r15d-meta">{elsewhere.text}</p>
+                <a className="r15d-go" href={elsewhere.href}>
+                  {elsewhere.link}
+                </a>
+              </section>
+            ) : null}
           </aside>
         </div>
       </BandFrame>

@@ -1,4 +1,5 @@
 import { PillButton } from '@handy-os/ui';
+import { useState } from 'react';
 import type { Acknowledgement, DeskObligation, Fact } from './types';
 
 const ROLE_WORD = { person: 'person', agent: 'Handy' } as const;
@@ -50,12 +51,25 @@ export function Fields({ o }: { o: DeskObligation }) {
   );
 }
 
-export function Actions({ o }: { o: DeskObligation }) {
+export function Actions({
+  o,
+  onAction,
+  disabled,
+}: {
+  o: DeskObligation;
+  onAction?: ((obligationId: string, actionId: string) => void) | undefined;
+  disabled?: boolean | undefined;
+}) {
   if (!o.actions?.length) return null;
   return (
     <div className="r15d-actions">
       {o.actions.map((action) => (
-        <PillButton key={action.id} ghost={action.quiet}>
+        <PillButton
+          key={action.id}
+          ghost={action.quiet}
+          {...(onAction ? { onClick: () => onAction(o.id, action.id) } : {})}
+          {...(disabled ? { disabled } : {})}
+        >
           {action.label}
         </PillButton>
       ))}
@@ -65,4 +79,39 @@ export function Actions({ o }: { o: DeskObligation }) {
 
 export function roleWord(kind: keyof typeof ROLE_WORD): string {
   return ROLE_WORD[kind];
+}
+
+/** Ben's decision in his own words: the one thing a card cannot be closed without. */
+export function DecisionNote({
+  busy,
+  onSave,
+  onCancel,
+}: {
+  busy: boolean;
+  onSave: (note: string) => void;
+  onCancel: () => void;
+}) {
+  const [note, setNote] = useState('');
+  return (
+    <form
+      className="r15d-decision"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (note.trim()) onSave(note.trim());
+      }}
+    >
+      <label>
+        <span className="bk-eyebrow">How you settled it</span>
+        <textarea value={note} maxLength={500} rows={3} onChange={(event) => setNote(event.target.value)} />
+      </label>
+      <div className="r15d-actions">
+        <PillButton disabled={busy || !note.trim()} onClick={() => note.trim() && onSave(note.trim())}>
+          Save decision
+        </PillButton>
+        <PillButton ghost onClick={onCancel} disabled={busy}>
+          Back
+        </PillButton>
+      </div>
+    </form>
+  );
 }

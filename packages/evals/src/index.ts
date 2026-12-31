@@ -100,6 +100,7 @@ export * from './fixtures';
 export * from './graders';
 export * from './label-trial';
 export * from './suite';
+export * from './red-lines';
 export * from './thresholds';
 export * from './baselines';
 export * from './recorded-tools';
