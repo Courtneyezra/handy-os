@@ -1306,6 +1306,68 @@ describe('lead service boundaries', () => {
     });
   });
 
+  // Intent: HAO-1822 part 3, "switched off, merging it changes nothing": as built, `propose_slots` offers
+  // what it offered before the one placer. The expected slots were read from the code before the placer.
+  it('proposes the same slots as before the placer while as_built, assigned or not', async () => {
+    const at = new Date('2026-10-20T10:00:00Z');
+    const stored = await withBusiness(t.db, business, (scope) => loadCaseFile(scope, business.caseFileId));
+    if (!stored) throw new Error('missing seed case');
+    const leadCase = {
+      caseId: stored.file.id,
+      jobId: business.jobId,
+      state: 'quoted',
+      thread: [],
+      channel: 'whatsapp',
+      window: { open: true },
+      identity: { proven: true },
+      workingHours: true,
+      brief: { category: null, fields: {}, questions: [] },
+      questionsAsked: 0,
+      callOffered: false,
+      prefersText: false,
+      spokeToPerson: false,
+      quote: null,
+      repliesToday: 0,
+      humanHoldsThread: false,
+    } as LeadCase;
+    const ports = leadAgentFor(t.db, business, () => at).ports(stored.file, leadCase);
+    const slots = async () => {
+      const seen: Record<string, unknown> = {};
+      for (const within of ['this_week', 'next_week', 'two_weeks'] as const)
+        seen[within] = await ports.proposeSlots!({ jobId: business.jobId, within });
+      return seen;
+    };
+    await withBusiness(t.db, business, async (scope) => {
+      for (let dayOfWeek = 1; dayOfWeek <= 5; dayOfWeek++)
+        await setStandingDay(
+          scope,
+          {
+            partyId: business.parties.contractor,
+            dayOfWeek,
+            startTime: '09:00',
+            endTime: '18:00',
+            isActive: true,
+            by: systemActor('test'),
+          },
+          new Date(at.getTime() - 120_000),
+        );
+      await setAllocationSetting(scope, 'allocation.strategy', 'as_built', systemActor('test'));
+    });
+    const assigned = await slots();
+    await withBusiness(t.db, business, (scope) =>
+      releaseLead(scope, business.jobId, systemActor('test'), at, 'reassigned'),
+    );
+    const unassigned = await slots();
+    await withBusiness(t.db, business, (scope) =>
+      assignLead(
+        scope,
+        { jobId: business.jobId, contractorPartyId: business.parties.contractor, by: systemActor('test') },
+        at,
+      ),
+    );
+    expect(JSON.parse(JSON.stringify({ assigned, unassigned }))).toEqual(EXPECTED_AS_BUILT_SLOTS);
+  });
+
   it('opens one separate case on a retried side intent and keeps the current case', async () => {
     const phone = mobile();
     const client = scriptedLead(['Is it a mixer tap?']);
@@ -2223,3 +2285,91 @@ describe('what the lead keeps on a tenant’s home (the port behind record_home_
     ).toEqual([chat.jobId]);
   });
 });
+
+const EXPECTED_AS_BUILT_SLOTS: unknown = {
+  assigned: {
+    this_week: [
+      {
+        date: '2026-10-20',
+        reason: null,
+      },
+      {
+        date: '2026-10-21',
+        reason: null,
+      },
+      {
+        date: '2026-10-22',
+        reason: null,
+      },
+      {
+        date: '2026-10-23',
+        reason: null,
+      },
+    ],
+    next_week: [
+      {
+        date: '2026-10-26',
+        reason: null,
+      },
+      {
+        date: '2026-10-27',
+        reason: null,
+      },
+      {
+        date: '2026-10-28',
+        reason: null,
+      },
+      {
+        date: '2026-10-29',
+        reason: null,
+      },
+      {
+        date: '2026-10-30',
+        reason: null,
+      },
+    ],
+    two_weeks: [
+      {
+        date: '2026-10-20',
+        reason: null,
+      },
+      {
+        date: '2026-10-21',
+        reason: null,
+      },
+      {
+        date: '2026-10-22',
+        reason: null,
+      },
+      {
+        date: '2026-10-23',
+        reason: null,
+      },
+      {
+        date: '2026-10-26',
+        reason: null,
+      },
+      {
+        date: '2026-10-27',
+        reason: null,
+      },
+      {
+        date: '2026-10-28',
+        reason: null,
+      },
+      {
+        date: '2026-10-29',
+        reason: null,
+      },
+      {
+        date: '2026-10-30',
+        reason: null,
+      },
+    ],
+  },
+  unassigned: {
+    this_week: [],
+    next_week: [],
+    two_weeks: [],
+  },
+};
