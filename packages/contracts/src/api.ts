@@ -2443,7 +2443,7 @@ export const FOUNDER_SETTING_EDITS = {
   /** Whether the weekly run drafts pages and offers for the founder's yes. */
   growth_drafts: z.strictObject({ enabled: z.boolean() }),
   ring_line: z.strictObject({ pence: HOUSE_RULE_SETTINGS['calls.ring_line_pence'] }),
-  /** Busy and quiet prices for Pick a Day dates: off by default; the kill stops new ones and leaves frozen prices as they are. */
+  /** Quiet-day discounts for Pick a Day dates (the mode is named busy_quiet): off by default; the kill stops new ones and leaves frozen discounts as they are. */
   date_prices: z.strictObject({ enabled: z.boolean(), killed: z.boolean() }),
 } as const;
 export type FounderSettingEditId = keyof typeof FOUNDER_SETTING_EDITS;
@@ -2712,7 +2712,7 @@ export const QuoteDateTier = z.object({
           kind: z.enum(ROUTE_BAND_KINDS),
           pence,
           label: z.string(),
-          /** The day's busy or quiet price, frozen with the band: signed pence and its plain reason. */
+          /** The day's quiet-day discount, frozen with the band: negative pence and its plain reason. */
           date: z.object({ pence: z.number().int(), reason: z.string() }).optional(),
         })
         .optional(),

@@ -77,7 +77,7 @@ ratios, and include all cases, not only the cases the step changed. A miss remai
 `--variant date_prices:quoting.date_prices='{"mode":"busy_quiet","killed":false}'` is built in as the
 `date_prices` variant. The engine reports how full each Pick a Day date is, the price card moves the
 date within its bounds, and a customer who looks for the cheapest day reads the day's route band and
-its busy or quiet price together. Under `as_built` nothing is read or written, so the scorecard equals
+its quiet-day discount together. Under `as_built` nothing is read or written, so the scorecard equals
 the baseline. Pounds per handyman day are the handyman's agreed pay, which a date price never changes:
 it can rise only if cheaper quiet dates move jobs onto fuller handyman days.
 

@@ -109,7 +109,7 @@ export interface RouteBand {
   kind: RouteBandKind;
   pence: number;
   /**
-   * The date's busy or quiet movement, priced and frozen with the band (HAO-1822 part 7). It is
+   * The date's quiet-day discount, priced and frozen with the band (HAO-1822 part 7). It is
    * the customer's charge only: the handyman keeps `pence`, never this.
    */
   date?: DatePrice;

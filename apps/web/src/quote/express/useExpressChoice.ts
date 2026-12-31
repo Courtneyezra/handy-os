@@ -370,7 +370,7 @@ export function useExpressChoice({
     : exact
       ? (priceTier?.routeBandPence ?? 0)
       : (priced?.routeBandPence ?? 0);
-  // A busy or quiet day's own price, as the API charged it, and the reason it gave.
+  // A quiet day's own saving, as the API charged it, and the reason it gave.
   const datePricePence = paying
     ? (paying.datePricePence ?? 0)
     : exact

@@ -40,8 +40,8 @@ export interface ChargedChoice {
   /** Pick a Day's route band for the day picked, on the labour lines; 0 otherwise. */
   routeBandPence: number;
   /**
-   * The day's busy or quiet movement, on the labour lines with the band and never paid on to the
-   * handyman; absent or 0 where the day carries none.
+   * The day's quiet-day saving (zero or negative), taken off the lines by the tier discount's own
+   * path and never paid on to the handyman; absent where the day carries none.
    */
   datePricePence?: number;
   /** The evening visit's fee, the version's own, as its own line; absent or 0 for any other part of the day. */
@@ -147,28 +147,23 @@ export async function chargeQuoteChoice(
   };
 }
 
-/**
- * A sum added to the labour: shared over the labour lines, or every line where none is labour. A
- * negative sum (a quiet day's reduction) is shared by its size and taken off, because `allocate`
- * takes only a positive amount.
- */
+/** A sum added to the labour: shared over the labour lines, or every line where none is labour. */
 function onLabour(lines: PricedLine[], addPence: number): PricedLine[] {
   const weights = lines.map((line) => (line.kind === 'labour' ? line.grossPence : 0));
   const on = allocate(
-    Math.abs(addPence),
+    addPence,
     weights.some((w) => w > 0) ? weights : lines.map((line) => line.grossPence || 1),
   );
-  const sign = Math.sign(addPence) || 1;
-  return lines.map((line, i) => ({ ...line, grossPence: line.grossPence + sign * on[i]! }));
+  return lines.map((line, i) => ({ ...line, grossPence: line.grossPence + on[i]! }));
 }
 
 /**
- * A day's busy or quiet movement exactly as it was frozen on the offer at first issue: never
- * recomputed here, so the page and checkout read one amount. It was bounded and floor-checked on the
- * whole scope, so a choice that keeps only part of that scope takes none of it.
+ * A quiet day's discount exactly as it was frozen on the offer at first issue: never recomputed here,
+ * so the page and checkout read one amount, and always a saving. It was bounded and floor-checked on
+ * the whole scope, so a choice that keeps only part of that scope takes none of it.
  */
 export function datePenceFor(band: RouteBand, partial: boolean): number {
-  return partial ? 0 : (band.date?.pence ?? 0);
+  return partial ? 0 : Math.min(0, band.date?.pence ?? 0);
 }
 
 /** The work's lines at the tier's discount or published premium, and Pick a Day's route band for the day. */
@@ -194,9 +189,10 @@ async function chargeWork(
     if (band === 'unpriced') throw new DayUnpricedError(day);
     const routeBandPence = band?.pence ?? 0;
     const datePricePence = band ? datePenceFor(band, partial) : 0;
-    const added = routeBandPence + datePricePence;
+    // The quiet day's saving goes through the tier discount's own path, after the route band.
+    const banded = routeBandPence > 0 ? onLabour(lines, routeBandPence) : lines;
     return {
-      lines: added !== 0 ? onLabour(lines, added) : lines,
+      lines: datePricePence < 0 ? lessTierDiscount(banded, option, -datePricePence) : banded,
       ...none,
       routeBandPence,
       ...(datePricePence ? { datePricePence } : {}),

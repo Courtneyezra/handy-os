@@ -574,7 +574,7 @@ export function dateRouteEntry(options: FlexOptions, settingsVersion: string) {
               day: d.date,
               band: d.band.kind,
               effectPence: d.band.pence,
-              // The date's frozen busy or quiet movement, beside the band; absent where none was priced.
+              // The date's frozen quiet-day discount, beside the band; absent where none was priced.
               ...(d.band.date
                 ? {
                     datePence: d.band.date.pence,

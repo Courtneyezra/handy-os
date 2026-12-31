@@ -201,9 +201,9 @@ export interface Scores {
   extraWindowsBroken: number;
   routeBandsPounds: number;
   flexibleSavingsPounds: number;
-  /** The busy and quiet date prices the paid bookings carried, net of quiet discounts. */
+  /** The quiet date discounts the paid bookings carried. */
   datePricesPounds: number;
-  /** Customers whose offered dates carried at least one busy or quiet price: a variant nobody was shown cannot be judged. */
+  /** Customers whose offered dates carried at least one quiet date discount: a variant nobody was shown cannot be judged. */
   datePriceOffers: number;
   jobsOnQuietDaysShare: number | null;
   earlyFinishes: number;

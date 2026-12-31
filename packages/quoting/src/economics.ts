@@ -557,7 +557,7 @@ export async function prepareEconomics(
 }
 
 /**
- * The contribution of a choice charged `totalPence` plus the route band and a date's busy or quiet
+ * The contribution of a choice charged `totalPence` plus the route band and a date's quiet-day
  * movement: the band is paid on to the handyman (net of its VAT), the movement never is.
  */
 export function contributionAtDate(

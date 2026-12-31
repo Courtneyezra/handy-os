@@ -254,6 +254,9 @@ export function QuoteCard({
   // An evening visit adds the fee the quote froze, so the API totals it for the day and slot picked.
   const evening = Boolean(client.price) && slot === 'evening' && day !== null;
   const banded = (Boolean(client.price) && bandAdjusts(dayBand)) || evening;
+  // The quiet days on offer, so a screen reader hears their saving before a day is picked.
+  const quietDays =
+    tierId === 'pick_a_day' ? (availableTier?.days ?? []).filter((d) => d.band?.date && !evening) : [];
   const dayPrice = useQuery({
     queryKey: [...choiceKey, banded ? day : null, evening ? 'evening' : null],
     queryFn: () =>
@@ -342,7 +345,7 @@ export function QuoteCard({
   const premium = exact ? (tier?.premiumPence ?? 0) : (priced?.premiumPence ?? 0);
   const routeBand = banded ? (dayPrice.data?.routeBandPence ?? dayBand?.pence ?? 0) : 0;
   const eveningFee = evening ? (dayPrice.data?.eveningPence ?? 0) : 0;
-  // The day's busy or quiet price as the API charged it, with the reason it gave.
+  // The day's quiet-day saving as the API charged it, with the reason it gave.
   const dateMove = banded ? (dayPrice.data?.datePricePence ?? 0) : 0;
 
   const pay = useMutation({
@@ -562,17 +565,7 @@ export function QuoteCard({
         <p className="text-xs mt-1 font-semibold text-amber-400">
           {tier.label} adds {pounds(premium)}
         </p>
-      ) : dateMove !== 0 ? (
-        <p
-          role="status"
-          aria-live="polite"
-          className={`text-xs mt-1 font-semibold ${dateMove > 0 ? 'text-amber-400' : 'text-[#7DB00E]'}`}
-        >
-          {dayBand?.date?.reason ?? (dateMove > 0 ? 'A busy day' : 'A quiet day')}:{' '}
-          {dateMove > 0 ? 'adds' : 'takes off'} {pounds(Math.abs(dateMove))}
-          {routeBand > 0 ? `, and ${pounds(routeBand)} for travel` : ''}
-        </p>
-      ) : routeBand > 0 || eveningFee > 0 ? (
+      ) : dateMove === 0 && (routeBand > 0 || eveningFee > 0) ? (
         <p className="text-xs mt-1 font-semibold text-amber-400">
           {eveningFee === 0
             ? 'Your day adds'
@@ -580,6 +573,15 @@ export function QuoteCard({
               ? 'Your day and the evening add'
               : 'The evening adds'}{' '}
           {pounds(routeBand + eveningFee)}
+        </p>
+      ) : null}
+      {quietDays.length > 0 ? (
+        <p role="status" aria-live="polite" className="text-xs mt-1 font-semibold text-[#7DB00E]">
+          {dateMove < 0
+            ? `${dayBand?.date?.reason ?? 'A quiet day'}: takes off ${pounds(-dateMove)}${routeBand > 0 ? `, and ${pounds(routeBand)} for travel` : ''}`
+            : day === null
+              ? `Quiet days take money off: ${quietDays.map((d) => `${WEEKDAY.format(noon(d.day))} ${DATE.format(noon(d.day))} ${pounds(-d.band!.date!.pence)} off`).join(', ')}`
+              : ''}
         </p>
       ) : null}
       <CoverBadge trust={view.trust} />
@@ -1148,9 +1150,7 @@ function DateGrid({
                     className={`text-[10px] mt-0.5 font-semibold leading-tight ${d.band.pence + (d.band.date?.pence ?? 0) > 0 ? 'text-amber-400' : 'text-[#a3d65f]'}`}
                   >
                     {d.band.label}
-                    {d.band.date
-                      ? `${d.band.label ? ' · ' : ''}${d.band.date.pence > 0 ? 'busy +' : 'quiet -'}${pounds(Math.abs(d.band.date.pence))}`
-                      : ''}
+                    {d.band.date ? `${d.band.label ? ' · ' : ''}quiet -${pounds(-d.band.date.pence)}` : ''}
                   </div>
                 ) : d.reason && !isSelected ? (
                   <div className="text-[9px] mt-0.5 text-[#a3d65f] leading-tight">{d.reason}</div>

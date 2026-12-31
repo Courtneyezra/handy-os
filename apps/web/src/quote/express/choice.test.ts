@@ -327,7 +327,7 @@ describe('the words and rows for a choice', () => {
     expect(impliedStepPence(21_300, 21_300)).toBe(0);
   });
 
-  it('reads a busy or quiet date back as its own row with its reason, so the rows add up to the total (HAO-1831)', () => {
+  it('reads a quiet date back as its own row with its reason, so the rows add up to the total (HAO-1831)', () => {
     const rows = priceRows(
       {
         jobs: { count: 1, pence: 20_000 },
@@ -346,7 +346,7 @@ describe('the words and rows for a choice', () => {
     expect(rows.reduce((sum, row) => sum + row.pence, 0)).toBe(19_000);
   });
 
-  it('treats a day with no route fee but a busy or quiet price as one the API alone totals (HAO-1831)', () => {
+  it('treats a day with no route fee but a quiet-day saving as one the API alone totals (HAO-1831)', () => {
     expect(bandAdjusts({ pence: 0, date: { pence: -1_000 } })).toBe(true);
     expect(bandAdjusts({ pence: 0 })).toBe(false);
     expect(bandAdjusts({ pence: 1_500 })).toBe(true);

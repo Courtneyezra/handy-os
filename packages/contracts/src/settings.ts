@@ -320,7 +320,7 @@ export const FOUNDER_SETTINGS: readonly FounderSettingEntry[] = [
   {
     id: 'date_prices',
     group: 'prices',
-    label: 'Busy and quiet date prices',
+    label: 'Quiet date discounts',
     keys: ['quoting.date_prices'],
     signer: 'founder',
   },

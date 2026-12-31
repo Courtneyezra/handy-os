@@ -1,13 +1,15 @@
 /**
- * Busy and quiet date prices (HAO-1822 part 7), through the one price writer. The booking engine
- * reports how full each offered date is (`FlexDay.fullnessBps`); here the price card turns that
- * into a movement beside Pick a Day's route band, and freezes it on the band, so the date keeps it
- * as the band is kept (`pricedBands`). A date is priced only
+ * Quiet date discounts (HAO-1822 part 7), through the one price writer. The booking engine reports
+ * how full each offered date is (`FlexDay.fullnessBps`); here a quiet date earns a discount beside
+ * Pick a Day's route band, frozen on the band, so the date keeps it as the band is kept
+ * (`pricedBands`). A date is never made dearer for being busy. A date is priced only
  *   - while `quoting.date_prices` reads busy_quiet and its kill switch is off,
  *   - for a customer outside the standard-price holdout (`commercialCohort`),
- *   - once: a date already priced, quoted or paid is never moved,
- *   - within the commercial bounds, and under the commercial envelope where that policy is on,
+ *   - on a single-scope quote, inside the customer's window,
+ *   - until the customer first holds the quote's link: after that a date is never moved,
+ *   - within the commercial bounds, under the commercial envelope where that policy is on,
  *   - and never to a price that fails the contribution floor.
+ * A successor version or desk edit drops every discount (`withoutDatePrices`), never carries it.
  * The handyman's route pay reads the band's own pence only, so none of this reaches his pay.
  */
 import type { PaymentOption } from '@handy-os/contracts';
@@ -42,6 +44,29 @@ import { loadPricingSettings } from './settings';
 import type { QuoteVersionView } from './quotes';
 
 const PAYMENTS: readonly PaymentOption[] = ['deposit_then_balance', 'pay_in_full'];
+
+/** `options` with every stored date discount removed: what a successor version starts from. */
+export function withoutDatePrices(options: FlexOptions): FlexOptions {
+  const bare = (band: NonNullable<FlexDay['band']>) => {
+    const copy = { ...band };
+    delete copy.date;
+    return copy;
+  };
+  return {
+    ...options,
+    tiers: options.tiers.map((option) => ({
+      ...option,
+      days: option.days.map((day) => (day.band?.date ? { ...day, band: bare(day.band) } : day)),
+      ...(option.pricedBands
+        ? {
+            pricedBands: Object.fromEntries(
+              Object.entries(option.pricedBands).map(([date, band]) => [date, bare(band)]),
+            ),
+          }
+        : {}),
+    })),
+  };
+}
 
 const withoutFullness = (day: FlexDay): FlexDay => {
   const copy = { ...day };

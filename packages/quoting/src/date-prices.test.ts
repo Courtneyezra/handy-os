@@ -1,6 +1,6 @@
 /**
- * Busy and quiet date prices through the one price writer (HAO-1822 part 7). The captain's words:
- * a per-date movement beside the route band, inside minus 5% to plus 10% (30 pounds at most to start),
+ * Quiet date discounts through the one price writer (HAO-1822 part 7). The captain's words:
+ * a per-date discount beside the route band, at most 5% of labour (30 pounds at most to start), and no rise for a busy date,
  * frozen on the version; never below the contribution floor, never moving a price already quoted, the
  * 3% full-payment saving and the handyman's pay untouched; off by default with a kill switch and the
  * standard-price holdout. An embedded Postgres.
@@ -24,6 +24,7 @@ import { setCostAssumptions } from './economics';
 import { flexOptionsOf, type FlexDay } from './flex-options';
 import { dateRouteChosenOf, payOf } from './pay';
 import {
+  approveOrEditQuote,
   decideQuoteLines,
   draftAgentQuote,
   recordDateRouteChoice,
@@ -221,13 +222,13 @@ const setDays = (versionId: string, days: FlexDay[]) =>
     NOW,
   );
 
-describe('the first offer of a draft nobody has seen (HAO-1822 part 7: a fixed busy or quiet price on first offer)', () => {
+describe('the first offer of a draft nobody has seen (HAO-1822 part 7: a fixed quiet-day discount on first offer)', () => {
   it('prices a date its draft froze with a route band alone', async () => {
     const { versionId } = await drafted();
     expect((await pick(versionId)).days.map((d) => d.date)).toEqual([DAYS[0]]);
-    expect(await setDays(versionId, [day(DAYS[0]!, 9000), day(DAYS[1]!, 1000)])).toBe(true);
-    expect(await dateOf(versionId, DAYS[0]!)).toMatchObject({ fullnessBps: 9000 });
-    expect((await dateOf(versionId, DAYS[0]!))!.pence).toBeGreaterThan(0);
+    expect(await setDays(versionId, [day(DAYS[0]!, 1000), day(DAYS[1]!, 3000)])).toBe(true);
+    expect(await dateOf(versionId, DAYS[0]!)).toMatchObject({ fullnessBps: 1000 });
+    expect((await dateOf(versionId, DAYS[0]!))!.pence).toBeLessThan(0);
     expect((await dateOf(versionId, DAYS[1]!))!.pence).toBeLessThan(0);
   });
 });
@@ -236,33 +237,27 @@ describe('only a date the customer can be offered is priced (HAO-1195)', () => {
   it('leaves a date beyond an urgent customer’s window at the standard price', async () => {
     const { versionId } = await drafted({ urgency: 'urgent', byDate: null, label: 'As soon as possible' });
     // Urgent keeps dates to today and the next two days; every test date is days past that.
-    await renew(versionId, [day(DAYS[1]!, 9000)]);
+    await renew(versionId, [day(DAYS[1]!, 1000)]);
     expect(await dateOf(versionId, DAYS[1]!)).toBeUndefined();
     expect((await pick(versionId)).days.map((d) => d.date)).toContain(DAYS[1]);
   });
 });
 
-describe('busy and quiet dates, stored by the price writer', () => {
-  it('prices a busy date up and a quiet date down inside the bounds, with a reason, and leaves a middle date', async () => {
+describe('quiet dates, stored by the price writer', () => {
+  it('prices a quiet date down inside the bounds, with a reason, and leaves a busy or middle date alone', async () => {
     const { versionId } = await drafted();
-    await renew(versionId, [day(DAYS[1]!, 9000), day(DAYS[2]!, 1000), day(DAYS[3]!, 5500)]);
+    await renew(versionId, [day(DAYS[1]!, 9500), day(DAYS[2]!, 1000), day(DAYS[3]!, 5500)]);
     const labour = await labourOf(versionId);
-    const busy = await dateOf(versionId, DAYS[1]!);
     const quiet = await dateOf(versionId, DAYS[2]!);
-    // 10% up and 5% down of the labour, in whole pounds toward zero, under 30 pounds.
-    expect(busy).toMatchObject({
-      pence: Math.trunc(Math.round(labour * 0.1) / 100) * 100,
-      fullnessBps: 9000,
-    });
+    // 5% of the labour off, in whole pounds toward zero, under 30 pounds.
     expect(quiet).toMatchObject({
       pence: -Math.trunc(Math.round(labour * 0.05) / 100) * 100,
       fullnessBps: 1000,
     });
-    expect(busy!.pence).toBeGreaterThan(0);
-    expect(busy!.pence).toBeLessThanOrEqual(3000);
-    expect(quiet!.pence).toBeLessThan(0);
-    expect(busy!.reason).toMatch(/busy day/i);
+    expect(quiet!.pence).toBeGreaterThanOrEqual(-3000);
     expect(quiet!.reason).toMatch(/quiet day/i);
+    // A busy date is never made dearer.
+    expect(await dateOf(versionId, DAYS[1]!)).toBeUndefined();
     expect(await dateOf(versionId, DAYS[3]!)).toBeUndefined();
     // The engine's figure is not stored on the day; the band holds what was priced.
     expect((await pick(versionId)).days.every((d) => d.fullnessBps === undefined)).toBe(true);
@@ -270,26 +265,49 @@ describe('busy and quiet dates, stored by the price writer', () => {
     const factors = (version.pricing as { factors: Array<{ name: string; options?: unknown }> }).factors;
     expect(factors.find((f) => f.name === 'date_route')!.options).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ day: DAYS[1], datePence: busy!.pence, dateReason: busy!.reason }),
+        expect.objectContaining({ day: DAYS[2], datePence: quiet!.pence, dateReason: quiet!.reason }),
       ]),
     );
+  });
+
+  it('gives a successor version or a desk edit no discount, and never prices it again once the customer holds the link', async () => {
+    const { versionId } = await drafted();
+    await renew(versionId, [day(DAYS[1]!, 1000)]);
+    expect(await dateOf(versionId, DAYS[1]!)).toBeDefined();
+    await withBusiness(t.db, business, async (scope) =>
+      createQuoteLink(scope, { quoteId: (await loadQuoteVersion(scope, versionId))!.quoteId, by: TEST }),
+    );
+    const successor = await approveOrEditQuote(t.db, business, {
+      versionId,
+      byPartyId: business.parties.operator,
+      edit: { lines: [{ lineKey: 'tap', steps: ['Isolate the water', 'Fit the new washer'] }] },
+    });
+    expect(successor.versionId).not.toBe(versionId);
+    const next = await pick(successor.versionId);
+    // The edit kept the dates on offer, so a discount carried would show.
+    expect(next.days.map((d) => d.date)).toContain(DAYS[1]);
+    expect(next.days.every((d) => !d.band?.date)).toBe(true);
+    expect(Object.values(next.pricedBands ?? {}).every((band) => !band.date)).toBe(true);
+    // The dates the customer held are not priced afresh on the successor.
+    await renew(successor.versionId, [day(DAYS[1]!, 0)]);
+    expect(await dateOf(successor.versionId, DAYS[1]!)).toBeUndefined();
   });
 
   it('prices nothing while the setting is off, killed, or the customer is in the standard-price holdout', async () => {
     const { versionId } = await drafted();
     await setDatePrices({ mode: 'off', killed: false });
-    await renew(versionId, [day(DAYS[1]!, 9000)]);
+    await renew(versionId, [day(DAYS[1]!, 1000)]);
     expect(await dateOf(versionId, DAYS[1]!)).toBeUndefined();
     await setDatePrices({ mode: 'busy_quiet', killed: true });
-    await renew(versionId, [day(DAYS[2]!, 9000)]);
+    await renew(versionId, [day(DAYS[2]!, 1000)]);
     expect(await dateOf(versionId, DAYS[2]!)).toBeUndefined();
     await setDatePrices({ mode: 'busy_quiet', killed: false });
     await putCustomer('standard');
-    await renew(versionId, [day(DAYS[3]!, 9000)]);
+    await renew(versionId, [day(DAYS[3]!, 1000)]);
     expect(await dateOf(versionId, DAYS[3]!)).toBeUndefined();
     // Back to a treatment customer with the switch on, the same date is priced.
     await putCustomer('treatment');
-    await renew(versionId, [day(DAYS[4]!, 9000)]);
+    await renew(versionId, [day(DAYS[4]!, 1000)]);
     expect(await dateOf(versionId, DAYS[4]!)).toBeDefined();
   });
 
@@ -299,10 +317,10 @@ describe('busy and quiet dates, stored by the price writer', () => {
     await withBusiness(t.db, business, async (scope) =>
       createQuoteLink(scope, { quoteId: (await loadQuoteVersion(scope, versionId))!.quoteId, by: TEST }),
     );
-    await renew(versionId, [day(DAYS[0]!, 9000), day(DAYS[1]!, 9000)]);
+    await renew(versionId, [day(DAYS[0]!, 1000), day(DAYS[1]!, 1000)]);
     const first = await dateOf(versionId, DAYS[1]!);
     expect(first).toBeDefined();
-    // The first date was shown (stored by the draft) with no date price: a busy reading now leaves it.
+    // The first date was shown (stored by the draft) with no date price: a quiet reading now leaves it.
     expect(await dateOf(versionId, DAYS[0]!)).toBeUndefined();
     // A later reading of an empty diary, and a drop and return of the date, keep what it was priced at.
     await renew(versionId, [day(DAYS[1]!, 0)]);
@@ -316,7 +334,7 @@ describe('busy and quiet dates, stored by the price writer', () => {
     const { versionId } = await drafted();
     const nobody = '00000000-0000-4000-8000-000000000001';
     // A date only another handyman's diary could take is not kept, so it is not priced.
-    await renew(versionId, [day(DAYS[1]!, 9000), { ...day(DAYS[2]!, 9000), handyman: nobody }]);
+    await renew(versionId, [day(DAYS[1]!, 1000), { ...day(DAYS[2]!, 1000), handyman: nobody }]);
     const stored = await pick(versionId);
     expect(stored.days.map((d) => d.date)).toEqual([DAYS[1]]);
     expect(Object.keys(stored.pricedBands ?? {})).not.toContain(DAYS[2]);
@@ -388,9 +406,9 @@ describe('what a customer is charged and what the handyman is paid', () => {
       }),
     );
 
-  it('adds the date price to the labour with the band, keeps the 3% full-payment saving, and leaves his pay', async () => {
+  it('takes the quiet date off the lines beside the band, keeps the 3% full-payment saving, and leaves his pay', async () => {
     const { versionId } = await drafted();
-    await renew(versionId, [day(DAYS[0]!), day(DAYS[1]!, 9000, { jobsThatDay: 0, addedDriveMinutes: 14 })]);
+    await renew(versionId, [day(DAYS[0]!), day(DAYS[1]!, 1000, { jobsThatDay: 0, addedDriveMinutes: 14 })]);
     await approve(versionId);
     const version = await load(versionId);
     const band = (await pick(versionId)).days.find((d) => d.date === DAYS[1])!.band!;
@@ -456,13 +474,14 @@ describe('a date price read from the offer, never recomputed (HAO-1822 part 7)',
   const band = (pence: number) => ({
     kind: 'nearby' as const,
     pence: 0,
-    date: { pence, reason: 'r', fullnessBps: 9000 },
+    date: { pence, reason: 'r', fullnessBps: 1000 },
   });
 
   it('reads the amount frozen at first issue exactly, and none for a part of the scope', () => {
-    expect(datePenceFor(band(2000), false)).toBe(2000);
+    expect(datePenceFor(band(-2000), false)).toBe(-2000);
     expect(datePenceFor(band(-1000), false)).toBe(-1000);
-    expect(datePenceFor(band(2000), true)).toBe(0);
+    expect(datePenceFor(band(2000), false)).toBe(0); // a stored rise is never charged
+    expect(datePenceFor(band(-2000), true)).toBe(0);
     expect(datePenceFor(band(-1000), true)).toBe(0);
     expect(datePenceFor({ kind: 'nearby', pence: 500 }, false)).toBe(0);
   });
@@ -470,10 +489,10 @@ describe('a date price read from the offer, never recomputed (HAO-1822 part 7)',
   it('charges every offered date the amount its offer stores', async () => {
     const { versionId } = await drafted();
     await renew(versionId, [
-      day(DAYS[0]!, 9000),
+      day(DAYS[0]!, 1000),
       day(DAYS[1]!, 500),
       day(DAYS[2]!, 5000),
-      day(DAYS[3]!, 9500, { jobsThatDay: 0, addedDriveMinutes: 14 }),
+      day(DAYS[3]!, 1500, { jobsThatDay: 0, addedDriveMinutes: 14 }),
     ]);
     await withBusiness(t.db, business, (scope) =>
       decideQuoteLines(scope, { versionId, declined: [], by: partyActor(business.parties.customer) }),
@@ -492,7 +511,7 @@ describe('a date price read from the offer, never recomputed (HAO-1822 part 7)',
   it('prices nothing on a quote that offers an either-or alternative', async () => {
     const { versionId } = await withEitherOr();
     expect((await load(versionId)).alternatives).toHaveLength(1);
-    await renew(versionId, [day(DAYS[0]!, 9000), day(DAYS[1]!, 500)], 90);
+    await renew(versionId, [day(DAYS[0]!, 1000), day(DAYS[1]!, 500)], 90);
     const offered = (await pick(versionId)).days;
     expect(offered.map((d) => d.date)).toEqual([DAYS[0], DAYS[1]]);
     expect(offered.every((d) => !d.band?.date)).toBe(true);

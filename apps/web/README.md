@@ -391,10 +391,10 @@ tracker and the web form:
     Priority differently, with no day (the **Priority at the instant price** row below).
   - Pick a Day's date tiles show the API's route-band labels before selection. A day with an added
     band asks the API for its total, deposit and pay-in-full amount and shows "Your day adds".
-    A day with a busy or quiet price (`band.date`) is the API's to total too: the page and the Express
-    checkout summary show its signed amount and its plain reason, never a route-only label, and the
-    wallet offers another part of that day only at the API's exact price. A day that adds anything, a band or
-    a busy price, is never a default. The [quoting guide](../../packages/quoting/README.md#the-quote-agents-draft-wp5) owns band and date pricing.
+    A quiet day (`band.date`, a discount frozen at first issue) is the API's to total too: the page and the
+    Express checkout summary show its amount off and its plain reason, never a route-only label, Classic
+    announces it before and after a day is picked, and the wallet offers another part of that day only at
+    the API's exact price. A day that adds anything is never a default. The [quoting guide](../../packages/quoting/README.md#the-quote-agents-draft-wp5) owns band and date pricing.
   - Selection previews refresh dates for the kept work and cache prices by quote version. While a
     decline, option or gift reloads choice pricing, the previous grid and selection stay visible;
     selections are reconciled when the response arrives. Day pricing updates amounts separately

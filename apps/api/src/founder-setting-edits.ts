@@ -1084,7 +1084,7 @@ const datePrices: Editable<'date_prices'> = {
   },
   check: () => [],
   changes: (before, after) => [
-    ...changed('Busy and quiet date prices', before.enabled ? 'On' : 'Off', after.enabled ? 'On' : 'Off'),
+    ...changed('Quiet date discounts', before.enabled ? 'On' : 'Off', after.enabled ? 'On' : 'Off'),
     ...changed(
       'Stop new date prices',
       before.killed ? 'Stopped' : 'Not stopped',

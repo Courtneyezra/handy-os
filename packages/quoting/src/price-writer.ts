@@ -49,7 +49,7 @@ import {
 } from './economics';
 import { EmergencyMinimumSchema, emergencyMinimumForLines } from './emergency-charge';
 import { createHash, randomUUID } from 'node:crypto';
-import { withDatePrices } from './date-prices';
+import { withDatePrices, withoutDatePrices } from './date-prices';
 import {
   STAGES_BEFORE_ACCEPTANCE,
   refuseProductionHost,
@@ -1103,6 +1103,8 @@ async function writeVersion(scope: BusinessScope, v: VersionToWrite): Promise<vo
         })),
       };
   }
+  // A new version never inherits a date discount: it was frozen on the version the customer first held.
+  if (flexOptions) flexOptions = withoutDatePrices(flexOptions);
   if (flexOptions)
     assertCommercialEnvelope(
       v.pricing,
@@ -7057,21 +7059,23 @@ export async function reissueQuote(
 
     const tiers = flexConfigForPricing(await loadFlexConfig(scope), base.pricing);
     const flexOptions = base.flexOptions
-      ? flexOptionsFor(
-          tiers.config,
-          { finalPricePence: totalPence, totalMaterialsWithMarginPence: base.materialsPence },
-          settings.depositPercent,
-          await fittingFlexDays(
-            scope,
-            flexDaysOf(base.flexOptions) ?? {},
-            base.pricedFor,
-            await diaryMinutes(scope, longestPickMinutes(work, base.alternatives), [
-              ...work,
-              ...base.alternatives,
-            ]),
-            now,
+      ? withoutDatePrices(
+          flexOptionsFor(
+            tiers.config,
+            { finalPricePence: totalPence, totalMaterialsWithMarginPence: base.materialsPence },
+            settings.depositPercent,
+            await fittingFlexDays(
+              scope,
+              flexDaysOf(base.flexOptions) ?? {},
+              base.pricedFor,
+              await diaryMinutes(scope, longestPickMinutes(work, base.alternatives), [
+                ...work,
+                ...base.alternatives,
+              ]),
+              now,
+            ),
+            flexDiscountBasisOf(base.flexOptions),
           ),
-          flexDiscountBasisOf(base.flexOptions),
         )
       : null;
     const reissueEconomics = await checkStoredEconomics(

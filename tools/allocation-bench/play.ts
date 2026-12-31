@@ -531,7 +531,7 @@ export async function playMonth(input: {
   }
 
   /**
-   * What a customer weighs a day by. Without a busy or quiet price among the days it is the route band,
+   * What a customer weighs a day by. Without a quiet date discount among the days it is the route band,
    * as before; with one, the total the page shows for the day, which carries the price's rounding.
    */
   const dayAdds = (d: { band?: { pence: number; date?: { pence: number } }; totalPence?: number }) =>

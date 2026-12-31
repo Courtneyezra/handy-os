@@ -136,7 +136,7 @@ function visitWords(
         when: `${longDay(choice.day)} · ${part(choice.slot)}`,
         note:
           date !== 0
-            ? `${reason ?? (date > 0 ? 'A busy day' : 'A quiet day')}: ${date > 0 ? 'adds' : 'takes off'} ${pounds(Math.abs(date))}${band > 0 ? `, and ${pounds(band)} travel` : ''}`
+            ? `${reason ?? 'A quiet day'}: takes off ${pounds(-date)}${band > 0 ? `, and ${pounds(band)} travel` : ''}`
             : band > 0
               ? `This day adds ${pounds(band)}`
               : 'Standard day',

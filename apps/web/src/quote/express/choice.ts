@@ -86,13 +86,13 @@ export function priceTierOf(choice: VisitChoice, tiers: readonly Tier[]): Tier |
 
 /** Whether a tier costs more than the standard price: Priority's premium. Never a default. */
 const costsExtra = (tier: Tier): boolean => (tier.premiumPence ?? 0) > 0;
-/** A day's own movement on the standard price: its route band and its busy or quiet price. */
+/** A day's own movement on the standard price: its route band less its quiet-day saving. */
 export const bandAdds = (band?: { pence: number; date?: { pence: number } } | null): number =>
   (band?.pence ?? 0) + (band?.date?.pence ?? 0);
-/** Whether a day carries a charge or a movement the API alone totals: any band, or a busy or quiet price. */
+/** Whether a day carries a charge or a movement the API alone totals: any band, or a quiet-day saving. */
 export const bandAdjusts = (band?: { pence: number; date?: { pence: number } } | null): boolean =>
   (band?.pence ?? 0) > 0 || Boolean(band?.date);
-/** Whether a day adds to the price by its route band or a busy price. Never a default. */
+/** Whether a day adds to the price after its route band and quiet-day saving. Never a default. */
 const dayCostsExtra = (day: TierDay): boolean =>
   bandAdds(day.band) > 0 || day.slots.every((slot) => slot === 'evening');
 
@@ -403,7 +403,7 @@ export interface PriceParts {
   discountPence: number;
   premiumPence: number;
   routeBandPence: number;
-  /** The day's busy (positive) or quiet (negative) price, and why, as the API priced it. */
+  /** The day's quiet-day saving (negative), and why, as the API priced it. */
   datePricePence?: number;
   dateReason?: string;
   /** What an evening visit adds, the quote's own fee. */
@@ -488,9 +488,9 @@ export function priceRows(parts: PriceParts, choice: VisitChoice): PriceRow[] {
     });
   if ((parts.datePricePence ?? 0) !== 0)
     rows.push({
-      label: parts.dateReason ?? (parts.datePricePence! > 0 ? 'A busy day' : 'A quiet day'),
+      label: parts.dateReason ?? 'A quiet day',
       pence: parts.datePricePence!,
-      ...(parts.datePricePence! < 0 ? { good: true } : {}),
+      good: true,
     });
   if ((parts.eveningPence ?? 0) > 0) rows.push({ label: EVENING_ROW, pence: parts.eveningPence! });
   if ((parts.fastTrackPence ?? 0) > 0) rows.push({ label: FAST_TRACK_ROW, pence: parts.fastTrackPence! });

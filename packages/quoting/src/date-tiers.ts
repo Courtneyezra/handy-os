@@ -65,7 +65,7 @@ export type TierDaysRule = Pick<FlexTierRule, 'premium' | 'horizonDays' | 'choos
   days: ReadonlyArray<{
     date: string;
     routeReason: string;
-    /** The day's route band and how it reads, with its busy or quiet price where it was priced. */
+    /** The day's route band and how it reads, with its quiet-day discount where it was priced. */
     band?: Omit<RouteBand, 'date'> & { label: string; date?: { pence: number; reason: string } };
   }>;
 };

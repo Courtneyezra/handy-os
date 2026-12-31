@@ -407,7 +407,7 @@ describe('the quote page with lines to answer and date tiers', () => {
     ]);
   });
 
-  it('announces a quiet day’s own price from the API and charges the amount it showed (HAO-1822 part 7)', async () => {
+  it('announces a quiet day’s saving before and after the pick, from the API and charges the amount it showed (HAO-1822 part 7)', async () => {
     const user = userEvent.setup();
     const quiet = {
       ...BANDED,
@@ -448,6 +448,9 @@ describe('the quote page with lines to answer and date tiers', () => {
       },
     });
     await user.click(await screen.findByRole('radio', { name: /Pick a Day/ }));
+    // Before a day is picked, the saving is announced beside the grid.
+    const before = screen.getByText(/Quiet days take money off: Thu 8 £10 off/);
+    expect(before).toHaveAttribute('role', 'status');
     await user.click(screen.getByRole('button', { name: /Thu 8 Oct/ }));
     const note = await screen.findByText(/A quiet day for us: takes off £10/);
     expect(note).toHaveAttribute('role', 'status');
