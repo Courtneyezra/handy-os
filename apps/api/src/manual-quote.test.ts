@@ -60,7 +60,13 @@ import {
   matchJob,
 } from '@handy-os/orchestration';
 import { answerAbility } from '@handy-os/scheduling';
-import { addTestHandyman, addTestJob, milesNorth, TEST_CENTRE } from '@handy-os/orchestration/testing';
+import {
+  addTestHandyman,
+  addTestJob,
+  customerSaidYes,
+  milesNorth,
+  TEST_CENTRE,
+} from '@handy-os/orchestration/testing';
 import {
   approveOrEditQuote,
   decideQuoteLines,
@@ -1950,6 +1956,7 @@ it.each([false, true, 'extra'] as const)(
     expect(invoices[0]!.total_gross_pence).toBe(expected);
     if (reissue === 'extra') {
       const notices = { providers: createFakeProviders(`${jobId}:progress`), now: () => testNow };
+      await customerSaidYes(t.db, seeded.first, jobId, new Date('2026-10-06T10:00:00Z'));
       for (const step of ['on_my_way', 'arrived'] as const)
         await reportProgress(t.db, seeded.first, { jobId, byPartyId: handyman, step }, notices);
       const proposed = await proposeExtraWork(

@@ -38,6 +38,7 @@ import type { createFakePaymentProvider, memoryObjectStore } from '@handy-os/mon
 import { sendHandyPrice, setQuotingSetting } from '@handy-os/quoting';
 import { createFakeModel, draftTestQuote } from '@handy-os/quoting/testing';
 import { assignLead } from '@handy-os/orchestration';
+import { customerSaidYes } from '@handy-os/orchestration/testing';
 import { addDays, setTypedDay } from '@handy-os/scheduling';
 import { z } from 'zod';
 import { leadScript, leadSend } from '../v1/scripted-production';
@@ -640,6 +641,7 @@ export async function seedHistory(kit: SeedKit): Promise<void> {
     // The visit: on his way, arrived, before and after photos of each task, done; then the customer
     // signs it off and pays the balance.
     kit.moveTo(Math.max(kit.now().getTime(), Date.parse(`${day.day}T09:30:00Z`)));
+    await customerSaidYes(kit.db, business, jobId, kit.now());
     await api('jobProgress', 'handyman', { jobId }, { step: 'on_my_way' });
     await api('jobProgress', 'handyman', { jobId }, { step: 'arrived' });
     const tasks = await kit.admin<{ id: string }>('select id from tasks where business_id=$1 and job_id=$2', [

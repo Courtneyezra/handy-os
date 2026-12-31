@@ -105,6 +105,7 @@ import {
   watchUnsentQuotes,
   offerGap,
   placeVisit,
+  recordEarlyStartRequest,
 } from '@handy-os/orchestration';
 import { addTestHandyman, addTestJob } from '@handy-os/orchestration/testing';
 import {
@@ -1293,6 +1294,13 @@ describe('the offer’s gift under customer picks', () => {
     // The job goes on to the end with the second handyman alone: his pay, with the gift's in it, is what
     // is signed off, paid out and put on his statement; the one who handed it back is owed nothing.
     const successor = nameOf(other!);
+    await scoped((scope) =>
+      recordEarlyStartRequest(
+        scope,
+        { jobId, how: 'message', wording: 'Yes, start as booked', by: BY },
+        new Date(),
+      ),
+    );
     for (const step of ['on_my_way', 'arrived'] as const)
       expect((await command(successor, 'jobProgress', { step })).status).toBe(200);
     const png = Uint8Array.from(
@@ -2358,8 +2366,17 @@ describe('a paid instant job keeps its day', () => {
   async function givenBackAfterArriving(job: Awaited<ReturnType<typeof herJob>>) {
     await job.pay(await job.book());
     await job.runQueue();
+    await scoped((scope) =>
+      recordEarlyStartRequest(
+        scope,
+        { jobId: job.jobId, how: 'message', wording: 'Yes, start as booked', by: BY },
+        new Date(),
+      ),
+    );
     expect((await job.tap('Joel', 'on_my_way')).status).toBe(200);
-    expect((await job.tap('Joel', 'arrived')).status).toBe(200);
+    const arrival = await job.tap('Joel', 'arrived');
+    expect(arrival.status).toBe(200);
+    expect(await arrival.json()).toMatchObject({ step: 'arrived' });
     expect(await stageOf(job.jobId)).toBe('in_progress');
     wait(PAST_HIS_HOUR);
     const dropped = await job.drop('Joel');
@@ -3865,10 +3882,10 @@ describe('a paid instant job keeps its day', () => {
     type Job = Awaited<ReturnType<typeof herJob>>;
     /** Booked on Monday at 17:00: the two days that are within 48 hours. */
     const WITHIN = ['2026-11-24', '2026-11-25'];
+    // Intent: HAO-1285, checkout asks for no early-start flag.
     const PRIORITY = {
       tier: 'priority',
       paymentOption: 'deposit_then_balance',
-      startWithinCancellationPeriod: true,
     };
     const picksPage = async (job: Job, query = '') =>
       QuotePicksView.parse(await (await job.app.request(`${API}${job.quotePath('picks')}${query}`)).json());
@@ -3949,12 +3966,10 @@ describe('a paid instant job keeps its day', () => {
       expect((await picksPage(job)).booked).toMatchObject({ day: LATER, priority: false });
     }, 300_000);
 
-    it('books the first open day inside 48 hours, only with the express request and with no day sent', async () => {
+    it('books the first open day inside 48 hours with no early-start flag and with no day sent', async () => {
       const job = await herJob({ drafted: true, only: 'Dev' });
       await takesOff(job, 'Dev', [WITHIN[0]!]);
 
-      const unasked = await job.book({ tier: 'priority', paymentOption: 'deposit_then_balance' });
-      expect(await refusalOf(unasked)).toEqual([409, { error: 'early_start_required' }]);
       const dated = await job.book({ ...PRIORITY, day: WITHIN[1], slot: 'am' });
       expect(await refusalOf(dated)).toEqual([409, { error: 'tier_unavailable' }]);
       // Review of HAO-469: a Priority evening needs a named handyman, so Handy's price sells none.
@@ -3976,6 +3991,52 @@ describe('a paid instant job keeps its day', () => {
       expect(told[0]).not.toMatch(/\d(am|pm)/);
       expect(await promisedBy(job.jobId)).toEqual([{ status: 'claimed', through: WITHIN[1] }]);
       expect((await picksPage(job)).booked).toMatchObject({ day: WITHIN[1], priority: true });
+    }, 300_000);
+
+    // Intent: HAO-1285, one writer keeps the yes on the booking and on its claim, each with its event.
+    const YES_AT = new Date('2026-11-24T18:30:00Z');
+    const DOOR_WORDS = 'Yes, start today (the words the handyman showed at the door).';
+    it('records the customer’s yes on its claim and its booking, once', async () => {
+      const job = await herJob({ drafted: true, only: 'Dev' });
+      await job.pay(await job.book(PRIORITY));
+      const say = (how: 'door' | 'message' = 'door', at = YES_AT) =>
+        scoped((scope) =>
+          recordEarlyStartRequest(
+            scope,
+            {
+              jobId: job.jobId,
+              how,
+              wording: how === 'door' ? DOOR_WORDS : 'Yes, start early (the message words).',
+              by: BY,
+            },
+            at,
+          ),
+        );
+      const first = await say();
+      expect(first.claims).toBe(1);
+      expect(first.bookings).toBe(1);
+      // A different yes at a later time, on a row that holds one, changes neither words nor time.
+      expect(await say('message', new Date('2026-11-25T09:00:00Z'))).toEqual({ bookings: 0, claims: 0 });
+      expect(
+        await t.admin(
+          `select type from events where business_id = $1 and type like '%.early_start_requested' order by type`,
+          [business.businessId],
+        ),
+      ).toEqual([{ type: 'booking.early_start_requested' }, { type: 'job_claim.early_start_requested' }]);
+      const yes = {
+        version: 3,
+        wording: DOOR_WORDS,
+        how: 'door',
+        requestedAt: YES_AT.toISOString(),
+      };
+      for (const table of ['job_claims', 'bookings']) {
+        expect(
+          await t.admin(
+            `select early_start_request as request from ${table} where business_id = $1 and job_id = $2`,
+            [business.businessId, job.jobId],
+          ),
+        ).toEqual([{ request: yes }]);
+      }
     }, 300_000);
 
     // Intent: HAO-611 piece 7, the who-books screen counts a paid Priority booking under Priority.
@@ -4095,7 +4156,6 @@ describe('a paid instant job keeps its day', () => {
       day: TODAY,
       slot: 'pm',
       paymentOption: 'deposit_then_balance',
-      startWithinCancellationPeriod: true,
     };
     const picksPage = async (job: Job) =>
       QuotePicksView.parse(await (await job.app.request(`${API}${job.quotePath('picks')}`)).json());
@@ -4116,9 +4176,6 @@ describe('a paid instant job keeps its day', () => {
         premiumPence: instant!.priority!.premiumPence,
       });
       expect(instant!.today!.slots).toContain('pm');
-      const unasked = await job.book({ ...TODAY_PM, startWithinCancellationPeriod: undefined });
-      expect(await refusalOf(unasked)).toEqual([409, { error: 'early_start_required' }]);
-
       await job.pay(await job.book(TODAY_PM));
       expect(
         await t.admin(
@@ -4309,6 +4366,7 @@ describe('a paid instant job keeps its day', () => {
               version: EARLY_START_REQUEST.version,
               wording: EARLY_START_REQUEST.wording,
               requestedAt: askedAt,
+              how: 'older_page',
             },
           },
         ]);
