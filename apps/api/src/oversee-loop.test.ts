@@ -28,6 +28,8 @@ const LOGINS = ['ben', 'owner', 'handyman', 'ben2'] as const;
 
 let t: TestDatabase;
 let seeded: SeededBusinesses;
+/** What each business's Loop read before this file added events: the seed has completed jobs and payments of its own. */
+let before: { first: OverseeLoop; second: OverseeLoop };
 
 const request = (as: (typeof LOGINS)[number], business: string) =>
   createApp({
@@ -67,6 +69,10 @@ beforeAll(async () => {
   await link(seeded.first, seeded.first.parties.contractor, 'user_handyman');
   await link(seeded.second, seeded.second.parties.operator, 'user_ben2');
 
+  before = {
+    first: await read('ben'),
+    second: await read('ben2', seeded.second.businessId),
+  };
   await withBusiness(t.db, seeded.first, async (scope) => {
     // Two completed jobs on the record: one this week, one ten days ago.
     const completed = (jobId: string, at: Date) =>
@@ -151,26 +157,22 @@ describe('Oversee Loop, read through the API', () => {
 
   it('counts this week from the event record and opens the jobs behind each count', async () => {
     const loop = await read('ben');
+    // Of the two completions added, only the one from two days ago is this week's.
     const job = stageOf(loop, 'job');
-    // The job completed ten days ago is not this week's; the last job through the stage is the newer one.
-    expect(job.weekCount).toBe(1);
-    expect(job.weekJobs).toHaveLength(1);
-    expect(job.weekJobs[0]!.jobId).toBe(seeded.first.jobId);
-    expect(job.weekJobs[0]!.title.length).toBeGreaterThan(0);
-    expect(job.lastJob).toEqual({
-      jobId: seeded.first.jobId,
-      title: job.weekJobs[0]!.title,
-      at: daysAgo(2).toISOString(),
-    });
+    expect(job.weekCount).toBe(stageOf(before.first, 'job').weekCount + 1);
+    expect(job.weekJobs.map((j) => j.jobId)).toContain(seeded.first.jobId);
+    expect(job.weekJobs.every((j) => j.title.length > 0)).toBe(true);
+    expect(job.lastJob!.jobId).toBe(seeded.first.jobId);
+    expect(job.lastJob!.at >= daysAgo(2).toISOString()).toBe(true);
     // Outreach messages a prospect, not a job: the count stands and no job is behind it.
     const outreach = stageOf(loop, 'outreach');
-    expect(outreach.weekCount).toBe(1);
+    expect(outreach.weekCount).toBe(stageOf(before.first, 'outreach').weekCount + 1);
     expect(outreach.weekJobs).toEqual([]);
     expect(outreach.lastJob).toBeNull();
     // The other business has none of it.
     const other = await read('ben2', seeded.second.businessId);
-    expect(stageOf(other, 'job').weekCount).toBe(0);
-    expect(stageOf(other, 'job').lastJob).toBeNull();
+    expect(stageOf(other, 'job').weekCount).toBe(stageOf(before.second, 'job').weekCount);
+    expect(stageOf(other, 'outreach').weekCount).toBe(0);
   });
 
   it('shows the open cards of the kinds a stage’s skill owns, with the job each sits on', async () => {
