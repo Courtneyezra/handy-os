@@ -1,8 +1,9 @@
-// jsdom ships no types and the root project has no DOM library: only what the join form's test uses.
+// jsdom ships no types and the root project has no DOM library: only what the join and quote form tests use.
 declare module 'jsdom' {
   export interface FormPageElement {
     textContent: string;
     checked: boolean;
+    value: string;
     click(): void;
     closest(selector: string): FormPageElement | null;
     getAttribute(name: string): string | null;
