@@ -468,6 +468,13 @@ job, conversation or home visit, with the skill, state (queued, running, needs a
 what last and who is next, and for a lead a short chat overview and its stage. A message is delivered only when its
 provider said so. Search, skill and state filters and paging run in the screen; the chosen record is kept in the tab's
 session storage. Proved by `apps/api/src/oversee-work.test.ts`.
+Its third view is **Loop** (`GET /v1/desk/oversee/loop`, `apps/api/src/views/oversee-loop.ts`): the growth loop's eight
+stages (outreach, enquiry, quote, booking, job, payment, review, repeat), each saying who runs it (a skill, the rules, a
+seat or switched off), read from the skill register's `built` flags and the one setting that switches it, with this week's
+count from the event record, the open cards of the kinds its skill owns, and the last job through it. A count or job name
+opens its jobs, and a job opens its Work by skill record. The top line counts the card kinds that still reach a person and,
+for `business.manage` only, the share of last week's paid jobs nobody touched. It carries no price. Proved by
+`apps/api/src/oversee-loop.test.ts`; the drawing is `mock-ups/stages/08_oversee-loop`.
 Proved by [the screen regression](src/screens/DeskOversee.test.tsx), `apps/api/src/oversee.test.ts` and
 `tools/e2e/oversee.spec.ts`.
 
