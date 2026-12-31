@@ -2,7 +2,7 @@
 // Intent: HAO-1774 part oversee-live. Oversee draws every commitment of the live record under four
 // filters (All, Needs a person, Waiting on others, Closed), in the Headline band look, and each card
 // says who holds it, when it is due, what is next and what closes it.
-import type { ScreenView } from '@handy-os/contracts';
+import type { LoopRunner, OverseeLoop, OverseeLoopStage, ScreenView } from '@handy-os/contracts';
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expect, it } from 'vitest';
@@ -105,7 +105,13 @@ const work = {
   items: [JOB_WORK, OTHER_WORK],
 };
 
-const stage = (id: string, label: string, runner: object, because: string, extra: object = {}) => ({
+const stage = (
+  id: OverseeLoopStage['id'],
+  label: string,
+  runner: LoopRunner,
+  because: string,
+  extra: Partial<OverseeLoopStage> = {},
+): OverseeLoopStage => ({
   id,
   label,
   runner,
@@ -117,7 +123,7 @@ const stage = (id: string, label: string, runner: object, because: string, extra
   lastJob: null,
   ...extra,
 });
-const loop = {
+const loop: OverseeLoop = {
   business: BUSINESS,
   stages: [
     stage(
