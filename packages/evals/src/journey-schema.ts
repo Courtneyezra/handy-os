@@ -327,6 +327,8 @@ export interface Checkpoint {
   growthWordsClean?: boolean;
   /** The aftercare skill's recorded actions (`check_in_after_job`, `ask_for_review`, `chase_handyman`, `hand_complaint_to_seat`) so far, sorted and comma-joined, or none. */
   aftercareActed?: string;
+  /** The booking skill's recorded tools (`ask_paid_day`, `offer_job_round`, `ask_day_of_job`, `tell_extra_work`, `offer_return_visit`, `rebook_after_ill`) so far, sorted and comma-joined, or none. */
+  bookingActed?: string;
   /** The messages the provider has sent the handyman who did the work, in all, so far in the journey. */
   handymanSends?: number;
   /** The guarantee questions on record as sent to her on the finished job, each the fixed question answering the message she sent, so far in the journey. */
@@ -570,13 +572,33 @@ export type Beat =
   /** The founder approves the waiting draft of this kind from Waiting for your yes. */
   | (BeatBase & { do: 'growth_founder_approves'; draft: 'page' | 'offer' })
   /** A customer from the offer books and pays a job: it reaches `invoice.paid` under the offer. */
-  | (BeatBase & { do: 'growth_offer_job_paid' });
+  | (BeatBase & { do: 'growth_offer_job_paid' })
+  /** Every handyman's diary shuts the day a paid, unclaimed job holds, so no diary can keep it (a paid job with no day). */
+  | (BeatBase & { do: 'diaries_shut' })
+  /** The paid customer picks the first day her price page offers for a job with no day. */
+  | (BeatBase & { do: 'pick_paid_day' })
+  /** The handyman taps that he is too ill to work the visit booked for today. */
+  | (BeatBase & { do: 'handyman_ill' })
+  /** The handyman has set off and arrived; he taps that nobody is in. */
+  /** The handyman has set off and arrived; he taps that the job needs a return visit. */
+  | (BeatBase & { do: 'handyman_return_visit' });
 
 /** The Ask the desk beats, played by that fixture's door only. */
 export const ASK_BEATS = ['ben_asks'] as const;
 
 /** The growth skill's beats (HAO-1300), played by that fixture's door only. */
 export const GROWTH_BEATS = ['growth_wake', 'growth_founder_approves', 'growth_offer_job_paid'] as const;
+
+/**
+ * The booking skill's beats. Each tool of the booking skill adds its own here, played by the
+ * door every other journey uses.
+ */
+export const BOOKING_BEATS = [
+  'diaries_shut',
+  'pick_paid_day',
+  'handyman_ill',
+  'handyman_return_visit',
+] as const;
 
 /** The night make-safe beats, played by that fixture's door only. */
 export const NIGHT_BEATS = [
@@ -734,6 +756,7 @@ export const BEAT_KINDS: readonly BeatKind[] = [
   ...NIGHT_BEATS,
   ...ASK_BEATS,
   ...GROWTH_BEATS,
+  ...BOOKING_BEATS,
 ];
 /** Checks that read the record, not what the customer was sent: a beat that shows the customer nothing may carry a checkpoint of these alone. */
 const RECORD_ONLY_CHECKS: readonly string[] = [
@@ -785,6 +808,7 @@ export const REPLYING_BEATS: readonly BeatKind[] = [
   ...NIGHT_BEATS,
   ...ASK_BEATS,
   ...GROWTH_BEATS,
+  ...BOOKING_BEATS,
 ];
 
 export interface Stage {
@@ -965,6 +989,7 @@ const FIELDS_OF_CHECKPOINT = new Set<keyof Checkpoint>([
   'growthPaidUnderOffer',
   'growthWordsClean',
   'aftercareActed',
+  'bookingActed',
   'handymanSends',
   'guaranteeQuestions',
   'guaranteeQuestionSends',
