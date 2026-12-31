@@ -280,7 +280,7 @@ describe('busy and quiet dates, stored by the price writer', () => {
           TEST,
         ),
       );
-      let renewed = false;
+      let renewed: boolean;
       try {
         renewed = await renew(fresh.versionId, [day(DAYS[1]!, 1000)]);
       } catch {
@@ -325,7 +325,7 @@ describe('what a customer is charged and what the handyman is paid', () => {
 
   it('adds the date price to the labour with the band, keeps the 3% full-payment saving, and leaves his pay', async () => {
     const { versionId } = await drafted();
-    await renew(versionId, [day(DAYS[1]!, 9000, { jobsThatDay: 0, addedDriveMinutes: 14 })]);
+    await renew(versionId, [day(DAYS[0]!), day(DAYS[1]!, 9000, { jobsThatDay: 0, addedDriveMinutes: 14 })]);
     await approve(versionId);
     const version = await load(versionId);
     const band = (await pick(versionId)).days.find((d) => d.date === DAYS[1])!.band!;
