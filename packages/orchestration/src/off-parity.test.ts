@@ -5,60 +5,25 @@
  * the same input. Invented people and fixture data only.
  */
 import { randomUUID } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import { partyActor, systemActor } from '@handy-os/contracts';
-import {
-  appendEvent,
-  queueSchema,
-  schema,
-  withBusiness,
-  writeSetting,
-  type BusinessScope,
-} from '@handy-os/db';
+
+import { systemActor } from '@handy-os/contracts';
+import { appendEvent, schema, withBusiness, type BusinessScope } from '@handy-os/db';
 import {
   createTestDatabase,
   seedTestBusinesses,
   type SeededBusiness,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { credit, debit, issueInvoice, openCheckout, paymentTermsOf, postEntry } from '@handy-os/money';
-import { pay, REPAIR_LINES } from '@handy-os/money/testing';
-import {
-  confirmBooking,
-  holdSlot,
-  loadJobBooking,
-  setStandingDay,
-  setTypedDay,
-  type LatLng,
-} from '@handy-os/scheduling';
-import { and, eq } from 'drizzle-orm';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { lastAtProperty, packedOrder, pricedForOf } from './allocation';
-import { memoryObjectStore } from './storage';
-import { readFeed } from './feed';
-import { feedPicksOf, handBackUntilOf, jobOfPost, jobsToHandBack, orderPlacesByStrategy } from './picks';
-import { allocationWeek } from './allocation-week';
-import { runDayMove } from './day-move';
+
+import { confirmBooking, holdSlot, loadJobBooking, type LatLng } from '@handy-os/scheduling';
+import { eq, sql } from 'drizzle-orm';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
 import { suggestedDates } from './day';
-import { flexDaysOf, loadFlexConfig, overrideInstantPrice } from '@handy-os/quoting';
-import { draftTestQuote, setTestFlexOptions } from '@handy-os/quoting/testing';
-import { readHandBackMinutes, setAllocationSetting } from './settings';
+
+import { setAllocationSetting } from './settings';
 import { bookPaidDay } from './assignments';
-import {
-  barredUntil,
-  choosePicksAlerts,
-  attachClaimCheckout,
-  dropClaim,
-  handOnShutDay,
-  bookUnpickedFlexible,
-  holdClaimDay,
-  instantBookingPaid,
-  leadOf,
-  rehomeClaimHold,
-  repackHeldPlaces,
-  startInstantBooking,
-  vetHandyman,
-} from './picks';
+import { holdClaimDay, vetHandyman } from './picks';
 import { addTestHandyman, addTestJob, milesNorth, TEST_CENTRE } from './testing';
 
 /** Monday 9 November 2026, 09:00 in the UK (GMT). */
@@ -77,8 +42,6 @@ const people = { ann: '', bea: '' };
 
 const strategy = (value: string) =>
   inBusiness((scope) => setAllocationSetting(scope, 'allocation.strategy', value, BY));
-const setting = (key: 'allocation.head_start_minutes' | 'allocation.late_handback', value: unknown) =>
-  inBusiness((scope) => setAllocationSetting(scope, key, value, BY));
 
 async function jobAt(place: LatLng, postcode: string, minutes = 60): Promise<string> {
   return addTestJob(t.db, business, {
@@ -150,21 +113,6 @@ beforeAll(async () => {
 }, 300_000);
 afterAll(() => t?.close());
 
-const holder = async (jobId: string) =>
-  (await inBusiness((scope) => loadJobBooking(scope, jobId)))?.contractorPartyId ?? null;
-const hold = (jobId: string, only?: string, day = THURSDAY) =>
-  inBusiness((scope) =>
-    holdClaimDay(
-      scope,
-      { jobId, day, slot: 'pm', minutes: 60, earlyStartRequest: null },
-      BY,
-      new Date(NOW.getTime() + 3_600_000),
-      NOW,
-      false,
-      only,
-    ),
-  );
-
 const trace: Record<string, unknown> = {};
 const who = (id: string | null | undefined) =>
   id === people.ann ? 'ann' : id === people.bea ? 'bea' : (id ?? null);
@@ -187,6 +135,11 @@ async function state(jobId: string) {
           }
         : null,
       events: ev.map((e) => e.type).sort(),
+      books: (
+        await scope.tx.execute(
+          sql`select (select count(*)::int from payments) as payments, (select count(*)::int from invoices) as invoices, (select count(*)::int from ledger_entries) as ledger, (select count(*)::int from turns where direction = 'outbound') as notices_sent, (select count(*)::int from queue.jobs) as queued`,
+        )
+      ).rows,
     };
   });
 }
@@ -233,7 +186,7 @@ describe('as_built outcomes', () => {
     for (const [name, to, day, slot] of [
       ['transfer-to-bea', people.bea, '2026-11-19', 'am'],
       ['transfer-to-bea-busy-day', people.bea, THURSDAY, 'am'],
-      ['transfer-to-ann', people.ann, '2026-11-20', 'pm'],
+      ['transfer-to-ann', people.ann, THURSDAY, 'pm'],
     ] as const) {
       const jobId = await jobAt(NEW_JOB, 'NG5 2AB', 60);
       const setup = await attempt(() =>
@@ -294,6 +247,15 @@ const EXPECTED: unknown = {
       starts: '2026-11-12T14:00:00.000Z',
     },
     events: ['booking.held', 'job.created', 'task.created'],
+    books: [
+      {
+        payments: 2,
+        invoices: 1,
+        ledger: 3,
+        notices_sent: 1,
+        queued: 1,
+      },
+    ],
   },
   'named-ann-thu-pm': {
     r: {
@@ -309,6 +271,15 @@ const EXPECTED: unknown = {
       starts: '2026-11-12T14:00:00.000Z',
     },
     events: ['booking.held', 'job.created', 'task.created'],
+    books: [
+      {
+        payments: 2,
+        invoices: 1,
+        ledger: 3,
+        notices_sent: 1,
+        queued: 1,
+      },
+    ],
   },
   'named-bea-fri-full': {
     r: {
@@ -324,6 +295,15 @@ const EXPECTED: unknown = {
       starts: '2026-11-13T09:00:00.000Z',
     },
     events: ['booking.held', 'job.created', 'task.created'],
+    books: [
+      {
+        payments: 2,
+        invoices: 1,
+        ledger: 3,
+        notices_sent: 1,
+        queued: 1,
+      },
+    ],
   },
   'named-paid-ann': {
     r: {
@@ -339,6 +319,15 @@ const EXPECTED: unknown = {
       starts: '2026-11-16T09:00:00.000Z',
     },
     events: ['booking.held', 'job.created', 'task.created'],
+    books: [
+      {
+        payments: 2,
+        invoices: 1,
+        ledger: 3,
+        notices_sent: 1,
+        queued: 1,
+      },
+    ],
   },
   'instant-nobody-held': {
     r: {
@@ -354,6 +343,15 @@ const EXPECTED: unknown = {
       starts: '2026-11-17T14:00:00.000Z',
     },
     events: ['booking.held', 'job.created', 'task.created'],
+    books: [
+      {
+        payments: 2,
+        invoices: 1,
+        ledger: 3,
+        notices_sent: 1,
+        queued: 1,
+      },
+    ],
   },
   'unnamed-thu-pm': {
     r: {
@@ -369,6 +367,15 @@ const EXPECTED: unknown = {
       starts: '2026-11-12T14:00:00.000Z',
     },
     events: ['booking.held', 'job.created', 'task.created'],
+    books: [
+      {
+        payments: 2,
+        invoices: 1,
+        ledger: 3,
+        notices_sent: 1,
+        queued: 1,
+      },
+    ],
   },
   'named-long-bea': {
     r: {
@@ -384,6 +391,15 @@ const EXPECTED: unknown = {
       starts: '2026-11-18T09:00:00.000Z',
     },
     events: ['booking.held', 'job.created', 'task.created'],
+    books: [
+      {
+        payments: 2,
+        invoices: 1,
+        ledger: 3,
+        notices_sent: 1,
+        queued: 1,
+      },
+    ],
   },
   'transfer-to-bea': {
     r: {
@@ -398,6 +414,15 @@ const EXPECTED: unknown = {
       starts: '2026-11-19T09:00:00.000Z',
     },
     events: ['assignment.made', 'booking.confirmed', 'booking.held', 'job.created', 'task.created'],
+    books: [
+      {
+        payments: 2,
+        invoices: 1,
+        ledger: 3,
+        notices_sent: 1,
+        queued: 2,
+      },
+    ],
   },
   'transfer-to-bea-busy-day': {
     r: {
@@ -420,11 +445,38 @@ const EXPECTED: unknown = {
       'job.created',
       'task.created',
     ],
+    books: [
+      {
+        payments: 2,
+        invoices: 1,
+        ledger: 3,
+        notices_sent: 1,
+        queued: 3,
+      },
+    ],
   },
   'transfer-to-ann': {
-    setup: {
+    r: {
       threw: 'SlotUnavailableError',
     },
+    booking: {
+      who: 'bea',
+      status: 'confirmed',
+      day: '2026-11-12',
+      slot: 'pm',
+      minutes: 60,
+      starts: '2026-11-12T14:00:00.000Z',
+    },
+    events: ['assignment.made', 'booking.confirmed', 'booking.held', 'job.created', 'task.created'],
+    books: [
+      {
+        payments: 2,
+        invoices: 1,
+        ledger: 3,
+        notices_sent: 1,
+        queued: 4,
+      },
+    ],
   },
   'dates-1h': {
     ok: true,

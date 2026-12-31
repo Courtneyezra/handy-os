@@ -50,12 +50,20 @@ it('writes the same hold, checkout and events for a named handyman while as_buil
     );
     const body = (await response.json()) as Record<string, unknown>;
     const bookings = await t.admin(
-      'select status, slot, first_day, minutes from bookings where job_id = $1 order by first_day',
+      'select status, slot, first_day, days, minutes from bookings where job_id = $1 order by first_day',
       [quote.jobId],
     );
-    const checkouts = await t.admin('select status, amount_pence from checkouts where job_id = $1', [
-      quote.jobId,
-    ]);
+    const checkouts = await t.admin(
+      'select status, amount_pence, payment_option, lines, terms, welcome_gift from checkouts where job_id = $1',
+      [quote.jobId],
+    );
+    const books = await t.admin(
+      `select (select count(*)::int from payments) as payments,
+              (select count(*)::int from invoices) as invoices,
+              (select count(*)::int from ledger_entries) as ledger,
+              (select count(*)::int from turns where direction = 'outbound') as notices_sent,
+              (select count(*)::int from queue.jobs) as queued`,
+    );
     const events = await t.admin<{ type: string }>(
       'select type from events where job_id = $1 order by type',
       [quote.jobId],
@@ -66,13 +74,14 @@ it('writes the same hold, checkout and events for a named handyman while as_buil
       keys: Object.keys(body).sort(),
       bookings,
       checkouts,
+      books,
       events: events.map((e) => e.type),
     });
   }
   expect(JSON.parse(JSON.stringify(seen))).toEqual(EXPECTED);
 }, 300_000);
 
-const EXPECTED: unknown[] = [
+const EXPECTED: unknown = [
   {
     place: {
       day: '2026-10-07',
@@ -85,6 +94,7 @@ const EXPECTED: unknown[] = [
         status: 'held',
         slot: 'am',
         first_day: '2026-10-07T00:00:00.000Z',
+        days: ['2026-10-07T00:00:00.000Z'],
         minutes: 210,
       },
     ],
@@ -92,6 +102,51 @@ const EXPECTED: unknown[] = [
       {
         status: 'open',
         amount_pence: 6700,
+        payment_option: 'deposit_then_balance',
+        lines: [
+          {
+            kind: 'labour',
+            vatRate: 'standard',
+            category: 'system_small_addition',
+            grossPence: 7988,
+            vatRateBps: 2000,
+          },
+          {
+            kind: 'materials',
+            vatRate: 'standard',
+            category: 'system_small_addition',
+            grossPence: 1100,
+            vatRateBps: 2000,
+          },
+          {
+            kind: 'labour',
+            vatRate: 'standard',
+            category: 'general_repairs',
+            grossPence: 10812,
+            vatRateBps: 2000,
+          },
+        ],
+        terms: {
+          tier: null,
+          price: {
+            tier: null,
+            stepPence: 500,
+            discountPence: 0,
+          },
+          depositLabourBps: 3000,
+          depositMaterialsBps: 10000,
+          payInFullDiscountBps: 300,
+        },
+        welcome_gift: null,
+      },
+    ],
+    books: [
+      {
+        payments: 4,
+        invoices: 2,
+        ledger: 6,
+        notices_sent: 2,
+        queued: 3,
       },
     ],
     events: [
@@ -127,6 +182,7 @@ const EXPECTED: unknown[] = [
         status: 'held',
         slot: 'pm',
         first_day: '2026-10-07T00:00:00.000Z',
+        days: ['2026-10-07T00:00:00.000Z'],
         minutes: 210,
       },
     ],
@@ -134,6 +190,51 @@ const EXPECTED: unknown[] = [
       {
         status: 'open',
         amount_pence: 6700,
+        payment_option: 'deposit_then_balance',
+        lines: [
+          {
+            kind: 'labour',
+            vatRate: 'standard',
+            category: 'system_small_addition',
+            grossPence: 7988,
+            vatRateBps: 2000,
+          },
+          {
+            kind: 'materials',
+            vatRate: 'standard',
+            category: 'system_small_addition',
+            grossPence: 1100,
+            vatRateBps: 2000,
+          },
+          {
+            kind: 'labour',
+            vatRate: 'standard',
+            category: 'general_repairs',
+            grossPence: 10812,
+            vatRateBps: 2000,
+          },
+        ],
+        terms: {
+          tier: null,
+          price: {
+            tier: null,
+            stepPence: 500,
+            discountPence: 0,
+          },
+          depositLabourBps: 3000,
+          depositMaterialsBps: 10000,
+          payInFullDiscountBps: 300,
+        },
+        welcome_gift: null,
+      },
+    ],
+    books: [
+      {
+        payments: 4,
+        invoices: 2,
+        ledger: 6,
+        notices_sent: 2,
+        queued: 6,
       },
     ],
     events: [
@@ -169,6 +270,7 @@ const EXPECTED: unknown[] = [
         status: 'held',
         slot: 'am',
         first_day: '2026-10-08T00:00:00.000Z',
+        days: ['2026-10-08T00:00:00.000Z'],
         minutes: 210,
       },
     ],
@@ -176,6 +278,51 @@ const EXPECTED: unknown[] = [
       {
         status: 'open',
         amount_pence: 6700,
+        payment_option: 'deposit_then_balance',
+        lines: [
+          {
+            kind: 'labour',
+            vatRate: 'standard',
+            category: 'system_small_addition',
+            grossPence: 7988,
+            vatRateBps: 2000,
+          },
+          {
+            kind: 'materials',
+            vatRate: 'standard',
+            category: 'system_small_addition',
+            grossPence: 1100,
+            vatRateBps: 2000,
+          },
+          {
+            kind: 'labour',
+            vatRate: 'standard',
+            category: 'general_repairs',
+            grossPence: 10812,
+            vatRateBps: 2000,
+          },
+        ],
+        terms: {
+          tier: null,
+          price: {
+            tier: null,
+            stepPence: 500,
+            discountPence: 0,
+          },
+          depositLabourBps: 3000,
+          depositMaterialsBps: 10000,
+          payInFullDiscountBps: 300,
+        },
+        welcome_gift: null,
+      },
+    ],
+    books: [
+      {
+        payments: 4,
+        invoices: 2,
+        ledger: 6,
+        notices_sent: 2,
+        queued: 9,
       },
     ],
     events: [
@@ -208,6 +355,15 @@ const EXPECTED: unknown[] = [
     keys: ['error'],
     bookings: [],
     checkouts: [],
+    books: [
+      {
+        payments: 4,
+        invoices: 2,
+        ledger: 6,
+        notices_sent: 2,
+        queued: 11,
+      },
+    ],
     events: [
       'assignment.made',
       'job.created',
@@ -230,6 +386,15 @@ const EXPECTED: unknown[] = [
     keys: ['error'],
     bookings: [],
     checkouts: [],
+    books: [
+      {
+        payments: 4,
+        invoices: 2,
+        ledger: 6,
+        notices_sent: 2,
+        queued: 13,
+      },
+    ],
     events: [
       'assignment.made',
       'job.created',
