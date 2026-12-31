@@ -784,6 +784,22 @@ const handleBench = async (request: Request): Promise<Response> => {
   }
 };
 const server = early ? early.serveWith(fetchBench) : serve({ hostname: HOST, port: PORT, fetch: fetchBench });
+/** Responses begun and not yet finished writing, per connection: a connection with none is idle. */
+const pendingResponses = new Map<import('node:net').Socket, number>();
+if (PLAYGROUND) {
+  const listening = server as HttpServer;
+  listening.on('connection', (socket) => {
+    pendingResponses.set(socket, 0);
+    socket.once('close', () => pendingResponses.delete(socket));
+  });
+  listening.on('request', (req, res) => {
+    const socket = req.socket;
+    pendingResponses.set(socket, (pendingResponses.get(socket) ?? 0) + 1);
+    res.once('close', () => {
+      if (pendingResponses.has(socket)) pendingResponses.set(socket, pendingResponses.get(socket)! - 1);
+    });
+  });
+}
 log(`bench API on http://${HOST}:${PORT}, public origin ${ORIGIN}, evidence ${out}`);
 
 /** How long a stop lets admitted requests finish before it ends a connection that has not. */
@@ -799,9 +815,11 @@ const closeServer = (() => {
       const http = server as HttpServer;
       // Admitted requests are answered first; only a connection still open after the grace (a body that
       // never arrives) is ended, so a stop is never held by one and never cuts off an answer.
-      // A connection turns idle only after its answer is written, which is after the request settles, so
-      // idle ones are swept until the server has closed.
-      const sweep = setInterval(() => http.closeIdleConnections(), 50);
+      // Node's own idle test counts a connection idle once its request is parsed, before the answer is
+      // written, and cut a journey's answer in half; idle here means no response begun and unfinished.
+      const sweep = setInterval(() => {
+        for (const [socket, pending] of pendingResponses) if (!pending) socket.destroy();
+      }, 50);
       const cut = setTimeout(() => http.closeAllConnections(), STOP_GRACE_MS);
       await closed.finally(() => {
         clearInterval(sweep);

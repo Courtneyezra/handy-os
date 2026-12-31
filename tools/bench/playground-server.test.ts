@@ -64,6 +64,7 @@ const send = (port: number, method: string, path: string, headers: Record<string
       let text = '';
       res.on('data', (chunk) => (text += chunk));
       res.on('end', () => done({ status: res.statusCode!, text }));
+      res.on('error', fail);
     });
     req.on('error', fail);
     req.end(body);
