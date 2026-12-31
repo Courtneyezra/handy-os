@@ -17,6 +17,8 @@ export const VARIANTS: readonly Variant[] = [
     name: strategy,
     settings: { 'allocation.strategy': strategy },
   })),
+  // HAO-1822 part 7: each Pick a Day date priced by how full it is.
+  { name: 'date_prices', settings: { 'quoting.date_prices': { mode: 'busy_quiet', killed: false } } },
 ];
 
 /** `name:key=value,key=value`, each value JSON, for comparing any founder setting by hand. */

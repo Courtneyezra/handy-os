@@ -68,7 +68,7 @@ export interface DateTierRule {
     date: string;
     slot?: DiarySlot;
     routeReason: string;
-    band?: RouteBand & { label: string };
+    band?: Omit<RouteBand, 'date'> & { label: string; date?: { pence: number; reason: string } };
   }>;
 }
 
@@ -173,7 +173,16 @@ export const recordedQuoteChoices: QuoteChoices = {
         routeReason: day.routeReason,
         ...slotOf(day.slot),
         ...(routeBanded(option) && day.band
-          ? { band: { ...day.band, label: routeBandLabel(day.band) } }
+          ? {
+              band: {
+                kind: day.band.kind,
+                pence: day.band.pence,
+                label: routeBandLabel(day.band),
+                ...(day.band.date
+                  ? { date: { pence: day.band.date.pence, reason: day.band.date.reason } }
+                  : {}),
+              },
+            }
           : {}),
       })),
     })),

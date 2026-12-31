@@ -62,7 +62,12 @@ export function priorityPlaces(
 /** A tier's rule as far as it decides the days on offer: its reach, chooser and the route's days. */
 export type TierDaysRule = Pick<FlexTierRule, 'premium' | 'horizonDays' | 'chooser' | 'routeBands'> & {
   /** The days the route suggests, best first; on a tier with route bands, each day's band and how it reads. */
-  days: ReadonlyArray<{ date: string; routeReason: string; band?: RouteBand & { label: string } }>;
+  days: ReadonlyArray<{
+    date: string;
+    routeReason: string;
+    /** The day's route band and how it reads, with its busy or quiet price where it was priced. */
+    band?: Omit<RouteBand, 'date'> & { label: string; date?: { pence: number; reason: string } };
+  }>;
 };
 
 /** A tier's parts of a day: Priority keeps the evening; Flex and Relax never hold one. */

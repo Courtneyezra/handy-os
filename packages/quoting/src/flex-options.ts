@@ -17,6 +17,7 @@ import {
 import {
   commercialBounds,
   commercialIsActive,
+  datePriceOf,
   demandBps,
   CommercialEnvelopeError,
   replayPriceFactors,
@@ -52,6 +53,8 @@ export interface FlexDay {
   band?: RouteBand;
   /** An evening visit: the day's evening part, which adds the evening extra. */
   evening?: boolean;
+  /** What the engine measured: how full the day is across the handymen who could take it, in basis points. Not stored. */
+  fullnessBps?: number;
   /** Where the day packer is on: the handyman whose route this day's band was read from (HAO-876). */
   handyman?: string;
 }
@@ -260,8 +263,9 @@ const ROUTE_BAND_KINDS: readonly RouteBandKind[] = ['nearby', 'worked', 'new_day
 function bandOf(stored: unknown): RouteBand | undefined {
   if (!stored || typeof stored !== 'object') return undefined;
   const { kind, pence } = stored as Partial<RouteBand>;
+  const date = datePriceOf((stored as Partial<RouteBand>).date);
   return ROUTE_BAND_KINDS.includes(kind as RouteBandKind) && wholeAtLeastZero(pence)
-    ? { kind: kind as RouteBandKind, pence }
+    ? { kind: kind as RouteBandKind, pence, ...(date ? { date } : {}) }
     : undefined;
 }
 
@@ -547,7 +551,8 @@ export function priorityTierEntry(options: FlexOptions, settingsVersion: string)
 /**
  * Pick a Day's route bands on a version's price record (`date_route@v1`, hos-day-packer-strategy):
  * the published bands and each day's band as stored. It moves nothing until the customer picks a
- * day, so its effect is 0; null when the version's Pick a Day has no bands.
+ * day, so its effect is 0; null when the version's Pick a Day has no bands. A date priced busy or
+ * quiet carries its movement and reason with its band.
  */
 export function dateRouteEntry(options: FlexOptions, settingsVersion: string) {
   const option = options.tiers.find((t) => t.tier === 'pick_a_day' && t.routeBands);
@@ -562,7 +567,24 @@ export function dateRouteEntry(options: FlexOptions, settingsVersion: string) {
     effectPence: 0,
     perLinePence: [] as number[],
     options: option.days.flatMap((d) =>
-      d.band ? [{ tier: option.tier, day: d.date, band: d.band.kind, effectPence: d.band.pence }] : [],
+      d.band
+        ? [
+            {
+              tier: option.tier,
+              day: d.date,
+              band: d.band.kind,
+              effectPence: d.band.pence,
+              // The date's frozen busy or quiet movement, beside the band; absent where none was priced.
+              ...(d.band.date
+                ? {
+                    datePence: d.band.date.pence,
+                    dateReason: d.band.date.reason,
+                    fullnessBps: d.band.date.fullnessBps,
+                  }
+                : {}),
+            },
+          ]
+        : [],
     ),
     label: [
       `${option.label}: ${routeBandLabel({ kind: 'nearby', pence: bands.nearbyPence }) || formatPence(bands.nearbyPence)} within ${bands.nearbyMaxAddedMinutes} minutes of his work that day`,
@@ -652,7 +674,12 @@ export function assertCommercialEnvelope(
     for (const day of option.days) {
       if (!day.band) continue;
       const band = control.days.find((d) => d.date === day.date)?.band;
-      if (band) check(option.tier, option.totalPence + day.band.pence, control.totalPence + band.pence);
+      if (band)
+        check(
+          option.tier,
+          option.totalPence + day.band.pence + (day.band.date?.pence ?? 0),
+          control.totalPence + band.pence,
+        );
     }
   }
 }

@@ -556,6 +556,32 @@ export async function prepareEconomics(
   });
 }
 
+/**
+ * The contribution of a choice charged `totalPence` plus the route band and a date's busy or quiet
+ * movement: the band is paid on to the handyman (net of its VAT), the movement never is.
+ */
+export function contributionAtDate(
+  context: EconomicsContext,
+  lines: readonly EconomicsLine[],
+  terms: PaymentTerms,
+  totalPence: number,
+  option: PaymentOption,
+  routePence = 0,
+  basis: 'labour' | 'total' = 'labour',
+  datePence = 0,
+): ContributionBasis {
+  return contributionBasis(context, {
+    costLines: lines,
+    chargedLines: chargedAtTotal(
+      economicsLinesAtTotal(lines, totalPence, basis),
+      totalPence + routePence + datePence,
+    ),
+    terms,
+    paymentOption: option,
+    routePayPence: routePayForEconomics(lines, routePence),
+  });
+}
+
 function preparedChecks(
   context: EconomicsContext,
   lines: readonly EconomicsLine[],
@@ -566,14 +592,14 @@ function preparedChecks(
 ): PreparedEconomics {
   let terms = { ...requestedTerms };
   const discountLimits: PreparedEconomics['discountLimits'] = [];
-  const at = (total: number, option: PaymentOption, routePence = 0, basis: 'labour' | 'total' = 'labour') => {
-    const result = contributionBasis(context, {
-      costLines: lines,
-      chargedLines: chargedAtTotal(economicsLinesAtTotal(lines, total, basis), total + routePence),
-      terms,
-      paymentOption: option,
-      routePayPence: routePayForEconomics(lines, routePence),
-    });
+  const at = (
+    total: number,
+    option: PaymentOption,
+    routePence = 0,
+    basis: 'labour' | 'total' = 'labour',
+    datePence = 0,
+  ) => {
+    const result = contributionAtDate(context, lines, terms, total, option, routePence, basis, datePence);
     onCheck(result);
     return result;
   };
@@ -594,13 +620,23 @@ function preparedChecks(
   }
   const outcomes: ContributionBasis[] = [base, at(total, 'pay_in_full')];
   for (const tier of options?.tiers ?? []) {
-    const bands = tier.routeBands
-      ? [...new Set([0, ...tier.days.flatMap((day) => (day.band ? [day.band.pence] : []))])]
-      : [0];
+    // Each route band with each date movement it carries: a quiet date's discount is checked as written.
+    const bands: Array<[number, number]> = tier.routeBands
+      ? [
+          ...new Map(
+            [
+              [0, 0] as [number, number],
+              ...tier.days.flatMap((day): Array<[number, number]> =>
+                day.band ? [[day.band.pence, day.band.date?.pence ?? 0]] : [],
+              ),
+            ].map((pair) => [pair.join(':'), pair]),
+          ).values(),
+        ]
+      : [[0, 0]];
     let checked: ContributionBasis[] = [];
-    for (const band of bands)
+    for (const [band, date] of bands)
       for (const option of ['deposit_then_balance', 'pay_in_full'] as const)
-        checked.push(at(tier.totalPence, option, band, tier.discountBasis ?? 'total'));
+        checked.push(at(tier.totalPence, option, band, tier.discountBasis ?? 'total', date));
     if (fresh && tier.discountPence > 0 && checked.some((basis) => !basis.passed)) {
       discountLimits.push({
         source: tier.tier,
@@ -615,9 +651,9 @@ function preparedChecks(
       const plan = paymentPlan(economicsLinesAtTotal(lines, total), 'deposit_then_balance', terms);
       tier.depositPence = plan.dueOnAcceptancePence;
       checked = [];
-      for (const band of bands)
+      for (const [band, date] of bands)
         for (const option of ['deposit_then_balance', 'pay_in_full'] as const)
-          checked.push(at(tier.totalPence, option, band, tier.discountBasis ?? 'total'));
+          checked.push(at(tier.totalPence, option, band, tier.discountBasis ?? 'total', date));
     }
     outcomes.push(...checked);
   }

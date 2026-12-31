@@ -1,3 +1,4 @@
+import type { DatePrice } from './date-prices';
 /**
  * The date tiers' arithmetic and rules (WP5, PRD requirement 21): Pick a Day at full price, Flex and
  * Relax at a discount for leaving the day to the route, and Priority, the next working day or within
@@ -107,6 +108,11 @@ export type RouteBandKind = 'nearby' | 'worked' | 'new_day' | 'new_day_far';
 export interface RouteBand {
   kind: RouteBandKind;
   pence: number;
+  /**
+   * The date's busy or quiet movement, priced and frozen with the band (HAO-1822 part 7). It is
+   * the customer's charge only: the handyman keeps `pence`, never this.
+   */
+  date?: DatePrice;
 }
 
 /**

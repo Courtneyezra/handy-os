@@ -27,6 +27,8 @@
  *                        price may sit, and so the guide range an unclear job shows. 10 when unset
  *   quoting.fast_track  fast-track: off or on, and the premium in basis points on
  *                        Handy's instant price. Off with 1000 when unset
+ *   quoting.date_prices busy and quiet date prices (`date-prices.ts`): off or busy_quiet, and a kill
+ *                        switch that stops new ones. Off and not killed when unset
  *   quoting.measuring_agent  the measuring agent (`measuring-agent.ts`): its mode, locked tests, the split of
  *                        links it set for each running page test and its last weekly report
  *   quoting.customer_price  prices that follow the customer (`customer-price.ts`): off, the centre of each
@@ -684,6 +686,19 @@ export type FastTrackConfig = z.infer<typeof FastTrackConfigSchema>;
 /** Off, with a 10% premium ready for when it runs. */
 export const DEFAULT_FAST_TRACK_CONFIG: Readonly<FastTrackConfig> = { mode: 'off', premiumBps: 1000 };
 
+export const DATE_PRICE_MODES = ['off', 'busy_quiet'] as const;
+/**
+ * Busy and quiet date prices (HAO-1822 part 7): Pick a Day dates priced by how full they are, within
+ * the commercial bounds. Only `busy_quiet` writes them; `killed` stops new ones at once and leaves
+ * every price already frozen on a version as it was.
+ */
+export const DatePricesConfigSchema = z.strictObject({
+  mode: z.enum(DATE_PRICE_MODES),
+  killed: z.boolean(),
+});
+export type DatePricesConfig = z.infer<typeof DatePricesConfigSchema>;
+export const DEFAULT_DATE_PRICES_CONFIG: Readonly<DatePricesConfig> = { mode: 'off', killed: false };
+
 export const QUOTE_DRAFTERS = ['engine', 'quote_agent'] as const;
 export type QuoteDrafter = (typeof QUOTE_DRAFTERS)[number];
 
@@ -712,6 +727,8 @@ const QUOTING_SETTINGS = {
   'quoting.price_band_percent': z.number().int().min(0).max(50),
   // Fast-track (22 Nov 2026): Handy's instant price sold with a premium for booking now.
   'quoting.fast_track': FastTrackConfigSchema,
+  // Busy and quiet date prices: off by default, with a kill switch.
+  'quoting.date_prices': DatePricesConfigSchema,
   // An evening visit's own charge, in pence, paid on to the handyman net of VAT.
   'quoting.evening_fee_pence': z.number().int().min(0).max(10_000),
   // The same for an evening booked as Priority, the late-night rush.
@@ -857,6 +874,10 @@ export const loadEveningPriorityFeePence = async (scope: BusinessScope): Promise
 /** Fast-track as it stands: `DEFAULT_FAST_TRACK_CONFIG` (off) when unset or invalid. */
 export const loadFastTrackConfig = async (scope: BusinessScope): Promise<FastTrackConfig> =>
   (await read(scope, 'quoting.fast_track')) ?? { ...DEFAULT_FAST_TRACK_CONFIG };
+
+/** Date prices as they stand: off when unset or invalid. */
+export const loadDatePricesConfig = async (scope: BusinessScope): Promise<DatePricesConfig> =>
+  (await read(scope, 'quoting.date_prices')) ?? { ...DEFAULT_DATE_PRICES_CONFIG };
 
 export const loadQuoteDrafter = async (scope: BusinessScope): Promise<QuoteDrafter> =>
   (await read(scope, 'quoting.drafter')) ?? 'quote_agent';

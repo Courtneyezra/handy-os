@@ -40,6 +40,7 @@ import {
 } from '@handy-os/desk';
 import {
   agentDraftLines,
+  dateFullness,
   quoteAgentInput,
   quoteAgentTools,
   readQuoteAgentJob,
@@ -56,6 +57,7 @@ import {
   setQuoteFlexDays,
   renewQuoteFlexDays,
   retainQuoteFlexDays,
+  loadDatePricesConfig,
   loadFlexConfig,
   loadQuoteVersion,
   longestPickMinutes,
@@ -397,6 +399,22 @@ export async function refreshQuoteFlex(
   for (const rule of config.tiers)
     if (!rule.premium)
       days[rule.tier] = (await tools.suggest_slots(handyman, job.postcode, rule.tier, visitMinutes)).days;
+  // Under busy_quiet, the engine reports how full each Pick a Day date is; the price writer prices it.
+  const datePrices = await withBusiness(db, context, loadDatePricesConfig);
+  if (datePrices.mode === 'busy_quiet' && !datePrices.killed && days.pick_a_day?.length) {
+    const fullness = await withBusiness(db, context, (scope) =>
+      dateFullness(
+        scope,
+        version.jobId,
+        days.pick_a_day!.map((day) => day.date),
+        now,
+      ),
+    );
+    days.pick_a_day = days.pick_a_day.map((day) => {
+      const bps = fullness.get(day.date)?.fullnessBps;
+      return bps == null ? day : { ...day, fullnessBps: bps };
+    });
+  }
   const write =
     mode === 'renew' ? renewQuoteFlexDays : retainInherited ? retainQuoteFlexDays : setQuoteFlexDays;
   return write(db, context, { versionId, pricedFor: version.pricedFor, minutes, days }, now);

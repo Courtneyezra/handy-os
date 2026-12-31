@@ -488,8 +488,8 @@ async function bookableEvenings(
       continue;
     }
     // Pick a Day's banded days are priced on their own day; every other evening on the tier's one charge.
-    const banded = rule.tier === 'pick_a_day' && !!day.band?.pence;
-    const key = banded ? `${day.band!.kind}:${day.band!.pence}` : '';
+    const banded = rule.tier === 'pick_a_day' && !!(day.band?.pence || day.band?.date);
+    const key = banded ? `${day.band!.kind}:${day.band!.pence}:${day.band!.date?.pence ?? 0}` : '';
     let fits = known.get(key);
     if (fits === undefined) {
       fits = await eveningFits(
@@ -616,7 +616,7 @@ export async function tiersOnPage(
       { totals: typeof totals; stepPence: number; work: Awaited<ReturnType<typeof chargeFor>> }
     >();
     for (const day of days) {
-      if (rule.tier !== 'pick_a_day' || !day.band?.pence) {
+      if (rule.tier !== 'pick_a_day' || !(day.band?.pence || day.band?.date)) {
         pricedDays.push({ ...day, totalPence: totals.totalPence });
         continue;
       }
@@ -667,6 +667,7 @@ export async function tiersOnPage(
       ...(priced.fastTrackPence ? { fastTrackPence: priced.fastTrackPence } : {}),
       ...(stepPence ? { stepPence } : {}),
       ...(cheapest && priced.routeBandPence ? { routeBandPence: priced.routeBandPence } : {}),
+      ...(cheapest && priced.datePricePence ? { datePricePence: priced.datePricePence } : {}),
       payInFull: totals.payInFull,
       depositPence: totals.deposit.duePence,
       serviceOptions: added.priced.map(({ option, pricePence }) => ({ option, pricePence })),
@@ -855,6 +856,7 @@ export async function checkoutPriceOf(
       discountPence: charged.discountPence,
       ...(charged.premiumPence ? { premiumPence: charged.premiumPence } : {}),
       ...(charged.routeBandPence ? { routeBandPence: charged.routeBandPence } : {}),
+      ...(charged.datePricePence ? { datePricePence: charged.datePricePence } : {}),
       ...(charged.eveningPence ? { eveningPence: charged.eveningPence } : {}),
       ...(!exact && stepped.stepPence ? { stepPence: stepped.stepPence } : {}),
     };

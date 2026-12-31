@@ -4,7 +4,12 @@
  */
 import type { DiarySlot, FlexTier, PricedLine } from '@handy-os/contracts';
 import type { BusinessScope } from '@handy-os/db';
-import { CommercialEnvelopeError, priceStepDropPence } from '@handy-os/domain';
+import {
+  commercialBounds,
+  CommercialEnvelopeError,
+  priceStepDropPence,
+  type RouteBand,
+} from '@handy-os/domain';
 import { allocate, paymentPlan, pricedLinesOfQuote, sumPence } from '@handy-os/money';
 import { assertCommercialSelection, CommercialScopeError } from './commercial-policy';
 import { emergencyChargeLines } from './emergency-charge';
@@ -39,6 +44,11 @@ export interface ChargedChoice {
   premiumPence: number;
   /** Pick a Day's route band for the day picked, on the labour lines; 0 otherwise. */
   routeBandPence: number;
+  /**
+   * The day's busy or quiet movement, on the labour lines with the band and never paid on to the
+   * handyman; absent or 0 where the day carries none.
+   */
+  datePricePence?: number;
   /** The evening visit's fee, the version's own, as its own line; absent or 0 for any other part of the day. */
   eveningPence?: number;
   /** The fast-track booking's own line, on Handy's instant price sold fast-track; absent or 0 otherwise. */
@@ -104,7 +114,16 @@ export async function chargeQuoteChoice(
   const work = kept.filter((line) => !isServiceOptionLine(line));
   const emergency = emergencyChargeLines({ ...version, lines: work }, accepted);
   const lines = pricedLinesOfQuote(emergency ?? work);
-  const charged = await chargeWork(scope, version, lines, tier, emergency !== null, day ?? null);
+  const charged = await chargeWork(
+    scope,
+    version,
+    lines,
+    tier,
+    emergency !== null,
+    day ?? null,
+    accepted.length !== version.lines.length ||
+      !version.lines.every((line) => accepted.includes(line.lineKey)),
+  );
   const option = flexOptionsOf(version.flexOptions)?.tiers.find((o) => o.tier === tier);
   const band = option && day ? routeBandFor(option, day) : null;
   assertAcceptedCommercialEnvelope(
@@ -143,6 +162,19 @@ function onLabour(lines: PricedLine[], addPence: number): PricedLine[] {
   return lines.map((line, i) => ({ ...line, grossPence: line.grossPence + on[i]! }));
 }
 
+/**
+ * A day's frozen busy or quiet movement as this choice is charged. Whole scope pays what was frozen.
+ * A part of the scope never takes a quiet day's discount, which the floor judged on the whole, and a
+ * rise stays inside the commercial bounds of the labour kept.
+ */
+export function datePenceFor(band: RouteBand, lines: readonly PricedLine[], partial: boolean): number {
+  const frozen = band.date?.pence ?? 0;
+  if (!partial || frozen === 0) return frozen;
+  if (frozen < 0) return 0;
+  const labour = sumPence(lines.filter((line) => line.kind === 'labour').map((line) => line.grossPence));
+  return Math.trunc(Math.min(frozen, commercialBounds(labour, 'initial').maxPence) / 100) * 100;
+}
+
 /** The work's lines at the tier's discount or published premium, and Pick a Day's route band for the day. */
 async function chargeWork(
   scope: BusinessScope,
@@ -151,6 +183,7 @@ async function chargeWork(
   tier: FlexTier | null,
   emergency: boolean,
   day: string | null,
+  partial = false,
 ): Promise<Omit<ChargedChoice, 'workCount'>> {
   const none = { discountPence: 0, premiumPence: 0, routeBandPence: 0 };
   if (tier === null) return { lines, ...none };
@@ -164,7 +197,14 @@ async function chargeWork(
     const band = day ? routeBandFor(option, day) : null;
     if (band === 'unpriced') throw new DayUnpricedError(day);
     const routeBandPence = band?.pence ?? 0;
-    return { lines: routeBandPence > 0 ? onLabour(lines, routeBandPence) : lines, ...none, routeBandPence };
+    const datePricePence = band ? datePenceFor(band, lines, partial) : 0;
+    const added = routeBandPence + datePricePence;
+    return {
+      lines: added !== 0 ? onLabour(lines, added) : lines,
+      ...none,
+      routeBandPence,
+      ...(datePricePence ? { datePricePence } : {}),
+    };
   }
   const base = sumPence(lines.map((line) => line.grossPence));
   const labourPence = sumPence(lines.filter((line) => line.kind === 'labour').map((line) => line.grossPence));

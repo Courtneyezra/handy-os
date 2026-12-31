@@ -2688,6 +2688,8 @@ export const QuoteDateTier = z.object({
   stepPence: pence.optional(),
   /** Pick a Day where every date carries a route charge: the cheapest date's, which the tier's total holds. */
   routeBandPence: pence.optional(),
+  /** The day's busy (positive) or quiet (negative) movement, charged with the band and never paid on to the handyman; absent where none. */
+  datePricePence: z.number().int().optional(),
   /** The pay-in-full amount and saving at this tier with every line in it. */
   payInFull: z.object({ duePence: pence, discountPence: pence }).optional(),
   /** The deposit at this tier with every line in it. */
@@ -2703,7 +2705,15 @@ export const QuoteDateTier = z.object({
       slots: z.array(slot).min(1),
       reason: z.string().nullable(),
       totalPence: pence.optional(),
-      band: z.object({ kind: z.enum(ROUTE_BAND_KINDS), pence, label: z.string() }).optional(),
+      band: z
+        .object({
+          kind: z.enum(ROUTE_BAND_KINDS),
+          pence,
+          label: z.string(),
+          /** The day's busy or quiet price, frozen with the band: signed pence and its plain reason. */
+          date: z.object({ pence: z.number().int(), reason: z.string() }).optional(),
+        })
+        .optional(),
     }),
   ),
 });
@@ -2741,6 +2751,8 @@ export const QuoteCheckoutPrice = z.object({
   discountPence: pence,
   premiumPence: pence.optional(),
   routeBandPence: pence.optional(),
+  /** The day's busy (positive) or quiet (negative) movement, charged with the band and never paid on to the handyman; absent where none. */
+  datePricePence: z.number().int().optional(),
   /** The evening's own fee line, when the payment is for an evening. */
   eveningPence: pence.optional(),
   /** The tier was not kept with a payment opened before it was, so `tier` null here is unread, not Pick a day. */
@@ -3426,6 +3438,8 @@ export const QuoteChoicePrice = z.object({
   eveningPence: pence.optional(),
   /** What the day picked on Pick a Day adds by its route band; absent otherwise. */
   routeBandPence: pence.optional(),
+  /** The day's busy (positive) or quiet (negative) movement, charged with the band and never paid on to the handyman; absent where none. */
+  datePricePence: z.number().int().optional(),
   /** What the fast-track booking adds as its own line, on Handy's instant price sold fast-track; absent otherwise. */
   fastTrackPence: pence.optional(),
   /** What the £50 price step took off the labour so the total sits £1 under the step. Absent where it did not apply. */

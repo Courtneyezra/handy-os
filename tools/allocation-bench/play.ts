@@ -530,6 +530,10 @@ export async function playMonth(input: {
     );
   }
 
+  /** What a day adds to the standard price: its route band and, where the day carries one, its busy or quiet price. */
+  const dayAdds = (d: { band?: { pence: number; date?: { pence: number } } }) =>
+    (d.band?.pence ?? 0) + (d.band?.date?.pence ?? 0);
+
   async function book(job: PlayedJob, jobId: string, token: string): Promise<void> {
     const opened = await page(token, 'view');
     const priced = await page(token, 'picks');
@@ -542,7 +546,7 @@ export async function playMonth(input: {
     const offered = (tier ? tier.days : (picks.instant?.days ?? [])) as Array<{
       day: string;
       slots: string[];
-      band?: { pence: number };
+      band?: { pence: number; date?: { pence: number } };
     }>;
     const [first] = (picks.instant?.days ?? []).map((d) => d.day).sort();
     if (first && job.ask === 'normal')
@@ -563,9 +567,7 @@ export async function playMonth(input: {
     const days = offered
       .filter((d) => d.day > today && d.day <= through)
       .sort((a, b) =>
-        job.takesSoonest
-          ? a.day.localeCompare(b.day)
-          : (a.band?.pence ?? 0) - (b.band?.pence ?? 0) || a.day.localeCompare(b.day),
+        job.takesSoonest ? a.day.localeCompare(b.day) : dayAdds(a) - dayAdds(b) || a.day.localeCompare(b.day),
       );
     const flexible = job.books === 'let_us_pick' && picks.instant?.flexible;
     const chosen = days[0];

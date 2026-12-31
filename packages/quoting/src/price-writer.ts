@@ -49,6 +49,7 @@ import {
 } from './economics';
 import { EmergencyMinimumSchema, emergencyMinimumForLines } from './emergency-charge';
 import { createHash, randomUUID } from 'node:crypto';
+import { withDatePrices } from './date-prices';
 import {
   STAGES_BEFORE_ACCEPTANCE,
   refuseProductionHost,
@@ -612,7 +613,7 @@ async function writeQuoteFlexDays(
     const tiers = flexConfigForPricing(await loadFlexConfig(scope), version.pricing);
     const stored = flexOptionsOf(version.flexOptions) ? (version.flexOptions as FlexOptions) : null;
     const held = flexOptionsOf(stored);
-    const options = stored
+    const built: FlexOptions = stored
       ? {
           ...stored,
           tiers: stored.tiers.map((option) => {
@@ -634,6 +635,12 @@ async function writeQuoteFlexDays(
           days,
           'labour',
         );
+    const options = await withDatePrices(
+      scope,
+      version,
+      built,
+      new Set(Object.keys(held?.tiers.find((t) => t.tier === 'pick_a_day')?.pricedBands ?? {})),
+    );
     const economics = await checkStoredEconomics(scope, version, options, !stored);
     if (mode === 'renew' && JSON.stringify(options) === JSON.stringify(stored)) return false;
     await scope.tx

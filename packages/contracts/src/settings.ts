@@ -86,6 +86,7 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
   'quoting.cost_assumptions': value('quoting'),
   'quoting.price_band_percent': value('quoting'),
   'quoting.fast_track': value('quoting'),
+  'quoting.date_prices': value('quoting'),
   'quoting.evening_fee_pence': value('quoting'),
   'quoting.evening_priority_fee_pence': value('quoting'),
 
@@ -314,6 +315,13 @@ export const FOUNDER_SETTINGS: readonly FounderSettingEntry[] = [
     group: 'prices',
     label: 'Date options',
     keys: ['quoting.flex_tiers'],
+    signer: 'founder',
+  },
+  {
+    id: 'date_prices',
+    group: 'prices',
+    label: 'Busy and quiet date prices',
+    keys: ['quoting.date_prices'],
     signer: 'founder',
   },
   {
