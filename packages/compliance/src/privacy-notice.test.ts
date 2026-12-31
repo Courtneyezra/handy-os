@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PrivacyNoticeView, systemActor } from '@handy-os/contracts';
-import { readSettingHistory, withBusiness } from '@handy-os/db';
+import { readSettingHistory, withBusiness, writeSetting } from '@handy-os/db';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -48,6 +48,23 @@ describe("the customer privacy notice's facts", () => {
     expect(view.desk.phone).toMatch(/^\+44/);
     // The sweep is off by default, so no period is promised.
     expect(view.retention).toBeNull();
+  });
+
+  it('prints the routes use of Google Maps only while routing.outside_provider names google_traffic', async () => {
+    const google = PROCESSORS.find((processor) => processor.id === 'google_maps')!;
+    const printed = async () =>
+      (await notice(seeded.first))!.processors.find((processor) => processor.name === google.name)!;
+    expect((await printed()).purpose).toBe(google.purpose);
+    await withBusiness(t.db, seeded.first, (scope) =>
+      writeSetting(scope, { key: 'routing.outside_provider', value: 'google_traffic', by: BY }),
+    );
+    const on = await printed();
+    expect(on.purpose).toContain(google.routesUse!.purpose);
+    expect(on.data).toEqual([...google.data, ...google.routesUse!.data]);
+    await withBusiness(t.db, seeded.first, (scope) =>
+      writeSetting(scope, { key: 'routing.outside_provider', value: 'none', by: BY }),
+    );
+    expect((await printed()).purpose).toBe(google.purpose);
   });
 
   it('lists the processors the register records as in use, in its words and its order', async () => {

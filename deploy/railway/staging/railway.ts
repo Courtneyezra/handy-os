@@ -94,6 +94,7 @@ export const KEPT_OPTIONAL: Record<ServiceName, readonly string[]> = {
   worker: ['ANTHROPIC_API_KEY', 'COMMS_MODEL_GATEWAY', 'NODE_ENV', 'PUSHOVER_APP_TOKEN'],
   web: [],
   vroom: [],
+  osrm: [],
 };
 
 /** One replica, restarted when it fails, as staging's per-service files had it. */
@@ -181,6 +182,14 @@ export default defineRailway((ctx) => {
     env: { ...kept(KEPT_OPTIONAL.vroom) },
   });
 
+  // The road table (deploy/osrm). Private: no domain. Nothing is given its URL until a person sets
+  // HANDY_OSRM_URL on the api and the worker at the allocation switch-on.
+  const osrm = service('osrm', {
+    build: RUN.osrm.build,
+    deploy: { ...placed, ...RUN.osrm.deploy },
+    env: { ...kept(KEPT_OPTIONAL.osrm) },
+  });
+
   // The project keeps whatever name it was created with.
   return project(ctx.projectName ?? 'handy-os-staging', {
     resources: [
@@ -188,6 +197,7 @@ export default defineRailway((ctx) => {
       worker,
       web,
       vroom,
+      osrm,
       bucket('staging', { region: 'ams' }),
       bucket('files', { region: 'ams' }),
     ],

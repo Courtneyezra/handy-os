@@ -5,7 +5,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { systemActor } from '@handy-os/contracts';
-import { appendEvent, schema, withBusiness, type BusinessScope } from '@handy-os/db';
+import { appendEvent, schema, withBusiness, writeSetting, type BusinessScope } from '@handy-os/db';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -14,9 +14,11 @@ import {
 } from '@handy-os/db/testing';
 import { confirmBooking, holdSlot, type LatLng } from '@handy-os/scheduling';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { packerFits } from './day';
 import { placesFor } from './places';
 import { vetHandyman } from './picks';
-import { setAllocationSetting } from './settings';
+import { readDayPlanSettings, setAllocationSetting, setOutsideRoutingProvider } from './settings';
+import type { TrafficCheck } from './traffic';
 import { addTestHandyman, addTestJob, milesNorth, TEST_CENTRE } from './testing';
 
 /** Monday 9 November 2026, 09:00 in the UK (GMT). */
@@ -143,5 +145,89 @@ describe('placesFor', () => {
       placesFor(scope, newJob, { now: NOW, limit: 1, window: { onDay: THURSDAY, slot: 'pm', accept: 'pm' } }),
     );
     expect(placed?.handymen.map((h) => h.partyId)).toEqual([people.ann]);
+  });
+});
+
+/**
+ * Part 6, the traffic check (HAO-876's answer: our own road times choose, Google's traffic times check
+ * each booked day). Bea's paid Thursday morning is in Sherwood; the new job is a few hundred metres away.
+ */
+describe('the traffic check of a booked day', () => {
+  const outside = (value: string) => inBusiness((scope) => setOutsideRoutingProvider(scope, value, BY));
+  const slowRoads = (minutes: number) => {
+    const calls: Array<{ points: Array<{ latitude: number; longitude: number }>; departAt: Date }> = [];
+    const check: TrafficCheck = {
+      async legs(points, departAt) {
+        calls.push({ points: [...points], departAt });
+        return points.map((_, i) => points.map((__, j) => (i === j ? 0 : minutes)));
+      },
+    };
+    return { calls, check };
+  };
+  const thursdayPm = (traffic: TrafficCheck) =>
+    inBusiness(async (scope) => {
+      const fits = await packerFits(scope, newJob, [people.bea], NOW, {
+        onDay: THURSDAY,
+        slot: 'pm',
+        accept: 'pm',
+        minutes: 60,
+        strategy: 'full_days',
+        traffic,
+        persist: false,
+      });
+      return fits.get(people.bea)?.places ?? [];
+    });
+
+  it('asks nothing while routing.outside_provider is none, and offers the day as our own table does', async () => {
+    await outside('none');
+    const { calls, check } = slowRoads(60);
+    const places = await thursdayPm(check);
+    expect(calls).toEqual([]);
+    expect(places.map((place) => place.day)).toEqual([THURSDAY]);
+  });
+
+  it("drops a day Google finds too slow to share, and sends only the day's own stops at one-kilometre cells", async () => {
+    await outside('google_traffic');
+    const { calls, check } = slowRoads(60);
+    const places = await thursdayPm(check);
+    expect(places).toEqual([]);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.departAt.toISOString()).toBe('2026-11-12T08:00:00.000Z');
+    for (const point of calls[0]!.points) {
+      expect(Math.round(point.latitude * 100) / 100).toBe(point.latitude);
+      expect(Math.round(point.longitude * 100) / 100).toBe(point.longitude);
+    }
+  });
+
+  it('keeps the day but adds the slower drive, so its route band is no better, when it still fits the cap', async () => {
+    await outside('none');
+    const before = (await thursdayPm(slowRoads(0).check))[0]!;
+    await outside('google_traffic');
+    const after = (await thursdayPm(slowRoads(20).check))[0]!;
+    expect(after.day).toBe(THURSDAY);
+    expect(after.addedDriveMinutes).toBeGreaterThan(before.addedDriveMinutes);
+    expect(after.bandRank).toBeGreaterThanOrEqual(before.bandRank ?? 0);
+  });
+
+  it('names only none or google_traffic as the outside provider, and reads any other stored value as none', async () => {
+    await expect(outside('mapbox')).rejects.toThrow('none, google_traffic');
+    await inBusiness((scope) =>
+      writeSetting(scope, { key: 'routing.outside_provider', value: 'mapbox', by: BY }),
+    );
+    expect((await inBusiness((scope) => readDayPlanSettings(scope))).outsideProvider).toBe('none');
+    await outside('none');
+  });
+
+  it('asks nothing under as_built, whatever the setting names', async () => {
+    await outside('google_traffic');
+    await strategy('as_built');
+    const { calls, check } = slowRoads(60);
+    const placed = await inBusiness((scope) =>
+      placesFor(scope, newJob, { now: NOW, window: { onDay: THURSDAY, slot: 'pm', accept: 'pm' } }),
+    );
+    expect(placed).toBeNull();
+    expect(calls).toEqual([]);
+    expect(check).toBeDefined();
+    await outside('none');
   });
 });

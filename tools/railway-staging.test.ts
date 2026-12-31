@@ -78,6 +78,13 @@ const RETIRED = {
     healthcheckTimeout: 120,
     preDeployCommand: undefined,
   },
+  osrm: {
+    dockerfilePath: 'deploy/osrm/Dockerfile',
+    startCommand: undefined,
+    healthcheckPath: '/table/v1/driving/-1.15,52.95;-1.14,52.96',
+    healthcheckTimeout: 300,
+    preDeployCommand: undefined,
+  },
 } as const;
 
 /** Invented, staging-shaped values for everything Railway keeps. */
@@ -100,7 +107,7 @@ const invented: Record<string, string> = {
 };
 
 describe('staging on Railway', () => {
-  it('declares the four services, each one replica, restarted when it fails, as the retired files did', async () => {
+  it('declares the five services, each one replica, restarted when it fails, as the retired files did', async () => {
     const all = await services();
     expect(Object.keys(all).sort()).toEqual([...SERVICE_NAMES].sort());
     for (const [name, node] of Object.entries(all)) {
@@ -171,7 +178,7 @@ describe('staging on Railway', () => {
       "/bin/sh -c 'node dist/migrate.js && node dist/bootstrap.js && node dist/staging-seed.js'",
     ]);
     expect(all.api?.deploy?.preDeployTimeoutSeconds).toBe(300);
-    for (const name of ['worker', 'web', 'vroom']) {
+    for (const name of ['worker', 'web', 'vroom', 'osrm']) {
       expect(all[name]?.deploy?.preDeployCommand, name).toBeUndefined();
     }
   });
@@ -204,6 +211,7 @@ describe('staging on Railway', () => {
       API_INTERNAL_URL: 'http://api.railway.internal:3000',
     });
     expect(variables(all.vroom!)).toEqual({});
+    expect(variables(all.osrm!)).toEqual({});
   });
 
   it('requires the allowlists and the staging database host on the API and the worker', async () => {

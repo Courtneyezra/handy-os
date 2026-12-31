@@ -28,6 +28,11 @@ export interface Processor {
   status: 'in_use' | 'planned' | 'off';
   /** What must be confirmed before the live trial. */
   agreement: string;
+  /**
+   * A second use of the same service that is switched off until the business names it (`routing.outside_provider`).
+   * The privacy notice prints it only while it is on; the register always lists it.
+   */
+  routesUse?: { purpose: string; data: string[]; agreement: string };
 }
 
 export const PROCESSORS: readonly Processor[] = [
@@ -76,7 +81,7 @@ export const PROCESSORS: readonly Processor[] = [
   },
   {
     id: 'google_maps',
-    name: 'Google Maps (Places API)',
+    name: 'Google Maps (Places and Routes APIs)',
     purpose:
       'Suggesting addresses while a customer searches for the job’s address on their quote page. Our server asks Google, so nothing of Google’s loads on the page; typing the address by hand sends Google nothing. Google’s privacy policy applies to what it receives: policies.google.com/privacy',
     data: [
@@ -89,6 +94,16 @@ export const PROCESSORS: readonly Processor[] = [
     status: 'in_use',
     agreement:
       'Google Maps Platform terms (section 4.4) and its Controller-Controller Data Protection Terms: Google is a controller of what it receives, not our processor, may keep and use search terms to improve its services, and is not barred from training on them. The founder accepted these terms on 6 Dec 2026, and production has had GOOGLE_MAPS_API_KEY since then. The terms also say we give Google no UK end user’s personal data: whether a typed address with no name is personal data is still for an adviser to confirm',
+    routesUse: {
+      purpose:
+        'Checking how long a day’s drives take in traffic, for a day a handyman is booked on, so a date is offered only when its drives fit. Our server asks Google’s Routes API; the same Google Maps project and key as address search',
+      data: [
+        'the approximate position of each job on that day, rounded to about a kilometre, never a door, postcode, name or job reference',
+        'the date and time of the day’s first drive',
+      ],
+      agreement:
+        'Routes API on the same Google Cloud project: confirm it is enabled for the key, its billing and a daily quota as the spend cap (docs/deploy.md, Address search). The same Controller-Controller terms apply. Nothing is sent until routing.outside_provider is set to google_traffic, which needs the founder’s yes after the switch-on card; coordinates leave only rounded to a cell of 0.01 degrees',
+    },
   },
   {
     id: 'google_search_console',

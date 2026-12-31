@@ -55,9 +55,9 @@ function variables(node: ServiceNode): Record<string, string> {
 const stagingNames = (name: string) => name.startsWith('STAGING_') || name.startsWith('HANDY_STAGING_');
 
 describe('production on Railway', () => {
-  it('declares the four services, each in Amsterdam, one replica, restarted whenever it stops', async () => {
+  it('declares the five services, each in Amsterdam, one replica, restarted whenever it stops', async () => {
     const all = await services();
-    expect(Object.keys(all).sort()).toEqual(['api', 'vroom', 'web', 'worker']);
+    expect(Object.keys(all).sort()).toEqual(['api', 'osrm', 'vroom', 'web', 'worker']);
     for (const [name, node] of Object.entries(all)) {
       expect(node.deploy?.multiRegionConfig, name).toEqual({ [REGION]: { numReplicas: 1 } });
       expect(node.deploy?.restartPolicyType, name).toBe('ALWAYS');
@@ -66,9 +66,9 @@ describe('production on Railway', () => {
 
   // vroom included: the captain kept production's route planner connected and waiting for checks
   // (30 Nov 2026), so applying this file must not disconnect it.
-  it('releases all four services from main only once the checks on the commit pass', async () => {
+  it('releases all five services from main only once the checks on the commit pass', async () => {
     const all = await services();
-    for (const name of ['api', 'worker', 'web', 'vroom']) {
+    for (const name of ['api', 'worker', 'web', 'vroom', 'osrm']) {
       expect(all[name]?.source, name).toEqual({
         type: 'github',
         repo: 'Courtneyezra/handy-os',
@@ -107,7 +107,7 @@ describe('production on Railway', () => {
       (await stagingServices()).api?.deploy?.preDeployCommand,
     );
     expect(all.api?.deploy?.preDeployCommand?.join(' ')).not.toContain('seed');
-    for (const name of ['worker', 'web', 'vroom']) {
+    for (const name of ['worker', 'web', 'vroom', 'osrm']) {
       expect(all[name]?.deploy?.preDeployCommand, name).toBeUndefined();
     }
   });
@@ -124,7 +124,7 @@ describe('production on Railway', () => {
     expect(SITE_ADDRESS).toBe('my.handyservices.app');
     // Railway refuses a custom domain in a config file: the address is added in the dashboard.
     expect(all.web?.networking?.customDomains).toBeUndefined();
-    for (const name of ['api', 'worker', 'vroom']) expect(all[name]?.networking, name).toBeUndefined();
+    for (const name of ['api', 'worker', 'vroom', 'osrm']) expect(all[name]?.networking, name).toBeUndefined();
     for (const [name, port] of Object.entries(PORTS)) {
       expect(variables(all[name]!).PORT, name).toBe(String(port));
     }
@@ -145,6 +145,8 @@ describe('production on Railway', () => {
       VITE_POSTHOG_HOST: 'https://us.i.posthog.com',
     });
     expect(variables(all.worker!).HANDY_VROOM_URL).toBe('http://vroom.railway.internal:3000');
+    // The road table is declared but not connected: a person sets HANDY_OSRM_URL at the switch-on.
+    for (const name of ['api', 'worker']) expect(variables(all[name]!), name).not.toHaveProperty('HANDY_OSRM_URL');
   });
 
   it('gives the API and the worker the whole boot contract, holding no value that is not fixed', async () => {

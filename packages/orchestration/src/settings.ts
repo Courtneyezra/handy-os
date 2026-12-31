@@ -6,8 +6,10 @@
  * - `routing.max_drive_minutes` is 25. Two jobs share a day only inside that drive.
  * - `routing.grouped_days_first` is on. Dates he is already nearby are offered first.
  * - `routing.outside_provider` is `none`. A customer's location is not sent to an outside routing
- *   company. A stored value cannot name one; the travel provider asks only a host on this machine,
- *   a private network, or one the operator lists in `HANDY_OSRM_ALLOWED_HOSTS`.
+ *   company. The one value that names one is `google_traffic`: Google's traffic times for a booked
+ *   day, with coordinates rounded to a one-kilometre cell (`traffic.ts`). Any other stored value reads
+ *   as `none`. The travel provider for our own table asks only a host on this machine, a private
+ *   network, or one the operator lists in `HANDY_OSRM_ALLOWED_HOSTS`.
  *
  * - `routing.new_day_cost_minutes` is 40. Flex and Relax count opening an empty day for him as this
  *   much driving, so a day he already works comes first (hos-day-packer-strategy, step 1).
@@ -33,7 +35,9 @@ import {
   DEFAULT_GROUPED_DAYS_FIRST,
   DEFAULT_MAX_DRIVE_MINUTES,
   OUTSIDE_ROUTING_PROVIDER,
+  OUTSIDE_ROUTING_PROVIDERS,
   type AllocationStrategy,
+  type OutsideRoutingProvider,
   type DayPlanSettings,
 } from '@handy-os/domain';
 import { CONTACT_HOURS, type WorkingClock } from '@handy-os/scheduling';
@@ -81,8 +85,8 @@ export interface MatchingSettings {
 }
 
 export interface RoutingSettings extends DayPlanSettings {
-  /** Always `none`. The travel provider's allowlist of our own hosts is what enforces it. */
-  outsideProvider: typeof OUTSIDE_ROUTING_PROVIDER;
+  /** `none` unless the business named `google_traffic`; any other stored value reads as `none`. */
+  outsideProvider: OutsideRoutingProvider;
   /** Opening an empty day, as minutes of driving, when Flex and Relax order his days. */
   newDayCostMinutes: number;
 }
@@ -166,7 +170,9 @@ export async function readDayPlanSettings(scope: BusinessScope): Promise<Routing
     dayAimPence: positiveInt(byKey.get(ROUTING_SETTING_KEYS.dayAimPence), DEFAULT_DAY_AIM_PENCE),
     maxDriveMinutes: positiveInt(byKey.get(ROUTING_SETTING_KEYS.maxDriveMinutes), DEFAULT_MAX_DRIVE_MINUTES),
     groupedDaysFirst: flag(byKey.get(ROUTING_SETTING_KEYS.groupedDaysFirst), DEFAULT_GROUPED_DAYS_FIRST),
-    outsideProvider: OUTSIDE_ROUTING_PROVIDER,
+    outsideProvider:
+      OUTSIDE_ROUTING_PROVIDERS.find((name) => name === byKey.get(ROUTING_SETTING_KEYS.outsideProvider)) ??
+      OUTSIDE_ROUTING_PROVIDER,
     newDayCostMinutes: wholeFrom(
       byKey.get(ROUTING_SETTING_KEYS.newDayCostMinutes),
       DEFAULT_NEW_DAY_COST_MINUTES,
@@ -174,6 +180,25 @@ export async function readDayPlanSettings(scope: BusinessScope): Promise<Routing
       240,
     ),
   };
+}
+
+/** Name the outside routing company that may check a booked day's traffic, or `none`. Nothing else is accepted. */
+export async function setOutsideRoutingProvider(
+  scope: BusinessScope,
+  provider: unknown,
+  by: Actor,
+): Promise<{ changed: boolean }> {
+  const name = OUTSIDE_ROUTING_PROVIDERS.find((candidate) => candidate === provider);
+  if (!name)
+    throw new MatchingSettingError(
+      `${ROUTING_SETTING_KEYS.outsideProvider} is one of ${OUTSIDE_ROUTING_PROVIDERS.join(', ')}`,
+    );
+  const { changed } = await writeSetting(scope, {
+    key: ROUTING_SETTING_KEYS.outsideProvider,
+    value: name,
+    by,
+  });
+  return { changed };
 }
 
 /** The matching settings for this business. A missing or unreadable row is the default, never an error. */

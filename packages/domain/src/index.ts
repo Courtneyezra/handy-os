@@ -40,6 +40,8 @@ export {
   locationKey,
   orderSuggestedDays,
   OUTSIDE_ROUTING_PROVIDER,
+  OUTSIDE_ROUTING_PROVIDERS,
+  type OutsideRoutingProvider,
   parsePostcode,
   planDay,
   postcodeDistrict,

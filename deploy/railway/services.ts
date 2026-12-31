@@ -11,10 +11,10 @@
  */
 import type { BuildConfig, DeployConfig } from 'railway/iac';
 
-export const SERVICE_NAMES = ['api', 'worker', 'web', 'vroom'] as const;
+export const SERVICE_NAMES = ['api', 'worker', 'web', 'vroom', 'osrm'] as const;
 export type ServiceName = (typeof SERVICE_NAMES)[number];
 
-export const PORTS = { api: 3000, worker: 3001, web: 8080, vroom: 3000 } as const;
+export const PORTS = { api: 3000, worker: 3001, web: 8080, vroom: 3000, osrm: 5000 } as const;
 
 /** Railway's private network: a name under it resolves only inside one project and environment. */
 export const privateUrl = (name: ServiceName, port: number) => `http://${name}.railway.internal:${port}`;
@@ -55,5 +55,10 @@ export const RUN: Record<ServiceName, { build: BuildConfig; deploy: DeployConfig
   vroom: {
     build: { builder: 'DOCKERFILE', dockerfilePath: 'deploy/vroom/Dockerfile' },
     deploy: { healthcheckPath: '/health', healthcheckTimeout: 120 },
+  },
+  // The road table (deploy/osrm). Its image starts it.
+  osrm: {
+    build: { builder: 'DOCKERFILE', dockerfilePath: 'deploy/osrm/Dockerfile' },
+    deploy: { healthcheckPath: '/table/v1/driving/-1.15,52.95;-1.14,52.96', healthcheckTimeout: 300 },
   },
 };

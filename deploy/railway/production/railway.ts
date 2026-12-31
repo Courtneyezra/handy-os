@@ -214,6 +214,15 @@ export default defineRailway((ctx) => {
     env: { PORT: String(PORTS.vroom) },
   });
 
+  // The road table (deploy/osrm). Private: no domain. Neither the api nor the worker is given
+  // HANDY_OSRM_URL here: a person sets it at the allocation switch-on, and drives stay estimated until then.
+  const osrm = service('osrm', {
+    source: RELEASE_SOURCE,
+    build: RUN.osrm.build,
+    deploy: { ...placed, ...RUN.osrm.deploy },
+    env: { PORT: String(PORTS.osrm) },
+  });
+
   // The project keeps whatever name it was created with.
-  return project(ctx.projectName ?? 'handy-os-production', { resources: [api, worker, web, vroom] });
+  return project(ctx.projectName ?? 'handy-os-production', { resources: [api, worker, web, vroom, osrm] });
 });
