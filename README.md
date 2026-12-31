@@ -25,8 +25,8 @@ migration check, the evals list and the web build. Single steps are listed in `p
 
 - [AGENTS.md](AGENTS.md): the map of the repository. The module map, the one-path rules, how to run the
   checks and the evals, and the data-protection rules. Start here before you change code.
-- [STRATEGY.md](STRATEGY.md): the vision (what to accept or resist) and the roadmap, in slices that each
-  ship a working business journey.
+- [STRATEGY.md](STRATEGY.md): the vision (what to accept or resist) and the roadmap, in eight milestones that
+  each ship a working business journey.
 - [docs/desk-rulebook.md](docs/desk-rulebook.md): what the desk does in a chat, rule by rule, with each
   rule's source. A rule the desk does not follow here is a defect in the code.
 - [DESIGN.md](DESIGN.md): the design system: tokens, the staff look and the customer look.

@@ -2,7 +2,13 @@
 
 One entry is added here each morning, newest first, and an older entry is never edited.
 An entry sorts the changes merged in the 24 hours before it by the stage of the [Roadmap](../STRATEGY.md#roadmap) they serve, and says for each part of the Vision whether that day brought Handy OS closer, held it steady or let it drift.
-The newest entry is also the Roadmap's "Where we stand".
+The newest entry's milestone states are the Roadmap's state of play.
+
+## 31 December 2026
+
+This entry records a change to the plan, not a day of merged changes: the master plan (HAO-1940) replaces the Roadmap's six slices and its "Where we stand" table, last written on 28 December, with eight milestones. Each names its loop stages, owner tasks, a path to try on staging, and how many of Ben's 16 card kinds still reach a person. The captain's two answers are recorded there too: the booking engine's steps 4 to 9 keep running, and the growth end switches on as soon as its consent and switch land, ahead of the money skill.
+
+It was made because the captain could not see where Handy OS stood or what it was moving towards. No entry was written between 9 and 31 December, and this one does not reconstruct those days. The Vision is untouched, and this entry claims no movement for any Vision part: no milestone's work is merged by it.
 
 ## 9 December 2026
 
