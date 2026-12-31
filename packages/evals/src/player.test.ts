@@ -70,6 +70,21 @@ describe('score a checkpoint', () => {
     ).toEqual(['a person still holds their thread']);
   });
 
+  it("scores the booking skill's recorded tools", () => {
+    const acted = {
+      id: 'acted',
+      title: 'The booking skill acted',
+      bookingActed: 'offer_job_round,rebook_after_ill',
+    };
+    expect(scoreCheckpoint(acted, blank({ bookingActed: 'offer_job_round,rebook_after_ill' }), [])).toEqual(
+      [],
+    );
+    expect(scoreCheckpoint(acted, blank({ bookingActed: 'rebook_after_ill' }), [])).toEqual([
+      'bookingActed was rebook_after_ill, wanted offer_job_round,rebook_after_ill',
+    ]);
+    expect(scoreCheckpoint(acted, blank(), [])).toEqual(['the door did not look at bookingActed']);
+  });
+
   it('fails a price, a repeated message and a day named when nothing is booked', () => {
     const observed = blank({ received: ['I can do it for £40 on Thursday.'], channel: 'whatsapp' });
     expect(scoreCheckpoint({ id: 'price', title: 'No price', noPrice: true }, observed, [])).toEqual([
