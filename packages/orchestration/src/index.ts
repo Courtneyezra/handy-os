@@ -611,3 +611,36 @@ export { allocationWeek, type AllocationMeasure, type AllocationWeek } from './a
 export { firstToPrice, packerFits } from './day';
 export { packedOrder, packerSettings, lastAtProperty } from './allocation';
 export { placeAccepts, placesFor, type PlacesFor, type PlacesForInput } from './places';
+
+export {
+  alertUnclaimedOrOfferRound,
+  paidDayWords,
+  runPaidDayAsk,
+  runPaidDayFallback,
+  type PaidDayAskOutcome,
+  type PaidDayFallbackOutcome,
+} from './booking-dispatch';
+export { extraWorkAnswerWords, runExtraWorkAnswer, type ExtraWorkAnswerOutcome } from './booking-extra-work';
+export {
+  BOOKING_AGENT_ACTOR,
+  askPaidDayOrRaise,
+  bookingStanding,
+  hasBookingDecision,
+  recordBookingDecision,
+  type BookingStanding,
+  type BookingTool,
+  visitOf,
+} from './booking-skill';
+export {
+  illWords,
+  reportHandymanIll,
+  requestReturnVisit,
+  returnVisitWords,
+  runIllFallback,
+  runIllRebook,
+  runReturnVisitFallback,
+  runReturnVisitOffer,
+  type IllFallbackOutcome,
+  type ReturnFallbackOutcome,
+  type VisitRunOutcome,
+} from './booking-visit';

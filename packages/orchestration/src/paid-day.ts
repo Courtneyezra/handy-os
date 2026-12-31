@@ -9,6 +9,7 @@
  * payment would have (`./picks`).
  */
 import { randomUUID } from 'node:crypto';
+import { hasBookingDecision, visitOf } from './booking-skill';
 import { exceptionKey, isUuid, type Actor, type DiarySlot } from '@handy-os/contracts';
 import { appendEvent, enqueueJob, schema, type BusinessScope } from '@handy-os/db';
 import { jobOffersEvenings, openException, resolveException, transitionJobStage } from '@handy-os/desk';
@@ -132,7 +133,14 @@ async function waiting(scope: BusinessScope, jobId: string, now: Date) {
     .from(jobs)
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
   if (!job || job.closedAt || job.stage !== 'accepted') return null;
-  if (!(await openException(scope, exceptionKey.paidWithoutDate(jobId)))) return null;
+  // Ben's card, or the booking skill's ask: either way the customer may pick her own day.
+  const visit = await visitOf(scope, jobId);
+  if (
+    !(await openException(scope, exceptionKey.paidWithoutDate(jobId))) &&
+    !(await hasBookingDecision(scope, jobId, 'ask_paid_day', visit)) &&
+    !(await hasBookingDecision(scope, jobId, 'offer_return_visit', visit))
+  )
+    return null;
   if (await liveClaimOf(scope, jobId)) return null;
   if ((await loadJobBooking(scope, jobId))?.status === 'confirmed') return null;
   const terms = await soldTerms(scope, jobId);

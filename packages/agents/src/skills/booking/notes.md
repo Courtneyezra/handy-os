@@ -7,8 +7,11 @@ event path), is recorded as a decision with its reason for Ben to review, and st
 
 - `ask_paid_day`, `offer_job_round`: the two dispatch card kinds (`paid_without_date`, `unassigned`).
   The skill acts first and Ben's card follows only when its own step failed.
-- `ask_day_of_job` (rule B8), `confirm_contact_change` (rule B9).
-- `tell_extra_work`, `offer_return_visit`, `rebook_after_ill`, `plan_next_stage`, `close_wasted_visit`.
+- `ask_day_of_job` (rule B8).
+- `tell_extra_work`, `offer_return_visit`, `rebook_after_ill`.
 
-It never prices, discounts, refunds or sends outside the window. A wasted visit keeps the fixed fee and
-moves the rest of what the customer paid to the new day (`WASTED_VISIT_TERMS`).
+Not built yet: rule B9's read-back of a changed address, phone or email, staged multi-trade jobs, and the
+wasted visit (its fee, the handyman's flat pay and the masked ring), which wait on HAO-1136's terms.
+Their tools join the register when they exist.
+
+It never prices, discounts, refunds or sends outside the window.

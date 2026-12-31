@@ -743,6 +743,14 @@ async function createLineTasks(
   if (!version) return;
   for (const line of version.lines) {
     if (declinedLineKeys.includes(line.lineKey)) continue;
+    // A visit booked again for the same job (a return visit, a wasted one) finds this work's task already made.
+    const key = `task.created:line:${version.id}:${line.lineKey}`;
+    const [made] = await scope.tx
+      .select({ id: events.id })
+      .from(events)
+      .where(and(eq(events.businessId, scope.businessId), eq(events.idempotencyKey, key)))
+      .limit(1);
+    if (made) continue;
     const taskId = randomUUID();
     await scope.tx.insert(tasks).values({
       id: taskId,
@@ -759,7 +767,7 @@ async function createLineTasks(
       actor: by,
       subjectId: taskId,
       payload: { jobId: booking.jobId },
-      idempotencyKey: `task.created:line:${version.id}:${line.lineKey}`,
+      idempotencyKey: key,
       occurredAt: now,
       jobId: booking.jobId,
     });

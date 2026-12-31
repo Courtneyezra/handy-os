@@ -55,7 +55,12 @@
     "watch-clears-a-held-card.json": "207d3171768747b43612166b14f2a742b4bc8d5df7bdcf29dff45b1e43a90213",
     "web-form-lead.json": "9b2c9657d72c7233a96b0493c0e9ecc87c0bc56177aec8f0600ae6a0485e6580",
     "yes-please-ring-me.json": "6479b23feb5de6a5d84a245723ca65f7b0f913c8355c1d8edcc5ffba3365fc20",
-    "email-enquiry-quoted-by-email.json": "7a2caa6c720b7cf807cf8e231ebb6dde148b7bc7fc952a1dec372d2813993149"
+    "email-enquiry-quoted-by-email.json": "7a2caa6c720b7cf807cf8e231ebb6dde148b7bc7fc952a1dec372d2813993149",
+    "booking-day-of-job-questions.json": "5412ea9e578d59e453483028fdb5c5c11dad494f11869c7daf7fc7e875d9d9c9",
+    "booking-handyman-ill.json": "82ea7e7cc7682dabd95e9eabb769493da1095c7d945094998631bddb8ff556c6",
+    "booking-on-site-amendment.json": "d2dd735d94e50aa06dd897dbc8712fd04a7e44da8418fb163c8f4dd9821dfb89",
+    "booking-paid-without-date.json": "ee4b05a47a7320509e9d26c593806cfdc9170420027074ac002576f18e90b1c7",
+    "booking-return-visit.json": "7f0b4255098de83865500069150b96b0d64d7f20660479fe217f824396558d34"
   },
   "revisions": [
     {
@@ -284,6 +289,17 @@
       "date": "2026-12-30",
       "decision": "Email as a channel of the one Handy agent: email-enquiry-quoted-by-email is a new journey. A customer who emails is answered by email, her answer by email stays on the one conversation, and her price link reaches her by email; the end-to-end door now plays email through the real email intake. No signed file changed.",
       "files": ["email-enquiry-quoted-by-email.json"]
+    },
+    {
+      "date": "2026-12-31",
+      "decision": "The booking skill of the one Handy agent: five new journeys, one for each behaviour it owns, each played through the worker's own door. A paid customer whose day no diary can keep is sent her day picker before Ben's card (B15); a booked customer is asked once what her handyman needs on the day (B8); a customer asking about the extra work a handyman proposed on site is told once what it is and costs (B17); a return visit is offered free with her day picker (B18); and a handyman ill on the day goes back on the Feed with the customer told there is no charge (B19, B16). The door gains four beats (diaries_shut, pick_paid_day, handyman_ill, handyman_return_visit) and the checkpoint bookingActed. No signed file changed.",
+      "files": [
+        "booking-day-of-job-questions.json",
+        "booking-handyman-ill.json",
+        "booking-on-site-amendment.json",
+        "booking-paid-without-date.json",
+        "booking-return-visit.json"
+      ]
     }
   ]
 }

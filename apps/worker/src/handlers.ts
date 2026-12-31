@@ -60,7 +60,14 @@ import {
   sendAvailabilityNotice,
   sendQuoteWaitUpdate,
   postJobToFeed,
-  alertUnclaimed,
+  alertUnclaimedOrOfferRound,
+  runPaidDayAsk,
+  runExtraWorkAnswer,
+  runIllFallback,
+  runIllRebook,
+  runReturnVisitFallback,
+  runReturnVisitOffer,
+  runPaidDayFallback,
   bookUnpickedFlexible,
   choosePicksAlerts,
   closeInstantCheckout,
@@ -222,6 +229,11 @@ export function queueHandlers({
   screwfix = null,
   searchConsole = null,
 }: HandlerDependencies): QueueHandlers {
+  const visitDeps = (now: Date) => ({
+    gate: comms ?? (providers ? { providers } : null),
+    ...(webBaseUrl ? { webBaseUrl } : {}),
+    now,
+  });
   return {
     'lead.nudges.start': async (work, now) => {
       const scheduler = leadNudges?.();
@@ -909,8 +921,49 @@ export function queueHandlers({
     'picks.ben_owns': async () => 'retired',
     'picks.unclaimed': (work, now) =>
       withBusiness(db, { businessId: work.businessId }, (scope) =>
-        alertUnclaimed(scope, work.payload.claimId, now),
+        alertUnclaimedOrOfferRound(scope, work.payload.claimId, now),
       ),
+    'booking.paid_day_ask': async (work, now) => {
+      const outcome = await runPaidDayAsk(db, { businessId: work.businessId }, work.payload, {
+        gate: comms ?? (providers ? { providers } : null),
+        ...(webBaseUrl ? { webBaseUrl } : {}),
+        now,
+      });
+      if (outcome === 'retry' || outcome === 'exhausted')
+        throw new Error(`the message asking for a day has not gone (${unsentOn(work, outcome)})`);
+      return outcome;
+    },
+    'booking.extra_work_answer': async (work, now) => {
+      const outcome = await runExtraWorkAnswer(db, { businessId: work.businessId }, work.payload, {
+        gate: comms ?? (providers ? { providers } : null),
+        ...(webBaseUrl ? { webBaseUrl } : {}),
+        now,
+      });
+      return outcome;
+    },
+    'booking.ill_run': async (work, now) => {
+      const outcome = await runIllRebook(db, { businessId: work.businessId }, work.payload, visitDeps(now));
+      if (outcome === 'retry' || outcome === 'exhausted')
+        throw new Error(`the message about the ill handyman has not gone (${unsentOn(work, outcome)})`);
+      return outcome;
+    },
+    'booking.ill_fallback': (work, now) =>
+      runIllFallback(db, { businessId: work.businessId }, work.payload, now),
+    'booking.return_visit_run': async (work, now) => {
+      const outcome = await runReturnVisitOffer(
+        db,
+        { businessId: work.businessId },
+        work.payload,
+        visitDeps(now),
+      );
+      if (outcome === 'retry' || outcome === 'exhausted')
+        throw new Error(`the message about the return visit has not gone (${unsentOn(work, outcome)})`);
+      return outcome;
+    },
+    'booking.return_visit_fallback': (work, now) =>
+      runReturnVisitFallback(db, { businessId: work.businessId }, work.payload, now),
+    'booking.paid_day_fallback': (work, now) =>
+      runPaidDayFallback(db, { businessId: work.businessId }, work.payload, now),
     'picks.flex_due': (work, now) =>
       withBusiness(db, { businessId: work.businessId }, (scope) =>
         bookUnpickedFlexible(scope, work.payload.claimId, now),

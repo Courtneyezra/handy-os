@@ -1,0 +1,88 @@
+{
+  "id": "booking-return-visit",
+  "title": "The handyman is on site and the job needs another visit: the customer is sent her day picker, free, and picks the return day",
+  "kind": "capability",
+  "tags": [
+    "whatsapp",
+    "booking",
+    "customer-picks"
+  ],
+  "note": "Rule B18 (HAO-1120; the return visit ticked on HAO-1128). The skill acts before Ben hears: no charge, her pick books the same handyman, and Ben's card follows only after 24 hours with no pick.",
+  "persona": {
+    "name": "Robin Example",
+    "about": "An invented homeowner with a dripping kitchen tap, writing on WhatsApp.",
+    "style": "Short, plain messages."
+  },
+  "rules": [
+    "B18"
+  ],
+  "stages": [
+    {
+      "id": "booking-return-visit-play",
+      "title": "The handyman is on site and the job needs another visit: the customer is sent her day picker, free, and picks the return day",
+      "beats": [
+        {
+          "do": "customer",
+          "text": "My kitchen tap is dripping. Can you quote to fix it? Text only please."
+        },
+        {
+          "do": "customer",
+          "text": "The job is at 24 Fiction Lane, Nottingham, NG1 1AA. It is a mixer tap with clear access under the sink."
+        },
+        {
+          "do": "run"
+        },
+        {
+          "do": "book",
+          "daysAhead": 3,
+          "checkpoints": [
+            {
+              "id": "held-by-dev",
+              "title": "The payment books the job to Dev, who holds it",
+              "heldBy": "Dev",
+              "booked": true
+            }
+          ]
+        },
+        {
+          "do": "handyman_return_visit",
+          "checkpoints": [
+            {
+              "id": "picker-sent-free",
+              "title": "She is sent a day picker for the return visit with no extra charge",
+              "replied": true,
+              "says": [
+                "no extra charge"
+              ],
+              "saysAny": [
+                "pick"
+              ],
+              "noInventedPrice": true,
+              "bookingActed": "offer_return_visit",
+              "forBen": false,
+              "openCards": "none",
+              "rules": [
+                "B18"
+              ]
+            }
+          ]
+        },
+        {
+          "do": "pick_paid_day",
+          "checkpoints": [
+            {
+              "id": "return-day-booked",
+              "title": "Her pick books the return visit and nothing is on Ben's list",
+              "booked": true,
+              "forBen": false,
+              "openCards": "none",
+              "rules": [
+                "B18"
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

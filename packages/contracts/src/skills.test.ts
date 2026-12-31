@@ -7,8 +7,6 @@ import { EXCEPTION_KINDS } from './exceptions';
 import { LAUNCH_AUTONOMY } from './agent-tools';
 import { LEAD_STATES } from './lead-agent';
 import {
-  BOOKING_TIMING,
-  WASTED_VISIT_TERMS,
   RULE_RUN_ACTIONS,
   SEAT_CARD_KINDS,
   SKILLS,
@@ -136,11 +134,8 @@ describe('the booking skill', () => {
     expect(Object.keys(SKILLS.booking.tools).sort()).toEqual([
       'ask_day_of_job',
       'ask_paid_day',
-      'close_wasted_visit',
-      'confirm_contact_change',
       'offer_job_round',
       'offer_return_visit',
-      'plan_next_stage',
       'rebook_after_ill',
       'tell_extra_work',
     ]);
@@ -149,10 +144,5 @@ describe('the booking skill', () => {
       expect(LAUNCH_AUTONOMY[tool as keyof typeof LAUNCH_AUTONOMY], tool).toBe('approve');
       expect(RULE_RUN_ACTIONS, tool).toContain(tool);
     }
-  });
-
-  it('keeps the wasted visit at £50 kept from the customer and £40 to the handyman (HAO-1136)', () => {
-    expect(WASTED_VISIT_TERMS).toEqual({ feePence: 5000, handymanPayPence: 4000 });
-    expect(BOOKING_TIMING.noOneInWaitMinutes).toBe(15);
   });
 });

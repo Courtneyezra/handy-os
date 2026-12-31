@@ -4651,6 +4651,8 @@ const RunningLateResponse = z.object({
   toMove: z.number().int().min(0),
 });
 export type RunningLateResponse = z.infer<typeof RunningLateResponse>;
+const VisitChangeResponse = z.object({ words: z.string() });
+export type VisitChangeResponse = z.infer<typeof VisitChangeResponse>;
 const ExtraFoundResponse = z.object({
   extraWorkId: id,
   status: z.enum(['pricing', 'asking', 'checking', 'held', 'proposed']),
@@ -5223,6 +5225,20 @@ export const API_ROUTES = {
     method: 'POST',
     anyOf: ['jobs.report_progress'],
     response: RunningLateResponse,
+  },
+  /** He is too ill to work a visit booked for today: released with his pay, and the job is found another handyman or day. */
+  jobIll: {
+    path: '/v1/jobs/:jobId/ill',
+    method: 'POST',
+    anyOf: ['jobs.report_progress'],
+    response: VisitChangeResponse,
+  },
+  /** He is on site and the job needs another visit: the customer picks its day, at no extra charge. */
+  jobReturnVisit: {
+    path: '/v1/jobs/:jobId/return-visit',
+    method: 'POST',
+    anyOf: ['jobs.report_progress'],
+    response: VisitChangeResponse,
   },
   /** He is running late on a home visit booked today: its tenants and each later customer are told. */
   handymanVisitRunningLate: {

@@ -847,6 +847,18 @@ export const EVENT_REGISTRY = {
       later: z.number().int().min(0),
     }),
   },
+  /** He said he is too ill to work the visit booked for `day`: released with his pay and no penalty. */
+  'job.handyman_ill': {
+    subject: 'jobs',
+    version: 1,
+    payload: z.strictObject({ day: z.iso.date() }),
+  },
+  /** He asked for a return visit on a job he is working: its day waits for the customer's pick, at no extra charge. */
+  'job.return_visit_requested': {
+    subject: 'jobs',
+    version: 1,
+    payload: z.strictObject({ bookingId: id }),
+  },
   /**
    * Completion has passed. New completions require independent customer sign-off and validation;
    * older records may contain a customer verdict reported by the handyman. No personal words.

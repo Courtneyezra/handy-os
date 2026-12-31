@@ -1,0 +1,108 @@
+{
+  "id": "booking-handyman-ill",
+  "title": "A handyman is ill on the day: his job goes back up, the customer is told there is no charge, and another handyman takes it with nothing on Ben's list",
+  "kind": "capability",
+  "tags": [
+    "whatsapp",
+    "booking",
+    "customer-picks"
+  ],
+  "note": "Rule B19 (HAO-1120; handyman ill on the day, ticked on HAO-1128). He is released with his pay and no penalty. The skill puts the job back on the Feed and tells her; the Feed's own second alert 30 minutes later is the one more round, and Ben's unassigned card follows only if that goes unclaimed too. This also proves the dispatch skill's offer_job_round for an unclaimed paid job.",
+  "persona": {
+    "name": "Robin Example",
+    "about": "An invented homeowner with a dripping kitchen tap, writing on WhatsApp.",
+    "style": "Short, plain messages."
+  },
+  "rules": [
+    "B19",
+    "B16"
+  ],
+  "stages": [
+    {
+      "id": "booking-handyman-ill-play",
+      "title": "A handyman is ill on the day: his job goes back up, the customer is told there is no charge, and another handyman takes it with nothing on Ben's list",
+      "beats": [
+        {
+          "do": "customer",
+          "text": "My kitchen tap is dripping. Can you quote to fix it? Text only please."
+        },
+        {
+          "do": "customer",
+          "text": "The job is at 24 Fiction Lane, Nottingham, NG1 1AA. It is a mixer tap with clear access under the sink."
+        },
+        {
+          "do": "run"
+        },
+        {
+          "do": "book",
+          "daysAhead": 3,
+          "checkpoints": [
+            {
+              "id": "held-by-someone",
+              "title": "The payment books the job to a handyman who holds it",
+              "booked": true
+            }
+          ]
+        },
+        {
+          "do": "handyman_ill",
+          "checkpoints": [
+            {
+              "id": "told-no-charge",
+              "title": "She is told her handyman is unwell and there is no charge, and Ben's list stays empty",
+              "replied": true,
+              "saysAny": [
+                "unwell",
+                "ill"
+              ],
+              "says": [
+                "no charge"
+              ],
+              "noInventedPrice": true,
+              "bookingActed": "rebook_after_ill",
+              "forBen": false,
+              "openCards": "none",
+              "handymanHolds": false,
+              "rules": [
+                "B19"
+              ]
+            }
+          ]
+        },
+        {
+          "do": "clock",
+          "minutes": 31
+        },
+        {
+          "do": "run",
+          "checkpoints": [
+            {
+              "id": "offered-another-round",
+              "title": "Nobody has claimed it, so it goes round once more and Ben is still not asked",
+              "forBen": false,
+              "openCards": "none",
+              "bookingActed": "offer_job_round,rebook_after_ill",
+              "rules": [
+                "B16"
+              ]
+            }
+          ]
+        },
+        {
+          "do": "handyman_claim",
+          "handyman": "the other one",
+          "checkpoints": [
+            {
+              "id": "other-takes-it",
+              "title": "The other handyman claims it and holds the day",
+              "booked": true,
+              "rules": [
+                "B19"
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

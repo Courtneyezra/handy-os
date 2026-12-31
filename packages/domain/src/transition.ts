@@ -37,7 +37,7 @@ export const JOB_STAGE_MOVES: Readonly<Record<TransitionStage, readonly Transiti
   quoted: ['accepted', 'scheduled', 'scoping', 'cancelled'],
   accepted: ['scheduled', 'in_progress', 'verifying', 'done', 'quoted', 'cancelled'],
   scheduled: ['in_progress', 'verifying', 'done', 'accepted', 'cancelled'],
-  in_progress: ['verifying', 'done', 'cancelled'],
+  in_progress: ['verifying', 'done', 'accepted', 'cancelled'],
   verifying: ['done', 'in_progress', 'cancelled'],
   done: ['closed'],
   closed: [],

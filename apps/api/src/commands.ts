@@ -31,8 +31,10 @@ import {
   JobCommandError,
   prepareJobFile,
   raiseExtraWorkBelowPaid,
+  reportHandymanIll,
   reportProgress,
   reportRunningLate,
+  requestReturnVisit,
   requireJobFileLead,
   type ObjectStore,
 } from '@handy-os/orchestration';
@@ -107,6 +109,31 @@ export async function postRunningLate(
     principal,
     { jobId: jobOf(jobId), byPartyId: principal.partyId, minutes: parsed.minutes },
     deps.notices.now?.(),
+  );
+}
+
+/** He is too ill to work today's visit. */
+export async function postIll(deps: CommandDeps, principal: Principal, jobId: string, _request: Request) {
+  return reportHandymanIll(
+    deps.db,
+    principal,
+    { jobId: jobOf(jobId), byPartyId: principal.partyId },
+    deps.notices?.now?.(),
+  );
+}
+
+/** He is on site and the job needs another visit. */
+export async function postReturnVisit(
+  deps: CommandDeps,
+  principal: Principal,
+  jobId: string,
+  _request: Request,
+) {
+  return requestReturnVisit(
+    deps.db,
+    principal,
+    { jobId: jobOf(jobId), byPartyId: principal.partyId },
+    deps.notices?.now?.(),
   );
 }
 

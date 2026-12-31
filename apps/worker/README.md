@@ -433,3 +433,7 @@ A claim on finished work that does not say whether the fault has happened is ask
 - `close_prospect`: a job opened (won), seven days after the follow-up (no_reply), stopped, or no address (U4).
 
 Code decides each step (`nextOutreachStep` in `@handy-os/contracts`) and the words are fixed lines. Proved by `src/outreach.test.ts`. Not built: a WhatsApp or SMS first message (it needs an approved template), reading a referral out of a chat, and promoting these tools on Ben's reviews, which the autonomy ladder does for decisions on a case file and a prospect has none.
+
+## The booking skill
+
+`src/booking-day-of-job.ts` runs every fifteen minutes in `production.ts` (`DAY_OF_JOB_INTERVAL_MS`) as the booking skill's `ask_day_of_job` (B8). The skill's other steps are queue jobs (`booking.paid_day_ask`, `booking.paid_day_fallback`, `booking.ill_run`, `booking.ill_fallback`, `booking.return_visit_run`, `booking.return_visit_fallback`, `booking.extra_work_answer`), each a handler in `handlers.ts` over the functions in `packages/orchestration/src/booking-*.ts`. Its rules and what proves each are in that package's README.

@@ -231,6 +231,8 @@ import {
   postJobFileStored,
   postProgress,
   postRunningLate,
+  postIll,
+  postReturnVisit,
   type CommandDeps,
 } from './commands';
 import { manualQuoteStart } from './views/manual-quote';
@@ -2188,6 +2190,8 @@ export function createApp(options: AppOptions): Hono<Env> {
     key:
       | 'jobProgress'
       | 'jobRunningLate'
+      | 'jobIll'
+      | 'jobReturnVisit'
       | 'jobComplete'
       | 'jobExtraWork'
       | 'jobExtraWorkReplies'
@@ -2216,6 +2220,10 @@ export function createApp(options: AppOptions): Hono<Env> {
   command('jobProgress', (principal, jobId, request) => postProgress(commands, principal, jobId, request));
   command('jobRunningLate', (principal, jobId, request) =>
     postRunningLate(commands, principal, jobId, request),
+  );
+  command('jobIll', (principal, jobId, request) => postIll(commands, principal, jobId, request));
+  command('jobReturnVisit', (principal, jobId, request) =>
+    postReturnVisit(commands, principal, jobId, request),
   );
 
   const upload = API_ROUTES.jobFileUpload;

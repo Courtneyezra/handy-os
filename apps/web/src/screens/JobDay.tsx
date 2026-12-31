@@ -32,6 +32,46 @@ function JobRunningLate({ jobId }: { jobId: string }) {
   );
 }
 
+/** Today's date in the UK: a visit's day is the one it is booked for there. */
+const ukToday = (): string => new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/London' });
+
+/** One tap that changes the visit; the answer says what happens next. */
+function VisitChange({
+  jobId,
+  route,
+  label,
+  note,
+}: {
+  jobId: string;
+  route: 'jobIll' | 'jobReturnVisit';
+  label: string;
+  note: string;
+}) {
+  const tap = usePost(route, { jobId }, ['jobSheet', 'handymanWork']);
+  const [asking, setAsking] = useState(false);
+  if (tap.data) return <p role="status">{tap.data.words}</p>;
+  return (
+    <div className="hs-stack">
+      {asking ? (
+        <>
+          <p role="alert">{note}</p>
+          <Button busy={tap.isPending} onClick={() => tap.mutate({})}>
+            Yes, {label.toLowerCase()}
+          </Button>
+          <Button variant="ghost" onClick={() => setAsking(false)}>
+            Not now
+          </Button>
+        </>
+      ) : (
+        <Button variant="ghost" onClick={() => setAsking(true)}>
+          {label}
+        </Button>
+      )}
+      {tap.isError && <p role="alert">That was not sent. Try again, or call Ben.</p>}
+    </div>
+  );
+}
+
 /**
  * The way back for a job booked to him that is still inside the time he has to hand it back with no
  * cost: from the job, so a cover for a sick handyman has it though the Feed holds no post of it.
@@ -314,6 +354,22 @@ export function JobDay({ jobId, sheet }: { jobId: string; sheet: Sheet }) {
       )}
       {sheet.handBackUntil && step !== 'complete' && (
         <JobHandBack jobId={jobId} until={sheet.handBackUntil} />
+      )}
+      {!step && sheet.booking?.days.includes(ukToday()) && (
+        <VisitChange
+          jobId={jobId}
+          route="jobIll"
+          label="I'm too ill to work today"
+          note="Tell Ben and the customer you cannot work this visit? The job goes back up for another handyman."
+        />
+      )}
+      {step === 'arrived' && (
+        <VisitChange
+          jobId={jobId}
+          route="jobReturnVisit"
+          label="This job needs a return visit"
+          note="The job needs another visit? The customer picks its day, at no extra charge."
+        />
       )}
       {step !== 'complete' && (
         <>

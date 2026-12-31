@@ -65,6 +65,11 @@ describe('journey files', () => {
       'ask-the-desk-bar',
       'ben-answers-the-customer-replies',
       'booked-job-questions',
+      'booking-day-of-job-questions',
+      'booking-handyman-ill',
+      'booking-on-site-amendment',
+      'booking-paid-without-date',
+      'booking-return-visit',
       'call-first',
       'complaint',
       'date-change',
@@ -99,7 +104,7 @@ describe('journey files', () => {
       'web-form-lead',
       'yes-please-ring-me',
     ]);
-    expect(loaded.files).toHaveLength(43);
+    expect(loaded.files).toHaveLength(48);
   });
 
   it("the golden journey carries the captain's stages as customer picks revised them, each startable on its own", () => {

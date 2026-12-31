@@ -73,6 +73,7 @@ import {
   WATCH_HELD_REASONS,
   partyActor,
   systemActor,
+  quoteLinkPath,
 } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness, writeSetting, type Database } from '@handy-os/db';
 import type { TestDatabase, SeededBusiness } from '@handy-os/db/testing';
@@ -137,8 +138,15 @@ import {
   confirmCustomerCompletion,
   instantBookingPaid,
   instantDays,
+  paidDayPicker,
+  recordEarlyStartRequest,
+  pickPaidDay,
   PicksRefusal,
+  proposeExtraWork,
   quotePicksView,
+  reportHandymanIll,
+  reportProgress,
+  requestReturnVisit,
   readFeed,
   startInstantBooking,
   vetHandyman,
@@ -164,6 +172,7 @@ import {
   holdSlot,
   confirmBooking,
   setStandingDay,
+  blockDate,
   dateChangePicker,
   holdDateChange,
   bookCallback,
@@ -176,6 +185,7 @@ import { deskFor, workDeskQueue, PRODUCTION_DESK_FLAGS, type DeskWorkerDeps } fr
 import type { LeadNudges } from './dbos/lead-nudges';
 import { leadScopedTurn } from './lead-agent';
 import { runAftercare } from './aftercare';
+import { runDayOfJobAsks } from './booking-day-of-job';
 import { sendBalanceNotices } from './balance-notice';
 import { queueHandlers } from './handlers';
 import { ringCallback } from './call-first';
@@ -192,6 +202,8 @@ const MASKED_POOL = '+447700900996';
 const HANDYMAN_LINE = '+447700900994';
 /** The picks handyman's own masked number, from the same pool. */
 const PICKS_LINE = '+447700900993';
+/** The cover handyman's masked number of the booking plays, from the same pool. */
+const COVER_LINE = '+447700900992';
 /** Someone with no live job with the handyman, who has his number from long ago: an invented drama-range mobile. */
 const STRANGER_PHONE = '+447700900991';
 
@@ -610,6 +622,15 @@ const E2E_DIARY_JOURNEYS = [
  * handyman whose diary holds its day.
  * These play on the real clock (`preparePicks`), since the price writer queues the link at once.
  */
+/** The booking skill's signed journeys: the price page books a paid day, as the customer picks journeys do. */
+const BOOKING_JOURNEYS = [
+  'booking-paid-without-date',
+  'booking-day-of-job-questions',
+  'booking-on-site-amendment',
+  'booking-return-visit',
+  'booking-handyman-ill',
+];
+
 const PICKS_JOURNEYS = [
   'fresh-enquiry-job-pack',
   'customer-asks-about-a-sent-quote',
@@ -618,6 +639,7 @@ const PICKS_JOURNEYS = [
   'quoted-chat-closes-after-30-days',
   'watch-clears-a-held-card',
   'email-enquiry-quoted-by-email',
+  ...BOOKING_JOURNEYS,
   ...E2E_DIARY_JOURNEYS,
 ];
 
@@ -626,6 +648,9 @@ const PICKS_JOURNEYS = [
  * fixing and living near NG1, so each is eligible for the tap job and the boxing-in.
  */
 const PICKS_CAST: Record<string, string> = { Dev: 'Dev Example' };
+
+/** A second handyman for the journey whose first one is ill and whose job another takes. */
+const COVER_CAST: Record<string, string> = { Callum: 'Callum Example' };
 
 /** Stand-in ContentSids: the door plays the handymen's templates as if Meta had approved them. */
 const PICKS_ALERT_SID = `HX${'7'.repeat(32)}`;
@@ -1744,7 +1769,7 @@ export function createV1Door(
    * queues them, and the journey's handymen are added and vetted by Ben, each with a phone for the
    * Feed's alerts.
    */
-  const preparePicks = async (): Promise<void> => {
+  const preparePicks = async (journey: Journey): Promise<void> => {
     await admin(`update queue.jobs set status = 'done' where status = 'pending'`);
     await withBusiness(db, business, async (scope) => {
       const [origin] = await scope.tx
@@ -1775,7 +1800,13 @@ export function createV1Door(
       at,
     );
     // The picks handyman's masked number joins the pool with him, so it is never a spare business line.
-    await setTestSetting(db, business, 'call.pool_numbers', [MASKED_POOL, HANDYMAN_LINE, PICKS_LINE], at);
+    await setTestSetting(
+      db,
+      business,
+      'call.pool_numbers',
+      [MASKED_POOL, HANDYMAN_LINE, PICKS_LINE, COVER_LINE],
+      at,
+    );
     // An earlier picks journey's handyman on this database gives the number back first.
     const [holder] = await admin<{ party_id: string }>(
       'select party_id from contractor_profiles where business_id = $1 and masked_number = $2',
@@ -1786,7 +1817,10 @@ export function createV1Door(
         setMaskedNumber(scope, { partyId: holder.party_id, maskedNumber: null, by: FIXTURE }, at),
       );
     cast.clear();
-    for (const [first, displayName] of Object.entries(PICKS_CAST)) {
+    for (const [first, displayName] of Object.entries({
+      ...PICKS_CAST,
+      ...(journey.id === 'booking-handyman-ill' ? COVER_CAST : {}),
+    })) {
       const partyId = await addTestHandyman(db, business, {
         skills: ['plumbing', 'general_fixing'],
         base: milesNorth(1),
@@ -1803,7 +1837,10 @@ export function createV1Door(
           at,
         );
         // Ben gave him his masked number when he joined, as every handyman has.
-        await setMaskedNumber(scope, { partyId, maskedNumber: PICKS_LINE, by: FIXTURE }, at);
+        if (first in PICKS_CAST)
+          await setMaskedNumber(scope, { partyId, maskedNumber: PICKS_LINE, by: FIXTURE }, at);
+        else if (first in COVER_CAST)
+          await setMaskedNumber(scope, { partyId, maskedNumber: COVER_LINE, by: FIXTURE }, at);
         await addIdentifier(scope, {
           partyId,
           address: { kind: 'phone_e164', value: nextPhone() },
@@ -2516,7 +2553,10 @@ export function createV1Door(
    * deposit, as the page's instant route and the payment webhook do: the claim waits for the payment
    * with its day held, and once paid that day is booked to the handyman holding it.
    */
-  const bookInstant = async (daysAhead: number): Promise<void> => {
+  const bookInstant = async (
+    daysAhead: number,
+    options: { shutDiariesBeforePayment?: boolean } = {},
+  ): Promise<void> => {
     const jobId = play.jobId;
     if (!jobId) throw new Error('there is no price to book');
     const reference = randomUUID();
@@ -2582,6 +2622,21 @@ export function createV1Door(
         now(),
       );
     });
+    if (options.shutDiariesBeforePayment)
+      await withBusiness(db, business, async (scope) => {
+        const [claim] = await scope.tx
+          .select({ day: schema.jobClaims.day })
+          .from(schema.jobClaims)
+          .where(
+            and(
+              eq(schema.jobClaims.businessId, scope.businessId),
+              eq(schema.jobClaims.jobId, jobId),
+              eq(schema.jobClaims.status, 'awaiting_payment'),
+            ),
+          );
+        if (!claim) throw new Error('the job has no day waiting for payment');
+        await blockDate(scope, { day: claim.day, reason: 'journey', by: FIXTURE }, now());
+      });
     // The payment webhook, in a transaction of its own.
     await withBusiness(db, business, async (scope) => {
       const [checkout] = await scope.tx
@@ -2622,6 +2677,40 @@ export function createV1Door(
 
   /** The handyman a Feed beat names: the beat's checkpoints read his Feed and the job as he sees it. */
   let feedReader: string | null = null;
+  /** The handyman who told the door he was ill, so the job's next handyman is the other one. */
+  let illHandyman: string | null = null;
+  /** The handyman who leads the job now. */
+  const leadOf = async (jobId: string): Promise<string> => {
+    const [lead] = await admin<{ id: string }>(
+      `select contractor_party_id as id from assignments where business_id = $1 and job_id = $2
+         and role = 'lead' and released_at is null`,
+      [business.businessId, jobId],
+    );
+    if (!lead) throw new Error('nobody leads the job');
+    return lead.id;
+  };
+
+  /** The customer's yes to the visit starting inside the 14 days, as she says it on her page after paying. */
+  const sayYesAtDoor = async (jobId: string): Promise<void> => {
+    const [job] = await admin<{ id: string }>(
+      'select customer_party_id as id from jobs where business_id = $1 and id = $2',
+      [business.businessId, jobId],
+    );
+    await withBusiness(db, business, (scope) =>
+      recordEarlyStartRequest(scope, { jobId, how: 'older_page', by: partyActor(job!.id) }, now()),
+    );
+  };
+
+  /** Time passes to the morning of the job's booked day, where the handyman's taps for today read the clock. */
+  const walkToVisitDay = async (jobId: string): Promise<void> => {
+    const [booking] = await admin<{ day: string }>(
+      `select first_day::text as day from bookings where business_id = $1 and job_id = $2 and status = 'confirmed'`,
+      [business.businessId, jobId],
+    );
+    if (!booking) throw new Error('the job has no booked day to wait for');
+    clock.ms = Math.max(clock.ms, new Date(`${booking.day}T08:00:00Z`).getTime());
+  };
+
   const feedHandyman = (name: string): string => {
     const partyId = cast.get(name);
     if (!partyId) throw new Error(`the door has no handyman called ${name}`);
@@ -2737,6 +2826,11 @@ export function createV1Door(
         // The first customer beat opens on the journey's start door, which the schema keeps off the beat.
         const opens = beat === journey.stages[0]?.beats[0] ? journey.start?.door : undefined;
         await customer(beat.text ?? '', beat.channel ?? opens ?? 'whatsapp', beat.media, beat.burst);
+        // The booking skill's answer to a routed message is a queued job of its own.
+        if (journey.tags?.includes('booking')) {
+          const ran = await worker.runDue();
+          if (ran.dead) throw new Error(`the worker left ${ran.dead} jobs dead`);
+        }
         return;
       }
       case 'stranger_missed_call': {
@@ -2764,6 +2858,29 @@ export function createV1Door(
         const pass = await workDeskQueue(db, business, deskDeps);
         if (pass.turns.some((turn) => turn.outcome.outcome === 'failed'))
           throw new Error('the stranger’s call failed the desk');
+        return;
+      }
+      case 'handyman_extra': {
+        // On site, the handyman proposes a priced extra line; the customer is asked on her quote link.
+        if (!play.jobId) throw new Error('there is no booked job for extra work');
+        await sayYesAtDoor(play.jobId);
+        const input = { jobId: play.jobId, byPartyId: await leadOf(play.jobId) };
+        const notices = {
+          providers,
+          now,
+          quoteLinkUrl: (token: string) => `https://web.example.invalid${quoteLinkPath(token)}`,
+        };
+        await reportProgress(db, business, { ...input, step: 'on_my_way' }, { providers, now });
+        await reportProgress(db, business, { ...input, step: 'arrived' }, { providers, now });
+        await proposeExtraWork(
+          db,
+          business,
+          {
+            ...input,
+            line: { title: 'Board over the hole behind the unit', category: 'general_fixing', minutes: 20 },
+          },
+          notices,
+        );
         return;
       }
       case 'ben_reply':
@@ -2962,7 +3079,13 @@ export function createV1Door(
         feedHandyman(beat.handyman);
         return;
       case 'handyman_claim': {
-        const partyId = feedHandyman(beat.handyman);
+        const partyId = feedHandyman(
+          beat.handyman === 'the other one'
+            ? illHandyman === cast.get('Dev')
+              ? 'Callum'
+              : 'Dev'
+            : beat.handyman,
+        );
         if (!play.jobId) throw new Error('there is no job to claim');
         try {
           await withBusiness(db, business, (scope) =>
@@ -3290,6 +3413,58 @@ export function createV1Door(
         if (lifted.outcome !== 'lifted') throw new Error(`the stop was not lifted: ${lifted.outcome}`);
         return;
       }
+      case 'diaries_shut': {
+        // She books and pays on a day every diary then shuts, so no handyman can keep it.
+        await bookInstant(3, { shutDiariesBeforePayment: true });
+        return;
+      }
+      case 'handyman_ill': {
+        if (!play.jobId) throw new Error('there is no booked job for him to be ill for');
+        await walkToVisitDay(play.jobId);
+        illHandyman = await leadOf(play.jobId);
+        await reportHandymanIll(db, business, { jobId: play.jobId, byPartyId: illHandyman }, now());
+        const ran = await worker.runDue();
+        if (ran.dead) throw new Error(`the worker left ${ran.dead} jobs dead`);
+        return;
+      }
+      case 'handyman_return_visit': {
+        if (!play.jobId) throw new Error('there is no booked job to arrive at');
+        await walkToVisitDay(play.jobId);
+        await sayYesAtDoor(play.jobId);
+        const input = { jobId: play.jobId, byPartyId: await leadOf(play.jobId) };
+        await reportProgress(db, business, { ...input, step: 'on_my_way' }, { providers, now });
+        await reportProgress(db, business, { ...input, step: 'arrived' }, { providers, now });
+        await requestReturnVisit(db, business, input, now());
+        const ran = await worker.runDue();
+        if (ran.dead) throw new Error(`the worker left ${ran.dead} jobs dead`);
+        return;
+      }
+      case 'pick_paid_day': {
+        if (!play.jobId) throw new Error('there is no job waiting for a day');
+        const jobId = play.jobId;
+        await withBusiness(db, business, async (scope) => {
+          const picker = await paidDayPicker(scope, jobId, now());
+          const choice = picker?.dates[0];
+          if (!choice) throw new Error('the price page offers no day to a paid customer');
+          const [job] = await scope.tx
+            .select({ customerPartyId: schema.jobs.customerPartyId })
+            .from(schema.jobs)
+            .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+          await pickPaidDay(
+            scope,
+            {
+              jobId,
+              day: choice.day,
+              slot: choice.slots[0]!,
+              by: partyActor(job!.customerPartyId),
+            },
+            now(),
+          );
+        });
+        const ran = await worker.runDue();
+        if (ran.dead) throw new Error(`the worker left ${ran.dead} jobs dead`);
+        return;
+      }
       case 'clock':
         clock.ms += ((beat.days ?? 0) * 24 * 60 + (beat.hours ?? 0) * 60 + (beat.minutes ?? 0)) * 60_000;
         return;
@@ -3409,6 +3584,18 @@ export function createV1Door(
               mediaStore,
               new Date(clock.ms),
             );
+          }
+          if (journey.tags?.includes('booking')) {
+            const failures: unknown[] = [];
+            await runDayOfJobAsks(
+              db,
+              business,
+              { gate: { providers } },
+              { now: new Date(clock.ms), onError: (e) => failures.push(e) },
+            );
+            if (failures.length) throw failures[0];
+            const queued = await worker.runDue();
+            if (queued.dead) throw new Error(`the worker left ${queued.dead} jobs dead`);
           }
           if (journey.tags?.includes('aftercare')) {
             const failures: unknown[] = [];
@@ -4022,6 +4209,14 @@ export function createV1Door(
             [business.businessId],
           )
         )[0]?.acted ?? 'none',
+      bookingActed:
+        (
+          await admin<{ acted: string | null }>(
+            `select string_agg(distinct payload->>'tool', ',' order by payload->>'tool') as acted
+               from events where business_id = $1 and type = 'agent.decided' and payload->>'skill' = 'booking'`,
+            [business.businessId],
+          )
+        )[0]?.acted ?? 'none',
       handymanSends: providers.messaging.sent.filter((message) =>
         message.to.includes(business.contractorPhone),
       ).length,
@@ -4116,7 +4311,7 @@ export function createV1Door(
       if (journey.start?.seed?.optOut === 'marketing') await prepareMarketingStop(journey);
       if (journey.start?.seed?.standingQuote)
         await prepareApprovedQuote(journey.start.seed.standingQuote === 'accepted');
-      if (PICKS_JOURNEYS.includes(journey.id)) await preparePicks();
+      if (PICKS_JOURNEYS.includes(journey.id)) await preparePicks(journey);
       // The call reaches Ben only while his line is open, a weekday that is no bank holiday: play it
       // at 10:00 on the next such day, whatever the time the test runs (10:00 UTC is 10:00 or 11:00
       // in the UK, both inside the day).

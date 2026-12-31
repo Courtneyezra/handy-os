@@ -138,7 +138,6 @@ import {
   clearNoBookableDates,
   noteBookableDates,
   raiseNoBookableDates,
-  raisePaidWithoutDate,
   raiseAddressOutsideQuote,
   clearAddressCards,
   jobPostcodeOf,
@@ -211,6 +210,7 @@ import {
   pickPaidDay,
   earlyStartFor,
   recordEarlyStartRequest,
+  askPaidDayOrRaise,
 } from '@handy-os/orchestration';
 import {
   completeJob as presentBalance,
@@ -3427,7 +3427,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
             now,
           );
       } else {
-        await raisePaidWithoutDate(scope, {
+        await askPaidDayOrRaise(scope, {
           jobId: settled.jobId,
           by: PROVIDER_ACTOR,
           at: event.occurredAt,

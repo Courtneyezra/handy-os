@@ -66,12 +66,9 @@ export const AGENT_TOOLS = [
   'offer_job_round',
   'ask_paid_day',
   'ask_day_of_job',
-  'confirm_contact_change',
   'tell_extra_work',
   'offer_return_visit',
   'rebook_after_ill',
-  'plan_next_stage',
-  'close_wasted_visit',
 ] as const;
 export type AgentTool = (typeof AGENT_TOOLS)[number];
 
@@ -175,12 +172,9 @@ export const LAUNCH_AUTONOMY = {
   offer_job_round: 'approve',
   ask_paid_day: 'approve',
   ask_day_of_job: 'approve',
-  confirm_contact_change: 'approve',
   tell_extra_work: 'approve',
   offer_return_visit: 'approve',
   rebook_after_ill: 'approve',
-  plan_next_stage: 'approve',
-  close_wasted_visit: 'approve',
 } as const satisfies Record<string, AutonomyLevel>;
 export type LadderAction = keyof typeof LAUNCH_AUTONOMY;
 

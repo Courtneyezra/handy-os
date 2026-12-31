@@ -96,6 +96,7 @@ import { createWorker } from './queue';
 import { JOB_OWNER_SWEEP_INTERVAL_MS, sweepOwnersThenCommitments } from './job-owners';
 import { LOST_RETRY_SWEEP_INTERVAL_MS, sweepLostRetries } from './lost-retries';
 import { AFTERCARE_INTERVAL_MS, runAftercare } from './aftercare';
+import { DAY_OF_JOB_INTERVAL_MS, runDayOfJobAsks } from './booking-day-of-job';
 import { OUTREACH_INTERVAL_MS, runOutreach } from './outreach';
 import { startDeskLoop } from './desk-loop';
 import { runHomeVisitClock } from './home-visit-clock';
@@ -535,6 +536,20 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
       ),
     AFTERCARE_INTERVAL_MS,
   );
+  // The booking skill's day-of-job questions (rule B8): one ask of a booked customer, what her handyman needs.
+  const dayOfJobAsks = startDeskLoop(
+    (draining) =>
+      runDayOfJobAsks(
+        handle.db,
+        context,
+        { gate: { providers } },
+        { draining, onError: (error) => reportFailure({ about: 'booking skill' }, error) },
+      ).then(
+        () => undefined,
+        (error: unknown) => reportFailure({ about: 'booking skill' }, error),
+      ),
+    DAY_OF_JOB_INTERVAL_MS,
+  );
   // The outreach skill: past customers, partners and referred friends are messaged, and a ready prospect goes to a call.
   const outreach = startDeskLoop(
     (draining) =>
@@ -641,6 +656,7 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
     const unsentQuotesStopped = unsentQuotes.stop();
     const stuckWorkStopped = stuckWork.stop();
     const aftercareStopped = aftercare.stop();
+    const dayOfJobAsksStopped = dayOfJobAsks.stop();
     const outreachStopped = outreach.stop();
     const retiredCardsStopped = retiredCards.stop();
     const ringItemsStopped = ringItems.stop();
@@ -666,6 +682,7 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
         unsentQuotesStopped,
         stuckWorkStopped,
         aftercareStopped,
+        dayOfJobAsksStopped,
         outreachStopped,
         retiredCardsStopped,
         ringItemsStopped,

@@ -630,3 +630,14 @@ refuses to promote them (`closed_at_approve`) and shows these rows, and `read_gr
 control, and the ladder service refuses to demote them (`fixed_level`) and reads any stored level as the fixed one. Proved in `src/growth-skill.test.ts`,
 `apps/worker/src/growth-weekly.test.ts`, `packages/desk/src/ladder.test.ts` and the signed journey
 `growth-draft-to-paid` (`tools/v1/growth-draft-to-paid.test.ts`).
+
+## The booking skill (`booking-*.ts`)
+
+The one Handy agent's booking skill (`SKILLS.booking`) acts around a booked job and takes the dispatch card kinds `paid_without_date` and `unassigned` off Ben's pile: it acts first, and Ben's card follows only when its own step fails or its fallback time passes (`BOOKING_TIMING`). Every tool starts at approve, speaks through `sendJobAsk` (free text inside the customer's WhatsApp window, nothing outside it), is recorded as an `agent.decided` event with its reason (`recordBookingDecision`), and stands down at `never` (`bookingStanding`).
+
+- `booking-dispatch.ts`: `ask_paid_day` (B15: a paid job whose day no diary kept is sent her day picker; `askPaidDayOrRaise` is what `picks.ts` calls where it used to raise the card) and `offer_job_round` (B16: an unclaimed paid job goes round once more before Ben's `unassigned` card).
+- `booking-visit.ts`: `rebook_after_ill` (B19) and `offer_return_visit` (B18). The handyman's two taps (`reportHandymanIll`, `requestReturnVisit`) are `POST /v1/jobs/:id/ill` and `/return-visit`; neither charges or pays anything.
+- `booking-extra-work.ts`: `tell_extra_work` (B17): her first message while a priced extra waits for her yes is answered once from the proposal.
+- `apps/worker/src/booking-day-of-job.ts`: `ask_day_of_job` (B8).
+
+Proved by the five signed journeys `booking-*` (`apps/worker/src/booking-journeys.test.ts`). Not built: B9's read-back of a changed contact, multi-trade jobs in stages, the wasted visit (fee, the handyman's flat pay and the masked ring) and a template for a message that falls outside her WhatsApp window.

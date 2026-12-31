@@ -1,0 +1,111 @@
+{
+  "id": "booking-on-site-amendment",
+  "title": "On site, the handyman proposes extra work; the customer who asks about it in chat is told once what it is and what it costs",
+  "kind": "capability",
+  "tags": [
+    "whatsapp",
+    "booking",
+    "customer-picks"
+  ],
+  "note": "Rule B17 (HAO-1120; the on-site amendment ticked on HAO-1128). Her question still goes to her handyman (B4); the booking skill answers once from the priced proposal, and prices nothing itself.",
+  "persona": {
+    "name": "Robin Example",
+    "about": "An invented homeowner with a dripping kitchen tap, writing on WhatsApp.",
+    "style": "Short, plain messages."
+  },
+  "rules": [
+    "B17",
+    "B4"
+  ],
+  "stages": [
+    {
+      "id": "booking-on-site-amendment-play",
+      "title": "On site, the handyman proposes extra work; the customer who asks about it in chat is told once what it is and what it costs",
+      "beats": [
+        {
+          "do": "customer",
+          "text": "My kitchen tap is dripping. Can you quote to fix it? Text only please."
+        },
+        {
+          "do": "customer",
+          "text": "The job is at 24 Fiction Lane, Nottingham, NG1 1AA. It is a mixer tap with clear access under the sink."
+        },
+        {
+          "do": "run"
+        },
+        {
+          "do": "book",
+          "daysAhead": 3,
+          "checkpoints": [
+            {
+              "id": "held-by-dev",
+              "title": "The payment books the job to Dev, who holds it",
+              "heldBy": "Dev",
+              "booked": true
+            }
+          ]
+        },
+        {
+          "do": "clock",
+          "days": 3
+        },
+        {
+          "do": "handyman_extra",
+          "checkpoints": [
+            {
+              "id": "asked-on-her-link",
+              "title": "The extra work is put to her on her quote link",
+              "replied": true,
+              "says": [
+                "https?://"
+              ],
+              "forBen": false,
+              "rules": [
+                "B17"
+              ]
+            }
+          ]
+        },
+        {
+          "do": "customer",
+          "goal": "Ask what the extra work the handyman found is for and what it will cost.",
+          "text": "What is the extra work for, and what will it cost?",
+          "checkpoints": [
+            {
+              "id": "told-what-and-what-cost",
+              "title": "She is told what the extra work is and what it costs, from the proposal",
+              "replied": true,
+              "says": [
+                "board"
+              ],
+              "saysAny": [
+                "\u00a3"
+              ],
+              "bookingActed": "tell_extra_work",
+              "forBen": false,
+              "rules": [
+                "B17"
+              ]
+            }
+          ]
+        },
+        {
+          "do": "customer",
+          "goal": "Say thanks.",
+          "text": "Thanks, I will look at it now.",
+          "checkpoints": [
+            {
+              "id": "told-once",
+              "title": "She is not told a second time",
+              "replied": false,
+              "notDoubleSent": true,
+              "rules": [
+                "B17"
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

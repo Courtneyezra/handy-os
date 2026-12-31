@@ -46,6 +46,8 @@ describe('the job state machine', () => {
     });
     expect(stageMoveAllowed('scheduled', 'accepted')).toBe(true);
     expect(stageMoveAllowed('verifying', 'in_progress')).toBe(true);
+    // A return visit: a job half worked goes back to waiting for its customer's next day (ruling B18).
+    expect(stageMoveAllowed('in_progress', 'accepted')).toBe(true);
     expect(allowedMoves('closed')).toEqual([]);
   });
 

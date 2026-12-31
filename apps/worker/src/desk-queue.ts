@@ -292,6 +292,17 @@ export async function runDeskQueue(
         await recordSettled(scope, row, settledAs(outcome), now());
         if (outcome.outcome === 'routed' && outcome.jobId)
           await tellHandymanOfMessage(scope, outcome.jobId, outcome.contractorPartyId, row.turnId, now());
+        // B17: her first message while a priced extra is open is answered from that proposal, once.
+        if (outcome.outcome === 'routed' && outcome.jobId)
+          await enqueueJob(
+            scope,
+            {
+              type: 'booking.extra_work_answer',
+              payload: { jobId: outcome.jobId, turnId: row.turnId },
+              dedupeKey: `booking.extra_work_answer:${row.turnId}`,
+            },
+            now(),
+          );
       });
       pass.turns.push({ turnId: row.turnId, outcome });
     } catch (thrown) {

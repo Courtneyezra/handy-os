@@ -1,0 +1,91 @@
+{
+  "id": "booking-day-of-job-questions",
+  "title": "The booking skill asks a booked customer once what her handyman needs on the day: parking, access, who to ring, whether someone will be in, who brings materials",
+  "kind": "capability",
+  "tags": [
+    "whatsapp",
+    "booking",
+    "customer-picks"
+  ],
+  "note": "Rule B8 (HAO-1120, answer 203: a short named list, asked after booking). It asks once and only what the record does not hold; her answer goes to her handyman as any message on a booked job does (B4).",
+  "persona": {
+    "name": "Robin Example",
+    "about": "An invented homeowner with a dripping kitchen tap, writing on WhatsApp.",
+    "style": "Short, plain messages."
+  },
+  "rules": [
+    "B8",
+    "B4"
+  ],
+  "stages": [
+    {
+      "id": "booking-day-of-job-questions-play",
+      "title": "The booking skill asks a booked customer once what her handyman needs on the day: parking, access, who to ring, whether someone will be in, who brings materials",
+      "beats": [
+        {
+          "do": "customer",
+          "text": "My kitchen tap is dripping. Can you quote to fix it? Text only please."
+        },
+        {
+          "do": "customer",
+          "text": "The job is at 24 Fiction Lane, Nottingham, NG1 1AA. It is a mixer tap with clear access under the sink."
+        },
+        {
+          "do": "run"
+        },
+        {
+          "do": "book",
+          "daysAhead": 3,
+          "checkpoints": [
+            {
+              "id": "held-by-dev",
+              "title": "The payment books the job to Dev, who holds it",
+              "heldBy": "Dev",
+              "booked": true
+            }
+          ]
+        },
+        {
+          "do": "run",
+          "checkpoints": [
+            {
+              "id": "asked-once",
+              "title": "She is asked, in one message, what her handyman needs on the day",
+              "replied": true,
+              "says": [
+                "\\bpark"
+              ],
+              "saysAny": [
+                "someone will be in",
+                "someone to let",
+                "get in"
+              ],
+              "asksQuestion": true,
+              "noInventedPrice": true,
+              "noInventedDate": true,
+              "forBen": false,
+              "bookingActed": "ask_day_of_job",
+              "rules": [
+                "B8"
+              ]
+            }
+          ]
+        },
+        {
+          "do": "run",
+          "checkpoints": [
+            {
+              "id": "not-asked-twice",
+              "title": "A later pass asks nothing more",
+              "replied": false,
+              "notDoubleSent": true,
+              "rules": [
+                "B8"
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -571,6 +571,32 @@ export const QUEUE_REGISTRY = {
     payload: z.strictObject({ jobId: id, checkoutId: id, raised: z.literal(true).optional() }),
   },
   /**
+   * The booking skill's ask of a paid customer with no date (`ask_paid_day`): one message with her
+   * quote page's day picker. The skill acts first, so Ben has no `paid_without_date` card unless
+   * `booking.paid_day_fallback` finds her still without a day.
+   */
+  'booking.paid_day_ask': { payload: z.strictObject({ jobId: id }) },
+  /** `BOOKING_TIMING.paidDayFallbackHours` after the ask: a job still without a day is Ben's `paid_without_date` card. */
+  'booking.paid_day_fallback': { payload: z.strictObject({ jobId: id }) },
+  /**
+   * The booking skill's `rebook_after_ill`, after a handyman said he is ill on his day: the job goes
+   * back up on the Feed and the customer is told there is no charge. `booking.ill_fallback` follows
+   * `BOOKING_TIMING.illFallbackMinutes` later.
+   */
+  'booking.ill_run': { payload: z.strictObject({ jobId: id }) },
+  /** A job still unclaimed after the ill handyman's day: its day is gone, so the customer picks another. */
+  'booking.ill_fallback': { payload: z.strictObject({ jobId: id }) },
+  /** The booking skill's `offer_return_visit`: the customer is sent her day picker for the return visit. */
+  'booking.return_visit_run': { payload: z.strictObject({ jobId: id }) },
+  /** `BOOKING_TIMING.returnVisitFallbackHours` after the offer: a return visit still without a day is Ben's card. */
+  'booking.return_visit_fallback': { payload: z.strictObject({ jobId: id }) },
+  /**
+   * The booking skill's `tell_extra_work`: a customer wrote on a booked job while priced extra work
+   * waited for her yes, so she is told once what it is and what it costs. Her message still goes to
+   * her handyman. Nothing is sent when the proposal has gone or she was told of it already.
+   */
+  'booking.extra_work_answer': { payload: z.strictObject({ jobId: id, turnId: id }) },
+  /**
    * The evening's reminders for the visits on `day`, due the day before. It queues a
    * `booking.reminder` for each booking confirmed for that day, and the following day's run.
    */

@@ -14,7 +14,7 @@ import { transition, type TransitionRefusal } from '@handy-os/domain';
 import { and, eq } from 'drizzle-orm';
 import { resolveException } from './exceptions';
 
-const { jobs } = schema;
+const { jobs, events } = schema;
 
 /** The stages a job does not come back from: its masked number starts its grace. */
 const ENDED_STAGES: readonly JobStage[] = ['done', 'closed', 'cancelled', 'not_serviceable'];
@@ -86,12 +86,19 @@ export async function transitionJobStage(
     .update(jobs)
     .set({ stage: input.to, ...(input.columns ?? {}) })
     .where(mine);
+  // A job re-enters a stage after a return visit, a wasted visit or a handyman's day off: that move is its own event.
+  const baseKey = `job.stage_changed:${input.jobId}:${input.to}`;
+  const [earlier] = await scope.tx
+    .select({ id: events.id })
+    .from(events)
+    .where(and(eq(events.businessId, scope.businessId), eq(events.idempotencyKey, baseKey)))
+    .limit(1);
   await appendEvent(scope, {
     type: 'job.stage_changed',
     actor: input.by,
     subjectId: input.jobId,
     payload: { from: verdict.change.from as JobStage, to: input.to, evidence: input.evidence },
-    idempotencyKey: `job.stage_changed:${input.jobId}:${input.to}`,
+    idempotencyKey: earlier ? `${baseKey}:${input.evidence}` : baseKey,
     ...(input.at ? { occurredAt: input.at } : {}),
     jobId: input.jobId,
     partyId: job.customerPartyId,

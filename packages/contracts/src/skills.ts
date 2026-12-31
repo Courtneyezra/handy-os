@@ -17,7 +17,7 @@ import type { ExceptionKind } from './exceptions';
 import { LEAD_AUTONOMY_AT_LAUNCH, type LeadState, type LeadTool } from './lead-agent';
 import { HANDYMAN_FIRST_MINUTES, type QueueJobType } from './queue';
 import { QUOTE_GUARANTEE_MONTHS } from './settings';
-import type { JobStage, QuoteApprovalSource } from './vocabulary';
+import { JOB_UNCLAIMED_ALERT_MINUTES, type JobStage, type QuoteApprovalSource } from './vocabulary';
 
 export const SKILL_IDS = [
   'scoping',
@@ -160,12 +160,9 @@ export const SKILLS = {
       offer_job_round: 'approve',
       ask_paid_day: 'approve',
       ask_day_of_job: 'approve',
-      confirm_contact_change: 'approve',
       tell_extra_work: 'approve',
       offer_return_visit: 'approve',
       rebook_after_ill: 'approve',
-      plan_next_stage: 'approve',
-      close_wasted_visit: 'approve',
     },
     seat: 'calls',
   },
@@ -271,12 +268,9 @@ export const RULE_RUN_ACTIONS: readonly string[] = [
   'offer_job_round',
   'ask_paid_day',
   'ask_day_of_job',
-  'confirm_contact_change',
   'tell_extra_work',
   'offer_return_visit',
   'rebook_after_ill',
-  'plan_next_stage',
-  'close_wasted_visit',
 ];
 
 /**
@@ -544,6 +538,13 @@ export const RULE_SKILL = {
   'booking.confirm_notice': 'booking',
   'booking.address_ask': 'booking',
   'booking.address_check': 'booking',
+  'booking.paid_day_ask': 'booking',
+  'booking.paid_day_fallback': 'booking',
+  'booking.ill_run': 'booking',
+  'booking.ill_fallback': 'booking',
+  'booking.return_visit_run': 'booking',
+  'booking.return_visit_fallback': 'booking',
+  'booking.extra_work_answer': 'booking',
   'booking.reminder_run': 'booking',
   'booking.reminder': 'booking',
   'tenant_picks.link_notice': 'booking',
@@ -593,8 +594,11 @@ export const CLAIM_QUESTION = 'Has the fault already happened, and what do you s
  * to the customer goes only inside WhatsApp's 24-hour window (`send_outside_window` stays `never`).
  */
 export const BOOKING_TIMING = {
-  /** An unclaimed paid job is put back on the Feed first; Ben's `unassigned` card follows only if it is still unclaimed this long after. */
-  unclaimedFallbackMinutes: 120,
+  /**
+   * An unclaimed paid job is put back on the Feed once; the unclaimed alert queued with that repost
+   * (`JOB_UNCLAIMED_ALERT_MINUTES`) raises Ben's `unassigned` card if it is still unclaimed then.
+   */
+  unclaimedFallbackMinutes: JOB_UNCLAIMED_ALERT_MINUTES,
   /** A paid job with no day is asked to pick one first; Ben's `paid_without_date` card follows only if she has not by then. */
   paidDayFallbackHours: 24,
   /** The day-of-job questions go once the job is booked, no later than a day before the visit (rule B8). */
@@ -603,16 +607,4 @@ export const BOOKING_TIMING = {
   illFallbackMinutes: 120,
   /** A return visit the customer has not picked a day for goes to Ben after this long. */
   returnVisitFallbackHours: 24,
-  /** A visit nobody is in for closes this long after the handyman's No one in tap, with the customer messaged and rung at once (HAO-1136). */
-  noOneInWaitMinutes: 15,
-} as const;
-
-/**
- * What a wasted visit costs (HAO-1136, the captain's choice "£50 from what they paid; the rest moves
- * to the new day"): the customer loses at most the fee, never billed more than she paid, and the
- * handyman is paid a flat sum for the visit.
- */
-export const WASTED_VISIT_TERMS = {
-  feePence: 5_000,
-  handymanPayPence: 4_000,
 } as const;
