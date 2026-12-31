@@ -464,6 +464,11 @@ look beside today's desk: the holder, due time, next step and closing proof of e
 Needs a person, Waiting on others and Closed, in two columns that fall to one on a phone. It is the
 screen-view contract (`GET /v1/desk/oversee`, `apps/api/src/views/oversee.ts`) read through
 `src/r15/desk/oversee.ts`. It is in the builder's tools under More. The Ask the desk bar is not part of it.
+Its first view is **Work by skill** (`GET /v1/desk/oversee/work`, `apps/api/src/views/oversee-work.ts`): one record per
+job, conversation or home visit, with the skill, state (queued, running, needs a person, waiting, done, stopped), who did
+what last and who is next, and for a lead a short chat overview and its stage. A message is delivered only when its
+provider said so. Search, skill and state filters and paging run in the screen; the chosen record is kept in the tab's
+session storage. Proved by `apps/api/src/oversee-work.test.ts`.
 Proved by [the screen regression](src/screens/DeskOversee.test.tsx), `apps/api/src/oversee.test.ts` and
 `tools/e2e/oversee.spec.ts`.
 
