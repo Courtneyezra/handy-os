@@ -210,6 +210,7 @@ describe('the founder', () => {
       ['Autonomy', '/desk/ladder'],
       ['Review', '/desk/review'],
       ['Metrics', '/desk/metrics'],
+      ['Operate', '/desk/operate'],
       ['Oversee', '/desk/oversee'],
       ['Stuck work', '/desk/queue'],
     ]);
