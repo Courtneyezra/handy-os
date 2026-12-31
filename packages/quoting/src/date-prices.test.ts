@@ -89,7 +89,7 @@ const day = (
 });
 
 async function drafted(
-  timeframe?: { urgency: 'urgent' },
+  timeframe?: { urgency: 'urgent'; byDate: null; label: string },
   eitherOr = false,
 ): Promise<{ jobId: string; versionId: string }> {
   const jobId = await withBusiness(t.db, business, async (scope) => {
@@ -234,7 +234,7 @@ describe('the first offer of a draft nobody has seen (HAO-1822 part 7: a fixed b
 
 describe('only a date the customer can be offered is priced (HAO-1195)', () => {
   it('leaves a date beyond an urgent customer’s window at the standard price', async () => {
-    const { versionId } = await drafted({ urgency: 'urgent' });
+    const { versionId } = await drafted({ urgency: 'urgent', byDate: null, label: 'As soon as possible' });
     // Urgent keeps dates to today and the next two days; every test date is days past that.
     await renew(versionId, [day(DAYS[1]!, 9000)]);
     expect(await dateOf(versionId, DAYS[1]!)).toBeUndefined();
