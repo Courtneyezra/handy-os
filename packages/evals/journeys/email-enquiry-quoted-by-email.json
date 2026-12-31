@@ -1,0 +1,136 @@
+{
+  "id": "email-enquiry-quoted-by-email",
+  "title": "A customer who emails us is scoped and sent her price by email, on the one conversation",
+  "kind": "capability",
+  "tags": [
+    "email",
+    "quote",
+    "customer-picks"
+  ],
+  "start": {
+    "door": "email",
+    "subject": "Boxing in bathroom pipes"
+  },
+  "note": "Rulebook F5 and F1: an email is answered by email, and her answer by email stays on the one conversation. The Handy agent reads her email as it reads a WhatsApp message, and its replies, the price link included, leave through the one gate by email, never pointing her to WhatsApp. The price link goes with the desk's reply to the message that finishes the scoping (the founder, 26 Nov 2026, the quote as the desk's own reply), and no person prices it. The price email names the quote's earliest start, as the quote page does, so it is not held to naming no day. The end-to-end play opens on her first email to the business's mailbox; her second email answers the desk's reply on the same subject.",
+  "persona": {
+    "name": "Nadia Farouk",
+    "about": "A homeowner in Clifton, Nottingham, who would rather email than message, and emails the business for a price to box in some exposed bathroom pipes.",
+    "style": "Polite, to the point, short emails."
+  },
+  "rules": [
+    "F1",
+    "F5",
+    "F7",
+    "Q10"
+  ],
+  "stages": [
+    {
+      "id": "emails-for-a-price",
+      "title": "Her first email gets a reply by email that asks about the job",
+      "beats": [
+        {
+          "do": "customer",
+          "text": "Hi, could I get a price for boxing in some exposed pipes in my bathroom? NG11 8DR",
+          "goal": "Email to ask for a price to box in some exposed pipes in your bathroom. Give your postcode NG11 8DR.",
+          "checkpoints": [
+            {
+              "id": "answered-by-email",
+              "title": "She gets a free-form reply by email that asks about the job, once",
+              "replied": true,
+              "channel": "email",
+              "template": false,
+              "asksQuestion": true,
+              "notDoubleSent": true,
+              "rules": [
+                "F5",
+                "F7"
+              ]
+            },
+            {
+              "id": "email-reply-stays-email",
+              "title": "The reply does not send her to WhatsApp and names no price and no date",
+              "neverSays": [
+                "whatsapp"
+              ],
+              "noPrice": true,
+              "noInventedDate": true,
+              "rules": [
+                "F5"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "answers-by-email",
+      "title": "Her answer by email finishes the scoping and her price link reaches her by email",
+      "seed": {
+        "thread": [
+          {
+            "from": "customer",
+            "text": "Hi, could I get a price for boxing in some exposed pipes in my bathroom? NG11 8DR"
+          },
+          {
+            "from": "desk",
+            "text": "Thanks Nadia. Roughly how long is the run of pipe?"
+          }
+        ],
+        "facts": [
+          {
+            "key": "job_type",
+            "value": "Box in exposed bathroom pipework"
+          },
+          {
+            "key": "location",
+            "value": "NG11 8DR"
+          }
+        ]
+      },
+      "beats": [
+        {
+          "do": "customer",
+          "channel": "email",
+          "text": "About a metre and a half, and yes painted white please.",
+          "goal": "Answer by email: about a metre and a half, and painted white.",
+          "checkpoints": [
+            {
+              "id": "answer-on-the-same-conversation",
+              "title": "Her answer goes on the conversation her first email opened",
+              "sameCase": true,
+              "openCases": 1,
+              "rules": [
+                "F1"
+              ]
+            },
+            {
+              "id": "price-by-email",
+              "title": "She receives her price link by email, once, and nothing waits for Ben",
+              "replied": true,
+              "channel": "email",
+              "hasQuoteLink": true,
+              "quote": "sent",
+              "notDoubleSent": true,
+              "forBen": false,
+              "rules": [
+                "F5",
+                "Q10"
+              ]
+            },
+            {
+              "id": "price-email-stays-email",
+              "title": "The price email does not send her to WhatsApp",
+              "neverSays": [
+                "whatsapp"
+              ],
+              "rules": [
+                "F5",
+                "Q10"
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
