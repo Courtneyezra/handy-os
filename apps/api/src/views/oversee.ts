@@ -31,7 +31,7 @@ export const OVERSEE_CLOSED_LIMIT = 50;
 
 const DESK_ROLES: readonly Role[] = ['owner', 'admin', 'operator'];
 
-const ZONE_TIME = new Intl.DateTimeFormat('en-GB', {
+export const ZONE_TIME = new Intl.DateTimeFormat('en-GB', {
   timeZone: 'Europe/London',
   weekday: 'short',
   day: 'numeric',
@@ -41,20 +41,20 @@ const ZONE_TIME = new Intl.DateTimeFormat('en-GB', {
   hourCycle: 'h23',
 });
 
-const SUBJECT_WORD = { job: 'Job', chat: 'Conversation', visit: 'Home visit' } as const;
-const ACCOUNTABLE_WORD: Partial<Record<Role, string>> = {
+export const SUBJECT_WORD = { job: 'Job', chat: 'Conversation', visit: 'Home visit' } as const;
+export const ACCOUNTABLE_WORD: Partial<Record<Role, string>> = {
   owner: 'The founder',
   admin: 'The desk',
   operator: 'The desk',
 };
 
 /** A due time in words that keep an agreed time apart from the desk's own review target. */
-function dueLabelOf(row: Commitment): string {
+export function dueLabelOf(row: Commitment): string {
   const when = ZONE_TIME.format(row.dueAt);
   return row.dueBasis === 'agreed' ? `Promised for ${when}` : `Review by ${when}`;
 }
 
-function subjectOf(row: Commitment): {
+export function subjectOf(row: Commitment): {
   ref: SubjectRef;
   kind: ScreenSubject['kind'];
   word: keyof typeof SUBJECT_WORD;
@@ -65,7 +65,7 @@ function subjectOf(row: Commitment): {
   return { ref: { business: row.businessId, id: row.homeVisitId! }, kind: 'visit', word: 'visit' };
 }
 
-async function jobTitles(scope: BusinessScope, ids: readonly string[]): Promise<Map<string, string>> {
+export async function jobTitles(scope: BusinessScope, ids: readonly string[]): Promise<Map<string, string>> {
   if (!ids.length) return new Map();
   const rows = await scope.tx
     .select({ jobId: jobs.id, title: objectives.title })
@@ -79,7 +79,8 @@ async function jobTitles(scope: BusinessScope, ids: readonly string[]): Promise<
 }
 
 /** The role whose view the person asks for: the most trusted one they hold. */
-const roleOf = (principal: Pick<Principal, 'roles'>): Role => ROLES.find((r) => principal.roles.includes(r))!;
+export const roleOf = (principal: Pick<Principal, 'roles'>): Role =>
+  ROLES.find((r) => principal.roles.includes(r))!;
 
 export async function overseeView(
   scope: BusinessScope,

@@ -86,7 +86,7 @@ A change should be resisted when a handyman or a model types a price, a personal
 
 ## Roadmap
 
-The Vision section describes the complete Handy OS. This section says how it gets built: one architecture on main, in six slices. Each slice is its own pull request through GitHub's checks, shows a complete working business journey that the captain can see and try on staging, and fails alone: a slice that breaks holds up only itself.
+The Vision section describes the complete Handy OS. This section says how it gets built: one architecture on main, in eight milestones, built in order. Each milestone is its own pull request through GitHub's checks, shows a complete working business journey that the captain can see and try on staging, and fails alone: a milestone that breaks holds up only itself.
 
 ### The architecture
 
@@ -96,18 +96,44 @@ The Vision section describes the complete Handy OS. This section says how it get
 - **One effect key.** Each message, charge and refund carries one key, so a retry never sends, charges or refunds twice.
 - **Four seats for people.** Calls, complaints, outreach calls and sign-offs. Everything else is the agent's or the rules', and every app is a view of the record.
 
-### The six slices
+### The eight milestones
 
-1. **Foundation.** The skill register, an owner on every live job, every action on the decision record with its skill, and the founder's week leading with the share of paid jobs nobody touched. Its work is on the one-agent branch, waiting for its approval to merge; it ships as two pull requests, the skills and decision record first, then the founder's share.
-2. **Commitments.** The commitment record above, with the job owners as its holders. The first red-line checks, and the R15 cases Q01 to Q05 as signed journeys. Needs the foundation.
-3. **Oversee live.** The founder and Ben see every commitment and every decision the agent makes, live, first on staging. Needs commitments.
-4. **Operate live.** The desk runs its commitments beside today's desk, one journey at a time, with today's desk as the fallback. Needs oversee live.
-5. **Effect keys.** One key per message, charge and refund. A held refund recovers on its key and is never repeated. Needs commitments.
-6. **Urgent report.** The report that reaches a person at once when a commitment needs them, rather than waiting for the morning brief. Needs commitments and oversee live.
+The master plan (HAO-1940) orders eight milestones. Each one names the loop stages it lights, its owner tasks, what a person can try on staging, and whether it moves work to the agent or adds a screen. The last column counts how many of Ben's 16 card kinds still reach a person after the milestone. The loop's stages are outreach, enquiry, quote, booking, job, payment, review and repeat. Staging is at the web address in [docs/staging.md](docs/staging.md); open Settings › The business › Oversee there.
 
-Each slice is proved by signed journeys or an eval, and a slice that touches a rule the Vision names gets a careful review before it merges: commitments, effect keys and urgent report.
+| #   | Milestone                          | State on 31 December 2026                                              | Loop stages lit                        | Agent work or screen                   | Kinds reaching a person               |
+| --- | ---------------------------------- | ---------------------------------------------------------------------- | -------------------------------------- | -------------------------------------- | ------------------------------------- |
+| 1   | Foundation: one agent with skills  | Done: HAO-1117                                                         | Enquiry, quote, job                    | Agent work: took 5 of 16 kinds off Ben | 11                                    |
+| 2   | Commitments and live Oversee       | Done: HAO-1780, HAO-1781, HAO-1819                                     | Enquiry, quote, job, shown as promises | Screen for people                      | 11                                    |
+| 3   | Operate and effect keys            | In progress: HAO-1782 waits for the captain's merge; HAO-1783 building | Payment, complaint chats               | Screen and safety                      | 11                                    |
+| 4   | The loop visible on staging        | Next: HAO-1951 and HAO-1952 building                                   | All eight, shown on Oversee            | Screen and test                        | 11                                    |
+| 5   | Booking skill                      | In progress: HAO-1120 waits for checks                                 | Booking                                | Agent work                             | 9                                     |
+| 6   | Money skill                        | Next: HAO-1847 to HAO-1851                                             | Payment                                | Agent work                             | 4                                     |
+| 7   | Growth end switched on             | Next: HAO-1953, HAO-1954, HAO-1898, HAO-1896, HAO-1897, HAO-1820       | Outreach, review, repeat               | Agent work                             | 9 until the money skill lands, then 4 |
+| 8   | Urgent night report and team skill | Later: HAO-1784, HAO-1122                                              | Job                                    | Agent work                             | 4                                     |
 
-### Booking engine, run beside the slices
+What a person can try on staging, by milestone:
+
+1. **Foundation.** Oversee › Work by skill, then pick a skill under Filter by skill.
+2. **Commitments and live Oversee.** Oversee › Commitments: who holds each promise and when it is due.
+3. **Operate and effect keys.** After merge, Settings › The business › Operate. A complaint chat stays paused until Ben acts. Operate is a screen; effect keys let the agent send and charge without doubles.
+4. **The loop visible on staging.** Oversee › Loop: eight stages, who runs each, and the last job through it. Each morning an invented demo job shows where it stopped. Moves no work; makes every later milestone something to tick.
+5. **Booking skill.** Oversee › Work by skill › Booking: a paid job with no free handyman gets rebooked by the agent.
+6. **Money skill.** Oversee › Work by skill › Money: the agent chases a failed test-card balance. Ben signs the pay run once. Refunds stay his.
+7. **Growth end switched on.** Oversee › Loop: outreach, review and repeat lit. A ready prospect shows on the Desk as "Ring a prospect". The agent writes to past customers and asks for reviews; a person makes only the ready calls.
+8. **Urgent night report and team skill.** An invented night report reaches the on-call handyman at once and shows in Oversee. The on-call chain acts first; the team skill keeps handymen's paperwork.
+
+Milestones build in order, and each is proved by signed journeys or an eval. A milestone that touches a rule the Vision names gets a careful review before it merges: commitments, effect keys, urgent report, the staging demo and the outreach switch. The states above are rewritten each morning from the newest entry of the [roadmap log](docs/roadmap-log.md).
+
+The captain's two answers on the master plan are recorded under [Decisions on the master plan](#decisions-on-the-master-plan).
+
+### Decisions on the master plan
+
+Both questions on the master plan were answered on HAO-1940 on 31 December 2026.
+
+- **The booking engine's steps 4 to 9 keep running.** The captain chose to keep every lane running rather than hold them. The engine reaches its shadow sooner, and loop work keeps waiting in the same server check line. The engine lane's approval on HAO-1822 stands as given.
+- **The growth end switches on as soon as consent and the switch land.** Milestone 7 does not wait for the money skill. Its gates are the consent rule (HAO-1898) and the outreach switch (HAO-1954). Meanwhile Ben catches booking and payment cards by hand, so milestone 7 leaves 9 kinds reaching him until milestone 6 lands, then 4.
+
+### Booking engine, run beside the milestones
 
 One deterministic booking engine chooses every day and handyman: when a quote is booked and after every change to a day, including overruns, early finishes, reschedules, cancellations, HandyCam extra work, sick days, parts pickup, travel and date prices. It serves homeowners, landlords and tenants with a booked day and fixed price; handymen with their own day, told windows and any moves; Ben with only decisions needing him; and the founder with the rules and evidence to decide whether to switch it on. The engine proposes; today's writers commit, and the agent explains.
 
@@ -125,7 +151,7 @@ The lane builds in order:
 
 Every step merges switched off: `allocation.strategy` remains `as_built`, preserving today's rules. It goes live only after it beats today's rules on the allocation bench and completes four weeks of shadow; the captain decides whether to switch it on. A miss remains off and is brought to that decision.
 
-### Production work, run beside the slices
+### Production work, run beside the milestones
 
 Production reliability and security work runs alongside the slices, in this order: credential exposure first; then customer data concerns; then live faults; then the sweep of production errors, each fixed at its root. No slice waits for the sweep.
 
@@ -145,21 +171,5 @@ New people, places and kinds of work.
 - Multi-trade projects as staged jobs with staged payments, after the landlord service.
 - Other firms running on Handy OS, once Handy Services runs itself.
 - The growth skill: website pages and dated offers drafted for the founder's yes.
-
-### Where we stand
-
-This part is rewritten each morning from the changes merged in the 24 hours before.
-Every day's entry is kept, newest first, in the [roadmap log](docs/roadmap-log.md).
-
-**28 December 2026.** The architecture is settled and the six slices are ordered; nothing past the foundation has started. The booking-engine lane is approved beside them; its bench cases and HAO-911 day packer start first, and every engine step stays switched off until the bench and shadow bar is met and the captain decides.
-
-| Slice           | State                      | Waits for                 |
-| --------------- | -------------------------- | ------------------------- |
-| 1 Foundation    | Approved; in line to merge | Its merge                 |
-| 2 Commitments   | Not started                | Foundation merged         |
-| 3 Oversee live  | Not started                | Commitments               |
-| 4 Operate live  | Not started                | Oversee live              |
-| 5 Effect keys   | Not started                | Commitments               |
-| 6 Urgent report | Not started                | Commitments, oversee live |
-
-The instructions lane runs beside the slices: AGENTS.md is a map that points to each package's README, the old handover and handoff documents are marked as history, and the stale leftovers are gone.
+- Revision 15 cases that no milestone yet names: A49, M02, D33, C42 and S01. A49 is also cited in the urgent report's goal (HAO-1784), so its place is settled when that goal is.
+- Revision 16 and 17 survive only as two mock-up tags. Their prescribed delivery processes are retired.

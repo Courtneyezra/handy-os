@@ -58,6 +58,7 @@ test('Ben works the whole desk from Today: its four views, Settings on the stage
     'Knowledge base',
     'Erase a person',
     'Review',
+    'Operate',
     'Oversee',
   ]);
   await expect(menu.getByRole('link', { name: 'Calendar and offers' })).toHaveAttribute(

@@ -4,7 +4,7 @@ Handy OS is an AI-native trades and handyman operating system. An enquiry comes 
 
 This map is what builders read first. It holds the rules that cut across packages. Product rules live with their owner: each package's README, and [`docs/desk-rulebook.md`](docs/desk-rulebook.md) for what the desk does.
 
-- [`STRATEGY.md`](STRATEGY.md): the Vision (which changes to accept or resist) and the Roadmap (one architecture on main, in six slices). Read it before you build or fix anything.
+- [`STRATEGY.md`](STRATEGY.md): the Vision (which changes to accept or resist) and the Roadmap (one architecture on main, in eight milestones). Read it before you build or fix anything.
 - AGENTS.md, STRATEGY.md and the desk rulebook win over every file in `docs/handover` and `docs/handoff`. Those are history, each marked by a banner, except `docs/handover/EVALS.md`, which stays live because CI cites it.
 
 ## The six one-agent build rules
