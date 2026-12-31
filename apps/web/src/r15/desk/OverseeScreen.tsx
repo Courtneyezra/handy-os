@@ -9,8 +9,9 @@ import {
   overseeCounts,
   type OverseeFilter,
 } from './oversee';
-import type { OverseeWork, ScreenView } from '@handy-os/contracts';
-import { OverseeWorkPanel } from './OverseeWorkPanel';
+import type { OverseeLoop, OverseeWork, ScreenView } from '@handy-os/contracts';
+import { OverseeWorkPanel, rememberJob } from './OverseeWorkPanel';
+import { OverseeLoopPanel } from './OverseeLoopPanel';
 
 const BAND: HeadlineProps = {
   label: 'Desk · Oversee',
@@ -28,13 +29,15 @@ const STATE_WORD = { open: 'Open', held: 'Taken', waiting: 'Waiting', closed: 'C
 export function OverseeScreen({
   view,
   work,
+  loop,
   initial = 'all',
 }: {
   view: ScreenView;
   work?: OverseeWork;
+  loop?: OverseeLoop;
   initial?: OverseeFilter;
 }) {
-  const [tab, setTab] = useState<'work' | 'commitments'>(work ? 'work' : 'commitments');
+  const [tab, setTab] = useState<'work' | 'commitments' | 'loop'>(work ? 'work' : 'commitments');
   const [filter, setFilter] = useState<OverseeFilter>(initial);
   const counts = overseeCounts(view);
   const cards = overseeCards(view, filter);
@@ -54,7 +57,21 @@ export function OverseeScreen({
               >
                 Commitments
               </PillButton>
+              {loop ? (
+                <PillButton ghost={tab !== 'loop'} pressed={tab === 'loop'} onClick={() => setTab('loop')}>
+                  Loop
+                </PillButton>
+              ) : null}
             </div>
+          ) : null}
+          {loop && tab === 'loop' ? (
+            <OverseeLoopPanel
+              loop={loop}
+              onOpenJob={(id) => {
+                rememberJob(id);
+                setTab('work');
+              }}
+            />
           ) : null}
           {work && tab === 'work' ? <OverseeWorkPanel work={work} /> : null}
           {tab === 'commitments' ? (

@@ -105,6 +105,46 @@ const work = {
   items: [JOB_WORK, OTHER_WORK],
 };
 
+const stage = (id: string, label: string, runner: object, because: string, extra: object = {}) => ({
+  id,
+  label,
+  runner,
+  because,
+  weekCount: 0,
+  weekJobs: [],
+  openCards: 0,
+  cardJobs: [],
+  lastJob: null,
+  ...extra,
+});
+const loop = {
+  business: BUSINESS,
+  stages: [
+    stage(
+      'outreach',
+      'Outreach',
+      { kind: 'off', skill: 'outreach_prep' },
+      'Switched off: outreach.enabled is off.',
+    ),
+    stage('enquiry', 'Enquiry', { kind: 'skill', skill: 'scoping' }, 'The scoping skill runs it.', {
+      weekCount: 2,
+      weekJobs: [{ jobId: JOB, title: 'Fit a new kitchen tap' }],
+      lastJob: { jobId: JOB, title: 'Fit a new kitchen tap', at: '2026-12-30T09:00:00.000Z' },
+    }),
+    stage('quote', 'Quote', { kind: 'seat', seat: 'calls' }, 'A person sends each quote.', {
+      openCards: 1,
+      cardJobs: [{ jobId: JOB, title: 'Fit a new kitchen tap' }],
+    }),
+    stage('booking', 'Booking', { kind: 'rules' }, 'The booking skill is not built; the rules run it.'),
+    stage('job', 'Job', { kind: 'skill', skill: 'job_day' }, 'The job_day skill runs it.'),
+    stage('payment', 'Payment', { kind: 'rules' }, 'The money skill is not built; the rules run it.'),
+    stage('review', 'Review', { kind: 'off', skill: 'aftercare' }, 'Switched off: no review link is set.'),
+    stage('repeat', 'Repeat', { kind: 'off', skill: 'growth' }, 'Switched off: growth.drafting is off.'),
+  ],
+  reachPerson: { count: 11, of: 16, kinds: ['unassigned'] },
+  untouched: { from: '2026-12-21', to: '2026-12-27', numerator: 1, denominator: 4, rate: 0.25 },
+};
+
 const open = async () => {
   sessionStorage.clear();
   renderApp({
@@ -113,6 +153,7 @@ const open = async () => {
       ...answer('me', meAs('operator')),
       ...answer('deskOversee', view),
       ...answer('deskOverseeWork', work),
+      ...answer('deskOverseeLoop', loop),
     },
   });
   await userEvent.click(await screen.findByRole('button', { name: 'Commitments' }));
@@ -162,6 +203,7 @@ it('lists the work by skill with counts, searches and filters, and keeps the cho
         ...answer('me', meAs('operator')),
         ...answer('deskOversee', view),
         ...answer('deskOverseeWork', work),
+        ...answer('deskOverseeLoop', loop),
       },
     });
   const first = mount();
@@ -196,4 +238,47 @@ it('lists the work by skill with counts, searches and filters, and keeps the cho
   const again = await screen.findByRole('region', { name: 'Work record' });
   expect(again).toHaveTextContent('Fit a new kitchen tap');
   expect(screen.getByLabelText('Filter by skill')).toHaveValue('quoted');
+});
+
+it('draws the loop in eight stages, opens the jobs behind a count and sends a job to its work record', async () => {
+  sessionStorage.clear();
+  renderApp({
+    at: '/desk/oversee',
+    answers: {
+      ...answer('me', meAs('operator')),
+      ...answer('deskOversee', view),
+      ...answer('deskOverseeWork', work),
+      ...answer('deskOverseeLoop', loop),
+    },
+  });
+  await userEvent.click(await screen.findByRole('button', { name: 'Loop' }));
+  expect(screen.getByLabelText('Loop summary')).toHaveTextContent(
+    '11 of 16 card kinds still reach a person · 25% of paid jobs nobody touched (1 of 4, 2026-12-21 to 2026-12-27)',
+  );
+  const stages = within(screen.getByRole('list', { name: 'Growth loop' })).getAllByRole('listitem');
+  expect(stages.map((s) => s.getAttribute('aria-label'))).toEqual([
+    'Outreach',
+    'Enquiry',
+    'Quote',
+    'Booking',
+    'Job',
+    'Payment',
+    'Review',
+    'Repeat',
+  ]);
+  expect(stages[0]).toHaveTextContent('Switched off');
+  expect(stages[3]).toHaveTextContent('The rules');
+  expect(stages[2]).toHaveTextContent('The calls seat');
+  expect(stages[1]).toHaveTextContent('The Scoping skill'.replace('The ', ''));
+
+  await userEvent.click(within(stages[1]!).getByRole('button', { name: '2 this week' }));
+  await userEvent.click(
+    within(within(stages[1]!).getByRole('list', { name: 'Enquiry jobs' })).getByRole('button'),
+  );
+  const record = await screen.findByRole('region', { name: 'Work record' });
+  expect(record).toHaveTextContent('Fit a new kitchen tap');
+  expect(within(record).getByRole('link', { name: 'Fit a new kitchen tap' })).toHaveAttribute(
+    'href',
+    `/jobs/${JOB}`,
+  );
 });

@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Oversee · Loop (HAO-1940, milestone 4)</title>
+<style>
+  :root { --ink:#0f1b2d; --band:#0f1b2d; --amber:#fbbf24; --amber-100:#fef3c7; --amber-700:#b45309; --line:#e3e7ee; --mute:#5b6678; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: Poppins, system-ui, sans-serif; background:#f4f6fa; color:var(--ink); }
+  .band { background:var(--band); color:#fff; padding:28px 24px; }
+  .band small { color:var(--amber); letter-spacing:.08em; text-transform:uppercase; font-size:12px; }
+  .band h1 { margin:6px 0 4px; font-size:28px; font-weight:600; } .band h1 span { color:var(--amber); }
+  .band p { margin:0; color:#c9d3e3; }
+  main { max-width:1040px; margin:0 auto; padding:18px 16px 40px; }
+  .pills { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:14px; }
+  .pill { border:1px solid var(--amber); background:var(--amber); color:var(--ink); border-radius:999px; padding:8px 16px; font:inherit; font-size:14px; font-weight:600; }
+  .pill.ghost { background:transparent; color:var(--ink); }
+  .summary { color:var(--mute); font-size:14px; margin:0 0 14px; }
+  ol { list-style:none; margin:0; padding:0; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+  li { background:#fff; border:1px solid var(--line); border-radius:14px; padding:16px; }
+  .head { display:flex; justify-content:space-between; gap:8px; align-items:flex-start; }
+  .eyebrow { font-size:11px; text-transform:uppercase; letter-spacing:.08em; color:var(--mute); }
+  h2 { margin:2px 0 0; font-size:18px; }
+  .who { font-size:12px; font-weight:600; border-radius:999px; padding:4px 10px; background:#e6f0ff; color:#17407a; white-space:nowrap; }
+  .who.off { background:var(--amber-100); color:var(--amber-700); }
+  .who.rules { background:#eceff4; color:#3b465a; }
+  .why { color:var(--mute); font-size:13px; margin:8px 0; }
+  .last { color:var(--mute); font-size:13px; margin:10px 0 0; } .last u { color:var(--ink); }
+  @media (max-width:640px) { ol { grid-template-columns:1fr; } }
+</style>
+</head>
+<body>
+<div class="band"><small>Desk · Oversee</small><h1>The growth loop, <span>stage by stage.</span></h1><p>Who runs each stage, what moved this week and what is open.</p></div>
+<main>
+  <div class="pills"><button class="pill ghost">Work by skill</button><button class="pill ghost">Commitments</button><button class="pill">Loop</button></div>
+  <p class="summary">11 of 16 card kinds still reach a person · 25% of paid jobs nobody touched (1 of 4, 21 Dec to 27 Dec)</p>
+  <ol>
+    <li><div class="head"><div><div class="eyebrow">Stage 1</div><h2>Outreach</h2></div><span class="who off">Switched off</span></div><p class="why">Switched off: outreach.enabled is off.</p><div class="pills"><button class="pill ghost">0 this week</button><button class="pill ghost">0 open cards</button></div><p class="last">No job has passed through yet.</p></li>
+    <li><div class="head"><div><div class="eyebrow">Stage 2</div><h2>Enquiry</h2></div><span class="who">Scoping skill</span></div><p class="why">The scoping skill runs it.</p><div class="pills"><button class="pill">3 this week</button><button class="pill ghost">1 open card</button></div><p class="last">Last job: <u>Fit a new kitchen tap</u></p></li>
+    <li><div class="head"><div><div class="eyebrow">Stage 3</div><h2>Quote</h2></div><span class="who">Quoting skill</span></div><p class="why">The quoted skill runs it.</p><div class="pills"><button class="pill ghost">2 this week</button><button class="pill ghost">0 open cards</button></div><p class="last">Last job: <u>Replace a bathroom extractor fan</u></p></li>
+    <li><div class="head"><div><div class="eyebrow">Stage 4</div><h2>Booking</h2></div><span class="who rules">The rules</span></div><p class="why">The booking skill is not built; the rules run it.</p><div class="pills"><button class="pill ghost">1 this week</button><button class="pill ghost">2 open cards</button></div><p class="last">Last job: <u>Hang two internal doors</u></p></li>
+    <li><div class="head"><div><div class="eyebrow">Stage 5</div><h2>Job</h2></div><span class="who">Job day skill</span></div><p class="why">The job_day skill runs it.</p><div class="pills"><button class="pill ghost">1 this week</button><button class="pill ghost">0 open cards</button></div><p class="last">Last job: <u>Hang two internal doors</u></p></li>
+    <li><div class="head"><div><div class="eyebrow">Stage 6</div><h2>Payment</h2></div><span class="who rules">The rules</span></div><p class="why">The money skill is not built; the rules run it.</p><div class="pills"><button class="pill ghost">1 this week</button><button class="pill ghost">0 open cards</button></div><p class="last">Last job: <u>Hang two internal doors</u></p></li>
+    <li><div class="head"><div><div class="eyebrow">Stage 7</div><h2>Review</h2></div><span class="who off">Switched off</span></div><p class="why">Switched off: no review link is set (aftercare.review_url).</p><div class="pills"><button class="pill ghost">0 this week</button><button class="pill ghost">0 open cards</button></div><p class="last">No job has passed through yet.</p></li>
+    <li><div class="head"><div><div class="eyebrow">Stage 8</div><h2>Repeat</h2></div><span class="who off">Switched off</span></div><p class="why">Switched off: growth.drafting is off.</p><div class="pills"><button class="pill ghost">0 this week</button><button class="pill ghost">0 open cards</button></div><p class="last">No job has passed through yet.</p></li>
+  </ol>
+</main>
+</body>
+</html>

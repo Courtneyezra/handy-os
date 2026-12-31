@@ -44,3 +44,42 @@ test('Ben reads every live commitment on Oversee, one column on a phone, and fil
   await page.goto('/desk');
   await expect(page.getByRole('region', { name: 'Needs you', exact: true })).toBeVisible();
 });
+
+// Intent: HAO-1940 milestone 4, part loop-view. The founder or Ben opens Oversee's Loop on a phone, sees
+// the eight stages of the growth loop in one column, each saying who runs it, and a job named under a
+// stage opens its work record.
+test('Ben reads the growth loop on Oversee, one column on a phone, and opens a job from a stage', async ({
+  page,
+}) => {
+  await page.addInitScript(() => localStorage.setItem('iphone-person', 'operator'));
+  await page.goto('/desk/oversee');
+  await page.getByRole('group', { name: 'Oversee view' }).getByRole('button', { name: 'Loop' }).tap();
+
+  const stages = page.getByRole('list', { name: 'Growth loop' }).getByRole('listitem');
+  await expect(stages).toHaveCount(8);
+  expect(await stages.evaluateAll((els) => els.map((el) => el.getAttribute('aria-label')))).toEqual([
+    'Outreach',
+    'Enquiry',
+    'Quote',
+    'Booking',
+    'Job',
+    'Payment',
+    'Review',
+    'Repeat',
+  ]);
+  await expect(page.getByLabel('Loop summary')).toContainText('of 16 card kinds still reach a person');
+
+  const lefts = new Set<number>();
+  for (const stage of await stages.all()) lefts.add(Math.round((await stage.boundingBox())!.x));
+  expect(lefts.size).toBe(1);
+  // The loop is not closed in the fixture: at least one stage is not run by a skill.
+  await expect(page.getByText(/^(The rules|Switched off)$/).first()).toBeVisible();
+
+  await page
+    .getByRole('button', { name: /this week$/ })
+    .first()
+    .tap();
+  const lastJob = page.locator('[aria-label$="last job"] button').first();
+  await lastJob.tap();
+  await expect(page.getByRole('region', { name: 'Work record' })).toBeVisible();
+});
