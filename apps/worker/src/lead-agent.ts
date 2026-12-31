@@ -90,7 +90,10 @@ import {
   instantPageStart,
   instantPageWhen,
   instantPageToday,
+  jobNeeds,
   nobodyEligible,
+  packerSettings,
+  placesFor,
   quotePicksView,
   quoteWaitFor,
   recordHomeIssue,
@@ -474,18 +477,34 @@ async function proposeSlots(
           isNull(schema.assignments.releasedAt),
         ),
       );
-    if (!assigned) return [];
     const today = ukDay(now);
     const remaining = 7 - ((weekdayOf(today) + 6) % 7);
     const from = within === 'next_week' ? addDays(today, remaining) : today;
     const count = within === 'this_week' ? remaining : within === 'next_week' ? 7 : remaining + 7;
+    // The one placer's answer while allocation.strategy is on: the days its fit accepts for the job's
+    // real length, with or without a handyman assigned. Off, nothing is offered unassigned, as built.
+    const packer = await packerSettings(scope);
+    const minutesNeeded = packer ? (await jobNeeds(scope, jobId)).minutes : 0;
+    const placed =
+      packer && minutesNeeded > 0
+        ? await placesFor(scope, jobId, {
+            now,
+            packer,
+            ...(assigned
+              ? {
+                  handymen: [
+                    { partyId: assigned.contractorPartyId, firstName: '', rating: null, miles: null },
+                  ],
+                }
+              : {}),
+            window: { from, through: addDays(from, count - 1), minutes: minutesNeeded, accept: true },
+          })
+        : null;
+    if (!assigned) return (placed?.dates ?? []).map((d) => ({ date: d.day, reason: null }));
+    const placedDays = new Set(placed?.dates.map((d) => d.day));
     const days = await capacityOverDays(
       scope,
-      {
-        contractorPartyId: assigned.contractorPartyId,
-        from,
-        days: count,
-      },
+      { contractorPartyId: assigned.contractorPartyId, from, days: count },
       now,
     );
     // The evening is offered as the quote page offers it: on a quote that promises it, for work that
@@ -503,7 +522,8 @@ async function proposeSlots(
         )
       : 0;
     return days.flatMap((d) => {
-      const daytime = d.offered && d.freeMinutes.am + d.freeMinutes.pm > 0;
+      const daytime =
+        d.offered && d.freeMinutes.am + d.freeMinutes.pm > 0 && (!placed || placedDays.has(d.day));
       const evening =
         evenings && openDays([d], minutes, { evenings: true }).some((o) => o.slots.includes('evening'));
       return daytime || evening

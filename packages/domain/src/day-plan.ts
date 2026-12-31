@@ -200,7 +200,7 @@ interface Placement {
  * Where a block of work sits in the periods it may use, in order, skipping the gap between them.
  * Null when it cannot end inside them.
  */
-function placeWork(
+export function placeWork(
   ready: number,
   duration: number,
   periods: readonly WorkPeriod[],
@@ -228,7 +228,7 @@ const HALVES = ['am', 'pm'] as const;
  * missing half falls back to the standard start. Retain enough span to keep a booking whole after
  * narrowing. Any other stop needs an open, free, unbooked half and observes the clock floor.
  */
-function placeInHalf(
+export function placeInHalf(
   ready: number,
   stop: DayStop,
   booked: ReadonlySet<DayStop['half']>,

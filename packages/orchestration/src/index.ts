@@ -610,3 +610,4 @@ export { jobsNobodyCouldTake, type NobodyCouldTakeRow } from './nobody-could-tak
 export { allocationWeek, type AllocationMeasure, type AllocationWeek } from './allocation-week';
 export { firstToPrice, packerFits } from './day';
 export { packedOrder, packerSettings, lastAtProperty } from './allocation';
+export { placeAccepts, placesFor, type PlacesFor, type PlacesForInput } from './places';
