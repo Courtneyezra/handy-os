@@ -138,7 +138,8 @@ test('a window with only Priority days offers later ones, and the sheet gets the
   // The days that came free are chosen from at once: the visit takes the soonest of them.
   await expect(sheet.getByRole('region', { name: 'Your visit' })).toContainText(/\w{3},? \d{1,2} Oct/);
   await shot(page, info, 'picks-11c-urgent-widened');
-  await sheet.getByRole('button', { name: 'Change the day' }).tap();
+  // Showing the later dates opens the day choices in the same press: no second tap on Change.
+  await expect(sheet.getByRole('button', { name: 'Close the day choices' })).toBeVisible();
   await expect(note).toContainText('We looked for dates this week.');
   await expect(sheet.getByRole('list', { name: 'Dates and prices' })).toBeVisible();
   await shot(page, info, 'picks-11d-urgent-days');
