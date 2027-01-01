@@ -3044,10 +3044,11 @@ describe('a paid instant job keeps its day', () => {
       )[0]!.n;
     /** A paid job always has its chat's case file: the skill records its decision there. */
     const withCaseFile = async (jobId: string) => {
-      const [{ party }] = await t.admin<{ party: string }>(
+      const [row] = await t.admin<{ party: string }>(
         'select customer_party_id as party from jobs where business_id = $1 and id = $2',
         [business.businessId, jobId],
       );
+      const party = row!.party;
       const { file } = openConversation(
         { personId: party, text: 'Can you fit a new door handle?' },
         {
