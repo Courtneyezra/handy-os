@@ -79,17 +79,9 @@ import {
   type CustomerContextBlock,
 } from '@handy-os/desk';
 import { JOURNEY_MEDIA_DIR } from '@handy-os/evals';
-import {
-  addHome,
-  addIdentifier,
-  addLandlord,
-  createStubAuthProvider,
-  linkLogin,
-  partyForTypedPhone,
-} from '@handy-os/identity';
+import { createStubAuthProvider, linkLogin } from '@handy-os/identity';
 import { createFakeDocumentStore, createFakePaymentProvider, memoryObjectStore } from '@handy-os/money';
-import { joinedPlan } from '@handy-os/money/testing';
-import { assignLead, configuredVroom, setContractorProfile, vetHandyman } from '@handy-os/orchestration';
+import { assignLead, configuredVroom, setContractorProfile } from '@handy-os/orchestration';
 import { quoteLinkStandingOf, setQuotingSetting } from '@handy-os/quoting';
 import { setStandingDay } from '@handy-os/scheduling';
 import {
@@ -104,6 +96,7 @@ import {
 } from '@handy-os/worker';
 import { operationalCard, type Reply, type TurnObservation } from './checks';
 import { historyStart, seedClient, seedHistory, WebForm, type SeedStep } from './history';
+import { buildHousehold } from './household';
 import { PAGES_DIR, type BenLeg, type Party, type Scenario, type Turn, type Writer } from './scenario';
 
 type Media = { kind: 'photo' | 'video' | 'voice_note'; describe: string };
@@ -1506,7 +1499,10 @@ async function preparePlay(
     });
     notes.push(`knowledge base: approved ${signed.join(', ')}`);
   }
-  if (property) await buildHousehold(property);
+  if (property)
+    notes.push(
+      await buildHousehold({ db: database.db, admin: database.admin, business, payments, now }, property),
+    );
   if (
     scenario.setup.open_cases.length ||
     scenario.setup.consent !== undefined ||
@@ -1564,70 +1560,6 @@ async function preparePlay(
     models = client;
   }
   if (errors.length) notes.push(...errors.splice(0).map((e) => `while seeding: ${e}`));
-
-  /**
-   * The landlord, their homes and tenants, and the vetted handyman, put on record through the
-   * services the product uses (tenant-repair-journey.test.ts does the same); a home on the plan is
-   * joined by a landlord who has saved a card on the fake provider.
-   */
-  async function buildHousehold(household: NonNullable<Scenario['setup']['property']>): Promise<void> {
-    const by = systemActor('conversations-setup');
-    const staff = { by, createdFrom: 'staff' as const };
-    const contractor = business.parties.contractor;
-    const homes: { propertyId: string; address: string; onPlan: boolean }[] = [];
-    const landlord = await withBusiness(database.db, context, async (scope) => {
-      await vetHandyman(
-        scope,
-        {
-          partyId: contractor,
-          approved: true,
-          insuredUntil: `${now().getUTCFullYear() + 1}-12-31`,
-          by,
-        },
-        now(),
-      );
-      const added = await addLandlord(scope, {
-        ...staff,
-        name: household.landlord.name,
-        phone: household.landlord.phone,
-        kind: 'landlord',
-      });
-      if (household.landlord.email)
-        await addIdentifier(scope, {
-          partyId: added.partyId,
-          address: { kind: 'email', value: household.landlord.email },
-          source: 'conversations-setup',
-          by,
-        });
-      for (const home of household.homes) {
-        const { propertyId } = await addHome(scope, {
-          ...staff,
-          landlordId: added.landlordId,
-          address: home.address,
-          tenants: home.tenant ? [home.tenant] : [],
-        });
-        if (home.tenant) await partyForTypedPhone(scope, { ...staff, ...home.tenant });
-        homes.push({ propertyId, address: home.address, onPlan: home.on_plan });
-      }
-      return added;
-    });
-    const onPlan = homes.filter((h) => h.onPlan);
-    if (onPlan.length)
-      await joinedPlan(database.db, business, {
-        landlordId: landlord.landlordId,
-        propertyIds: onPlan.map((h) => h.propertyId),
-        at: now(),
-        provider: payments,
-      });
-    // The household's own events are setup, not a customer's action.
-    await database.admin(
-      "update event_outbox set status='delivered', delivered_at=now() where business_id=$1 and status='pending'",
-      [business.businessId],
-    );
-    notes.push(
-      `property: landlord with ${homes.length} home${homes.length === 1 ? '' : 's'}, ${onPlan.length} on the plan with a saved card`,
-    );
-  }
 
   /** A turn's `note: clock ...`: the clock moves forward to that time before the turn. */
   function applyNote(note: string | null): void {

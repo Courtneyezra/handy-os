@@ -463,3 +463,40 @@ describe('the scripted case', () => {
     }
   }, 600_000);
 });
+
+// HAO-1855, part playground-property-chats, acceptance 1: New household on the running server.
+describe('a household', () => {
+  it('is put on the running bench with invented numbers, and each number has its own thread', async () => {
+    const port = await freePort();
+    const host = `127.0.0.1:${port}`;
+    const run = start(port, 'household');
+    try {
+      expect(await waitUp(port), run.output()).toBe(true);
+      const page = sessions(port, `http://${host}`, host);
+      const made = await page.post('/__bench/new-household', {});
+      expect(made.status, made.text + run.output()).toBe(200);
+      const { writers } = JSON.parse(made.text) as {
+        writers: { phone: string; role: string; home: string | null }[];
+      };
+      expect(writers.map((w) => w.role)).toEqual(['landlord', 'tenant', 'tenant']);
+      for (const w of writers) expect(w.phone).toMatch(/^\+447700900\d{3}$/);
+      const state = JSON.parse(
+        (await page.get(`/__bench/state?phone=${encodeURIComponent(writers[0]!.phone)}`)).text,
+      ) as {
+        phone: string;
+        parties: { phone: string; role: string; sent: number }[];
+        messages: unknown[];
+      };
+      expect(state.phone).toBe(writers[0]!.phone);
+      expect(state.parties.map((p) => p.role)).toEqual(['customer', 'landlord', 'tenant', 'tenant']);
+      expect(state.messages).toEqual([]);
+      // The same change from another site is refused, as every change is.
+      const other = sessions(port, 'http://evil.example', host);
+      expect((await other.post('/__bench/new-household', {})).status).toBe(403);
+    } finally {
+      run.child.kill('SIGTERM');
+      await run.exit;
+      killGroup(run.child);
+    }
+  }, 300_000);
+});

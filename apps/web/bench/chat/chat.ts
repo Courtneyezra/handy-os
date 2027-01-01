@@ -3,6 +3,7 @@ import { readMarkForm, renderCases, renderMarkForm, type CaseConfig } from './ca
 import { renderTimeline, type TimelineRow } from './inspector';
 import { renderTurns, turnsOf, type RecordedInspection } from './turns';
 import { renderTrace, type TraceView } from './trace';
+import { NEW_CUSTOMER, switchOptions, totalUnread, whoWrites, type Party } from './parties';
 /** Local messaging bench: the customer's WhatsApp, driven against the real intake. */
 interface Message {
   id: string;
@@ -18,6 +19,7 @@ interface Message {
 interface State {
   businessPhone: string;
   customers: string[];
+  parties: Party[];
   phone: string;
   messages: Message[];
   handyman: { phone: string; messages: Message[] };
@@ -52,6 +54,8 @@ function onAsync(element: HTMLElement, event: string, run: (event: Event) => Pro
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 let phone = localStorage.getItem('bench-phone') ?? '';
 let last = '';
+/** Messages Handy had sent each number when its thread was last open: what is newer counts on the switch. */
+const seen: Record<string, number> = JSON.parse(localStorage.getItem('bench-seen') ?? '{}');
 let waiting = false;
 interface JourneyResult {
   id: string;
@@ -126,10 +130,18 @@ async function refresh() {
     ? `Playground running ${s.playground.ref ?? 'a checkout'} at commit ${s.playground.commit?.slice(0, 9) ?? 'unknown'}${s.playground.modified ? ' with local changes' : ''}. ${note}`
     : note;
   if ($('note').textContent !== shown) $('note').textContent = shown;
-  $('me').textContent = phone;
-  const pick = $<HTMLSelectElement>('pick');
-  const options = s.customers.map((c) => `<option ${c === phone ? 'selected' : ''}>${c}</option>`).join('');
+  const open = s.parties.find((p) => p.phone === phone);
+  if (open && seen[phone] !== open.sent) {
+    seen[phone] = open.sent;
+    localStorage.setItem('bench-seen', JSON.stringify(seen));
+  }
+  $('whoWrites').textContent = whoWrites(open, phone);
+  const pick = $<HTMLSelectElement>('writeAs');
+  const options = switchOptions(s.parties, phone, seen);
   if (pick.innerHTML !== options) pick.innerHTML = options;
+  const unread = totalUnread(s.parties, phone, seen);
+  $('newCount').textContent = String(unread);
+  $('newCount').hidden = !unread;
   const sp = $('spend');
   sp.textContent = `spend ${s.spend.spentPence.toFixed(1)}p of £${(s.spend.capPence / 100).toFixed(s.spend.capPence % 100 ? 2 : 0)} · ${s.spend.calls} calls`;
   sp.classList.toggle('stop', s.spend.stopped);
@@ -149,7 +161,9 @@ async function refresh() {
           from: m.direction === 'inbound' ? 'customer' : 'handy',
         }))
     : s.messages;
-  $('me').textContent = selectedJourney?.paths[selectedPath]?.inspection?.customer ?? phone;
+  if (selectedJourney)
+    $('whoWrites').textContent =
+      `Scripted journey, customer ${selectedJourney.paths[selectedPath]?.inspection?.customer ?? ''}`;
   $<HTMLButtonElement>('send').disabled = s.mode === 'scripted' || !!selectedJourney;
   const lastMsg = shownMessages.at(-1);
   waiting = !!lastMsg && lastMsg.from === 'customer';
@@ -172,7 +186,7 @@ async function refresh() {
   );
   const view =
     traceMode === 'turns'
-      ? intro + renderTurns(turnsOf(recorded), source)
+      ? intro + renderTurns(turnsOf(recorded), source, selectedJourney ? '' : whoWrites(open, phone))
       : traceMode === 'timeline'
         ? intro +
           renderTrace(recorded, turnsOf(recorded), {
@@ -243,20 +257,25 @@ $('text').addEventListener('keydown', (e) => {
     $<HTMLFormElement>('form').requestSubmit();
   }
 });
-onAsync($('newCustomer'), 'click', async () => {
-  const r = (await (await fetch('/__bench/new-customer', { method: 'POST' })).json()) as { phone: string };
+/** Switching parties opens that party's own thread. */
+const writeAs = async (to: string) => {
   selectedJourney = null;
-  phone = r.phone;
+  phone = to;
+  if (to === NEW_CUSTOMER) {
+    const r = (await (await fetch('/__bench/new-customer', { method: 'POST' })).json()) as { phone: string };
+    phone = r.phone;
+  }
   localStorage.setItem('bench-phone', phone);
   last = '';
   await refresh();
-});
-$('pick').addEventListener('change', (e) => {
-  selectedJourney = null;
-  phone = (e.target as HTMLSelectElement).value;
-  localStorage.setItem('bench-phone', phone);
-  last = '';
-  void refresh();
+};
+onAsync($('writeAs'), 'change', (e) => writeAs((e.target as HTMLSelectElement).value));
+/** A household seeds its own landlord, homes and tenants; the landlord's thread opens first. */
+onAsync($('newHousehold'), 'click', async () => {
+  const r = (await (await fetch('/__bench/new-household', { method: 'POST' })).json()) as {
+    writers: { phone: string }[];
+  };
+  await writeAs(r.writers[0]!.phone);
 });
 const sendFile = async (file: File | Blob, type?: string) =>
   send(caption(), {
