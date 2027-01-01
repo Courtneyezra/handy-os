@@ -34,10 +34,14 @@ RUN set -eu; \
 FROM ghcr.io/project-osrm/osrm-backend:${OSRM_RELEASE} AS build
 WORKDIR /data
 COPY --from=map /map/area.osm.pbf area.osm.pbf
+# osrm-partition writes area.osrm.fileIndex readable by its owner (root) alone, and the server runs
+# as nobody, which then cannot map it and never answers: every file is made readable by all, and
+# stays owned by root, so the server cannot change the table it serves.
 RUN osrm-extract --profile /opt/car.lua area.osm.pbf \
   && osrm-partition area.osrm \
   && osrm-customize area.osrm \
-  && rm area.osm.pbf
+  && rm area.osm.pbf \
+  && chmod -R a+rX /data
 
 FROM ghcr.io/project-osrm/osrm-backend:${OSRM_RELEASE}
 COPY --from=build /data /data
