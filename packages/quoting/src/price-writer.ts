@@ -3881,15 +3881,17 @@ export async function priceDraft(
 /**
  * How long a queued quote link waits before it goes (and, once the first try is made, before its
  * retry). A desk turn that made the price sends it as its reply inside this wait, so the customer
- * reads the reply first and the quote follows; the queued copy is the backstop.
+ * reads the reply first and the quote follows; the queued copy is the backstop. Handy's own price
+ * also waits its send wait (`quoteSendWaitEnds`), which queues a later send of its own.
  */
 export const QUOTE_LINK_RETRY_DELAY_MS = 2 * 60_000;
 
 /**
  * Customer picks: approve Handy's draft as the system and queue its price link (the quote-link
  * sender, through the one gate). Nothing happens to a version that is not a standing draft. A desk
- * turn that made the price sends it as its own reply at once (`deliverQuoteNow`, the founder, 26 Nov
- * 2026); the queued send shares its key at the gate, so whichever goes first is the one message.
+ * turn that made the price sends it as its own reply once its send wait is over (`deliverQuoteNow`,
+ * the founder, 26 Nov 2026; `quoteSendWaitEnds`); the queued send shares its key at the gate, so
+ * whichever goes first is the one message.
  */
 export async function sendHandyPrice(
   scope: BusinessScope,
