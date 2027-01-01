@@ -33,13 +33,10 @@ test('a handyman with nothing booked or up for grabs is told he is up to date, a
   await expect(page).toHaveURL('/feed');
   const tabs = page.getByRole('navigation', { name: 'Your app' });
   // A tab may carry a count before its name ("1Work"), depending on what the fixture holds by now.
-  await expect(tabs.getByRole('link')).toHaveText([
-    /^\d*Feed/,
-    /^\d*Work/,
-    /^\d*Today/,
-    /^\d*Messages/,
-    /^\d*Me/,
-  ]);
+  await expect(tabs.getByRole('link')).toHaveText([/^\d*Feed/, /^\d*Work/, /^\d*Today/, /^\d*Messages/]);
+  // HandyCam has the bar's middle, and Me is the round button at the top right.
+  await expect(tabs.getByRole('button', { name: 'HandyCam' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Me', exact: true })).toBeVisible();
 
   // Nothing here is booked for him or up for grabs, whatever the fixture's Feed holds.
   const waiting = page.getByRole('region', { name: 'Waiting for jobs' });

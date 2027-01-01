@@ -27,6 +27,67 @@ export function HandymanTabs({ children }: { children: ReactNode }) {
   );
 }
 
+/**
+ * HandyCam's place in the middle of the bar: the tabs either side of it keep their own places. The
+ * button is raised and round, and its menu opens upward from it.
+ */
+export function HandycamSlot({ children }: { children: ReactNode }) {
+  return <div className="hs-handycam-slot">{children}</div>;
+}
+
+export function HandycamButton({ open, onClick }: { open: boolean; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      className="hs-handycam-button"
+      aria-label="HandyCam"
+      aria-haspopup="menu"
+      aria-expanded={open}
+      onClick={onClick}
+    >
+      <OutlineIcon>
+        <path d="M3 8h4l1.5-2h7L17 8h4v11H3z" />
+        <circle cx="12" cy="13" r="3.5" />
+      </OutlineIcon>
+    </button>
+  );
+}
+
+/** The small menu over the button. Escape and a tap outside close it, and the first entry has focus. */
+export function HandycamMenu({ children, onClose }: { children: ReactNode; onClose: () => void }) {
+  const menu = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    menu.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+    const key = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose();
+    };
+    const away = (event: PointerEvent) => {
+      const target = event.target as Node;
+      if (!menu.current?.contains(target) && !(target as HTMLElement).closest?.('.hs-handycam-button'))
+        onClose();
+    };
+    document.addEventListener('keydown', key);
+    document.addEventListener('pointerdown', away);
+    return () => {
+      document.removeEventListener('keydown', key);
+      document.removeEventListener('pointerdown', away);
+    };
+  }, [onClose]);
+  return (
+    <div ref={menu} role="menu" aria-label="HandyCam" className="hs-handycam-menu">
+      {children}
+    </div>
+  );
+}
+
+export function HandycamMenuItem({ children, onClick }: { children: ReactNode; onClick: () => void }) {
+  return (
+    <button type="button" role="menuitem" className="hs-handycam-menu-item" onClick={onClick}>
+      {children}
+    </button>
+  );
+}
+
 export function WorkCard({ children, offer = false }: { children: ReactNode; offer?: boolean }) {
   return <div className={`hs-work-card${offer ? ' hs-work-offer' : ''}`}>{children}</div>;
 }
@@ -46,10 +107,13 @@ export function Sheet({
   title,
   children,
   onClose,
+  full = false,
 }: {
   title: string;
   children: ReactNode;
   onClose: () => void;
+  /** Fills the screen instead of rising from the bottom: HandyCam's camera. */
+  full?: boolean;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -65,7 +129,7 @@ export function Sheet({
   return createPortal(
     <dialog
       ref={dialog}
-      className="hs hs-int hs-dark hs-handyman-sheet"
+      className={`hs hs-int hs-dark hs-handyman-sheet${full ? ' hs-handyman-sheet-full' : ''}`}
       aria-label={title}
       onCancel={(event) => {
         event.preventDefault();

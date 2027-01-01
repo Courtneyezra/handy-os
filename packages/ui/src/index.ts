@@ -64,6 +64,10 @@ export type {
   WordmarkProps,
 } from './components';
 export {
+  HandycamButton,
+  HandycamMenu,
+  HandycamMenuItem,
+  HandycamSlot,
   HandymanChip,
   HandymanTabs,
   OutlineIcon,
