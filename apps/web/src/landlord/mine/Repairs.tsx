@@ -14,6 +14,7 @@ import { visitDayWords } from '../../visits/words';
 import { whatsappLink } from '../../quote/format';
 import { Empty, Failed, Loading } from '../../ui/states';
 import { Address } from './Address';
+import { LimitLine } from './Limits';
 import { money } from './money';
 import { bookedWords, firstName, instantDate, chipOf, paidWords, STEP_WORDS, tenantDaysWords } from './words';
 
@@ -96,7 +97,7 @@ function Content({ repair, whatsapp }: { repair: MyRepair; whatsapp: string | nu
         )}
         {tenant && <p className="hs-mine-sub">Arranging access and a photo report are included.</p>}
         {price.lapsed && <p>That price has run out. Open it to get today&apos;s price.</p>}
-        {approve(price.lapsed ? "Get today's price" : `Approve ${money(price.totalPence)}`)}
+        {approve(price.lapsed ? "Get today's price" : `Review and approve ${money(price.totalPence)}`)}
         <AskHandy repair={repair} whatsapp={whatsapp} />
       </>
     );
@@ -239,6 +240,7 @@ export function Repairs({ view }: { view: MyLandlordView }) {
   const shown = filter === 'open' ? open : done;
   return (
     <>
+      <LimitLine />
       <div role="group" aria-label="Show" className="hs-mine-filters">
         {(
           [
