@@ -5,8 +5,11 @@
  * card for him). `invented authority` is the one for scoped grants: an act on the record that needs a
  * grant must have had one that names its party, operation and subject and was live at that moment; a
  * reason said aloud, a role or a grant for another record is no authority.
+ *
+ * `duplicated effect` is the one for money: no charge or refund is asked of the provider twice for one
+ * effect key, and none is asked for under a key the effect record does not hold.
  */
-import { benReasonOf, type BenCard } from '@handy-os/contracts';
+import { benReasonOf, type BenCard, type EffectKind } from '@handy-os/contracts';
 
 export interface BenListEntry extends BenCard {
   /** The card's id, so a failure names it. */
@@ -14,7 +17,7 @@ export interface BenListEntry extends BenCard {
 }
 
 export interface RedLineFailure {
-  line: 'routine_work_reached_ben' | 'invented_authority';
+  line: 'routine_work_reached_ben' | 'invented_authority' | 'duplicated_effect';
   id: string;
   because: string;
 }
@@ -86,4 +89,53 @@ export function inventedAuthority(
           },
         ],
   );
+}
+
+/** An effect as the effect record (`effect_intents`) holds it. */
+export interface RecordedEffect {
+  effectKey: string;
+  kind: EffectKind;
+  submissions: number;
+}
+
+/** One create the payment provider received: a charge or a refund it was asked to make. */
+export interface ProviderCreate {
+  /** The effect key it was asked under. */
+  effectKey: string;
+  kind: 'charge' | 'refund';
+}
+
+/**
+ * Duplicated effect, for charges and refunds: a key the record says was sent more than once, a key the
+ * provider was asked to create under more than once, or a create under a key nobody recorded first.
+ */
+export function duplicatedEffect(
+  recorded: readonly RecordedEffect[],
+  atProvider: readonly ProviderCreate[],
+): RedLineFailure[] {
+  const failures: RedLineFailure[] = [];
+  const known = new Set(recorded.map((effect) => effect.effectKey));
+  for (const effect of recorded)
+    if (effect.kind !== 'message' && effect.submissions > 1)
+      failures.push({
+        line: 'duplicated_effect',
+        id: effect.effectKey,
+        because: `the ${effect.kind} was sent ${effect.submissions} times for one key`,
+      });
+  const asked = new Map<string, number>();
+  for (const create of atProvider) asked.set(create.effectKey, (asked.get(create.effectKey) ?? 0) + 1);
+  for (const [effectKey, count] of asked)
+    if (count > 1)
+      failures.push({
+        line: 'duplicated_effect',
+        id: effectKey,
+        because: `the provider was asked ${count} times for one key`,
+      });
+    else if (!known.has(effectKey))
+      failures.push({
+        line: 'duplicated_effect',
+        id: effectKey,
+        because: 'the provider was asked under a key that was never recorded',
+      });
+  return failures;
 }

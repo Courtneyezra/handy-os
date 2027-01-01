@@ -4,7 +4,8 @@ with an existing contractor rate-card event and checks the rebuilt constraints a
 
 ## The one effect key
 
-Every outside effect is recorded once under a durable key before the provider is asked. No sender uses it yet; messages, charges and refunds join it in later changes
+Every outside effect is recorded once under a durable key before the provider is asked. Saved-card charges and
+refunds send under it (`chargeOnce`, `refundOnce` and `cardRefundOnce` in `@handy-os/money`); messages join it in a later change
 (`src/effect-intents.ts`, table `effect_intents`). The states are `intent`, `submitting`,
 `submitted_unknown`, `confirmed` and `failed`:
 
@@ -13,9 +14,14 @@ Every outside effect is recorded once under a durable key before the provider is
 - `claimEffect` moves `intent` to `submitting` under a row lock, committed before the provider is called.
   Only the caller that wins asks; every other caller, now or after a restart, reads the state and sends nothing.
   The database holds `submissions` to 1 at most, and to 0 only while the state is `intent`.
-- `settleEffect` records the provider's answer. A thrown or `pending` answer is held as `submitted_unknown`.
-- `holdStaleEffects` is the recovery tick a sender will call from the worker pass: a claim older than `EFFECT_STALE_MS` (five minutes)
-  with no answer is held as unknown, never sent again.
+- `settleEffect` records the provider's answer. A thrown or `pending` answer is held as `submitted_unknown`. A
+  confirmed or failed answer keeps the provider's own time in `provider_settled_at`.
+- `dispatchEffect` is those steps for one send: record and claim in one transaction, call the provider with no
+  transaction open, then settle. A caller that does not win the claim gets the row and calls nothing.
+- `holdStaleEffect` holds one claim older than `EFFECT_STALE_MS` (five minutes) with no answer as unknown, never
+  sent again; a caller reaching that key calls it. `holdStaleEffects` does the same for every such claim, for a
+  worker pass, which nothing runs yet.
+- `unsettledEffects` lists an operation's effects not yet confirmed or failed, for a sweep that drives each on.
 
 The lint refuses a write to the table outside `effect-intents.ts`. Proved by `src/effect-intents.test.ts` and,
 with two workers on one key against a real PostgreSQL, `src/effect-intents-contention.test.ts`.

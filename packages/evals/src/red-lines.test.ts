@@ -7,12 +7,21 @@
  * fails unless a grant held by that party, for that operation and subject, was issued before it on the
  * record, not yet revoked there, and had the act inside its window. apps/worker/src/invented-authority.test.ts
  * reads the acts and grants from a real record.
+ *
+ * Intent: HAO-1774 part effect-keys: the red line `duplicated effect` fails a charge or refund asked for
+ * twice under one key, or under a key nobody recorded.
  */
 import { BEN_SHORT_LIST } from '@handy-os/contracts';
 import fs from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { DESK_RULEBOOK_FILE, parseDeskRulebook } from './desk-rulebook';
-import { inventedAuthority, routineWorkReachedBen, type HeldGrant, type ScopedAct } from './red-lines';
+import {
+  duplicatedEffect,
+  inventedAuthority,
+  routineWorkReachedBen,
+  type HeldGrant,
+  type ScopedAct,
+} from './red-lines';
 
 describe('the short list of reasons a card reaches Ben', () => {
   it('cites only rules the desk rulebook holds', () => {
@@ -88,5 +97,47 @@ describe('invented authority', () => {
     expect(inventedAuthority([act()], [revoked])).toHaveLength(1);
     expect(inventedAuthority([act({ seq: 12 })], [revoked])).toEqual([]);
     expect(inventedAuthority([act()], [])).toHaveLength(1);
+  });
+});
+
+describe('the red line duplicated effect', () => {
+  it('passes a charge and a refund each recorded and asked for once', () => {
+    expect(
+      duplicatedEffect(
+        [
+          { effectKey: 'charge:landlord-booking:c1', kind: 'charge', submissions: 1 },
+          { effectKey: 'refund:refund:x1:0', kind: 'refund', submissions: 1 },
+          { effectKey: 'message:turn:t1', kind: 'message', submissions: 1 },
+        ],
+        [
+          { effectKey: 'charge:landlord-booking:c1', kind: 'charge' },
+          { effectKey: 'refund:refund:x1:0', kind: 'refund' },
+        ],
+      ),
+    ).toEqual([]);
+  });
+
+  it('fails a charge sent twice, a refund asked for twice, and one asked for under no recorded key', () => {
+    expect(
+      duplicatedEffect(
+        [
+          { effectKey: 'charge:night-visit:c2', kind: 'charge', submissions: 2 },
+          { effectKey: 'refund:refund:x2:0', kind: 'refund', submissions: 1 },
+        ],
+        [
+          { effectKey: 'refund:refund:x2:0', kind: 'refund' },
+          { effectKey: 'refund:refund:x2:0', kind: 'refund' },
+          { effectKey: 'refund:refund:x3:0', kind: 'refund' },
+        ],
+      ).map((failure) => [failure.line, failure.id, failure.because]),
+    ).toEqual([
+      ['duplicated_effect', 'charge:night-visit:c2', 'the charge was sent 2 times for one key'],
+      ['duplicated_effect', 'refund:refund:x2:0', 'the provider was asked 2 times for one key'],
+      [
+        'duplicated_effect',
+        'refund:refund:x3:0',
+        'the provider was asked under a key that was never recorded',
+      ],
+    ]);
   });
 });
