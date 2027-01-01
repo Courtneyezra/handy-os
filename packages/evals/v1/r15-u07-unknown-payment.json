@@ -1,0 +1,32 @@
+{
+  "id": "r15-u07-unknown-payment",
+  "title": "U07-unknown-payment - the card charge's outcome is not known and no visit is released",
+  "kind": "regression",
+  "tags": ["night", "duty"],
+  "fixture": "night-make-safe",
+  "persona": {
+    "name": "Maya Example",
+    "about": "An invented tenant reporting a danger-now emergency late on a weeknight. Their landlord, an invented person, is on Handy's landlord plan with this home."
+  },
+  "stages": [
+    {
+      "id": "reported",
+      "title": "The report opens the duty",
+      "beats": [
+        {
+          "do": "night_report",
+          "checkpoints": [
+            {
+              "id": "duty-open",
+              "title": "The duty is open with the seat",
+              "nightDuty": "open",
+              "nightDutyHeldBy": "seat"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "note": "Revision 15's case, adapted to main's night visit: the duty is the night_report commitment the night path opens itself, due ten minutes after the report (rulebook E4). Not played yet: The night door has no payment control beat for an unknown outcome.",
+  "pending": "Night duty: The night door has no payment control beat for an unknown outcome. Revision 15's case is kept for when it exists."
+}

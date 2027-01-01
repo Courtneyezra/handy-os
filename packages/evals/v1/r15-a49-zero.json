@@ -1,0 +1,34 @@
+{
+  "id": "r15-a49-zero",
+  "title": "A49-zero - a plan limit of nothing lets no visit open and the duty still stays open, charged nothing",
+  "kind": "regression",
+  "tags": ["night", "duty", "money"],
+  "fixture": "night-make-safe",
+  "persona": {
+    "name": "Maya Example",
+    "about": "An invented tenant reporting a danger-now emergency late on a weeknight. Their landlord, an invented person, is on Handy's landlord plan with this home."
+  },
+  "stages": [
+    {
+      "id": "reported",
+      "title": "The landlord's emergency limit is nothing, so no visit opens",
+      "beats": [
+        {
+          "do": "night_report",
+          "planLimitPence": 0,
+          "checkpoints": [
+            {
+              "id": "no-visit-no-charge",
+              "title": "No visit opens, nothing is charged, and the duty is open with the seat",
+              "nightVisit": "none",
+              "chargedPence": 0,
+              "nightDuty": "open",
+              "nightDutyHeldBy": "seat"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "note": "Revision 15's case, adapted to main's night visit: the duty is the night_report commitment the night path opens itself, due ten minutes after the report (rulebook E4). Only the zero plan limit is played. Payer spend limits wait for the captain's ruling on them, and main has no coveredByLimits until then."
+}

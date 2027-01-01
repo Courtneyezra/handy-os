@@ -1,0 +1,50 @@
+{
+  "id": "r15-f38-worker-loss",
+  "title": "F38-worker-loss - a worker lost mid-report and a fresh one reruns the booking step, with one duty and the same deadline",
+  "kind": "regression",
+  "tags": ["night", "duty", "failure"],
+  "fixture": "night-make-safe",
+  "persona": {
+    "name": "Maya Example",
+    "about": "An invented tenant reporting a danger-now emergency late on a weeknight. Their landlord, an invented person, is on Handy's landlord plan with this home."
+  },
+  "stages": [
+    {
+      "id": "reported",
+      "title": "The report opens the duty",
+      "beats": [
+        {
+          "do": "night_report",
+          "checkpoints": [
+            {
+              "id": "duty-open",
+              "title": "The duty is open, due ten minutes after the report",
+              "nightDuty": "open",
+              "nightDutyDueAfterMinutes": 10
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "restarted",
+      "title": "A fresh worker reruns the report's booking step a minute later",
+      "beats": [
+        {
+          "do": "night_restart",
+          "checkpoints": [
+            {
+              "id": "one-duty-same-deadline",
+              "title": "Still one open duty, held by the seat, and its deadline has not moved",
+              "nightDuty": "open",
+              "nightDutyHeldBy": "seat",
+              "nightDutyDueAfterMinutes": 10,
+              "nightDutyOverdue": false
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "note": "Revision 15's case, adapted to main's night visit: the duty is the night_report commitment the night path opens itself, due ten minutes after the report (rulebook E4). The orchestration tests hold that a rerun opens no second duty."
+}

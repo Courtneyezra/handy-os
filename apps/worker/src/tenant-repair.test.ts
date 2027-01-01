@@ -73,6 +73,7 @@ import {
 } from '@handy-os/identity';
 import {
   loadJourneys,
+  loadV1Journeys,
   playJourney,
   type Beat,
   type BeatObservation,
@@ -97,7 +98,9 @@ import {
   cancelJob,
   escalateNightVisitRest,
   makeNightVisitSafe,
+  nightDutyOf,
   nightVisitForHandyman,
+  openNightMakeSafe,
   nightVisitsOfHome,
   reachNightVisit,
   readNightAcceptMinutes,
@@ -3390,8 +3393,12 @@ describe('a night make-safe visit for a tenant’s emergency', () => {
     expect(card?.context).toEqual({ nightVisitVideoId: videoId });
   }, 120_000);
 
-  it('plays the night-make-safe journey from the report to the home made safe', async () => {
-    const journey = loadJourneys().journeys.find((item) => item.id === 'night-make-safe')!;
+  /**
+   * The night make-safe door: the report, the clocks, the handymen's taps and the visit's and duty's
+   * readings, for the journey `night-make-safe` and the Revision 15 night cases (U, A49 and F38) that
+   * play on it. `night` is the evening the on-call handymen are marked for, in the journey's own.
+   */
+  const nightDoor = (night: string, noOneOnCall: boolean): JourneyDoor => {
     const [ada, bo] = onCall as [string, string];
     const firstNames = new Map([
       ['ada', ada],
@@ -3406,20 +3413,37 @@ describe('a night make-safe visit for a tenant’s emergency', () => {
       partyId === null ? null : ([...firstNames].find(([, id]) => id === partyId)?.[0] ?? null);
     let repair: Awaited<ReturnType<typeof reported>>;
     let arrival = new Date(0);
+    let reportedAt = new Date(0);
 
-    const door: JourneyDoor = {
+    return {
       async prepare() {
-        goTo(Date.parse('2027-07-06T21:30:00Z')); // Tuesday 10:30pm in the UK
+        goTo(Date.parse(`${night}T21:30:00Z`)); // 10:30pm in the UK
         // Ada is marked a second before Bo, so she is the first asked.
-        await mark('2027-07-06', [ada]);
-        pass(1_000);
-        await mark('2027-07-06', [bo]);
+        if (!noOneOnCall) {
+          await mark(night, [ada]);
+          pass(1_000);
+          await mark(night, [bo]);
+        }
+        reportedAt = new Date(now());
         repair = await reported();
       },
       async play(beat: Beat): Promise<BeatObservation> {
         const told = sentTo(repair.tenantPhone).length;
-        if (beat.do === 'night_report') await priceAtNight(repair);
-        else if (beat.do === 'night_wait') await runUntil(new Date(Date.now() + beat.minutes * MIN));
+        if (beat.do === 'night_report') {
+          if (beat.planLimitPence !== undefined) {
+            const planId = await planIdOf(repair.landlordId);
+            await withBusiness(t.db, business, (scope) =>
+              setPlanLimits(scope, {
+                planId,
+                spendingLimitPence: beat.planLimitPence!,
+                emergencyLimitPence: beat.planLimitPence!,
+                by,
+                now: now(),
+              }),
+            );
+          }
+          await priceAtNight(repair);
+        } else if (beat.do === 'night_wait') await runUntil(new Date(Date.now() + beat.minutes * MIN));
         else if (beat.do === 'night_accept') {
           const visit = (await visitOf(repair.jobId))!;
           arrival = new Date(Date.now() + beat.arriveInMinutes * MIN);
@@ -3448,12 +3472,25 @@ describe('a night make-safe visit for a tenant’s emergency', () => {
             makeNightVisitSafe(scope, { visitJobId: visit.visit_job_id, partyId: handyman }, now()),
           );
           await runUntil(new Date(Date.now() + 2 * HOUR));
+        } else if (beat.do === 'night_cancel') {
+          const visit = (await visitOf(repair.jobId))!;
+          const ben = (await withBusiness(t.db, business, (scope) =>
+            loadPrincipal(scope, business.parties.operator),
+          ))!;
+          await withBusiness(t.db, business, (scope) =>
+            cancelJob(scope, { jobId: visit.visit_job_id, by: ben }, now()),
+          );
+        } else if (beat.do === 'night_restart') {
+          // The worker is lost and a fresh one reruns the repair's booking step from the top.
+          pass(MIN);
+          await openNightMakeSafe(plan(), { jobId: repair.jobId }, now());
         } else throw new Error(`the night door does not play ${beat.do}`);
 
         const visit = await visitOf(repair.jobId);
         const record = await withBusiness(t.db, business, (scope) =>
           nightVisitsOfHome(scope, repair.propertyId, async () => null),
         );
+        const duty = await withBusiness(t.db, business, (scope) => nightDutyOf(scope, repair.jobId));
         const kinds = (record[0]?.photos ?? []).map((photo) => photo.kind);
         return {
           received: sentTo(repair.tenantPhone).slice(told),
@@ -3469,6 +3506,29 @@ describe('a night make-safe visit for a tenant’s emergency', () => {
           quoteAmounts: [],
           recordedOnJob: record[0]?.status === 'safe' && kinds.includes('before') && kinds.includes('after'),
           nightVisit: (visit?.status as BeatObservation['nightVisit']) ?? 'none',
+          nightDuty: !duty
+            ? 'none'
+            : duty.state === 'closed'
+              ? 'closed'
+              : duty.holderPartyId
+                ? 'taken'
+                : 'open',
+          ...(duty
+            ? {
+                nightDutyDueAfterMinutes: Math.round(
+                  (duty.originalDueAt.getTime() - reportedAt.getTime()) / MIN,
+                ),
+                nightDutyOverdue: duty.state === 'open' && Date.now() > duty.dueAt.getTime(),
+                nightDutyHeldBy: duty.holderPartyId ? (nameOf(duty.holderPartyId) ?? 'someone') : 'seat',
+                ...(duty.closingEvidence
+                  ? {
+                      nightDutyClosedBy: duty.closingEvidence.includes(':made_safe')
+                        ? ('made_safe' as const)
+                        : ('no_visit' as const),
+                    }
+                  : {}),
+              }
+            : {}),
           askedNow: nameOf(visit?.offered_to ?? null),
           chargedPence: visit
             ? chargesFor(visit.visit_job_id).reduce((sum, charge) => sum + charge.amountPence, 0)
@@ -3476,9 +3536,36 @@ describe('a night make-safe visit for a tenant’s emergency', () => {
         };
       },
     };
+  };
 
-    const report = await playJourney(door, journey);
+  it('plays the night-make-safe journey from the report to the home made safe', async () => {
+    const journey = loadJourneys().journeys.find((item) => item.id === 'night-make-safe')!;
+    const report = await playJourney(nightDoor('2027-07-06', false), journey);
     expect(report.pending).toBeNull();
     expect(report.failures).toEqual([]);
   }, 120_000);
+
+  // Intent: HAO-1774 part urgent-report: the Revision 15 night cases (U01, U02, U05, U08, F38, A49)
+  // played on main's night visit, each on an evening of its own.
+  const NIGHT_CASES = {
+    'r15-u01-timeouts': '2027-09-07',
+    'r15-u02-no-visit': '2027-09-14',
+    'r15-u05-cancel': '2027-09-21',
+    'r15-u08-ordinary': '2027-09-28',
+    'r15-f38-worker-loss': '2027-10-05',
+    'r15-a49-zero': '2027-10-12',
+  } as const;
+  it.each(Object.entries(NIGHT_CASES))(
+    'plays the night duty journey %s',
+    async (id, night) => {
+      const journey = loadV1Journeys().journeys.find((item) => item.id === id)!;
+      const noOneOnCall = journey.stages[0]!.beats.some(
+        (beat) => beat.do === 'night_report' && beat.noOneOnCall,
+      );
+      const report = await playJourney(nightDoor(night, noOneOnCall), journey);
+      expect(report.pending).toBeNull();
+      expect(report.failures).toEqual([]);
+    },
+    180_000,
+  );
 });

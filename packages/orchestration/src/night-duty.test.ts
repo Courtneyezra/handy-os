@@ -89,6 +89,13 @@ describe('E4: the first response to an urgent night report', () => {
     expect(duty!.dueAt).toEqual(minutes(10));
   });
 
+  it('is due ten minutes after the report, not after the moment the duty was opened', async () => {
+    const jobId = await newReport();
+    await first((scope) => openNightDuty(scope, { jobId, reportedAt: T0, at: minutes(25) }));
+    const duty = await first((scope) => nightDutyOf(scope, jobId));
+    expect(duty!.dueAt).toEqual(minutes(10));
+  });
+
   it('is taken when a handyman accepts, keeps the same deadline, and goes back to the seat if the visit ends', async () => {
     const jobId = await newReport();
     await first((scope) => openNightDuty(scope, { jobId, at: T0 }));

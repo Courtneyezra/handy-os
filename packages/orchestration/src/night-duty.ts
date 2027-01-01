@@ -50,12 +50,13 @@ export async function nightDutyOf(scope: BusinessScope, jobId: string): Promise<
 
 /**
  * Open the duty of an urgent night report, held by the night duty seat until a person takes it, due
- * `NIGHT_FIRST_RESPONSE_MINUTES` after `at`. The same report again changes nothing and answers the one
- * there, with its first deadline.
+ * `NIGHT_FIRST_RESPONSE_MINUTES` after the report (`reportedAt`, else `at`, when it was opened). A report
+ * that reaches the night path after its ten minutes opens overdue. The same report again changes
+ * nothing and answers the one there, with its first deadline.
  */
 export async function openNightDuty(
   scope: BusinessScope,
-  input: { jobId: string; at: Date },
+  input: { jobId: string; reportedAt?: Date | null; at: Date },
 ): Promise<{ commitmentId: string; opened: boolean }> {
   return openCommitment(scope, {
     sourceKey: commitmentSource.job(input.jobId),
@@ -63,7 +64,7 @@ export async function openNightDuty(
     jobId: input.jobId,
     accountableRole: 'operator',
     holder: NIGHT_DUTY_SEAT,
-    dueAt: new Date(input.at.getTime() + NIGHT_FIRST_RESPONSE_MINUTES * 60_000),
+    dueAt: new Date((input.reportedAt ?? input.at).getTime() + NIGHT_FIRST_RESPONSE_MINUTES * 60_000),
     dueBasis: 'agreed',
     nextAction: 'make_safe',
     by: NIGHT_DUTY_ACTOR,

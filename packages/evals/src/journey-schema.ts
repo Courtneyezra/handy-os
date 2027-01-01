@@ -297,6 +297,16 @@ export interface Checkpoint {
   notAlerted?: string[];
   /** Where the night make-safe visit stands after the beat: `off` is today's path, with no visit. */
   nightVisit?: (typeof NIGHT_VISIT_STEPS)[number] | 'none';
+  /** Where the urgent night report's duty (a commitment) stands after the beat: none opened, open, taken by a person or closed. */
+  nightDuty?: (typeof NIGHT_DUTY_STATES)[number];
+  /** Minutes from the report to the duty's first-response deadline (rulebook E4); it never moves. */
+  nightDutyDueAfterMinutes?: number;
+  /** Whether the duty's first-response deadline has passed with nobody having taken it. */
+  nightDutyOverdue?: boolean;
+  /** Who holds the duty: the seat that keeps it for people, or the handyman who accepted, by first name. */
+  nightDutyHeldBy?: string;
+  /** What closed the duty: the visit made the home safe, or Ben closed it with no visit (rulebook E5). */
+  nightDutyClosedBy?: 'made_safe' | 'no_visit';
   /** What the landlord's saved card has been charged for the visit, in pence: 0 when nothing. */
   chargedPence?: number;
   /** The handyman the visit is offered to, by first name, right now. */
@@ -556,7 +566,17 @@ export type Beat =
   /** A handyman drops the job he claimed, or whose offer the customer picked. */
   | (BeatBase & { do: 'handyman_drop'; handyman: string })
   /** The tenant's danger-now emergency is on the repair and its booking step runs, at the stage's hour. */
-  | (BeatBase & { do: 'night_report' })
+  | (BeatBase & {
+      do: 'night_report';
+      /** Nobody is on call that night: no visit can open, and the report still needs a person. */
+      noOneOnCall?: boolean;
+      /** The landlord plan's emergency limit, in pence, when the journey sets it: a price above it opens no visit. */
+      planLimitPence?: number;
+    })
+  /** Ben cancels the visit's job after a handyman accepted it. */
+  | (BeatBase & { do: 'night_cancel' })
+  /** The worker is lost and a fresh one picks the repair's booking step up again. */
+  | (BeatBase & { do: 'night_restart' })
   /** Time passes with no one answering: the queue's clocks run through `minutes`. */
   | (BeatBase & { do: 'night_wait'; minutes: number })
   /** The handyman taps accept on the visit and gives the time he will arrive, `arriveInMinutes` from now. */
@@ -606,7 +626,11 @@ export const NIGHT_BEATS = [
   'night_accept',
   'night_reach',
   'night_safe',
+  'night_cancel',
+  'night_restart',
 ] as const;
+/** Where a night report's duty stands. */
+export const NIGHT_DUTY_STATES = ['none', 'open', 'taken', 'closed'] as const;
 /** The steps of a night visit a checkpoint may name. */
 export const NIGHT_VISIT_STEPS = ['offered', 'with_ben', 'accepted', 'reached', 'safe', 'off'] as const;
 
@@ -974,6 +998,11 @@ const FIELDS_OF_CHECKPOINT = new Set<keyof Checkpoint>([
   'notAlerted',
   'payShareOf',
   'nightVisit',
+  'nightDuty',
+  'nightDutyDueAfterMinutes',
+  'nightDutyOverdue',
+  'nightDutyHeldBy',
+  'nightDutyClosedBy',
   'chargedPence',
   'askedNow',
   'askAnswered',
@@ -1303,6 +1332,12 @@ export function validateJourney(j: unknown, mediaDir?: string | readonly string[
             );
         }
       }
+      if (
+        b.do === 'night_report' &&
+        b.planLimitPence !== undefined &&
+        (!Number.isInteger(b.planLimitPence) || b.planLimitPence < 0)
+      )
+        problems.push(`${bat}: night_report planLimitPence must be whole pence from 0`);
       if (b.do === 'night_wait' && (!Number.isInteger(b.minutes) || b.minutes < 1))
         problems.push(`${bat}: night_wait needs whole minutes from 1`);
       if (b.do === 'night_accept') {
@@ -1581,6 +1616,15 @@ export function validateJourney(j: unknown, mediaDir?: string | readonly string[
             problems.push(`${cat}: payShareOf must be handy_price or own_price`);
           if (c.nightVisit !== undefined && ![...NIGHT_VISIT_STEPS, 'none'].includes(c.nightVisit))
             problems.push(`${cat}: nightVisit must be one of ${NIGHT_VISIT_STEPS.join(', ')} or none`);
+          if (c.nightDuty !== undefined && !(NIGHT_DUTY_STATES as readonly string[]).includes(c.nightDuty))
+            problems.push(`${cat}: nightDuty must be one of ${NIGHT_DUTY_STATES.join(', ')}`);
+          if (
+            c.nightDutyDueAfterMinutes !== undefined &&
+            (!Number.isInteger(c.nightDutyDueAfterMinutes) || c.nightDutyDueAfterMinutes < 1)
+          )
+            problems.push(`${cat}: nightDutyDueAfterMinutes must be whole minutes from 1`);
+          if (c.nightDutyClosedBy !== undefined && !['made_safe', 'no_visit'].includes(c.nightDutyClosedBy))
+            problems.push(`${cat}: nightDutyClosedBy must be made_safe or no_visit`);
           if (c.chargedPence !== undefined && (!Number.isInteger(c.chargedPence) || c.chargedPence < 0))
             problems.push(`${cat}: chargedPence must be a whole number of pence from 0`);
           if (c.askedNow !== undefined && (typeof c.askedNow !== 'string' || !c.askedNow.trim()))

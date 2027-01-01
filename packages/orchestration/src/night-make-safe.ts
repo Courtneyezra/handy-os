@@ -222,7 +222,11 @@ export async function openNightMakeSafe(
     for (const handyman of await onCallCoverAt(scope, now))
       if (await canBePaid(scope, handyman.partyId, now)) cover.push(handyman);
     // An urgent night report the chain could cover or not: a person must still take it (rulebook E4).
-    await openNightDuty(scope, { jobId: repair.id, at: now });
+    await openNightDuty(scope, {
+      jobId: repair.id,
+      reportedAt: reading.reportedAt ?? repair.createdAt,
+      at: now,
+    });
     if (!cover.length) return 'not_night';
     const chain = cover.slice(0, CHAIN_LENGTH).map((handyman) => handyman.partyId);
     const minutes = await readNightMakeSafeMinutes(scope);

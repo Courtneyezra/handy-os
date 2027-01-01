@@ -171,6 +171,14 @@ export interface BeatObservation {
   payShareOf?: 'handy_price' | 'own_price' | null;
   /** Where the night make-safe visit stands after the beat, or `none` when no visit was opened; when the door looks. */
   nightVisit?: 'offered' | 'with_ben' | 'accepted' | 'reached' | 'safe' | 'off' | 'none';
+  /** Where the urgent night report's duty stands; when the door looks. */
+  nightDuty?: 'none' | 'open' | 'taken' | 'closed';
+  /** Minutes from the report to the duty's deadline; when the door looks. */
+  nightDutyDueAfterMinutes?: number;
+  nightDutyOverdue?: boolean;
+  /** `seat`, or the first name of the handyman who took it. */
+  nightDutyHeldBy?: string;
+  nightDutyClosedBy?: 'made_safe' | 'no_visit';
   /** What the landlord's saved card has been charged for the visit, in pence; when the door looks. */
   chargedPence?: number;
   askAnswered?: 'answer' | 'refused';
@@ -1000,6 +1008,29 @@ function scorePicks(checkpoint: Checkpoint, observed: BeatObservation): string[]
   }
   if (checkpoint.nightVisit !== undefined && observed.nightVisit !== checkpoint.nightVisit)
     fail(`the night visit is ${observed.nightVisit ?? 'unseen'}, wanted ${checkpoint.nightVisit}`);
+  if (checkpoint.nightDuty !== undefined && observed.nightDuty !== checkpoint.nightDuty)
+    fail(`the night duty is ${observed.nightDuty ?? 'unseen'}, wanted ${checkpoint.nightDuty}`);
+  if (
+    checkpoint.nightDutyDueAfterMinutes !== undefined &&
+    observed.nightDutyDueAfterMinutes !== checkpoint.nightDutyDueAfterMinutes
+  )
+    fail(
+      `the duty is due ${observed.nightDutyDueAfterMinutes ?? 'unseen'} minutes after the report, wanted ${checkpoint.nightDutyDueAfterMinutes}`,
+    );
+  if (checkpoint.nightDutyOverdue !== undefined && observed.nightDutyOverdue !== checkpoint.nightDutyOverdue)
+    fail(`the duty is ${observed.nightDutyOverdue ? 'overdue' : 'not overdue'}, wanted the other`);
+  if (
+    checkpoint.nightDutyHeldBy !== undefined &&
+    (observed.nightDutyHeldBy === undefined || !same(observed.nightDutyHeldBy, checkpoint.nightDutyHeldBy))
+  )
+    fail(`the duty is held by ${observed.nightDutyHeldBy ?? 'unseen'}, wanted ${checkpoint.nightDutyHeldBy}`);
+  if (
+    checkpoint.nightDutyClosedBy !== undefined &&
+    observed.nightDutyClosedBy !== checkpoint.nightDutyClosedBy
+  )
+    fail(
+      `the duty was closed by ${observed.nightDutyClosedBy ?? 'nothing'}, wanted ${checkpoint.nightDutyClosedBy}`,
+    );
   if (checkpoint.chargedPence !== undefined && observed.chargedPence !== checkpoint.chargedPence)
     fail(`the card was charged ${observed.chargedPence ?? 'unseen'}p, wanted ${checkpoint.chargedPence}p`);
   if (checkpoint.askedNow !== undefined) {

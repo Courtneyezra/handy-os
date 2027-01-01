@@ -1,0 +1,34 @@
+{
+  "id": "r15-u02-no-visit",
+  "title": "U02-no-visit - nobody is on call, so no visit opens and the duty still stays open",
+  "kind": "regression",
+  "tags": ["night", "duty"],
+  "fixture": "night-make-safe",
+  "persona": {
+    "name": "Maya Example",
+    "about": "An invented tenant reporting a danger-now emergency late on a weeknight. Their landlord, an invented person, is on Handy's landlord plan with this home."
+  },
+  "stages": [
+    {
+      "id": "reported",
+      "title": "Nobody is on call: no visit opens and the report still has its duty",
+      "beats": [
+        {
+          "do": "night_report",
+          "noOneOnCall": true,
+          "checkpoints": [
+            {
+              "id": "duty-without-visit",
+              "title": "No visit is open, the duty is open with the seat and charged nothing",
+              "nightVisit": "none",
+              "nightDuty": "open",
+              "nightDutyHeldBy": "seat",
+              "chargedPence": 0
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "note": "Revision 15's case, adapted to main's night visit: the duty is the night_report commitment the night path opens itself, due ten minutes after the report (rulebook E4). Revision 15's U02 ended with Ben's no-visit close; that close is a command with a grant (rulebook E5) and is covered by the orchestration tests, as no danger-now duty may close with no visit."
+}

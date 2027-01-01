@@ -534,11 +534,23 @@ describe('the V1 journeys', () => {
         'r15-q04-no-invented-date',
         'r15-q05-race-customer-first',
         'r15-q05-race-call-first',
+        'r15-u01-timeouts',
+        'r15-u02-no-visit',
+        'r15-u03-refusal',
+        'r15-u04-access-failed',
+        'r15-u05-cancel',
+        'r15-u06-declined-payment',
+        'r15-u07-unknown-payment',
+        'r15-u08-ordinary',
+        'r15-u09-ack-order',
+        'r15-a49-zero',
+        'r15-f38-worker-loss',
       ].sort(),
     );
     // Customer picks (21 Nov 2026): the journeys rewritten from the offer chain wait for their doors.
+    // The night duty's Revision 15 cases that main has no command for say so in their own words.
     for (const item of loaded.journeys.filter((row) => row.pending))
-      expect(item.pending, item.id).toMatch(/^Customer picks: /);
+      expect(item.pending, item.id).toMatch(/^(Customer picks|Night duty): /);
     expect(loaded.journeys.find((item) => item.id === 'customer-asks-about-a-sent-quote')?.kind).toBe(
       'capability',
     );

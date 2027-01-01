@@ -1,0 +1,78 @@
+{
+  "id": "r15-u08-ordinary",
+  "title": "U08-ordinary - a handyman takes the report and makes the home safe, which closes the duty",
+  "kind": "regression",
+  "tags": ["night", "duty"],
+  "fixture": "night-make-safe",
+  "persona": {
+    "name": "Maya Example",
+    "about": "An invented tenant reporting a danger-now emergency late on a weeknight. Their landlord, an invented person, is on Handy's landlord plan with this home."
+  },
+  "stages": [
+    {
+      "id": "reported",
+      "title": "The report opens the duty",
+      "beats": [
+        {
+          "do": "night_report",
+          "checkpoints": [
+            {
+              "id": "duty-open",
+              "title": "The duty is open with the seat",
+              "nightDuty": "open",
+              "nightDutyHeldBy": "seat"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "safe",
+      "title": "Bo takes it, reaches the home and marks it safe",
+      "beats": [
+        {
+          "do": "night_wait",
+          "minutes": 12,
+          "checkpoints": [
+            {
+              "id": "passed-to-bo",
+              "title": "Bo is asked",
+              "askedNow": "Bo"
+            }
+          ]
+        },
+        {
+          "do": "night_accept",
+          "handyman": "Bo",
+          "arriveInMinutes": 45,
+          "checkpoints": [
+            {
+              "id": "taken",
+              "title": "The duty is Bo's",
+              "nightDuty": "taken",
+              "nightDutyHeldBy": "Bo"
+            }
+          ]
+        },
+        {
+          "do": "night_reach",
+          "handyman": "Bo"
+        },
+        {
+          "do": "night_safe",
+          "handyman": "Bo",
+          "checkpoints": [
+            {
+              "id": "closed",
+              "title": "The duty is closed, with the made-safe visit as its evidence",
+              "nightDuty": "closed",
+              "nightDutyClosedBy": "made_safe",
+              "nightVisit": "safe"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "note": "Revision 15's case, adapted to main's night visit: the duty is the night_report commitment the night path opens itself, due ten minutes after the report (rulebook E4)."
+}

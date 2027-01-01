@@ -505,7 +505,15 @@ plan's emergency limit.
   Handy cannot.
 - The notices are fixed words (`NIGHT_VISIT_*_WORDS`) so they can go by text outside WhatsApp's window.
 
-Proved in `apps/worker/src/tenant-repair.test.ts` (the night make-safe describe).
+- **The night duty (`night-duty.ts`).** The night path opens one `night_report` commitment for the report's job
+  before it looks for cover or a price, so a report with nobody on call or over the limit still has an owner. It is
+  due 10 minutes after the report (rulebook E4), held by `seat:night_duty`, taken by a handyman when they accept,
+  returned to the seat when the visit is turned off, and closed by a made-safe visit. Its deadline never moves and a
+  rerun opens no second. `closeNightDutyWithoutVisit` is Ben's close (E5): it needs a scoped grant naming the
+  report, his word that he spoke to the tenant and one of `NIGHT_NO_VISIT_REASONS`, and it is refused for a
+  danger-now report. The night path calls the duty directly; no worker or inbound hook owns it.
+
+Proved in `apps/worker/src/tenant-repair.test.ts` (the night make-safe describe) and `src/night-duty.test.ts`.
 
 ## Gas Safe cards (`gas-card.ts`)
 

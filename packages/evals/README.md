@@ -123,7 +123,12 @@ running out; `apps/worker/src/landlord-intake.test.ts` builds it and plays the s
 `landlord-files-a-paper`, a photo of a gas safety record filed on the landlord's yes.
 The fixture `night-make-safe` is a plan home and its tenant at an hour outside the working day, two on-call handymen
 and the founder's emergency rate; `apps/worker/src/tenant-repair.test.ts` builds it and plays the signed journey `night-make-safe` on it
-through the `night_*` beats and the `nightVisit`, `askedNow` and `chargedPence` checkpoints.
+through the `night_*` beats and the `nightVisit`, `askedNow` and `chargedPence` checkpoints. The same door plays the V1 journeys
+`r15-u01-timeouts`, `r15-u02-no-visit`, `r15-u05-cancel`, `r15-u08-ordinary`, `r15-f38-worker-loss` and `r15-a49-zero` (Revision 15's U, F
+and A cases) through the `night_cancel`, `night_restart` and `night_report` beats and the `nightDuty*` checkpoints, which read the urgent report's
+duty (a commitment, rulebook E4 and E5). `r15-u03`, `u04`, `u06`, `u07` and `u09` are pending, each saying what main lacks.
+The red line `inventedAuthority` (`src/red-lines.ts`) flags an act on a scoped subject that no live grant covers;
+`apps/worker/src/night-duty-authority.test.ts` runs it over Ben's no-visit close.
 The fixture `balance-due` is a finished job, deposit paid, whose balance invoice has just reached
 the customer with its link to pay, and the desk's chat with them on the job; the worker's door builds
 it and plays `balance-payment-fails-then-lands` on it through `pay_balance` (with and without `fails`)

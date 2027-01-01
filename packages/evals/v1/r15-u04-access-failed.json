@@ -1,0 +1,32 @@
+{
+  "id": "r15-u04-access-failed",
+  "title": "U04-access-failed - a handyman cannot get in and the duty stays open",
+  "kind": "regression",
+  "tags": ["night", "duty"],
+  "fixture": "night-make-safe",
+  "persona": {
+    "name": "Maya Example",
+    "about": "An invented tenant reporting a danger-now emergency late on a weeknight. Their landlord, an invented person, is on Handy's landlord plan with this home."
+  },
+  "stages": [
+    {
+      "id": "reported",
+      "title": "The report opens the duty",
+      "beats": [
+        {
+          "do": "night_report",
+          "checkpoints": [
+            {
+              "id": "duty-open",
+              "title": "The duty is open with the seat",
+              "nightDuty": "open",
+              "nightDutyHeldBy": "seat"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "note": "Revision 15's case, adapted to main's night visit: the duty is the night_report commitment the night path opens itself, due ten minutes after the report (rulebook E4). Not played yet: Main has no command for a handyman to report that access failed.",
+  "pending": "Night duty: Main has no command for a handyman to report that access failed. Revision 15's case is kept for when it exists."
+}

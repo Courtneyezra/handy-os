@@ -1,0 +1,63 @@
+{
+  "id": "r15-u05-cancel",
+  "title": "U05-cancel - a handyman takes the report and the visit is cancelled, so the duty goes back to the seat",
+  "kind": "regression",
+  "tags": ["night", "duty"],
+  "fixture": "night-make-safe",
+  "persona": {
+    "name": "Maya Example",
+    "about": "An invented tenant reporting a danger-now emergency late on a weeknight. Their landlord, an invented person, is on Handy's landlord plan with this home."
+  },
+  "stages": [
+    {
+      "id": "taken",
+      "title": "Ada accepts and takes the duty",
+      "beats": [
+        {
+          "do": "night_report",
+          "checkpoints": [
+            {
+              "id": "asked",
+              "title": "Ada is asked and the duty is open with the seat",
+              "nightDuty": "open",
+              "nightDutyHeldBy": "seat",
+              "askedNow": "Ada"
+            }
+          ]
+        },
+        {
+          "do": "night_accept",
+          "handyman": "Ada",
+          "arriveInMinutes": 45,
+          "checkpoints": [
+            {
+              "id": "taken",
+              "title": "The duty is held by Ada, and it is still due ten minutes after the report",
+              "nightDuty": "taken",
+              "nightDutyHeldBy": "Ada",
+              "nightDutyDueAfterMinutes": 10
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cancelled",
+      "title": "Ben cancels the visit and the duty goes back to the seat",
+      "beats": [
+        {
+          "do": "night_cancel",
+          "checkpoints": [
+            {
+              "id": "returned",
+              "title": "The duty is open again, held by the seat",
+              "nightDuty": "open",
+              "nightDutyHeldBy": "seat"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "note": "Revision 15's case, adapted to main's night visit: the duty is the night_report commitment the night path opens itself, due ten minutes after the report (rulebook E4)."
+}

@@ -100,13 +100,14 @@ async function isEmergency(
 }
 
 /**
- * The emergency the desk noted for this repair: the kinds its notes name (`emergency (water)…`),
- * empty when only a card an earlier version raised records it, or null when it is no emergency.
+ * The emergency the desk noted for this repair: the kinds its notes name (`emergency (water)…`) and when
+ * the first of them was noted (the report's time, null when no note carries one), kinds empty when only
+ * a card an earlier version raised records it, or null when it is no emergency.
  */
 export async function emergencyReadingOf(
   scope: BusinessScope,
   job: { id: string; tenantPartyId: string; createdAt: Date },
-): Promise<{ kinds: string[] } | null> {
+): Promise<{ kinds: string[]; reportedAt: Date | null } | null> {
   const theirs = await scope.tx
     .select({ id: conversations.id })
     .from(conversations)
@@ -131,6 +132,7 @@ export async function emergencyReadingOf(
     );
   if (noted.length) {
     const kinds = new Set<string>();
+    let reportedAt: Date | null = null;
     for (const file of noted) {
       const facts = (file.record as { facts?: { key?: string; value?: unknown; at?: string }[] } | null)
         ?.facts;
@@ -140,12 +142,14 @@ export async function emergencyReadingOf(
         if (file.jobId !== job.id && !(fact.at && Date.parse(fact.at) >= since.getTime())) continue;
         const kind = /^emergency \(([^)]+)\)/.exec(fact.value)?.[1];
         if (kind) kinds.add(kind);
+        const at = fact.at ? new Date(fact.at) : null;
+        if (at && !Number.isNaN(at.getTime()) && (!reportedAt || at < reportedAt)) reportedAt = at;
       }
     }
-    return { kinds: [...kinds] };
+    return { kinds: [...kinds], reportedAt };
   }
   const [card] = await scope.tx
-    .select({ id: exceptions.id })
+    .select({ id: exceptions.id, raisedAt: exceptions.raisedAt })
     .from(exceptions)
     .where(
       and(
@@ -167,7 +171,7 @@ export async function emergencyReadingOf(
       ),
     )
     .limit(1);
-  return card === undefined ? null : { kinds: [] };
+  return card === undefined ? null : { kinds: [], reportedAt: card.raisedAt };
 }
 
 /** Whether this checkout is one `by` opened (the automatic booking, or the landlord's Approve), rather than the customer. */
