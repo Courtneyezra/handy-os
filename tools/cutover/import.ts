@@ -12,7 +12,7 @@ import {
   recordOptOut,
   type Address,
 } from '@handy-os/identity';
-import { credit, debit, openingBalanceDueOn, postEntry } from '@handy-os/money';
+import { openingBalanceDueOn, recordOpeningInvoice } from '@handy-os/money';
 import { recordImportedQuote } from '@handy-os/quoting';
 import { importStandingDay, recordImportedBooking, setTypedDay, type SlotType } from '@handy-os/scheduling';
 import { setContractorProfile } from '@handy-os/orchestration';
@@ -874,56 +874,14 @@ export async function importSnapshot(
           .select({ customerPartyId: jobs.customerPartyId })
           .from(jobs)
           .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)));
-        const [last] = await scope.tx
-          .select({ n: sql<number>`coalesce(max(${invoices.number}), 0)::int` })
-          .from(invoices)
-          .where(eq(invoices.businessId, scope.businessId));
-        const invoiceId = stable(scope.businessId, `invoice:${r.id}`);
-        const dueOn = openingBalanceDueOn(cutoverDay, r.due_date ? ukDay(r.due_date) : null);
-        await scope.tx.insert(invoices).values({
-          id: invoiceId,
-          businessId: scope.businessId,
+        await recordOpeningInvoice(scope, {
+          invoiceId: stable(scope.businessId, `invoice:${r.id}`),
+          sourceId: r.id,
           jobId,
           customerPartyId: job!.customerPartyId,
-          number: (last?.n ?? 0) + 1,
-          lines: [
-            {
-              category: 'general_repairs',
-              kind: 'labour',
-              grossPence: balance,
-              vatRate: 'zero',
-              vatRateBps: 0,
-            },
-          ],
-          paymentOption: 'deposit_then_balance',
-          totalGrossPence: balance,
-          vatPence: 0,
-          dueOnAcceptancePence: 0,
-          cisInScope: false,
-          balanceDueOn: dueOn,
-          balancePresentedAt: options.cutoverAt,
-        });
-        await appendEvent(scope, {
-          type: 'invoice.issued',
-          actor: by,
-          subjectId: invoiceId,
-          payload: {
-            jobId,
-            paymentOption: 'deposit_then_balance',
-            totalGrossPence: balance,
-            vatPence: 0,
-            dueOnAcceptancePence: 0,
-            cisInScope: false,
-          },
-          idempotencyKey: `cutover:invoices:${r.id}`,
-        });
-        await postEntry(scope, {
-          kind: 'adjustment',
-          jobId,
-          occurredAt: options.cutoverAt,
-          by,
-          idempotencyKey: `cutover:opening:${r.id}`,
-          postings: [debit('accounts_receivable', balance), credit('owner_equity', balance)],
+          balancePence: balance,
+          dueOn: openingBalanceDueOn(cutoverDay, r.due_date ? ukDay(r.due_date) : null),
+          cutoverAt: options.cutoverAt,
         });
         return 'imported';
       });
