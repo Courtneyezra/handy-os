@@ -1,5 +1,6 @@
 /** Intent: HAO-876's plan asks the bench to score £ per handyman day, lone visits and drive minutes per job. */
 import { expect, it } from 'vitest';
+import { placeKey, type Drive } from './day-walk';
 import { noChanges, score, type Outcome, type Visit } from './score';
 
 const home = { latitude: 52.95, longitude: -1.15 };
@@ -35,6 +36,7 @@ it('scores a Monday of two jobs worked by hand', () => {
     visits: [visit('am', 0, 12_000), visit('pm', 1, 9_000)],
     homes: { Ash: home },
     readouts: {},
+    itineraries: {},
     vroomReads: 0,
     roadReads: 0,
   };
@@ -68,6 +70,7 @@ it('counts a gap fill unsafe when the day it joins runs on past the part told an
     visits: [{ ...visit('pm', 0, 12_000), minutes: 180, overrun: 2 }, visit('pm', 1, 9_000)],
     homes: { Ash: home },
     readouts: {},
+    itineraries: {},
     vroomReads: 0,
     roadReads: 0,
   };
@@ -99,6 +102,7 @@ it('drives a day believed at ten-minute legs on its forty-minute roads: both vis
     visits: [visit('am', 0, 12_000), visit('am', 1, 9_000)],
     homes: { Ash: home },
     readouts: {},
+    itineraries: {},
     vroomReads: 0,
     roadReads: 0,
   };
@@ -113,4 +117,53 @@ it('drives a day believed at ten-minute legs on its forty-minute roads: both vis
   const believed = score(outcome, { start: '2027-03-01', weeks: 4 }, { planned: () => 10, real: () => 10 });
   expect(believed.lateUnannounced).toBe(0);
   expect(believed['driveMinutesPerJob@1']).toBe(15);
+});
+
+// Intent (the road-times step, STRATEGY.md booking engine step 6): on the road table each day is
+// scored as the app itself planned it, in its visit order and on the drives it believed, not re-sorted
+// into booking order.
+it('walks a day in the order the app planned, on the drives it believed, against the real roads', () => {
+  const first = { latitude: 52.97, longitude: -1.12 };
+  const second = { latitude: 52.93, longitude: -1.18 };
+  const keys = [home, first, second].map(placeKey);
+  const outcome: Outcome = {
+    enquiries: 2,
+    booked: 2,
+    nobodyCouldTake: [],
+    heldForBen: [],
+    noDayInWindow: 0,
+    paidWithoutHandyman: 0,
+    daysToFirstDate: [],
+    movedAfterSickness: 0,
+    movedByCustomer: 0,
+    handedBackLate: 0,
+    problems: [],
+    unplacedJobs: [],
+    changes: noChanges(),
+    visits: [
+      { ...visit('am', 0, 12_000), place: first },
+      { ...visit('am', 1, 9_000), place: second },
+    ],
+    homes: { Ash: home },
+    itineraries: {
+      'Ash\n2027-03-01': {
+        order: [1, 0],
+        legs: keys.flatMap((from) =>
+          keys.flatMap((to): Array<[string, string, number]> =>
+            from === to ? [] : [[from, to, from === keys[2] && to === keys[1] ? 35 : 10]],
+          ),
+        ),
+      },
+    },
+    vroomReads: 0,
+    roadReads: 0,
+  };
+  // The app visits job 1 first, believing the drive on to job 0 takes 35 minutes and every other 10:
+  // leave 08:50, job 1 09:00 to 10:00, job 0 at 10:35. That road really takes 40, so job 0 is reached
+  // at 10:40, five minutes behind, too few to be a late nobody was told of; 10 + 40 + 10 = 60 minutes
+  // driven for two jobs. Believed at 10 minutes, job 0 would be 30 late; in booking order, 30 driven.
+  const real: Drive = (from, to) => (placeKey(from) === keys[2] && placeKey(to) === keys[1] ? 40 : 10);
+  const scores = score(outcome, { start: '2027-03-01', weeks: 4 }, { planned: null, real });
+  expect(scores.lateUnannounced).toBe(0);
+  expect(scores['driveMinutesPerJob@1']).toBe(30);
 });

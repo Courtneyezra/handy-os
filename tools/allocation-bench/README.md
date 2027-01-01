@@ -93,10 +93,12 @@ ratios, and include all cases, not only the cases the step changed. A miss remai
 
 `--roads http://127.0.0.1:5000` names our own road table (`deploy/osrm`). Every variant's days are
 then driven on the table's road times between the places' own coordinates, whatever the variant
-booked with, so a variant booked on the straight-line estimate meets the roads it did not see. The
-diary still believes the drive the app booked with: the estimate, or for a variant that books with
-the table, its whole minutes between one-kilometre cells. Without `--roads`, both are the estimate,
-as before.
+booked with, so a variant booked on the straight-line estimate meets the roads it did not see. Each
+day is believed as the app itself plans it: its visits in the order the handyman's Day last showed
+them, and each drive as the app's own drive reader gives it under the variant's strategy (the
+estimate, or the table for a variant that books with it). A day the app never showed is walked in
+booking order and counted in each seed's `daysOffPlan`. Without `--roads`, the belief and the drive
+are both the straight-line estimate in booking order, as before.
 
 With `--roads`, two more variants play: `as_built_roads`, today's rules with the table named, which
 must score exactly as `as_built` and send the table no request (the bench stops if it does), and

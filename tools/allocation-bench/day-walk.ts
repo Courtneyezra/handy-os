@@ -45,9 +45,39 @@ export interface WalkedVisit {
 export type Leg = (from: LatLng, to: LatLng, departs: number) => number;
 export type Drive = (from: LatLng, to: LatLng) => number;
 
-export function walkDay(home: LatLng, visits: readonly WalkVisit[], drive: Drive, leg: Leg = drive) {
+/** A place as a drive's legs name it. */
+export const placeKey = (place: LatLng) => `${place.latitude},${place.longitude}`;
+
+/** A drive read from its legs, each `[from, to, minutes]` between two places named by `placeKey`. */
+export function legsDrive(legs: ReadonlyArray<readonly [string, string, number]>): Drive {
+  const minutes = new Map(legs.map(([from, to, value]) => [`${from}>${to}`, value]));
+  return (from, to) => {
+    if (placeKey(from) === placeKey(to)) return 0;
+    const value = minutes.get(`${placeKey(from)}>${placeKey(to)}`);
+    if (value === undefined) throw new Error(`no drive is known from ${placeKey(from)} to ${placeKey(to)}`);
+    return value;
+  };
+}
+
+/**
+ * Walks the day's visits part by part. `order` is the app's own visit order, as job indexes, when the
+ * day is walked as the app plans it: within a part, a visit it shows goes in its place, and one it
+ * does not goes after those it does. Without it, a part's visits go in booking order.
+ */
+export function walkDay(
+  home: LatLng,
+  visits: readonly WalkVisit[],
+  drive: Drive,
+  leg: Leg = drive,
+  order?: readonly number[],
+) {
+  const position = (visit: WalkVisit) => {
+    const at = order ? order.indexOf(visit.jobIndex) : -1;
+    return at < 0 ? Number.MAX_SAFE_INTEGER : at;
+  };
   const ordered = [...visits].sort(
-    (a, b) => SLOT_HOURS[a.slot][0] - SLOT_HOURS[b.slot][0] || a.jobIndex - b.jobIndex,
+    (a, b) =>
+      SLOT_HOURS[a.slot][0] - SLOT_HOURS[b.slot][0] || position(a) - position(b) || a.jobIndex - b.jobIndex,
   );
   let driven = 0;
   let late = 0;

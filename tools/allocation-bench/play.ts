@@ -29,6 +29,7 @@ import { createFakeDocumentStore, createFakePaymentProvider } from '@handy-os/mo
 import {
   configuredVroom,
   confirmJobFile,
+  driveMinutes,
   prepareJobFile,
   recordFoundPrice,
   memoryObjectStore,
@@ -48,15 +49,23 @@ import {
   SLOT_HOLD_MINUTES,
   ukDay,
   ukInstant,
+  type LatLng,
 } from '@handy-os/scheduling';
 import { createWorker, queueHandlers } from '@handy-os/worker';
 import { BENCH_DISTRICTS } from '../bench/postcodes';
 import { clockWords, type ScenarioClock } from './clock';
 import { moneyReadout } from './readout';
 import { addDays, draws, weekdayOf, type Month, type PlayedJob } from './scenario';
-import { SLOT_HOURS, walkDay, type WalkVisit } from './day-walk';
+import { legsDrive, placeKey, SLOT_HOURS, walkDay, type Drive, type WalkVisit } from './day-walk';
 import type { Drives, TableWatch } from './road-table';
-import { LATE_REPORT_MINUTES, noChanges, type Cause, type Outcome, type Visit } from './score';
+import {
+  LATE_REPORT_MINUTES,
+  noChanges,
+  type Cause,
+  type Itinerary,
+  type Outcome,
+  type Visit,
+} from './score';
 import type { Variant } from './variants';
 
 const BENCH = systemActor('allocation-bench');
@@ -122,6 +131,7 @@ export async function playMonth(input: {
     visits: [],
     homes: {},
     readouts: {},
+    itineraries: {},
     vroomReads: 0,
     roadReads: 0,
   };
@@ -923,6 +933,51 @@ export async function playMonth(input: {
 
   /** What the handyman's Day showed each morning: the jobs on his list, by handyman and day. */
   const dayShown = new Map<string, Set<string>>();
+  /** The app's visit order of each handyman's day, as job indexes, as the handyman's Day last showed it. */
+  const dayOrder = new Map<string, number[]>();
+
+  /**
+   * What the app itself believes each drive of a day takes: its own drive reader over the handyman's home and
+   * the visits' places, under the month's strategy and road table. Only with a road table: without
+   * one the bench keeps the estimate it has always walked (`Drives`).
+   */
+  async function appLegs(home: LatLng, visits: readonly { jobIndex: number; place: LatLng }[]) {
+    const places = [
+      ...new Map(
+        [
+          { place: home, postcode: null },
+          ...visits.map((visit) => ({ place: visit.place, postcode: month.jobs[visit.jobIndex]!.postcode })),
+        ].map((entry) => [placeKey(entry.place), entry]),
+      ).values(),
+    ];
+    const read = await scoped((scope) =>
+      driveMinutes(
+        scope,
+        places.map((entry, i) => ({ id: String(i), postcode: entry.postcode, ...entry.place })),
+        { persist: false },
+      ),
+    );
+    return places.flatMap((from, i) =>
+      places.flatMap((to, j): Itinerary['legs'] => {
+        if (i === j) return [];
+        const minutes = read.minutes(String(i), String(j));
+        if (minutes === null)
+          throw new Error(`the app knows no drive from ${placeKey(from.place)} to ${placeKey(to.place)}`);
+        return [[placeKey(from.place), placeKey(to.place), minutes]];
+      }),
+    );
+  }
+
+  /** How a day is believed to run: the estimate in booking order, or the app's own order and drives. */
+  async function beliefOf(
+    name: string,
+    day: string,
+    visits: readonly WalkVisit[],
+  ): Promise<{ planned: Drive; order?: number[] }> {
+    const home = outcome.homes[name]!;
+    if (drives.planned) return { planned: await drives.planned([home, ...visits.map((v) => v.place)]) };
+    return { planned: legsDrive(await appLegs(home, visits)), order: dayOrder.get(`${name}\n${day}`) };
+  }
   const planned = new Set<string>();
   const earlyOffered = new Set<string>();
 
@@ -960,12 +1015,19 @@ export async function playMonth(input: {
         `${name}\n${view.day}`,
         new Set(view.stops.flatMap((stop) => (stop.jobId ? [stop.jobId] : []))),
       );
+      dayOrder.set(
+        `${name}\n${view.day}`,
+        view.stops.flatMap((stop) => {
+          const entry = stop.jobId ? booked.get(stop.jobId) : undefined;
+          return entry ? [entry.job.index] : [];
+        }),
+      );
     }
     if (!visits.length) return;
     const home = outcome.homes[name]!;
-    const places = [home, ...visits.map((visit) => visit.place)];
-    const real = await drives.real(places);
-    const { walked } = walkDay(home, visits, await drives.planned(places), real);
+    const real = await drives.real([home, ...visits.map((visit) => visit.place)]);
+    const belief = await beliefOf(name, day, visits);
+    const { walked } = walkDay(home, visits, belief.planned, real, belief.order);
     const jobOf = new Map([...booked.values()].map((entry) => [entry.job.index, entry]));
     walked.forEach((w, i) => {
       const entry = jobOf.get(w.visit.jobIndex)!;
@@ -1145,17 +1207,17 @@ export async function playMonth(input: {
             : [];
         });
         const home = outcome.homes[name]!;
-        const places = [home, ...visits.map((visit) => visit.place)];
-        const planned = await drives.planned(places);
-        const real = await drives.real(places);
-        const beforeWalk = walkDay(home, visits, planned, real).walked;
+        const real = await drives.real([home, ...visits.map((visit) => visit.place)]);
+        const belief = await beliefOf(name, day, visits);
+        const beforeWalk = walkDay(home, visits, belief.planned, real, belief.order).walked;
         const afterWalk = walkDay(
           home,
           visits.map((visit) =>
             visit.jobIndex === entry.job.index ? { ...visit, minutes: visit.minutes + found.minutes } : visit,
           ),
-          planned,
+          belief.planned,
           real,
+          belief.order,
         ).walked;
         const position = beforeWalk.findIndex((visit) => visit.visit.jobIndex === entry.job.index);
         changes.extraWindowsBroken += beforeWalk.slice(position + 1).filter((old, i) => {
@@ -1426,6 +1488,20 @@ export async function playMonth(input: {
     );
   }).length;
   await checkRecord();
+  // With a road table, each day is scored as the app planned it: its order as the handyman's Day last showed
+  // it, and its drives from the app's own reader over the places it ended with.
+  if (!drives.planned) {
+    const days = new Map<string, Visit[]>();
+    for (const visit of outcome.visits) {
+      const key = `${visit.handyman}\n${visit.day}`;
+      days.set(key, [...(days.get(key) ?? []), visit]);
+    }
+    for (const [key, visits] of days)
+      outcome.itineraries[key] = {
+        order: dayOrder.get(key) ?? null,
+        legs: await appLegs(outcome.homes[visits[0]!.handyman]!, visits),
+      };
+  }
   return outcome;
 
   // ------------------------------------------------------------ what was told and promised

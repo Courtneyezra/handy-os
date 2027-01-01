@@ -3,20 +3,22 @@
  * them from.
  *
  * Without a road table, the diary's belief and the van's real drive are both the app's straight-line
- * estimate, as the bench has always read them. With one (`--roads`, our own OSRM image), every
- * variant's days really run on the table's road times, asked at each place's own coordinates, so a
- * variant booked on the estimate meets the roads it did not see. A variant that books with the table
- * believes it much as the app reads it: whole minutes between one-kilometre cells, and the estimate
- * inside one cell. The app keys a drive by postcode sector and asks at one of its places' cells; the
- * bench sees only coordinates, so it asks at each place's own cell, a kilometre or so apart at most.
+ * estimate, walked in booking order, as the bench has always read them. With one (`--roads`, our own
+ * OSRM image), every variant's days really run on the table's road times, asked at each place's own
+ * coordinates, so a variant booked on the estimate meets the roads it did not see. The belief is then
+ * the app's own: each day in the order the app plans it, and each drive as the app's own reader gives
+ * it under the variant's strategy (the play reads both; `Itinerary` in score.ts).
  */
 import { estimateTravelTime } from '@handy-os/orchestration';
 import type { LatLng } from '@handy-os/scheduling';
-import type { Drive } from './day-walk';
+import { placeKey, type Drive } from './day-walk';
 
 export interface Drives {
-  /** What the diary believes each drive takes: the drive the app booked this variant with. */
-  planned(places: readonly LatLng[]): Promise<Drive>;
+  /**
+   * What the diary believes each drive takes, with no road table: the estimate, in booking order.
+   * Null with a road table, where each day is believed as the app plans it.
+   */
+  planned: ((places: readonly LatLng[]) => Promise<Drive>) | null;
   /** What each drive really takes, before traffic. */
   real(places: readonly LatLng[]): Promise<Drive>;
 }
@@ -26,21 +28,15 @@ const benchFetch = globalThis.fetch.bind(globalThis);
 /** OSRM answers a table of up to 100 places a side (`--max-table-size` in deploy/osrm); blocks of 50 keep a request to 100. */
 const BLOCK = 50;
 
-const keyOf = (p: LatLng) => `${p.latitude},${p.longitude}`;
-const uniqueOf = (places: readonly LatLng[]) => [...new Map(places.map((p) => [keyOf(p), p])).values()];
-/** The app's cell (packages/orchestration/src/travel.ts): two decimal places, about a kilometre. */
-const cellOf = (p: LatLng): LatLng => ({
-  latitude: Math.round(p.latitude * 100) / 100,
-  longitude: Math.round(p.longitude * 100) / 100,
-});
+const uniqueOf = (places: readonly LatLng[]) => [...new Map(places.map((p) => [placeKey(p), p])).values()];
 
 function lookup(unique: readonly LatLng[], minutes: ReadonlyArray<ReadonlyArray<number>>): Drive {
-  const at = new Map(unique.map((p, i) => [keyOf(p), i]));
+  const at = new Map(unique.map((p, i) => [placeKey(p), i]));
   return (from, to) => {
-    const row = at.get(keyOf(from));
-    const column = at.get(keyOf(to));
+    const row = at.get(placeKey(from));
+    const column = at.get(placeKey(to));
     if (row === undefined || column === undefined)
-      throw new Error(`no drive was read for ${keyOf(from)} to ${keyOf(to)}`);
+      throw new Error(`no drive was read for ${placeKey(from)} to ${placeKey(to)}`);
     return minutes[row]![column]!;
   };
 }
@@ -76,7 +72,7 @@ async function tableSeconds(base: string, places: readonly LatLng[]): Promise<nu
         row.forEach((value, j) => {
           if (value === null)
             throw new Error(
-              `the road table knows no road from ${keyOf(sources[i]!)} to ${keyOf(destinations[j]!)}`,
+              `the road table knows no road from ${placeKey(sources[i]!)} to ${placeKey(destinations[j]!)}`,
             );
           seconds[from + i]![to + j] = value;
         }),
@@ -96,29 +92,10 @@ export async function roadDrive(base: string, places: readonly LatLng[]): Promis
   );
 }
 
-/** The table as the app reads it: asked in cells, whole minutes, and the estimate inside one cell. */
-export async function cellRoadDrive(base: string, places: readonly LatLng[]): Promise<Drive> {
-  const unique = uniqueOf(places);
-  const cells = uniqueOf(unique.map(cellOf));
-  const road = lookup(
-    cells,
-    (await tableSeconds(base, cells)).map((row) => row.map((value) => Math.round(value / 60))),
-  );
-  const estimate = await estimateDrive(unique);
-  return (from, to) => {
-    const a = cellOf(from);
-    const b = cellOf(to);
-    return keyOf(a) === keyOf(b) ? estimate(from, to) : road(a, b);
-  };
-}
-
 /** The drives a variant's month is read with: see the file's head. */
-export function benchDrives(roads: string | undefined, booksWithRoads: boolean): Drives {
+export function benchDrives(roads: string | undefined): Drives {
   if (!roads) return { planned: estimateDrive, real: estimateDrive };
-  return {
-    planned: (places) => (booksWithRoads ? cellRoadDrive(roads, places) : estimateDrive(places)),
-    real: (places) => roadDrive(roads, places),
-  };
+  return { planned: null, real: (places) => roadDrive(roads, places) };
 }
 
 /** What the app asked of a road table while a month played: requests, those answered, and those that failed. */
