@@ -153,6 +153,17 @@ describe('the quoted split’s prompt', () => {
     expect(quotedStanding().length).toBeLessThan(LEAD_SYSTEM.length - 12_000);
   });
 
+  it('leaves out the two pre-quote choice sentences and keeps the rest of the answer-first paragraph', () => {
+    const answer = quotedStanding()
+      .split('\n\n')
+      .find((p) => p.startsWith('Answer what they said first. '))!;
+    expect(answer).not.toContain('Before their quote, when they ask which of two ways');
+    expect(answer).not.toContain('supply_both_ways_');
+    expect(answer).toContain('A customer pressing for their price');
+    expect(answer).toContain('A discount or a lower price asked for (haggling)');
+    expect(LEAD_SYSTEM).toContain('supply_both_ways_<material>');
+  });
+
   it('keeps HAO-1113’s approved roster of ten skills as reminders, without growth, and marks the unbuilt ones', () => {
     expect(skillList().split('\n').slice(1)).toEqual([
       '- scoping: chat_scoping, ready, not_serviceable',

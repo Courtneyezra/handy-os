@@ -47,6 +47,20 @@ const SENT_RULE_HEAD = 'Their quote, once it goes. ';
 const SENT_RULE_FROM = 'Once a quote has been sent to them it is theirs:';
 const SENT_RULE_TO = 'read the link with read_quote.';
 
+/**
+ * Two sentences of "Answer what they said first" that serve a case not yet quoted: they tell the
+ * model to record a supply choice and to say a choice waits for the quote, which a quoted case
+ * already has. Each is cut by its first and last words and must be found once.
+ */
+const ANSWER_HEAD = 'Answer what they said first. ';
+const PRE_QUOTE_CUTS: readonly (readonly [from: string, to: string])[] = [
+
+  [
+    'Who supplies a material that depends on our price',
+    'never ask who supplies again unless they raise it. ',
+  ],
+];
+
 /** The slice of a standing paragraph from one marker through another, or a loud failure when the text has moved. */
 function carried(paragraph: string, from: string, to: string): string {
   const start = paragraph.indexOf(from);
@@ -68,6 +82,11 @@ function standingForQuoted(): string {
   const ordered = [...kept.slice(0, at + 1), callRule, ...kept.slice(at + 1)];
   return ordered
     .map((p) => (sentHead(p) ? `${SENT_RULE_HEAD}${carried(p, SENT_RULE_FROM, SENT_RULE_TO)}` : p))
+    .map((p) =>
+      p.startsWith(ANSWER_HEAD)
+        ? PRE_QUOTE_CUTS.reduce((q, [from, to]) => q.replace(carried(q, from, to), ''), p)
+        : p,
+    )
     .join('\n\n');
 }
 
