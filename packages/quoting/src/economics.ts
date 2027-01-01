@@ -321,9 +321,10 @@ export function contributionBasis(context: EconomicsContext, choice: EconomicsCh
       ? [...paid.receiptsPence, Math.max(0, total - receivedPence)]
       : [plan!.dueOnAcceptancePence, plan!.balancePence]
   ).filter((n) => n > 0);
-  // Paid more than the lines now come to (work taken off a paid job): the difference is the
-  // customer's to have back, so VAT is due only on what is kept, taken off the latest receipts
-  // first. The provider keeps its fee on every payment it took, so fees stay on `chargesPence`.
+  // Paid more than the lines now come to (work taken off a paid job): the forecast counts the
+  // difference as handed back, so VAT is due only on what is kept, by convention trimmed from the
+  // latest receipts. It posts nothing: a refund is Ben's, and money reverses its VAT in proportion.
+  // The provider keeps its fee on every payment it took, so fees stay on `chargesPence`.
   const sales = contributionSales(
     chargedLines,
     context.accounting,

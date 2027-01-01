@@ -145,7 +145,7 @@ describe('final quote economics', () => {
   it('owes VAT only on what is kept when more was paid than a revision comes to, and keeps every receipt’s fee', async () => {
     const paidInvoice = {
       paymentOption: 'deposit_then_balance' as const,
-      receiptsPence: [3000, 12_000],
+      receiptsPence: [3100, 12_000],
       feeLines: [],
     };
     const revised = [{ ...lines[0]!, labourPence: 10_000, vatRateBps: 2000 }];
@@ -159,10 +159,11 @@ describe('final quote economics', () => {
     );
     expect(result.base).toMatchObject({
       grossPence: 10_000,
-      vatDuePence: 1650,
-      netSalesPence: 8350,
-      chargesPence: [3000, 12_000],
-      costs: { providerFeesPence: 265 },
+      // Kept as 3,100p and 6,900p, each rounded up at 16.5%: one 10,000p receipt would owe 1,650p.
+      vatDuePence: 1651,
+      netSalesPence: 8349,
+      chargesPence: [3100, 12_000],
+      costs: { providerFeesPence: 267 },
     });
     const unregistered = contributionBasis(
       { ...context, paidInvoice },

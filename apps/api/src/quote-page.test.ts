@@ -3731,16 +3731,40 @@ describe('extra work found on site, answered on the quote page', () => {
       now: () => now,
       onError: (error) => errors.push(error),
     });
-    for (let press = 0; press < 2; press += 1) {
-      const refused = await telling(
+    const accept = () =>
+      telling(
         new Request(`${API}${path('acceptExtraWork', token)}`, {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ extraWorkId: found.extraWorkId }),
         }),
       );
-      expect([refused.status, await refused.json()]).toEqual([409, { error: 'below_paid' }]);
-    }
+    const cards = () =>
+      t.admin<{ id: string; context: unknown }>(
+        `select id, context from exceptions where job_id = $1 and kind = 'below_paid'`,
+        [jobId],
+      );
+
+    const refused = await accept();
+    expect([refused.status, await refused.json()]).toEqual([409, { error: 'below_paid' }]);
+    const raised = await cards();
+    expect(raised).toEqual([
+      {
+        id: expect.any(String) as string,
+        context: { proposedTotalPence: before.extraWork!.totalPence, paidPence: before.booking!.paidPence },
+      },
+    ]);
+    expect((await exceptionsOf(jobId)).filter((item) => item.kind === 'below_paid')).toEqual([
+      expect.objectContaining({
+        kind: 'below_paid',
+        proposedTotalPence: before.extraWork!.totalPence,
+        paidPence: before.booking!.paidPence,
+      }),
+    ]);
+
+    const again = await accept();
+    expect([again.status, await again.json()]).toEqual([409, { error: 'below_paid' }]);
+    expect(await cards()).toEqual(raised);
 
     expect(await one(`select status from extra_work where id = $1`, [found.extraWorkId])).toEqual({
       status: 'proposed',
@@ -3749,18 +3773,6 @@ describe('extra work found on site, answered on the quote page', () => {
       status: 'offered',
     });
     expect(await invoiced()).toEqual(invoiceBefore);
-    expect((await exceptionsOf(jobId)).filter((item) => item.kind === 'below_paid')).toEqual([
-      expect.objectContaining({
-        kind: 'below_paid',
-        proposedTotalPence: before.extraWork!.totalPence,
-        paidPence: before.booking!.paidPence,
-      }),
-    ]);
-    expect(
-      await one(`select count(*)::int as n from exceptions where job_id = $1 and kind = 'below_paid'`, [
-        jobId,
-      ]),
-    ).toEqual({ n: 1 });
     expect((await page(token)).extraWork?.extraWorkId).toBe(found.extraWorkId);
     expect(errors).toEqual([]);
   });
