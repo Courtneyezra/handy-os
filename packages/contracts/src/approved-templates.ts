@@ -1,12 +1,13 @@
 import { CANCELLATION_PERIOD_WORDS } from './api';
 import { LANDLORD_NOTICE_COPY } from './landlord-notice-templates';
+import { TEAM_TEMPLATE_COPY } from './team';
 /** Approved Twilio Content API text templates, verified 8 October 2026.
  * Business settings override ContentSids; sample personal values are deliberately excluded.
  */
 /**
  * What a numbered variable holds. A missing name, job or time reads as a neutral word ("there",
  * "your job", "shortly"); a missing link, handyman, visit day, arrival window, list of working
- * days or amount refuses the send,
+ * days, amount, list of papers, count or tally of feedback refuses the send,
  * because there is no honest stand-in for any of them.
  */
 export type TemplateVariableKind =
@@ -20,7 +21,10 @@ export type TemplateVariableKind =
   | 'days'
   | 'landlord'
   | 'address'
-  | 'amount';
+  | 'amount'
+  | 'papers'
+  | 'count'
+  | 'feedback';
 
 export interface ApprovedTemplate {
   id: string;
@@ -408,6 +412,9 @@ export const QUOTE_REMINDER_TEMPLATE = 'quote_reminder_day3_v1';
  *   service_balance_alarm_v1 the owner and Ben are told the Twilio or Deepgram balance is low, worded as
  *                            an account alert like credit_alarm_v2
  *   credit_alarm_v1          retired: Meta filed it as marketing and would not deliver it (7 Dec 2026)
+ *   team_paperwork_ask_v1    the team skill asks a handyman for an insurance certificate or Gas Safe
+ *                            card that is missing or ending (`TEAM_TEMPLATE_COPY`)
+ *   team_feedback_v1         the team skill tells a handyman his counts from his last 90 days
  *
  * Each utility line is sent only while the customer's WhatsApp window is shut: inside it, the same
  * meaning goes as free text (the call bridge: the captain, 23 Oct 2026; the photo ask: the handyman's
@@ -426,6 +433,7 @@ export const PROPOSED_TEMPLATES: Readonly<
   >
 > = {
   ...LANDLORD_NOTICE_COPY,
+  ...TEAM_TEMPLATE_COPY,
   [POST_CALL_QUOTE_TEMPLATE]: {
     body: 'Hi {{1}}, thanks for calling about {{2}}. If there is anything else you want to ask or change, reply to this message and we will pick it up from there.',
     category: 'utility',

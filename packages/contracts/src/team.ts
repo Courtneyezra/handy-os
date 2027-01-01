@@ -12,6 +12,7 @@
  * withholds pay and never rates a person from words a customer wrote. Pure: the clock that acts on
  * it is the worker's `team.ts` and the readers are `@handy-os/orchestration`'s `team-skill.ts`.
  */
+import type { TemplateVariableKind } from './approved-templates';
 
 /** The papers a status is kept for. `gas_safe` is listed only for a handyman who holds a card. */
 export const PAPERWORK_ITEMS = ['insurance', 'gas_safe', 'tax_profile', 'cis'] as const;
@@ -134,17 +135,59 @@ export function nextPaperworkStep(
 }
 
 const PAPER_WORDS: Record<(typeof PAPERWORK_HE_SENDS)[number], string> = {
-  insurance: 'your insurance certificate',
-  gas_safe: 'your Gas Safe card',
+  insurance: 'insurance certificate',
+  gas_safe: 'Gas Safe card',
 };
 
-/** The fixed line asking for a paper. It names what is needed and promises nothing about work. */
-export function paperworkAskWords(firstName: string | null, items: readonly PaperworkItem[]): string {
+/**
+ * The two lines as WhatsApp utility templates (`PROPOSED_TEMPLATES`), for a handyman whose 24-hour
+ * window has shut; inside it the same words go as free text, rendered from the same body. Meta
+ * approves the words exactly, so each body reads true for one paper or two, for a paper that is
+ * missing as well as one that is ending, and for every count; a change to the words takes a new name.
+ */
+export const TEAM_PAPERWORK_ASK_TEMPLATE = 'team_paperwork_ask_v1';
+export const TEAM_FEEDBACK_TEMPLATE = 'team_feedback_v1';
+
+export const TEAM_TEMPLATE_COPY: Readonly<
+  Record<
+    string,
+    {
+      body: string;
+      category: 'utility';
+      variables: Readonly<Record<string, TemplateVariableKind>>;
+    }
+  >
+> = {
+  [TEAM_PAPERWORK_ASK_TEMPLATE]: {
+    body: "Hi {{1}}, it's Handy Services. We need an up-to-date copy of your {{2}} for your file. Please reply here with a photo and Ben will check what you send.",
+    category: 'utility',
+    variables: { '1': 'name', '2': 'papers' },
+  },
+  [TEAM_FEEDBACK_TEMPLATE]: {
+    body: `Hi {{1}}, it's Handy Services with your feedback from the last ${TEAM_TIMING.scoreWindowDays} days. You completed {{2}} jobs: {{3}}. Reply here if you want to talk any of it through.`,
+    category: 'utility',
+    variables: { '1': 'name', '2': 'count', '3': 'feedback' },
+  },
+};
+
+const rendered = (template: string, variables: Readonly<Record<string, string>>) =>
+  TEAM_TEMPLATE_COPY[template]!.body.replace(/\{\{(\d+)\}\}/g, (_, slot: string) => variables[slot]!);
+
+/** The ask's numbered variables: his first name and the papers, in the register's order. */
+export function paperworkAskVariables(
+  firstName: string | null,
+  items: readonly PaperworkItem[],
+): Record<string, string> {
   const wanted = items
     .filter((item): item is (typeof PAPERWORK_HE_SENDS)[number] => item in PAPER_WORDS)
     .map((item) => PAPER_WORDS[item]);
   const list = wanted.length > 1 ? `${wanted.slice(0, -1).join(', ')} and ${wanted.at(-1)}` : wanted[0]!;
-  return `Hi ${firstName ?? 'there'}, it's Handy Services. We need ${list} up to date on your file, which is ending or has ended. Please send a photo of it here and Ben will check it.`;
+  return { '1': firstName ?? 'there', '2': list };
+}
+
+/** The fixed line asking for a paper. It names what is needed and promises nothing about work. */
+export function paperworkAskWords(firstName: string | null, items: readonly PaperworkItem[]): string {
+  return rendered(TEAM_PAPERWORK_ASK_TEMPLATE, paperworkAskVariables(firstName, items));
 }
 
 /** What a quality score is read from: counted from the record in the score window, never a customer's words. */
@@ -202,18 +245,18 @@ export function nextQualityStep(
   return null;
 }
 
-/**
- * The fixed line of feedback: the counts from his last jobs and what they mean, in the business's voice.
- * It names no customer and no wording, and says nothing about pay or future work.
- */
-export function feedbackWords(firstName: string | null, facts: QualityFacts, band: QualityBand): string {
-  const hello = `Hi ${firstName ?? 'there'}, it's Handy Services with your feedback from the last ${TEAM_TIMING.scoreWindowDays} days.`;
-  const counts = `You completed ${facts.jobs} jobs: ${facts.happy} customers signed off happy${
+/** The feedback's numbered variables: his first name, his jobs, and what customers said of them. */
+export function feedbackVariables(firstName: string | null, facts: QualityFacts): Record<string, string> {
+  const said = `${facts.happy} customer${facts.happy === 1 ? '' : 's'} signed off happy${
     facts.notHappy ? `, ${facts.notHappy} not happy` : ''
-  }${facts.complaints ? `, and ${facts.complaints} complaint${facts.complaints === 1 ? '' : 's'} came in` : ''}.`;
-  const close =
-    band === 'strong'
-      ? 'Thank you, that is a strong run.'
-      : 'Reply here if you want to talk any of it through.';
-  return `${hello} ${counts} ${close}`;
+  }${facts.complaints ? `, and ${facts.complaints} complaint${facts.complaints === 1 ? '' : 's'} came in` : ''}`;
+  return { '1': firstName ?? 'there', '2': String(facts.jobs), '3': said };
+}
+
+/**
+ * The fixed line of feedback: the counts from his last jobs, in the business's voice. It names no
+ * customer and no wording, and says nothing about pay or future work.
+ */
+export function feedbackWords(firstName: string | null, facts: QualityFacts): string {
+  return rendered(TEAM_FEEDBACK_TEMPLATE, feedbackVariables(firstName, facts));
 }
