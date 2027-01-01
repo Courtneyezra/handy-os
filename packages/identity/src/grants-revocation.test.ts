@@ -77,14 +77,17 @@ it('a revocation that arrives while a command holds the grant waits until the co
     revoked = true;
     return result;
   });
-  // Until the revocation is seen waiting on the command's lock, or lands without waiting.
-  const deadline = Date.now() + 10_000;
-  while (!revoked && (await sessionsWaitingOnALock()) === 0 && Date.now() < deadline)
-    await new Promise((resolve) => setTimeout(resolve, 20));
-  expect(revoked, 'the revocation landed while the command still acted under the grant').toBe(false);
-  expect(await sessionsWaitingOnALock()).toBeGreaterThan(0);
-
-  release();
+  try {
+    // Until the revocation is seen waiting on the command's lock, or lands without waiting.
+    const deadline = Date.now() + 10_000;
+    while (!revoked && (await sessionsWaitingOnALock()) === 0 && Date.now() < deadline)
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(revoked, 'the revocation landed while the command still acted under the grant').toBe(false);
+    expect(await sessionsWaitingOnALock()).toBeGreaterThan(0);
+  } finally {
+    // A failed reading still ends the command's transaction, so the file's connections close.
+    release();
+  }
   expect(await acting).toBe(grantId);
   expect(await revoking).toEqual({ revoked: true, version: 2 });
 });
