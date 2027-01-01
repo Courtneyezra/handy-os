@@ -236,13 +236,12 @@ function saveChat(now = false) {
     now,
   );
 }
-const database = await startBenchDatabase(async () =>
-  PERSIST
-    ? benchPostgres('handy_bench')
-    : PLAYGROUND
-      ? playgroundPostgres(process.env.BENCH_POSTGRES_URL)
-      : realPostgres('handy_bench'),
-);
+// The playground's database installs its own stop handlers first, which startBenchDatabase would remove.
+const database = PLAYGROUND
+  ? await playgroundPostgres(process.env.BENCH_POSTGRES_URL)
+  : await startBenchDatabase(async () =>
+      PERSIST ? benchPostgres('handy_bench') : realPostgres('handy_bench'),
+    );
 const kept = PERSIST && !(database as { fresh?: boolean }).fresh ? chat.load() : null;
 if (PERSIST && !(database as { fresh?: boolean }).fresh && !kept)
   throw new Error(`a kept database without its chat record: remove ${DATA_DIR} to start afresh`);
@@ -619,6 +618,9 @@ const handleBench = async (request: Request): Promise<Response> => {
         // The launcher is ready only when it hears its own launch id, never another process's answer.
         launch: process.env.BENCH_LAUNCH_ID ?? null,
       });
+    // Scripted journeys are not part of the playground: the routes that play, list and export them answer 404.
+    if (PLAYGROUND && p.startsWith('/__bench/journeys'))
+      return Response.json({ error: 'scripted journeys are not in the playground' }, { status: 404 });
     if (p === '/__bench/journeys/export') {
       const journey = journeys.get(url.searchParams.get('id') ?? '');
       const inspection = journey?.paths[Number(url.searchParams.get('path') ?? 0)]?.inspection;

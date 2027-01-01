@@ -1,5 +1,5 @@
 /** The playground's rules, from the captain's acceptance list for the private playground (HAO-1855 plan). */
-import { execFileSync, spawn } from 'node:child_process';
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import {
   existsSync,
   mkdirSync,
@@ -42,6 +42,15 @@ const git = (cwd: string, ...args: string[]) =>
     cwd,
     encoding: 'utf8',
   }).trim();
+/** Ends what is left of a run's process group, and never a group whose process has already exited: its number may be another's. */
+const killGroup = (child: ChildProcess) => {
+  if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null) return;
+  try {
+    process.kill(-child.pid, 'SIGKILL');
+  } catch {
+    // already gone
+  }
+};
 const made: string[] = [];
 const tmp = () => {
   const folder = mkdtempSync(join(tmpdir(), 'playground-'));
@@ -182,7 +191,7 @@ describe('who may reach the playground', () => {
 });
 
 describe('the real launcher, started and stopped', () => {
-  it('builds the current checkout without touching it, serves its page and commit, plays one scripted turn, adds an invented customer, refuses a second playground, and frees its port on stop', async () => {
+  it('builds the current checkout without touching it, serves its page and commit, adds an invented customer, refuses a second playground, and frees its port on stop', async () => {
     const dir = tmp();
     const root = resolve(import.meta.dirname, '..', '..');
     const commit = git(root, 'rev-parse', 'HEAD');
@@ -224,16 +233,8 @@ describe('the real launcher, started and stopped', () => {
         playground: { commit: string; ref: string };
       };
       expect(state.playground).toEqual(expect.objectContaining({ commit, ref: branch, modified }));
-      const { scenarios } = (await (await fetch(`${origin}/__bench/journeys`)).json()) as {
-        scenarios: { id: string }[];
-      };
-      const turn = await fetch(`${origin}/__bench/journeys/run`, {
-        method: 'POST',
-        headers: { origin, 'content-type': 'application/json' },
-        body: JSON.stringify({ id: scenarios[0]!.id }),
-      });
-      expect(turn.status).toBe(200);
-      expect(((await turn.json()) as { paths: unknown[] }).paths.length).toBeGreaterThan(0);
+      // Scripted journeys are not in the playground.
+      expect((await fetch(`${origin}/__bench/journeys`)).status).toBe(404);
       const added = await fetch(`${origin}/__bench/new-customer`, { method: 'POST', headers: { origin } });
       const { phone } = (await added.json()) as { phone: string };
       expect(phone).toMatch(/^\+447700900\d{3}$/);
@@ -253,11 +254,7 @@ describe('the real launcher, started and stopped', () => {
       expect(git(root, 'status', '--porcelain')).toBe(before);
       expect(git(root, 'rev-parse', 'HEAD')).toBe(commit);
     } finally {
-      try {
-        process.kill(-child.pid!, 'SIGKILL');
-      } catch {
-        // already gone
-      }
+      killGroup(child);
     }
   }, 1_500_000);
 });
@@ -287,11 +284,7 @@ describe('the launcher without its own server', () => {
       expect(output.join('')).not.toMatch(/playground: .* at [0-9a-f]{9}/);
     } finally {
       decoy.close();
-      try {
-        process.kill(-child.pid!, 'SIGKILL');
-      } catch {
-        // already gone
-      }
+      killGroup(child);
     }
   }, 600_000);
 });
@@ -375,7 +368,7 @@ describe('the launcher before anything exists', () => {
       expect(await new Promise((done) => second.on('exit', done))).toBe(75);
       expect(readdirSync(home)).toEqual(['.handy-playground.lock']);
     } finally {
-      process.kill(-holder.pid!, 'SIGKILL');
+      killGroup(holder);
     }
   });
   it('hands the server an environment with no credential of the caller, and what it needs', async () => {
@@ -488,11 +481,7 @@ describe('the launcher before anything exists', () => {
       expect(final.GITHUB_TOKEN).toBeUndefined();
     } finally {
       decoy.close();
-      try {
-        process.kill(-child.pid!, 'SIGKILL');
-      } catch {
-        // already gone
-      }
+      killGroup(child);
     }
   }, 600_000);
 
@@ -562,11 +551,7 @@ describe('the launcher before anything exists', () => {
         await client.end();
       }
     } finally {
-      try {
-        process.kill(-child.pid!, 'SIGKILL');
-      } catch {
-        // already gone
-      }
+      killGroup(child);
     }
   }, 900_000);
 });

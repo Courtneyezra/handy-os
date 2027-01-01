@@ -74,10 +74,10 @@ try {
     `playground: ${ref} at ${commit.slice(0, 9)}${modified ? ' with local changes' : ''} on http://${host}:${port}/chat/`,
   );
 } catch (error) {
-  // Before the server has its stop handler nothing else will close the database, so the one cleanup runs here; after it, that handler's own drain does.
+  // The database's own start handler is the one SIGTERM listener before the server has its stop handler: nothing else will drop the database then, so the one cleanup runs here; after it, the server's drain does.
   console.error(`playground: ${error instanceof Error ? error.message : String(error)}`);
   process.exitCode = 1;
-  if (process.listenerCount('SIGTERM') === 0) {
+  if (process.listenerCount('SIGTERM') <= 1) {
     await cleanupPlayground().catch(() => undefined);
     process.exit(1);
   }
