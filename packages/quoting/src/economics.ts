@@ -21,10 +21,12 @@ import {
 } from '@handy-os/domain';
 import {
   allocate,
+  chargedAgainstInvoice,
   contributionSales,
   contractorContributionCost,
   getContractorTaxProfile,
   jobWithinCis,
+  linesTakenOffByHand,
   loadPaymentTerms,
   loadPaidCheckout,
   type CheckoutRow,
@@ -32,6 +34,7 @@ import {
   paymentPlan,
   pricedLinesOfQuote,
   type PaymentTerms,
+  type TakenOffLine,
   type VatAccounting,
   type QuotedLine,
 } from '@handy-os/money';
@@ -113,7 +116,10 @@ export interface EconomicsContext {
   paidInvoice?: {
     paymentOption: PaymentOption;
     receiptsPence: readonly number[];
-    feeLines: readonly PricedLine[];
+    /** The invoice's lines as they stand, fees and lines staff added outside the quote among them. */
+    lines: readonly PricedLine[];
+    /** The lines of the quote staff took off the invoice by hand, which a revision does not charge again. */
+    takenOff: readonly TakenOffLine[];
   };
   businessId?: string;
   jobId?: string;
@@ -284,7 +290,8 @@ export async function loadEconomicsContext(
     paidInvoice = {
       paymentOption: paid.paymentOption,
       receiptsPence: receipts.map((receipt) => receipt.amountPence),
-      feeLines: invoice!.lines.filter((line) => line.kind === 'fee'),
+      lines: invoice!.lines,
+      takenOff: await linesTakenOffByHand(scope, paid.invoiceId),
     };
   }
   const profile = partyId ? await getContractorTaxProfile(scope, partyId) : null;
@@ -313,7 +320,10 @@ export async function loadEconomicsContext(
 export function contributionBasis(context: EconomicsContext, choice: EconomicsChoice): ContributionBasis {
   const paid = context.paidInvoice;
   const plan = paid ? null : paymentPlan(choice.chargedLines, choice.paymentOption, choice.terms);
-  const chargedLines = paid ? [...choice.chargedLines, ...paid.feeLines] : plan!.lines;
+  // A revision of a paid job charges what its invoice will once the customer accepts it.
+  const chargedLines = paid
+    ? chargedAgainstInvoice(choice.chargedLines, paid.lines, paid.takenOff)
+    : plan!.lines;
   const total = chargedLines.reduce((sum, line) => sum + line.grossPence, 0);
   const receivedPence = paid ? paid.receiptsPence.reduce((sum, amount) => sum + amount, 0) : 0;
   const chargesPence = (

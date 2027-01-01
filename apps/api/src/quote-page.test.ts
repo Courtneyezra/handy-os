@@ -4462,7 +4462,8 @@ describe('the welcome gift', () => {
           expect(context.paidInvoice).toMatchObject({
             paymentOption,
             receiptsPence: [started.amountPence],
-            feeLines: [],
+            lines: invoice!.lines,
+            takenOff: [],
           });
           expect(economics.agreedContractorPayPence).toBe(expected);
           expect(economics.chargesPence).toEqual(

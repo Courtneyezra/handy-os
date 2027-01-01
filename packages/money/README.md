@@ -576,7 +576,9 @@ in the app, the customer agreed a charge outside a quote, or its balance came ov
   quote and the handyman's agreed pay as they were; refused once the balance is presented. The line
   is marked `outsideQuote`, so an extra-work quote accepted later (`extendInvoice`), which prices the
   invoice again from that quote, keeps it as it keeps fees. `invoiceAgainstQuotePence` counts both,
-  less the lines taken off, when the customer's page and the desk state the invoice from the quote.
+  less the lines taken off, when the customer's page and the desk state the invoice from the quote,
+  and the margin check of a paid job's revision (`contributionBasis`, in quoting) judges the same
+  lines.
 - **A fix made once.** A line added or taken off again exactly as before (the same place and amount
   on an invoice of as many lines) is refused with `MoneyRuleError`, changing nothing: its event's
   key names that change, and the record holds it once.

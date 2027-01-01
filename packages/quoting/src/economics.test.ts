@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { paymentTermsOf } from '@handy-os/money';
+import { paymentTermsOf, pricedLine } from '@handy-os/money';
 import { TraceCollector, withTrace } from '@handy-os/telemetry';
 import { DEFAULT_FLEX_CONFIG } from './quote-agent-settings';
 import { flexOptionsFor } from './flex-options';
@@ -79,7 +79,7 @@ describe('final quote economics', () => {
     const paid = {
       ...context,
       payRateCard: { hourlyPence: 11_000 },
-      paidInvoice: { paymentOption: 'pay_in_full' as const, receiptsPence: [9500], feeLines: [] },
+      paidInvoice: { paymentOption: 'pay_in_full' as const, receiptsPence: [9500], lines: [], takenOff: [] },
     };
     const result = await prepareEconomics(paid, revised, options, paymentTermsOf(30, 5), true);
     expect(result.outcomes).toHaveLength(1);
@@ -107,7 +107,7 @@ describe('final quote economics', () => {
     const paidInvoice = {
       paymentOption: 'deposit_then_balance' as const,
       receiptsPence: [3000, 2000],
-      feeLines: [
+      lines: [
         {
           category: 'reschedule_fee' as const,
           kind: 'fee' as const,
@@ -116,6 +116,7 @@ describe('final quote economics', () => {
           vatRateBps: 0,
         },
       ],
+      takenOff: [],
     };
     const revised = [{ ...lines[0]!, labourPence: 14_500 }];
     const result = await prepareEconomics(
@@ -142,11 +143,30 @@ describe('final quote economics', () => {
     expect(settled.base.costs.providerFeesPence).toBe(265);
   });
 
+  it('charges a paid revision the lines staff added to the invoice by hand, and not those they took off', () => {
+    // Intent: accepted extra work reprices the invoice keeping staff's hand fixes (packages/money/README.md,
+    // "Staff fixes"), so its margin is judged on that invoice, not on the quote alone.
+    const quoted = [
+      pricedLine('general_repairs', 'labour', 10_000),
+      pricedLine('curtain_blind_fitting', 'labour', 5000),
+    ];
+    const secondVisit = { ...pricedLine('general_repairs', 'labour', 2500), outsideQuote: true as const };
+    const paidInvoice = {
+      paymentOption: 'deposit_then_balance' as const,
+      receiptsPence: [3000],
+      lines: [quoted[0]!, secondVisit],
+      takenOff: [{ category: 'curtain_blind_fitting' as const, kind: 'labour' as const, grossPence: 5000 }],
+    };
+    const basis = contributionBasis({ ...context, paidInvoice }, { ...choice(15_000), chargedLines: quoted });
+    expect(basis).toMatchObject({ grossPence: 12_500, chargesPence: [3000, 9500] });
+  });
+
   it('owes VAT only on what is kept when more was paid than a revision comes to, and keeps every receipt’s fee', async () => {
     const paidInvoice = {
       paymentOption: 'deposit_then_balance' as const,
       receiptsPence: [3100, 12_000],
-      feeLines: [],
+      lines: [],
+      takenOff: [],
     };
     const revised = [{ ...lines[0]!, labourPence: 10_000, vatRateBps: 2000 }];
     const flatRate = { scheme: 'flat_rate' as const, flatRateBps: 1650 };

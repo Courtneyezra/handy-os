@@ -578,7 +578,8 @@ one is missing.
   never a fee, at the highest VAT rate the invoice already charges. It is refused once the balance is
   presented. An invoice paid in full opens again for what is now owed. A confirmed run names the
   total its preview printed, so running it again adds nothing. An extra-work quote the customer
-  accepts later prices the invoice again from that quote and keeps the added line, as it keeps fees.
+  accepts later prices the invoice again from that quote and keeps the added line, as it keeps fees,
+  and its margin check counts it.
 - A line added or taken off again exactly as it was once before, at the same place and amount on an
   invoice of as many lines, is refused with nothing changed: the record keeps one of each change.
 - `balance-present` run again once the balance is presented hands its invoice to the outbound gate
