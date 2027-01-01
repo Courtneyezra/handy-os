@@ -43,6 +43,8 @@ import {
   draftAgentQuote,
   loadQuoteForJob,
   flexibleSaleAllowed,
+  keptLinesPriced,
+  letUsPickTopUpPence,
   loadQuoteVersion,
   renewQuoteFlexDays,
   payOf,
@@ -1196,32 +1198,83 @@ describe("Pick a Day's route bands", () => {
     const tiersShown = async (token: string) =>
       (await page(token)).quote!.dateTiers!.map((tier) => tier.tier);
 
-    it('offers no Let us pick on a one-hour job at the £75 floor, and the page keeps Pick a Day and Priority', async () => {
+    const relaxPrice = (token: string) => post(routes, path('price', token), { tier: 'relax' });
+    const relaxCheckout = (token: string) =>
+      post(routes, path('checkout', token), { tier: 'relax', paymentOption: 'deposit_then_balance' });
+    const offered = async (token: string) => {
+      const priced = await relaxPrice(token);
+      return {
+        tiers: await tiersShown(token),
+        price: priced.status === 200 ? await priced.json() : priced.status,
+      };
+    };
+
+    it('offers no Let us pick on a one-hour job at the £75 floor: page, exact price and checkout', async () => {
       await setCharge(true);
       const fixture = await oneHourJob();
-      const shown = await tiersShown(fixture.token);
-      expect(shown).toEqual(expect.arrayContaining(['priority', 'pick_a_day']));
+      const { tiers, price } = await offered(fixture.token);
+      expect(tiers).not.toContain('relax');
+      expect(tiers).toEqual(expect.arrayContaining(['priority', 'pick_a_day']));
+      expect(price).toEqual({ needsConfirmation: true });
+      const checkout = await relaxCheckout(fixture.token);
+      expect(await checkout.json()).toEqual({ needsConfirmation: true });
       expect(await sale(fixture)).toBe(false);
     });
 
     it('offers it as main does with the charge off', async () => {
       await setCharge(false);
       const fixture = await oneHourJob();
+      expect((await tiersShown(fixture.token)).includes('relax')).toBe(true);
       expect(await sale(fixture)).toBe(true);
+      expect((await offered(fixture.token)).price).toMatchObject({ dateTiers: expect.any(Array) });
     });
 
-    it('offers it with a top-up that its price still covers, and costs that top-up', async () => {
+    it('offers it with a top-up that its price still covers, and refuses one it does not', async () => {
       await setCharge(true, 2_500);
       const fixture = await oneHourJob();
+      expect(await tiersShown(fixture.token)).toContain('relax');
       expect(await sale(fixture)).toBe(true);
       await setCharge(true, 5_500);
+      expect(await tiersShown(fixture.token)).not.toContain('relax');
       expect(await sale(fixture)).toBe(false);
     });
 
-    it('offers it, with no top-up to cover, when the work pay already reaches the floor', async () => {
-      await setCharge(true, 1_000);
+    it('costs the top-up as the floor less the work pay and gift of the lines kept', async () => {
+      await setCharge(true, 7_500);
       const fixture = await oneHourJob();
-      expect(await sale(fixture)).toBe(true);
+      const version = (await withBusiness(t.db, business, (scope) =>
+        loadQuoteVersion(scope, fixture.versionId),
+      ))!;
+      const work = workPayOfVersion(version)!;
+      const topUp = await withBusiness(t.db, business, (scope) =>
+        letUsPickTopUpPence(
+          scope,
+          version,
+          keptLinesPriced(
+            version,
+            version.lines.map((l) => l.lineKey),
+          ),
+        ),
+      );
+      expect(topUp).toBe(7_500 - work.labourPence - work.giftPence);
+      await setCharge(true, work.labourPence + work.giftPence);
+      const none = await withBusiness(t.db, business, (scope) =>
+        letUsPickTopUpPence(
+          scope,
+          version,
+          keptLinesPriced(
+            version,
+            version.lines.map((l) => l.lineKey),
+          ),
+        ),
+      );
+      expect(none).toBe(0);
+      await setCharge(false);
+      expect(
+        await withBusiness(t.db, business, (scope) =>
+          letUsPickTopUpPence(scope, version, keptLinesPriced(version, [])),
+        ),
+      ).toBeUndefined();
     });
   });
   describe('a lifted lone date judged on live costs (HAO-2056 Part 2)', () => {

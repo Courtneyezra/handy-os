@@ -2133,6 +2133,7 @@ async function startCheckout(
       commitment: inProgress?.payUrl && inProgress.expiresAt > now ? inProgress : null,
       // The evening fee goes on to the handyman as a route band does, so the floor counts it as pay.
       routeBandPence: choice.charged.routeBandPence + (choice.charged.eveningPence ?? 0),
+      topUpPence: choice.charged.topUpPence,
       gift,
       extraLines: optionEconomicsLines(
         choice.options,
@@ -3778,6 +3779,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
           accepted,
           options: added.priced,
           routeBandPence: charged.routeBandPence + (charged.eveningPence ?? 0),
+          topUpPence: charged.topUpPence,
           gift,
           commitment,
         });

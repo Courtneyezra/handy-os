@@ -653,7 +653,11 @@ export async function customerContribution(
     routeBandPence?: number;
     extraLines?: readonly EconomicsLine[];
     gift?: EconomicsGift | null;
-    /** Handy's possible top-up to the lone-visit floor, counted as pay beside the gift's. */
+    /**
+     * Handy's possible top-up to the lone-visit floor, counted as pay beside the gift's. Where set (a Let us
+     * pick with the charge on, even at 0) the price is judged as a fresh one, never grandfathered; a payment
+     * in progress keeps its price, so it names none.
+     */
     topUpPence?: number;
     commitment?: EconomicsCommitment | null;
     /** Judge the price as a fresh one: a failure throws, where a committed agreed price is grandfathered and logged. */
@@ -667,6 +671,7 @@ export async function customerContribution(
   const share = pricing.handymanLabourSharePercent ?? settings.handymanLabourSharePercent;
   const standingLines = version.lines.filter((line) => line.status !== 'declined');
   const commitment = choice.commitment;
+  const topUpPence = commitment ? undefined : choice.topUpPence;
   const sameGift = commitment
     ? (commitment.welcomeGift?.skuId ?? null) === (choice.gift?.skuId ?? null) &&
       (['minutes', 'listPricePence', 'vatPence', 'handymanPayBps'] as const).every(
@@ -675,6 +680,7 @@ export async function customerContribution(
     : !choice.gift;
   const committed =
     !choice.strict &&
+    topUpPence === undefined &&
     (version.status === 'approved' || version.status === 'offered') &&
     !choice.extraLines?.length &&
     sameGift &&
@@ -720,8 +726,7 @@ export async function customerContribution(
           ? context.committedRoutePayPence
           : routePayForEconomics(costLines, choice.routeBandPence),
       extraPayPence:
-        giftPayOf(choice.gift, share, context.payRateCard, context.payTiers ?? null) +
-        (choice.topUpPence ?? 0),
+        giftPayOf(choice.gift, share, context.payRateCard, context.payTiers ?? null) + (topUpPence ?? 0),
     },
   );
   if (!basis.passed) {

@@ -10,32 +10,8 @@ import { CommercialEnvelopeError } from '@handy-os/domain';
 import { chargeQuoteChoice, TierUnavailableError } from './choice-charge';
 import { CommercialScopeError } from './commercial-policy';
 import { customerContribution, QuoteEconomicsError } from './economics';
-import { isCommercialPricing } from './flex-options';
-import { readLoneVisitSettings } from './lone-visit';
-import { labourPayOf, payRateCardOf, payTiersOf } from './pay';
+import { steppedCharge } from './choice-charge';
 import type { QuoteVersionView } from './quotes';
-
-/**
- * What Handy may pay to lift a lone Let us pick visit to the floor: the floor less the agreed work pay
- * of the lines the customer keeps (`labourPayOf`, the reckoning agreed pay uses). Zero while the charge
- * is off, the price is composed commercially or names no pay rule, so the off path is main's.
- */
-async function possibleTopUpPence(
-  scope: BusinessScope,
-  version: QuoteVersionView,
-  accepted: readonly string[],
-): Promise<number> {
-  const settings = await readLoneVisitSettings(scope);
-  if (!settings.charge || isCommercialPricing(version.pricing)) return 0;
-  const pricing = version.pricing as { handymanLabourSharePercent?: unknown };
-  const share = pricing.handymanLabourSharePercent;
-  if (typeof share !== 'number' && !payRateCardOf(version.pricing) && !payTiersOf(version.pricing)) return 0;
-  const kept = version.lines.filter((line) => line.status !== 'declined' && accepted.includes(line.lineKey));
-  return Math.max(
-    0,
-    settings.floorPence - labourPayOf(version.pricing, typeof share === 'number' ? share : 0, kept),
-  );
-}
 
 export async function flexibleSaleAllowed(
   scope: BusinessScope,
@@ -45,16 +21,17 @@ export async function flexibleSaleAllowed(
   // A tenant's repair is booked on a day the tenant gave: there is no day for Handy to choose.
   if (await isTenantsRepair(scope, version.jobId)) return false;
   try {
-    const { lines, discountPence } = await chargeQuoteChoice(scope, version, { accepted, tier: 'relax' });
+    const charged = await chargeQuoteChoice(scope, version, { accepted, tier: 'relax' });
+    const { lines, discountPence } = charged;
     if (!discountPence) return false;
-    const topUpPence = await possibleTopUpPence(scope, version, accepted);
+    // With the charge on, judged on the price a sale is made at: the £50 step taken, with the top-up costed as the checkout costs it.
+    const { topUpPence, routeBandPence, workCount } = charged;
+    const sold =
+      topUpPence === undefined
+        ? { lines }
+        : await steppedCharge(scope, version, accepted, lines, workCount, { routeBandPence, topUpPence });
     for (const paymentOption of ['deposit_then_balance', 'pay_in_full'] as const)
-      await customerContribution(scope, version, accepted, lines, {
-        paymentOption,
-        topUpPence,
-        // A top-up is a cost no approved price committed to, so it is judged as a fresh price.
-        ...(topUpPence ? { strict: true } : {}),
-      });
+      await customerContribution(scope, version, accepted, sold.lines, { paymentOption, topUpPence });
     return true;
   } catch (error) {
     if (

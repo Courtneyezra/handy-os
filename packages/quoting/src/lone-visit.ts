@@ -10,8 +10,8 @@ import type { Actor } from '@handy-os/contracts';
 import { ALLOCATION_STRATEGIES, DEFAULT_ALLOCATION_STRATEGY } from '@handy-os/domain';
 import { schema, writeSetting, type BusinessScope } from '@handy-os/db';
 import { isCommercialPricing, type FlexDays, type LoneVisit } from './flex-options';
-import { workPayOfVersion } from './pay';
-import type { QuoteVersionView } from './quotes';
+import { workPayOfVersion, type giftPayOf } from './pay';
+import type { QuoteLineView, QuoteVersionView } from './quotes';
 
 export const LONE_VISIT_SETTING_KEYS = {
   charge: 'routing.lone_visit_charge',
@@ -104,4 +104,23 @@ export async function loneVisitForVersion(
 export function withLoneVisit(days: FlexDays, lone: LoneVisit | undefined): FlexDays {
   const pickADay = days.pick_a_day;
   return lone && pickADay ? { ...days, pick_a_day: pickADay.map((day) => ({ ...day, lone })) } : days;
+}
+
+/**
+ * What Handy may pay to lift a Let us pick visit to the floor: the floor less the work pay of the lines
+ * the customer keeps (repriced as the charge prices them, so passed in) and the gift's, by the one reckoning agreed pay
+ * uses. Undefined while the charge is off, so the off path is main's; 0 where the work already reaches the
+ * floor, or the version names no pay rule. A commercially composed quote is costed too: the top-up is
+ * Handy's cost, never part of the amount the customer is charged.
+ */
+export async function letUsPickTopUpPence(
+  scope: BusinessScope,
+  version: QuoteVersionView,
+  kept: readonly QuoteLineView[],
+  gift: Parameters<typeof giftPayOf>[0] = null,
+): Promise<number | undefined> {
+  const settings = await readLoneVisitSettings(scope);
+  if (!settings.charge) return undefined;
+  const work = workPayOfVersion({ ...version, lines: [...kept] }, gift);
+  return work ? Math.max(0, settings.floorPence - work.labourPence - work.giftPence) : 0;
 }

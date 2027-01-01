@@ -358,6 +358,7 @@ export async function stepWhole(
     work.workCount,
     {
       routeBandPence: work.routeBandPence,
+      topUpPence: work.topUpPence,
       ...context,
       extraLines: optionEconomicsLines(
         added.priced,
@@ -393,6 +394,8 @@ export async function totalsOf(
     accepted: readonly string[];
     options?: readonly PricedServiceOption[];
     routeBandPence?: number;
+    /** Handy's possible top-up on a Let us pick (`ChargedChoice.topUpPence`). */
+    topUpPence?: number;
     gift?: EconomicsGift | null;
     historical?: boolean;
     commitment?: EconomicsCommitment | null;
@@ -411,6 +414,7 @@ export async function totalsOf(
       commitment: economics.commitment,
       probe: economics.probe,
       routeBandPence: economics.routeBandPence,
+      topUpPence: economics.topUpPence,
       gift: economics.gift,
       extraLines: optionEconomicsLines(
         economics.options ?? [],
@@ -613,6 +617,7 @@ export async function tiersOnPage(
         accepted,
         options: added.priced,
         routeBandPence: charged.routeBandPence,
+        topUpPence: charged.topUpPence,
       });
     } catch (error) {
       if (error instanceof QuoteEconomicsError) continue;
