@@ -921,8 +921,8 @@ export interface PaidJobMoney {
   extended: QuoteVersionView | null;
 }
 
-/** A version's lines the customer has not declined, as money prices them. */
-const quotedLinesOf = (version: QuoteVersionView): QuotedLine[] =>
+/** A version's lines the customer has not declined, as money prices them, each with its key. */
+export const quotedLinesOf = (version: QuoteVersionView): QuotedLine[] =>
   version.lines
     .filter((line) => line.status !== 'declined')
     .map((line) => ({
@@ -932,6 +932,7 @@ const quotedLinesOf = (version: QuoteVersionView): QuotedLine[] =>
       adjustmentPence: line.adjustmentPence,
       vatRateBps: line.vatRateBps,
       option: serviceOptionOfLine(line) ?? undefined,
+      lineKey: line.lineKey,
     }));
 
 /** What a version still counts for a paid arrival window the customer has since given up for an evening. */

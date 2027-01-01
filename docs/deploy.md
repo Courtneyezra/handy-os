@@ -571,8 +571,9 @@ one is missing.
   stay as they were. It is refused once the balance is presented (the customer holds a pay link for
   the whole of it), for the last line, and where what is left would be less than the customer paid.
   A confirmed run names the total its preview printed (`--total-before`), so running it again takes
-  nothing else off. An extra-work quote the customer accepts later prices the invoice again from that
-  quote and leaves the line off.
+  nothing else off. The run names the line of the accepted quote it takes off, if one charges for it:
+  an extra-work quote the customer accepts later prices the invoice again from the quote and leaves
+  that line off.
 - `invoice-line-add` also changes only the invoice, and sends nothing: the customer sees the line on
   the balance invoice. The line is labour or materials in one of the work categories the usage lists,
   never a fee, at the highest VAT rate the invoice already charges. It is refused once the balance is

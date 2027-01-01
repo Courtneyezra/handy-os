@@ -562,12 +562,15 @@ in the app, the customer agreed a charge outside a quote, or its balance came ov
   nothing, since an invoice reaches the ledger only as it is paid, and leaves the accepted quote and
   the handyman's agreed pay as they were. Refused once the balance is presented, for the last line,
   and where the new total would be less than what was paid; a total equal to it marks the invoice paid.
-  `invoice.line_removed` records the line as it was charged, marked `outsideQuote` when it was one
-  staff had added. An extra-work quote accepted later (`extendInvoice`) leaves a line of the quote
-  that staff took off off the invoice (`chargedAgainstInvoice`): with no name shared between a quote's
-  line and the invoice's, it is found again by its category and kind, and taken off only while the
-  quote carries more lines of that work than the invoice does, so a line the extra work dropped
-  itself is not taken off twice.
+  The caller passes the lines of the quote the invoice was priced from (the accepted version), and
+  `invoice.line_removed` records the key of the quote line the line charged for (`quoteLineTakenOff`):
+  with no name shared between a quote's line and the invoice's, and a discount at sale changing the
+  invoice's price, it is found by category and kind, the invoice's other lines of that work claiming
+  the quote lines they charge exactly, then by the nearest price. An extra-work quote accepted later
+  (`extendInvoice`) prices the invoice again from a version that keeps quote lines under their keys,
+  and leaves that line's part off (`chargedAgainstInvoice`); a version that dropped or replaced the
+  line has nothing to leave off, so no other line is taken off, then or later. A fee, a line staff
+  added, and a line no quote line charges record no key.
 - **A line added.** `addInvoiceLine` adds one line of work the customer agreed to (a second visit,
   say) to a job's live invoice before the balance is presented: labour or materials in one of
   `WORK_LINE_CATEGORIES`, never a fee, at the highest VAT rate the invoice already charges. Totals,

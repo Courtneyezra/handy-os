@@ -58,7 +58,19 @@ export interface QuotedLine {
   flags?: readonly string[];
   /** The service option the line sells, carried onto the priced line. */
   option?: ServiceOption;
+  /** The quote line's key, which every version that keeps the line keeps: how a later version knows it. */
+  lineKey?: string;
 }
+
+/** One line as money charges it, with the key of the quote line it charges for. */
+export interface KeyedPricedLine {
+  lineKey: string | undefined;
+  line: PricedLine;
+}
+
+/** `pricedLinesOfQuote`, each priced line paired with its quote line's key, in the same order. */
+export const keyedLinesOfQuote = (lines: readonly QuotedLine[]): KeyedPricedLine[] =>
+  lines.flatMap((quoted) => pricedLinesOfQuote([quoted]).map((line) => ({ lineKey: quoted.lineKey, line })));
 
 /** The name of a rate: none is zero, the reduced rate is reduced, anything else is the standard rate of its day. */
 const vatRateOf = (bps: number): VatRate =>

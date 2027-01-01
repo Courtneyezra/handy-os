@@ -65,18 +65,38 @@ const WITH_POLE = [
   pricedLine('curtain_blind_fitting', 'labour', 9300),
 ];
 
-/** The job's quote with a shelf the handyman found on site, which the customer accepted: £198. */
-const WITH_SHELF: QuotedLine[] = [
+/** The quote the customer accepted, which `WITH_POLE` charges: each line under its key. */
+const SOLD: QuotedLine[] = [
   {
     category: 'general_fixing',
     labourPence: 5000,
     materialsPence: 1500,
     adjustmentPence: 0,
     vatRateBps: 2000,
+    lineKey: 'repair',
   },
-  { category: 'curtain_blinds', labourPence: 9300, materialsPence: 0, adjustmentPence: 0, vatRateBps: 2000 },
-  { category: 'shelving', labourPence: 4000, materialsPence: 0, adjustmentPence: 0, vatRateBps: 2000 },
+  {
+    category: 'curtain_blinds',
+    labourPence: 9300,
+    materialsPence: 0,
+    adjustmentPence: 0,
+    vatRateBps: 2000,
+    lineKey: 'pole',
+  },
 ];
+
+/** A line of labour the handyman found on site. */
+const found = (category: QuotedLine['category'], labourPence: number, lineKey: string): QuotedLine => ({
+  category,
+  labourPence,
+  materialsPence: 0,
+  adjustmentPence: 0,
+  vatRateBps: 2000,
+  lineKey,
+});
+
+/** The job's quote with a £40 shelf the handyman found on site, which the customer accepted: £198. */
+const WITH_SHELF: QuotedLine[] = [...SOLD, found('shelving', 4000, 'shelf')];
 
 const acceptExtraWork = (jobId: string, lines = WITH_SHELF) =>
   first((scope) =>
@@ -181,7 +201,14 @@ describe('taking a line off an invoice', () => {
   it('takes the pole off: the total, the balance and the record follow', async () => {
     const job = await first((scope) => depositPaid(scope));
     const removed = await first((scope) =>
-      removeInvoiceLine(scope, { jobId: job.jobId, index: 2, grossPence: 9300, by: admin(), at }),
+      removeInvoiceLine(scope, {
+        jobId: job.jobId,
+        index: 2,
+        grossPence: 9300,
+        quote: SOLD,
+        by: admin(),
+        at,
+      }),
     );
     expect(removed.totalGrossPence).toBe(6500);
     expect(removed.outstandingPence).toBe(6500 - job.deposit);
@@ -195,6 +222,7 @@ describe('taking a line off an invoice', () => {
       expect(event?.actor).toBe(admin());
       expect(event?.payload).toMatchObject({
         category: 'curtain_blind_fitting',
+        quoteLineKey: 'pole',
         kind: 'labour',
         grossPence: 9300,
         totalGrossPence: 6500,
@@ -207,7 +235,14 @@ describe('taking a line off an invoice', () => {
     const job = await first((scope) => depositPaid(scope));
     await first((scope) => pay(scope, job.invoiceId, 6500 - job.deposit, at));
     await first((scope) =>
-      removeInvoiceLine(scope, { jobId: job.jobId, index: 2, grossPence: 9300, by: admin(), at }),
+      removeInvoiceLine(scope, {
+        jobId: job.jobId,
+        index: 2,
+        grossPence: 9300,
+        quote: SOLD,
+        by: admin(),
+        at,
+      }),
     );
     await first(async (scope) => {
       expect((await balanceInvoice(scope, job.invoiceId)).status).toBe('paid');
@@ -218,7 +253,7 @@ describe('taking a line off an invoice', () => {
   it('refuses, changing nothing, a line that is not the one named, the last line, or one paid for', async () => {
     const job = await first((scope) => depositPaid(scope));
     const remove = (jobId: string, index: number, grossPence: number) =>
-      first((scope) => removeInvoiceLine(scope, { jobId, index, grossPence, by: admin(), at }));
+      first((scope) => removeInvoiceLine(scope, { jobId, index, grossPence, quote: SOLD, by: admin(), at }));
     await expect(remove(job.jobId, 2, 9200)).rejects.toThrow(MoneyRuleError);
     await expect(remove(job.jobId, 3, 9300)).rejects.toThrow(MoneyRuleError);
     // £80 paid, and £65 would be left once the pole is off.
@@ -237,7 +272,14 @@ describe('taking a line off an invoice', () => {
     await completeJob(t.db, seeded.first, { jobId: job.jobId, by: admin(), vouched: true }, presenting());
     await expect(
       first((scope) =>
-        removeInvoiceLine(scope, { jobId: job.jobId, index: 2, grossPence: 9300, by: admin(), at }),
+        removeInvoiceLine(scope, {
+          jobId: job.jobId,
+          index: 2,
+          grossPence: 9300,
+          quote: SOLD,
+          by: admin(),
+          at,
+        }),
       ),
     ).rejects.toThrow(MoneyRuleError);
   });
@@ -246,7 +288,14 @@ describe('taking a line off an invoice', () => {
   it('keeps the pole off when the customer later accepts extra work on a quote that still holds it', async () => {
     const job = await first((scope) => depositPaid(scope));
     await first((scope) =>
-      removeInvoiceLine(scope, { jobId: job.jobId, index: 2, grossPence: 9300, by: admin(), at }),
+      removeInvoiceLine(scope, {
+        jobId: job.jobId,
+        index: 2,
+        grossPence: 9300,
+        quote: SOLD,
+        by: admin(),
+        at,
+      }),
     );
     const extended = await acceptExtraWork(job.jobId);
     expect(extended?.totalGrossPence).toBe(19_800 - 9300);
@@ -262,20 +311,32 @@ describe('taking a line off an invoice', () => {
     });
   });
 
-  it('takes nothing more off when the extra work drops the line staff took off', async () => {
-    // Sold with the shelf, which staff took off; the repair's labour is the same work as the shelf.
+  it('takes no other line off once the extra work drops the line staff took off, then or later', async () => {
+    // Sold with the shelf, which staff took off; the handyman then drops it and finds a £30 TV to
+    // mount, general repairs labour like the repair's and nearer the shelf's price.
     const job = await first((scope) =>
       depositPaid(scope, [...WITH_POLE, pricedLine('general_repairs', 'labour', 4000)]),
     );
     await first((scope) =>
-      removeInvoiceLine(scope, { jobId: job.jobId, index: 3, grossPence: 4000, by: admin(), at }),
+      removeInvoiceLine(scope, {
+        jobId: job.jobId,
+        index: 3,
+        grossPence: 4000,
+        quote: WITH_SHELF,
+        by: admin(),
+        at,
+      }),
     );
-    const withoutShelf = WITH_SHELF.filter((line) => line.category !== 'shelving');
-    expect((await acceptExtraWork(job.jobId, withoutShelf))?.totalGrossPence).toBe(15_800);
+    const withTv = [...SOLD, found('tv_mounting', 3000, 'tv')];
+    expect((await acceptExtraWork(job.jobId, withTv))?.totalGrossPence).toBe(15_800 + 3000);
+    const withGutter = [...withTv, found('guttering', 4000, 'gutter')];
+    expect((await acceptExtraWork(job.jobId, withGutter))?.totalGrossPence).toBe(15_800 + 3000 + 4000);
   });
 
-  it('does not read a line staff added and took off again as a line of the quote', async () => {
-    const job = await first((scope) => depositPaid(scope));
+  it('does not take a quote line off for a line staff added and took off again', async () => {
+    // Paid in full at 5% off, so the repair's labour is charged at £47.50 against the quote's £50.
+    const discounted = [pricedLine('general_repairs', 'labour', 4750), ...WITH_POLE.slice(1)];
+    const job = await first((scope) => depositPaid(scope, discounted));
     await first((scope) =>
       addInvoiceLine(scope, {
         jobId: job.jobId,
@@ -286,19 +347,33 @@ describe('taking a line off an invoice', () => {
         at,
       }),
     );
-    await first((scope) =>
-      removeInvoiceLine(scope, { jobId: job.jobId, index: 3, grossPence: 2500, by: admin(), at }),
+    const removed = await first((scope) =>
+      removeInvoiceLine(scope, {
+        jobId: job.jobId,
+        index: 3,
+        grossPence: 2500,
+        quote: SOLD,
+        by: admin(),
+        at,
+      }),
     );
-    // The shelf is general repairs labour too, and nearer £25 than the repair's £50 labour.
+    expect(removed.quoteLine).toBeNull();
     expect((await acceptExtraWork(job.jobId))?.totalGrossPence).toBe(19_800);
   });
 
   it('refuses, changing nothing, extra work that would leave no line of the quote once the pole is off', async () => {
     const job = await first((scope) => depositPaid(scope));
     await first((scope) =>
-      removeInvoiceLine(scope, { jobId: job.jobId, index: 2, grossPence: 9300, by: admin(), at }),
+      removeInvoiceLine(scope, {
+        jobId: job.jobId,
+        index: 2,
+        grossPence: 9300,
+        quote: SOLD,
+        by: admin(),
+        at,
+      }),
     );
-    const onlyPole = WITH_SHELF.filter((line) => line.category === 'curtain_blinds');
+    const onlyPole = SOLD.filter((line) => line.lineKey === 'pole');
     await expect(acceptExtraWork(job.jobId, onlyPole)).rejects.toThrow(InvalidLinesError);
     expect((await first((scope) => balanceInvoice(scope, job.invoiceId))).totalGrossPence).toBe(6500);
   });
@@ -306,7 +381,7 @@ describe('taking a line off an invoice', () => {
   it('refuses, changing nothing, a line taken off or added again as it was once already', async () => {
     // Intent: a repeated fix is refused as a money rule, never stopped by a duplicate-event fault.
     const job = await first((scope) => depositPaid(scope));
-    const pole = { jobId: job.jobId, index: 2, grossPence: 9300, by: admin(), at };
+    const pole = { jobId: job.jobId, index: 2, grossPence: 9300, quote: SOLD, by: admin(), at };
     const putBack = {
       jobId: job.jobId,
       category: 'curtain_blind_fitting',
@@ -331,7 +406,14 @@ describe('taking a line off an invoice', () => {
     } as const;
     await first((scope) => addInvoiceLine(scope, secondVisit));
     await first((scope) =>
-      removeInvoiceLine(scope, { jobId: other.jobId, index: 3, grossPence: 2500, by: admin(), at }),
+      removeInvoiceLine(scope, {
+        jobId: other.jobId,
+        index: 3,
+        grossPence: 2500,
+        quote: SOLD,
+        by: admin(),
+        at,
+      }),
     );
     await expect(first((scope) => addInvoiceLine(scope, secondVisit))).rejects.toThrow(/added once already/);
     expect((await first((scope) => balanceInvoice(scope, other.invoiceId))).totalGrossPence).toBe(15_800);

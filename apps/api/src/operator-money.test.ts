@@ -29,6 +29,7 @@ import {
   createFakeDocumentStore,
   createFakePaymentProvider,
   issueInvoice,
+  keyedLinesOfQuote,
   paidAndNotRefunded,
   pricedLine,
   requestOpeningBalances,
@@ -37,7 +38,8 @@ import {
   type PaymentProvider,
 } from '@handy-os/money';
 import { carriedOverInvoice, newJob, pay, REPAIR_LINES, TEST } from '@handy-os/money/testing';
-import { cancelJob } from '@handy-os/orchestration';
+import { cancelJob, quotedLinesOf } from '@handy-os/orchestration';
+import { loadQuoteVersion } from '@handy-os/quoting';
 import { deskJobMoney, signOffFromDesk } from './job-money';
 import {
   OperatorRefusal,
@@ -455,6 +457,55 @@ describe('invoice-line-remove', () => {
 
     await expect(operate(confirmed)).rejects.toThrow(/the invoice totals £65.00, not £115.00/);
     expect((await first((scope) => balanceInvoice(scope, job.invoiceId))).totalGrossPence).toBe(6500);
+  });
+
+  it('records the accepted quote’s line it takes off, which extra work accepted later leaves off', async () => {
+    // Intent: a line taken off with invoice-line-remove must not come back when extra work is accepted.
+    const fixture = await seedQuoteFixture(t.db, seeded.first, {
+      handyman: seeded.first.parties.contractor,
+      stage: 'accepted',
+    });
+    const { invoiceId, last } = await first(async (scope) => {
+      const keyed = keyedLinesOfQuote(quotedLinesOf((await loadQuoteVersion(scope, fixture.versionId))!));
+      const issued = await issueInvoice(scope, {
+        jobId: fixture.jobId,
+        lines: keyed.map(({ line }) => line),
+        paymentOption: 'deposit_then_balance',
+        by: TEST,
+      });
+      const { lineKey, line } = keyed.at(-1)!;
+      return {
+        invoiceId: issued.invoiceId,
+        last: { place: keyed.length, lineKey, line, total: issued.totalGrossPence },
+      };
+    });
+    const pounds = (amount: number) => (amount / 100).toFixed(2);
+    const done = await operate([
+      'invoice-line-remove',
+      ...business,
+      '--job',
+      fixture.jobId,
+      '--line',
+      String(last.place),
+      '--amount',
+      pounds(last.line.grossPence),
+      '--by',
+      admin(),
+      '--confirm',
+      '--total-before',
+      pounds(last.total),
+    ]);
+    expect(done.code).toBe(0);
+    expect(done.text).toContain(
+      `it is the accepted quote's ${last.line.category}, ${last.line.kind} line at £${pounds(last.line.grossPence)}`,
+    );
+    const [removal] = await first((scope) =>
+      scope.tx
+        .select({ payload: schema.events.payload })
+        .from(schema.events)
+        .where(and(eq(schema.events.subjectId, invoiceId), eq(schema.events.type, 'invoice.line_removed'))),
+    );
+    expect(removal?.payload).toMatchObject({ quoteLineKey: last.lineKey });
   });
 });
 

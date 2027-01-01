@@ -137,13 +137,20 @@ import {
   cancelJob,
   importPastJob,
   placeVisit,
+  quotedLinesOf,
   recordOfflineJob,
   setFeedReaction,
   tidyJobPost,
   type PastJob,
   type PlacementRefusal,
 } from '@handy-os/orchestration';
-import { findQuoteLinkForJob, importedLinesToRefile, refileImportedLine } from '@handy-os/quoting';
+import {
+  acceptedPriceOf,
+  findQuoteLinkForJob,
+  importedLinesToRefile,
+  loadQuoteVersion,
+  refileImportedLine,
+} from '@handy-os/quoting';
 import { PlacementRefusedError, isDay, loadJobBooking } from '@handy-os/scheduling';
 import { z } from 'zod';
 import { DeskActionError, raiseJobRefund, refundThroughProvider } from './actions/exceptions';
@@ -1762,14 +1769,23 @@ async function invoiceLineRemove(
     );
   if (!request.confirm)
     say(`  to make it, add --confirm --total-before ${(before.totalGrossPence / 100).toFixed(2)}`);
-  await removeInvoiceLine(scope, {
+  const accepted = await acceptedPriceOf(scope, request.jobId);
+  const version = accepted ? await loadQuoteVersion(scope, accepted.versionId) : null;
+  const { quoteLine } = await removeInvoiceLine(scope, {
     jobId: request.jobId,
     index: request.line - 1,
     grossPence: request.amountPence,
+    quote: version ? quotedLinesOf(version) : [],
     by: partyActor(by.principal.partyId),
     at: now,
   }).catch(moneyRefused);
-  say(`  line ${request.line} comes off, by ${by.name}'s decision; then:`);
+  say(`  line ${request.line} comes off, by ${by.name}'s decision`);
+  say(
+    quoteLine
+      ? `  it is the accepted quote's ${quoteLine.line.category}, ${quoteLine.line.kind} line at ${formatPounds(quoteLine.line.grossPence)}: extra work accepted later leaves it off`
+      : '  no line of the accepted quote charges for it',
+  );
+  say('  then:');
   sayInvoice(await balanceInvoice(scope, invoiceId), say);
   return true;
 }

@@ -60,6 +60,7 @@ export {
   JobCommandError,
   raiseExtraWorkBelowPaid,
   proposeExtraWork,
+  quotedLinesOf,
   reportProgress,
   type CompleteInput,
   type ExtraWorkNotices,

@@ -2208,10 +2208,11 @@ export const EVENT_REGISTRY = {
   },
   /**
    * A person took one line off the invoice before its balance was presented: work sold and not done.
-   * The line as it was charged, then the invoice's new total, VAT and outstanding balance. Accepted
-   * extra work reads these to keep the line off when it prices the invoice again from the quote.
-   * Version 2 added `outsideQuote`, set when the line was one staff had added outside the quote; a
-   * version 1 event does not say, and is read as a line of the quote.
+   * The line as it was charged, then the invoice's new total, VAT and outstanding balance. Version 2
+   * added `quoteLineKey`: the line of the quote the invoice was priced from that the taken-off line
+   * charged for, so accepted extra work that prices the invoice again from a later version leaves
+   * that line's part off while the version keeps it. Absent for a line staff had added outside the
+   * quote, a fee, or a line no quote line charges; a version 1 event names none.
    */
   'invoice.line_removed': {
     subject: 'invoices',
@@ -2221,7 +2222,7 @@ export const EVENT_REGISTRY = {
       category: z.enum(LINE_CATEGORIES),
       kind: z.enum(LINE_KINDS),
       grossPence: Pence,
-      outsideQuote: z.literal(true).optional(),
+      quoteLineKey: z.string().min(1).max(80).optional(),
       totalGrossPence: Pence,
       vatPence: Pence,
       balancePence: Pence,

@@ -146,18 +146,21 @@ describe('final quote economics', () => {
   it('charges a paid revision the lines staff added to the invoice by hand, and not those they took off', () => {
     // Intent: accepted extra work reprices the invoice keeping staff's hand fixes (packages/money/README.md,
     // "Staff fixes"), so its margin is judged on that invoice, not on the quote alone.
-    const quoted = [
-      pricedLine('general_repairs', 'labour', 10_000),
-      pricedLine('curtain_blind_fitting', 'labour', 5000),
+    const revised: EconomicsLine[] = [
+      { ...lines[0]!, labourPence: 10_000, lineKey: 'repair' },
+      { ...lines[0]!, category: 'curtain_blinds', labourPence: 5000, lineKey: 'blind' },
     ];
     const secondVisit = { ...pricedLine('general_repairs', 'labour', 2500), outsideQuote: true as const };
     const paidInvoice = {
       paymentOption: 'deposit_then_balance' as const,
       receiptsPence: [3000],
-      lines: [quoted[0]!, secondVisit],
-      takenOff: [{ category: 'curtain_blind_fitting' as const, kind: 'labour' as const, grossPence: 5000 }],
+      lines: [pricedLine('general_repairs', 'labour', 10_000), secondVisit],
+      takenOff: [{ lineKey: 'blind', kind: 'labour' as const }],
     };
-    const basis = contributionBasis({ ...context, paidInvoice }, { ...choice(15_000), chargedLines: quoted });
+    const basis = contributionBasis(
+      { ...context, paidInvoice },
+      { ...choice(15_000), costLines: revised, chargedLines: economicsLinesAtTotal(revised, 15_000) },
+    );
     expect(basis).toMatchObject({ grossPence: 12_500, chargesPence: [3000, 9500] });
   });
 
