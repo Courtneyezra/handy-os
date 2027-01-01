@@ -30,7 +30,8 @@ import {
   createFakeTranscriber,
   signTwilio,
 } from '@handy-os/comms/testing';
-import { type ProductionConfig } from '@handy-os/contracts';
+import { QUOTE_PAGE_ROUTES, systemActor, type ProductionConfig } from '@handy-os/contracts';
+import { withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
   realPostgres,
@@ -52,9 +53,16 @@ import { JOURNEY_IDS, journeyScenarios, playScriptedJourney } from './journeys';
 import { casesRoute } from './cases-route';
 import { fixStateOf, runOnSave } from './case-fix';
 import type { ScenarioResult } from '../conversations/run';
+import type { PropertySetup } from '../conversations/scenario';
 import { SCENARIOS_DIR } from '../conversations/scenario';
 import { beginGuard, noSpendFlags } from '@handy-os/evals';
-import { createStubAuthProvider } from '@handy-os/identity';
+import {
+  assignRole,
+  createStubAuthProvider,
+  landlordWithPhone,
+  linkLogin,
+  type AuthIdentity,
+} from '@handy-os/identity';
 import { createFakeDocumentStore, createFakePaymentProvider, memoryObjectStore } from '@handy-os/money';
 import { configuredVroom } from '@handy-os/orchestration';
 import {
@@ -73,8 +81,21 @@ import {
 } from '@handy-os/worker';
 import { PERSIST, DATA_DIR, benchPostgres, chatFile, persistentObjectStore, uploadsMap } from './persist';
 import { benchLocatePostcode } from './postcodes';
-import { benchHousehold, partiesOf, threadOf, type BenchWriter } from './household';
+import { benchHousehold, householdReplay, partiesOf, threadOf, type BenchWriter } from './household';
 import { buildHousehold } from '../conversations/household';
+import { scriptedClient } from '../conversations/fake';
+import { loadScenarios } from '../conversations/scenario';
+import {
+  handymanStep,
+  householdTimeline,
+  jobOf,
+  landlordPages,
+  linksIn,
+  loginOf,
+  playRepair,
+  REPAIR_STEPS,
+  type HandymanStep,
+} from './repair';
 import { loadEvalCredentials, redact } from '../v1/eval-evidence';
 import {
   IdleWatch,
@@ -195,12 +216,10 @@ const keep = (value: unknown) => {
   calls.push({ at: new Date().toISOString(), ...(redact(value) as object) });
   writeFileSync(join(out, 'calls.json'), JSON.stringify(calls, null, 2));
 };
+// The scripted bench answers only the turns a scripted play hands it (`beforeTurn`), and Play whole repair hands it the golden repair's.
+const scripted = scriptedClient();
 const client: ModelClient = SCRIPTED
-  ? {
-      structured: async () => {
-        throw new Error('Use a scripted golden journey in this mode');
-      },
-    }
+  ? Object.assign(scripted.client, { stopped: () => null })
   : benchClient(modelLayer(), guard, keep, accounting);
 
 // ---- database and seed -------------------------------------------------------------------------
@@ -342,13 +361,18 @@ const bridge = { publicBaseUrl: ORIGIN, voice, providers, transcriber: createFak
 
 // ---- the API -----------------------------------------------------------------------------------
 const expiresAt = new Date(Date.now() + 30 * 24 * 3600 * 1000);
+const staff = createStubAuthProvider({
+  operator: { provider: 'clerk', subject: 'bench_operator', expiresAt },
+  owner: { provider: 'clerk', subject: 'bench_owner', expiresAt },
+  handyman: { provider: 'clerk', subject: 'bench_handyman', expiresAt },
+});
+/** Each household's landlord signs in through the same stub: a credential per landlord, added when the household is. */
+const landlordLogins = new Map<string, AuthIdentity>();
 const auth = {
   db: database.db,
-  provider: createStubAuthProvider({
-    operator: { provider: 'clerk', subject: 'bench_operator', expiresAt },
-    owner: { provider: 'clerk', subject: 'bench_owner', expiresAt },
-    handyman: { provider: 'clerk', subject: 'bench_handyman', expiresAt },
-  }),
+  provider: {
+    authenticate: async (c: string) => (await staff.authenticate(c)) ?? landlordLogins.get(c) ?? null,
+  },
   clerkWebhookSigningSecret: null,
 };
 const onError = (error: unknown, route: string) => log(`api error on ${route}: ${String(error)}`);
@@ -538,6 +562,8 @@ const newCustomer = () => {
 };
 /** The landlord and tenants of each household the page made: numbers that write, beside the customers'. */
 const writers: BenchWriter[] = kept?.writers ?? [];
+/** Each household's setup by the numbers in it, so a saved case can start from the same landlord, homes and tenants. */
+const setups = new Map<string, PropertySetup>();
 let households = kept?.households ?? 0;
 const isWriter = (phone: string) => customers.includes(phone) || writers.some((w) => w.phone === phone);
 async function newHousehold() {
@@ -555,11 +581,165 @@ async function newHousehold() {
     },
     setup,
   );
+  const landlord = made.find((w) => w.role === 'landlord')!;
+  await withBusiness(database.db, business, async (scope) => {
+    const held = await landlordWithPhone(scope, landlord.phone);
+    if (!held) throw new Error('the household has no landlord on record');
+    const by = systemActor('bench');
+    await linkLogin(scope, {
+      partyId: held.partyId,
+      provider: 'clerk',
+      subject: `bench_${loginOf(landlord.phone)}`,
+      by,
+    });
+    await assignRole(scope, { partyId: held.partyId, role: 'landlord', by });
+  });
+  landlordLogins.set(loginOf(landlord.phone), {
+    provider: 'clerk',
+    subject: `bench_${loginOf(landlord.phone)}`,
+    expiresAt,
+  });
   writers.push(...made);
+  for (const w of made) setups.set(w.phone, setup);
   saveChat();
   return made;
 }
+/** A household's writers are added landlord first, so a tenant's landlord is the last one before them. */
+const landlordOf = (tenant: BenchWriter) =>
+  writers
+    .slice(0, writers.indexOf(tenant))
+    .reverse()
+    .find((w) => w.role === 'landlord');
+/** The handyman's taps and the household's record, through the services his app and the desk read. */
+const handyman = {
+  db: database.db,
+  business: context,
+  notices: { providers, now: () => new Date() },
+  store: photos,
+  admin: database.admin as <T>(sql: string, params: unknown[]) => Promise<T[]>,
+};
+const sentBodies = (phone: string) =>
+  threadOf(phone, inbound, outbound).flatMap((m) => (m.from === 'handy' ? [m.body] : []));
+/** Waits until a number has been sent `n` messages in all; the desk and the queue answer on their own clock. */
+async function waitSent(
+  phone: string,
+  n: number,
+  until: (bodies: string[]) => boolean = () => true,
+  ms = 90_000,
+) {
+  for (
+    const end = Date.now() + ms;
+    Date.now() < end && !(sentBodies(phone).length >= n && until(sentBodies(phone)));
+    await new Promise((r) => setTimeout(r, 250))
+  );
+  const bodies = sentBodies(phone);
+  if (bodies.length < n || !until(bodies))
+    throw new Error(`nothing more was sent to ${phone} within ${ms / 1000} seconds`);
+  return bodies;
+}
+const REPAIR = loadScenarios().find((s) => s.id === '284-tenant-repair-landlord-gets-the-price');
+/** Plays the golden repair's two tenant turns and the steps after them, on the bench's own record. */
+async function playWholeRepair(tenant: BenchWriter, landlord: BenchWriter) {
+  if (!REPAIR || !('turns' in REPAIR)) throw new Error('the golden repair 284 is not in the catalogue');
+  const token = (link: { page: string }) => link.page.split('/').pop()!;
+  const api = (path: string, init?: RequestInit) => app.fetch(new Request(`${ORIGIN}${path}`, init));
+  const viewPath = (link: { page: string }) => QUOTE_PAGE_ROUTES.view.replace(':token', token(link));
+  return playRepair({
+    tenant,
+    landlord,
+    say: async (turn) => {
+      const next = REPAIR.turns[turn - 1];
+      if (!next || !('customer' in next)) throw new Error(`the golden repair has no tenant turn ${turn}`);
+      // Scripted, the desk is handed what the golden turn expects; live, the words alone reach the model.
+      if (SCRIPTED) scripted.beforeTurn(next);
+      await customerSends(tenant.phone, next.customer[0]!);
+    },
+    sentTo: waitSent,
+    open: async (page) => {
+      const shell = builtPage(WEB_DIR ?? '', page);
+      const data = await api(viewPath({ page }));
+      return shell && data.ok ? 200 : data.status;
+    },
+    approve: async (link) => {
+      // The price link names the repair's job; a household number may hold a later job of its own that is not this one.
+      const [linked] = await database.admin<{ job_id: string }>(
+        'select q.job_id from quote_links ql join quotes q on q.business_id = ql.business_id and q.id = ql.quote_id where ql.business_id = $1 and ql.token = $2',
+        [business.businessId, token(link)],
+      );
+      if (linked) pinnedJobs.set(tenant.phone, linked.job_id);
+      await api(QUOTE_PAGE_ROUTES.open.replace(':token', token(link)), {
+        method: 'POST',
+        body: '{}',
+        headers: { 'content-type': 'application/json' },
+      });
+      const view = (await (await api(viewPath(link))).json()) as {
+        quote?: { versionId?: string };
+        landlord?: { savedCard?: unknown };
+      };
+      const post = (route: 'approveSavedCard' | 'bookInstant', body: unknown) =>
+        api(
+          route === 'approveSavedCard'
+            ? QUOTE_PAGE_ROUTES.approveSavedCard.replace(':token', token(link))
+            : `/public/v1/quotes/${token(link)}/picks/instant`,
+          { method: 'POST', body: JSON.stringify(body), headers: { 'content-type': 'application/json' } },
+        );
+      const picksBody = await (await api(`/public/v1/quotes/${token(link)}/picks`)).text();
+      const picks = JSON.parse(picksBody) as {
+        booked?: { day: string } | null;
+        instant?: { days: { day: string; slots: string[] }[] } | null;
+      };
+      // A price inside the landlord's limit on the plan is charged to their saved card as it is sent, so the page opens booked.
+      if (picks.booked) return `booked on the plan's saved card for ${picks.booked.day}`;
+      if (view.landlord?.savedCard) {
+        const done = await post('approveSavedCard', { versionId: view.quote?.versionId });
+        if (!done.ok) throw new Error(`approving with the saved card answered ${done.status}`);
+        return 'approved with the saved card';
+      }
+      const day = picks.instant?.days[0];
+      if (!day) throw new Error("the price page offers none of the tenant's days");
+      const started = await post('bookInstant', {
+        day: day.day,
+        slot: day.slots[0],
+        paymentOption: 'deposit_then_balance',
+      });
+      if (!started.ok) throw new Error(`starting the payment answered ${started.status}`);
+      const { payUrl } = (await started.json()) as { payUrl: string };
+      const reference = payUrl.split('/').at(-1)!;
+      fakePayments.settlePayment(reference, new Date());
+      const webhook = fakePayments.webhookFor(reference, PAYMENT_SECRET, new Date());
+      const paid = await api(`/webhooks/payments/${business.businessId}`, {
+        method: 'POST',
+        headers: { [PAYMENT_SIGNATURE_HEADER]: webhook.signature },
+        body: webhook.rawBody,
+      });
+      if (!paid.ok) throw new Error(`the payment notice answered ${paid.status}`);
+      return `paid on the fake card for ${day.day}`;
+    },
+    booking: async () => {
+      const job = await jobFor(tenant.phone);
+      const events = job
+        ? await database.admin<{ type: string }>(
+            `select 'booking.confirmed' as type from bookings where business_id = $1 and job_id = $2 and status = 'confirmed' and not offer_hold
+             union all select type from events where business_id = $1 and job_id = $2 and type = 'payment.received'`,
+            [business.businessId, job],
+          )
+        : [];
+      return {
+        booked: events.some((e) => e.type === 'booking.confirmed'),
+        paid: events.some((e) => e.type === 'payment.received'),
+      };
+    },
+    step: async (step) => {
+      const job = await jobFor(tenant.phone);
+      if (!job) throw new Error('the tenant has no repair');
+      return handymanStep(handyman, job, step);
+    },
+  });
+}
 if (!customers.length) newCustomer();
+/** The job a repair's price link belongs to, by the tenant's number, once the landlord has opened it. */
+const pinnedJobs = new Map<string, string>();
+const jobFor = async (phone: string) => pinnedJobs.get(phone) ?? jobOf(handyman, phone);
 const hex = (n: number) => randomBytes(n).toString('hex');
 async function customerSends(
   phone: string,
@@ -717,7 +897,21 @@ const handleBench = async (request: Request): Promise<Response> => {
           const inspection = inspections.get(source.phone);
           if (!inspection) return undefined;
           await captureInspection(inspection, database.db, business.businessId, trace);
-          return { inspection };
+          const setup = setups.get(source.phone);
+          return {
+            inspection,
+            ...(setup
+              ? {
+                  household: (markedAt: Date) =>
+                    householdReplay(
+                      setup,
+                      writers,
+                      inbound.map(({ phone, at, body }) => ({ phone, at, body })),
+                      { phone: source.phone, at: markedAt },
+                    ),
+                }
+              : {}),
+          };
         },
       });
     if (p === '/__bench/state' || p === '/__bench/export') {
@@ -773,6 +967,60 @@ const handleBench = async (request: Request): Promise<Response> => {
       return Response.json({ phone: newCustomer() });
     if (p === '/__bench/new-household' && request.method === 'POST')
       return Response.json({ writers: await newHousehold() });
+    if (p === '/__bench/links') {
+      const phone = url.searchParams.get('phone') ?? '';
+      const who = writers.find((w) => w.phone === phone);
+      if (!who) return Response.json({ links: [], pages: [], plan: REPAIR_STEPS });
+      const links = threadOf(phone, inbound, outbound).flatMap((m) =>
+        m.from === 'handy' ? linksIn(m.body) : [],
+      );
+      // A landlord's own pages open signed in as them, through the stub.
+      const [home] =
+        who.role === 'landlord'
+          ? await database.admin<{ id: string }>(
+              `select p.id from properties p join party_identifiers pi
+                 on pi.business_id = p.business_id and pi.party_id = p.owner_party_id
+                and pi.kind = 'phone_e164' and pi.value = $2
+                where p.business_id = $1 order by p.dedupe_key limit 1`,
+              [business.businessId, phone],
+            )
+          : [];
+      return Response.json({
+        links,
+        plan: REPAIR_STEPS,
+        as: who.role === 'landlord' ? loginOf(phone) : null,
+        pages: who.role === 'landlord' ? landlordPages(home?.id ?? null) : [],
+      });
+    }
+    if (p === '/__bench/household/timeline') {
+      const phone = url.searchParams.get('phone') ?? '';
+      const job = await jobFor(phone);
+      return Response.json({
+        job,
+        entries: await householdTimeline(
+          handyman,
+          job,
+          writers,
+          writers.flatMap((w) => threadOf(w.phone, inbound, outbound).map((m) => ({ ...m, phone: w.phone }))),
+        ),
+      });
+    }
+    if (p === '/__bench/handyman' && request.method === 'POST') {
+      const { phone, step } = (await request.json()) as { phone: string; step: HandymanStep };
+      if (!writers.some((w) => w.phone === phone) || !['on_my_way', 'arrived', 'done'].includes(step))
+        return Response.json({ error: 'not a household number or step' }, { status: 400 });
+      const job = await jobFor(phone);
+      if (!job) return Response.json({ error: 'that household has no repair yet' }, { status: 409 });
+      return Response.json({ said: await handymanStep(handyman, job, step) });
+    }
+    if (p === '/__bench/repair/play' && request.method === 'POST') {
+      const { phone } = (await request.json()) as { phone: string };
+      const tenant = writers.find((w) => w.phone === phone && w.role === 'tenant');
+      const landlord = tenant && landlordOf(tenant);
+      if (!tenant || !landlord)
+        return Response.json({ error: 'pick a tenant in a household' }, { status: 400 });
+      return Response.json({ steps: await playWholeRepair(tenant, landlord) });
+    }
     // What the customer attached, back to the chat page so it can show the photo or play the note.
     const upload = /^\/__bench\/media\/(ME[0-9a-f]{32})$/.exec(p);
     if (upload) {

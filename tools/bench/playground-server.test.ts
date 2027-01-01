@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
 import { signTwilio } from '@handy-os/comms/testing';
-import { formEnquiryPath } from '@handy-os/contracts';
+import { BUSINESS_HEADER, formEnquiryPath } from '@handy-os/contracts';
 
 const root = resolve(import.meta.dirname, '..', '..');
 const freePort = () =>
@@ -20,6 +20,8 @@ const freePort = () =>
 const dir = mkdtempSync(join(tmpdir(), 'playground-server-'));
 mkdirSync(join(dir, 'web', 'chat'), { recursive: true });
 writeFileSync(join(dir, 'web', 'chat', 'index.html'), '<h1>page</h1>');
+// The real app's shell, which every page the desk links to opens on.
+writeFileSync(join(dir, 'web', 'index.html'), '<div id="root"></div>');
 
 // The folder every run's data, output and page go in is removed, and the run fails if it is still there.
 afterAll(() => {
@@ -384,7 +386,7 @@ const ticks = [{ id: 'questions' }];
 const sessions = (port: number, origin: string, host: string) => ({
   post: (path: string, body: unknown) =>
     send(port, 'POST', path, { host, origin, 'content-type': 'application/json' }, JSON.stringify(body)),
-  get: (path: string) => send(port, 'GET', path, { host }),
+  get: (path: string, more: Record<string, string> = {}) => send(port, 'GET', path, { host, ...more }),
 });
 
 describe('the scripted case', () => {
@@ -499,4 +501,92 @@ describe('a household', () => {
       killGroup(run.child);
     }
   }, 300_000);
+});
+
+// HAO-1855, part playground-property-flow, acceptance 1 to 4 on the running server: the household's repair from the tenant's report to the finished visit.
+describe("a household's repair", () => {
+  it("plays the ten steps in order, each link loads its page, and the timeline shows the payment, the booking and each party's message", async () => {
+    const port = await freePort();
+    const host = `127.0.0.1:${port}`;
+    const run = start(port, 'repair');
+    try {
+      expect(await waitUp(port), run.output()).toBe(true);
+      const page = sessions(port, `http://${host}`, host);
+      const { writers } = JSON.parse((await page.post('/__bench/new-household', {})).text) as {
+        writers: { phone: string; role: string }[];
+      };
+      const [landlord, planTenant, offPlanTenant] = writers as [
+        (typeof writers)[0],
+        (typeof writers)[0],
+        (typeof writers)[0],
+      ];
+      for (const tenant of [planTenant, offPlanTenant]) {
+        const played = await page.post('/__bench/repair/play', { phone: tenant.phone });
+        const { steps } = JSON.parse(played.text) as { steps: { id: string; ok: boolean; detail: string }[] };
+        expect(
+          steps.map((s) => s.id),
+          played.text + run.output(),
+        ).toEqual([
+          'report',
+          'days',
+          'price_sent',
+          'price_page',
+          'approve',
+          'booked',
+          'told',
+          'on_the_way',
+          'arrived',
+          'done',
+        ]);
+        expect(
+          steps.filter((s) => !s.ok),
+          run.output(),
+        ).toEqual([]);
+        // The two homes are paid for differently: the plan's saved card books it as the price is sent, and the fake card provider takes the other's payment.
+        expect(steps[4]!.detail).toMatch(
+          tenant === planTenant ? /^booked on the plan's saved card/ : /^paid on the fake card/,
+        );
+      }
+      const links = async (phone: string) =>
+        JSON.parse((await page.get(`/__bench/links?phone=${encodeURIComponent(phone)}`)).text) as {
+          links: { kind: string; sent: string; page: string }[];
+          pages: { page: string }[];
+          as: string | null;
+        };
+      // The tenant gave their days up front, so the desk sends no day-pick link; every link it did send loads its page: the shell the page opens on, and the data it reads.
+      const sent = [...(await links(landlord.phone)).links, ...(await links(planTenant.phone)).links];
+      expect(sent.map((l) => l.kind).sort()).toEqual(expect.arrayContaining(['price']));
+      for (const link of sent) {
+        expect((await page.get(link.page)).status, link.page).toBe(200);
+        expect((await page.get(new URL(link.sent).pathname)).status, link.sent).toBeLessThan(400);
+      }
+      // The landlord's own pages are behind the stub sign-in, which knows them as their landlord.
+      const own = await links(landlord.phone);
+      expect(own.pages.map((p) => p.page)).toEqual([
+        '/my-homes/homes',
+        expect.stringMatching(/^\/my-homes\/homes\/[0-9a-f-]{36}$/),
+        '/my-homes/visits',
+      ]);
+      const me = await page.get('/v1/landlord', {
+        authorization: `Bearer ${own.as!}`,
+        [BUSINESS_HEADER]: (JSON.parse((await page.get('/__bench/fixture')).text) as { businessId: string })
+          .businessId,
+      });
+      expect(me.status, me.text).toBeLessThan(400);
+      const timeline = JSON.parse(
+        (await page.get(`/__bench/household/timeline?phone=${encodeURIComponent(planTenant.phone)}`)).text,
+      ) as {
+        entries: { kind: string; who: string }[];
+      };
+      const kinds = new Set(timeline.entries.map((e) => e.kind));
+      expect([...kinds].sort()).toEqual(['booking', 'message', 'payment', 'step']);
+      expect(new Set(timeline.entries.filter((e) => e.kind === 'message').map((e) => e.who))).toEqual(
+        new Set(['tenant', 'Handy to tenant', 'Handy to landlord']),
+      );
+    } finally {
+      run.child.kill('SIGTERM');
+      await run.exit;
+      killGroup(run.child);
+    }
+  }, 600_000);
 });
