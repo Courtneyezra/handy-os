@@ -258,6 +258,7 @@ describe('a refusal of reminders', () => {
     'Stop the reminders, please',
     "I don't want any more reminders",
     'NO REMINDERS 🙏',
+    'ＮＯ ＲＥＭＩＮＤＥＲＳ',
     'No quote reminders',
     'Thanks, but please no reminders. Cheers',
   ])('is written from %j alone', (body) => {
@@ -279,6 +280,8 @@ describe('a refusal of reminders', () => {
     'No reminders?',
     'Stop the reminders?',
     'Please, no more reminders?',
+    'NO REMINDERS？',
+    '¿No reminders',
     // A refusal beside anything else: the rest is for the model to read.
     'No reminders, and delete my data',
     'NO REMINDERS, never call me',
@@ -292,6 +295,9 @@ describe('a refusal of reminders', () => {
     'No reminders but please keep the quote open',
     'No reminders. Also please stop all messages and delete my data',
     'No reminders please.\n\nSam Jones',
+    // Words in another script are something else said: here a request for no calls.
+    'NO REMINDERS. 不要打电话',
+    'No reminders, pas d’appels',
     // No refusal at all.
     'No more reminders have come through, what happened?',
     'No reminders have arrived',
