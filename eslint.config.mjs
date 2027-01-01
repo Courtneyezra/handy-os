@@ -9,6 +9,7 @@ const PRICE_WRITER = 'packages/quoting/src/price-writer.ts';
 const LEDGER_WRITER = 'packages/money/src/ledger.ts';
 const SEED = 'packages/db/src/seed.ts';
 const SETTINGS_WRITER = 'packages/db/src/settings.ts';
+const EFFECT_WRITER = 'packages/db/src/effect-intents.ts';
 
 /** A call of `.insert(table)` or `.update(table)` on one of the named tables, however the table is reached. */
 const writeTo = (methods, tables) =>
@@ -42,6 +43,13 @@ const ONE_SETTINGS_WRITER = {
   selector: writeTo('insert|update', 'settings|settingVersions'),
   message:
     "A setting is written only by the one settings writer (writeSetting in @handy-os/db). Call it, or the owning package's setter, instead of writing a settings row.",
+};
+
+// The one effect key: only the effect-intents file records or moves an outside effect.
+const ONE_EFFECT_WRITER = {
+  selector: writeTo('insert|update', 'effectIntents'),
+  message:
+    'An outside effect is recorded and moved only by the one effect key (packages/db/src/effect-intents.ts). Call recordEffect, claimEffect or settleEffect instead of writing an effect row.',
 };
 
 // The one ledger: only postEntry writes a ledger entry or a posting.
@@ -153,6 +161,7 @@ export default tseslint.config(
         ONE_PRICE_WRITER,
         ONE_LEDGER,
         ONE_SETTINGS_WRITER,
+        ONE_EFFECT_WRITER,
       ],
     },
   },
@@ -167,6 +176,7 @@ export default tseslint.config(
         ONE_PRICE_WRITER,
         ONE_LEDGER,
         ONE_SETTINGS_WRITER,
+        ONE_EFFECT_WRITER,
       ],
     },
   },
@@ -181,6 +191,7 @@ export default tseslint.config(
         ONE_PRICE_WRITER,
         ONE_LEDGER,
         ONE_SETTINGS_WRITER,
+        ONE_EFFECT_WRITER,
       ],
     },
   },
@@ -188,7 +199,14 @@ export default tseslint.config(
     // The outbound gate asks the providers, and the adapters are the providers.
     files: GATES,
     rules: {
-      'no-restricted-syntax': ['error', ONE_EVENT_PATH, ONE_PRICE_WRITER, ONE_LEDGER, ONE_SETTINGS_WRITER],
+      'no-restricted-syntax': [
+        'error',
+        ONE_EVENT_PATH,
+        ONE_PRICE_WRITER,
+        ONE_LEDGER,
+        ONE_SETTINGS_WRITER,
+        ONE_EFFECT_WRITER,
+      ],
     },
   },
   {
@@ -202,6 +220,7 @@ export default tseslint.config(
         ONE_PUSH_DOOR,
         ONE_LEDGER,
         ONE_SETTINGS_WRITER,
+        ONE_EFFECT_WRITER,
       ],
     },
   },
@@ -216,6 +235,7 @@ export default tseslint.config(
         ONE_PUSH_DOOR,
         ONE_PRICE_WRITER,
         ONE_SETTINGS_WRITER,
+        ONE_EFFECT_WRITER,
       ],
     },
   },
@@ -238,6 +258,22 @@ export default tseslint.config(
         ONE_PUSH_DOOR,
         ONE_PRICE_WRITER,
         ONE_LEDGER,
+        ONE_EFFECT_WRITER,
+      ],
+    },
+  },
+  {
+    // The one effect key's own file records and moves an outside effect.
+    files: [EFFECT_WRITER],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        ONE_EVENT_PATH,
+        ONE_GATE,
+        ONE_PUSH_DOOR,
+        ONE_PRICE_WRITER,
+        ONE_LEDGER,
+        ONE_SETTINGS_WRITER,
       ],
     },
   },

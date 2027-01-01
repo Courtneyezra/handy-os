@@ -858,6 +858,10 @@ unchanged. Assert final records and captured sends, retain successful controls, 
 business-action/send keys and current contact authority. Use deterministic providers/models with at
 most two test workers. The local fencing seam tests do not establish integrated production consumption.
 
+## Effect keys, overlap and rollback
+
+The effect-key release adds the `effect_intents` table and the code that writes it, and nothing sends under a key yet: the gate's messages stay on the turn reservation and every other effect is sent as before. An older build never reads the table, so running both builds at once, or rolling back, changes no send. The table and its rows stay as they are on a rollback; migrations do not run backwards.
+
 ## Rollback
 
 Migrations do not run backwards. Rolling back is the previous deployment, not a database restore.
