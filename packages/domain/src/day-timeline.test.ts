@@ -118,6 +118,44 @@ describe('inserting in order', () => {
     expect(insertOrdered([am], wholeDay, drives({ 'am>y': 10 }), MAX, FULL_WORKING_DAY)).toBeNull();
   });
 
+  // HAO-1990: the diary books several visits into one half while it has room, and records each at the
+  // half's first minute. The page offers that half, so the placer must be able to hold it.
+  it('puts a job pinned to the morning after a paid morning visit that leaves room', () => {
+    const placed = insertOrdered(
+      [am],
+      job('n', { withinHalf: 'am' }),
+      drives({ 'am>n': 10 }),
+      MAX,
+      FULL_WORKING_DAY,
+    );
+    expect(placed?.position).toBe(1);
+    expect(placed?.timeline.visits.map((v) => [v.id, v.arriveMinute])).toEqual([
+      ['am', h(9)],
+      ['n', h(11, 10)],
+    ]);
+  });
+
+  it('reads the second paid visit of a morning at the start it already has, so the day still takes work', () => {
+    const second = job('am2', { half: 'am', paid: true, bookedStartMinute: h(9) });
+    const table = drives({ 'am>am2': 10, 'am2>p': 10, 'am>p': 15 });
+    expect(walkDay([am, second], table, MAX, FULL_WORKING_DAY).breaches).toEqual([]);
+    const placed = insertOrdered([am, second], job('p', { withinHalf: 'pm' }), table, MAX, FULL_WORKING_DAY);
+    expect(placed?.timeline.visits.map((v) => [v.id, v.arriveMinute])).toEqual([
+      ['am', h(9)],
+      ['am2', h(11, 10)],
+      ['p', h(14)],
+    ]);
+    // Put before the second visit, the new job would push it later than it already starts.
+    const squeezed = insertOrdered(
+      [am, second],
+      job('n', { withinHalf: 'am', durationMinutes: 30 }),
+      drives({ 'am>am2': 10, 'am>n': 5, 'n>am2': 5 }),
+      MAX,
+      FULL_WORKING_DAY,
+    );
+    expect(squeezed?.position).toBe(2);
+  });
+
   it('refuses a place that takes a told visit out of its window', () => {
     const told = job('t', { told: { from: h(9), to: h(10) } });
     const placed = insertOrdered(
