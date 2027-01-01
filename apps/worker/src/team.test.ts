@@ -1,15 +1,18 @@
 /**
  * Intent: HAO-1113's team skill (piece 6), with the journeys the captain ticked on HAO-1128: a
  * handyman's paperwork kept as a status, and feedback and a quality score for each handyman. The cases
- * that would do harm are the ones tested hardest: a message outside a handyman's open WhatsApp window
+ * that would do harm are the ones tested hardest: free text outside a handyman's open WhatsApp window
  * (never sent), a second ask inside two weeks (never sent), a score from fewer than three jobs (none),
  * a score counting a verdict the handyman reported himself, and a founder who set a tool to never.
+ * HAO-2037 (the follow-up filed from HAO-1122): a handyman who never writes in is reached by the ask's
+ * and the feedback's approved template once his window has shut, and while no template is approved
+ * nothing is tried, so the day's ask can still go when he writes in.
  * Every date, count, score and line is typed here, not read from the code.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
 import { systemActor } from '@handy-os/contracts';
-import { withBusiness } from '@handy-os/db';
+import { withBusiness, writeSetting } from '@handy-os/db';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -22,6 +25,9 @@ import { teamFixtures } from './team-fixtures';
 
 const DAY = 24 * 60 * 60_000;
 const BY = systemActor('test');
+/** Content ids Twilio gives an approved template: `HX` and 32 hex digits. */
+const ASK_SID = 'HX0123456789abcdef0123456789abcdef';
+const FEEDBACK_SID = 'HXfedcba9876543210fedcba9876543210';
 const NOW = new Date('2027-03-01T10:00:00Z');
 const day = (n: number) => new Date(NOW.getTime() + n * DAY);
 
@@ -56,6 +62,23 @@ const handymanWrites = (at: Date) => fixtures.handymanWrites(at);
 const insuredUntil = (endsOn: string) => fixtures.insuredUntil(endsOn);
 const completed = (...args: Parameters<typeof fixtures.completed>) => fixtures.completed(...args);
 const complaintPassed = (daysAgo: number) => fixtures.complaintPassed(daysAgo);
+const approve = (templates: Record<string, string>) =>
+  withBusiness(t.db, business, (scope) =>
+    writeSetting(scope, {
+      key: 'comms.approved_templates',
+      value: Object.fromEntries(
+        Object.entries(templates).map(([name, id]) => [name, { id, approved: true }]),
+      ),
+      by: BY,
+    }),
+  );
+const refusals = async () =>
+  (
+    await t.admin<{ payload: Record<string, unknown> }>(
+      `select payload from events where business_id = $1 and type = 'send.refused'`,
+      [business.businessId],
+    )
+  ).map((row) => row.payload);
 const teamEvents = async (type: string) =>
   (
     await t.admin<{ payload: Record<string, unknown> }>(
@@ -88,8 +111,9 @@ describe('the paperwork status', () => {
     expect(await run(NOW)).toEqual({ ...nothing, statusKept: 1, asked: 1 });
     expect((await teamEvents('team.paperwork_status')).map((p) => p.status)).toEqual(['expiring']);
     expect(wires()).toEqual([
-      "Hi Test, it's Handy Services. We need your insurance certificate up to date on your file, which is ending or has ended. Please send a photo of it here and Ben will check it.",
+      "Hi Test, it's Handy Services. We need an up-to-date copy of your insurance certificate for your file. Please reply here with a photo and Ben will check what you send.",
     ]);
+    expect(providers.messaging.sent[0]).not.toHaveProperty('template');
     // The same day and 13 days on: no second ask. On day 14 his window is shut, so none goes.
     expect(await run(NOW)).toEqual(nothing);
     await handymanWrites(day(13));
@@ -99,12 +123,39 @@ describe('the paperwork status', () => {
     expect(wires()).toHaveLength(2);
   });
 
-  it('keeps the status but sends nothing while his window is shut', async () => {
+  it('keeps the status but tries nothing while his window is shut and no template is approved', async () => {
     await insuredUntil('2027-02-28');
     expect(await run(NOW)).toEqual({ ...nothing, statusKept: 1 });
     expect((await teamEvents('team.paperwork_status')).map((p) => p.status)).toEqual(['lapsed']);
     expect(wires()).toEqual([]);
     expect(await teamEvents('team.paperwork_asked')).toEqual([]);
+    expect(await refusals()).toEqual([]);
+    // Nothing was refused under the day's key, so when he writes in later that day he is asked.
+    const later = new Date(NOW.getTime() + 2 * 60 * 60_000);
+    await handymanWrites(later);
+    expect(await run(later)).toEqual({ ...nothing, asked: 1 });
+  });
+
+  it('asks with the approved template while his window is shut', async () => {
+    await approve({ team_paperwork_ask_v1: ASK_SID });
+    await insuredUntil('2027-02-28');
+    expect(await run(NOW)).toEqual({ ...nothing, statusKept: 1, asked: 1 });
+    expect(providers.messaging.sent).toEqual([
+      expect.objectContaining({
+        channel: 'whatsapp',
+        template: { id: ASK_SID, variables: { '1': 'Test', '2': 'insurance certificate' } },
+      }),
+    ]);
+    expect(await teamEvents('team.paperwork_asked')).toEqual([{ items: ['insurance'] }]);
+    // The record keeps the words the template carries.
+    const [turn] = await t.admin<{ body: string }>(
+      `select t.body from turns t join conversations c on c.business_id = t.business_id and c.id = t.conversation_id
+        where t.business_id = $1 and t.direction = 'outbound' and c.party_id = $2`,
+      [business.businessId, business.parties.contractor],
+    );
+    expect(turn?.body).toBe(
+      "Hi Test, it's Handy Services. We need an up-to-date copy of your insurance certificate for your file. Please reply here with a photo and Ben will check what you send.",
+    );
   });
 
   it('stands down when the founder sets the tools to never', async () => {
@@ -165,7 +216,24 @@ describe('the quality score and feedback', () => {
     expect(await teamEvents('team.quality_scored')).toEqual([{ score: 92, band: 'strong', jobs: 3 }]);
   });
 
-  it('sends no feedback while his window is shut, and stands down at never', async () => {
+  it('gives the feedback with its approved template while his window is shut', async () => {
+    await approve({ team_feedback_v1: FEEDBACK_SID });
+    await completed(10, { verdict: 'happy', byCustomer: true });
+    await completed(20, { verdict: 'not_happy', byCustomer: true });
+    await completed(30, { verdict: 'happy', byCustomer: false });
+    expect(await run(NOW)).toEqual({ ...nothing, statusKept: 1, scored: 1, feedbackGiven: 1 });
+    expect(providers.messaging.sent).toEqual([
+      expect.objectContaining({
+        channel: 'whatsapp',
+        template: {
+          id: FEEDBACK_SID,
+          variables: { '1': 'Test', '2': '3', '3': '1 customer signed off happy, 1 not happy' },
+        },
+      }),
+    ]);
+  });
+
+  it('sends no feedback while his window is shut and no template is approved, and stands down at never', async () => {
     await completed(10, { verdict: 'happy', byCustomer: true });
     await completed(20, { verdict: 'happy', byCustomer: true });
     await completed(30, { verdict: 'happy', byCustomer: true });

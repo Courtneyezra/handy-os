@@ -153,6 +153,12 @@ node /app/dist/operator.js setting-set --business "$HANDY_BUSINESS_ID" \
   call just now about {{1}}...") was **submitted to Meta as utility on 7 Dec 2026** (Twilio content
   `HXbb547b4900e723f7e8c1a63fd2c5d78f`), approved by Meta as utility, and production's setting has
   held it since 8 Dec 2026. A map without it sends the approved `video_request` instead.
+- `team_paperwork_ask_v1` and `team_feedback_v1` (the team skill's ask for an insurance certificate or
+  Gas Safe card, and its feedback on a handyman's last jobs) were **submitted to Meta as utility on
+  1 Jan 2027** (Twilio content `HXa8dd4f7df24eba676f21520211c736e4` and
+  `HX476e669216f583b77f23b559c3e23082`), pending Meta's answer. Once Meta approves them and production
+  runs the code that names them, add both to the map above. A map without them reaches only a handyman
+  whose 24-hour window is open.
 - `picks_job_alert_v1` (customer picks' WhatsApp alerts to handymen, 21 Nov 2026) is **not yet
   submitted**: the founder submits it to Meta as utility. Until it is approved and added above, the
   alerts go as the approved `handy_handyman_notice`, so they work at launch either way.
