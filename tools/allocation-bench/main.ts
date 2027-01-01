@@ -53,12 +53,19 @@ try {
       const unexpected = outcome.problems.filter((problem) => !flexRefreshFailed(problem));
       if (unexpected.length) throw new Error(`problems (seed ${seed}): ${unexpected.join('; ')}`);
     }
+    writeScorecard();
   }
 } finally {
   await bench.close();
 }
-const card = flag('scorecard')[0];
-if (card)
+
+/**
+ * Written after each variant's seeds, not only at the end, so a run stopped part-way keeps the variants
+ * it finished; the file holds every variant played so far.
+ */
+function writeScorecard(): void {
+  const card = flag('scorecard')[0];
+  if (!card) return;
   writeFileSync(
     card,
     `${JSON.stringify(
@@ -67,3 +74,4 @@ if (card)
       2,
     )}\n`,
   );
+}
