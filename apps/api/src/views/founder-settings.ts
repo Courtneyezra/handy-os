@@ -5,6 +5,8 @@
  * says so, and shows the value the code holds. Nothing here writes.
  */
 import {
+  isProfileReviewUrl,
+  reviewUrlForPlace,
   callRuleWords,
   emojiRuleWords,
   FOUNDER_SETTING_CAPABILITY,
@@ -37,7 +39,7 @@ import {
   readTailoring,
 } from '@handy-os/desk';
 import { loadPaymentTerms } from '@handy-os/money';
-import { readAllocationSettings, readReviewUrl } from '@handy-os/orchestration';
+import { readAllocationSettings, readGooglePlaceId, readReviewUrl } from '@handy-os/orchestration';
 import {
   loadEmergencyRate,
   loadFlexConfig,
@@ -78,6 +80,12 @@ interface Stated {
   facts?: { label: string; value: string }[];
   /** Overrides the source the keys give, for a setting read another way. */
   source?: FounderSettingSource;
+}
+
+/** The profile's address for a business that has set its place id, while it is not already saved. */
+function preparedReviewLink(placeId: string | null, saved: string | null) {
+  const url = reviewUrlForPlace(placeId);
+  return url && !(saved && isProfileReviewUrl(saved, placeId)) ? { url } : null;
 }
 
 /** What each setting is now. Keyed by `FounderSettingEntry.id`. */
@@ -465,6 +473,10 @@ export async function founderSettings(
       edit:
         isFounderSettingEditId(entry.id) && mayEdit(entry.id, viewer)
           ? await currentEdit(scope, entry.id)
+          : null,
+      prepared:
+        entry.id === 'review_link' && isFounderSettingEditId(entry.id) && mayEdit(entry.id, viewer)
+          ? preparedReviewLink(await readGooglePlaceId(scope), await readReviewUrl(scope))
           : null,
       pending: waiting.has(entry.id) ? await proposalView(scope, waiting.get(entry.id)!, viewer) : null,
       lastChange: latest
