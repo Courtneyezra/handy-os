@@ -432,7 +432,7 @@ export async function extendInvoice(
   if (quotedTotal !== pence(input.totalPence, 'the accepted total')) {
     throw new MoneyRuleError('the accepted lines do not add up to the accepted total');
   }
-  priced.push(...invoice.lines.filter((line) => line.kind === 'fee'));
+  priced.push(...invoice.lines.filter(keptBeyondQuote));
   const newTotal = sumPence(priced.map((line) => line.grossPence));
   if (newTotal < paidPence) {
     throw new TotalBelowPaidError(invoice.id, newTotal, paidPence);
@@ -745,6 +745,7 @@ export async function addInvoiceLine(scope: BusinessScope, input: AddInvoiceLine
     grossPence,
     vatRate: top.vatRate,
     vatRateBps: top.vatRateBps,
+    outsideQuote: true,
   };
   const lines = [...invoice.lines, added];
   const totals = lineTotals(lines, await loadVatAccounting(scope));
@@ -950,6 +951,26 @@ export async function moveEveningOnInvoice(
     partyId: invoice.customerPartyId,
   });
   return { refundDuePence, windowRefundPence };
+}
+
+/**
+ * The lines an invoice keeps when accepted extra work prices it again from the quote: its fees, and
+ * lines staff added for work agreed outside the quote. The quote carries neither.
+ */
+const keptBeyondQuote = (line: PricedLine): boolean => line.kind === 'fee' || line.outsideQuote === true;
+
+/**
+ * What a job's invoice charges beyond its quote, and keeps through accepted extra work: its fees and
+ * the lines staff added outside the quote. A quote's total plus this is what the invoice comes to.
+ */
+export async function invoiceBeyondQuotePence(scope: BusinessScope, jobId: string): Promise<number> {
+  const [invoice] = await scope.tx
+    .select({ lines: invoices.lines })
+    .from(invoices)
+    .where(
+      and(eq(invoices.businessId, scope.businessId), eq(invoices.jobId, jobId), ne(invoices.status, 'void')),
+    );
+  return sumPence(invoice?.lines.filter(keptBeyondQuote).map((line) => line.grossPence) ?? []);
 }
 
 /** The fees already added to a job, kept when a later extra-work quote changes its labour. */

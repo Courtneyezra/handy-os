@@ -567,9 +567,10 @@ in the app, the customer agreed a charge outside a quote, or its balance came ov
   `WORK_LINE_CATEGORIES`, never a fee, at the highest VAT rate the invoice already charges. Totals,
   VAT and the scheme flag are worked again, an invoice paid in full opens again, and it is recorded
   as `invoice.extended` under the person. Like a removal it posts nothing and leaves the accepted
-  quote and the handyman's agreed pay as they were; refused once the balance is presented. An
-  extra-work quote accepted later (`extendInvoice`) prices the invoice again from that quote and
-  keeps only its fees, so it does not carry a line added here.
+  quote and the handyman's agreed pay as they were; refused once the balance is presented. The line
+  is marked `outsideQuote`, so an extra-work quote accepted later (`extendInvoice`), which prices the
+  invoice again from that quote, keeps it as it keeps fees; `invoiceBeyondQuotePence` counts both
+  when the customer's page and the desk state the invoice from the quote.
 - **A carried-over balance voided.** `voidOpeningInvoice` voids an unpaid opening invoice (one the
   cutover import made) and reverses its opening entry, `debit owner_equity / credit
 accounts_receivable`, in the same transaction, so it leaves the operator's list and its reminders

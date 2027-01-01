@@ -82,6 +82,11 @@ export const PricedLine = z
     vatRateBps: BasisPoints,
     /** The service option the line sells: which line an option is, once discounts have changed its price. */
     option: z.enum(SERVICE_OPTIONS).optional(),
+    /**
+     * A staff member added the line to the invoice for work the customer agreed outside a quote. No
+     * quote carries it, so accepted extra work, which prices the invoice again from the quote, keeps it.
+     */
+    outsideQuote: z.literal(true).optional(),
   })
   .refine((line) => line.vatRate !== 'zero' || line.vatRateBps === 0, {
     message: 'a zero-rated line carries a rate of 0',

@@ -9,6 +9,7 @@
  * that was not done taken off, a £25 extra for a second visit added, and three carried-over balances
  * nobody owes voided.
  */
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { and, eq } from 'drizzle-orm';
 import { partyActor } from '@handy-os/contracts';
@@ -22,7 +23,13 @@ import {
 } from '@handy-os/db/testing';
 import { completeJob, requestOpeningBalances, voidOpeningInvoice } from './balance';
 import { InvalidLinesError, MoneyRuleError, TotalBelowPaidError } from './errors';
-import { addInvoiceLine, issueInvoice, removeInvoiceLine } from './invoices';
+import {
+  addInvoiceLine,
+  extendInvoice,
+  invoiceBeyondQuotePence,
+  issueInvoice,
+  removeInvoiceLine,
+} from './invoices';
 import {
   balanceInvoice,
   createFakeDocumentStore,
@@ -34,6 +41,7 @@ import { accountBalance } from './ledger';
 import { approvePayout } from './payouts';
 import { setMoneySetting } from './settings';
 import { carriedOverInvoice, CARRIED_OVER_PENCE, newJob, pay, TEST } from './test-support';
+import type { QuotedLine } from './quote-lines';
 import { pricedLine } from './vat';
 
 let t: TestDatabase;
@@ -229,6 +237,45 @@ describe('adding a line to an invoice', () => {
       const [event] = await eventsOf(scope, job.invoiceId, 'invoice.extended');
       expect(event?.actor).toBe(admin());
       expect(event?.payload).toMatchObject({ totalGrossPence: 18_300, balancePence: 18_300 - job.deposit });
+    });
+  });
+
+  it('keeps the added line when the customer later accepts extra work', async () => {
+    const job = await first((scope) => depositPaid(scope));
+    await first((scope) => addInvoiceLine(scope, { jobId: job.jobId, ...secondVisit, by: admin(), at }));
+    // The job's quote with a shelf the handyman found on site, which the customer accepted: £198.
+    const accepted: QuotedLine[] = [
+      {
+        category: 'general_fixing',
+        labourPence: 5000,
+        materialsPence: 1500,
+        adjustmentPence: 0,
+        vatRateBps: 2000,
+      },
+      {
+        category: 'curtain_blinds',
+        labourPence: 9300,
+        materialsPence: 0,
+        adjustmentPence: 0,
+        vatRateBps: 2000,
+      },
+      { category: 'shelving', labourPence: 4000, materialsPence: 0, adjustmentPence: 0, vatRateBps: 2000 },
+    ];
+    const extended = await first((scope) =>
+      extendInvoice(scope, {
+        jobId: job.jobId,
+        lines: accepted,
+        totalPence: 19_800,
+        by: TEST,
+        extraWorkId: randomUUID(),
+      }),
+    );
+    expect(extended?.totalGrossPence).toBe(19_800 + 2500);
+    await first(async (scope) => {
+      const view = await balanceInvoice(scope, job.invoiceId);
+      expect(view.lines.at(-1)).toMatchObject(pricedLine('general_repairs', 'labour', 2500));
+      // What the customer's page and the desk add to the quote's total, as the invoice charges it.
+      expect(await invoiceBeyondQuotePence(scope, job.jobId)).toBe(2500);
     });
   });
 
