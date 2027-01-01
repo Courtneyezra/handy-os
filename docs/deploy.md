@@ -524,7 +524,7 @@ node /app/dist/operator.js <command> --business "$HANDY_BUSINESS_ID" [options]
 | `visit-move`            | `--job <id>`, `--handyman <party id>`, `--day <YYYY-MM-DD>`, optional `--slot am`, `pm` or `full_day`, optional `--tell-customer`. Moves a paid visit to that day and gives it to the handyman as already accepted, for a reschedule agreed outside the app: the diary is not asked whether it fits, so today and beside a full-day job are allowed. A visit of several days can change handyman but not move. The handyman who held it is released with no penalty. The customer is told nothing now unless `--tell-customer`; the day-before reminder still goes for a later day. |
 | `offline-job`           | `--handyman`, `--customer`, `--address "street, town, postcode"`, `--work`, `--day`, `--slot`, `--minutes`, optional `--phone`. Books a job agreed outside the app for the handyman, with no quote, price or invoice. Nothing is sent to the customer: the phone is kept as an access note on the address, not as a way to message them.                                                                                                                                                                                                                                            |
 | `balance-present`       | `--job`, `--by <party id>`. Presents the balance of a job whose handyman and customer never confirmed it finished, on the named staff member's word that the work is done: the job moves to done, Stripe is asked for the balance and the invoice goes to the customer. See [Money fixes](#money-fixes).                                                                                                                                                                                                                                                                            |
-| `invoice-line-remove`   | `--job`, `--line <n>`, `--amount <pounds>`, `--by`. Takes line n off the job's invoice before its balance is presented; `--amount` must be what that line charges.                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `invoice-line-remove`   | `--job`, `--line <n>`, `--amount <pounds>`, `--by`; with `--confirm`, also `--total-before <pounds>` as the preview printed it. Takes line n off the job's invoice before its balance is presented; `--amount` must be what that line charges.                                                                                                                                                                                                                                                                                                                                      |
 | `job-refund`            | `--job`, `--amount <pounds>`, `--reason`, `--by`; with `--confirm`, also `--refunded-before <pounds>` as the preview printed it. Refunds money the job received through Stripe, and posts only what Stripe confirms.                                                                                                                                                                                                                                                                                                                                                                |
 | `job-cancel`            | `--job`, `--by`. The desk's cancel: the job off, its day and handyman released and told, the customer told, and what they paid refunded through Stripe.                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | `invoice-void`          | `--invoice <invoice id>`, `--by`. Voids an unpaid balance carried over from the old app, withdrawing its pay link at Stripe first, and reverses its opening entry.                                                                                                                                                                                                                                                                                                                                                                                                                  |
@@ -545,11 +545,14 @@ preview asks Stripe nothing and sends nothing. `balance-present`, `job-refund`, 
 one is missing.
 
 - `balance-present` stands the person's word in for the completion check: no after photo and no
-  sign-offs are asked for, and `invoice.completion_vouched` records who vouched. The handyman's payout
-  still needs completion photos, so it is approved by hand.
+  sign-offs are asked for, and `invoice.completion_vouched` records who vouched. Its preview names
+  any cards open on Ben's list that would otherwise hold the job. The handyman's payout still needs
+  completion photos, so it is approved by hand.
 - `invoice-line-remove` changes only the invoice: the accepted quote and the handyman's agreed pay
   stay as they were. It is refused once the balance is presented (the customer holds a pay link for
   the whole of it), for the last line, and where what is left would be less than the customer paid.
+  A confirmed run names the total its preview printed (`--total-before`), so running it again takes
+  nothing else off.
 - `balance-present` run again once the balance is presented hands its invoice to the outbound gate
   again, which sends only what never went: the way to finish a run that stopped before sending.
 - `job-refund` and `job-cancel` refund through Stripe and post only what it confirms. A refund Stripe
@@ -557,8 +560,9 @@ one is missing.
   card, and the command exits 1. A confirmed `job-refund` names what its preview printed as refunded
   before (`--refunded-before`), so running it again after it went through is refused, not paid twice.
 - `invoice-void` is refused for an invoice Handy OS issued and for one with any payment against it,
-  before its pay link is touched. If the customer paid the link before it was withdrawn, nothing is
-  voided: the payment is recorded when Stripe reports it.
+  before its pay link is touched. Withdrawing the link deactivates it and expires any checkout the
+  customer had already opened from it. If the customer paid first, nothing is voided: the payment is
+  recorded when Stripe reports it.
 
 ### First staff
 

@@ -66,6 +66,7 @@ import {
 import { retireSenderIdentity, senderIdentityFor, type GateDeps } from '@handy-os/comms';
 import { enqueueJob, schema, withBusiness, type BusinessScope, type Database } from '@handy-os/db';
 import {
+  completionHolds,
   fullPostcodeIn,
   openException,
   readRefundLimit,
@@ -205,9 +206,11 @@ provider nothing and sends nothing.
       Present the balance of a job whose handyman and customer never confirmed it finished, on the
       named person's word that the work is done: the job moves to done, the payment provider is asked
       for the balance, and the invoice goes to the customer as a finished job's does.
-  invoice-line-remove --job <job id> --line <n> --amount <pounds> --by <party id> [--confirm]
-      Take line n (as balance-present lists them) off the job's invoice before its balance is
-      presented. --amount is what that line charges, as a check that it is the line meant.
+  invoice-line-remove --job <job id> --line <n> --amount <pounds> --by <party id>
+      [--confirm --total-before <pounds>]
+      Take line n (as its preview lists them) off the job's invoice before its balance is presented.
+      --amount is what that line charges, as a check that it is the line meant. The confirmed run
+      names the total the preview printed, so running it again takes nothing else off.
   job-refund --job <job id> --amount <pounds> --reason <${REFUND_REASONS.join('|')}> --by <party id>
       [--confirm --refunded-before <pounds>]
       Give back money the job received: the payment provider is asked, and only what it confirms is
@@ -263,6 +266,8 @@ export type OperatorRequest = { businessId: string } & (
       /** From 1, as the invoice's lines are listed. */
       line: number;
       amountPence: number;
+      /** The invoice's total as the preview showed it: a confirmed run must match it. */
+      totalBeforePence: number | null;
       by: string;
       confirm: boolean;
     }
@@ -307,7 +312,10 @@ const OPTIONS = {
     switches: ['--confirm'],
   },
   'balance-present': { values: ['--job', '--by'], switches: ['--confirm'] },
-  'invoice-line-remove': { values: ['--job', '--line', '--amount', '--by'], switches: ['--confirm'] },
+  'invoice-line-remove': {
+    values: ['--job', '--line', '--amount', '--total-before', '--by'],
+    switches: ['--confirm'],
+  },
   'job-refund': {
     values: ['--job', '--amount', '--reason', '--refunded-before', '--by'],
     switches: ['--confirm'],
@@ -520,6 +528,12 @@ export function parseOperatorArgs(args: readonly string[]): OperatorRequest {
     case 'balance-present':
       return { command: 'balance-present', businessId, jobId: id('--job'), by: id('--by'), confirm };
     case 'invoice-line-remove': {
+      // A rerun of a removal that went through could take off the next line of the same amount: the
+      // confirmed run names the total the preview showed, which a removal that went through changed.
+      if (confirm && !given.has('--total-before'))
+        throw new OperatorRefusal(
+          'invoice-line-remove --confirm needs --total-before: the invoice total its preview printed',
+        );
       const line = Number(need('--line'));
       if (!Number.isInteger(line) || line < 1)
         throw new OperatorRefusal('--line must be a line number, from 1');
@@ -529,6 +543,7 @@ export function parseOperatorArgs(args: readonly string[]): OperatorRequest {
         jobId: id('--job'),
         line,
         amountPence: pounds('--amount'),
+        totalBeforePence: given.has('--total-before') ? pounds('--total-before') : null,
         by: id('--by'),
         confirm,
       };
@@ -1513,7 +1528,8 @@ async function balancePresent(
     const by = await deciding(scope, request.by);
     const heading = await jobHeading(scope, request.jobId);
     const view = await balanceToPresent(scope, { jobId: request.jobId, vouched: true }).catch(moneyRefused);
-    return { by, heading, view };
+    const holds = await completionHolds(scope, [request.jobId]);
+    return { by, heading, view, holds: holds.map((card) => card.kind) };
   });
   say(read.heading);
   sayInvoice(read.view, say);
@@ -1528,6 +1544,8 @@ async function balancePresent(
     say(
       `  ${read.by.name} vouches that the work is done, in place of the handyman's and the customer's sign-offs`,
     );
+    if (read.holds.length)
+      say(`  presented past the cards open on Ben's list that hold it: ${read.holds.join(', ')}`);
     say(
       read.view.balancePence > 0
         ? `  the job moves to done, the payment provider is asked for ${formatPounds(read.view.balancePence)} and the invoice goes to the customer`
@@ -1569,7 +1587,14 @@ async function invoiceLineRemove(
   say(await jobHeading(scope, request.jobId));
   const invoiceId = await liveInvoiceId(scope, request.jobId);
   if (!invoiceId) throw new OperatorRefusal('this job has no invoice');
-  sayInvoice(await balanceInvoice(scope, invoiceId), say, request.line - 1);
+  const before = await balanceInvoice(scope, invoiceId);
+  sayInvoice(before, say, request.line - 1);
+  if (request.totalBeforePence !== null && request.totalBeforePence !== before.totalGrossPence)
+    throw new OperatorRefusal(
+      `the invoice totals ${formatPounds(before.totalGrossPence)}, not ${formatPounds(request.totalBeforePence)}: run the preview again`,
+    );
+  if (!request.confirm)
+    say(`  to make it, add --confirm --total-before ${(before.totalGrossPence / 100).toFixed(2)}`);
   await removeInvoiceLine(scope, {
     jobId: request.jobId,
     index: request.line - 1,

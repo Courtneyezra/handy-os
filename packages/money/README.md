@@ -534,7 +534,9 @@ in the app, or its balance came over from the old app. Each takes the person as 
 accounts_receivable`, in the same transaction, so it leaves the operator's list and its reminders
   send nothing. Refused for an invoice Handy OS issued, one with any payment against it, a job whose
   receivable is less than the invoice, and one whose pay link the provider has not withdrawn: the
-  caller asks `cancelPayment` first and passes the answer in `withdrawn`.
+  caller asks `cancelPayment` first and passes the answer in `withdrawn`. Stripe's `cancelPayment` on
+  a balance link deactivates it and expires every checkout already opened from it, answering paid
+  when one was paid first (`src/stripe.test.ts`, "withdrawing a balance link").
 
 ## The fallback: the agent/marketplace model
 

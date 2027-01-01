@@ -8,6 +8,7 @@
  * done taken off, a deposit refunded, jobs cancelled and carried-over balances voided) without a
  * signed-in desk session or a hand-built script.
  */
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { and, eq } from 'drizzle-orm';
 import { createFakeProviders } from '@handy-os/comms/testing';
@@ -19,6 +20,7 @@ import {
   type SeededBusinesses,
   type TestDatabase,
 } from '@handy-os/db/testing';
+import { raiseComplaint } from '@handy-os/desk';
 import { addIdentifier, createParty } from '@handy-os/identity';
 import {
   balanceInvoice,
@@ -27,6 +29,7 @@ import {
   createFakePaymentProvider,
   issueInvoice,
   paidAndNotRefunded,
+  pricedLine,
   requestOpeningBalances,
   type FakePaymentProvider,
   type PaymentProvider,
@@ -103,13 +106,13 @@ async function operate(args: string[], deps: OperatorDeps = liveDeps().deps) {
   return { code, text: lines.join('\n') };
 }
 
-/** A job invoiced for a £101 repair with its deposit paid; nobody confirmed the work finished. */
-async function depositPaid() {
+/** A job invoiced (a £101 repair unless named) with its deposit paid; nobody confirmed the work finished. */
+async function depositPaid(lines = REPAIR_LINES) {
   return first(async (scope) => {
     const jobId = await newJob(scope, seeded.first);
     const invoice = await issueInvoice(scope, {
       jobId,
-      lines: REPAIR_LINES,
+      lines,
       paymentOption: 'deposit_then_balance',
       by: TEST,
     });
@@ -159,6 +162,10 @@ describe('the money commands’ arguments', () => {
     [
       ['job-refund', '--job', job, '--amount', '20', '--reason', 'goodwill', '--by', by, '--confirm'],
       /needs --refunded-before/,
+    ],
+    [
+      ['invoice-line-remove', '--job', job, '--line', '3', '--amount', '93', '--by', by, '--confirm'],
+      /needs --total-before/,
     ],
   ])('refuses %j', (args, message) => {
     expect(() => parseOperatorArgs([args[0]!, '--business', job, ...args.slice(1)])).toThrow(message);
@@ -218,6 +225,13 @@ describe('balance-present', () => {
     expect(await eventsOf(job.invoiceId, 'invoice.balance_presented')).toHaveLength(1);
   });
 
+  it('names in its preview the open cards it presents past', async () => {
+    const job = await depositPaid();
+    await first((scope) => raiseComplaint(scope, { jobId: job.jobId, subjectId: randomUUID(), by: TEST }));
+    const run = await preview(['balance-present', ...business, '--job', job.jobId, '--by', admin()]);
+    expect(run.text).toContain("presented past the cards open on Ben's list that hold it: complaint");
+  });
+
   it('sends the invoice that a run stopped after presenting never sent', async () => {
     const job = await depositPaid();
     await completeJob(
@@ -252,27 +266,36 @@ describe('balance-present', () => {
 });
 
 describe('invoice-line-remove', () => {
-  it('previews, then takes the named line off', async () => {
-    const job = await depositPaid();
+  it('previews, then takes the named line off, and a rerun takes nothing else off', async () => {
+    // Two lines of the same amount: a rerun by line and amount alone would take off the second.
+    const job = await depositPaid([
+      pricedLine('general_repairs', 'labour', 5000),
+      pricedLine('general_repairs', 'labour', 5000),
+      pricedLine('general_repairs', 'materials', 1500),
+    ]);
     const args = [
       'invoice-line-remove',
       ...business,
       '--job',
       job.jobId,
       '--line',
-      '2',
+      '1',
       '--amount',
-      '15',
+      '50',
       '--by',
       admin(),
     ];
-    await preview(args);
-    expect((await first((scope) => balanceInvoice(scope, job.invoiceId))).totalGrossPence).toBe(10_100);
+    expect((await preview(args)).text).toContain('add --confirm --total-before 115.00');
+    expect((await first((scope) => balanceInvoice(scope, job.invoiceId))).totalGrossPence).toBe(11_500);
 
-    expect((await operate([...args, '--confirm'])).code).toBe(0);
+    const confirmed = [...args, '--confirm', '--total-before', '115.00'];
+    expect((await operate(confirmed)).code).toBe(0);
     const view = await first((scope) => balanceInvoice(scope, job.invoiceId));
-    expect(view.totalGrossPence).toBe(8600);
-    expect(view.balancePence).toBe(8600 - job.deposit);
+    expect(view.totalGrossPence).toBe(6500);
+    expect(view.balancePence).toBe(6500 - job.deposit);
+
+    await expect(operate(confirmed)).rejects.toThrow(/the invoice totals £65.00, not £115.00/);
+    expect((await first((scope) => balanceInvoice(scope, job.invoiceId))).totalGrossPence).toBe(6500);
   });
 });
 
