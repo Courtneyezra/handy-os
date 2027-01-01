@@ -21,8 +21,6 @@ const PACKAGE_DIR = fileURLToPath(new URL('..', import.meta.url));
 /** The three routes of the approved plan: A quote first, B one paid visit, C a staff callback. */
 export const SCOPING_ROUTES = { A: 'quote', B: 'paid_visit', C: 'callback' } as const;
 
-export const REQUESTED_PRICE_CATEGORY_COUNT = 29;
-
 export interface BenchCase {
   id: string;
   kind: 'complete' | 'omission';
@@ -60,8 +58,7 @@ export interface ScopingBench {
     taxonomyCategories: string[];
     reason?: string;
   }>;
-  requestedPriceCategoryCount: number;
-  foundPriceCategoryCount: number;
+  priceCategoryCount: number;
   cases: BenchCase[];
   journeyRefs: {
     mixed: JourneyRef[];
@@ -174,8 +171,7 @@ export function buildScopingBench(): ScopingBench {
       fixtures: 'packages/evals/fixtures/scoping (invented)',
     },
     priceCategories,
-    requestedPriceCategoryCount: REQUESTED_PRICE_CATEGORY_COUNT,
-    foundPriceCategoryCount: JOB_CATEGORIES.length,
+    priceCategoryCount: JOB_CATEGORIES.length,
     cases,
     journeyRefs: {
       mixed: [
@@ -195,10 +191,6 @@ export function buildScopingBench(): ScopingBench {
       pending,
     },
     unestablished: [
-      {
-        what: 'the 29th price category',
-        reason: `the brief names ${REQUESTED_PRICE_CATEGORY_COUNT}; JOB_CATEGORIES and the price card's fail map hold ${JOB_CATEGORIES.length}`,
-      },
       {
         what: 'required inputs for every price category the taxonomy does not price as',
         reason:

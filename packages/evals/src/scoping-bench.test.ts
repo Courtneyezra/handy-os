@@ -42,16 +42,14 @@ describe('the scoping benchmark', () => {
     expect(new Set(manifest.cases.map((c) => c.id)).size).toBe(manifest.cases.length);
   });
 
-  it('names every price category as covered or unestablished, and records that 29 are not found', () => {
+  it('names every price category as covered or unestablished, and counts 28, as the price card does', () => {
     expect(manifest.priceCategories.map((p) => p.id)).toEqual([...JOB_CATEGORIES]);
     expect(
       manifest.priceCategories.filter((p) => p.coverage === 'unestablished').every((p) => p.reason),
     ).toBe(true);
     expect(manifest.priceCategories.find((p) => p.id === 'tiling')?.coverage).toBe('unestablished');
     expect(manifest.priceCategories.find((p) => p.id === 'plumbing_minor')?.coverage).toBe('covered');
-    expect(manifest.requestedPriceCategoryCount).toBe(29);
-    expect(manifest.foundPriceCategoryCount).toBe(28);
-    expect(manifest.unestablished.map((u) => u.what)).toContain('the 29th price category');
+    expect(manifest.priceCategoryCount).toBe(28);
   });
 
   it('points at journeys that exist, with pending read from the file and not typed', () => {

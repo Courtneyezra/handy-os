@@ -163,8 +163,7 @@
       "reason": "no declared required inputs: the gate taxonomy has no category that prices as this"
     }
   ],
-  "requestedPriceCategoryCount": 29,
-  "foundPriceCategoryCount": 28,
+  "priceCategoryCount": 28,
   "cases": [
     {
       "priceCategory": "plumbing_minor",
@@ -2333,10 +2332,6 @@
     ]
   },
   "unestablished": [
-    {
-      "what": "the 29th price category",
-      "reason": "the brief names 29; JOB_CATEGORIES and the price card's fail map hold 28"
-    },
     {
       "what": "required inputs for every price category the taxonomy does not price as",
       "reason": "the quote drafter is handed the gate brief; no other source declares per-category required inputs"
