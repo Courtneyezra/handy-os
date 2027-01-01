@@ -8,7 +8,8 @@
  *    request reaches the table.
  * 3. Under `full_days`, the suggested day's legs, the placer's added drive and the sidecar's matrix
  *    are the table's own road times between the places' cells, asked of the table directly here, and
- *    nothing is kept in the drive cache.
+ *    nothing is kept in the drive cache. On the quote path (the quote agent's `suggest_slots`), every
+ *    matrix the sidecar is sent is the table's road times, and the quote's days are the ones it placed.
  * 4. Back at `as_built`, the answers of 1 again, and not one request reaches the table.
  *
  * Both services are reached through a recording proxy, so a request is counted at the network, not
@@ -25,6 +26,7 @@ import {
   configuredVroom,
   firstToPrice,
   placesFor,
+  quoteAgentTools,
   setAllocationSetting,
   type PlacesFor,
   suggestedDates,
@@ -233,6 +235,15 @@ try {
         { vroom: configuredVroom() },
       ),
     );
+    const quoteBefore = sidecar.seen.length;
+    const tools = quoteAgentTools(
+      t.db,
+      business,
+      { jobId: newJob, postcode: LENTON.postcode, ...LENTON.place },
+      { now: NOW, vroom: configuredVroom() },
+    );
+    const quote = (await tools.suggest_slots(bea, LENTON.postcode, 'flex', 60)).days;
+    const quoteSent = sidecar.seen.length - quoteBefore;
     const priced = await inBusiness((scope) => firstToPrice(scope, newJob, NOW));
     const dates = await inBusiness((scope) => suggestedDates(scope, newJob, NOW));
     const sent = sidecar.seen
@@ -250,9 +261,12 @@ try {
       placed: placedDates(placed),
       emptyDay: placedDates(emptyDay),
       slots,
+      quote,
       priced,
       dates,
       sidecarMatrices: sent.map((problem) => problem.matrices.car.durations),
+      /** Where the quote read's own problems sit in `sidecarMatrices`. */
+      quoteMatrices: { from: quoteBefore - sidecarBefore, count: quoteSent },
       tableRequests: table.seen.length - tableBefore,
     };
   };
@@ -275,9 +289,9 @@ try {
   check(on.tableRequests > 0, 'full_days never asked the road table');
   check(cacheAfter === cacheBefore, `full_days kept ${cacheAfter - cacheBefore} drives`);
 
-  // The table's minutes between Bea's base, the new job, Sherwood and Carlton, each place its own cell.
+  // The table's minutes between Bea's base, the new job, Sherwood, Carlton and Ann's base, each place its own cell.
   const [base, lenton, sherwood, carlton] = [0, 1, 2, 3];
-  const road = await tableMinutes([BEA_BASE, LENTON.place, SHERWOOD.place, CARLTON.place]);
+  const road = await tableMinutes([BEA_BASE, LENTON.place, SHERWOOD.place, CARLTON.place, TEST_CENTRE]);
   const legs = on.day.stops.map((stop) => stop.driveMinutesBefore);
   check(
     on.day.day === THURSDAY && legs.length === 2,
@@ -302,12 +316,31 @@ try {
   // The sidecar's places are Bea's base, the new job, then her booked jobs in either order.
   const matrix = on.sidecarMatrices[0];
   const asRoad = (order: number[]) => order.map((a) => order.map((b) => (a === b ? 0 : road[a]![b]! * 60)));
+  /** Whether a matrix is the table's minutes, in seconds, between some of the places, in some order. */
+  const isRoad = (sent: number[][], chosen: number[] = []): boolean =>
+    chosen.length === sent.length
+      ? isDeepStrictEqual(sent, asRoad(chosen))
+      : road.some((_, i) => !chosen.includes(i) && isRoad(sent, [...chosen, i]));
   check(
     on.slots.source === 'vroom' &&
       !!matrix &&
       (isDeepStrictEqual(matrix, asRoad([base, lenton, sherwood, carlton])) ||
         isDeepStrictEqual(matrix, asRoad([base, lenton, carlton, sherwood]))),
     `the sidecar was sent ${JSON.stringify(matrix)} (source ${on.slots.source}), not the table's minutes ${JSON.stringify(road)}`,
+  );
+  // On the quote path each handyman the packer routes is one problem for the sidecar; every one of
+  // them, and so the days the quote is priced on, must stand on the table's road times.
+  const quoteMatrices = on.sidecarMatrices.slice(
+    on.quoteMatrices.from,
+    on.quoteMatrices.from + on.quoteMatrices.count,
+  );
+  check(
+    quoteMatrices.length > 0 && quoteMatrices.every((sent) => sent.length > 0 && isRoad(sent)),
+    `the quote read sent the sidecar ${JSON.stringify(quoteMatrices)}, not the table's minutes ${JSON.stringify(road)}`,
+  );
+  check(
+    on.quote.length > 0 && on.quote.every((day) => day.source === 'vroom'),
+    `the quote was offered ${on.quote.length} days, from ${[...new Set(on.quote.map((day) => day.source))].join(' and ')}`,
   );
   check(
     !isDeepStrictEqual(on.day, today.day) || !isDeepStrictEqual(on.sidecarMatrices, today.sidecarMatrices),
