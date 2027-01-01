@@ -127,12 +127,15 @@ stage has no nudge.
   carries that line yet, so neither goes. They stop for any opt-out and for no marketing consent where
   the business asks for it, and `mayStillSend` reads all of it, the switch included, again as the
   message goes. The first follow-up keeps its service treatment: a refusal of reminders (a marketing
-  opt-out marked `reminder.refused`) does not stop it, though any other stop does, and the sender
-  registry's `passesReminderRefusal` says so to the gate.
+  opt-out marked `reminder.refused`) does not stop it, though any other stop does. It goes marked
+  `firstQuoteCheckIn`, and the sender registry's `passesReminderRefusal` lets only that mark, and the
+  opening invoice's sender, past a refusal at the gate and on a text fallback; the sender's other sends,
+  the second follow-up and a landlord's price reminders, are barred by it.
 - A refusal is written by communication intake only from a message that is nothing but the refusal
   ("NO REMINDERS", "please don't send me any more reminders"; `isStandaloneReminderRefusal` in
-  @handy-os/comms). One put as a question, or with anything else said beside it, is read by the
-  communication model like any other message, and no refusal is written from it.
+  @handy-os/comms). One put as a question (a question mark in any script), or with anything else said
+  beside it (words in any language), is read by the communication model like any other message, and no
+  refusal is written from it.
 - A follow-up waits 30 minutes, once, when the customer was on the quote page in the last 30 minutes
   or was sent anything in the last hour. One of the first two more than 12 hours late is dropped; the
   night it waits for the morning does not count.

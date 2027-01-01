@@ -11,7 +11,7 @@ import { withBusiness, type BusinessContext, type Database } from '@handy-os/db'
 import { addressesOfParty, optOutBarring } from '@handy-os/identity';
 import { conversationOf } from './conversations';
 import { switchedOn, type GateDeps } from './gate';
-import { isSwitchable, senderEntry } from './sender-registry';
+import { isSwitchable, optOutPolicy, senderEntry } from './sender-registry';
 
 export type TypingResult = { outcome: 'shown' | 'skipped' | 'failed'; error?: string };
 
@@ -27,7 +27,7 @@ export async function showTyping(
     const entry = senderEntry('agent.desk')!;
     const to = await withBusiness(db, context, async (scope) => {
       if (isSwitchable(entry) && !(await switchedOn(scope, 'agent.desk'))) return null;
-      if (await optOutBarring(scope, request.toPartyId, entry.purpose, entry)) return null;
+      if (await optOutBarring(scope, request.toPartyId, entry.purpose, optOutPolicy(entry))) return null;
       const conversation = await conversationOf(scope, request.toPartyId);
       if (conversation?.control === 'human' || conversation?.humanHoldsThread) return null;
       const addresses = await addressesOfParty(scope, request.toPartyId);

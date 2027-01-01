@@ -1275,6 +1275,8 @@ export const EVENT_REGISTRY = {
       unansweredSince: id.optional(),
       inboundSequence: z.number().int().nonnegative().optional(),
       postCallFollowup: z.boolean().optional(),
+      /** The first quote check-in, which a refusal of quote reminders does not bar (@handy-os/comms). */
+      firstQuoteCheckIn: z.boolean().optional(),
       mediaReplyRequired: z.boolean().optional(),
       /**
        * A handyman's job-thread reply sent as the answer to this complaint (its first turn). Only such a reply, once

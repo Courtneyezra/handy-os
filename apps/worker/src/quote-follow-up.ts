@@ -176,6 +176,8 @@ export async function sendQuoteFollowUp(
         channel: due.channel,
         jobId: work.payload.jobId,
         idempotencyKey: key,
+        // The first check-in is a service message: the gate lets it past a refusal of quote reminders.
+        ...(work.payload.step === 'first' ? { firstQuoteCheckIn: true } : {}),
       },
       {
         ...deps.gate,
