@@ -9,17 +9,105 @@
  */
 import { isUuid, type Actor } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
-import { raiseUnallocatedPayment } from '@handy-os/desk';
+import { customerRefundEntryKey, raiseUnallocatedPayment } from '@handy-os/desk';
 import { accountBalance } from '@handy-os/money';
-import { and, eq, isNull, sql } from 'drizzle-orm';
+import { and, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
 
-const { checkouts, exceptions, ledgerPostings } = schema;
+const { checkouts, events, exceptions, ledgerPostings } = schema;
+
+const REFUND_POSTED = `ledger.entry_posted:${customerRefundEntryKey('')}`;
+
+/**
+ * Whether a refund posted on the job since this payment was held may have spent its charge. The
+ * provider refunds the charges a refund names in its own order, so the ledger cannot say which charge
+ * a refund spent: any refund that named this payment counts as having spent it. A refund names it when
+ * it is this payment's own (its held refund card, or a night visit's refund of that checkout), the
+ * Handy Guarantee's (every payment on the job), or one Ben chose while no refund card for this payment
+ * was open (`heldPaymentsBeingRefunded`). A refund with no recorded request counts as having named it.
+ */
+async function namedByARefund(
+  scope: BusinessScope,
+  input: { jobId: string; paymentKey: string; entryId: string },
+): Promise<boolean> {
+  const [held] = await scope.tx
+    .select({ seq: events.seq })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.type, 'ledger.entry_posted'),
+        eq(events.subjectId, input.entryId),
+      ),
+    );
+  if (!held) return true;
+  const posted = await scope.tx
+    .select({ seq: events.seq, key: events.idempotencyKey })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.jobId, input.jobId),
+        eq(events.type, 'ledger.entry_posted'),
+        sql`starts_with(${events.idempotencyKey}, ${REFUND_POSTED})`,
+        gt(events.seq, held.seq),
+      ),
+    );
+  if (!posted.length) return false;
+  const postedBy = new Map(posted.map((row) => [row.key.slice(REFUND_POSTED.length), row.seq]));
+  if (postedBy.has(`night_visit_charge:${input.paymentKey}`)) return true;
+  const cardIds = [...postedBy.keys()].filter(isUuid);
+  if (!cardIds.length) return false;
+  const cards = await scope.tx
+    .select({ id: exceptions.id, kind: exceptions.kind, context: exceptions.context })
+    .from(exceptions)
+    .where(and(eq(exceptions.businessId, scope.businessId), inArray(exceptions.id, cardIds)));
+  // While a refund card for this payment is open, no refund Ben chooses names it.
+  const holders = await scope.tx
+    .select({ id: exceptions.id })
+    .from(exceptions)
+    .where(
+      and(
+        eq(exceptions.businessId, scope.businessId),
+        eq(exceptions.jobId, input.jobId),
+        eq(exceptions.kind, 'refund'),
+        sql`${exceptions.context}->>'heldPaymentKey' = ${input.paymentKey}`,
+      ),
+    );
+  const marks = await scope.tx
+    .select({ subjectId: events.subjectId, type: events.type, seq: events.seq })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        inArray(events.subjectId, [...cardIds, ...holders.map((row) => row.id)]),
+        inArray(events.type, ['exception.raised', 'exception.resolved', 'exception.refund_requested']),
+      ),
+    );
+  const seqOf = (subjectId: string, type: string, before = Infinity) =>
+    marks
+      .filter((mark) => mark.subjectId === subjectId && mark.type === type && mark.seq < before)
+      .reduce<number | null>((last, mark) => Math.max(last ?? mark.seq, mark.seq), null);
+  const reservedAt = (seq: number) =>
+    holders.some((holder) => {
+      const raised = seqOf(holder.id, 'exception.raised');
+      const resolved = seqOf(holder.id, 'exception.resolved');
+      return raised !== null && raised < seq && (resolved === null || resolved > seq);
+    });
+  return cards.some((card) => {
+    const context = card.context as { heldPaymentKey?: string; guarantee?: boolean };
+    if (context.heldPaymentKey) return context.heldPaymentKey === input.paymentKey;
+    if (card.kind === 'refund' && context.guarantee === true) return true;
+    const asked = seqOf(card.id, 'exception.refund_requested', postedBy.get(card.id));
+    return asked === null || !reservedAt(asked);
+  });
+}
 
 /**
  * What of one held payment the job still holds, in pence, and the provider's reference for it: what
- * that payment put on the job's held money, nothing once a refund of it has posted, and never more
- * than the job holds unallocated now (a refund that spent held money another way, such as the Handy
- * Guarantee's, leaves less). Zero for a payment that is not held on this job.
+ * that payment put on the job's held money, never more than the job holds unallocated now, and nothing
+ * once any refund posted since may have spent its charge (`namedByARefund`). A payment only partly
+ * spent reads as nothing held, so no refund asks the provider for a charge it may have spent and no
+ * money card comes back for money that may be gone. Zero for a payment that is not held on this job.
  */
 export async function heldPayment(
   scope: BusinessScope,
@@ -37,20 +125,8 @@ export async function heldPayment(
       ),
     );
   if (!checkout?.entryId) return { reference: checkout?.reference ?? null, heldPence: 0 };
-  const [refunded] = await scope.tx
-    .select({ id: exceptions.id })
-    .from(exceptions)
-    .where(
-      and(
-        eq(exceptions.businessId, scope.businessId),
-        eq(exceptions.jobId, input.jobId),
-        eq(exceptions.kind, 'refund'),
-        eq(exceptions.resolution, 'refunded'),
-        sql`${exceptions.context}->>'heldPaymentKey' = ${input.paymentKey}`,
-      ),
-    )
-    .limit(1);
-  if (refunded) return { reference: checkout.reference, heldPence: 0 };
+  if (await namedByARefund(scope, { ...input, entryId: checkout.entryId }))
+    return { reference: checkout.reference, heldPence: 0 };
   const [entry] = await scope.tx
     .select({ pence: sql<string>`coalesce(sum(${ledgerPostings.amountPence}), 0)` })
     .from(ledgerPostings)
