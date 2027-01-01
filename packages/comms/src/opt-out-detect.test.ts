@@ -257,7 +257,6 @@ describe('a refusal of reminders', () => {
     'stop the reminders',
     'Stop the reminders, please',
     "I don't want any more reminders",
-    'NO REMINDERS 🙏',
     'ＮＯ ＲＥＭＩＮＤＥＲＳ',
     'No quote reminders',
     'Thanks, but please no reminders. Cheers',
@@ -282,6 +281,12 @@ describe('a refusal of reminders', () => {
     'Please, no more reminders?',
     'NO REMINDERS？',
     '¿No reminders',
+    // Only whitespace and plain sentence punctuation may stand beside the words: any other mark or
+    // symbol, listed here or not, leaves the message for the model (the engineering call at the review's stop).
+    'NO REMINDERS❓',
+    'No reminders՞',
+    'NO REMINDERS ✓',
+    'NO REMINDERS 🙏',
     // A refusal beside anything else: the rest is for the model to read.
     'No reminders, and delete my data',
     'NO REMINDERS, never call me',

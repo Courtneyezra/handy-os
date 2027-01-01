@@ -658,6 +658,19 @@ it('records only the no-calls wish that comes with a refusal of reminders in one
   ]);
 });
 
+// The engineering call at the review's stop: only whitespace and plain sentence punctuation may stand
+// beside a refusal written without the model. Any other mark or symbol, listed or not, is read.
+it.each(['NO REMINDERS❓', 'No reminders՞', 'NO REMINDERS ✓'])(
+  'has the model read %j, a refusal beside a mark that is not plain punctuation, and writes no consent',
+  async (body) => {
+    const source = await inbound('whatsapp', body);
+    const client = clientFor('none', 1);
+    await run(client, { caseRouter: true });
+    expect(readByModel(client, body)).toBe(true);
+    expect(await consents(source.partyId)).toEqual([]);
+  },
+);
+
 it('has the model read a refusal of reminders beside words in another script, and writes no refusal', async () => {
   const source = await inbound('whatsapp', 'NO REMINDERS. 不要打电话');
   const client = clientFor('none', 1);

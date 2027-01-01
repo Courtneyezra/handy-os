@@ -44,25 +44,24 @@ const COURTESY = new Set(
 );
 
 /**
- * A question mark in any script once NFKC has folded the full-width "？" to "?": the Spanish "¿",
- * the Arabic "؟" and the reversed "⸮".
+ * All a message written down as a refusal without a model may hold, once NFKC has folded full-width
+ * forms: letters (with the accents and vowel signs joined to them), digits, whitespace, plain sentence
+ * punctuation and an apostrophe in a word. An allow-list, never a list of marks to block: a question
+ * mark or symbol of any script, an emoji or a mark no list names ("NO REMINDERS❓", "No reminders՞")
+ * leaves the message for the model to read.
  */
-const QUESTION = /[?\u00BF\u061F\u2E2E]/;
-/** Where a sentence ends, in any script once NFKC has folded full-width forms: "。" and "।" too. */
-const SENTENCE_END = /[\n.!?;\u00A1\u00BF\u061F\u3002\u0964]+/;
+const PLAIN = /^(?:\p{L}[\p{Mn}\p{Mc}]*|\p{N}|[\s.,!;:'\u2018\u2019])*$/u;
 
 // Letters and digits of every script are kept, so words in another language ("NO REMINDERS. 不要打电话")
-// are something else said beside the refusal and the message goes to the model; emoji are dropped.
-const segmentsOf = (text: string | null | undefined): string[] =>
-  (text ?? '')
-    .normalize('NFKC')
-    .split(SENTENCE_END)
+// are something else said beside the refusal and the message goes to the model.
+const segmentsOf = (text: string): string[] =>
+  text
+    .split(/[\n.!;]+/)
     .map((segment) =>
       segment
         .toLowerCase()
-        .replace(/[\u2018\u2019]/g, "'")
-        .replace(/'/g, '')
-        .replace(/[^\p{L}\p{M}\p{N}\s]/gu, ' ')
+        .replace(/[\u2018\u2019']/g, '')
+        .replace(/[,:]/g, ' ')
         .replace(/\s+/g, ' ')
         .trim(),
     )
@@ -87,9 +86,9 @@ export function isStandaloneReminderRefusal(message: {
   subject?: string | null;
   body: string | null | undefined;
 }): boolean {
-  if ([message.subject, message.body].some((text) => text && QUESTION.test(text.normalize('NFKC'))))
-    return false;
-  const segments = [...segmentsOf(message.subject), ...segmentsOf(message.body)];
+  const texts = [message.subject ?? '', message.body ?? ''].map((text) => text.normalize('NFKC'));
+  if (!texts.every((text) => PLAIN.test(text))) return false;
+  const segments = texts.flatMap(segmentsOf);
   return (
     segments.some(refusesAlone) && segments.every((segment) => refusesAlone(segment) || courtesy(segment))
   );
