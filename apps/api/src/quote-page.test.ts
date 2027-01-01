@@ -3831,6 +3831,11 @@ describe('a concern about a paid job, and the trust line', () => {
         const result = await payments.refundPayment(input);
         return completed ? result : { ...result, status: 'pending', succeededAt: null };
       },
+      // The retry reads the same refund back under its key, still pending until the provider completes it.
+      async findRefund(input) {
+        const result = await payments.findRefund!(input);
+        return completed || !result ? result : { ...result, status: 'pending', succeededAt: null };
+      },
       readWebhook(delivery) {
         const event = payments.readWebhook(delivery);
         if (!event || event === 'ignored') return event;

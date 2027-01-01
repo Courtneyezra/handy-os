@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { CARD_DECLINE_REASONS, refuseProductionHost, type CardDeclineReason } from '@handy-os/contracts';
+import { cardRefundEffectKey, chargeEffectKey, refundEffectKey } from './effects';
 import { pence } from './pence';
 
 /**
@@ -187,13 +188,22 @@ export interface SavedCards {
    * taken again, however long ago it was.
    */
   charge(request: CardChargeRequest): Promise<CardChargeResult>;
+  /**
+   * What the provider already holds for this charge, read only: it never takes money. Null when it holds
+   * nothing it can name, which keeps the charge held.
+   */
+  findCharge?(request: CardChargeRequest): Promise<CardChargeResult | null>;
   /** Give back a charge of a saved card, or the money a card page took. */
-  refund(request: {
-    idempotencyKey: string;
-    businessId: string;
-    reference: string;
-    amountPence: number;
-  }): Promise<ProviderRefund>;
+  refund(request: CardRefund): Promise<ProviderRefund>;
+  /** The refund the provider already holds under this request's key, read only: it gives nothing back. */
+  findRefund?(request: CardRefund): Promise<ProviderRefund | null>;
+}
+
+export interface CardRefund {
+  idempotencyKey: string;
+  businessId: string;
+  reference: string;
+  amountPence: number;
 }
 
 /** What a provider's webhook says became of a payment, or of one card attempt on it. */
@@ -266,6 +276,12 @@ export interface PaymentProvider {
    * its status is `succeeded`; only then is it posted to the ledger.
    */
   refundPayment(request: RefundRequest): Promise<ProviderRefund>;
+  /**
+   * The refund the provider already holds under this request's key, read only: it gives nothing back.
+   * Null unless its refunds under the key cover the whole amount or all failed, so one made only in part
+   * stays held rather than being made again.
+   */
+  findRefund?(request: RefundRequest): Promise<ProviderRefund | null>;
   /** Send a handyman his payout. */
   sendPayout(request: TransferRequest): Promise<ProviderTransfer>;
   getPayout(reference: string): Promise<ProviderTransfer | null>;
@@ -284,6 +300,11 @@ export interface FakePaymentProvider extends PaymentProvider {
   cardCharges(): { reference: string; about: SavedCardAbout; amountPence: number; customerRef: string }[];
   /** Every refund of a saved card's charge, or of a card page's payment, that went back, in order. */
   cardRefunds(): { reference: string; amountPence: number }[];
+  /**
+   * Every time the provider was asked to take or give back money, in order, repeats under one key
+   * included, named by the effect key the money owner sends it under. Reading what it holds is not one.
+   */
+  createCalls(): { kind: 'charge' | 'refund'; effectKey: string }[];
   /** The customer pays. Refused after the payment's expiry, as a real provider refuses it. */
   settlePayment(reference: string, at: Date): ProviderPayment;
   /** The provider reports the fee it kept on a payment, as Stripe does with the charge. */
@@ -436,6 +457,9 @@ export function createFakePaymentProvider(
   const bankChecks = new Set<string>();
   let payoutsFail = false;
   let refundsFail: string | null = null;
+  const created: { kind: 'charge' | 'refund'; effectKey: string }[] = [];
+  /** What each saved-card charge answered, by its key, declines included, for `findCharge`. */
+  const chargeAnswers = new Map<string, CardChargeResult>();
 
   const amount = (value: number) => {
     if (pence(value, 'a provider amount') === 0) throw new RangeError('a provider moves more than nothing');
@@ -490,10 +514,15 @@ export function createFakePaymentProvider(
       return { status, planId, chargeId, card, payment };
     },
     async charge(request) {
+      created.push({ kind: 'charge', effectKey: chargeEffectKey(request) });
       const sameThing = JSON.stringify(request.about);
       const taken = charges.find((charge) => JSON.stringify(charge.about) === sameThing);
       if (taken) return { status: 'succeeded', reference: taken.reference, at: taken.at };
-      if (cardsDecline) return { status: 'declined', reference: null, reason: cardsDecline };
+      if (cardsDecline) {
+        const declined = { status: 'declined' as const, reference: null, reason: cardsDecline };
+        chargeAnswers.set(request.idempotencyKey, declined);
+        return declined;
+      }
       const reference = `fake_card_pay_${++sequence}`;
       const at = now();
       charges.push({
@@ -511,9 +540,22 @@ export function createFakePaymentProvider(
         succeededAt: at,
         expiresAt: null,
       });
+      chargeAnswers.set(request.idempotencyKey, { status: 'succeeded', reference, at });
       return { status: 'succeeded', reference, at };
     },
+    async findCharge(request) {
+      const sameThing = JSON.stringify(request.about);
+      const taken = charges.find((charge) => JSON.stringify(charge.about) === sameThing);
+      if (taken) return { status: 'succeeded', reference: taken.reference, at: taken.at };
+      const answer = chargeAnswers.get(request.idempotencyKey);
+      return answer ? { ...answer } : null;
+    },
+    async findRefund(request) {
+      const seen = byKey.get(`refund:${request.idempotencyKey}`);
+      return seen ? { ...refunds.get(seen)! } : null;
+    },
     async refund(request) {
+      created.push({ kind: 'refund', effectKey: cardRefundEffectKey(request) });
       const seen = byKey.get(`refund:${request.idempotencyKey}`);
       if (seen) return { ...refunds.get(seen)! };
       const reference = `fake_re_${++sequence}`;
@@ -585,6 +627,7 @@ export function createFakePaymentProvider(
         customerRef,
       })),
     cardRefunds: () => cardRefunds.map((refund) => ({ ...refund })),
+    createCalls: () => created.map((call) => ({ ...call })),
     ...(options.walletPublishableKey
       ? {
           wallet: {
@@ -658,7 +701,12 @@ export function createFakePaymentProvider(
       });
       return { rawBody, signature: signFakeWebhook(secret, rawBody, at) };
     },
+    async findRefund(request) {
+      const seen = byKey.get(`refund:${request.idempotencyKey}`);
+      return seen ? { ...refunds.get(seen)! } : null;
+    },
     async refundPayment(request) {
+      created.push({ kind: 'refund', effectKey: refundEffectKey(request) });
       const seen = byKey.get(`refund:${request.idempotencyKey}`);
       if (seen) return { ...refunds.get(seen)! };
       const reference = `fake_re_${++sequence}`;

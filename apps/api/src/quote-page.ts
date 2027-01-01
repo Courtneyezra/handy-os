@@ -235,6 +235,7 @@ import {
   recordPaymentRequested,
   recordProviderFee,
   applyBalanceOutcome,
+  confirmHeldRefund,
   refundCustomer,
   expireCheckout,
   type DocumentStore,
@@ -3187,8 +3188,11 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     // Set when this delivery is the one that recorded the money for a checkout that stood.
     let paidFor: { jobId: string; versionId: string; mode: 'deposit' | 'full' } | null = null;
     const refund = event.type === 'payment.refunded' ? event.refundRequest : undefined;
+    // The provider's word on a refund asked earlier: read under its effect key, never asked for again.
     const confirmed =
-      refund?.ledgerKey && refund.businessId === businessId ? await payments.refundPayment(refund) : null;
+      refund?.ledgerKey && refund.businessId === businessId
+        ? (await confirmHeldRefund(deps.db, { businessId }, payments, refund, event.occurredAt)).refund
+        : null;
     const balanceId =
       event.type === 'payment.refunded'
         ? null
