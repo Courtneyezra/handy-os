@@ -46,7 +46,8 @@ import {
   takeThread,
 } from '@handy-os/desk';
 import { openConversation } from '@handy-os/desk/testing';
-import { workDeskQueue } from './desk-worker';
+import { EMAIL_SIGN_OFF } from '@handy-os/desk';
+import { PRODUCTION_DESK_FLAGS, workDeskQueue, type DeskWorkerDeps } from './desk-worker';
 import { createWorker } from './queue';
 import { queueHandlers } from './handlers';
 import { createFakePaymentProvider } from '@handy-os/money';
@@ -66,14 +67,19 @@ beforeAll(async () => {
   business = (await seedTestBusinesses(db.db)).first;
 });
 afterAll(() => db.close());
-async function inbound(channel: 'sms' | 'whatsapp' | 'email', body: string, phone = `+447700900${serial++}`) {
+async function inbound(
+  channel: 'sms' | 'whatsapp' | 'email',
+  body: string,
+  phone = `+447700900${serial++}`,
+  subject = 'Re: Quote update',
+) {
   if (channel === 'email') {
     const id = randomUUID();
     providers.email.inbox.set(id, {
       id,
       from: `sender-${id}@example.invalid`,
       to: [business.businessEmail],
-      subject: 'Re: Quote update',
+      subject,
       text: body,
       html: null,
       headers: {},
@@ -114,7 +120,7 @@ const clientFor = (kind = 'none', confidence = 1, reply = 'What work do you need
     specialist: () => scopingReading({ facts: [], answeredSubjects: [] }),
     composer: () => composerWrites(reply),
   });
-async function run(client: FakeModelClient, options: { caseRouter?: boolean } = {}) {
+async function run(client: FakeModelClient, options: Pick<DeskWorkerDeps, 'caseRouter' | 'leadAgent'> = {}) {
   clock += 10_000;
   const result = await workDeskQueue(db.db, business, {
     providers,
@@ -545,6 +551,146 @@ it('bypasses the model for an exact carrier keyword even with production intake 
   ]);
 });
 
+// The engineering call at the review's last stop: no refusal of reminders is written without the
+// model. A bare NO REMINDERS, with one line break after it or two, is read as any message is, and only
+// that reading may write consent.
+it.each([
+  ['whatsapp', 'NO REMINDERS\n'],
+  ['whatsapp', 'NO REMINDERS\n\n'],
+  ['sms', 'NO REMINDERS\n'],
+  ['sms', 'NO REMINDERS\n\n'],
+  ['email', 'NO REMINDERS\n'],
+  ['email', 'NO REMINDERS\n\n'],
+] as const)('has the model read a bare refusal by %s, %j, with no consent written', async (channel, body) => {
+  const source = await inbound(channel, body, undefined, '');
+  const client = clientFor('none', 1);
+  await run(client, { caseRouter: true });
+  expect(readByModel(client, 'NO REMINDERS')).toBe(true);
+  expect(await consents(source.partyId)).toEqual([]);
+});
+
+// HAO-1956 engineering call: a refusal put as a question, or beside anything else, is read by the model
+// like any other message and writes no refusal.
+const readByModel = (client: FakeModelClient, words: string) =>
+  client.calls.some((call) => call.system === COMMUNICATION_SYSTEM && call.user.includes(words));
+
+it.each([
+  'Can you stop the reminders?',
+  'Will there be no more reminders?',
+  'Do you stop sending reminders?',
+  'Can I have no reminders',
+  'No more reminders?',
+  'NO REMINDERS？',
+])('has the model read the question %j and writes no refusal', async (body) => {
+  const source = await inbound('whatsapp', body);
+  const client = clientFor('none', 1);
+  await run(client, { caseRouter: true });
+  expect(readByModel(client, body)).toBe(true);
+  expect(await consents(source.partyId)).toEqual([]);
+});
+
+it('has the model read an email that refuses reminders under a subject of its own, and writes no refusal', async () => {
+  const source = await inbound('email', 'NO REMINDERS', undefined, 'Re: Quote update');
+  const client = clientFor('none', 1);
+  await run(client, { caseRouter: true });
+  expect(readByModel(client, 'Re: Quote update')).toBe(true);
+  expect(await consents(source.partyId)).toEqual([]);
+});
+
+// Golden 157 beside the refusal: a request to delete their data that comes with a refusal of reminders
+// is read as the stop it is and put to Ben, never cut down to a refusal.
+it.each([
+  ['whatsapp', 'No reminders, and delete my data', undefined],
+  ['email', 'NO REMINDERS', 'Delete my data'],
+] as const)(
+  'puts %s %j with a request to delete their data to Ben, and writes no refusal',
+  async (channel, body, subject) => {
+    const source = await inbound(channel, body, undefined, subject);
+    const client = clientFor('all_contact', 0.8);
+    await run(client, { caseRouter: true });
+    expect(readByModel(client, subject ?? body)).toBe(true);
+    expect(await consents(source.partyId)).toEqual([]);
+    const card = (await openCards(source.conversationId)).find(
+      (row) => row.kind === 'held' && row.context.recovery?.communicationReview,
+    );
+    expect(card?.context).toMatchObject({
+      recovery: {
+        communicationReview: {
+          requiresConfirmation: true,
+          sourceTurnIds: [source.turnId],
+          proposedKind: 'all_contact',
+          confidence: 0.8,
+        },
+      },
+    });
+  },
+);
+
+it('records only the stop that comes with a refusal of reminders, as the model reads it', async () => {
+  const source = await inbound('whatsapp', 'No reminders, and please stop all messages from you now');
+  const client = clientFor('all_contact', 1);
+  await run(client, { caseRouter: true });
+  expect(readByModel(client, 'stop all messages')).toBe(true);
+  expect(await consents(source.partyId)).toEqual([
+    { scope: 'all', channel: 'whatsapp', recorded_from_turn_id: source.turnId },
+  ]);
+});
+
+it('records only the no-calls wish that comes with a refusal of reminders in one sentence', async () => {
+  const source = await inbound('whatsapp', 'Stop the reminders and never call me');
+  const client = clientFor('call_only', 1);
+  await run(client, { caseRouter: true });
+  expect(readByModel(client, 'never call me')).toBe(true);
+  expect(await consents(source.partyId)).toEqual([
+    { scope: 'call', channel: 'whatsapp', recorded_from_turn_id: source.turnId },
+  ]);
+});
+
+// The review's stops: a refusal beside a mark or symbol of any kind, listed or not, is read by the model
+// like any other message and writes no consent.
+it.each([
+  'NO REMINDERS❓',
+  'No reminders՞',
+  'NO REMINDERS ✓',
+  'NO REMINDERS\u037E',
+  '‘NO REMINDERS’',
+  "'NO REMINDERS'",
+])(
+  'has the model read %j, a refusal beside a character outside the plain set, and writes no consent',
+  async (body) => {
+    const source = await inbound('whatsapp', body);
+    const client = clientFor('none', 1);
+    await run(client, { caseRouter: true });
+    expect(readByModel(client, body)).toBe(true);
+    expect(await consents(source.partyId)).toEqual([]);
+  },
+);
+
+it('has the model read a refusal of reminders beside words in another script, and writes no refusal', async () => {
+  const source = await inbound('whatsapp', 'NO REMINDERS. 不要打电话');
+  const client = clientFor('none', 1);
+  await run(client, { caseRouter: true });
+  expect(readByModel(client, '不要打电话')).toBe(true);
+  expect(await consents(source.partyId)).toEqual([]);
+});
+
+it('has the model read a refusal that sits among other words, and writes no refusal', async () => {
+  const source = await inbound(
+    'whatsapp',
+    'Thanks for the quote. No reminders please. Friday suits me for the job.',
+  );
+  const client = clientFor('none', 1);
+  await run(client, { caseRouter: true });
+  expect(readByModel(client, 'Friday')).toBe(true);
+  expect(await consents(source.partyId)).toEqual([]);
+});
+
+it('does not read "don\'t stop sending reminders" as a refusal', async () => {
+  const source = await inbound('whatsapp', "Please don't stop sending reminders, they help");
+  await run(clientFor('none', 1), { caseRouter: true });
+  expect(await consents(source.partyId)).toEqual([]);
+});
+
 it.each(['STOP!', 'Unsubscribe.'])(
   'classifies punctuated %s and asks about an uncertain stop, with no card',
   async (body) => {
@@ -849,6 +995,35 @@ it('asks a customer who writes again after a stop one question, once, and sends 
   expect(sentTo(stop.phone)).toEqual([STOP_LINE, STOP_RESUME_QUESTION]);
   expect(await liveStops(stop.partyId)).toHaveLength(1);
   expect(await questionJobs(stop.partyId)).toHaveLength(1);
+});
+
+// HAO-1956 engineering call: no first reply offers the refusal of reminders until its words are
+// agreed, so a first email on the production desk is the desk's own words in the letter, and no more.
+it('answers a first email on the production desk with its words in the letter and nothing after them', async () => {
+  const words = 'Thanks for getting in touch. Is the drip from the spout or from the base of the tap?';
+  const client = new FakeModelClient({
+    router: ({ system }) =>
+      system === CASE_ROUTER_SYSTEM
+        ? {
+            intent: 'new_enquiry',
+            case_id: null,
+            urgency: 'none',
+            confidence: 0.99,
+            entities: { job: null, location: null, when: null },
+          }
+        : routerReading({ communication: { kind: 'none', confidence: 1 } }),
+    specialist: () => ({}),
+    lead: ({ messages }) =>
+      messages?.at(-1)?.role === 'tool_results'
+        ? { final: { rationale: 'Asked about the tap.', outcome: 'replied', declined: false } }
+        : { tools: [{ name: 'send_message', input: { text: words, template: null } }] },
+  });
+  const before = providers.email.sent.length;
+  await inbound('email', 'Hello, can you fix a leaking kitchen tap?', undefined, 'Leaking tap');
+  await run(client, PRODUCTION_DESK_FLAGS);
+  expect(providers.email.sent.slice(before).map((email) => email.text)).toEqual([
+    `Hi there,\n\n${words}\n\n${EMAIL_SIGN_OFF}`,
+  ]);
 });
 
 it('lifts a pending STOP recovery on YES without consulting a failing communication model', async () => {
