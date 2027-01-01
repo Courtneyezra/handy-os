@@ -61,6 +61,11 @@ export const AGENT_TOOLS = [
   'close_prospect',
   // The booking skill can reoffer only the first unclaimed paid post (B16).
   'offer_job_round',
+  // The team skill's: it keeps a handyman's paperwork status, asks for a paper, scores his quality and gives him feedback.
+  'keep_paperwork_status',
+  'ask_for_paperwork',
+  'score_handyman',
+  'give_feedback',
 ] as const;
 export type AgentTool = (typeof AGENT_TOOLS)[number];
 
@@ -162,6 +167,11 @@ export const LAUNCH_AUTONOMY = {
   close_prospect: 'approve',
   // The booking rule acts at approve and records each round for review.
   offer_job_round: 'approve',
+  // The team skill's tools start at approve for the same reason.
+  keep_paperwork_status: 'approve',
+  ask_for_paperwork: 'approve',
+  score_handyman: 'approve',
+  give_feedback: 'approve',
 } as const satisfies Record<string, AutonomyLevel>;
 export type LadderAction = keyof typeof LAUNCH_AUTONOMY;
 

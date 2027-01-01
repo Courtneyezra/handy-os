@@ -605,6 +605,7 @@ export { chatOf, chatPausedForComplaint, openComplaintChats, syncComplaintPauses
 export * from './growth-drafts';
 export * from './growth-skill';
 export * from './outreach';
+export * from './team-skill';
 export * from './page-records';
 export * from './search-console';
 export {
