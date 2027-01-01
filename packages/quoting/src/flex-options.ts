@@ -291,7 +291,7 @@ const ROUTE_BAND_KINDS: readonly RouteBandKind[] = ['nearby', 'worked', 'new_day
 /** A stored day's band, when it is one. */
 function bandOf(stored: unknown): RouteBand | undefined {
   if (!stored || typeof stored !== 'object') return undefined;
-  const { kind, pence, lonePence, loneFloorPence, loneDate } = stored as Partial<RouteBand>;
+  const { kind, pence, lonePence, loneFloorPence, loneDate, loneVisit } = stored as Partial<RouteBand>;
   return ROUTE_BAND_KINDS.includes(kind as RouteBandKind) && wholeAtLeastZero(pence)
     ? {
         kind: kind as RouteBandKind,
@@ -304,6 +304,18 @@ function bandOf(stored: unknown): RouteBand | undefined {
         Number.isInteger(loneDate.visits) &&
         loneDate.visits > 0
           ? { loneDate: { weekend: loneDate.weekend, evening: loneDate.evening, visits: loneDate.visits } }
+          : {}),
+        ...(loneVisit &&
+        wholeAtLeastZero(loneVisit.payPence) &&
+        wholeAtLeastZero(loneVisit.floorPence) &&
+        wholeAtLeastZero(loneVisit.vatRateBps)
+          ? {
+              loneVisit: {
+                payPence: loneVisit.payPence,
+                floorPence: loneVisit.floorPence,
+                vatRateBps: loneVisit.vatRateBps,
+              },
+            }
           : {}),
       }
     : undefined;
@@ -386,6 +398,7 @@ export function bandedDays(
         ...(lift > 0 ? { lonePence: lift } : {}),
         ...(floorBand > 0 ? { loneFloorPence: floorBand } : {}),
         ...(floorBand > 0 ? { loneDate: { weekend, evening: Boolean(d.evening), visits } } : {}),
+        ...(floorBand > 0 && lone ? { loneVisit: { ...lone } } : {}),
       },
     };
   });
@@ -660,6 +673,8 @@ export function assertCommercialEnvelope(
         list?.map((day) => {
           const copy = { ...day };
           delete copy.band;
+          // The neutral price is the unlifted one; the stored day's floor is applied below, on both sides alike.
+          delete copy.lone;
           return copy;
         }),
       ]),
@@ -704,9 +719,41 @@ export function assertCommercialEnvelope(
     for (const day of option.days) {
       if (!day.band) continue;
       const band = control.days.find((d) => d.date === day.date)?.band;
-      if (band) check(option.tier, option.totalPence + day.band.pence, control.totalPence + band.pence);
+      // The neutral date carries the day's stored floor too, over its own tariff's time extras.
+      if (band)
+        check(
+          option.tier,
+          option.totalPence + day.band.pence,
+          control.totalPence + Math.max(band.pence, day.band.loneFloorPence ?? 0),
+        );
     }
   }
+}
+
+/**
+ * A lifted day's band once the customer's welcome gift is known: the gift's pay counts toward the floor, so
+ * the lift shrinks by what it already covers. A band with no lift recorded is a locked price and stays as it is.
+ */
+export function bandWithGiftPay<B extends RouteBand | 'unpriced' | null | undefined>(
+  band: B,
+  giftPayPence: number,
+): B {
+  if (!band || band === 'unpriced' || !band.lonePence || !band.loneVisit || giftPayPence <= 0) return band;
+  const { lonePence, ...withFloor } = band;
+  const rest = { ...withFloor };
+  delete rest.loneFloorPence;
+  const base = band.pence - lonePence;
+  const floorBand = loneFloorBandPence({
+    ...band.loneVisit,
+    payPence: band.loneVisit.payPence + giftPayPence,
+  });
+  const lift = Math.max(0, floorBand - base);
+  return {
+    ...rest,
+    pence: base + lift,
+    ...(lift > 0 ? { lonePence: lift } : {}),
+    ...(floorBand > 0 ? { loneFloorPence: floorBand } : {}),
+  } as B;
 }
 
 /** What the accepted-choice check needs of a day the lone-visit floor was applied to; undefined on any other day. */

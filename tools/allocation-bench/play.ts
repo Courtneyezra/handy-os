@@ -129,6 +129,7 @@ export async function playMonth(input: {
     visits: [],
     homes: {},
     readouts: {},
+    pageBands: {},
   };
   const { changes } = outcome;
   /** Jobs Ben cancelled, which are neither placed nor unplaced at the end. */
@@ -565,6 +566,7 @@ export async function playMonth(input: {
     const flexible = job.books === 'let_us_pick' && picks.instant?.flexible;
     const chosen = days[0];
     if (!flexible && !chosen) return void (outcome.noDayInWindow += 1);
+    if (chosen) outcome.pageBands[job.index] = { day: chosen.day, bandPence: chosen.band?.pence ?? 0 };
     // A checkout left unpaid on another day: the last day offered, which is not the one she pays for.
     if (job.abandonsEarlier && !flexible && days.length > 1) {
       const other = days[days.length - 1]!;
@@ -578,6 +580,7 @@ export async function playMonth(input: {
       // She leaves the payment in progress, as the page's cancel says, and chooses again.
       const dropped = await page(token, 'cancel', {});
       if (!dropped.ok) return refused('cancel payment', dropped);
+      outcome.pageBands[job.index]!.abandoned = { day: other.day, bandPence: other.band?.pence ?? 0 };
     }
     const started = await page(token, 'bookInstant', {
       paymentOption: 'deposit_then_balance',
@@ -1350,6 +1353,9 @@ export async function playMonth(input: {
       [jobId],
     );
     outcome.booked += 1;
+    // A charge is paid when the checkout settles, whatever placement follows: read it from that checkout's own event first.
+    changes.loneChargesPence +=
+      (await scoped((scope) => moneyReadout(scope, jobId))).settled?.choice?.lonePence ?? 0;
     // Cancelled by Ben, and everything paid refunded: nothing is owed a handyman.
     if (cancelled.has(jobId)) continue;
     if (!booking || !lead || claim?.status === 'open') {
@@ -1363,7 +1369,6 @@ export async function playMonth(input: {
       extras: await extraVisitsOfJob(scope, jobId),
     }));
     outcome.readouts[job.index] = money;
-    changes.loneChargesPence += money.settled?.choice?.lonePence ?? 0;
     // The live agreed pay holds the route band the booking charged, net of its VAT, and the gift.
     const agreed = money.agreed;
     if (!agreed) {

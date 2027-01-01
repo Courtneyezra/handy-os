@@ -33,6 +33,7 @@ import {
   routeBanded,
   QuoteLinesFixedError,
   type ChargedChoice,
+  type EconomicsGift,
   type QuoteVersionView,
 } from '@handy-os/quoting';
 
@@ -109,6 +110,8 @@ export interface QuoteChoices {
       tier: FlexTier | null;
       day?: string | null;
       slot?: DiarySlot | null;
+      /** The welcome gift chosen: its pay counts toward a lone day's floor. */
+      gift?: EconomicsGift | null;
     },
   ): Promise<ChargedChoice>;
 }

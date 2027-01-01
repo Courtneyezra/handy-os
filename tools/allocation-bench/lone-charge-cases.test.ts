@@ -43,6 +43,8 @@ it('lifts an empty day picked to the floor: labour, band and gift pay it, and th
   const { settled, agreed } = result.outcome.readouts[0]!;
   expect(workPay(agreed!)).toBe(FLOOR_PENCE);
   expect(settled!.choice!.lonePence).toBeGreaterThan(0);
+  // What the page showed for the chosen day is what the customer paid.
+  expect(settled!.choice!.bandPence).toBe(result.outcome.pageBands[0]!.bandPence);
   expect(settled!.routeBandPence).toBe(settled!.choice!.bandPence);
   expect(result.scores.loneChargesPounds).toBe(settled!.choice!.lonePence / 100);
 }, 180_000);
@@ -55,12 +57,20 @@ it('leaves the floor alone when a reimbursable receipt is filed: the receipt is 
 }, 180_000);
 
 it('takes the floor from the paid band alone after a checkout was abandoned on another day', async () => {
-  const result = await play({ jobs: [{ ...job, takesSoonest: false, abandonsEarlier: true }] });
+  const result = await play({
+    handymen: [{ ...ash, weekdays: [1, 2, 3, 4, 5] }],
+    jobs: [{ ...job, takesSoonest: false, abandonsEarlier: true }],
+  });
   expect(result.outcome.problems).toEqual([]);
+  const page = result.outcome.pageBands[0]!;
+  expect(page.abandoned, 'a second day was offered and left').toBeDefined();
+  expect(page.abandoned!.day).not.toBe(page.day);
   const { settled, agreed } = result.outcome.readouts[0]!;
-  expect(settled!.routeBandPence).toBe(settled!.choice!.bandPence);
-  expect(workPay(agreed!)).toBeGreaterThanOrEqual(FLOOR_PENCE);
-  expect(agreed!.routeBandPence).toBe(settled!.routeBandPence - Math.round(settled!.routeBandPence / 6));
+  // The paid event carries the chosen day's band, not the abandoned day's.
+  expect(settled!.choice!.day).toBe(page.day);
+  expect(settled!.choice!.bandPence).toBe(page.bandPence);
+  expect(settled!.routeBandPence).toBe(page.bandPence);
+  expect(workPay(agreed!)).toBe(FLOOR_PENCE);
 }, 180_000);
 
 it('charges nothing with the switch off: the same job is priced at its route band alone', async () => {

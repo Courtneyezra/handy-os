@@ -572,14 +572,19 @@ function preparedChecks(
     routePence = 0,
     basis: 'labour' | 'total' = 'labour',
     report = true,
+    /** Judge an offer not yet paid: a checkout abandoned before is no commitment to cost it on. */
+    offer = false,
   ) => {
-    const result = contributionBasis(context, {
-      costLines: lines,
-      chargedLines: chargedAtTotal(economicsLinesAtTotal(lines, total, basis), total + routePence),
-      terms,
-      paymentOption: option,
-      routePayPence: routePayForEconomics(lines, routePence),
-    });
+    const result = contributionBasis(
+      offer ? { ...context, committedRoutePayPence: 0, committedGiftPayPence: 0 } : context,
+      {
+        costLines: lines,
+        chargedLines: chargedAtTotal(economicsLinesAtTotal(lines, total, basis), total + routePence),
+        terms,
+        paymentOption: option,
+        routePayPence: routePayForEconomics(lines, routePence),
+      },
+    );
     if (report) onCheck(result);
     return result;
   };
@@ -607,18 +612,12 @@ function preparedChecks(
         !day.band?.lonePence ||
         (['deposit_then_balance', 'pay_in_full'] as const).every(
           (option) =>
-            at(tier.totalPence, option, day.band!.pence, tier.discountBasis ?? 'total', false).passed,
+            at(tier.totalPence, option, day.band!.pence, tier.discountBasis ?? 'total', false, true).passed,
         ),
     );
-    if (offered.length < tier.days.length) {
-      const kept = new Set(offered);
-      for (const day of tier.days)
-        if (!kept.has(day)) {
-          delete tier.pricedBands?.[day.date];
-          delete tier.pricedHandymen?.[day.date];
-        }
-      tier.days = offered;
-    }
+    // Only availability goes: the tier stays routed and its priced record keeps the date's band and handyman, so the
+    // date is never offered again at no charge and a renewal still finds its price.
+    tier.days = offered;
     const bands = tier.routeBands
       ? [...new Set([0, ...tier.days.flatMap((day) => (day.band ? [day.band.pence] : []))])]
       : [0];

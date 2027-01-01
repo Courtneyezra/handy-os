@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { vatWithin } from '@handy-os/domain';
 import { DEFAULT_FLEX_CONFIG } from './quote-agent-settings';
-import { bandedDays, loneEnvelopeOf, loneLiftPence, type LoneVisit } from './flex-options';
+import { bandedDays, bandWithGiftPay, loneEnvelopeOf, loneLiftPence, type LoneVisit } from './flex-options';
 
 const bands = DEFAULT_FLEX_CONFIG.tiers.find((t) => t.tier === 'pick_a_day')!.routeBands!;
 // A Monday, so no weekend extra.
@@ -28,6 +28,7 @@ describe('the lone-visit charge on Pick a Day', () => {
       pence: 6000,
       lonePence: 4000,
       loneFloorPence: 6000,
+      loneVisit: { ...lone },
       loneDate: { weekend: false, evening: false, visits: 1 },
     });
     expect(2500 + net(day!.band!.pence)).toBe(7500);
@@ -40,6 +41,7 @@ describe('the lone-visit charge on Pick a Day', () => {
       pence: 6000,
       lonePence: 3000,
       loneFloorPence: 6000,
+      loneVisit: { ...lone },
       loneDate: { weekend: false, evening: false, visits: 1 },
     });
   });
@@ -51,6 +53,7 @@ describe('the lone-visit charge on Pick a Day', () => {
       pence: 6000,
       lonePence: 2000,
       loneFloorPence: 6000,
+      loneVisit: { ...lone },
       loneDate: { weekend: true, evening: false, visits: 1 },
     });
   });
@@ -118,5 +121,22 @@ describe('the lone-visit charge on Pick a Day', () => {
     const [day] = bandedDays(bands, [empty()]);
     expect(loneEnvelopeOf(day!.band)).toBeUndefined();
     expect(loneEnvelopeOf('unpriced')).toBeUndefined();
+  });
+
+  // Intent: the plan's one reckoning counts the customer's welcome gift pay in the floor, so a gift chosen at
+  // checkout shrinks the lift the day was shown with (shown-to-paid price is the lower, never a shortfall).
+  it('counts a welcome gift’s pay in the floor, so the lift shrinks and the work still reaches £75', () => {
+    const [day] = bandedDays(bands, [empty({ lone })]);
+    const lifted = bandWithGiftPay(day!.band, 2500) as NonNullable<typeof day>['band'] & object;
+    expect(lifted.pence).toBe(3000);
+    expect(lifted.lonePence).toBe(1000);
+    expect(2500 + 2500 + net(lifted.pence)).toBe(7500);
+    expect(bandWithGiftPay(day!.band, 5000)).toMatchObject({ pence: 2000 });
+    expect(bandWithGiftPay(day!.band, 5000)).not.toHaveProperty('lonePence');
+  });
+
+  it('leaves a band with no recorded lift as it is, so a worked day and a locked price never move', () => {
+    const band = { kind: 'worked' as const, pence: 1000 };
+    expect(bandWithGiftPay(band, 2500)).toEqual(band);
   });
 });

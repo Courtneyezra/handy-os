@@ -113,6 +113,8 @@ export interface RouteBand {
   loneFloorPence?: number;
   /** On the same days: what kind of date it is, so a neutral price adds its own time extras for it, never this price's. */
   loneDate?: { weekend: boolean; evening: boolean; visits: number };
+  /** The work pay, floor and VAT rate the floor was worked from, so a gift chosen later re-works it on the same figures. */
+  loneVisit?: { payPence: number; floorPence: number; vatRateBps: number };
 }
 
 /**

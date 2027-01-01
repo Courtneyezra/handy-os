@@ -193,8 +193,10 @@ import {
   eveningChosenOf,
   eveningFeeOf,
   eveningMoveOf,
+  type giftPayOf,
   ownPriceOf,
   payOf,
+  workPayOfVersion,
   type DateRouteChosen,
 } from './pay';
 import {
@@ -220,6 +222,7 @@ import {
   assertCommercialEnvelope,
   flexDaysOf,
   bandedDays,
+  bandWithGiftPay,
   flexOptionsOf,
   flexDiscountBasisOf,
   flexOptionsFor,
@@ -6631,6 +6634,8 @@ export async function recordDateRouteChoice(
     versionId: string;
     day: string | null;
     chargedPence: number;
+    /** The welcome gift the checkout charged with: its pay counts toward a lone day's floor, as the charge counted it. */
+    gift?: Parameters<typeof giftPayOf>[0];
     /** The evening fee the checkout charged on top; 0 for any other part of the day. */
     eveningPence?: number;
     checkoutKey: string;
@@ -6643,7 +6648,12 @@ export async function recordDateRouteChoice(
   const option = flexOptionsOf(version.flexOptions)?.tiers.find((t) => t.tier === 'pick_a_day');
   let chosen: DateRouteChosen | null = null;
   if (input.day !== null) {
-    const band = option ? routeBandFor(option, input.day) : null;
+    const band = option
+      ? bandWithGiftPay(
+          routeBandFor(option, input.day),
+          workPayOfVersion(version, input.gift)?.giftPence ?? 0,
+        )
+      : null;
     if (band === 'unpriced')
       throw new QuoteLinesFixedError(version.id, `Pick a Day has no band for ${input.day}`);
     if (band && band.pence === input.chargedPence) {

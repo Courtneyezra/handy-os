@@ -155,6 +155,11 @@ export interface Outcome {
   homes: Record<string, LatLng>;
   /** Each placed job's money at the end, by its index: what the customer settled and its live agreed pay. */
   readouts: Record<number, MoneyReadout>;
+  /** What each job's page offered for the day it paid for, and for the day it left a checkout open on first, by job index. */
+  pageBands: Record<
+    number,
+    { day: string; bandPence: number; abandoned?: { day: string; bandPence: number } }
+  >;
 }
 
 /** The known route-band floor failure is a real worker outcome, not a playback refusal. */

@@ -2272,6 +2272,7 @@ async function startCheckout(
       versionId: version.id,
       day: choice.tier === 'pick_a_day' ? (choice.places[0]?.day ?? null) : null,
       chargedPence: choice.charged.routeBandPence,
+      gift,
       eveningPence: choice.charged.eveningPence ?? 0,
       checkoutKey: opened.checkout.id,
       by,
@@ -3707,6 +3708,11 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         // Priority's Evening needs a named handyman: Handy's price sells none, so none is priced.
         if (tier === 'priority' && slot === 'evening' && !standing.handyman)
           throw new CheckoutRefused('tier_unavailable');
+        const now = clock();
+        const open = await loadOpenCheckout(scope, standing.jobId);
+        const commitment = open?.payUrl && open.expiresAt > now ? open : null;
+        // The gift is known before the charge: its pay counts toward a lone day's floor.
+        const gift = await giftFor(scope, standing, version, giftId, accepted, commitment, now);
         const charged = await chargeFor(
           scope,
           choices,
@@ -3715,6 +3721,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
           tier ?? null,
           tier === 'pick_a_day' ? (day ?? null) : null,
           slot === 'evening' ? 'evening' : null,
+          gift,
         );
         const adding = optionsToAdd(version, options);
         const added = await chargeOptions(scope, version, accepted, charged.lines, adding);
@@ -3726,10 +3733,6 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
           charged.lines,
           (await serviceOptionsOffered(scope, version)).map((o) => o.option),
         );
-        const now = clock();
-        const open = await loadOpenCheckout(scope, standing.jobId);
-        const commitment = open?.payUrl && open.expiresAt > now ? open : null;
-        const gift = await giftFor(scope, standing, version, giftId, accepted, commitment, now);
         const whole = await stepWhole(scope, version, accepted, charged, added, { gift, commitment });
         const totals = await totalsOf(scope, whole.lines, await quotePaymentTerms(scope, version.pricing), {
           version,
