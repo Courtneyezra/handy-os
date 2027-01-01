@@ -954,10 +954,10 @@ export function FounderSettingEditor({
       },
       () => undefined,
     );
+  // Only as the form opens: a later edit goes through the form's own Preview button.
   useEffect(() => {
     const ready = prepared ? valueOf(id, edit, initialForm(id, edit, prepared)) : null;
     if (ready !== null) void askPreview(ready, revision.current);
-    // Once, as the form opens: a later edit goes through the form's own Preview button.
   }, []);
   const set = (change: (f: Form) => Form) => {
     revision.current += 1;

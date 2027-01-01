@@ -55,9 +55,8 @@ import {
   HandymanDetails,
   SENDER_CHANNELS,
   isUuid,
-  PROFILE_REVIEW_URL,
   isProfileReviewUrl,
-  profileReviewUrlFor,
+  reviewUrlForPlace,
   JOB_CATEGORIES,
   JOB_SUBCATEGORIES,
   joinPath,
@@ -111,12 +110,13 @@ import {
   type PaymentProvider,
   type ProviderStatus,
 } from '@handy-os/money';
-import { and, eq, gte, inArray, isNull, ne, sql } from 'drizzle-orm';
+import { and, eq, gte, inArray, lt, isNull, ne, sql } from 'drizzle-orm';
 import type { ObjectStore } from '@handy-os/money';
 import {
   FeedError,
   JobCancelRefusedError,
   REVIEW_URL_SETTING,
+  readGooglePlaceId,
   OperatorPlacementError,
   addFeedComment,
   cancelJob,
@@ -164,13 +164,14 @@ A command that writes prints what it would change and changes nothing until it i
       one. The worker posts them; a job whose customer was erased is left out.
   feed-list
       Read-only. List the Feed's live posts as JSON: id, kind, title, parts and how many comments.
-  review-ask-report [--google-total-now <n> --google-total-60-days-ago <n>]
-      Read-only. Print as JSON the saved review link and whether it is recognized as the Google
-      profile's write-a-review address, the ask for a review's autonomy level, and how many check-ins
-      and asks went in the last 60 days (the window's dates are printed). The two Google totals are
-      read from the public profile on the window's two ends and given by hand; with both, the report
-      adds the gain beside the asks, as two counts over the same days and never as attribution.
-      Changes nothing, and never moves the level.
+  review-ask-report [--until <YYYY-MM-DD>] [--google-new-reviews <n>] [--google-total <n>]
+      Read-only. Print as JSON the saved review link and whether it is recognized as the business's
+      Google write-a-review address (once its place id is set), the ask for a review's autonomy level,
+      and the check-ins and asks inside one fixed 60-day interval ending at the start of --until (UTC;
+      today when omitted), with the interval's dates. --google-new-reviews is the number of reviews the
+      profile dated inside that same interval, read by hand; with it the report sets the new reviews
+      beside the asks as two counts over the same days, never as attribution. --google-total is the
+      profile's lifetime total, printed apart from both. Changes nothing, and never moves the level.
   feed-seed --file <file> [--confirm]
       Add comments and reactions to posts from a JSON file, under the invented tradesmen it names.
       Each is made once, as a person with no role, no login and no time on any post. A comment
@@ -242,7 +243,12 @@ export type OperatorRequest = { businessId: string } & (
   | { command: 'handyman-add'; details: HandymanDetails; confirm: boolean }
   | { command: 'feed-backfill'; confirm: boolean }
   | { command: 'feed-list' }
-  | { command: 'review-ask-report'; googleNow: number | null; googleThen: number | null }
+  | {
+      command: 'review-ask-report';
+      until: Date | null;
+      googleNewReviews: number | null;
+      googleTotal: number | null;
+    }
   | { command: 'feed-seed'; file: string; confirm: boolean }
   | { command: 'feed-tidy'; confirm: boolean }
   | { command: 'feed-import'; manifest: string; confirm: boolean }
@@ -308,7 +314,7 @@ const OPTIONS = {
   },
   'feed-backfill': { values: [], switches: ['--confirm'] },
   'feed-list': { values: [], switches: [] },
-  'review-ask-report': { values: ['--google-total-now', '--google-total-60-days-ago'], switches: [] },
+  'review-ask-report': { values: ['--until', '--google-new-reviews', '--google-total'], switches: [] },
   'feed-seed': { values: ['--file'], switches: ['--confirm'] },
   'feed-tidy': { values: [], switches: ['--confirm'] },
   'feed-import': { values: ['--manifest'], switches: ['--confirm'] },
@@ -429,8 +435,9 @@ export function parseOperatorArgs(args: readonly string[]): OperatorRequest {
       return {
         command: 'review-ask-report',
         businessId,
-        googleNow: reviewTotal(given.get('--google-total-now')),
-        googleThen: reviewTotal(given.get('--google-total-60-days-ago')),
+        until: reportDay(given.get('--until')),
+        googleNewReviews: reviewTotal(given.get('--google-new-reviews')),
+        googleTotal: reviewTotal(given.get('--google-total')),
       };
     case 'feed-seed':
       return { command: 'feed-seed', businessId, file: need('--file'), confirm };
@@ -929,6 +936,14 @@ async function feedTidy(scope: BusinessScope, say: (line: string) => void): Prom
 }
 
 /** `--limit` is a count of lines for the preview to read; the confirmed run applies its whole file. */
+function reportDay(value: string | undefined): Date | null {
+  if (value === undefined) return null;
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(value) ? new Date(`${value}T00:00:00Z`) : null;
+  if (!day || Number.isNaN(day.getTime()) || day.toISOString().slice(0, 10) !== value)
+    throw new OperatorRefusal('--until is a day, YYYY-MM-DD');
+  return day;
+}
+
 function reviewTotal(value: string | undefined): number | null {
   if (value === undefined) return null;
   if (!/^\d{1,6}$/.test(value)) throw new OperatorRefusal('a Google review total is a whole number');
@@ -1912,7 +1927,8 @@ export async function runOperator(
   }
 
   if (request.command === 'review-ask-report') {
-    const windowStart = new Date(Date.now() - 60 * 24 * 3_600_000);
+    const windowEnd = request.until ?? new Date();
+    const windowStart = new Date(windowEnd.getTime() - 60 * 24 * 3_600_000);
     const report = await withBusiness(db, request, async (scope) => {
       await scope.tx.execute(sql`set transaction read only`);
       const [saved] = await scope.tx
@@ -1932,32 +1948,31 @@ export async function runOperator(
             eq(schema.events.type, 'agent.decided'),
             inArray(tool, ['check_in_after_job', 'ask_for_review']),
             gte(schema.events.occurredAt, windowStart),
+            lt(schema.events.occurredAt, windowEnd),
           ),
         )
         .groupBy(tool);
       const count = (name: string) => sent.find((row) => row.tool === name)?.n ?? 0;
-      const ownsProfile = profileReviewUrlFor(config.businessTradingName) !== null;
+      const placeId = await readGooglePlaceId(scope);
       const asks = count('ask_for_review');
       return {
         reviewLink: link || null,
-        ...(ownsProfile
+        ...(placeId
           ? {
-              recognizedAsProfileWriteReviewAddress: isProfileReviewUrl(link),
-              profileWriteReviewAddress: PROFILE_REVIEW_URL,
+              recognizedAsProfileWriteReviewAddress: isProfileReviewUrl(link, placeId),
+              profileWriteReviewAddress: reviewUrlForPlace(placeId),
             }
           : {}),
         askForReviewLevel: await autonomyLevel(scope, 'ask_for_review', null),
-        window: { from: windowStart.toISOString(), to: new Date().toISOString() },
-        last60Days: { checkIns: count('check_in_after_job'), reviewAsks: asks },
-        googleReviews:
-          request.googleNow !== null && request.googleThen !== null
-            ? {
-                now: request.googleNow,
-                sixtyDaysAgo: request.googleThen,
-                gained: request.googleNow - request.googleThen,
-                reviewsPerAsk: asks ? (request.googleNow - request.googleThen) / asks : null,
-              }
-            : null,
+        interval: { from: windowStart.toISOString(), to: windowEnd.toISOString() },
+        inInterval: {
+          checkIns: count('check_in_after_job'),
+          reviewAsks: asks,
+          googleNewReviews: request.googleNewReviews,
+          newReviewsPerAsk:
+            request.googleNewReviews !== null && asks ? request.googleNewReviews / asks : null,
+        },
+        googleLifetimeTotal: request.googleTotal,
       };
     });
     say(JSON.stringify(report));

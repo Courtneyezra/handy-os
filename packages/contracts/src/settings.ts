@@ -187,6 +187,7 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
   'quote_wait.no_handyman_line': value('orchestration'),
   'quote_wait.review_line': value('orchestration'),
   'aftercare.review_url': value('orchestration'),
+  'aftercare.google_place_id': value('orchestration'),
 
   // The business's seasonal offers, each with the dates it is live (`OffersSetting`); read through @handy-os/desk, set through @handy-os/quoting.
   'marketing.offers': value('quoting'),
@@ -962,28 +963,25 @@ export const SkuAutoSendPolicy = z.strictObject({
 });
 export type SkuAutoSendPolicy = z.infer<typeof SkuAutoSendPolicy>;
 
+/** The Google place id of a business's Business Profile, as `ChIJ...`. Kept per business, in `aftercare.google_place_id`. */
+export const GOOGLE_PLACE_ID_PATTERN = /^ChIJ[A-Za-z0-9_-]{10,60}$/;
+
 /**
- * The Handy Services Google Business Profile's write-a-review address (Radford, Nottingham; Maps place
- * 0x4879c102572baf41:0x71a831b9eb6dc1a4). The place id is that pair of 64-bit numbers as Google encodes
- * one; Google Maps resolves that place id to the Handy Services listing (read on 1 Jan 2027). That the
- * link opens the review form is checked by a signed-in read outside this code.
+ * A business's Google write-a-review address from its place id; null with none set. For Handy Services
+ * (Radford, Nottingham; Maps place 0x4879c102572baf41:0x71a831b9eb6dc1a4) the place id is that pair of
+ * 64-bit numbers as Google encodes one, and Google Maps resolves it to the Handy Services listing (read
+ * on 1 Jan 2027). That the link opens the review form is checked by a signed-in read outside this code.
  */
-export const PROFILE_REVIEW_URL =
-  'https://search.google.com/local/writereview?placeid=ChIJQa8rVwLBeUgRpMFt67kxqHE';
-
-/** The one business that owns that profile; every other business has its own, so none is proposed to it. */
-export const PROFILE_TRADING_NAME = 'Handy Services';
-
-/** The profile's write-a-review address for the business that owns the profile; null for any other. */
-export const profileReviewUrlFor = (tradingName: string | null | undefined): string | null =>
-  tradingName === PROFILE_TRADING_NAME ? PROFILE_REVIEW_URL : null;
+export const reviewUrlForPlace = (placeId: string | null): string | null =>
+  placeId ? `https://search.google.com/local/writereview?placeid=${placeId}` : null;
 
 /**
- * Whether a saved link is recognized as that profile's write-a-review address: Google's own origin on
- * the default port, that path and exactly one place id, the profile's. Other parameters are ignored;
+ * Whether a saved link is recognized as the write-a-review address of that place: Google's own origin on
+ * the default port, that path and exactly one place id, the business's. Other parameters are ignored;
  * any other link is unrecognized, which is not the same as wrong.
  */
-export function isProfileReviewUrl(value: string): boolean {
+export function isProfileReviewUrl(value: string, placeId: string | null): boolean {
+  if (!placeId) return false;
   try {
     const url = new URL(value);
     const placeIds = url.searchParams.getAll('placeid');
@@ -993,7 +991,7 @@ export function isProfileReviewUrl(value: string): boolean {
       !url.password &&
       url.pathname === '/local/writereview' &&
       placeIds.length === 1 &&
-      placeIds[0] === new URL(PROFILE_REVIEW_URL).searchParams.get('placeid')
+      placeIds[0] === placeId
     );
   } catch {
     return false;

@@ -9,9 +9,9 @@ import {
   DEFAULT_CANCELLATION_POLICY,
   DEFAULT_HOUSE_RULES,
   houseRulesFrom,
+  GOOGLE_PLACE_ID_PATTERN,
   isProfileReviewUrl,
-  profileReviewUrlFor,
-  PROFILE_REVIEW_URL,
+  reviewUrlForPlace,
   houseRulesWords,
   outOfAreaWords,
   QUOTE_CALL_LINE,
@@ -155,24 +155,30 @@ describe('the house rules', () => {
 });
 
 // HAO-725 part review-ask: the profile is Handy Services, Radford (Maps place 0x4879c102572baf41:0x71a831b9eb6dc1a4).
-describe('the Google profile review address', () => {
-  it('is the place id of that Maps feature, and only that address passes', () => {
-    expect(PROFILE_REVIEW_URL).toBe(
-      'https://search.google.com/local/writereview?placeid=ChIJQa8rVwLBeUgRpMFt67kxqHE',
-    );
-    expect(isProfileReviewUrl(`${PROFILE_REVIEW_URL}&source=sms`)).toBe(true);
-    expect(profileReviewUrlFor('Handy Services')).toBe(PROFILE_REVIEW_URL);
-    expect(profileReviewUrlFor('Second Test Business')).toBeNull();
+describe('a business’s Google review address', () => {
+  const place = 'ChIJQa8rVwLBeUgRpMFt67kxqHE';
+  const url = 'https://search.google.com/local/writereview?placeid=ChIJQa8rVwLBeUgRpMFt67kxqHE';
+
+  it('is built from the place id, and only that address passes for it', () => {
+    expect(reviewUrlForPlace(place)).toBe(url);
+    expect(reviewUrlForPlace(null)).toBeNull();
+    expect(GOOGLE_PLACE_ID_PATTERN.test(place)).toBe(true);
+    expect(GOOGLE_PLACE_ID_PATTERN.test('not a place id')).toBe(false);
+    expect(isProfileReviewUrl(`${url}&source=sms`, place)).toBe(true);
     for (const other of [
       'https://g.page/r/CaTBbeu5MahxEBM/review',
       'https://search.google.com/local/writereview?placeid=ChIJOther',
-      'http://search.google.com/local/writereview?placeid=ChIJQa8rVwLBeUgRpMFt67kxqHE',
+      `http://search.google.com/local/writereview?placeid=${place}`,
       'https://www.google.com/maps/place/Handy+Services',
-      'https://search.google.com:8443/local/writereview?placeid=ChIJQa8rVwLBeUgRpMFt67kxqHE',
-      'https://search.google.com/local/writereview?placeid=ChIJQa8rVwLBeUgRpMFt67kxqHE&placeid=ChIJOther',
-      'https://user@search.google.com/local/writereview?placeid=ChIJQa8rVwLBeUgRpMFt67kxqHE',
+      `https://search.google.com:8443/local/writereview?placeid=${place}`,
+      `${url}&placeid=ChIJOther`,
+      `https://user@search.google.com/local/writereview?placeid=${place}`,
       'not a link',
     ])
-      expect(isProfileReviewUrl(other), other).toBe(false);
+      expect(isProfileReviewUrl(other, place), other).toBe(false);
+  });
+
+  it('recognizes nothing for a business with no place id', () => {
+    expect(isProfileReviewUrl(url, null)).toBe(false);
   });
 });

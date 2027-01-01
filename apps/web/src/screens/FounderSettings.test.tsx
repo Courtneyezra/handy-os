@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /** The founder's settings, read only: grouped, where each value comes from, and its last change. */
-import { PROFILE_REVIEW_URL, type FounderSettingsView } from '@handy-os/contracts';
+import type { FounderSettingsView } from '@handy-os/contracts';
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
@@ -284,7 +284,7 @@ describe('the founder’s settings', () => {
   // HAO-1940 milestone 7 and HAO-725 part review-ask: the server prepares the profile's own address for the
   // business that owns it, so the founder opens the form, sees its preview and confirms once.
   describe('the Review link', () => {
-    const link = PROFILE_REVIEW_URL;
+    const link = 'https://search.google.com/local/writereview?placeid=ChIJQa8rVwLBeUgRpMFt67kxqHE';
     const entry = (url: string, prepared?: { url: string }) => ({
       id: 'review_link',
       label: 'Review link',

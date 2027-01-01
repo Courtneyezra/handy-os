@@ -6,7 +6,7 @@
  */
 import {
   isProfileReviewUrl,
-  profileReviewUrlFor,
+  reviewUrlForPlace,
   callRuleWords,
   emojiRuleWords,
   FOUNDER_SETTING_CAPABILITY,
@@ -39,7 +39,7 @@ import {
   readTailoring,
 } from '@handy-os/desk';
 import { loadPaymentTerms } from '@handy-os/money';
-import { readAllocationSettings, readReviewUrl } from '@handy-os/orchestration';
+import { readAllocationSettings, readGooglePlaceId, readReviewUrl } from '@handy-os/orchestration';
 import {
   loadEmergencyRate,
   loadFlexConfig,
@@ -82,18 +82,10 @@ interface Stated {
   source?: FounderSettingSource;
 }
 
-async function tradingNameOf(scope: BusinessScope): Promise<string | null> {
-  const [business] = await scope.tx
-    .select({ tradingName: businesses.tradingName })
-    .from(businesses)
-    .where(eq(businesses.id, scope.businessId));
-  return business?.tradingName ?? null;
-}
-
-/** The profile's address for the business that owns the profile, while it is not already saved. */
-function preparedReviewLink(tradingName: string | null, saved: string | null) {
-  const url = profileReviewUrlFor(tradingName);
-  return url && !(saved && isProfileReviewUrl(saved)) ? { url } : null;
+/** The profile's address for a business that has set its place id, while it is not already saved. */
+function preparedReviewLink(placeId: string | null, saved: string | null) {
+  const url = reviewUrlForPlace(placeId);
+  return url && !(saved && isProfileReviewUrl(saved, placeId)) ? { url } : null;
 }
 
 /** What each setting is now. Keyed by `FounderSettingEntry.id`. */
@@ -484,7 +476,7 @@ export async function founderSettings(
           : null,
       prepared:
         entry.id === 'review_link' && isFounderSettingEditId(entry.id) && mayEdit(entry.id, viewer)
-          ? preparedReviewLink(await tradingNameOf(scope), await readReviewUrl(scope))
+          ? preparedReviewLink(await readGooglePlaceId(scope), await readReviewUrl(scope))
           : null,
       pending: waiting.has(entry.id) ? await proposalView(scope, waiting.get(entry.id)!, viewer) : null,
       lastChange: latest

@@ -33,7 +33,6 @@ import {
 } from '@handy-os/desk';
 import { liftOptOut, recordOptOut } from '@handy-os/identity';
 import { setReviewUrl } from '@handy-os/orchestration';
-import { PROFILE_REVIEW_URL } from '@handy-os/contracts';
 import { and, eq } from 'drizzle-orm';
 import { awaitingCheckAnswer, awaitingClaimAnswer, runAftercare } from './aftercare';
 import { claimQuestionUnsent } from './desk-intake';
@@ -43,6 +42,7 @@ const HOUR = 60 * 60_000;
 const BY = systemActor('test');
 const DONE_AT = new Date('2027-01-11T10:00:00Z');
 const URL = 'https://reviews.example.invalid/handy';
+const PROFILE_URL = 'https://search.google.com/local/writereview?placeid=ChIJQa8rVwLBeUgRpMFt67kxqHE';
 const afterDone = (hours: number) => new Date(DONE_AT.getTime() + hours * HOUR);
 
 let t: TestDatabase;
@@ -603,7 +603,7 @@ describe('the ask for a review', () => {
 
   // HAO-725 part review-ask: the ask must carry exactly the Google profile's write-a-review address.
   it('carries exactly the saved profile address to her WhatsApp, once, and never after her window shuts', async () => {
-    await withBusiness(t.db, business, (scope) => setReviewUrl(scope, PROFILE_REVIEW_URL, BY));
+    await withBusiness(t.db, business, (scope) => setReviewUrl(scope, PROFILE_URL, BY));
     await checkedAndAnswered();
     const before = providers.messaging.sent.length;
     expect(await run(afterDone(27.6))).toEqual({ ...nothing, reviewsAsked: 1 });
@@ -619,7 +619,7 @@ describe('the ask for a review', () => {
   });
 
   it('is never sent outside her WhatsApp window, even to a job not yet asked and answered recently by email', async () => {
-    await withBusiness(t.db, business, (scope) => setReviewUrl(scope, PROFILE_REVIEW_URL, BY));
+    await withBusiness(t.db, business, (scope) => setReviewUrl(scope, PROFILE_URL, BY));
     await writesIn('Thanks', afterDone(25));
     await run(afterDone(26));
     // Her answer comes by email at 48.4 hours, 23.4 hours after her last WhatsApp message, and the desk
