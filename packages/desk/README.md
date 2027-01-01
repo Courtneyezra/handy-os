@@ -521,3 +521,5 @@ bench under `beginGuard`, retaining pictures, writer inputs, model records and s
 
 The [customer-context notice line](../../docs/compliance/privacy-notice-customer-context-draft.md)
 owns the public wording and its sign-off; the notice at `/privacy` prints it.
+
+The [mixed-intent planner](src/mixed-intent.ts) (rulebook S17) binds each topic of one turn to a case the sender owns, answers side questions first from a trusted source, names the jobs to advance and builds the turn's one reply under one key. It is pure and not yet called by the worker.
