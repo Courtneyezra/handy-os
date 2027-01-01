@@ -1059,6 +1059,25 @@ Tests use mocked SDK operations and the SDK's local webhook signature generator.
 
 References: [Stripe webhook signing](https://github.com/stripe/stripe-node#webhook-signing), [Checkout expiry](https://docs.stripe.com/api/checkout/sessions/create), [Payment Link restrictions](https://docs.stripe.com/api/payment_links/payment_links/create), and [refund events](https://docs.stripe.com/api/events/types).
 
+## PostHog visits read
+
+The growth skill reads the week's visits from PostHog beside paid jobs (HAO-2145; see
+[the orchestration guide](../packages/orchestration/README.md#the-growth-skills-weekly-run-growth-skillts)). The read is
+off until the key and the project are set on the **worker only**; the API never has them. Staging never reads, whatever it holds.
+
+| Variable                   | What it is                                                                                                                                            |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POSTHOG_PERSONAL_API_KEY` | A personal API key with the `endpoint:read` scope alone, limited to Handy's project. The Query read scope cannot run an Endpoint. Secret.             |
+| `POSTHOG_PROJECT_ID`       | The project's number, as it appears in its address.                                                                                                   |
+| `POSTHOG_APP_HOST`         | The cloud region's app host, `https://eu.posthog.com` (the default) or `https://us.posthog.com`; never the `i.posthog.com` host the website sends to. |
+
+Save the SQL Endpoint `handy_growth_visits` in the project first: one row per landing page (`$entry_pathname`),
+`utm_source`, `utm_medium`, `utm_campaign` and `page_test_version` over the last 28 days ending yesterday, with columns
+`page_path`, `utm_source`, `utm_medium`, `utm_campaign`, `page_test_version`, `visitors`, `visits`, `taps_whatsapp`,
+`taps_call` and `taps_form`, and no variables. Set the three variables on the production worker alone with
+`railway variables` (a production variable needs a person's yes). When PostHog refuses the key the founder's panel says so
+once; nothing else changes.
+
 ## Search Console read
 
 The growth skill reads how the live website shows in Google searches (see

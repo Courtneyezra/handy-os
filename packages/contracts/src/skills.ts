@@ -581,6 +581,7 @@ export const RULE_SKILL = {
   'growth.weekly': 'growth',
   'growth.preview_clear': 'growth',
   'growth.search_console': 'growth',
+  'growth.posthog': 'growth',
 } as const satisfies Record<QueueJobType, SkillId>;
 
 /** Every lead state's skill: the one whose folder holds that state's block. */

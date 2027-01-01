@@ -14,6 +14,17 @@ describe('the processor register', () => {
     expect(names).toEqual(PROCESSORS.map((p) => p.name));
   });
 
+  it('says the worker reads the weekly visit figures back with a key that can only run Endpoints (HAO-2145)', () => {
+    const posthog = PROCESSORS.find((p) => p.id === 'posthog')!;
+    expect(posthog.purpose).toMatch(/once a week our server reads the totals back/i);
+    expect(posthog.data.join(' ')).toMatch(/read back by the worker each week/);
+    expect(posthog.agreement).toMatch(/reads the weekly figures back through PostHog Endpoints/);
+    expect(posthog.agreement).toMatch(/endpoint:read/);
+    const row = rows.find((line) => line.startsWith('| PostHog'))!;
+    expect(row).toMatch(/reads the totals back/i);
+    expect(row).toMatch(/reads weekly figures back/);
+  });
+
   it('names the processors WP11 requires, each with a no-training answer', () => {
     for (const id of ['twilio', 'deepgram', 'langfuse', 'stripe', 'bank_provider'])
       expect(PROCESSORS.some((p) => p.id === id)).toBe(true);

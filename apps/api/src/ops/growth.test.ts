@@ -16,8 +16,14 @@ import {
   type OfferGift,
 } from '@handy-os/contracts';
 import { withBusiness } from '@handy-os/db';
-import { runSearchConsoleRead, saveGrowthDraft, searchConsoleFromEnv } from '@handy-os/orchestration';
-import { fakeGoogle, testServiceAccount } from '@handy-os/orchestration/testing';
+import {
+  postHogFromEnv,
+  runPostHogRead,
+  runSearchConsoleRead,
+  saveGrowthDraft,
+  searchConsoleFromEnv,
+} from '@handy-os/orchestration';
+import { fakeGoogle, fakePostHog, testServiceAccount } from '@handy-os/orchestration/testing';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -243,5 +249,22 @@ describe('the founder’s growth drafts', () => {
     expect((await view('otherOwner', seeded.second)).searchConsoleRefused).toBeNull();
     expect((await view('owner')).searchConsoleRefused).toEqual({ at: expect.any(String) });
     expect((await view('owner')).searchConsoleRefused).toBeNull();
+  });
+
+  it('tells the founder once that PostHog refused the read key, and tells another business nothing', async () => {
+    const client = postHogFromEnv(
+      {
+        POSTHOG_PERSONAL_API_KEY: 'phx_test_key_not_real',
+        POSTHOG_PROJECT_ID: '424242',
+        POSTHOG_APP_HOST: 'https://eu.posthog.com',
+      },
+      fakePostHog({ status: 403 }).fetchImpl,
+    )!;
+    await runPostHogRead(t.db, seeded.first, { client, now: NOW, runOn: '2026-12-14' });
+    const view = async (as: string, business = seeded.first) =>
+      (await (await ask('growthDrafts', as, {}, undefined, business)).json()) as GrowthDraftsView;
+    expect((await view('otherOwner', seeded.second)).postHogRefused).toBeNull();
+    expect((await view('owner')).postHogRefused).toEqual({ at: expect.any(String) });
+    expect((await view('owner')).postHogRefused).toBeNull();
   });
 });

@@ -2210,6 +2210,29 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       createdAt: growthDraftAt,
     });
     await record('search_console.read', searchReadId, { state: 'read', rows: 1 });
+    const postHogReadId = randomUUID();
+    await tx.insert(s.posthogReads).values({
+      id: postHogReadId,
+      businessId,
+      runOn: '2026-10-05',
+      windowStart: '2026-09-04',
+      windowEnd: '2026-10-01',
+      state: 'read',
+      figures: [
+        {
+          page: 'home',
+          source: 'google',
+          medium: 'cpc',
+          campaign: 'handyman-nottingham',
+          version: null,
+          visitors: 60,
+          visits: 72,
+          taps: { whatsapp: 9, call: 2, form: 4 },
+        },
+      ],
+      createdAt: growthDraftAt,
+    });
+    await record('posthog.read', postHogReadId, { state: 'read', rows: 1 });
     const offerHoldId = randomUUID();
     const pickOfferedAt = new Date('2026-10-03T10:00:00Z');
     await tx.insert(s.bookings).values({

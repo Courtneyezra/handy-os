@@ -22,6 +22,9 @@ import {
   GROWTH_OFFER_COOLDOWN_DAYS,
   GROWTH_PAID_WEEKS,
   SEARCH_CONSOLE_DAYS,
+  POSTHOG_DAYS,
+  GROWTH_IMPROVE_ENQUIRIES_PER_100,
+  GROWTH_IMPROVE_MIN_VISITS,
   GROWTH_ROOM_DAYS,
   GROWTH_ROOM_MINUTES,
   GROWTH_TRADES,
@@ -61,11 +64,13 @@ import {
   distanceMiles,
   lockCapacity,
   ukDay,
+  ukInstant,
   vettedHandymen,
   type VettedHandyman,
 } from '@handy-os/scheduling';
 import { and, desc, eq, gte, inArray, lt, sql } from 'drizzle-orm';
 import { latestSearchConsole } from './search-console';
+import { latestVisits, type RecordCounts } from './posthog';
 import {
   GrowthDraftRefusedError,
   lockGrowth,
@@ -235,6 +240,63 @@ function groupPaid<T extends { jobId: string }>(
   return [...groups]
     .map(([group, ids]) => ({ group, paid: ids.size, jobIds: [...ids].sort() }))
     .sort((a, b) => b.paid - a.paid || a.group.localeCompare(b.group));
+}
+
+/**
+ * What the record counted on the PostHog keys over a read's own window, so a rate divides like by like:
+ * enquiries are the jobs begun in it and paid jobs those with an `invoice.paid` in it, each keyed by the
+ * job's first touch as the visits are (page, `source/medium/campaign`, page-test version).
+ */
+async function recordCounts(
+  scope: BusinessScope,
+  window: { windowStart: string; windowEnd: string },
+): Promise<{ page: RecordCounts; campaign: RecordCounts; version: RecordCounts }> {
+  const from = ukInstant(window.windowStart, '00:00');
+  const to = ukInstant(addDays(window.windowEnd, 1), '00:00');
+  const touch = {
+    page: sql<string | null>`${jobs.firstTouch} ->> 'page'`,
+    source: sql<string | null>`${jobs.firstTouch} ->> 'source'`,
+    medium: sql<string | null>`${jobs.firstTouch} ->> 'medium'`,
+    campaign: sql<string | null>`${jobs.firstTouch} ->> 'campaign'`,
+    version: sql<string | null>`${jobs.firstTouch} ->> 'version'`,
+  };
+  const began = await scope.tx
+    .select({ jobId: jobs.id, ...touch })
+    .from(jobs)
+    .where(and(eq(jobs.businessId, scope.businessId), gte(jobs.createdAt, from), lt(jobs.createdAt, to)));
+  const paidIds = [...new Set((await paidJobs(scope, from, to)).map((row) => row.jobId))];
+  const paidTouch = paidIds.length
+    ? await scope.tx
+        .select({ jobId: jobs.id, ...touch })
+        .from(jobs)
+        .where(and(eq(jobs.businessId, scope.businessId), inArray(jobs.id, paidIds)))
+    : [];
+  const keys = (rows: typeof began) => {
+    const by = (key: (row: (typeof began)[number]) => string | null) => {
+      const groups = new Map<string, Set<string>>();
+      for (const row of rows) {
+        const name = key(row);
+        if (name !== null) groups.set(name, (groups.get(name) ?? new Set()).add(row.jobId));
+      }
+      return new Map([...groups].map(([name, ids]) => [name, ids.size]));
+    };
+    return {
+      page: by((row) => websitePageKey(row.page)),
+      campaign: by((row) =>
+        row.source || row.medium || row.campaign
+          ? `${row.source ?? '-'}/${row.medium ?? '-'}/${row.campaign ?? '-'}`
+          : null,
+      ),
+      version: by((row) => row.version),
+    };
+  };
+  const enquiries = keys(began);
+  const paidCounts = keys(paidTouch);
+  return {
+    page: { enquiries: enquiries.page, paid: paidCounts.page },
+    campaign: { enquiries: enquiries.campaign, paid: paidCounts.campaign },
+    version: { enquiries: enquiries.version, paid: paidCounts.version },
+  };
 }
 
 const day = (instant: string) => ukDay(new Date(instant));
@@ -428,6 +490,7 @@ export async function readGrowth(
       .sort((a, b) => Date.parse(a.start) - Date.parse(b.start))
       .map(line),
     searchConsole: await latestSearchConsole(scope),
+    visits: await latestVisits(scope, (window) => recordCounts(scope, window)),
     verdicts: options.verdicts === false ? [] : await recentVerdicts(scope),
     room: roomOf(eligible),
   };
@@ -438,6 +501,8 @@ export async function readGrowth(
 export interface GrowthWeekReport {
   status: 'off' | 'ran';
   drafted: { kind: 'page' | 'offer'; id: string }[];
+  /** Pages code proposes improving before any new page is drafted in their city: many visits, few enquiries. */
+  improve: { page: string; visits: number; enquiries: number }[];
   /** What code or the content checks kept from being drafted, one plain line each. */
   skipped: string[];
 }
@@ -552,6 +617,25 @@ async function alreadyDrafted(scope: BusinessScope, runOn: string, kind: 'page' 
   return row !== undefined;
 }
 
+type GrowthImprove = { page: string; visits: number; enquiries: number };
+
+/**
+ * The website pages the latest PostHog read shows many visits and few enquiries on, most visits first. Code
+ * decides it from counts alone: a page people reach and do not ask from is worth improving before another
+ * page in its city is written.
+ */
+export function pagesToImprove(read: GrowthRead): GrowthImprove[] {
+  return (read.visits?.byPage ?? [])
+    .filter(
+      (group) =>
+        group.visits >= GROWTH_IMPROVE_MIN_VISITS &&
+        group.enquiries * 100 < GROWTH_IMPROVE_ENQUIRIES_PER_100 * group.visits &&
+        websitePageKey(`/${group.group}`) !== null &&
+        group.group !== 'home',
+    )
+    .map((group) => ({ page: group.group, visits: group.visits, enquiries: group.enquiries }));
+}
+
 interface PagePlan {
   room: GrowthRoom;
   brief: GrowthPageBrief;
@@ -568,6 +652,7 @@ interface OfferPlan {
   earlierNames: string[];
 }
 interface WeekPlan {
+  improve: GrowthImprove[];
   page: PagePlan | null;
   offer: OfferPlan | null;
   skipped: string[];
@@ -584,7 +669,7 @@ async function planGrowthWeek(
   options: { offerDays?: { start: string; end: string }; verdicts?: boolean } = {},
 ): Promise<WeekPlan | null> {
   if (!(await growthDraftingOn(scope))) return null;
-  const plan: WeekPlan = { page: null, offer: null, skipped: [] };
+  const plan: WeekPlan = { improve: [], page: null, offer: null, skipped: [] };
   const waiting = await readWaitingGrowthDrafts(scope, now);
   // Code decides first: no words are asked for a place that is not there. The write-time limit still holds for races.
   let places = MAX_WAITING_GROWTH_DRAFTS - waiting.length;
@@ -630,9 +715,17 @@ async function planGrowthWeek(
   if (pageDone) plan.skipped.push('page: already drafted this week');
   else if (places <= 0) plan.skipped.push('page: three drafts already wait for the founder');
   else {
+    // Code decides first: a city with a page people visit and do not ask from is improved before it gets another page.
+    plan.improve = pagesToImprove(read);
+    const improving = new Set(plan.improve.map((item) => item.page.split('/')[0]!));
+    for (const item of plan.improve)
+      plan.skipped.push(
+        `page: improve ${item.page} first (${item.visits} visits, ${item.enquiries} enquiries in ${POSTHOG_DAYS} days) before a new page in ${item.page.split('/')[0]}`,
+      );
     const rooms = read.room.filter(
       (room) =>
         room.freeDays > 0 &&
+        !improving.has(slug(room.area)) &&
         areas.some((area) => norm(area.name) === norm(room.area)) &&
         coverage.coversTrade(room.trade) &&
         !pagesKnown.has(pageIdentity(room.trade, room.area, null)),
@@ -754,7 +847,7 @@ export async function runGrowthWeek(
 ): Promise<GrowthWeekReport> {
   const { now, runOn, drafter } = input;
   const plan = await withBusiness(db, business, (scope) => planGrowthWeek(scope, now, runOn));
-  if (!plan) return { status: 'off', drafted: [], skipped: [] };
+  if (!plan) return { status: 'off', drafted: [], improve: [], skipped: [] };
   const pageWords = plan.page ? await drafter.draftPage(plan.page.brief) : null;
   const offerWords = plan.offer ? await drafter.draftOffer(plan.offer.brief) : null;
 
@@ -762,8 +855,13 @@ export async function runGrowthWeek(
     // The growth lock fences the switch and the other growth writes. Nothing is held while the model words them.
     await lockGrowth(scope);
     await input.assertCurrent?.(scope);
-    const report: GrowthWeekReport = { status: 'ran', drafted: [], skipped: [...plan.skipped] };
-    if (!(await growthDraftingOn(scope))) return { status: 'off', drafted: [], skipped: [] };
+    const report: GrowthWeekReport = {
+      status: 'ran',
+      drafted: [],
+      improve: plan.improve,
+      skipped: [...plan.skipped],
+    };
+    if (!(await growthDraftingOn(scope))) return { status: 'off', drafted: [], improve: [], skipped: [] };
     const toPage = plan.page && pageWords && !(await alreadyDrafted(scope, runOn, 'page'));
     const toOffer = plan.offer && offerWords && !(await alreadyDrafted(scope, runOn, 'offer'));
     if (plan.page && !pageWords) report.skipped.push('page: the drafter wrote nothing');
@@ -781,7 +879,7 @@ export async function runGrowthWeek(
       offerDays: plan.offer ? { start: plan.offer.start, end: plan.offer.end } : undefined,
       verdicts: false,
     });
-    if (!fresh) return { status: 'off', drafted: [], skipped: [] };
+    if (!fresh) return { status: 'off', drafted: [], improve: [], skipped: [] };
 
     if (toPage) {
       const chosen = plan.page!;

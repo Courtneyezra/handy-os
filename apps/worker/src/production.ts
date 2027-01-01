@@ -61,6 +61,7 @@ import {
   watchStuckWork,
   WATCH_INTERVAL_MS,
   watchUnsentQuotes,
+  postHogFromEnv,
   searchConsoleFromEnv,
 } from '@handy-os/orchestration';
 import { raiseRingItems, screwfixApifyFromEnv } from '@handy-os/quoting';
@@ -135,6 +136,8 @@ export function workerComposition(
   const screwfix = screwfixApifyFromEnv(env, fetchImpl);
   // Staging counts nothing and reads nothing from the live website's Search Console, key or no key.
   const searchConsole = config.stagingAllowlist ? null : searchConsoleFromEnv(env, fetchImpl);
+  // Staging counts nothing on the live website, so it has no visits to read either.
+  const postHog = config.stagingAllowlist ? null : postHogFromEnv(env, fetchImpl);
   const twilio = { accountSid: config.twilioAccountSid, authToken: config.twilioAuthToken, ...fetched };
   const messaging = createTwilioProvider({
     ...twilio,
@@ -269,6 +272,7 @@ export function workerComposition(
       quoteMessage: quoteMessageComposer(modelLayer()),
       screwfix,
       searchConsole,
+      postHog,
     }),
     /** Whether the weekly Screwfix import is on: `APIFY_TOKEN` is set. */
     materialsImport: screwfix !== null,

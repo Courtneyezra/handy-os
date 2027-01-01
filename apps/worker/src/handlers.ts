@@ -88,7 +88,9 @@ import {
   clearGrowthPreview,
   lapseGrowthDraft,
   runGrowthWeek,
+  runPostHogRead,
   runSearchConsoleRead,
+  type PostHog,
   type SearchConsole,
 } from '@handy-os/orchestration';
 import {
@@ -201,6 +203,8 @@ export interface HandlerDependencies {
   screwfix?: ScrewfixApify | null;
   /** The Search Console client the weekly read runs through. Null with no key, and always on staging: nothing is read. */
   searchConsole?: SearchConsole | null;
+  /** The PostHog client the weekly visits read runs through. Null with no key, and always on staging: nothing is read. */
+  postHog?: PostHog | null;
 }
 
 export function queueHandlers({
@@ -227,6 +231,7 @@ export function queueHandlers({
   push = null,
   screwfix = null,
   searchConsole = null,
+  postHog = null,
 }: HandlerDependencies): QueueHandlers {
   return {
     'lead.nudges.start': async (work, now) => {
@@ -885,6 +890,19 @@ export function queueHandlers({
         { businessId: work.businessId },
         {
           client: searchConsole,
+          now,
+          runOn: work.payload.runOn,
+          ...(work.claim ? { assertCurrent: (scope) => work.claim!.assertCurrent(scope) } : {}),
+        },
+      );
+    },
+    'growth.posthog': async (work, now) => {
+      if (!postHog) return { outcome: 'skipped' as const };
+      return runPostHogRead(
+        db,
+        { businessId: work.businessId },
+        {
+          client: postHog,
           now,
           runOn: work.payload.runOn,
           ...(work.claim ? { assertCurrent: (scope) => work.claim!.assertCurrent(scope) } : {}),

@@ -605,6 +605,25 @@ refusal that follows another is not told again until a good read comes between. 
 retries. `read_growth` returns the latest good read, and a page candidate's figures gain the impressions of searches
 for its trade in its city that showed our pages but not that city's own page for the trade, which rank candidates first.
 
+PostHog (`posthog.ts`, HAO-2145): the queue job `growth.posthog` is put on the clock beside `growth.search_console`
+(twelve hours before the Monday's wake, whether or not drafting is on), so it is on the record before `growth.weekly`.
+It runs the saved PostHog Endpoint `handy_growth_visits` (`POST /api/projects/<project>/endpoints/handy_growth_visits/run`,
+no variables) with a personal API key that can only run Endpoints (`endpoint:read`; the Query read scope cannot run one)
+on Handy's project alone, which the worker alone holds (`POSTHOG_PERSONAL_API_KEY`, `POSTHOG_PROJECT_ID`, and
+`POSTHOG_APP_HOST`, `https://eu.posthog.com` unless set). The Endpoint is a SQL query over the last 28 days ending the
+day before that returns one row per landing page, `utm_source`, `utm_medium`, `utm_campaign` and `page_test_version`,
+with `visitors`, `visits` and `taps_whatsapp`, `taps_call` and `taps_form`; the worker reads columns by name, keeps
+only the website's own pages (`websitePageKey`) and short tags, and never a visitor id. One row a week in
+`posthog_reads`. With no key, on staging, or when PostHog fails nothing is told: a failure throws so the queue retries
+and, past its attempts, the week has no read, while the Search Console read and the week's drafts run as before. A
+refused key (401, 403, or 404 for a missing Endpoint) is kept as a `refused` read and told once on the founder's panel
+(`takePostHogRefusal`). `read_growth` returns `visits`: by page, campaign (`source/medium/campaign`) and page-test
+version, each with visitors, visits, taps, and the record's enquiries (jobs begun) and paid jobs on the same first-touch
+keys over the read's own window, and paid jobs per 100 visits. Code decides first: `pagesToImprove` names a website page
+with 100 visits or more and fewer than two enquiries per hundred visits, and the weekly run reports it in `improve` and
+drafts no new page in that page's city that week. Proved in `src/posthog.test.ts`, `src/growth-visits.test.ts` and
+`apps/worker/src/posthog-weekly.test.ts`.
+
 `growth` is the eleventh skill on the register (piece 8): no job stage, no card kind from Ben's pile, a clock as
 its one wake, the sign-offs as its seat. The queue job `growth.weekly` (`RULE_SKILL` growth) is put on the queue
 for a Monday by the measuring agent's handler once that run is on the record, and only while the setting

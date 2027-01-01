@@ -76,6 +76,7 @@ import {
   GAS_CARD_STATUSES,
   GROWTH_DRAFT_KINDS,
   SEARCH_CONSOLE_STATES,
+  POSTHOG_STATES,
   GROWTH_DRAFT_STATES,
   PAGE_RECORD_STATES,
   type GasWorkKind,
@@ -5184,6 +5185,36 @@ export const searchConsoleReads = pgTable(
     check('search_console_reads_window_check', sql`${t.windowEnd} >= ${t.windowStart}`),
     check('search_console_reads_refused_check', sql`${t.state} = 'read' or (${t.figures} = '[]'::jsonb)`),
     uniqueIndex('search_console_reads_run_key').on(t.businessId, t.runOn),
+  ],
+);
+
+/**
+ * One weekly read of PostHog's visit figures for the growth skill (HAO-2145): the 28 days ending `window_end`.
+ * `figures` holds visitors, visits and button taps by landing page, campaign and page-test version, checked in
+ * @handy-os/contracts (`PostHogFigures`), with no visitor id and no personal data; a refused read has none.
+ * `shown_at` is when the founder's panel told them PostHog refused the key; it is set once.
+ */
+export const posthogReads = pgTable(
+  'posthog_reads',
+  {
+    id: id(),
+    businessId: businessId(),
+    runOn: date('run_on').notNull(),
+    windowStart: date('window_start').notNull(),
+    windowEnd: date('window_end').notNull(),
+    state: text('state', { enum: POSTHOG_STATES }).notNull(),
+    figures: jsonb('figures')
+      .notNull()
+      .default(sql`'[]'::jsonb`),
+    shownAt: at('shown_at'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    oneOf('posthog_reads_state_check', t.state, POSTHOG_STATES),
+    check('posthog_reads_window_check', sql`${t.windowEnd} >= ${t.windowStart}`),
+    check('posthog_reads_refused_check', sql`${t.state} = 'read' or (${t.figures} = '[]'::jsonb)`),
+    uniqueIndex('posthog_reads_run_key').on(t.businessId, t.runOn),
   ],
 );
 

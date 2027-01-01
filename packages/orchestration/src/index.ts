@@ -611,6 +611,7 @@ export * from './outreach';
 export * from './team-skill';
 export * from './team-paper';
 export * from './page-records';
+export * from './posthog';
 export * from './search-console';
 export {
   handOnShutDay,

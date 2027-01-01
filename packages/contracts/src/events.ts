@@ -140,6 +140,7 @@ import { GROWTH_DRAFT_KINDS } from './growth-drafts';
 import { OUTREACH_CLOSE_REASONS, OUTREACH_DECISIONS, OUTREACH_KINDS } from './outreach';
 import { PAPERWORK_ITEMS, PAPERWORK_STATES, QUALITY_BANDS } from './team';
 import { RETURNED_PAPER_OUTCOMES } from './team-paper';
+import { POSTHOG_STATES } from './posthog';
 import { SEARCH_CONSOLE_STATES } from './search-console';
 import type { Actor } from './actors';
 
@@ -222,6 +223,7 @@ export const DOMAIN_TABLES = [
   'growth_drafts',
   'page_records',
   'search_console_reads',
+  'posthog_reads',
   'state_config',
   'masked_sessions',
   'material_imports',
@@ -1526,6 +1528,18 @@ export const EVENT_REGISTRY = {
   /** The founder was shown that Google refused the Search Console key. */
   'search_console.refusal_shown': {
     subject: 'search_console_reads',
+    version: 1,
+    payload: z.strictObject({}),
+  },
+  /** The weekly PostHog visits read was kept (`read`) or refused by PostHog (`refused`). */
+  'posthog.read': {
+    subject: 'posthog_reads',
+    version: 1,
+    payload: z.strictObject({ state: z.enum(POSTHOG_STATES), rows: z.number().int().min(0) }),
+  },
+  /** The founder was shown that PostHog refused the read key. */
+  'posthog.refusal_shown': {
+    subject: 'posthog_reads',
     version: 1,
     payload: z.strictObject({}),
   },

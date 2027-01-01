@@ -354,6 +354,109 @@ export function fakeGoogle(options: {
   return { fetchImpl, requests };
 }
 
+/**
+ * A recorded answer of the saved PostHog Endpoint `handy_growth_visits`: its columns and rows, with a visitor id
+ * column the client must never keep, a page the website does not serve, and a tag the website never carries.
+ */
+export const RECORDED_POSTHOG_ANSWER = {
+  columns: [
+    'page_path',
+    'utm_source',
+    'utm_medium',
+    'utm_campaign',
+    'page_test_version',
+    'visitors',
+    'visits',
+    'taps_whatsapp',
+    'taps_call',
+    'taps_form',
+    'distinct_id',
+  ],
+  results: [
+    [
+      '/nottingham/painter-decorator',
+      'google',
+      'cpc',
+      'painter-decorator-nottingham',
+      'service-standard',
+      150,
+      180,
+      12,
+      3,
+      6,
+      'ph-visitor-1',
+    ],
+    [
+      '/nottingham/painter-decorator/',
+      'google',
+      'cpc',
+      'painter-decorator-nottingham',
+      'service-standard',
+      10,
+      20,
+      1,
+      0,
+      1,
+      'ph-visitor-2',
+    ],
+    [
+      '/nottingham/painter-decorator',
+      null,
+      null,
+      null,
+      'service-price-first',
+      90,
+      100,
+      4,
+      1,
+      2,
+      'ph-visitor-3',
+    ],
+    ['/', null, null, null, null, 300, 340, 20, 5, 9, 'ph-visitor-4'],
+    [
+      '/nottingham?q=my+name+is+jo',
+      'Not A Tag!',
+      null,
+      null,
+      'home-unknown',
+      20,
+      25,
+      0,
+      0,
+      0,
+      'ph-visitor-5',
+    ],
+    ['/a-page-we-do-not-serve', null, null, null, null, 40, 50, 0, 0, 0, 'ph-visitor-6'],
+  ],
+  execution_id: '01968a3b-0000-7000-8000-000000000000',
+} as const;
+
+/**
+ * A `fetch` that plays PostHog's app host for the Endpoint client: it answers the Endpoint's run route with
+ * `answer` and records every request. Any other route is a test error.
+ */
+export function fakePostHog(options: { answer?: unknown; status?: number; project?: string; host?: string }) {
+  const requests: { url: string; method: string; authorization: string | null; body: string }[] = [];
+  const project = options.project ?? '424242';
+  const host = options.host ?? 'https://eu.posthog.com';
+  const fetchImpl: typeof fetch = async (input, init) => {
+    const url = String(input);
+    const headers = new Headers(init?.headers);
+    requests.push({
+      url,
+      method: init?.method ?? 'GET',
+      authorization: headers.get('authorization'),
+      body: String(init?.body ?? ''),
+    });
+    if (url === `${host}/api/projects/${project}/endpoints/handy_growth_visits/run`)
+      return options.status && options.status !== 200
+        ? Response.json({ detail: 'no' }, { status: options.status })
+        : Response.json(options.answer ?? RECORDED_POSTHOG_ANSWER);
+    throw new Error(`the test reached ${url}, which PostHog's fake does not answer`);
+  };
+  return { fetchImpl, requests };
+}
+
 /** An invented service account key: a throwaway RSA key made for the test, naming no real account. */
 export function testServiceAccount(): string {
   const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });

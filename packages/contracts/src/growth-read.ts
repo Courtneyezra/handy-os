@@ -11,6 +11,7 @@
  */
 import { z } from 'zod';
 import { GrowthFigure, GROWTH_DRAFT_KINDS } from './growth-drafts';
+import { GrowthVisits } from './posthog';
 import { GrowthSearchConsole } from './search-console';
 
 /** How far back paid jobs are counted, in weeks. */
@@ -21,6 +22,9 @@ export const GROWTH_ROOM_DAYS = 28;
 export const GROWTH_VERDICTS_READ = 20;
 /** A rejected offer draft holds the skill off drafting another offer for this many days. */
 export const GROWTH_OFFER_COOLDOWN_DAYS = 28;
+/** A page whose last read shows this many visits or more, and fewer than `GROWTH_IMPROVE_ENQUIRIES_PER_100` enquiries for every hundred of them, is improved before a new page is drafted in its city. */
+export const GROWTH_IMPROVE_MIN_VISITS = 100;
+export const GROWTH_IMPROVE_ENQUIRIES_PER_100 = 2;
 /** A day with this many free minutes or more counts as room. */
 export const GROWTH_ROOM_MINUTES = 60;
 
@@ -84,6 +88,8 @@ export const GrowthRead = z.strictObject({
   upcomingOffers: z.array(GrowthOfferLine),
   /** The latest weekly Search Console read: clicks, impressions and position by page and query. Null until one has been read. */
   searchConsole: GrowthSearchConsole.nullable(),
+  /** The latest weekly PostHog read beside the record's enquiries and paid jobs on the same keys. Null until one has been read. */
+  visits: GrowthVisits.nullable(),
   verdicts: z.array(GrowthVerdictLine).max(GROWTH_VERDICTS_READ),
   room: z.array(GrowthRoom),
 });

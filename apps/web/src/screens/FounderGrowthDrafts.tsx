@@ -509,6 +509,11 @@ export function GrowthDrafts({ waiting }: { waiting: number }) {
   useEffect(() => {
     if (told) setRefusedAt(told);
   }, [told]);
+  const [postHogRefusedAt, setPostHogRefusedAt] = useState<string | null>(null);
+  const postHogTold = view?.postHogRefused?.at;
+  useEffect(() => {
+    if (postHogTold) setPostHogRefusedAt(postHogTold);
+  }, [postHogTold]);
   const titles = new Map((view?.jobs ?? []).map((job) => [job.jobId, job.title]));
   return (
     <section aria-label="Waiting for your yes" className="fp-sec">
@@ -521,6 +526,12 @@ export function GrowthDrafts({ waiting }: { waiting: number }) {
         <p role="alert">
           Google refused the key the agent reads your website&apos;s search figures with, so the figures stop
           until a working key is added. The agent still drafts from paid jobs and the diary.
+        </p>
+      ) : null}
+      {postHogRefusedAt ? (
+        <p role="alert">
+          PostHog refused the key the agent reads your website&apos;s visit counts with, so the counts stop
+          until a working key is added. The agent still drafts from paid jobs, searches and the diary.
         </p>
       ) : null}
       {waiting === 0 ? (

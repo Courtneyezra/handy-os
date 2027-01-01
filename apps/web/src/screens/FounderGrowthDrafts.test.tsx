@@ -21,6 +21,7 @@ const DRAFT_ID = '5b1c0f4e-7d1e-4a55-9a52-1f6f3f1c2a10';
 const waiting: GrowthDraftsView = {
   max: 3,
   searchConsoleRefused: null,
+  postHogRefused: null,
   jobs: [{ jobId: job(1).jobId, title: 'Hang a door' }],
   waiting: [
     {
@@ -110,6 +111,26 @@ describe('Waiting for your yes', () => {
     expect(await within(panel).findByRole('alert')).toHaveTextContent(
       /Google refused the key the agent reads your website.s search figures with/,
     );
+  });
+
+  it('says once that PostHog refused the key, and says nothing of Google when only PostHog did', async () => {
+    renderApp({
+      answers: {
+        ...answer('me', meAs('owner', 'Test Owner')),
+        ...answer('founderView', emptyFounderView()),
+        ...answer('growthDrafts', {
+          ...waiting,
+          waiting: [],
+          postHogRefused: { at: '2026-12-21T06:00:00.000Z' },
+        }),
+      },
+    });
+    const panel = await screen.findByRole('region', { name: 'Waiting for your yes' });
+    const alert = await within(panel).findByRole('alert');
+    expect(alert).toHaveTextContent(
+      /PostHog refused the key the agent reads your website.s visit counts with/,
+    );
+    expect(within(panel).getAllByRole('alert')).toHaveLength(1);
   });
 
   it('approves, changes then approves, and rejects only with a reason', async () => {

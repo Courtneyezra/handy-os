@@ -813,6 +813,8 @@ export type GrowthDraftView = z.infer<typeof GrowthDraftView>;
 export const GrowthDraftsView = z.object({
   /** Set once, when the weekly Search Console read was refused by Google (a key that no longer works); never again until the next refusal after a good read. */
   searchConsoleRefused: z.strictObject({ at: z.iso.datetime() }).nullable().default(null),
+  /** Set once, when PostHog refused the weekly visits read (a key that no longer works or lacks the endpoint scope); never again until the next refusal after a good read. */
+  postHogRefused: z.strictObject({ at: z.iso.datetime() }).nullable().default(null),
   waiting: z.array(GrowthDraftView),
   /** The title of each job a figure names, so a number opens its jobs. */
   jobs: z.array(z.object({ jobId: id, title: z.string() })),
