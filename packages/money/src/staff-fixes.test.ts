@@ -361,6 +361,33 @@ describe('taking a line off an invoice', () => {
     expect((await acceptExtraWork(job.jobId))?.totalGrossPence).toBe(19_800);
   });
 
+  it('takes off the shelf staff named when two shelves sold at a discount are near in price', async () => {
+    // Sold at 5% off with a £40 and a £39 shelf: the invoice charges them £38 and £37.05, and staff
+    // take the £38 one off. Its discounted price is nearer the £39 shelf's quoted one.
+    const twoShelves = [...SOLD, found('shelving', 4000, 'shelf-a'), found('shelving', 3900, 'shelf-b')];
+    const job = await first((scope) =>
+      depositPaid(scope, [
+        pricedLine('general_repairs', 'labour', 4750),
+        pricedLine('general_repairs', 'materials', 1425),
+        pricedLine('curtain_blind_fitting', 'labour', 8835),
+        pricedLine('general_repairs', 'labour', 3800),
+        pricedLine('general_repairs', 'labour', 3705),
+      ]),
+    );
+    const removed = await first((scope) =>
+      removeInvoiceLine(scope, {
+        jobId: job.jobId,
+        index: 3,
+        grossPence: 3800,
+        quote: twoShelves,
+        by: admin(),
+        at,
+      }),
+    );
+    expect(removed.quoteLine?.lineKey).toBe('shelf-a');
+    expect((await acceptExtraWork(job.jobId, twoShelves))?.totalGrossPence).toBe(15_800 + 3900);
+  });
+
   it('refuses, changing nothing, extra work that would leave no line of the quote once the pole is off', async () => {
     const job = await first((scope) => depositPaid(scope));
     await first((scope) =>

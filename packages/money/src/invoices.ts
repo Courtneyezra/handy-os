@@ -1041,10 +1041,12 @@ export async function linesTakenOffByHand(scope: BusinessScope, invoiceId: strin
 /**
  * The quote's line that the invoice's line at `index` charges for, among the lines of the quote the
  * invoice was priced from. A quote line and an invoice line share no name, and a discount at sale
- * changes an invoice line's price, so it is found by the work it charges for, its category and kind:
- * of the quote's lines of that work not already taken off, those the invoice's other lines of that
- * work charge exactly are theirs, and of the rest the one charging what this line does, or else the
- * one nearest it in price. None for a fee or a line staff added outside the quote.
+ * changes an invoice line's price, so it is found by the work it charges for, its category and kind.
+ * An invoice charges the quote's lines in the quote's order, so while it holds one line of that work
+ * for each of the quote's lines of that work not already taken off, this line's place among them
+ * names it. Otherwise, of those quote lines, the ones the invoice's other lines of that work charge
+ * exactly are theirs, and of the rest the one charging what this line does, or else the one nearest
+ * it in price. None for a fee or a line staff added outside the quote.
  */
 async function quoteLineTakenOff(
   scope: BusinessScope,
@@ -1063,6 +1065,8 @@ async function quoteLineTakenOff(
   const candidates = charged.filter(
     ({ lineKey, line }) => lineKey !== undefined && sameWork(line) && !off.has(partOf(lineKey, line.kind)),
   );
+  const onInvoice = invoice.lines.flatMap((line, at) => (sameWork(line) ? [at] : []));
+  if (onInvoice.length === candidates.length) return candidates[onInvoice.indexOf(index)]!;
   invoice.lines.forEach((line, at) => {
     if (at === index || !sameWork(line)) return;
     const theirs = candidates.findIndex((candidate) => candidate.line.grossPence === line.grossPence);

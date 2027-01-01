@@ -565,8 +565,10 @@ in the app, the customer agreed a charge outside a quote, or its balance came ov
   The caller passes the lines of the quote the invoice was priced from (the accepted version), and
   `invoice.line_removed` records the key of the quote line the line charged for (`quoteLineTakenOff`):
   with no name shared between a quote's line and the invoice's, and a discount at sale changing the
-  invoice's price, it is found by category and kind, the invoice's other lines of that work claiming
-  the quote lines they charge exactly, then by the nearest price. An extra-work quote accepted later
+  invoice's price, it is found by category and kind. The invoice charges the quote's lines in order,
+  so while it holds one line of that work for each quote line of that work still charged, its place
+  among them names it; otherwise the invoice's other lines of that work claim the quote lines they
+  charge exactly, and the nearest price decides. An extra-work quote accepted later
   (`extendInvoice`) prices the invoice again from a version that keeps quote lines under their keys,
   and leaves that line's part off (`chargedAgainstInvoice`); a version that dropped or replaced the
   line has nothing to leave off, so no other line is taken off, then or later. A fee, a line staff
