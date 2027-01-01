@@ -10,7 +10,7 @@ import type { HandycamJob, HandycamView } from '@handy-os/contracts';
 import { webcrypto } from 'node:crypto';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { job, meAs, sheet } from '../test/fixtures';
 import { answer, refusal, renderApp } from '../test/harness';
 import { standInCamera } from '../test/recorder';
@@ -35,6 +35,7 @@ const grout = (over: Partial<HandycamJob> = {}): HandycamJob => ({
   slot: 'am',
   step: null,
   scopeVersion: 3,
+  scopeLines: ['Re-grout the bathroom tiles'],
   ...over,
 });
 const shelf = (): HandycamJob => ({
@@ -47,6 +48,7 @@ const shelf = (): HandycamJob => ({
   slot: 'pm',
   step: null,
   scopeVersion: 1,
+  scopeLines: [],
 });
 
 const booked = sheet({ job: job(1, { stage: 'scheduled', title: 'Re-grout the bathroom tiles' }) });
@@ -368,10 +370,11 @@ describe('with no signal', () => {
     expect(posted(calls)).toEqual([]);
   });
 
-  it('shows a draft again against the latest scope when the server refuses its version, and sends it once he confirms', async () => {
+  it('shows the saved find beside the scope it will be sent against, and again when the scope moves while he reads', async () => {
     standInCamera();
     RETRY.up = true;
     let latest = 3;
+    let lines = ['Re-grout the bathroom tiles'];
     const answers: Record<string, unknown> = {
       ...on([grout({ step: 'arrived' })]),
       [`POST /v1/jobs/${TAP.jobId}/extra-work`]: refusal(409, 'scope_changed'),
@@ -379,28 +382,173 @@ describe('with no signal', () => {
     Object.defineProperty(answers, '/v1/handyman/handycam', {
       configurable: true,
       enumerable: true,
-      get: () => ({ enabled: true, jobs: [grout({ step: 'arrived', scopeVersion: latest })] }),
+      get: () => ({
+        enabled: true,
+        jobs: [grout({ step: 'arrived', scopeVersion: latest, scopeLines: lines })],
+      }),
     });
     const { calls } = renderApp({ at: '/work', answers });
-    await film();
+    await film('Also the sealant.');
     expect(await screen.findByText('Saved on your phone.')).toBeVisible();
     expect(screen.getByText(/scope changed since you recorded it/)).toBeVisible();
     expect((await allDrafts())[0]).toMatchObject({ state: 'review', scopeVersion: 3 });
     await userEvent.click(screen.getByRole('button', { name: 'Done' }));
 
     latest = 4;
-    answers[`POST /v1/jobs/${TAP.jobId}/extra-work`] = { extraWorkId: EXTRA_ID, status: 'pricing' };
+    lines = ['Re-grout the bathroom tiles', 'Replace the bath seal'];
     await userEvent.click(await screen.findByRole('button', { name: 'HandyCam' }));
     await userEvent.click(screen.getByRole('menuitem', { name: 'Saved on your phone (1)' }));
-    // It waits for his word: nothing goes while he has not read it again.
+    // It waits for his word: what he saved and the job as it now stands, and nothing goes unread.
     expect(await screen.findByText(/scope changed since you recorded this/)).toBeVisible();
+    expect(screen.getByText('Also the sealant.')).toBeVisible();
+    expect(screen.getByText('1 video')).toBeVisible();
+    expect(
+      within(await screen.findByRole('list', { name: 'The job now' })).getAllByRole('listitem'),
+    ).toHaveLength(2);
     expect(posted(calls)).toHaveLength(1);
+
+    // It moves again while he reads: the tap goes against 4, the server refuses, and 5 is shown.
+    latest = 5;
+    lines = ['Replace the bath seal'];
+    await userEvent.click(screen.getByRole('button', { name: 'It still fits: send it' }));
+    expect(await screen.findByText('The job changed again. Read it once more.')).toBeVisible();
+    await waitFor(() =>
+      expect(within(screen.getByRole('list', { name: 'The job now' })).getAllByRole('listitem')).toHaveLength(
+        1,
+      ),
+    );
+    answers[`POST /v1/jobs/${TAP.jobId}/extra-work`] = { extraWorkId: EXTRA_ID, status: 'pricing' };
     await userEvent.click(screen.getByRole('button', { name: 'It still fits: send it' }));
     await waitFor(async () => expect(await allDrafts()).toEqual([]));
-    expect(posted(calls).map((call) => call.body)).toMatchObject([{ scopeVersion: 3 }, { scopeVersion: 4 }]);
-    expect((posted(calls)[1]!.body as { effectKey: string }).effectKey).toBe(
-      (posted(calls)[0]!.body as { effectKey: string }).effectKey,
+    const versions = posted(calls).map((call) => (call.body as { scopeVersion: number }).scopeVersion);
+    expect(versions).toEqual([3, 4, 5]);
+    expect(new Set(posted(calls).map((call) => (call.body as { effectKey: string }).effectKey)).size).toBe(1);
+  });
+
+  it('keeps a draft with no known scope version for reading rather than sending it unchecked', async () => {
+    standInCamera();
+    RETRY.up = true;
+    const { calls } = renderApp({
+      at: '/work',
+      answers: on([grout({ step: 'arrived', scopeVersion: null, scopeLines: [] })]),
+    });
+    await film();
+    expect(await screen.findByText('Saved on your phone.')).toBeVisible();
+    expect(posted(calls)).toEqual([]);
+    expect((await allDrafts())[0]).toMatchObject({ state: 'review', scopeVersion: null });
+  });
+
+  it('sends the same key again when the reply is lost after the server has the find', async () => {
+    standInCamera();
+    RETRY.up = true;
+    const answers = on([grout({ step: 'arrived' })]);
+    // The first reply arrives with its body cut off, as a tunnel does after the server has acted.
+    answers[`POST /v1/jobs/${TAP.jobId}/extra-work`] = new Response('{"extraWo', { status: 200 });
+    const { calls } = renderApp({ at: '/work', answers });
+    await film();
+    expect(await screen.findByText('Saved on your phone.')).toBeVisible();
+    answers[`POST /v1/jobs/${TAP.jobId}/extra-work`] = { extraWorkId: EXTRA_ID, status: 'pricing' };
+    window.dispatchEvent(new Event('online'));
+    await waitFor(async () => expect(await allDrafts()).toEqual([]));
+    const keys = posted(calls).map((call) => (call.body as { effectKey: string }).effectKey);
+    expect(keys).toHaveLength(2);
+    expect(new Set(keys).size).toBe(1);
+  });
+
+  it('does not say Saved, and keeps the recording, when the phone would not keep the draft', async () => {
+    const answers = setup();
+    renderApp({ at: '/work', answers });
+    const refuse = vi.spyOn(indexedDB, 'open').mockImplementation(() => {
+      throw new Error('storage refused');
+    });
+    await film();
+    expect(await screen.findByText(/Your phone could not keep this/)).toBeVisible();
+    expect(screen.queryByText('Saved on your phone.')).toBeNull();
+    // The recording is still in the form, ready to go again.
+    expect(screen.getByRole('button', { name: 'Get the price' })).toBeEnabled();
+    refuse.mockRestore();
+    expect(await allDrafts()).toEqual([]);
+  });
+
+  it('does not bring back a draft he discarded while it was being sent', async () => {
+    const answers = setup();
+    const { calls } = renderApp({ at: '/work', answers });
+    await film();
+    await screen.findByText('Saved on your phone.');
+    await userEvent.click(screen.getByRole('button', { name: 'Done' }));
+    // Signal returns; the find's reply is held, and he discards while it is on its way.
+    let release!: (response: Response) => void;
+    const held = new Promise<Response>((resolve) => (release = resolve));
+    Object.defineProperty(answers, `POST /v1/jobs/${TAP.jobId}/extra-work`, {
+      configurable: true,
+      value: held,
+    });
+    RETRY.up = true;
+    window.dispatchEvent(new Event('online'));
+    await waitFor(() => expect(posted(calls)).toHaveLength(1));
+    await userEvent.click(await screen.findByRole('button', { name: 'HandyCam' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Saved on your phone (1)' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Discard' }));
+    await waitFor(async () => expect(await allDrafts()).toEqual([]));
+    release(refusal(409, 'scope_changed'));
+    await waitFor(() => expect(screen.getByText('Nothing is waiting on your phone.')).toBeVisible());
+    expect(await allDrafts()).toEqual([]);
+  });
+
+  it('keeps an open camera and its saved draft through a dropped connection', async () => {
+    standInCamera();
+    RETRY.up = true;
+    let down = false;
+    const answers: Record<string, unknown> = {
+      ...on([grout({ step: 'arrived' })]),
+      [`POST /v1/jobs/${TAP.jobId}/extra-work`]: refusal(409, 'scope_changed'),
+    };
+    Object.defineProperty(answers, '/v1/handyman/handycam', {
+      configurable: true,
+      enumerable: true,
+      get: () => {
+        if (down) throw new TypeError('Failed to fetch');
+        return { enabled: true, jobs: [grout({ step: 'arrived' })] };
+      },
+    });
+    renderApp({ at: '/work', answers });
+    await screen.findByRole('button', { name: 'HandyCam' });
+    down = true;
+    await film();
+    expect(await screen.findByText('Saved on your phone.')).toBeVisible();
+    // The refusal read the job list again and it failed; the button and the draft are still there.
+    expect(await screen.findByRole('button', { name: 'Done' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'HandyCam' })).toBeInTheDocument();
+  });
+
+  it('sends his words and photo with the recording, and turns away a photo the server would refuse while he can pick another', async () => {
+    standInCamera();
+    RETRY.up = true;
+    const { calls } = renderApp({ at: '/work', answers: on([grout({ step: 'arrived' })]) });
+    const user = userEvent.setup({ applyAccept: false });
+    await open();
+    await screen.findByLabelText('Camera preview');
+    await user.click(screen.getByRole('button', { name: 'Stop recording' }));
+    await screen.findByText('Video added');
+    await user.upload(
+      screen.getByLabelText(/Photos/),
+      new File(['notes'], 'notes.txt', { type: 'text/plain' }),
     );
+    expect(await screen.findByText('That photo could not be added. Try it again.')).toBeVisible();
+    await user.upload(screen.getByLabelText(/Photos/), new File(['png'], 'grout.png', { type: 'image/png' }));
+    expect(await screen.findByText('1 photo added')).toBeVisible();
+    await user.type(screen.getByLabelText(/Anything to add in words/), 'The seal is gone too.');
+    await user.click(screen.getByRole('button', { name: 'Get the price' }));
+    await waitFor(() => expect(posted(calls)).toHaveLength(1));
+    expect(posted(calls)[0]!.body).toMatchObject({
+      description: 'The seal is gone too.',
+      photoIds: [DOC],
+      videoId: DOC,
+    });
+    expect(bodies(calls, '/files').map((body) => (body as { kind: string }).kind)).toEqual([
+      'extra_work_video',
+      'extra_work_photo',
+    ]);
   });
 
   it('leaves nothing on the phone after he signs out', async () => {

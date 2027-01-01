@@ -273,14 +273,24 @@ test('customer and handyman: quote, deposit, visit, extra work, photos, receipt,
   await page.getByRole('button', { name: "I'm here" }).tap();
   await shot(page, info, '06-handyman-arrived');
   await page.evaluate(STAND_IN_CAMERA);
+  // The same generated single pixel as elsewhere in this file: no photograph of anyone.
+  const photo = {
+    name: 'synthetic.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=',
+      'base64',
+    ),
+  };
   // HandyCam's button is on every handyman screen. He is on site at this job, so Amend job skips the
   // list and opens the camera at once, already recording. There is no signal in this cellar: the find
   // is kept on the phone, survives a reload, and goes once when signal returns (HAO-2059 offline-drafts).
-  const sends: string[] = [];
-  page.on('response', (response) => {
-    const request = response.request();
-    if (request.method() === 'POST' && request.url().endsWith('/extra-work') && response.ok())
-      sends.push(request.postData() ?? '');
+  const attempts: string[] = [];
+  const uploaded: Buffer[] = [];
+  page.on('request', (request) => {
+    if (request.method() === 'POST' && request.url().endsWith('/extra-work'))
+      attempts.push(request.postData() ?? '');
+    if (request.method() === 'PUT' && request.postDataBuffer()) uploaded.push(request.postDataBuffer()!);
   });
   await page.getByRole('button', { name: 'HandyCam' }).tap();
   await shot(page, info, '06b-handycam-menu');
@@ -289,7 +299,11 @@ test('customer and handyman: quote, deposit, visit, extra work, photos, receipt,
   await shot(page, info, '06c-handycam-camera');
   await page.getByRole('button', { name: 'Stop recording' }).tap();
   await expect(page.getByText('Video added', { exact: true })).toBeVisible();
+  // Signal goes before he adds his words and a photo: everything is kept on the phone together.
   await page.context().setOffline(true);
+  await page.getByLabel(/Anything to add in words/).fill('The shelf needs two more brackets.');
+  await page.getByLabel(/Photos/).setInputFiles(photo);
+  await expect(page.getByText('1 photo added')).toBeVisible();
   await page.getByRole('button', { name: 'Get the price' }).tap();
   await expect(page.getByText('Saved on your phone.')).toBeVisible();
   await shot(page, info, '06d-handycam-saved-offline');
@@ -305,13 +319,31 @@ test('customer and handyman: quote, deposit, visit, extra work, photos, receipt,
   await page.getByRole('button', { name: 'HandyCam' }).tap();
   await expect(page.getByRole('menuitem', { name: 'Saved on your phone (1)' })).toBeVisible();
   await shot(page, info, '06e-handycam-saved-after-reload');
-  expect(sends).toEqual([]);
+  await page.getByRole('menuitem', { name: 'Saved on your phone (1)' }).tap();
+  await expect(page.getByRole('list', { name: 'Waiting to go' })).toBeVisible();
+  await shot(page, info, '06f-handycam-saved-list');
+  expect(uploaded).toEqual([]);
+  // Signal returns, but the first reply is lost after the server has the find: the phone must ask again
+  // with the same key, and the server still holds one find.
   await page.unroute('**/*');
+  let replies = 0;
+  await page.route('**/extra-work', async (route) => {
+    const real = await route.fetch();
+    if (replies++ === 0) await route.fulfill({ status: 200, body: '{"extraWo' });
+    else await route.fulfill({ response: real });
+  });
   await page.evaluate("window.dispatchEvent(new Event('online'))");
-  await expect.poll(() => sends.length).toBe(1);
-  expect(JSON.parse(sends[0]!)).toMatchObject({ effectKey: expect.any(String), videoId: expect.any(String) });
+  await expect.poll(() => replies).toBe(2);
+  const keys = attempts.map((body) => (JSON.parse(body) as { effectKey: string }).effectKey);
+  expect(keys).toHaveLength(2);
+  expect(new Set(keys).size).toBe(1);
   await page.evaluate("window.dispatchEvent(new Event('online'))");
-  expect(sends).toHaveLength(1);
+  // What reached the job is what he recorded: the same bytes of the video and the photo, the same words.
+  const sentBytes = uploaded.map((bytes) => bytes.toString('latin1'));
+  expect(sentBytes).toContain('synthetic video of an extra shelf');
+  expect(uploaded.some((bytes) => bytes.equals(photo.buffer))).toBe(true);
+  await page.unroute('**/extra-work');
+  expect(attempts).toHaveLength(2);
   await expect(page).toHaveURL(`/jobs/${fixture.quote.jobId}/handycam`);
   await expect(page.getByText('Handy is reading it. Carry on.', { exact: true })).toBeVisible();
   await shot(page, info, '06g-handycam-reading');

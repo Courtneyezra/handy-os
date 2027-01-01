@@ -7,7 +7,7 @@
  */
 import type { HandycamJob } from '@handy-os/contracts';
 import { Button, HandycamButton, HandycamMenu, HandycamMenuItem, HandycamSlot, Sheet } from '@handy-os/ui';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useLocation } from 'wouter';
 import { refusalOf, useApiClient, usePost, useRoute, LIVE_REFRESH_MS } from '../api/hooks';
 import { dayWords } from '../lib/format';
@@ -40,6 +40,7 @@ function Camera({
   const [, go] = useLocation();
   const [sending, setSending] = useState(false);
   const [kept, setKept] = useState<Exclude<SendOutcome, 'sent'>>();
+  const [unsaved, setUnsaved] = useState(false);
   return (
     <Sheet title="HandyCam" full onClose={onClose}>
       <p>{job.title}</p>
@@ -80,15 +81,21 @@ function Camera({
             void outbox
               .send(draft)
               .then((outcome) => {
+                setUnsaved(outcome === 'unsaved');
+                // Not saved and not sent: he still holds the recording, and it is not cleared.
+                if (outcome === 'unsaved' || outcome === 'gone' || outcome === 'busy') return;
                 done();
                 if (outcome === 'sent') {
                   onClose();
                   go(`/jobs/${job.jobId}/handycam`);
-                } else if (outcome !== 'busy') setKept(outcome);
+                } else setKept(outcome);
               })
               .finally(() => setSending(false));
           }}
         />
+      )}
+      {unsaved && (
+        <p role="alert">Your phone could not keep this. Check its storage, then tap Get the price again.</p>
       )}
     </Sheet>
   );
@@ -164,25 +171,50 @@ function AmendJob({
   );
 }
 
+/** What he gave, as the saved draft holds it. */
+function gaveOf(draft: Draft): string {
+  const files = [
+    ...(draft.video ? ['1 video'] : []),
+    ...(draft.voice ? ['1 voice note'] : []),
+    ...(draft.photos.length ? [`${draft.photos.length} photo${draft.photos.length === 1 ? '' : 's'}`] : []),
+  ];
+  return files.join(', ');
+}
+
 /**
- * A draft whose job's scope moved on: he reads the latest scope, then confirms it still fits. The
- * version it is then sent against is read at that moment, so it is the latest there is.
+ * A draft whose job's scope moved on. He reads what he saved beside what the job now agrees, and a
+ * tap sends it against exactly the version shown. The two come from one answer; if the scope moves
+ * again before he taps, the server refuses it and the newer one is shown for him to read.
  */
 function ReviewDraft({ draft, outbox }: { draft: Draft; outbox: Outbox }) {
   const client = useApiClient();
-  const sheet = useRoute('jobSheet', { jobId: draft.jobId });
+  const [now, setNow] = useState<HandycamJob | null | 'loading'>('loading');
   const [problem, setProblem] = useState<string>();
   const [checking, setChecking] = useState(false);
-  const scope = sheet.data?.scope;
+  const load = async () => {
+    try {
+      const view = await client.get('handymanHandycam');
+      setNow(view.jobs.find((job) => job.jobId === draft.jobId) ?? null);
+    } catch {
+      setNow('loading');
+      setProblem('Could not read the job just now. Try again when you have signal.');
+    }
+  };
+  useEffect(() => {
+    void load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- read once when the draft is opened
+  }, [draft.effectKey]);
+  const shown = now !== 'loading' && now?.scopeVersion ? now : null;
   const confirm = async () => {
+    if (!shown?.scopeVersion) return;
     setProblem(undefined);
     setChecking(true);
     try {
-      const latest = (await client.get('handymanHandycam')).jobs.find((job) => job.jobId === draft.jobId);
-      if (!latest?.scopeVersion) setProblem('This job is no longer on your list. Discard this one.');
-      else await outbox.send({ ...draft, scopeVersion: latest.scopeVersion, state: 'pending' });
-    } catch {
-      setProblem('Could not check the job just now. Try again when you have signal.');
+      const outcome = await outbox.send({ ...draft, scopeVersion: shown.scopeVersion, state: 'pending' });
+      if (outcome === 'review') {
+        setProblem('The job changed again. Read it once more.');
+        await load();
+      }
     } finally {
       setChecking(false);
     }
@@ -190,15 +222,20 @@ function ReviewDraft({ draft, outbox }: { draft: Draft; outbox: Outbox }) {
   return (
     <div className="hs-stack">
       <p role="status">The job’s scope changed since you recorded this. Read it again before it goes.</p>
-      {scope?.summary && <p>{scope.summary}</p>}
-      {scope?.lines && (
+      <p className="hs-tiny hs-mut">What you saved</p>
+      {draft.description && <p>{draft.description}</p>}
+      <p className="hs-tiny hs-mut">{gaveOf(draft)}</p>
+      <p className="hs-tiny hs-mut">What the job now agrees</p>
+      {now === null || (now !== 'loading' && !now.scopeVersion) ? (
+        <p className="hs-tiny hs-mut">This job has no agreed scope on your list now. Discard this one.</p>
+      ) : shown ? (
         <ul aria-label="The job now" className="hs-tiny">
-          {scope.lines.map((line, index) => (
-            <li key={index}>{line.description}</li>
+          {shown.scopeLines.map((line, index) => (
+            <li key={index}>{line}</li>
           ))}
         </ul>
-      )}
-      <Button disabled={!scope} busy={checking} onClick={() => void confirm()}>
+      ) : null}
+      <Button disabled={!shown} busy={checking} onClick={() => void confirm()}>
         It still fits: send it
       </Button>
       {problem && <p role="alert">{problem}</p>}
@@ -208,6 +245,7 @@ function ReviewDraft({ draft, outbox }: { draft: Draft; outbox: Outbox }) {
 
 /** What is kept on the phone: each draft, why it waits, and the two things he can do with it. */
 function Saved({ outbox, onClose }: { outbox: Outbox; onClose: () => void }) {
+  const [stuck, setStuck] = useState(false);
   return (
     <Sheet title="Saved on your phone" full onClose={onClose}>
       {outbox.drafts.length === 0 ? (
@@ -231,7 +269,10 @@ function Saved({ outbox, onClose }: { outbox: Outbox; onClose: () => void }) {
                     </Button>
                   </>
                 )}
-                <Button variant="ghost" onClick={() => void outbox.discard(draft.effectKey)}>
+                <Button
+                  variant="ghost"
+                  onClick={() => void outbox.discard(draft.effectKey).then((removed) => setStuck(!removed))}
+                >
                   Discard
                 </Button>
               </li>
@@ -239,6 +280,7 @@ function Saved({ outbox, onClose }: { outbox: Outbox; onClose: () => void }) {
           })}
         </ul>
       )}
+      {stuck && <p role="alert">Your phone would not delete it. Try again.</p>}
     </Sheet>
   );
 }
@@ -249,7 +291,10 @@ function Saved({ outbox, onClose }: { outbox: Outbox; onClose: () => void }) {
  */
 export function useHandycam(enabled: boolean) {
   const view = useRoute('handymanHandycam', undefined, { enabled, refetchInterval: LIVE_REFRESH_MS });
-  return view.data && !view.isError && view.data.enabled ? view.data : null;
+  // A dropped connection keeps the last answer (the cache holds it): an open recording and the drafts
+  // must outlast it. Only the setting turned off, or his access gone, takes the button away.
+  const revoked = ['unauthenticated', 'forbidden'].includes(refusalOf(view.error) ?? '');
+  return view.data?.enabled && !revoked ? view.data : null;
 }
 
 export function HandycamCentre({ jobs, partyId }: { jobs: readonly HandycamJob[]; partyId: string }) {

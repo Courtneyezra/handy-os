@@ -124,7 +124,9 @@ describe('HandyCam list with the setting on', () => {
   });
 
   it('carries no scope version for a job with no approved quote, which the phone then sends none against', async () => {
-    expect((await read()).jobs.map((job) => job.scopeVersion)).toEqual([null, null]);
+    const jobs = (await read()).jobs;
+    expect(jobs.map((job) => job.scopeVersion)).toEqual([null, null]);
+    expect(jobs.map((job) => job.scopeLines)).toEqual([[], []]);
   });
 
   it('shows no customer price: the view holds no money field at all', async () => {

@@ -155,6 +155,10 @@ export const FOUND_WORK_VOICE_MAX_SECONDS = 180;
 /** The largest voice note of extra work. Three minutes of speech is about 2 MB; this leaves room for a phone's wav. */
 export const FOUND_WORK_VOICE_MAX_BYTES = 30 * 1024 * 1024;
 
+/** What a job photo may be, checked by the phone as he picks it and by the server as it is uploaded. */
+export const JOB_PHOTO_TYPE = /^image\/(jpeg|png|webp|gif)$/;
+export const JOB_PHOTO_MAX_BYTES = 8 * 1024 * 1024;
+
 /** What a find does to the job: adds a line, redoes an agreed one, or takes an agreed one off. */
 export const FOUND_WORK_CHANGES = ['added', 'changed', 'removed'] as const;
 export type FoundWorkChangeKind = (typeof FOUND_WORK_CHANGES)[number];

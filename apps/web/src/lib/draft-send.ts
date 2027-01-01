@@ -42,7 +42,8 @@ export async function sendDraft(client: ApiClient, draft: Draft): Promise<SendOu
   } catch (error) {
     // Not an answer at all (a login that cannot be renewed with no signal): the draft is kept and tried again.
     if (!(error instanceof ApiFailure)) return 'offline';
-    if (error.status === 0 && error.code === 'unreachable') return 'offline';
+    // No answer, or one cut short after the server may have acted on it: the same key is sent again.
+    if (error.status === 0 || error.status >= 500) return 'offline';
     if (error.code === 'scope_changed') return 'review';
     if (error.code === 'extra_open') return 'waiting';
     return 'failed';

@@ -13,6 +13,8 @@
 import { createHash, randomUUID } from 'node:crypto';
 import {
   FOUND_WORK_VIDEO_MAX_BYTES,
+  JOB_PHOTO_MAX_BYTES,
+  JOB_PHOTO_TYPE,
   FOUND_WORK_VOICE_MAX_BYTES,
   isUuid,
   partyActor,
@@ -34,12 +36,12 @@ import { documentStorageKey } from './storage';
 
 const { assignments, documents, jobCompletions, jobs, tasks } = schema;
 
-const PHOTO_TYPE = /^image\/(jpeg|png|webp|gif)$/;
+const PHOTO_TYPE = JOB_PHOTO_TYPE;
 const RECEIPT_TYPE = /^image\/[a-z0-9.+-]+$/;
 const VIDEO_TYPE = /^video\/(mp4|quicktime|webm|3gpp)$/;
 const VOICE_TYPE = /^audio\/(mp4|x-m4a|aac|mpeg|ogg|webm|wav|x-wav)$/;
 const SHA256 = /^[a-f0-9]{64}$/;
-const PHOTO_MAX = 8 * 1024 * 1024;
+const PHOTO_MAX = JOB_PHOTO_MAX_BYTES;
 const RECEIPT_MAX = 15_000_000;
 
 export type JobFileKind =

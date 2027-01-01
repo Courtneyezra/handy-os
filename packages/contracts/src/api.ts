@@ -679,6 +679,11 @@ export const HandycamJob = z.object({
   step: z.enum(['on_my_way', 'arrived', 'complete']).nullable(),
   /** The approved quote's version a find made now is checked against. Null while no approved quote stands. */
   scopeVersion: z.number().int().min(1).nullable(),
+  /**
+   * What that version agrees, in words and with no price: read in the same answer as `scopeVersion`, so a
+   * draft is read again against exactly the version it is then sent against.
+   */
+  scopeLines: z.array(z.string()),
 });
 export type HandycamJob = z.infer<typeof HandycamJob>;
 

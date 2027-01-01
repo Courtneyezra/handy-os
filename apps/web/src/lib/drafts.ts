@@ -71,7 +71,17 @@ async function run<T>(mode: IDBTransactionMode, work: (store: IDBObjectStore) =>
   }
 }
 
+/**
+ * Draft keys this page has written or deleted. A key once deleted, by Discard or by sign-out, is never
+ * written again: a send already under way, or a list read before the delete, cannot bring it back.
+ */
+const written = new Set<string>();
+const gone = new Set<string>();
+export const isGone = (effectKey: string): boolean => gone.has(effectKey);
+export class DraftGoneError extends Error {}
+
 export async function putDraft(draft: Draft): Promise<void> {
+  if (gone.has(draft.effectKey)) throw new DraftGoneError('the draft was deleted');
   const { video, voice, photos, ...rest } = draft;
   const kept: Kept = {
     ...rest,
@@ -80,9 +90,17 @@ export async function putDraft(draft: Draft): Promise<void> {
     photos: await Promise.all(photos.map(keep)),
   };
   await run('readwrite', (store) => store.put(kept));
+  written.add(draft.effectKey);
+  // A delete that came in while the bytes were being read wins.
+  if (gone.has(draft.effectKey)) {
+    await run('readwrite', (store) => store.delete(draft.effectKey));
+    throw new DraftGoneError('the draft was deleted');
+  }
 }
-export const removeDraft = (effectKey: string): Promise<unknown> =>
-  run('readwrite', (store) => store.delete(effectKey));
+export const removeDraft = (effectKey: string): Promise<unknown> => {
+  gone.add(effectKey);
+  return run('readwrite', (store) => store.delete(effectKey));
+};
 /** Every draft on the phone, oldest first. */
 export const allDrafts = async (): Promise<Draft[]> =>
   ((await run('readonly', (store) => store.getAll())) as Kept[])
@@ -102,4 +120,8 @@ export async function draftsOf(partyId: string): Promise<Draft[]> {
   return held.filter((draft) => draft.partyId === partyId);
 }
 /** Sign-out: nothing of his stays on the phone. */
-export const forgetDrafts = (): Promise<unknown> => run('readwrite', (store) => store.clear());
+export async function forgetDrafts(): Promise<void> {
+  for (const key of written) gone.add(key);
+  for (const draft of await allDrafts()) gone.add(draft.effectKey);
+  await run('readwrite', (store) => store.clear());
+}

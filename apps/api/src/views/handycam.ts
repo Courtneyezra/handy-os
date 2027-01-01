@@ -7,7 +7,7 @@ import type { HandycamJob, HandycamView } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { serviceAddressOf } from '@handy-os/desk';
 import { readHandycamEnabled } from '@handy-os/orchestration';
-import { loadQuoteForJob } from '@handy-os/quoting';
+import { loadCurrentQuoteVersions } from '@handy-os/quoting';
 import { ukDay } from '@handy-os/scheduling';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { loadJobs } from './jobs';
@@ -54,6 +54,11 @@ export async function handymanHandycam(
     scope,
     rows.map((row) => row.jobId),
   );
+  // A read every thirty seconds: the bulk reader takes no job or customer lock.
+  const current = await loadCurrentQuoteVersions(
+    scope,
+    rows.map((row) => row.jobId),
+  );
   const list: HandycamJob[] = [];
   for (const row of rows) {
     const record = records.get(row.jobId);
@@ -61,7 +66,7 @@ export async function handymanHandycam(
     if (!record || !day) continue;
     const isToday = day === today;
     const address = await serviceAddressOf(scope, row.jobId);
-    const standing = (await loadQuoteForJob(scope, row.jobId))?.current;
+    const standing = current.get(row.jobId);
     list.push({
       jobId: row.jobId,
       title: record.card.title,
@@ -74,6 +79,7 @@ export async function handymanHandycam(
       slot: row.slot,
       step: isToday ? row.progressStep : null,
       scopeVersion: standing?.status === 'approved' ? standing.versionNo : null,
+      scopeLines: standing?.status === 'approved' ? standing.lines.map((line) => line.description) : [],
     });
   }
   list.sort((a, b) => a.day.localeCompare(b.day) || a.slot.localeCompare(b.slot));

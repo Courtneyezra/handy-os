@@ -8,6 +8,8 @@ import {
   FOUND_WORK_MAX_PHOTOS,
   FOUND_WORK_VIDEO_MAX_BYTES,
   FOUND_WORK_VOICE_MAX_BYTES,
+  JOB_PHOTO_MAX_BYTES,
+  JOB_PHOTO_TYPE,
   type JobSheetExtraWork,
 } from '@handy-os/contracts';
 import { formatPence } from '@handy-os/domain';
@@ -144,6 +146,15 @@ export function Describe({
     setPhotoFailed(false);
     const room = FOUND_WORK_MAX_PHOTOS - photoIds.length - uploading;
     for (const file of files.slice(0, room)) {
+      // Kept on the phone, a photo the server would refuse must be refused here, while he can pick another.
+      if (
+        hold &&
+        (!JOB_PHOTO_TYPE.test(file.type.toLowerCase()) || file.size === 0 || file.size > JOB_PHOTO_MAX_BYTES)
+      ) {
+        added = false;
+        setPhotoFailed(true);
+        continue;
+      }
       setUploading((count) => count + 1);
       try {
         const stored = await upload(file, 'extra_work_photo');

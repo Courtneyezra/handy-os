@@ -172,7 +172,15 @@ function SignedInApp({ session, api }: { session: SignedIn; api: AppProps['api']
   const client = useMemo(() => createApiClient({ session, ...api }), [session, api]);
   // HandyCam's drafts on the phone are his alone: none stays for the next person to sign in.
   const signOut = useCallback(async () => {
-    await forgetDrafts().catch(() => undefined);
+    try {
+      await forgetDrafts();
+    } catch {
+      // Signing out with his recordings still on the phone would leave them for the next person.
+      window.alert(
+        'Handy could not clear what is saved on this phone, so you are still signed in. Try again.',
+      );
+      return;
+    }
     await session.signOut();
   }, [session]);
   return (
