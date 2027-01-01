@@ -117,7 +117,7 @@ const placed = {
 } as const;
 
 /** The one PostHog project's ingestion host: the website and the app count into the same project. */
-const POSTHOG_HOST = 'https://us.i.posthog.com';
+const POSTHOG_HOST = 'https://eu.i.posthog.com';
 
 /**
  * What the image writes the public website from at build time, and the web service reads to tell the

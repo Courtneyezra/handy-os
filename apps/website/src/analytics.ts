@@ -13,8 +13,34 @@ import { site } from './config';
 const SNIPPET =
   '!function(t,e){var o,n,p,r;e.__SV||(window.posthog=e,e._i=[],e.init=function(i,s,a){function g(t,e){var o=e.split(".");2==o.length&&(t=t[o[0]],e=o[1]),t[e]=function(){t.push([e].concat(Array.prototype.slice.call(arguments,0)))}}(p=t.createElement("script")).type="text/javascript",p.crossOrigin="anonymous",p.async=!0,p.src=s.api_host.replace(".i.posthog.com","-assets.i.posthog.com")+"/static/array.js",(r=t.getElementsByTagName("script")[0]).parentNode.insertBefore(p,r);var u=e;for(void 0!==a?u=e[a]=[]:a="posthog",u.people=u.people||[],u.toString=function(t){var e="posthog";return"posthog"!==a&&(e+="."+a),t||(e+=" (stub)"),e},u.people.toString=function(){return u.toString(1)+".people (stub)"},o="init capture register register_once unregister identify reset opt_in_capturing opt_out_capturing has_opted_out_capturing set_config".split(" "),n=0;n<o.length;n++)g(u,o[n]);e._i.push([i,s,a])},e.__SV=1)}(document,window.posthog||[]);';
 
-/** The key the visitor chose to stop being counted under, in this browser only. */
+/**
+ * What the visitor chose to stop being counted under: a key in this browser, and a cookie of the same name
+ * on the parent domain, which the quote page and the other customer pages read (the app cannot see the
+ * website's browser storage).
+ */
 export const OPT_OUT_KEY = 'hs_visits_off';
+
+/** The visitor's own choice, without the browser signals: what the footer's switch shows. */
+const CHOSEN_OUT_JS = `localStorage.getItem(${JSON.stringify(OPT_OUT_KEY)})==='1'||document.cookie.indexOf(${JSON.stringify(`${OPT_OUT_KEY}=1`)})>-1`;
+
+/**
+ * The browser-side test that a visitor must not be counted: their choice (key or cookie), Global
+ * Privacy Control or Do Not Track. An expression for a script in a page, run inside a `try`.
+ */
+export const OPTED_OUT_JS = `${CHOSEN_OUT_JS}||navigator.globalPrivacyControl===true||navigator.doNotTrack==='1'||window.doNotTrack==='1'`;
+
+/**
+ * The domain the opt-out cookie is set on so the website and the app both read it: the labels the two
+ * addresses share (`handyservices.app` for `my.handyservices.app`), or null when they share none and
+ * the cookie stays on the website alone.
+ */
+export function sharedParentDomain(host: string, appHost: string): string | null {
+  const a = host.split('.').reverse();
+  const b = appHost.split('.').reverse();
+  const common: string[] = [];
+  for (let i = 0; i < Math.min(a.length, b.length) && a[i] === b[i]; i++) common.push(a[i]!);
+  return common.length >= 2 ? common.reverse().join('.') : null;
+}
 
 /** The script in the page's head, or nothing while no project key is set. */
 export function analyticsHead(): string {
@@ -32,8 +58,7 @@ export function analyticsHead(): string {
   });
   const key = JSON.stringify(posthogKey);
   return (
-    `    <script>(function(){var off=false;try{off=localStorage.getItem(${JSON.stringify(OPT_OUT_KEY)})==='1'` +
-    `||navigator.globalPrivacyControl===true||navigator.doNotTrack==='1'||window.doNotTrack==='1'}catch(e){}` +
+    `    <script>(function(){var off=false;try{off=${OPTED_OUT_JS}}catch(e){}` +
     `if(off)return;${SNIPPET}var cfg=${config};` +
     // The version of a tested page rides every event (the first pageview too), so visits are counted per version.
     `cfg.before_send=function(e){var m=document.querySelector('meta[name="hs-page-version"]'),v=m&&m.getAttribute('content');` +
@@ -46,12 +71,14 @@ export function analyticsHead(): string {
 export function analyticsFooter(): string {
   if (!site().posthogKey || !site().indexable) return '';
   const key = JSON.stringify(OPT_OUT_KEY);
+  const domain = sharedParentDomain(site().host, new URL(site().appOrigin).hostname);
+  const attributes = `; Path=/; SameSite=Lax; Secure${domain ? `; Domain=${domain}` : ''}`;
   return (
     '            <p class="futil" id="visit-note">We count visits to this site, without recording your screen, to see which pages help. ' +
     `<a href="/privacy">What is counted</a> &middot; <button type="button" id="visit-toggle" class="linkbtn">Stop counting my visits</button></p>
             <script>(function(){var b=document.getElementById('visit-toggle');if(!b)return;var k=${key};` +
-    `function off(){try{return localStorage.getItem(k)==='1'}catch(e){return false}}` +
+    `function off(){try{return ${CHOSEN_OUT_JS}}catch(e){return false}}` +
     `function show(){b.textContent=off()?'Count my visits again':'Stop counting my visits'}show();` +
-    `b.addEventListener('click',function(){try{if(off()){localStorage.removeItem(k)}else{localStorage.setItem(k,'1');if(window.posthog&&posthog.opt_out_capturing)posthog.opt_out_capturing()}}catch(e){}show()})})();</script>`
+    `b.addEventListener('click',function(){try{if(off()){localStorage.removeItem(k);document.cookie=k+'=; Max-Age=0'+${JSON.stringify(attributes)}}else{localStorage.setItem(k,'1');document.cookie=k+'=1; Max-Age=31536000'+${JSON.stringify(attributes)};if(window.posthog&&posthog.opt_out_capturing)posthog.opt_out_capturing()}}catch(e){}show()})})();</script>`
   );
 }

@@ -9,7 +9,7 @@
  * The script writes the reference as `touchRef` in the contracts does (`(ref page.source.medium.campaign)`);
  * the intake reads it with `splitTouchRef`, and a test plays the script against that reader.
  */
-import { OPT_OUT_KEY } from './analytics';
+import { OPTED_OUT_JS } from './analytics';
 
 /** Where the touch is kept, in this browser only. */
 export const TOUCH_KEY = 'hs_touch';
@@ -17,7 +17,7 @@ export const TOUCH_KEY = 'hs_touch';
 // The host is written in two pieces because the landlord page's test refuses the whole address in any
 // page that must carry no WhatsApp link, and this script is on every page.
 const SCRIPT = `(function(){var K=${JSON.stringify(TOUCH_KEY)};
-try{if(localStorage.getItem(${JSON.stringify(OPT_OUT_KEY)})==='1'||navigator.globalPrivacyControl===true||navigator.doNotTrack==='1'||window.doNotTrack==='1')return}catch(e){return}
+try{if(${OPTED_OUT_JS})return}catch(e){return}
 var VERSION=/^(home|city|service)-(standard|price-first)$/,TAG=/^[a-z0-9][a-z0-9-]{0,47}$/,PAGE=/^\\/(?:[a-z0-9-]{1,48}(?:\\/[a-z0-9-]{1,48}){0,5})?$/;
 function tag(v){v=(v||'').trim().toLowerCase();return TAG.test(v)?v:undefined}
 var t={};try{t=JSON.parse(localStorage.getItem(K)||'{}')||{}}catch(e){t={}}

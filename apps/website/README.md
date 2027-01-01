@@ -60,7 +60,7 @@ deployment's variables and the build stops when one is missing:
 | `WEBSITE_MAIN_NUMBER`    | the main number in E.164 (`TWILIO_FROM_NUMBER`)                                                                               |
 | `WEBSITE_BUSINESS_ID`    | the business the form joins (`HANDY_BUSINESS_ID`)                                                                             |
 | `WEBSITE_POSTHOG_KEY`    | PostHog's public key; unset, nothing is counted                                                                               |
-| `WEBSITE_POSTHOG_HOST`   | PostHog's ingestion host (default `https://us.i.posthog.com`, the old site's project region)                                  |
+| `WEBSITE_POSTHOG_HOST`   | PostHog's ingestion host (default `https://eu.i.posthog.com`, PostHog Cloud EU in Frankfurt)                                  |
 
 A new brand domain is a change of these variables, not of pages.
 
@@ -155,8 +155,8 @@ No rating, review count or review link is written into a page. The pages that ca
 ## Visit counting
 
 PostHog counts every page with no banner, sets one cookie to tell one visit from another (the quote page and the app read the same cookie, which links a website visit to a later quote), and records no session. It is not loaded for a
-visitor who chose "Stop counting my visits" in the footer, or who sends Global Privacy Control or Do
-Not Track. It is on the processor register. The statistics exemption it relies on
+visitor who chose "Stop counting my visits" in the footer (the choice is kept in this browser and in a cookie, `hs_visits_off`, on the parent domain, which the quote page and the other customer pages read), or who sends Global Privacy Control or Do
+Not Track. The project is on PostHog Cloud EU in Frankfurt. It is on the processor register. The statistics exemption it relies on
 (Data (Use and Access) Act 2025) is for the founder's adviser to confirm.
 
 ## Not here

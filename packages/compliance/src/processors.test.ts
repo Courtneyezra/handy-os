@@ -36,4 +36,14 @@ describe('the processor register', () => {
     expect(entry?.data[0]).toMatch(/^none/);
     expect(page).toContain('| treg (for DataForSEO)');
   });
+
+  // HAO-2145 part 1: the PostHog project is on the EU cloud in Frankfurt, so no UK transfer addendum applies.
+  it('puts PostHog on its EU cloud in Frankfurt, in the data and in the register, with no transfer addendum', () => {
+    const posthog = PROCESSORS.find((p) => p.id === 'posthog')!;
+    expect(posthog.location).toBe('Germany (PostHog Cloud EU, Frankfurt)');
+    expect(posthog.agreement).not.toMatch(/addendum for the US/i);
+    const row = rows.find((r) => r.split('|')[1]!.trim() === 'PostHog')!;
+    expect(row).toContain('PostHog Cloud EU, Frankfurt');
+    expect(row).not.toMatch(/Cloud US|International Data Transfer Addendum/);
+  });
 });
