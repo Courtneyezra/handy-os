@@ -37,6 +37,7 @@ import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from './app';
 import { overseeOutreach } from './views/oversee-outreach';
+import { overseeWork } from './views/oversee-work';
 
 const NOW = new Date('2026-12-30T10:00:00Z');
 const ORIGIN = 'https://api.handy-os.example.invalid';
@@ -377,5 +378,28 @@ describe('a prospect asks to be rung', () => {
 
   it('refuses a handyman the outreach read', async () => {
     expect((await call('handyman', API_ROUTES.deskOverseeOutreach.path)).status).toBe(403);
+  });
+});
+
+describe('a business whose only outreach record is a refused add', () => {
+  it('shows the refusal in the run and the totals, with no prospects and nothing open', async () => {
+    const other = seeded.second;
+    await withBusiness(t.db, other, (scope) =>
+      recordOutreachDecision(scope, {
+        partyId: other.parties.customer,
+        decision: 'duplicate_refused',
+        by: OUTREACH_ACTOR,
+        at: at(1),
+      }),
+    );
+    const ben = { partyId: other.parties.operator, roles: ['operator' as const] };
+    const view = await withBusiness(t.db, other, (scope) => overseeOutreach(scope, ben));
+    expect(view.window).toEqual({ shown: 0, total: 0 });
+    expect(check(view, 'duplicate')).toMatchObject({ stopped: 1, cleared: 0, notChecked: 0 });
+    expect(check(view, 'duplicate').records).toEqual([{ kind: 'event', id: expect.any(String) }]);
+    expect(funnel(view, 'approved').count).toBe(0);
+    expect(funnel(view, 'withheld').count).toBe(0);
+    const work = await withBusiness(t.db, other, (scope) => overseeWork(scope));
+    expect(work.items.find((i) => i.kind === 'outreach')).toMatchObject({ state: 'done', steps: [] });
   });
 });

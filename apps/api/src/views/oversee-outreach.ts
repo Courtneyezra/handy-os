@@ -197,8 +197,7 @@ export async function overseeOutreach(
         ),
       ),
     )
-    .orderBy(desc(events.seq))
-    .limit(OUTREACH_PROSPECT_LIMIT * 2);
+    .orderBy(desc(events.seq));
   const decidedAs = (decision: string) => decided.filter((d) => d.decision === decision);
   const duplicateRefusals = decidedAs('duplicate_refused');
   const messaged = new Set(prospects.filter((p) => p.facts.messagedAt.length).map((p) => p.partyId));
@@ -330,19 +329,14 @@ export async function overseeOutreach(
 export async function outreachRunItem(scope: BusinessScope): Promise<OverseeWorkItem | null> {
   const [seen] = await scope.tx
     .select({
-      n: sql<number>`count(*) filter (where ${events.type} = 'outreach.prospect_added')::int`,
+      n: sql<number>`count(*)::int`,
       last: sql<Date | null>`max(${events.occurredAt})`,
     })
     .from(events)
     .where(and(eq(events.businessId, scope.businessId), sql`${events.type} like 'outreach.%'`));
   if (!seen || seen.n === 0) return null;
-  let open = 0;
-  for (let after; ;) {
-    const page = await openProspects(scope, 200, after);
-    open += page.length;
-    if (page.length < 200) break;
-    after = page.at(-1)!.next;
-  }
+  // Only whether any file is still open matters, so one row is enough.
+  const open = (await openProspects(scope, 1)).length;
   const enabled = await readOutreachEnabled(scope);
   const state: OverseeWorkItem['state'] = open === 0 ? 'done' : enabled ? 'running' : 'stopped';
   const last = new Date(seen.last!);
