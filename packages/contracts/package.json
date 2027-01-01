@@ -5,7 +5,6 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./send-lines": "./src/send-lines.ts",
     "./testing": "./src/testing.ts"
   },
   "dependencies": {

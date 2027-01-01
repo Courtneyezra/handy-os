@@ -37,20 +37,13 @@ export function createEnquiryClient({
 }: EnquiryClientOptions): EnquiryClient {
   return {
     async submit(body) {
-      const post = (sent: FormEnquiryRequest) =>
-        request(`${baseUrl}${formEnquiryPath(businessId)}`, {
-          method: 'POST',
-          headers: { accept: 'application/json', 'content-type': 'application/json' },
-          body: JSON.stringify(sent),
-        });
       let response: Response;
       try {
-        response = await post(body);
-        // A route deployed before the reminder box refuses its field with a 422. An unticked box asks for
-        // nothing, so the enquiry goes again without it; a ticked one is a refusal, never dropped to send.
-        if (response.status === 422 && body.noReminders === false) {
-          response = await post({ ...body, noReminders: undefined });
-        }
+        response = await request(`${baseUrl}${formEnquiryPath(businessId)}`, {
+          method: 'POST',
+          headers: { accept: 'application/json', 'content-type': 'application/json' },
+          body: JSON.stringify(body),
+        });
       } catch {
         throw new EnquiryFailure(0, 'unreachable', []);
       }

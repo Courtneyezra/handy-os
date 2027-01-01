@@ -52,41 +52,4 @@ describe("the enquiry form's client", () => {
       createEnquiryClient({ businessId: BUSINESS, fetch: wrong }).submit(FORM),
     ).rejects.toBeInstanceOf(EnquiryFailure);
   });
-
-  // HAO-1956 review: a route deployed before the reminder box refuses its field with a 422.
-  it('sends the enquiry again without an unticked reminder box when the route refuses the field, and only then', async () => {
-    const bodies: Record<string, unknown>[] = [];
-    const fetch = (async (_url: RequestInfo | URL, init?: RequestInit) => {
-      bodies.push(JSON.parse(String(init?.body)));
-      return bodies.length === 1
-        ? Response.json({ error: 'invalid_form' }, { status: 422 })
-        : Response.json({ ok: true }, { status: 201 });
-    }) as typeof globalThis.fetch;
-    const client = createEnquiryClient({ businessId: BUSINESS, fetch });
-    expect(await client.submit({ ...FORM, noReminders: false })).toEqual({ ok: true });
-    expect(bodies).toHaveLength(2);
-    expect(bodies[0]).toMatchObject({ noReminders: false });
-    expect(bodies[1]).not.toHaveProperty('noReminders');
-
-    // A ticked box is the customer's refusal: it is never dropped to get the enquiry through.
-    bodies.length = 0;
-    const ticked = (async (_url: RequestInfo | URL, init?: RequestInit) => {
-      bodies.push(JSON.parse(String(init?.body)));
-      return Response.json({ error: 'invalid_form' }, { status: 422 });
-    }) as typeof globalThis.fetch;
-    await expect(
-      createEnquiryClient({ businessId: BUSINESS, fetch: ticked }).submit({ ...FORM, noReminders: true }),
-    ).rejects.toBeInstanceOf(EnquiryFailure);
-    expect(bodies).toHaveLength(1);
-
-    bodies.length = 0;
-    const refused = (async (_url: RequestInfo | URL, init?: RequestInit) => {
-      bodies.push(JSON.parse(String(init?.body)));
-      return Response.json({ error: 'unparseable_phone', fields: ['phone'] }, { status: 422 });
-    }) as typeof globalThis.fetch;
-    await expect(
-      createEnquiryClient({ businessId: BUSINESS, fetch: refused }).submit(FORM),
-    ).rejects.toMatchObject({ code: 'unparseable_phone' });
-    expect(bodies).toHaveLength(1);
-  });
 });

@@ -21,7 +21,7 @@ export function renderPrivacy(): string {
 ${counting}
 ${versions}
 <h2>The form on this website</h2>
-<p>What you type into the quote form goes to ${escapeHtml(BRAND_FACTS.name)}'s own system. We use it to reply to you, to do the work and to remind you about your quote. The form has a box to say you do not want those reminders.</p></div></section>`;
+<p>What you type into the quote form goes to ${escapeHtml(BRAND_FACTS.name)}'s own system. We use it only to reply to you and to do the work.</p></div></section>`;
   return renderLayout({
     title: `Privacy | ${BRAND_FACTS.name}`,
     metaDescription: `How ${BRAND_FACTS.name}'s website counts visits, and where to read the full privacy notice.`,

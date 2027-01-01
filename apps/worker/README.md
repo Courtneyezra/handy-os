@@ -126,9 +126,8 @@ stage has no nudge.
   goes. The first follow-up keeps its service treatment: a refusal of reminders (a marketing opt-out
   marked `reminder.refused`) does not stop it, though any other stop does, and the sender registry's
   `passesReminderRefusal` says so to the gate. `reminder-offer.ts` decides who is offered the line on
-  a first reply. A quote form's ticked box (`enquiry.reminder_choice`, saved with the enquiry) holds them back
-  too, for the quote that enquiry got only: `reminderRefusedOnEnquiry` reads the latest choice in the quote's
-  chat as of the quote, so a later enquiry carries its own.
+  a first reply. Never on a text (its segment cap),
+  and the follow-ups count an offer only when it was delivered to the channel and address the quote went to.
 - A follow-up waits 30 minutes, once, when the customer was on the quote page in the last 30 minutes
   or was sent anything in the last hour. One of the first two more than 12 hours late is dropped; the
   night it waits for the morning does not count.

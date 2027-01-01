@@ -9,15 +9,7 @@ import { partyActor, systemActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import { listOpenExceptions, readCommunicationRecovery, resolveException } from '@handy-os/desk';
 import { eq } from 'drizzle-orm';
-import {
-  optOutBarring,
-  recordMarketingConsent,
-  hasMarketingConsent,
-  recordOptOut,
-  optOutsOfParty,
-  reminderOptOutOffered,
-  reminderRefusalsOf,
-} from '@handy-os/identity';
+import { optOutBarring, recordMarketingConsent, hasMarketingConsent, recordOptOut } from '@handy-os/identity';
 import {
   createTestDatabase,
   failure,
@@ -1155,59 +1147,6 @@ describe('the web form', () => {
   });
   const submit = (enquiry: ReturnType<typeof form>, business: SeededBusiness = seeded.first) =>
     receiveForm(t.db, business, enquiry, { now });
-
-  // HAO-1956, as the captain settled it: a form's address proves no one (ruling 126), so the box's
-  // answer stays on the enquiry and never reaches an existing customer's record.
-  describe('the reminder box', () => {
-    const stateOf = async (partyId: string) =>
-      withBusiness(t.db, seeded.first, async (scope) => ({
-        offered: await reminderOptOutOffered(scope, partyId),
-        optOuts: (await optOutsOfParty(scope, partyId)).map((o) => o.scope),
-        refusals: (await reminderRefusalsOf(scope, partyId)).size,
-      }));
-    const choiceOn = async (turnId: string) =>
-      (
-        await t.admin<{ payload: { noReminders: boolean } }>(
-          `select payload from events where subject_id = $1 and type = 'enquiry.reminder_choice'`,
-          [turnId],
-        )
-      ).map((row) => row.payload.noReminders);
-
-    it('keeps an unticked box on the enquiry, and offers nothing to the customer', async () => {
-      const result = await submit({ ...form(), noReminders: false });
-      if (result.outcome !== 'recorded') throw new Error(result.outcome);
-      expect(await choiceOn(result.turnId)).toEqual([false]);
-      expect(await stateOf(result.partyId)).toEqual({ offered: false, optOuts: [], refusals: 0 });
-    });
-
-    it('makes a new customer who ticked it a marketing-only refusal, marked as the reminder refusal', async () => {
-      const result = await submit({ ...form(), noReminders: true });
-      if (result.outcome !== 'recorded') throw new Error(result.outcome);
-      expect(await choiceOn(result.turnId)).toEqual([true]);
-      expect(await stateOf(result.partyId)).toEqual({ offered: false, optOuts: ['marketing'], refusals: 1 });
-    });
-
-    it.each([true, false])(
-      'leaves an existing customer whose phone matches untouched when the box says %s',
-      async (noReminders) => {
-        const enquiry = form();
-        const known = await submit(enquiry);
-        if (known.outcome !== 'recorded') throw new Error(known.outcome);
-        const again = await submit({ ...enquiry, submissionId: randomUUID(), noReminders });
-        if (again.outcome !== 'recorded') throw new Error(again.outcome);
-        expect(again).toMatchObject({ partyId: known.partyId, newParty: false });
-        expect(await choiceOn(again.turnId)).toEqual([noReminders]);
-        expect(await stateOf(known.partyId)).toEqual({ offered: false, optOuts: [], refusals: 0 });
-      },
-    );
-
-    it('keeps nothing from a form that never showed the box', async () => {
-      const result = await submit(form());
-      if (result.outcome !== 'recorded') throw new Error(result.outcome);
-      expect(await choiceOn(result.turnId)).toEqual([]);
-      expect(await stateOf(result.partyId)).toEqual({ offered: false, optOuts: [], refusals: 0 });
-    });
-  });
 
   it('records a new person with the phone as E.164 and the email lower case, both unproven, and the job as a turn', async () => {
     const enquiry = form();

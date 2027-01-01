@@ -57,14 +57,8 @@ export const UNSURE_STOP_QUESTION = 'Just to check, did you mean to stop all mes
 export const REMINDER_OPT_OUT_LINE =
   "We may send you a reminder about your quote. If you'd rather we didn't, just reply NO REMINDERS.";
 
-/** The note beside a quote form's Send button: what the details are used for, the reminder included. */
-export const REMINDER_USE_NOTE = 'We use what you send to reply, do the job and remind you about your quote.';
-
 /** The kind a send's fixed line carries when it is the reminder opt-out offer: the record that it went. */
 export const REMINDER_OPT_OUT_LINE_KIND = 'reminder_opt_out';
-
-/** The label of the unticked box that offers the same refusal on the web forms. */
-export const REMINDER_OPT_OUT_LABEL = "Don't send me reminders about my quote";
 
 /** The only words a stop lets through: its one line and its one question (rulings 214 and 277). */
 export const STOP_LINES: readonly string[] = [PREFERENCE_CONFIRMATIONS.all_contact, STOP_RESUME_QUESTION];

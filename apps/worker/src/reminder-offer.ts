@@ -11,7 +11,14 @@ const { conversations, turns } = schema;
  * the offer existed gets no reminder, never a late offer) and one holding any opt-out are not offered it.
  * A reply that failed to go does not count as having written to them.
  */
-export async function reminderOfferDue(scope: BusinessScope, partyId: string): Promise<boolean> {
+export async function reminderOfferDue(
+  scope: BusinessScope,
+  partyId: string,
+  channel: string,
+): Promise<boolean> {
+  // A text has a segment cap the line would break, so it is never offered there; a customer reached only
+  // by text is never offered the refusal, and so gets no reminder.
+  if (channel === 'sms') return false;
   if (await reminderOptOutOffered(scope, partyId)) return false;
   if ((await optOutsOfParty(scope, partyId)).length) return false;
   const [earlier] = await scope.tx
@@ -43,6 +50,7 @@ export const REMINDER_OFFER_LINE = {
 /** The desk's `reminderOffer` port over one business's database. */
 export function reminderOfferPort(db: Database, context: BusinessContext) {
   return {
-    due: (partyId: string) => withBusiness(db, context, (scope) => reminderOfferDue(scope, partyId)),
+    due: (partyId: string, channel: string) =>
+      withBusiness(db, context, (scope) => reminderOfferDue(scope, partyId, channel)),
   };
 }

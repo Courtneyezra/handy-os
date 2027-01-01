@@ -495,7 +495,7 @@ export interface DeskDeps extends CaseFileDeps {
    * written to before. The offer is on record once the send that carries it is, as a fixed line on
    * the turn, so nothing else is written.
    */
-  reminderOffer?: { due: (partyId: string) => Promise<boolean> };
+  reminderOffer?: { due: (partyId: string, channel: ReplyChannel) => Promise<boolean> };
   readCommunication?: (
     file: CaseFile,
     turn: Turn,
@@ -3727,19 +3727,6 @@ export class Desk implements DeskLike {
     const lookedUp = specialists.flatMap((s) => s.factIds);
     const choice = chooseChannel(party, turn, this.now());
     const windowShut = choice.ok && windowOf(party, choice.channel, this.now()).state === 'shut';
-    // The offer ends a first text, so the two-segment ceiling is measured with it: a reply that fits
-    // alone but not with the line is cut back here, never sent over the ceiling.
-    const offerOnText: FixedLine | null =
-      choice.ok &&
-      choice.channel === 'sms' &&
-      !fixedLineOnly &&
-      !windowShut &&
-      !sentLines(composed).some((l) => l.kind === 'emergency' || l.kind === 'safety') &&
-      (await this.deps.reminderOffer?.due(party.personId))
-        ? { kind: REMINDER_OPT_OUT_LINE_KIND, text: REMINDER_OPT_OUT_LINE, kbId: null }
-        : null;
-    const withOfferOnText = (text: string): string =>
-      offerOnText && !text.includes(offerOnText.text) ? `${text}\n\n${offerOnText.text}` : text;
     const quietKinds = ['acknowledgement', 'short_pause', 'promise_of_more', 'not_ready'];
     const answeredLanes = specialists.filter(
       (sp) =>
@@ -3838,7 +3825,7 @@ export class Desk implements DeskLike {
     // Measured on the composer's own words: the lines after them are not its to shorten, only the room they leave.
     const overLength = (own: string): ShortenBrief | null => {
       if (!choice.ok || fixedLineOnly || windowShut) return null;
-      const whole = render(choice.channel, words(withOfferOnText(withLateAck(own))), {
+      const whole = render(choice.channel, words(withLateAck(own)), {
         name: party.name,
         verbatim: signedWords(own),
       });
@@ -3855,7 +3842,6 @@ export class Desk implements DeskLike {
           ask: askLine,
         }),
         ...(attachmentLine ? [attachmentLine] : []),
-        ...(offerOnText ? [offerOnText] : []),
       ];
       if (!appended.length) return brief;
       if (brief.channel === 'sms')
@@ -3866,10 +3852,7 @@ export class Desk implements DeskLike {
     // Whether a reply fits the channel within the ceiling at the one bubble width. A reply still over the ceiling is held, not stretched.
     const rendersOk = (text: string): boolean =>
       !choice.ok ||
-      render(choice.channel, words(withOfferOnText(text)), {
-        name: party.name,
-        verbatim: signedWords(composed),
-      }).ok;
+      render(choice.channel, words(text), { name: party.name, verbatim: signedWords(composed) }).ok;
     // A late reply opens by acknowledging the wait (ruling 241). A first reply that does not is
     // sent back with the one retry, but never held for it.
     const waitUnacknowledged = (own: string | null): string | null =>
@@ -4137,7 +4120,7 @@ export class Desk implements DeskLike {
       this.holdFor(file, 'no_channel', `no_channel: ${choice.reason}`, { turn });
       return { ...this.nothing(file, party.personId, runId, calls, choice.reason, 'hold'), summary };
     }
-    const rendered = render(choice.channel, words(withOfferOnText(reply!)), {
+    const rendered = render(choice.channel, words(reply!), {
       name: party.name,
       verbatim: signedWords(composed),
     });
@@ -5014,7 +4997,7 @@ export class Desk implements DeskLike {
     const offerLine: FixedLine | undefined =
       !input.template &&
       !input.lines.some((line) => line.kind === 'emergency' || line.kind === 'safety') &&
-      (await this.deps.reminderOffer?.due(party.personId))
+      (await this.deps.reminderOffer?.due(party.personId, input.channel))
         ? { kind: REMINDER_OPT_OUT_LINE_KIND, text: REMINDER_OPT_OUT_LINE, kbId: null }
         : undefined;
     for (const attachment of [

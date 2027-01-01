@@ -745,7 +745,9 @@ export async function workDeskQueue(
               deps.reminderOffer === true &&
               !emergencyReply &&
               kind === 'greeting' &&
-              (await withBusiness(db, context, (scope) => reminderOfferDue(scope, partyId)));
+              (await withBusiness(db, context, (scope) =>
+                reminderOfferDue(scope, partyId, answerChannel(source?.channel)),
+              ));
             const first = await sendMessage(
               db,
               context,
