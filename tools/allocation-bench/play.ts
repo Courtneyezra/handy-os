@@ -51,7 +51,7 @@ import {
 } from '@handy-os/scheduling';
 import { createWorker, queueHandlers } from '@handy-os/worker';
 import { BENCH_DISTRICTS } from '../bench/postcodes';
-import type { ScenarioClock } from './clock';
+import { clockWords, type ScenarioClock } from './clock';
 import { moneyReadout } from './readout';
 import { addDays, draws, weekdayOf, type Month, type PlayedJob } from './scenario';
 import { SLOT_HOURS, walkDay, type WalkVisit } from './day-walk';
@@ -79,8 +79,6 @@ interface Booked {
 
 /** A customer's number, as `enquire` gives it. */
 const phoneOf = (job: PlayedJob) => `+447700900${String(job.index % 1000).padStart(3, '0')}`;
-const clockWords = (minutes: number) =>
-  `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(Math.round(minutes % 60)).padStart(2, '0')}`;
 /** A half day holds this many minutes of work: 09:00 to 13:00, and 14:00 to 18:00. */
 const HALF_DAY_MINUTES = 240;
 
