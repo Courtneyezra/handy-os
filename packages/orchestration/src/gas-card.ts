@@ -9,7 +9,7 @@
  *
  * A newer card does not stop the checked one counting while it waits: he renews before it runs out.
  */
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import {
   ensureConversation,
   HANDYMAN_NOTICE_TEMPLATE,
@@ -100,7 +100,14 @@ export async function prepareGasCardPhoto(
   )
     throw new GasCardError('invalid');
   await requireProfile(scope, input.partyId);
-  const storageKey = `${scope.businessId}/party/${input.partyId}/gas_safe_card/${sha256}`;
+  const { documentId, storageKey } = await recordCardPhoto(scope, input.partyId, sha256, input.by);
+  const signed = await store.signUpload({ storageKey, contentType, byteLength: input.byteLength, sha256 });
+  return { documentId, ...signed };
+}
+
+/** One side of his card as a document of his own, once for the same bytes, however it reached us. */
+async function recordCardPhoto(scope: BusinessScope, partyId: string, sha256: string, by: Actor) {
+  const storageKey = `${scope.businessId}/party/${partyId}/gas_safe_card/${sha256}`;
   const [held] = await scope.tx
     .select({ id: documents.id })
     .from(documents)
@@ -116,19 +123,66 @@ export async function prepareGasCardPhoto(
       contentHash: sha256,
       // Kept while he works with the business; removed by erasure.
       retentionClass: 'job_record',
-      partyId: input.partyId,
+      partyId,
     });
     await appendEvent(scope, {
       type: 'document.recorded',
-      actor: input.by,
+      actor: by,
       subjectId: documentId,
       payload: { kind: 'gas_safe_card' },
       idempotencyKey: `document.recorded:${storageKey}`,
-      partyId: input.partyId,
+      partyId,
     });
   }
-  const signed = await store.signUpload({ storageKey, contentType, byteLength: input.byteLength, sha256 });
-  return { documentId, ...signed };
+  return { documentId, storageKey };
+}
+
+/**
+ * He sent his card as two photos on WhatsApp, when the team skill asked for it: each photo he sent is
+ * copied to a card photo of his own, as the Me tab's upload makes one, and the card goes to Ben's
+ * check as if he had sent it from there. Only his own stored photos are taken.
+ */
+export async function sendGasCardFromPhotos(
+  scope: BusinessScope,
+  input: { partyId: string; licenceNumber: string; frontDocumentId: string; backDocumentId: string },
+  store: ObjectStore,
+  now: Date,
+): Promise<void> {
+  const by = partyActor(input.partyId);
+  const sides: string[] = [];
+  for (const sourceId of [input.frontDocumentId, input.backDocumentId]) {
+    const [source] = await scope.tx
+      .select({ storageKey: documents.storageKey, erasedAt: documents.erasedAt })
+      .from(documents)
+      .where(
+        and(
+          eq(documents.businessId, scope.businessId),
+          eq(documents.id, sourceId),
+          eq(documents.partyId, input.partyId),
+          eq(documents.kind, 'customer_photo'),
+        ),
+      );
+    if (!source || source.erasedAt || source.storageKey.startsWith('provider/'))
+      throw new GasCardError('not_found');
+    const photo = await store.get(source.storageKey);
+    if (!photo || !PHOTO_TYPE.test(photo.contentType) || photo.bytes.length > GAS_CARD_PHOTO_MAX_BYTES)
+      throw new GasCardError('invalid');
+    const sha256 = createHash('sha256').update(photo.bytes).digest('hex');
+    const card = await recordCardPhoto(scope, input.partyId, sha256, by);
+    await store.put(card.storageKey, photo.bytes, photo.contentType);
+    sides.push(card.documentId);
+  }
+  await sendGasCard(
+    scope,
+    {
+      partyId: input.partyId,
+      licenceNumber: input.licenceNumber,
+      frontDocumentId: sides[0]!,
+      backDocumentId: sides[1]!,
+    },
+    store,
+    now,
+  );
 }
 
 /** Check the bytes of one of his card photos are in the store, and mark the document stored. */

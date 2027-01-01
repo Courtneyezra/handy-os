@@ -147,6 +147,7 @@ function recording(on: Partial<QueueHandlers> = {}) {
     'growth.search_console': note,
     'materials.import': note,
     'gas_card.renewal': note,
+    'team.paper_returned': note,
     'home_paper.notice': note,
     'home_visit.report': note,
     'home_visit.called_off': note,
