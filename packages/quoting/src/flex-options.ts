@@ -668,23 +668,30 @@ export function neutralLoneFloorPence(
 ): number {
   if (!visit) return 0;
   const share = (pricing as { handymanLabourSharePercent?: unknown } | null)?.handymanLabourSharePercent;
+  const rates = visit.lineVatRateBps;
+  // Pay that follows the price is reckoned net of each line's own VAT; the band's highest rate only grosses the band up.
+  // A date stored without its lines' rates cannot be compared, so it is refused rather than reckoned at another rate.
+  if (!rates && !payRateCardOf(pricing)) throw new CommercialEnvelopeError('lone_visit_rates', 0);
   const payPence = payRateCardOf(pricing)
     ? visit.payPence
     : labourPayOf(
         pricing,
         typeof share === 'number' ? share : 0,
-        neutralLines.map((line) => {
-          const basis = basisLines.find((l) => l.key === line.key);
-          return {
-            lineKey: line.key,
-            category: basis?.category ?? '',
-            minutes: basis?.minutes ?? 0,
-            allowanceMinutes: visit.allowanceMinutes?.[line.key] ?? 0,
-            labourPence: line.labourPence,
-            vatRateBps: visit.lineVatRateBps?.[line.key] ?? visit.vatRateBps,
-            materials: [],
-          };
-        }),
+        // A line the visit carries no rate for was declined when the date was priced, and is no part of his pay.
+        neutralLines
+          .filter((line) => rates![line.key] !== undefined)
+          .map((line) => {
+            const basis = basisLines.find((l) => l.key === line.key);
+            return {
+              lineKey: line.key,
+              category: basis?.category ?? '',
+              minutes: basis?.minutes ?? 0,
+              allowanceMinutes: visit.allowanceMinutes?.[line.key] ?? 0,
+              labourPence: line.labourPence,
+              vatRateBps: rates![line.key]!,
+              materials: [],
+            };
+          }),
       );
   return loneFloorBandPence({ ...visit, payPence });
 }
@@ -785,6 +792,56 @@ export function assertCommercialEnvelope(
         );
     }
   }
+}
+
+/**
+ * `options` without the lifted lone dates the neutral price would not carry. A date already priced (in `priced`) keeps
+ * the price it was shown; a fresh lift is checked alone by the draft comparator and left off, never stored, when it
+ * breaks the envelope. Anything else is the caller's, unchanged.
+ */
+export function withoutUnfitLifts(
+  pricing: unknown,
+  options: FlexOptions,
+  priced: FlexOptions | null,
+  neutralConfig: FlexConfig,
+  depositPercent: number,
+): FlexOptions {
+  return {
+    ...options,
+    tiers: options.tiers.map((tier) => {
+      const shown = priced?.tiers.find((t) => t.tier === tier.tier)?.pricedBands ?? {};
+      const fits = (day: FlexDay) => {
+        if (!day.band?.lonePence || shown[day.date]) return true;
+        try {
+          assertCommercialEnvelope(
+            pricing,
+            { baseTotalPence: options.baseTotalPence, tiers: [{ ...tier, days: [day] }] },
+            neutralConfig,
+            depositPercent,
+            { [tier.tier]: [day] },
+          );
+          return true;
+        } catch (error) {
+          if (error instanceof CommercialEnvelopeError) return false;
+          throw error;
+        }
+      };
+      const days = tier.days.filter(fits);
+      if (days.length === tier.days.length) return tier;
+      const left = new Set(tier.days.filter((day) => !days.includes(day)).map((day) => day.date));
+      return {
+        ...tier,
+        days,
+        ...(tier.pricedBands
+          ? {
+              pricedBands: Object.fromEntries(
+                Object.entries(tier.pricedBands).filter(([date]) => !left.has(date)),
+              ),
+            }
+          : {}),
+      };
+    }),
+  };
 }
 
 /** What the accepted-choice check needs of a day the lone-visit floor was applied to; undefined on any other day. */

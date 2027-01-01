@@ -24,7 +24,7 @@ import {
   QuotePageView,
 } from '@handy-os/contracts';
 import { withBusiness, writeSetting } from '@handy-os/db';
-import { setTestQuotePricing } from '@handy-os/quoting/testing';
+import { setTestFlexOptions, setTestQuotePricing } from '@handy-os/quoting/testing';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -2739,23 +2739,30 @@ it('keeps frozen rounding for a partial commercial Priority charge after live se
 });
 
 // Intent: HAO-2062, a commercially composed quote's lifted lone date is checked against the neutral price with its own
-// lone floor, and a date left unlifted against the neutral band alone. Driven through the checkout's own charge.
-describe('the accepted-choice check on a lone Pick a Day date of a commercial quote', () => {
-  const lonely = async (opts: {
+// lone floor, each line at its own VAT rate, and a date left unlifted against the neutral band alone. Driven through the
+// quote routes: the date is stored on the fixture's version, then priced and checked out by the customer.
+describe('checkout of a lone Pick a Day date of a commercial quote', () => {
+  /** A customer books `day` of a commercial quote's stored dates: the price answer and checkout's status and body. */
+  const checkedOut = async (opts: {
     lines: Array<{ minutes: number; labourPence: number; vatRateBps: number }>;
     hourlyPence: number;
     sharePercent: number;
-    date: string;
-    band: Record<string, unknown>;
+    weekend: boolean;
+    band: (keys: string[]) => Record<string, unknown>;
   }) => {
-    const fixture = await quoted();
-    const stored = await withBusiness(
-      t.db,
-      business,
-      async (scope) => (await loadQuoteVersion(scope, fixture.versionId))!,
-    );
-    {
-      const keys = stored.lines.slice(0, opts.lines.length).map((line) => line.lineKey);
+    const handyman = await seedFixtureHandyman(t.db, business, 'Sam Sample', NOW);
+    const fixture = await seedQuoteFixture(t.db, business, {
+      handyman,
+      threeLines: true,
+      choice: { explanation: 'Three small jobs', now: NOW },
+    });
+    const view = await page(fixture.token);
+    const day = past(view.dates)[1]!;
+    const keys = ['line_1', 'line_2'].slice(0, opts.lines.length);
+    // The customer keeps only the lines the case prices.
+    const declined = ['line_1', 'line_2', 'line_3'].slice(opts.lines.length);
+    await withBusiness(t.db, business, async (scope) => {
+      const stored = (await loadQuoteVersion(scope, fixture.versionId))!;
       const basis = priceFactorBasis(
         keys.map((key, i) => ({
           key,
@@ -2795,109 +2802,116 @@ describe('the accepted-choice check on a lone Pick a Day date of a commercial qu
           },
         },
       );
-      const lines = stored.lines.slice(0, opts.lines.length).map((line, i) => ({
-        ...line,
-        labourPence: opts.lines[i]!.labourPence,
-        adjustmentPence: 0,
-        materialsPence: 0,
-        linePence: opts.lines[i]!.labourPence,
-        vatRateBps: opts.lines[i]!.vatRateBps,
-      }));
-      const total = lines.reduce((sum, line) => sum + line.linePence, 0);
-      const band = opts.band as { kind: string; pence: number };
-      const version = {
-        ...stored,
-        pricing: {
-          factorBasis: basis,
-          picksSend: true,
-          handymanLabourSharePercent: opts.sharePercent,
-        },
-        lines,
-        flexOptions: {
-          baseTotalPence: total,
-          tiers: [
-            {
-              tier: 'pick_a_day',
-              label: 'Pick a Day',
-              summary: '',
-              chooser: 'exact_date',
-              discountBps: 0,
-              discountLabel: '',
-              maxDates: 1,
-              windowDays: 1,
-              horizonDays: 14,
-              confirmNoticeHours: 0,
-              popular: false,
-              totalPence: total,
-              discountPence: 0,
-              premiumPence: 0,
-              premiumLabel: '',
-              depositPence: 0,
-              routeBands: {
-                nearbyMaxAddedMinutes: 15,
-                nearbyPence: 0,
-                workedPence: 1000,
-                newDayPence: 2000,
-                farRoundTripMinutes: 45,
-                farNewDayPence: 3000,
-                weekendPence: 0,
-              },
-              pricedBands: { [opts.date]: band },
-              days: [{ date: opts.date, routeReason: 'An empty day', band }],
+      const first = stored.lines[0]!;
+      await setTestQuotePricing(
+        scope,
+        stored.id,
+        { factorBasis: basis, picksSend: true, handymanLabourSharePercent: opts.sharePercent },
+        { id: first.id, labourPence: opts.lines[0]!.labourPence, materialsPence: 0, adjustmentPence: 0 },
+      );
+    });
+    await t.admin('SET session_replication_role = replica');
+    for (const [i, line] of opts.lines.entries())
+      await t.admin(
+        'update quote_lines set labour_pence = $1, materials_pence = 0, adjustment_pence = 0, vat_rate_bps = $2 where quote_version_id = $3 and line_key = $4',
+        [line.labourPence, line.vatRateBps, fixture.versionId, keys[i]],
+      );
+    await t.admin('SET session_replication_role = origin');
+    const band = opts.band(keys);
+    const total = opts.lines.reduce((sum, line) => sum + line.labourPence, 0);
+    await withBusiness(t.db, business, (scope) =>
+      setTestFlexOptions(scope, fixture.versionId, {
+        baseTotalPence: total,
+        tiers: [
+          {
+            tier: 'pick_a_day',
+            label: 'Pick a Day',
+            summary: '',
+            chooser: 'exact_date',
+            discountBps: 0,
+            discountLabel: '',
+            maxDates: 1,
+            windowDays: 1,
+            horizonDays: 14,
+            confirmNoticeHours: 0,
+            popular: false,
+            totalPence: total,
+            discountPence: 0,
+            premiumPence: 0,
+            premiumLabel: '',
+            depositPence: 0,
+            routeBands: {
+              nearbyMaxAddedMinutes: 15,
+              nearbyPence: 0,
+              workedPence: 1000,
+              newDayPence: 2000,
+              farRoundTripMinutes: 45,
+              farNewDayPence: 3000,
+              weekendPence: 0,
             },
-          ],
-        },
-      };
-      return {
-        keys,
-        charge: () =>
-          withBusiness(t.db, business, (scope) =>
-            recordedQuoteChoices.charge(scope, version, {
-              accepted: keys,
-              tier: 'pick_a_day',
-              day: opts.date,
-            }),
-          ),
-      };
-    }
+            pricedBands: { [day.day]: band },
+            days: [{ date: day.day, routeReason: 'An empty day', band }],
+          },
+        ],
+      }),
+    );
+    const answer = await post(routes, path('price', fixture.token), {
+      declined,
+      tier: 'pick_a_day',
+      day: day.day,
+    });
+    const checkout = await post(routes, path('checkout', fixture.token), {
+      declined,
+      tier: 'pick_a_day',
+      day: day.day,
+      slot: day.slots[0],
+      paymentOption: 'deposit_then_balance',
+    });
+    return {
+      priced: [answer.status, await answer.json()] as const,
+      checkout: [checkout.status, await checkout.json()] as const,
+      total,
+    };
   };
-  const visitOf = (floorPence: number, lineVatRateBps?: Record<string, number>) => ({
+  const visitOf = (floorPence: number, lineVatRateBps?: Record<string, number>, vatRateBps = 2000) => ({
     payPence: 0,
     floorPence,
-    vatRateBps: 2000,
+    vatRateBps,
     ...(lineVatRateBps ? { lineVatRateBps } : {}),
   });
 
   it('takes a lifted weekend date at the neutral price’s own weekend extra, where a weekday date of the same price is refused', async () => {
-    // A £60 line (9 minutes at £400 an hour), half its labour paid to him. The treatment price has no weekend extra:
+    // A £60 line (9 minutes at £400 an hour), 30% of its labour paid to him. The treatment price has no weekend extra:
     // its far new-day band is £30, lifted £25 to £55 by the floor. The neutral tariff's own Saturday is £30 and £20,
-    // £50, over the £25 floor band his £30 pay leaves. £55 is £5 over £50, inside the £12 envelope; against the
+    // £50, over the £37 floor band his £18 pay leaves. £55 is £5 over £50, inside the £12 envelope; against the
     // £30 of a weekday the same £55 is £25 over, outside it.
-    const band = (weekend: boolean) => ({
+    const band = (weekend: boolean) => () => ({
       kind: 'new_day_far',
       pence: 5500,
       lonePence: 2500,
       loneDate: { weekend, evening: false, visits: 1 },
-      loneVisit: visitOf(5500),
+      loneVisit: visitOf(5500, { line_1: 0 }, 0),
     });
     const lines = [{ minutes: 9, labourPence: 6000, vatRateBps: 0 }];
-    const saturday = await lonely({
+    const saturday = await checkedOut({
       lines,
       hourlyPence: 40000,
-      sharePercent: 50,
-      date: '2026-11-07',
+      sharePercent: 30,
+      weekend: true,
       band: band(true),
     });
-    const charged = await saturday.charge();
-    expect(charged.routeBandPence).toBe(5500);
-    const tuesday = await lonely({
+    expect(saturday.priced[0]).toBe(200);
+    expect(saturday.checkout[0]).toBe(200);
+    expect((saturday.priced[1] as { totalPence: number }).totalPence).toBe(saturday.total + 5500);
+    const tuesday = await checkedOut({
       lines,
       hourlyPence: 40000,
-      sharePercent: 50,
-      date: '2026-11-03',
+      sharePercent: 30,
+      weekend: false,
       band: band(false),
     });
-    await expect(tuesday.charge()).rejects.toThrow('combined envelope');
+    expect(tuesday.checkout[0]).not.toBe(200);
+    expect(tuesday.checkout[1]).toMatchObject({ error: 'scope_requote_needed' });
   });
 
   it('works the neutral floor from each line’s own VAT rate: a £240 line at 20% and a £120 line at 0%', async () => {
@@ -2908,48 +2922,40 @@ describe('the accepted-choice check on a lone Pick a Day date of a commercial qu
       { minutes: 60, labourPence: 24000, vatRateBps: 2000 },
       { minutes: 30, labourPence: 12000, vatRateBps: 0 },
     ];
-    const band = (lineVatRateBps?: Record<string, number>) => ({
+    const band = (rates: Record<string, number> | undefined) => () => ({
       kind: 'new_day_far',
       pence: 5000,
       lonePence: 2000,
       loneDate: { weekend: false, evening: false, visits: 1 },
-      loneVisit: visitOf(15000, lineVatRateBps),
+      loneVisit: visitOf(15000, rates),
     });
-    const own = await lonely({
-      lines,
-      hourlyPence: 24000,
-      sharePercent: 30,
-      date: '2026-11-03',
-      band: band({ line_1: 2000, line_2: 0 }),
-    });
-    expect((await own.charge()).routeBandPence).toBe(5000);
-    const highestOnly = await lonely({
-      lines,
-      hourlyPence: 24000,
-      sharePercent: 30,
-      date: '2026-11-03',
-      band: band(),
-    });
-    await expect(highestOnly.charge()).rejects.toThrow('combined envelope');
+    const base = { lines, hourlyPence: 24000, sharePercent: 30, weekend: false };
+    const own = await checkedOut({ ...base, band: band({ line_1: 2000, line_2: 0 }) });
+    expect(own.checkout[0]).toBe(200);
+    expect((own.priced[1] as { totalPence: number }).totalPence).toBe(own.total + 5000);
+    const highest = await checkedOut({ ...base, band: band({ line_1: 2000, line_2: 2000 }) });
+    expect(highest.checkout[1]).toMatchObject({ error: 'scope_requote_needed' });
+    // A stored date with no per-line rates is never compared at the band's highest rate: it is refused.
+    const missing = await checkedOut({ ...base, band: band(undefined) });
+    expect(missing.checkout[1]).toMatchObject({ error: 'scope_requote_needed' });
   });
 
   it('compares a lone date the treatment did not lift with the neutral band alone, whatever the floor', async () => {
     // Nothing was added to this £30 band, so the neutral price is not lifted either: a £200 floor, which would ask the
     // neutral side for a £200 band, is not applied.
-    const charged = await (
-      await lonely({
-        lines: [{ minutes: 9, labourPence: 3600, vatRateBps: 0 }],
-        hourlyPence: 24000,
-        sharePercent: 0,
-        date: '2026-11-03',
-        band: {
-          kind: 'new_day_far',
-          pence: 3000,
-          loneDate: { weekend: false, evening: false, visits: 1 },
-          loneVisit: visitOf(20000),
-        },
-      })
-    ).charge();
-    expect(charged.routeBandPence).toBe(3000);
+    const out = await checkedOut({
+      lines: [{ minutes: 9, labourPence: 6000, vatRateBps: 0 }],
+      hourlyPence: 40000,
+      sharePercent: 0,
+      weekend: false,
+      band: () => ({
+        kind: 'new_day_far',
+        pence: 3000,
+        loneDate: { weekend: false, evening: false, visits: 1 },
+        loneVisit: visitOf(20000, { line_1: 0 }, 0),
+      }),
+    });
+    expect(out.checkout[0]).toBe(200);
+    expect((out.priced[1] as { totalPence: number }).totalPence).toBe(out.total + 3000);
   });
 });

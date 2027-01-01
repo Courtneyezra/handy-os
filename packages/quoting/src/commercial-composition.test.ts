@@ -20,6 +20,7 @@ import {
   keptTierPrice,
   neutralLoneFloorPence,
   type LoneVisit,
+  withoutUnfitLifts,
 } from './flex-options';
 import { assertCommercialSelection, CommercialScopeError } from './commercial-policy';
 import { DEFAULT_FLEX_CONFIG } from './quote-agent-settings';
@@ -362,9 +363,8 @@ describe('commercial composition with the neutral date and extras comparator', (
   });
 
   // Intent: HAO-2062 acceptance 1, the neutral price carries the stored floor over its own tariff's time extras: a
-  // £300 floor on an empty day lifts both prices, so the lifted date moves only by the commercial movement of the work.
+  // floor on an empty day lifts both prices, so the lifted date moves only by the commercial movement of the work.
   describe('a lifted lone day', () => {
-    const visit: LoneVisit = { payPence: 0, floorPence: 30000, vatRateBps: 0 };
     const lonely = (lone: LoneVisit | undefined, date = '2026-11-04') => [
       {
         date,
@@ -398,22 +398,65 @@ describe('commercial composition with the neutral date and extras comparator', (
       );
       return { pricing: bounded.pricing, options, days };
     };
-    it('passes by the floor the neutral price carries, and not by a band the floor does not explain', () => {
-      const lifted = withDays(lonely(visit));
-      const day = lifted.options.tiers.find((t) => t.tier === 'pick_a_day')!.days[0]!;
-      expect(day.band).toMatchObject({ kind: 'new_day_far', pence: 30000, lonePence: 26500 });
-      expect(() =>
+    const run =
+      (floorPence: number, inflateBy = 0) =>
+      () => {
+        const visit: LoneVisit = { payPence: 0, floorPence, vatRateBps: 0, lineVatRateBps: { tap: 0 } };
+        const lifted = withDays(lonely(visit, '2026-11-07'));
+        lifted.options.tiers.find((t) => t.tier === 'pick_a_day')!.days[0]!.band!.pence += inflateBy;
         assertCommercialEnvelope(lifted.pricing, lifted.options, DEFAULT_FLEX_CONFIG, 30, {
-          pick_a_day: lonely(visit),
-        }),
-      ).not.toThrow();
-      const inflated = structuredClone(lifted.options);
-      inflated.tiers.find((t) => t.tier === 'pick_a_day')!.days[0]!.band!.pence += 20000;
-      expect(() =>
-        assertCommercialEnvelope(lifted.pricing, inflated, DEFAULT_FLEX_CONFIG, 30, {
-          pick_a_day: lonely(visit),
-        }),
-      ).toThrow('combined envelope');
+          pick_a_day: lonely(visit, '2026-11-07'),
+        });
+      };
+    // Saturday 7 November: the treatment price's weekend extra is £5 at this coefficient and the neutral tariff's is
+    // £20, so the neutral band is £50 against the treatment's £40, and the envelope allows £60 over it.
+    it('passes a Saturday lifted by the floor, the neutral price carrying the same floor over its own extra', () => {
+      expect(run(4800)).not.toThrow();
+      // A £120 floor is £70 over the neutral £50 band on its own: only the neutral floor carried brings it inside.
+      expect(run(12000)).not.toThrow();
+    });
+    it('refuses a lifted day whose band is more than the floor explains', () => {
+      expect(run(12000, 7000)).toThrow('combined envelope');
+    });
+
+    // Intent: HAO-2062 (review finding): the price writer drops a fresh lifted date the neutral price would not carry,
+    // and keeps one already shown, so a renewal never stores a lift the checkout would refuse.
+    describe('the writer leaving a date off', () => {
+      const inflated = () => {
+        const visit: LoneVisit = {
+          payPence: 0,
+          floorPence: 12000,
+          vatRateBps: 0,
+          lineVatRateBps: { tap: 0 },
+        };
+        const lifted = withDays(lonely(visit, '2026-11-07'));
+        const tier = lifted.options.tiers.find((t) => t.tier === 'pick_a_day')!;
+        tier.days[0]!.band!.pence += 7000;
+        return { ...lifted, tier };
+      };
+      const shownWith = (options: ReturnType<typeof inflated>['options'], date: string) => ({
+        ...options,
+        tiers: options.tiers.map((t) => ({
+          ...t,
+          pricedBands: { [date]: { kind: 'new_day' as const, pence: 0 } },
+        })),
+      });
+      it('leaves a fresh lifted date off when the neutral price would refuse it', () => {
+        const { pricing, options } = inflated();
+        const kept = withoutUnfitLifts(pricing, options, null, DEFAULT_FLEX_CONFIG, 30);
+        expect(kept.tiers.find((t) => t.tier === 'pick_a_day')!.days).toEqual([]);
+      });
+      it('keeps a lifted date already shown, at the price it was shown', () => {
+        const { pricing, options } = inflated();
+        const kept = withoutUnfitLifts(
+          pricing,
+          options,
+          shownWith(options, '2026-11-07'),
+          DEFAULT_FLEX_CONFIG,
+          30,
+        );
+        expect(kept.tiers.find((t) => t.tier === 'pick_a_day')!.days).toHaveLength(1);
+      });
     });
   });
 
@@ -434,7 +477,8 @@ describe('commercial composition with the neutral date and extras comparator', (
       vatRateBps: 2000,
       lineVatRateBps: { a: 2000, b: 0 },
     };
-    const highestOnly = { ...visit, lineVatRateBps: undefined };
+    const highestOnly = { ...visit, lineVatRateBps: { a: 2000, b: 2000 } };
+    const unrated = { ...visit, lineVatRateBps: undefined };
     it("on share pay: 30% of each line's labour net of its own VAT", () => {
       // Line a £240 at 20% is £200 net, line b £120 at 0% is £120: £320 net, 30% is £96, a £54 shortfall against £150,
       // and the least band netting £54 of its 20% VAT is £64.80. The highest rate on both lines nets £360 to £300,
@@ -454,6 +498,16 @@ describe('commercial composition with the neutral date and extras comparator', (
       expect(
         neutralLoneFloorPence(pricing, { ...highestOnly, floorPence: 20000 }, neutralLines, basisLines),
       ).toBe(4200);
+    });
+    it('refuses a visit stored without its lines’ rates, and leaves a declined line out of his pay', () => {
+      const pricing = { handymanLabourSharePercent: 30 };
+      expect(() => neutralLoneFloorPence(pricing, unrated, neutralLines, basisLines)).toThrow(
+        'combined envelope',
+      );
+      // Line b was declined when the date was priced: only line a's £200 net is paid 30%, £60, a £90 shortfall and £108.
+      expect(
+        neutralLoneFloorPence(pricing, { ...visit, lineVatRateBps: { a: 2000 } }, neutralLines, basisLines),
+      ).toBe(10800);
     });
   });
 });

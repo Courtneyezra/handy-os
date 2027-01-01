@@ -36,6 +36,8 @@ import {
   type FlexOptions,
 } from './flex-options';
 import { dateRouteChosenOf, dateRoutePayPence, payOf, workPayOfVersion } from './pay';
+import { draftQuoteFromIntake } from './route';
+import { createFakeModel, createFakeRunner } from './testing';
 import {
   decideQuoteLines,
   draftAgentQuote,
@@ -124,8 +126,8 @@ describe("Pick a Day's days with their bands", () => {
 });
 
 /** A job his, with the quote agent's draft of one line and Pick a Day's days as the route measured them. */
-async function drafted(flexDays: FlexDays): Promise<{ jobId: string; versionId: string }> {
-  const jobId = await withBusiness(t.db, business, async (scope) => {
+async function newJob(): Promise<string> {
+  return withBusiness(t.db, business, async (scope) => {
     const objectiveId = randomUUID();
     await scope.tx.insert(schema.objectives).values({
       id: objectiveId,
@@ -174,6 +176,10 @@ async function drafted(flexDays: FlexDays): Promise<{ jobId: string; versionId: 
     });
     return id;
   });
+}
+
+async function drafted(flexDays: FlexDays): Promise<{ jobId: string; versionId: string }> {
+  const jobId = await newJob();
   const draft = await draftAgentQuote(
     t.db,
     business,
@@ -476,13 +482,38 @@ describe('the lone-visit charge on a stored quote', () => {
   it('lifts an empty day on a commercially composed quote and stores the visit by line', async () => {
     await switchTo(true);
     await packerIs('full_days');
-    const { versionId } = await drafted({ pick_a_day: [day(DAYS[0]!, 2, 4)] });
-    // Setup and cleanup time is the estimate path's; the agent's draft carries none, so the line is given 120 minutes.
+    // The estimate path's own draft: its setup and cleanup time is stored on each line, never injected.
+    const jobId = await newJob();
+    const { versionId } = await draftQuoteFromIntake(
+      t.db,
+      business,
+      {
+        jobId,
+        intakeLines: [
+          { lineId: 'line_1', title: 'Fix the dripping kitchen tap', category: 'plumbing_minor' },
+          { lineId: 'line_2', title: 'Put up three shelves', category: 'shelving' },
+        ],
+      },
+      {
+        llm: createFakeModel({ priceFor: (id) => (id === 'line_1' ? 9_000 : 12_000) }),
+        runner: createFakeRunner(async (call) => {
+          await call('submit_build', {
+            lines: [
+              { lineIndex: 0, time: { minutes: 60, confidence: 'high', rangeMinutes: [45, 80] } },
+              { lineIndex: 1, time: { minutes: 90, confidence: 'medium' } },
+            ],
+          });
+        }),
+        retryDelayMs: 0,
+      },
+    );
     await t.admin('SET session_replication_role = replica');
-    await t.admin('update quote_lines set allowance_minutes = 120 where quote_version_id = $1', [versionId]);
     const stored = await load(versionId);
     const basis = priceFactorBasis(
-      [{ key: 'tap', category: 'plumbing_minor', minutes: 60, materials: [], categoryMinimumPence: null }],
+      [
+        { key: 'line_1', category: 'plumbing_minor', minutes: 60, materials: [], categoryMinimumPence: null },
+        { key: 'line_2', category: 'shelving', minutes: 90, materials: [], categoryMinimumPence: null },
+      ],
       { ...DEFAULT_PRICE_CARD, version: 1 } as PriceCard,
       {
         ...NO_PRICE_FACTORS,
@@ -510,22 +541,37 @@ describe('the lone-visit charge on a stored quote', () => {
       JSON.stringify({ ...(stored.pricing as object), factorBasis: basis }),
       versionId,
     ]);
+    // The estimate path leaves the draft unassigned; the handyman who will work it is the route's, as the booking names them.
+    await t.admin('update quote_versions set priced_for = $1 where id = $2', [
+      `party:${business.parties.contractor}`,
+      versionId,
+    ]);
     await t.admin('SET session_replication_role = origin');
-    expect(await renew(versionId, [day(DAYS[0]!, 2, 4), day(DAYS[2]!, 0, 12)], 180)).toBe(true);
+    expect(await renew(versionId, [day(DAYS[0]!, 2, 4), day(DAYS[2]!, 0, 12)], 60 + 12 + 90 + 18)).toBe(true);
     const band = (await bandOf(versionId, DAYS[2]!))!;
-    expect(band.lonePence).toBeGreaterThan(0);
-    expect(band.loneDate).toEqual({ weekend: false, evening: false, visits: 1 });
-    expect(band.loneVisit).toMatchObject({
+    // The handyman's own pay here (£88) already covers the £75 floor, so the date needs no lift; the visit is
+    // still stored, by line, for the neutral reckoning to read at checkout.
+    expect(band.lonePence).toBeUndefined();
+    expect(band.loneVisit).toEqual({
+      payPence: 8800,
       floorPence: 7500,
-      lineVatRateBps: { tap: 2000 },
-      allowanceMinutes: { tap: 120 },
+      vatRateBps: 2000,
+      lineVatRateBps: { line_1: 2000, line_2: 2000 },
+      allowanceMinutes: { line_1: 12, line_2: 18 },
     });
-    // On tiers the 180 minutes at the £28 specialist floor pay £84, over the £75 floor: the neutral price needs no lift.
-    // With the extra time dropped the same line pays the £60 visit minimum, and a £15 shortfall asks a £18 band.
+    // On tiers the neutral price pays £28 an hour for the tap's 60 + 12 minutes (£33.60) and £18 for the shelves'
+    // 90 + 18 (£32.40): £66 against the £75 floor, a £9 shortfall asking £10.80 with VAT at 20%. With the extra time
+    // dropped the pay is the £60 visit minimum, and the £15 shortfall asks £18.
     const pricing = { payTiers: DEFAULT_PAY_TIERS };
-    const neutral = [{ key: 'tap', labourPence: 6000 }];
-    const lines = [{ key: 'tap', category: 'plumbing_minor', minutes: 60 }];
-    expect(neutralLoneFloorPence(pricing, band.loneVisit, neutral, lines)).toBe(0);
+    const neutral = [
+      { key: 'line_1', labourPence: 3000 },
+      { key: 'line_2', labourPence: 3000 },
+    ];
+    const lines = [
+      { key: 'line_1', category: 'plumbing_minor', minutes: 60 },
+      { key: 'line_2', category: 'shelving', minutes: 90 },
+    ];
+    expect(neutralLoneFloorPence(pricing, band.loneVisit, neutral, lines)).toBe(1080);
     expect(
       neutralLoneFloorPence(pricing, { ...band.loneVisit!, allowanceMinutes: undefined }, neutral, lines),
     ).toBe(1800);
