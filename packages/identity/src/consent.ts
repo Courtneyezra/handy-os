@@ -353,6 +353,71 @@ export async function reminderOptOutOffered(
   return !!offered;
 }
 
+/**
+ * Whether a web form showed this customer the refusal, unticked, at the address a reminder would go
+ * to (HAO-1997). A form's address proves no one (ruling 126), so it counts only where the form itself
+ * made the customer and the address (`offeredTo`), and only once a message from that address has
+ * proved it is theirs: a stranger who typed somebody else's number cannot make that number's owner
+ * reminder-eligible, and a customer who was already on record is never counted by a form.
+ */
+export async function reminderOfferedOnForm(
+  scope: BusinessScope,
+  partyId: string,
+  to: { identifierId: string | null },
+): Promise<boolean> {
+  if (!to.identifierId) return false;
+  const [offered] = await scope.tx
+    .select({ id: events.id })
+    .from(events)
+    .innerJoin(
+      partyIdentifiers,
+      and(eq(partyIdentifiers.businessId, events.businessId), eq(partyIdentifiers.id, to.identifierId)),
+    )
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.type, 'enquiry.reminder_choice'),
+        eq(events.partyId, partyId),
+        eq(partyIdentifiers.partyId, partyId),
+        sql`${partyIdentifiers.provenOn} is not null`,
+        sql`${events.payload} -> 'noReminders' = 'false'::jsonb`,
+        sql`${events.payload} -> 'offeredTo' @> ${JSON.stringify([to.identifierId])}::jsonb`,
+      ),
+    )
+    .limit(1);
+  return !!offered;
+}
+
+/**
+ * Whether the latest form this customer sent in the quote's chat, as of the quote's own enquiry, had
+ * the refusal ticked. A ticked box on a customer already on record changes nothing on their record
+ * (ruling 126) but still holds back the reminders of the quote its enquiry got; a later enquiry
+ * carries its own choice, so an unticked one does not lift it for the earlier quote and a ticked
+ * one later does not reach back.
+ */
+export async function reminderRefusedOnEnquiry(scope: BusinessScope, anchorTurnId: string): Promise<boolean> {
+  const [anchor] = await scope.tx
+    .select({ conversationId: turns.conversationId, createdAt: turns.createdAt })
+    .from(turns)
+    .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, anchorTurnId)));
+  if (!anchor) return false;
+  const [latest] = await scope.tx
+    .select({ noReminders: sql<boolean>`(${events.payload} -> 'noReminders') = 'true'::jsonb` })
+    .from(events)
+    .innerJoin(turns, and(eq(turns.businessId, events.businessId), eq(turns.id, events.subjectId)))
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.type, 'enquiry.reminder_choice'),
+        eq(turns.conversationId, anchor.conversationId),
+        sql`${turns.createdAt} <= ${anchor.createdAt}`,
+      ),
+    )
+    .orderBy(desc(turns.createdAt), desc(events.seq))
+    .limit(1);
+  return !!latest?.noReminders;
+}
+
 /** Mark a live marketing opt-out as the customer's refusal of reminders, once, when it was just recorded. */
 export async function recordReminderRefusal(
   scope: BusinessScope,

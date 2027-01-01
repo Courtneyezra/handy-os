@@ -54,6 +54,7 @@ import {
   partyArrivedFrom,
   recordFirstTouch,
   recordOptOut,
+  recordReminderRefusal,
   type Address,
   type PartyIdentifier,
 } from '@handy-os/identity';
@@ -610,6 +611,8 @@ export interface FormEnquiry {
   postcode?: string | null;
   /** The offer key the page named; kept only if that offer is live (`InboundDeps.offerOf`). */
   offer?: string | null;
+  /** The reminder box: true ticked, false shown and left; undefined when the form never showed it. Kept on the enquiry. */
+  noReminders?: boolean;
   /** Where the customer first landed and the tags they came with; checked by `cleanTouch` before it is kept. */
   touch?: unknown;
   /** The bot check's signals (`formBotReason`): the hidden field, and how long the form was open. */
@@ -654,6 +657,7 @@ export async function receiveForm(
 
     let from = await findPartyByAddress(scope, first);
     const newParty = !from;
+    const created: string[] = [];
     if (!from) {
       const partyId = await createParty(scope, {
         displayName: form.name,
@@ -670,6 +674,7 @@ export async function receiveForm(
           at,
           by: INTAKE,
         });
+        created.push(identifierId);
         from ??= { ...address, identifierId, partyId, provenOn: null };
       }
     }
@@ -691,6 +696,37 @@ export async function receiveForm(
         ? await deps.offerOf(scope, { channel: 'form', body: form.message, offer: form.offer ?? null }, at)
         : null,
     });
+    // A form's address proves no one (ruling 126), so the box's answer stays on the enquiry. Only a
+    // customer this form created has no record it could change, and a refusal there only narrows.
+    if (form.noReminders !== undefined) {
+      await appendEvent(scope, {
+        type: 'enquiry.reminder_choice',
+        actor: INTAKE,
+        subjectId: turn.turnId,
+        payload: { noReminders: form.noReminders, offeredTo: form.noReminders ? [] : created },
+        idempotencyKey: `enquiry.reminder_choice:${turn.turnId}`,
+        partyId: from!.partyId,
+        channel: 'form',
+      });
+      if (form.noReminders && newParty) {
+        const refusal = await recordOptOut(scope, {
+          identifierId: from!.identifierId,
+          partyId: from!.partyId,
+          scope: 'marketing',
+          channel: 'form',
+          turnId: turn.turnId,
+          by: partyActor(from!.partyId),
+        });
+        if (refusal.recorded)
+          await recordReminderRefusal(scope, {
+            consentId: refusal.consentId,
+            partyId: from!.partyId,
+            turnId: turn.turnId,
+            channel: 'form',
+            by: partyActor(from!.partyId),
+          });
+      }
+    }
     return { outcome: 'recorded', ...turn, partyId: from!.partyId, newParty, optOut: null };
   });
 }

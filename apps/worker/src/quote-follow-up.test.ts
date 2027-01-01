@@ -20,6 +20,7 @@ import {
   keepInboundForRetry,
   sendDeskMessage,
   receiveEmail,
+  receiveForm,
   receiveMessage,
   sendMessage,
   setConversationControl,
@@ -424,6 +425,8 @@ async function quotedCustomer(
     approve?: typeof approvedQuote;
     /** Messages they send after the first, before the quote. */
     also?: string[];
+    /** The web form they used, before or after they first write: its reminder box, and whether they were on record already. */
+    form?: { noReminders: boolean; knownFirst?: boolean };
     compose?: Parameters<typeof deliver>[1];
   } = {},
 ) {
@@ -431,7 +434,24 @@ async function quotedCustomer(
   const quotedAt = at(day, options.time ?? '10:00');
   clock = quotedAt.getTime() - 5 * MINUTE;
   const phone = mobile();
+  const sendForm = async () => {
+    const form = await receiveForm(
+      t.db,
+      business,
+      {
+        submissionId: randomUUID(),
+        name: options.name ?? 'Alex Example',
+        phone,
+        message: 'Can you fix a dripping tap?',
+        noReminders: options.form!.noReminders,
+      },
+      { now },
+    );
+    if (form.outcome !== 'recorded') throw new Error(`the form was ${form.outcome}`);
+  };
+  if (options.form && !options.form.knownFirst) await sendForm();
   const arrived = await writesIn(phone, 'Can you fix a dripping tap?', options.name);
+  if (options.form?.knownFirst) await sendForm();
   for (const more of options.also ?? []) await writesIn(phone, more, options.name);
   clock = quotedAt.getTime();
   const quote = await (options.approve ?? approvedQuote)(arrived.partyId);
@@ -2638,4 +2658,42 @@ describe('a quoted customer who waited while Ben held the chat', () => {
     },
     JOURNEY_TIMEOUT,
   );
+});
+
+// HAO-1997 (last in the file: a form turn waits on the desk queue, which the later journeys need empty): the web form's unticked box counts as the offer, at the address it made, once proved.
+describe('the reminder box on the web form (HAO-1997)', () => {
+  const steps = async (customer: Customer) => {
+    await configureReminder(true);
+    await runUntil(at(customer.day, '12:00', 6));
+    await configureReminder(false);
+    return (await followedUp(customer)).map((row) => row.step);
+  };
+  const withForm = (
+    form: { noReminders: boolean; knownFirst?: boolean },
+    offered: boolean | 'email' = false,
+  ) => quotedCustomer({ form, approve: (party) => approvedQuote(party, 60, offered) });
+
+  it('sends the second follow-up and the day-3 reminder to a new customer whose form showed the box unticked', async () => {
+    expect(await steps(await withForm({ noReminders: false }))).toEqual(['first', 'second', 'day_three']);
+  });
+
+  it('sends only the first follow-up to a new customer who ticked the box', async () => {
+    expect(await steps(await withForm({ noReminders: true }))).toEqual(['first']);
+  });
+
+  it('counts no form for a customer already on record, whose number anyone could have typed', async () => {
+    expect(await steps(await withForm({ noReminders: false, knownFirst: true }))).toEqual(['first']);
+  });
+
+  it('holds back the reminders of a customer on record who ticked the box on their enquiry, though a reply offered it', async () => {
+    expect(await steps(await withForm({ noReminders: true, knownFirst: true }, true))).toEqual(['first']);
+  });
+
+  it('keeps sending to a customer on record whose form left the box unticked and who was offered it in a reply', async () => {
+    expect(await steps(await withForm({ noReminders: false, knownFirst: true }, true))).toEqual([
+      'first',
+      'second',
+      'day_three',
+    ]);
+  });
 });

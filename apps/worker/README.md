@@ -123,8 +123,14 @@ stage has no nudge.
   (@handy-os/quoting), off until the business sets it true; the day-3 reminder has its own sender's
   switch. Both also need the refusal of reminders to have been offered when the number was taken: a
   message to the customer whose fixed lines carry `reminder_opt_out` (`reminderOptOutOffered`,
-  @handy-os/identity), reported delivered to the channel and address the quote went to. No sender
-  carries that line yet, so neither goes. They stop for any opt-out and for no marketing consent where
+  @handy-os/identity), reported delivered to the channel and address the quote went to, or the
+  unticked "Don't send me reminders about my quote" box of a web form that made this customer and
+  that address (`reminderOfferedOnForm`: the form's `enquiry.reminder_choice` names the addresses it
+  offered in `offeredTo`, and only once a message from the address has proved it; a form never counts
+  for a customer already on record, whose number anyone could have typed, ruling 126). A ticked box
+  on the enquiry the quote answers holds both back (`reminderRefusedOnEnquiry`, without touching a
+  customer's record), and for a customer the form made it is also a marketing-only refusal. No sender
+  carries the offer line yet. They stop for any opt-out and for no marketing consent where
   the business asks for it, and `mayStillSend` reads all of it, the switch included, again as the
   message goes. The first follow-up keeps its service treatment: a refusal of reminders (a marketing
   opt-out marked `reminder.refused`) does not stop it, though any other stop does. It goes marked

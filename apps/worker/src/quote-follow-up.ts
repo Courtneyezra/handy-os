@@ -44,7 +44,9 @@ import {
   marketingNeedsConsent,
   optOutsExceptReminderRefusals,
   optOutsOfParty,
+  reminderOfferedOnForm,
   reminderOptOutOffered,
+  reminderRefusedOnEnquiry,
 } from '@handy-os/identity';
 import {
   BEFORE_BOOKING,
@@ -210,9 +212,11 @@ export async function sendQuoteFollowUp(
  * follow-up and the day-3 reminder read as marketing. The second goes only while the business has it
  * switched on (`quoting.second_follow_up.enabled`): it shares the first's sender, so that sender's
  * switch cannot hold it back alone. The day-3 reminder has a sender of its own, which the gate
- * switches. Both also need the refusal to have been offered, in a message delivered to the address
- * the quote went to (an offer seen on another channel or number says nothing about this one), and
- * consent where the business asks for it. Read at the send boundary again, so a refusal or a switch
+ * switches. Both also need the refusal to have been offered to the address the quote went to: in a
+ * delivered message that carried it, or in the unticked box of the web form that made this customer
+ * and that address, once a message from it has proved it (an offer seen on another channel or number
+ * says nothing about this one). A box ticked on the enquiry the quote answers holds them back, and so
+ * does consent where the business asks for it. Read at the send boundary again, so a refusal or a switch
  * turned off while the words are written wins.
  */
 async function mayStillSend(
@@ -232,7 +236,12 @@ async function mayStillSend(
     .select({ channel: turns.channel, identifierId: turns.partyIdentifierId })
     .from(turns)
     .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, anchorTurnId)));
-  if (!quoteSent || !(await reminderOptOutOffered(scope, partyId, quoteSent))) return false;
+  if (!quoteSent) return false;
+  if (await reminderRefusedOnEnquiry(scope, anchorTurnId)) return false;
+  const offered =
+    (await reminderOptOutOffered(scope, partyId, quoteSent)) ||
+    (await reminderOfferedOnForm(scope, partyId, quoteSent));
+  if (!offered) return false;
   return !(await marketingNeedsConsent(scope)) || (await hasMarketingConsent(scope, partyId));
 }
 
