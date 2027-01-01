@@ -262,13 +262,16 @@ describe('taking a line off an invoice', () => {
     });
   });
 
-  it('takes nothing more off when the extra work drops the pole itself', async () => {
-    const job = await first((scope) => depositPaid(scope));
-    await first((scope) =>
-      removeInvoiceLine(scope, { jobId: job.jobId, index: 2, grossPence: 9300, by: admin(), at }),
+  it('takes nothing more off when the extra work drops the line staff took off', async () => {
+    // Sold with the shelf, which staff took off; the repair's labour is the same work as the shelf.
+    const job = await first((scope) =>
+      depositPaid(scope, [...WITH_POLE, pricedLine('general_repairs', 'labour', 4000)]),
     );
-    const withoutPole = WITH_SHELF.filter((line) => line.category !== 'curtain_blinds');
-    expect((await acceptExtraWork(job.jobId, withoutPole))?.totalGrossPence).toBe(10_500);
+    await first((scope) =>
+      removeInvoiceLine(scope, { jobId: job.jobId, index: 3, grossPence: 4000, by: admin(), at }),
+    );
+    const withoutShelf = WITH_SHELF.filter((line) => line.category !== 'shelving');
+    expect((await acceptExtraWork(job.jobId, withoutShelf))?.totalGrossPence).toBe(15_800);
   });
 
   it('does not read a line staff added and took off again as a line of the quote', async () => {
