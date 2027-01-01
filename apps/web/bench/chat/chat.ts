@@ -3,6 +3,14 @@ import { readMarkForm, renderCases, renderMarkForm, type CaseConfig } from './ca
 import { renderTimeline, type TimelineRow } from './inspector';
 import { renderTurns, turnsOf, type RecordedInspection } from './turns';
 import { renderTrace, type TraceView } from './trace';
+import {
+  renderHousehold,
+  renderLinks,
+  renderSteps,
+  type LinksView,
+  type RepairStep,
+  type TimelineEntry,
+} from './household';
 import { NEW_CUSTOMER, switchOptions, totalUnread, whoWrites, type Party } from './parties';
 /** Local messaging bench: the customer's WhatsApp, driven against the real intake. */
 interface Message {
@@ -139,6 +147,8 @@ async function refresh() {
   const pick = $<HTMLSelectElement>('writeAs');
   const options = switchOptions(s.parties, phone, seen);
   if (pick.innerHTML !== options) pick.innerHTML = options;
+  if (open && open.role !== 'customer') void refreshHousehold(open.phone, open.label);
+  else $('hhWho').textContent = 'nobody';
   const unread = totalUnread(s.parties, phone, seen);
   $('newCount').textContent = String(unread);
   $('newCount').hidden = !unread;
@@ -218,6 +228,66 @@ async function refresh() {
   }
 }
 
+/** The household pane: what the open party was sent that opens as a page, and the household's record. */
+let householdHtml = '';
+async function refreshHousehold(who: string, label: string) {
+  const [links, timeline] = await Promise.all([
+    fetch(`/__bench/links?phone=${encodeURIComponent(who)}`).then(
+      (r) => r.json() as Promise<LinksView & { plan: [string, string][] }>,
+    ),
+    fetch(`/__bench/household/timeline?phone=${encodeURIComponent(who)}`).then(
+      (r) => r.json() as Promise<{ entries: TimelineEntry[] }>,
+    ),
+  ]);
+  plan = links.plan;
+  $('hhWho').textContent = label;
+  const html = renderLinks(links) + renderHousehold(timeline.entries);
+  if (html === householdHtml) return;
+  householdHtml = html;
+  $('hhLinks').innerHTML = renderLinks(links);
+  $('hhTimeline').innerHTML = renderHousehold(timeline.entries);
+}
+let plan: [string, string][] = [];
+$('pane-household').addEventListener('click', (e) => {
+  const open = (e.target as HTMLElement).closest<HTMLElement>('[data-open]');
+  if (open) $<HTMLIFrameElement>('pageFrame').src = open.dataset.open!;
+});
+for (const button of document.querySelectorAll<HTMLButtonElement>('[data-handyman]'))
+  onAsync(button, 'click', async () => {
+    const r = await fetch('/__bench/handyman', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ phone, step: button.dataset.handyman }),
+    });
+    const body = (await r.json()) as { said?: string; error?: string };
+    $('hhStatus').textContent = r.ok ? `The handyman is ${body.said}.` : (body.error ?? 'That step failed.');
+    householdHtml = '';
+    await refresh();
+  });
+onAsync($('playRepair'), 'click', async () => {
+  const button = $<HTMLButtonElement>('playRepair');
+  button.disabled = true;
+  $('hhStatus').textContent = 'Playing the repair, step by step…';
+  try {
+    const r = await fetch('/__bench/repair/play', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ phone }),
+    });
+    const body = (await r.json()) as { steps?: RepairStep[]; error?: string };
+    if (!body.steps) throw new Error(body.error ?? 'The repair did not play.');
+    $('hhSteps').innerHTML = renderSteps(body.steps, plan);
+    const failed = body.steps.find((s) => !s.ok);
+    $('hhStatus').textContent = failed
+      ? `Stopped at step ${plan.findIndex(([id]) => id === failed.id) + 1}, ${failed.label}: ${failed.detail}`
+      : 'The whole repair played to the finished visit.';
+    householdHtml = '';
+    await refresh();
+  } finally {
+    button.disabled = false;
+  }
+});
+
 async function send(body: string, media?: { base64: string; contentType: string }) {
   if (playground) return;
   $<HTMLButtonElement>('send').disabled = true;
@@ -276,6 +346,7 @@ onAsync($('newHousehold'), 'click', async () => {
     writers: { phone: string }[];
   };
   await writeAs(r.writers[0]!.phone);
+  document.querySelector<HTMLButtonElement>('[data-pane=household]')!.click();
 });
 const sendFile = async (file: File | Blob, type?: string) =>
   send(caption(), {
