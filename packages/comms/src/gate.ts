@@ -133,7 +133,7 @@ import { carriesSomeoneElsesContact } from './personal-contact';
 import { maskedSessionForJob } from './masked-sessions';
 import { handymanOnLine, maskedNumberOf } from './masked-numbers';
 import { senderIdentityFor } from './sender-identities';
-import { followTurnEffects, sendUnderKey } from './message-effect';
+import { claimSend, followTurnEffects, sendUnderKey, settleSend } from './message-effect';
 import {
   isSwitchable,
   senderEntry,
@@ -1607,47 +1607,68 @@ async function guardedDelivery(
   completed: SendAttempt[] = [],
   log?: GateDeps['log'],
 ): Promise<Delivery> {
-  const track = async (send: () => Promise<SendAttempt>, channel: MessageChannel, scope?: BusinessScope) => {
-    const slot = completed.filter((done) => done.channel === channel).length;
-    const tried =
-      (await sendUnderKey(
-        db,
-        context,
-        {
-          turnId: plan.turnId,
-          channel,
-          slot,
-          sender: plan.sender,
-          toPartyId: plan.partyId,
-          by: plan.approver,
-          at: now(),
-        },
-        send,
-        scope,
-      )) ??
-      // Another caller holds this send: it is asked no more, and its outcome is not known here.
-      ({
-        channel,
-        ok: false,
-        unknown: true,
-        code: null,
-        error: 'this send is already claimed under its effect key',
-      } satisfies SendAttempt);
+  const factsFor = (channel: MessageChannel) => ({
+    turnId: plan.turnId,
+    channel,
+    slot: completed.filter((done) => done.channel === channel).length,
+    sender: plan.sender,
+    toPartyId: plan.partyId,
+    by: plan.approver,
+    at: now(),
+  });
+  // Another caller holds this send: it is asked no more, and its outcome is not known here.
+  const heldElsewhere = (channel: MessageChannel) =>
+    ({
+      channel,
+      ok: false,
+      unknown: true,
+      code: null,
+      error: 'this send is already claimed under its effect key',
+    }) satisfies SendAttempt;
+  const note = async (tried: SendAttempt, scope?: BusinessScope) => {
     completed.push(tried);
     if (plan.bursts && scope && tried.channel === 'whatsapp' && tried.ok && tried.deliveryId) {
-      const record = (scope: BusinessScope) =>
-        noteReport(
-          scope,
-          {
-            deliveryId: tried.deliveryId!,
-            status: 'accepted',
-            correlation: { turnId: plan.turnId, channel: tried.channel },
-          },
-          now(),
-        );
-      await record(scope);
+      await noteReport(
+        scope,
+        {
+          deliveryId: tried.deliveryId,
+          status: 'accepted',
+          correlation: { turnId: plan.turnId, channel: tried.channel },
+        },
+        now(),
+      );
     }
     return tried;
+  };
+  const track = async (send: () => Promise<SendAttempt>, channel: MessageChannel) => {
+    const tried = (await sendUnderKey(db, context, factsFor(channel), send)) ?? heldElsewhere(channel);
+    return note(tried);
+  };
+  // The contact check and the send share one transaction, but the claim is committed before it opens.
+  const trackInside = async (
+    send: () => Promise<SendAttempt>,
+    channel: MessageChannel,
+    mayDeliver: (scope: BusinessScope) => Promise<boolean>,
+  ): Promise<SendAttempt | null> => {
+    const facts = factsFor(channel);
+    if (!(await claimSend(db, context, facts))) return note(heldElsewhere(channel));
+    let asked = false;
+    try {
+      return await withBusiness(db, context, async (scope) => {
+        if (!(await mayDeliver(scope))) {
+          await settleSend(scope, facts, null);
+          return null;
+        }
+        asked = true;
+        const tried = await send();
+        await settleSend(scope, facts, tried);
+        return note(tried, scope);
+      });
+    } catch (error) {
+      // A refusal thrown before the provider was asked rolls the transaction back: the claim is settled apart.
+      if (!asked) await withBusiness(db, context, (scope) => settleSend(scope, facts, null));
+      throw error;
+    }
   };
   if (
     plan.sender === 'system.masked_relay' ||
@@ -1663,11 +1684,7 @@ async function guardedDelivery(
       plan,
       providers,
       (send, channel) =>
-        withBusiness(db, context, async (scope) =>
-          (await contactMayDeliver(scope, plan, now, channel, assertCurrent))
-            ? track(send, channel, scope)
-            : null,
-        ),
+        trackInside(send, channel, (scope) => contactMayDeliver(scope, plan, now, channel, assertCurrent)),
       log,
     );
   return deliver(

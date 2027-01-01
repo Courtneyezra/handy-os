@@ -6,8 +6,9 @@
  * policy record (what the customer was told and whether it arrived); the keys are what say a send was
  * made, so a send that was claimed is held as unknown and never asked again, whoever retries it.
  *
- * A send made inside a transaction the caller holds (a burst's later bubbles) commits its claim with that
- * transaction; a crash before it leaves the turn `pending`, which `reconcilePendingSends` holds as unknown.
+ * The claim always commits in its own transaction before the transport is called, never inside the
+ * transaction that holds the send: a crash between the two leaves a committed claim that the worker pass
+ * holds as unknown, never a send nobody recorded.
  */
 import { type Actor } from '@handy-os/contracts';
 import {
@@ -44,21 +45,13 @@ interface Attempted {
 }
 
 /**
- * Claim the send, make it, record what came back. `null` when another caller already holds the key:
- * nothing is sent, and the caller reads the send as one whose outcome is unknown.
+ * Claim the send in its own transaction, committed before the provider is asked. False when another
+ * caller already holds the key: nothing is sent, and the caller reads the send as one whose outcome is
+ * unknown.
  */
-export async function sendUnderKey<T extends Attempted>(
-  db: Database,
-  context: BusinessContext,
-  facts: SendFacts,
-  send: () => Promise<T>,
-  /** The transaction the caller already holds open around the send: the claim then commits with it. */
-  inside?: BusinessScope,
-): Promise<T | null> {
+export async function claimSend(db: Database, context: BusinessContext, facts: SendFacts): Promise<boolean> {
   const key = messageEffectKey(facts.turnId, facts.channel, facts.slot);
-  const run = <R>(work: (scope: BusinessScope) => Promise<R>): Promise<R> =>
-    inside ? work(inside) : withBusiness(db, context, work);
-  const claimed = await run(async (scope) => {
+  return withBusiness(db, context, async (scope) => {
     await recordEffect(scope, {
       effectKey: key,
       kind: 'message',
@@ -71,29 +64,56 @@ export async function sendUnderKey<T extends Attempted>(
     });
     return (await claimEffect(scope, key, facts.at, facts.by)).claimed;
   });
-  if (!claimed) return null;
-  const tried = await send();
-  await run((scope) =>
-    settleEffect(
-      scope,
-      key,
-      tried.ok
+}
+
+/** Record what came back from a claimed send: confirmed, held as unknown, or failed. */
+export async function settleSend(
+  scope: BusinessScope,
+  facts: SendFacts,
+  tried: Attempted | null,
+): Promise<void> {
+  await settleEffect(
+    scope,
+    messageEffectKey(facts.turnId, facts.channel, facts.slot),
+    !tried
+      ? { state: 'failed', receipt: 'refused before the provider was asked' }
+      : tried.ok
         ? { state: 'confirmed', providerReference: tried.deliveryId }
         : tried.unknown
           ? { state: 'submitted_unknown' }
           : { state: 'failed' },
-      facts.at,
-      facts.by,
-    ),
+    facts.at,
+    facts.by,
   );
+}
+
+/** Claim, send and settle, each in its own transaction: the path of a send that holds none open. */
+export async function sendUnderKey<T extends Attempted>(
+  db: Database,
+  context: BusinessContext,
+  facts: SendFacts,
+  send: () => Promise<T>,
+): Promise<T | null> {
+  if (!(await claimSend(db, context, facts))) return null;
+  const tried = await send();
+  await withBusiness(db, context, (scope) => settleSend(scope, facts, tried));
   return tried;
 }
 
+/** The slot and channel a message key names, or null for a key of another shape. */
+const partsOf = (effectKey: string): { channel: string; slot: number } | null => {
+  const [, , channel, slot] = effectKey.split(':');
+  return channel && slot !== undefined && /^\d+$/.test(slot) ? { channel, slot: Number(slot) } : null;
+};
+
 /**
- * Follow the turn's record onto its sends that are still unknown: a turn the provider took confirms the
- * send on the turn's own channel, and a turn read as unknown holds a send still claimed. A failed turn
- * settles nothing: its failure may come from another bubble, and a send whose answer was lost stays held. A send already settled is never moved: a later failure of the turn is its own fact, and the
- * fallback is another key.
+ * Follow the turn's delivery receipts onto its sends that are still held. Each receipt names the
+ * provider's message id, and that id is the send's own: a receipt whose id an effect already holds, or
+ * that sits at the effect's bubble (`bubble` is the WhatsApp slot), settles exactly that key: delivered or
+ * accepted confirms it, failed fails it. A receipt the rollback build already recorded on the turn
+ * settles the same key the next time the turn is read. A send whose answer was lost and that no receipt
+ * names stays held, and a turn read as unknown holds a send still claimed. A send already settled is
+ * never moved.
  */
 export async function followTurnEffects(
   scope: BusinessScope,
@@ -102,11 +122,7 @@ export async function followTurnEffects(
   at: Date,
 ): Promise<void> {
   const [turn] = await scope.tx
-    .select({
-      status: schema.turns.status,
-      deliveryId: schema.turns.deliveryId,
-      channel: schema.turns.channel,
-    })
+    .select({ status: schema.turns.status, receipts: schema.turns.deliveryReceipts })
     .from(schema.turns)
     .where(and(eq(schema.turns.businessId, scope.businessId), eq(schema.turns.id, turnId)));
   if (!turn) return;
@@ -114,7 +130,7 @@ export async function followTurnEffects(
     .select({
       effectKey: schema.effectIntents.effectKey,
       state: schema.effectIntents.state,
-      provider: schema.effectIntents.provider,
+      providerReference: schema.effectIntents.providerReference,
     })
     .from(schema.effectIntents)
     .where(
@@ -124,19 +140,34 @@ export async function followTurnEffects(
         eq(schema.effectIntents.subjectRef, `turn:${turnId}`),
       ),
     );
+  const named = turn.receipts.filter((receipt) => !receipt.deliveryId.startsWith('pending:'));
   for (const send of sends) {
-    if (turn.status === 'unknown') {
+    if (send.state === 'submitting' && turn.status === 'unknown') {
       await holdStaleEffect(scope, send.effectKey, at, by);
       continue;
     }
-    if (send.state !== 'submitted_unknown' || send.provider !== turn.channel) continue;
-    if (turn.status === 'sent' || turn.status === 'delivered')
-      await settleEffect(
-        scope,
-        send.effectKey,
-        { state: 'confirmed', providerReference: turn.deliveryId },
-        at,
-        by,
-      );
+    if (send.state !== 'submitted_unknown' && send.state !== 'submitting') continue;
+    const parts = partsOf(send.effectKey);
+    if (!parts) continue;
+    const onChannel = named.filter((receipt) => receipt.channel === parts.channel);
+    const mine =
+      onChannel.find((receipt) => send.providerReference && receipt.deliveryId === send.providerReference) ??
+      onChannel.find((receipt) => receipt.bubble === parts.slot) ??
+      (parts.channel !== 'whatsapp' || !onChannel.some((receipt) => receipt.bubble !== undefined)
+        ? onChannel.length === 1 && parts.slot === 0
+          ? onChannel[0]
+          : undefined
+        : undefined);
+    if (!mine) continue;
+    if (send.state === 'submitting') await holdStaleEffect(scope, send.effectKey, at, by);
+    await settleEffect(
+      scope,
+      send.effectKey,
+      mine.status === 'failed'
+        ? { state: 'failed', providerReference: mine.deliveryId }
+        : { state: 'confirmed', providerReference: mine.deliveryId },
+      at,
+      by,
+    );
   }
 }

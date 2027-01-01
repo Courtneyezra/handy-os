@@ -865,7 +865,7 @@ The effect-key release adds the `effect_intents` table and nothing an older buil
 - The turn is the policy record and stays the first gate. Both builds reserve a turn under the same delivery key before the wire, so a turn an older build already sent reads as sent to the newer build, which sends nothing and records no new key for it.
 - A send the newer build claimed and lost the answer to is held as unknown under its `message:<turn>:<channel>:<n>` key. An older build that retries the same turn finds the turn reserved or unknown and holds it too (`reconcilePendingSends`).
 
-On a rollback the table and its held rows stay as they are and the older build ignores them. Nothing is backfilled: a send with no row is recorded when the newer build next makes it, and a held row is settled by the turn's delivery report, so a held row has no effect on a message the older build sends.
+On a rollback the table and its held rows stay as they are and the older build ignores them. Nothing is backfilled: a send with no row is recorded when the newer build next makes it, and a held row is settled by the delivery receipt that names its provider message id, including a receipt the older build recorded on the turn, so a held row has no effect on a message the older build sends.
 
 ## Rollback
 

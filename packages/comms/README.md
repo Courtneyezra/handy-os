@@ -37,12 +37,16 @@ customer reply since its source turn prevents sending and leaves the card open. 
 ## The effect key of a message (`src/message-effect.ts`)
 
 Every provider send the gate makes is its own effect (`effect_intents`, `@handy-os/db`), claimed and committed
-before the provider is asked: `message:<turn id>:<channel>:<n>` is the nth send on that channel, so each
-WhatsApp bubble and each SMS or email that carries the words in WhatsApp's place has a key of its own. A send
-whose key is already claimed is never asked again and reads as one whose outcome is unknown. The turn and its
-receipts stay the policy record; a turn the provider took confirms the unknown sends on its channel, and a turn
-read as unknown holds a claimed one. A failed turn settles nothing. A send made inside a transaction the caller
-holds (a burst's later bubbles) commits its claim with it. A turn a build without the key already sent reads as sent, and is not sent again (see "Effect keys, overlap and rollback" in `docs/deploy.md`). Proved by `src/effect-keys.test.ts`.
+in its own transaction before the provider is asked, even for a send that runs inside a transaction (a burst's
+bubbles): `message:<turn id>:<channel>:<n>` is the nth send on that channel, so each WhatsApp bubble and each
+SMS or email that carries the words in WhatsApp's place has a key of its own. A send whose key is already
+claimed is never asked again and reads as one whose outcome is unknown. The turn and its receipts stay the
+policy record. A delivery receipt names the provider's message id, and that id settles exactly its own key:
+delivered or accepted confirms it, failed fails it, and a receipt the rollback build already recorded on the
+turn settles the same key the next time the turn is read. A send already settled is never moved, and a held
+send no receipt names stays held. A turn a build without the key already sent reads as sent and is not sent
+again (see "Effect keys, overlap and rollback" in `docs/deploy.md`). Proved by `src/effect-keys.test.ts` and,
+on a real PostgreSQL, `src/effect-keys-commit.test.ts`.
 
 ## A person's own words from the desk
 
