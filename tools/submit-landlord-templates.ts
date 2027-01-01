@@ -18,6 +18,9 @@ const SAMPLES: Record<string, string> = {
   day: 'Tuesday 8 December',
   arrival: '9am to 11am',
   handyman: 'Joel',
+  papers: 'insurance certificate',
+  count: '5',
+  feedback: '3 customers signed off happy, 1 not happy, and 1 complaint came in',
 };
 
 const args = process.argv.slice(2);

@@ -1,12 +1,16 @@
 /**
  * Intent: HAO-1113 piece 6, the team skill's rules: a paperwork status and a quality score read from
- * the record. Every date and number is typed here from the rule as written, not read from the code.
+ * the record. HAO-2037: the ask and the feedback fill one approved template each, so their words read
+ * true for one paper or two and for one customer or many. Every date, number and line is typed here
+ * from the rule as written, not read from the code.
  */
 import { describe, expect, it } from 'vitest';
 import {
+  feedbackVariables,
   feedbackWords,
   nextPaperworkStep,
   nextQualityStep,
+  paperworkAskVariables,
   paperworkAskWords,
   paperworkOf,
   qualityOf,
@@ -147,19 +151,25 @@ describe('nextQualityStep', () => {
 
 describe('the fixed words', () => {
   it('ask for both papers in one line', () => {
+    expect(paperworkAskVariables('Dave', ['insurance', 'gas_safe'])).toEqual({
+      '1': 'Dave',
+      '2': 'insurance certificate and Gas Safe card',
+    });
     expect(paperworkAskWords('Dave', ['insurance', 'gas_safe'])).toBe(
-      "Hi Dave, it's Handy Services. We need your insurance certificate and your Gas Safe card up to date on your file, which is ending or has ended. Please send a photo of it here and Ben will check it.",
+      "Hi Dave, it's Handy Services. We need an up-to-date copy of your insurance certificate and Gas Safe card for your file. Please reply here with a photo and Ben will check what you send.",
     );
   });
 
   it('give feedback with the counts, and say nothing of pay or of work to come', () => {
-    const words = feedbackWords(
-      'Dave',
-      { jobs: 5, happy: 5, notHappy: 0, complaints: 0, failedChecks: 0 },
-      'strong',
-    );
+    const words = feedbackWords('Dave', { jobs: 5, happy: 5, notHappy: 0, complaints: 0, failedChecks: 0 });
     expect(words).toBe(
-      "Hi Dave, it's Handy Services with your feedback from the last 90 days. You completed 5 jobs: 5 customers signed off happy. Thank you, that is a strong run.",
+      "Hi Dave, it's Handy Services with your feedback from the last 90 days. You completed 5 jobs: 5 customers signed off happy. Reply here if you want to talk any of it through.",
     );
+  });
+
+  it('count one customer and one complaint in the singular', () => {
+    expect(
+      feedbackVariables(null, { jobs: 3, happy: 1, notHappy: 0, complaints: 1, failedChecks: 0 }),
+    ).toEqual({ '1': 'there', '2': '3', '3': '1 customer signed off happy, and 1 complaint came in' });
   });
 });
