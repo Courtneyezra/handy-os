@@ -4,7 +4,14 @@
  * into the rows kept, and the rate of paid jobs per 100 visits is never divided by nothing.
  */
 import { describe, expect, it } from 'vitest';
-import { paidPer100Visits, parsePostHogEndpoint, postHogCampaignKey } from './posthog';
+import {
+  paidPer100Visits,
+  parsePostHogEndpoint,
+  postHogCampaignKey,
+  POSTHOG_MAX_ROWS,
+  POSTHOG_MEDIUMS,
+  POSTHOG_SOURCES,
+} from './posthog';
 
 const COLUMNS = [
   'page_path',
@@ -22,8 +29,8 @@ const COLUMNS = [
 describe('parsePostHogEndpoint', () => {
   it('reads by column name, so a reordered or extra column (a visitor id) changes nothing and is never kept', () => {
     const rows = parsePostHogEndpoint({
-      columns: ['distinct_id', 'visits', 'visitors', 'page_path'],
-      results: [['ph-visitor-1', 30, 20, '/nottingham']],
+      columns: [...COLUMNS].reverse().concat('distinct_id'),
+      results: [[0, 0, 0, 30, 20, null, null, null, null, '/nottingham', 'ph-visitor-1']],
     });
     expect(rows).toEqual([
       {
@@ -40,7 +47,7 @@ describe('parsePostHogEndpoint', () => {
     expect(JSON.stringify(rows)).not.toContain('ph-visitor');
   });
 
-  it('drops a page the website does not serve, strips a query string, and nulls a tag or version that is not the website’s', () => {
+  it('strips a query string, keeps a page the website does not serve as visits with no page so the campaign totals stay whole, and nulls a version that is not a page test’s', () => {
     const rows = parsePostHogEndpoint({
       columns: COLUMNS,
       results: [
@@ -48,7 +55,7 @@ describe('parsePostHogEndpoint', () => {
           '/derby/painter-decorator?email=jo@example.invalid',
           'Google',
           'cpc',
-          'a b',
+          'painter-decorator-derby',
           'service-price-first',
           5,
           6,
@@ -57,26 +64,91 @@ describe('parsePostHogEndpoint', () => {
           0,
         ],
         ['/some-other-page', null, null, null, null, 9, 9, 0, 0, 0],
-        ['/', null, null, null, 'made-up', 'not a number', 1, 0, 0, 0],
+        ['/', null, null, null, 'made-up', 2, 1, 0, 0, 0],
       ],
     });
     expect(rows).toEqual([
       {
+        page: null,
+        source: null,
+        medium: null,
+        campaign: null,
+        version: null,
+        visitors: 9,
+        visits: 9,
+        taps: { whatsapp: 0, call: 0, form: 0 },
+      },
+      {
         page: 'derby/painter-decorator',
         source: 'google',
         medium: 'cpc',
-        campaign: null,
+        campaign: 'painter-decorator-derby',
         version: 'service-price-first',
         visitors: 5,
         visits: 6,
         taps: { whatsapp: 1, call: 0, form: 0 },
       },
+      {
+        page: 'home',
+        source: null,
+        medium: null,
+        campaign: null,
+        version: null,
+        visitors: 2,
+        visits: 1,
+        taps: { whatsapp: 0, call: 0, form: 0 },
+      },
     ]);
   });
 
-  it('throws on an answer that is not the Endpoint’s shape, so a retry is tried', () => {
+  it('keeps no value a visitor’s address could carry in a source, medium or campaign tag', () => {
+    const rows = parsePostHogEndpoint({
+      columns: COLUMNS,
+      results: [
+        ['/', 'jo-smith-07700900123', 'jo-at-example-invalid', 'call-me-on-01632960123', null, 3, 3, 0, 0, 0],
+        ['/', 'google', 'cpc', 'nottingham', null, 1, 1, 0, 0, 0],
+      ],
+    });
+    expect(rows.map((row) => [row.source, row.medium, row.campaign])).toEqual([
+      [null, null, null],
+      ['google', 'cpc', 'nottingham'],
+    ]);
+    expect(JSON.stringify(rows)).not.toMatch(/0770|example|01632/);
+  });
+
+  it('throws on an answer that is not the Endpoint’s shape or is missing any column, so nothing is kept', () => {
     expect(() => parsePostHogEndpoint({ detail: 'nope' })).toThrow();
     expect(() => parsePostHogEndpoint({ columns: ['visits'], results: [] })).toThrow(/page_path/);
+    const without = COLUMNS.filter((name) => name !== 'taps_call');
+    expect(() => parsePostHogEndpoint({ columns: without, results: [] })).toThrow(/taps_call/);
+  });
+
+  it('throws rather than keep figures it would have to skip or clip, since a rate over part of the visits is wrong', () => {
+    expect(() =>
+      parsePostHogEndpoint({ columns: COLUMNS, results: [['/', null, null, null, null, 'n/a', 1, 0, 0, 0]] }),
+    ).toThrow(/not a number/);
+    const many = Array.from({ length: POSTHOG_MAX_ROWS + 1 }, (_, n) => [
+      '/',
+      null,
+      null,
+      null,
+      null,
+      n + 1,
+      n + 1,
+      0,
+      0,
+      0,
+    ]);
+    // One key only, however many rows: added together, nothing clipped.
+    expect(parsePostHogEndpoint({ columns: COLUMNS, results: many })).toHaveLength(1);
+    // More keys than are kept: the read is refused whole, never clipped.
+    const keys = ['/', '/nottingham', '/derby', '/derby/painter-decorator'].flatMap((path) =>
+      POSTHOG_SOURCES.flatMap((source) =>
+        POSTHOG_MEDIUMS.map((medium) => [path, source, medium, null, null, 1, 1, 0, 0, 0]),
+      ),
+    );
+    expect(keys.length).toBeGreaterThan(POSTHOG_MAX_ROWS);
+    expect(() => parsePostHogEndpoint({ columns: COLUMNS, results: keys })).toThrow(/more rows/);
   });
 });
 

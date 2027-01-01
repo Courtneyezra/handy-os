@@ -273,6 +273,7 @@ export function workerComposition(
       screwfix,
       searchConsole,
       postHog,
+      postHogBusinessId: config.businessId,
     }),
     /** Whether the weekly Screwfix import is on: `APIFY_TOKEN` is set. */
     materialsImport: screwfix !== null,

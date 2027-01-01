@@ -275,8 +275,43 @@ describe('improving a page before drafting a new one', () => {
   it('picks pages with many visits and few enquiries only', async () => {
     const { visits } = await withBusiness(t.db, seeded.first, (scope) => readGrowth(scope, MONDAY));
     // The home page has a thousand visits and no enquiries, but it is no city's page to improve.
-    expect(pagesToImprove({ visits } as never)).toEqual([
+    expect(pagesToImprove({ visits } as never, '2026-12-14')).toEqual([
       { page: 'nottingham/painter-decorator', visits: 400, enquiries: 3 },
+    ]);
+  });
+
+  it('uses only the read made for this week’s run, so an older read cannot hold back a page', async () => {
+    const { visits } = await withBusiness(t.db, seeded.first, (scope) => readGrowth(scope, MONDAY));
+    expect(pagesToImprove({ visits } as never, '2026-12-21')).toEqual([]);
+    const next = await runGrowthWeek(t.db, seeded.first, {
+      now: new Date(MONDAY.getTime() + 7 * DAY),
+      runOn: '2026-12-21',
+      drafter: drafter().made,
+    });
+    expect(next.improve).toEqual([]);
+  });
+
+  it('applies the city rule to a city’s own pages only, never to the home page or any other page', () => {
+    const group = (name: string) => ({
+      group: name,
+      visitors: 400,
+      visits: 500,
+      taps: 0,
+      enquiries: 0,
+      paid: 0,
+      paidPer100Visits: 0,
+    });
+    const visits = {
+      runOn: '2026-12-14',
+      windowStart: '2026-11-15',
+      windowEnd: '2026-12-12',
+      byPage: ['home', 'pricing', 'tree-surgeon/derby', 'derby', 'derby/painter-decorator'].map(group),
+      byCampaign: [],
+      byVersion: [],
+    };
+    expect(pagesToImprove({ visits } as never, '2026-12-14').map((item) => item.page)).toEqual([
+      'derby',
+      'derby/painter-decorator',
     ]);
   });
 
@@ -306,5 +341,22 @@ describe('improving a page before drafting a new one', () => {
     });
     expect(control.improve).toEqual([]);
     expect(plain.pages.map((page) => page.city)).toEqual(['Nottingham']);
+    expect(control.improve).toEqual([]);
+
+    // The proposal is on the record, once, and a second run of the same week adds no second one.
+    await runGrowthWeek(t.db, seeded.first, { now: MONDAY, runOn: '2026-12-14', drafter: improved.made });
+    const recorded = await t.admin<{ payload: unknown; n: string }>(
+      `select payload, count(*) over ()::text as n from events where business_id = $1 and type = 'growth.page_improvement_proposed'`,
+      [seeded.first.businessId],
+    );
+    expect(recorded).toEqual([
+      { payload: { page: 'nottingham/painter-decorator', visits: 400, enquiries: 3 }, n: '1' },
+    ]);
+    expect(
+      await t.admin(
+        `select 1 from events where business_id = $1 and type = 'growth.page_improvement_proposed'`,
+        [seeded.second.businessId],
+      ),
+    ).toEqual([]);
   });
 });

@@ -49,19 +49,20 @@ describe('the weekly PostHog read', () => {
       now: SUNDAY_EVENING,
       runOn: '2026-12-14',
     });
-    expect(run).toEqual({ outcome: 'read', rows: 4 });
+    expect(run).toEqual({ outcome: 'read', rows: 5 });
     expect(posthog.requests).toEqual([
       {
         url: 'https://eu.posthog.com/api/projects/424242/endpoints/handy_growth_visits/run',
         method: 'POST',
         authorization: 'Bearer phx_test_key_not_real',
-        body: '{}',
+        body: JSON.stringify({ variables: { date_from: '2026-11-15', date_to: '2026-12-12' } }),
       },
     ]);
     const [row] = await figuresOf(seeded.first, '2026-12-14');
     expect(row).toMatchObject({ state: 'read', window_start: '2026-11-15', window_end: '2026-12-12' });
     // The two addresses of the painter page with one campaign add up (150 + 10 visitors, 180 + 20 visits);
-    // the page the website does not serve is dropped; a tag that is not a short tag and an unknown version become null.
+    // the page the website does not serve keeps its visits with no page; a source that is not one of the
+    // website's and an unknown version become null.
     expect(row!.figures).toEqual([
       {
         page: 'home',
@@ -92,6 +93,16 @@ describe('the weekly PostHog read', () => {
         visitors: 90,
         visits: 100,
         taps: { whatsapp: 4, call: 1, form: 2 },
+      },
+      {
+        page: null,
+        source: null,
+        medium: null,
+        campaign: null,
+        version: null,
+        visitors: 40,
+        visits: 50,
+        taps: { whatsapp: 0, call: 0, form: 0 },
       },
       {
         page: 'nottingham',
@@ -169,6 +180,28 @@ describe('the weekly PostHog read', () => {
     ).toBeNull();
   });
 
+  it('clears a refusal nobody was shown once a good read follows, and tells the next refusal afresh', async () => {
+    const business = seeded.second;
+    const base = (runOn: string) => ({ now: new Date(`${runOn}T05:00:00Z`), runOn });
+    await runPostHogRead(t.db, business, {
+      client: clientOn(fakePostHog({ status: 401 })),
+      ...base('2027-02-01'),
+    });
+    await runPostHogRead(t.db, business, { client: clientOn(fakePostHog({})), ...base('2027-02-08') });
+    expect(
+      await withBusiness(t.db, business, (scope) => takePostHogRefusal(scope, founder(business), MONDAY)),
+    ).toBeNull();
+    await runPostHogRead(t.db, business, {
+      client: clientOn(fakePostHog({ status: 403 })),
+      ...base('2027-02-15'),
+    });
+    const told = await withBusiness(t.db, business, (scope) =>
+      takePostHogRefusal(scope, founder(business), MONDAY),
+    );
+    // Only the newest refusal is told, with its own date, not the cleared one's.
+    expect(told).toEqual({ at: '2027-02-15T05:00:00.000Z' });
+  });
+
   it('throws on a failure that is not a refusal, so the queue tries again, and keeps nothing', async () => {
     await expect(
       runPostHogRead(t.db, seeded.first, {
@@ -189,18 +222,41 @@ describe('the PostHog client', () => {
     expect(postHogFromEnv({ POSTHOG_PERSONAL_API_KEY: 'phx_x', POSTHOG_PROJECT_ID: '../x' })).toBeNull();
   });
 
-  it('reads a missing saved Endpoint as a refusal, which a retry cannot fix', async () => {
-    await expect(postHogFromEnv(env, fakePostHog({ status: 404 }).fetchImpl)!.visits()).rejects.toMatchObject(
-      {
-        name: 'PostHogRefusedError',
-        status: 404,
-      },
-    );
+  it('does not call a missing saved Endpoint a refused key: it fails, so nobody is told a key was refused', async () => {
+    const error = await postHogFromEnv(env, fakePostHog({ status: 404 }).fetchImpl)!
+      .visits({ startDate: '2026-11-15', endDate: '2026-12-12' })
+      .catch((e: Error) => e);
+    expect(error).toBeInstanceOf(Error);
+    expect(error).not.toMatchObject({ name: 'PostHogRefusedError' });
+    expect(String((error as Error).message)).toMatch(/404/);
+  });
+
+  it('sends the key to the EU cloud’s host only: any other configured host turns the read off', () => {
+    for (const host of [
+      'https://us.posthog.com',
+      'https://attacker.example.invalid',
+      'http://eu.posthog.com',
+    ])
+      expect(postHogFromEnv({ ...env, POSTHOG_APP_HOST: host })).toBeNull();
+    expect(postHogFromEnv({ ...env, POSTHOG_APP_HOST: 'https://eu.posthog.com/' })).not.toBeNull();
+    const noHost: Record<string, string | undefined> = { ...env };
+    delete noHost.POSTHOG_APP_HOST;
+    expect(postHogFromEnv(noHost)).not.toBeNull();
+  });
+
+  it('refuses to follow a redirect, so the key is never forwarded', async () => {
+    let init: RequestInit | undefined;
+    const client = postHogFromEnv(env, async (_url, options) => {
+      init = options;
+      return Response.json({ columns: [], results: [] });
+    })!;
+    await client.visits({ startDate: '2026-11-15', endDate: '2026-12-12' }).catch(() => undefined);
+    expect(init?.redirect).toBe('error');
   });
 
   it('never puts the key in an error', async () => {
     const error = await postHogFromEnv(env, fakePostHog({ status: 503 }).fetchImpl)!
-      .visits()
+      .visits({ startDate: '2026-11-15', endDate: '2026-12-12' })
       .catch((e: Error) => e);
     expect(String((error as Error).message)).not.toContain('phx_test_key_not_real');
   });

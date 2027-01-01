@@ -26,14 +26,15 @@ import {
 } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness, type BusinessScope, type Database } from '@handy-os/db';
 import { addDays, ukDay } from '@handy-os/scheduling';
-import { and, desc, eq, isNull } from 'drizzle-orm';
+import { and, desc, eq } from 'drizzle-orm';
 
 const { posthogReads } = schema;
 
 const READER = systemActor('posthog');
-const DEFAULT_APP_HOST = 'https://eu.posthog.com';
+/** The one host the read key is ever sent to: Handy's PostHog project is on the EU cloud. */
+export const POSTHOG_APP_HOST = 'https://eu.posthog.com';
 
-/** PostHog would not let the key run the Endpoint: wrong, revoked, without the endpoint scope, or the Endpoint is not saved. Not worth a retry. */
+/** PostHog would not let the key run the Endpoint: wrong, revoked or without the endpoint scope. Not worth a retry. A missing Endpoint is not this: it is a fault to fix, so it throws and the queue tells nobody. */
 export class PostHogRefusedError extends Error {
   constructor(readonly status: number) {
     super(`PostHog refused the read key (${status})`);
@@ -42,13 +43,15 @@ export class PostHogRefusedError extends Error {
 }
 
 export interface PostHog {
-  /** The Endpoint's figures over its own last 28 days. */
-  visits(): Promise<PostHogRow[]>;
+  /** The Endpoint's figures over `window`, both days inclusive, in UK days as the record's are. */
+  visits(window: { startDate: string; endDate: string }): Promise<PostHogRow[]>;
 }
 
 /**
- * The PostHog client, or null when the key or the project is not set: the read is then off. The key never
- * leaves this file: it is not logged, stored or put in an error.
+ * The PostHog client, or null when the key or the project is not set, or when `POSTHOG_APP_HOST` names any
+ * host but the EU cloud's: the read is then off, so the bearer key is never sent anywhere else, and a
+ * redirect is an error, so it is never forwarded. The key never leaves this file: it is not logged, stored
+ * or put in an error.
  */
 export function postHogFromEnv(
   env: Readonly<Record<string, string | undefined>>,
@@ -57,22 +60,25 @@ export function postHogFromEnv(
   const key = env.POSTHOG_PERSONAL_API_KEY?.trim();
   const project = env.POSTHOG_PROJECT_ID?.trim();
   if (!key || !project || !/^\d+$/.test(project)) return null;
-  const host = (env.POSTHOG_APP_HOST?.trim() || DEFAULT_APP_HOST).replace(/\/+$/, '');
+  const host = (env.POSTHOG_APP_HOST?.trim() || POSTHOG_APP_HOST).replace(/\/+$/, '');
+  if (host !== POSTHOG_APP_HOST) return null;
   return {
-    async visits() {
+    async visits(window) {
       const response = await fetchImpl(`${host}/api/projects/${project}/endpoints/${POSTHOG_ENDPOINT}/run`, {
         method: 'POST',
         headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
-        body: '{}',
+        redirect: 'error',
+        // The Endpoint's query reads these two UK days, so its visits cover the days the record's jobs do.
+        body: JSON.stringify({ variables: { date_from: window.startDate, date_to: window.endDate } }),
       });
-      if ([401, 403, 404].includes(response.status)) throw new PostHogRefusedError(response.status);
+      if ([401, 403].includes(response.status)) throw new PostHogRefusedError(response.status);
       if (!response.ok) throw new Error(`PostHog answered ${response.status}`);
       return parsePostHogEndpoint(await response.json());
     },
   };
 }
 
-/** The 28 days a read covers when it runs on `now`: the Endpoint's own window, ending the day before. */
+/** The 28 UK days a read covers when it runs on `now`, ending the day before; the record's jobs are counted over the same days. */
 export function postHogWindow(now: Date): { startDate: string; endDate: string } {
   const endDate = addDays(ukDay(now), -1);
   return { startDate: addDays(endDate, -(POSTHOG_DAYS - 1)), endDate };
@@ -107,7 +113,7 @@ export async function runPostHogRead(
   let figures: PostHogRow[] = [];
   let refused = false;
   try {
-    figures = PostHogFigures.parse(await client.visits());
+    figures = PostHogFigures.parse(await client.visits(window));
   } catch (error) {
     if (!(error instanceof PostHogRefusedError)) throw error;
     refused = true;
@@ -196,6 +202,7 @@ export async function latestVisits(
 ): Promise<GrowthVisits | null> {
   const [row] = await scope.tx
     .select({
+      runOn: posthogReads.runOn,
       windowStart: posthogReads.windowStart,
       windowEnd: posthogReads.windowEnd,
       figures: posthogReads.figures,
@@ -208,6 +215,7 @@ export async function latestVisits(
   const figures = PostHogFigures.parse(row.figures);
   const counts = await countsOf(row);
   return {
+    runOn: row.runOn,
     windowStart: row.windowStart,
     windowEnd: row.windowEnd,
     byPage: groupVisits(figures, (r) => r.page, counts.page),
@@ -221,7 +229,8 @@ export async function latestVisits(
 
 /**
  * Whether PostHog refused the key and the founder has not been told: returns when it was, and marks it told
- * in the same transaction, so a second look finds nothing.
+ * in the same transaction, so a second look finds nothing. Only the newest read counts: a refusal a good
+ * read has come after is cleared, never told late, and one that follows a told refusal was told with it.
  */
 export async function takePostHogRefusal(
   scope: BusinessScope,
@@ -229,33 +238,28 @@ export async function takePostHogRefusal(
   now: Date,
 ): Promise<{ at: string } | null> {
   const [latest] = await scope.tx
-    .select({ state: posthogReads.state })
+    .select({
+      id: posthogReads.id,
+      state: posthogReads.state,
+      shownAt: posthogReads.shownAt,
+      createdAt: posthogReads.createdAt,
+    })
     .from(posthogReads)
     .where(eq(posthogReads.businessId, scope.businessId))
     .orderBy(desc(posthogReads.runOn))
     .limit(1);
-  // A good read since the refusal means the key works again: there is nothing to tell.
-  if (latest?.state !== 'refused') return null;
-  const rows = await scope.tx
+  if (latest?.state !== 'refused' || latest.shownAt !== null) return null;
+  await scope.tx
     .update(posthogReads)
     .set({ shownAt: now })
-    .where(
-      and(
-        eq(posthogReads.businessId, scope.businessId),
-        eq(posthogReads.state, 'refused'),
-        isNull(posthogReads.shownAt),
-      ),
-    )
-    .returning({ id: posthogReads.id, at: posthogReads.createdAt });
-  for (const row of rows)
-    await appendEvent(scope, {
-      type: 'posthog.refusal_shown',
-      actor: by,
-      subjectId: row.id,
-      payload: {},
-      idempotencyKey: `posthog.refusal_shown:${row.id}`,
-      occurredAt: now,
-    });
-  const newest = rows.map((row) => row.at.getTime()).sort((a, b) => b - a)[0];
-  return newest === undefined ? null : { at: new Date(newest).toISOString() };
+    .where(and(eq(posthogReads.businessId, scope.businessId), eq(posthogReads.id, latest.id)));
+  await appendEvent(scope, {
+    type: 'posthog.refusal_shown',
+    actor: by,
+    subjectId: latest.id,
+    payload: {},
+    idempotencyKey: `posthog.refusal_shown:${latest.id}`,
+    occurredAt: now,
+  });
+  return { at: latest.createdAt.toISOString() };
 }

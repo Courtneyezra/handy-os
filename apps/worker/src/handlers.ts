@@ -205,6 +205,8 @@ export interface HandlerDependencies {
   searchConsole?: SearchConsole | null;
   /** The PostHog client the weekly visits read runs through. Null with no key, and always on staging: nothing is read. */
   postHog?: PostHog | null;
+  /** The one business the PostHog key belongs to: a queue job for any other business reads nothing. */
+  postHogBusinessId?: string;
 }
 
 export function queueHandlers({
@@ -232,6 +234,7 @@ export function queueHandlers({
   screwfix = null,
   searchConsole = null,
   postHog = null,
+  postHogBusinessId,
 }: HandlerDependencies): QueueHandlers {
   return {
     'lead.nudges.start': async (work, now) => {
@@ -897,7 +900,7 @@ export function queueHandlers({
       );
     },
     'growth.posthog': async (work, now) => {
-      if (!postHog) return { outcome: 'skipped' as const };
+      if (!postHog || work.businessId !== postHogBusinessId) return { outcome: 'skipped' as const };
       return runPostHogRead(
         db,
         { businessId: work.businessId },

@@ -54,8 +54,16 @@ import {
   WEBSITE_SERVICE_SLUGS,
   websiteCampaignKey,
   websitePageKey,
+  WEBSITE_SUBURB_SLUGS,
 } from '@handy-os/contracts';
-import { schema, withBusiness, writeSetting, type BusinessScope, type Database } from '@handy-os/db';
+import {
+  appendEvent,
+  schema,
+  withBusiness,
+  writeSetting,
+  type BusinessScope,
+  type Database,
+} from '@handy-os/db';
 import { readGrowthDecisions, readOffers, readServiceAreas } from '@handy-os/desk';
 import { lockOffers } from '@handy-os/quoting';
 import {
@@ -78,7 +86,7 @@ import {
   saveGrowthDraft,
 } from './growth-drafts';
 
-const { events, growthDrafts, jobs, settings } = schema;
+const { events, growthDrafts, jobs, posthogReads, settings } = schema;
 
 const DAY_MS = 86_400_000;
 export const GROWTH_DRAFTING_SETTING = 'growth.drafting';
@@ -624,14 +632,16 @@ type GrowthImprove = { page: string; visits: number; enquiries: number };
  * decides it from counts alone: a page people reach and do not ask from is worth improving before another
  * page in its city is written.
  */
-export function pagesToImprove(read: GrowthRead): GrowthImprove[] {
-  return (read.visits?.byPage ?? [])
+export function pagesToImprove(read: GrowthRead, runOn: string): GrowthImprove[] {
+  // Only the read made for this week's run counts: an older one is not this week's traffic.
+  if (read.visits?.runOn !== runOn) return [];
+  return read.visits.byPage
     .filter(
       (group) =>
         group.visits >= GROWTH_IMPROVE_MIN_VISITS &&
         group.enquiries * 100 < GROWTH_IMPROVE_ENQUIRIES_PER_100 * group.visits &&
-        websitePageKey(`/${group.group}`) !== null &&
-        group.group !== 'home',
+        // A city's own page or one beneath it: the only pages a city rule can be about.
+        Object.hasOwn(WEBSITE_SUBURB_SLUGS, group.group.split('/')[0]!),
     )
     .map((group) => ({ page: group.group, visits: group.visits, enquiries: group.enquiries }));
 }
@@ -716,7 +726,7 @@ async function planGrowthWeek(
   else if (places <= 0) plan.skipped.push('page: three drafts already wait for the founder');
   else {
     // Code decides first: a city with a page people visit and do not ask from is improved before it gets another page.
-    plan.improve = pagesToImprove(read);
+    plan.improve = pagesToImprove(read, runOn);
     const improving = new Set(plan.improve.map((item) => item.page.split('/')[0]!));
     for (const item of plan.improve)
       plan.skipped.push(
@@ -855,6 +865,8 @@ export async function runGrowthWeek(
     // The growth lock fences the switch and the other growth writes. Nothing is held while the model words them.
     await lockGrowth(scope);
     await input.assertCurrent?.(scope);
+    // The proposal is kept on the record, so it is not lost with the report.
+    if (plan.improve.length) await recordImprovements(scope, plan.improve, runOn, now);
     const report: GrowthWeekReport = {
       status: 'ran',
       drafted: [],
@@ -927,6 +939,34 @@ export async function runGrowthWeek(
     }
     return report;
   });
+}
+
+async function recordImprovements(
+  scope: BusinessScope,
+  improve: readonly GrowthImprove[],
+  runOn: string,
+  now: Date,
+) {
+  const [read] = await scope.tx
+    .select({ id: posthogReads.id })
+    .from(posthogReads)
+    .where(
+      and(
+        eq(posthogReads.businessId, scope.businessId),
+        eq(posthogReads.runOn, runOn),
+        eq(posthogReads.state, 'read'),
+      ),
+    );
+  if (!read) return;
+  for (const item of improve)
+    await appendEvent(scope, {
+      type: 'growth.page_improvement_proposed',
+      actor: GROWTH_AGENT,
+      subjectId: read.id,
+      payload: { page: item.page, visits: item.visits, enquiries: item.enquiries },
+      idempotencyKey: `growth.page_improvement_proposed:${runOn}:${item.page}`,
+      occurredAt: now,
+    });
 }
 
 async function save(

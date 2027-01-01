@@ -1543,6 +1543,16 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({}),
   },
+  /** The growth skill proposed improving a page (many visits, few enquiries) before drafting a new one in its city. */
+  'growth.page_improvement_proposed': {
+    subject: 'posthog_reads',
+    version: 1,
+    payload: z.strictObject({
+      page: z.string().min(1).max(200),
+      visits: z.number().int().min(0),
+      enquiries: z.number().int().min(0),
+    }),
+  },
   /** A growth draft nobody answered for the lapse period was closed. */
   'growth_draft.lapsed': {
     subject: 'growth_drafts',

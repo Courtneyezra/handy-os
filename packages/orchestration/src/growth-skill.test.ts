@@ -263,7 +263,12 @@ describe('the growth skill’s weekly run', () => {
   it('drafts nothing and asks the drafter nothing while growth.drafting is off, and drafts once it is on', async () => {
     const { drafter, calls } = scripted();
     expect(await inFirst(growthDraftingOn)).toBe(false);
-    expect(await run(seeded.first, drafter)).toEqual({ status: 'off', drafted: [], skipped: [] });
+    expect(await run(seeded.first, drafter)).toEqual({
+      status: 'off',
+      drafted: [],
+      improve: [],
+      skipped: [],
+    });
     expect(calls.page).toHaveLength(0);
     expect(calls.offer).toHaveLength(0);
     expect(await draftRows(seeded.first)).toEqual([]);

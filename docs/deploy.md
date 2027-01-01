@@ -1065,16 +1065,17 @@ The growth skill reads the week's visits from PostHog beside paid jobs (HAO-2145
 [the orchestration guide](../packages/orchestration/README.md#the-growth-skills-weekly-run-growth-skillts)). The read is
 off until the key and the project are set on the **worker only**; the API never has them. Staging never reads, whatever it holds.
 
-| Variable                   | What it is                                                                                                                                            |
-| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `POSTHOG_PERSONAL_API_KEY` | A personal API key with the `endpoint:read` scope alone, limited to Handy's project. The Query read scope cannot run an Endpoint. Secret.             |
-| `POSTHOG_PROJECT_ID`       | The project's number, as it appears in its address.                                                                                                   |
-| `POSTHOG_APP_HOST`         | The cloud region's app host, `https://eu.posthog.com` (the default) or `https://us.posthog.com`; never the `i.posthog.com` host the website sends to. |
+| Variable                   | What it is                                                                                                                                |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `POSTHOG_PERSONAL_API_KEY` | A personal API key with the `endpoint:read` scope alone, limited to Handy's project. The Query read scope cannot run an Endpoint. Secret. |
+| `POSTHOG_PROJECT_ID`       | The project's number, as it appears in its address.                                                                                       |
 
+The key is only ever sent to `https://eu.posthog.com`, the cloud Handy's project is on; leave `POSTHOG_APP_HOST` unset (any other host turns the read off).
 Save the SQL Endpoint `handy_growth_visits` in the project first: one row per landing page (`$entry_pathname`),
-`utm_source`, `utm_medium`, `utm_campaign` and `page_test_version` over the last 28 days ending yesterday, with columns
+`utm_source`, `utm_medium`, `utm_campaign` and `page_test_version` over the UK days from `{variables.date_from}` to
+`{variables.date_to}` inclusive (both string variables, `YYYY-MM-DD`), with columns
 `page_path`, `utm_source`, `utm_medium`, `utm_campaign`, `page_test_version`, `visitors`, `visits`, `taps_whatsapp`,
-`taps_call` and `taps_form`, and no variables. Set the three variables on the production worker alone with
+`taps_call` and `taps_form`; every column is needed. Set the two variables on the production worker alone with
 `railway variables` (a production variable needs a person's yes). When PostHog refuses the key the founder's panel says so
 once; nothing else changes.
 

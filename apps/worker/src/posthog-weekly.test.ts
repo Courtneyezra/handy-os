@@ -89,10 +89,18 @@ describe('the PostHog read on the worker', () => {
   it('reads PostHog for the business that was asked and for no other', async () => {
     const posthog = fakePostHog({});
     const parts = workerComposition(t.db, config(seeded.first.businessId, false), posthog.fetchImpl, env);
-    expect(await run(parts, seeded.first, '2026-12-14')).toEqual({ outcome: 'read', rows: 4 });
+    expect(await run(parts, seeded.first, '2026-12-14')).toEqual({ outcome: 'read', rows: 5 });
     expect(await reads(seeded.first)).toEqual([{ run_on: '2026-12-14', state: 'read' }]);
     expect(await reads(seeded.second)).toEqual([]);
     expect(posthog.requests).toHaveLength(1);
+  });
+
+  it('reads nothing for a queue job of another business than the one the key belongs to', async () => {
+    const posthog = fakePostHog({});
+    const parts = workerComposition(t.db, config(seeded.first.businessId, false), posthog.fetchImpl, env);
+    expect(await run(parts, seeded.second, '2026-12-14')).toEqual({ outcome: 'skipped' });
+    expect(posthog.requests).toEqual([]);
+    expect(await reads(seeded.second)).toEqual([]);
   });
 
   it('reads nothing on staging, with the key set', async () => {

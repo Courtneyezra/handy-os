@@ -690,6 +690,18 @@ export const SURFACES: Record<string, Shot[]> = {
   // The growth drafts panel alone, so its pictures can be retaken without the rest of the founder's screens.
   'founder-growth': [
     { ...GROWTH_DRAFT_SHOT, name: 'growth-drafts-open' } as Shot,
+    // PostHog refused the weekly visits key: the panel says so once, above the waiting draft.
+    {
+      ...GROWTH_DRAFT_SHOT,
+      name: 'growth-drafts-posthog-refused',
+      answers: {
+        ...GROWTH_DRAFT_SHOT.answers,
+        [API_ROUTES.growthDrafts.path]: GrowthDraftsView.parse({
+          ...GROWTH_PAGE_DRAFTS,
+          postHogRefused: { at: '2026-12-14T05:00:00.000Z' },
+        }),
+      },
+    } as Shot,
     {
       ...GROWTH_DRAFT_SHOT,
       name: 'growth-drafts-previewed',
