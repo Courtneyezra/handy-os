@@ -27,6 +27,7 @@ import {
   sendWaitingNotice,
   tellCustomerOfNewHandyman,
   type BridgeDeps,
+  type CustomerMediaDeps,
   type GateDeps,
   type Providers,
   type PushProvider,
@@ -132,6 +133,7 @@ import {
   priceVisitFinding,
 } from './home-visit-findings';
 import { readRoomClip } from './home-visit-room';
+import { readReturnedPaper } from './team-paper';
 import { askStopResume } from './stop-resume-check';
 import { sendGreetingFollowUp } from './greeting-follow-up';
 import { mediaReviewDue } from './media-review';
@@ -177,8 +179,10 @@ export interface HandlerDependencies {
   growthDrafter?: GrowthDrafter;
   /** The time the growth week reads once it holds the diary locks. Absent, the real clock. */
   clock?: () => Date;
-  /** The photo description route, for extra work a handyman photographed. */
+  /** The photo description route, for extra work a handyman photographed and a paper he sent back. */
   describeMedia?: FoundWorkDeps['describe'];
+  /** The provider his photos are copied from and the store they are kept in. Absent, a paper he sent back waits. */
+  customerMedia?: CustomerMediaDeps;
   /**
    * Writes the quote message to the framework for the queued send (`quoteMessageComposer` in
    * @handy-os/agents), the same composer as every other delivery. Absent, the short fixed message goes.
@@ -212,6 +216,7 @@ export function queueHandlers({
   completionEvidence,
   quoteAgent,
   describeMedia,
+  customerMedia,
   callSummaries,
   quoteFollowUps,
   growthDrafter,
@@ -573,6 +578,16 @@ export function queueHandlers({
       if (outcome === 'retry' || outcome === 'exhausted')
         throw new Error(`the weekly question's thanks have not gone (${outcome})`);
       return outcome;
+    },
+    'team.paper_returned': (work, now) => {
+      const gate = comms ?? (providers ? { providers } : null);
+      if (!gate || !customerMedia || !describeMedia)
+        throw new Error('the reading of a paper a handyman sent back is not configured');
+      return readReturnedPaper(db, { businessId: work.businessId }, work.payload, now, {
+        gate,
+        media: customerMedia,
+        describe: describeMedia,
+      });
     },
     'booking.reminder_run': (work, now) =>
       runBookingReminders(db, { businessId: work.businessId }, work.payload.day, now),

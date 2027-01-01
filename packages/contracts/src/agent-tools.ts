@@ -66,6 +66,8 @@ export const AGENT_TOOLS = [
   'ask_for_paperwork',
   'score_handyman',
   'give_feedback',
+  // It reads a paper he sends back after an ask, and takes a renewed insurance certificate onto his file.
+  'take_returned_paper',
 ] as const;
 export type AgentTool = (typeof AGENT_TOOLS)[number];
 
@@ -172,6 +174,7 @@ export const LAUNCH_AUTONOMY = {
   ask_for_paperwork: 'approve',
   score_handyman: 'approve',
   give_feedback: 'approve',
+  take_returned_paper: 'approve',
 } as const satisfies Record<string, AutonomyLevel>;
 export type LadderAction = keyof typeof LAUNCH_AUTONOMY;
 

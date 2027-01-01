@@ -531,8 +531,9 @@ Proved in `apps/worker/src/tenant-repair.test.ts` (the night make-safe describe)
 
 ## Gas Safe cards (`gas-card.ts`)
 
-A handyman sends their licence number and both sides of their card from the app's Me tab. Ben gets one queue
-card per card sent, looks the number up on Gas Safe Register (it has no API) and records the registration's
+A handyman sends their licence number and both sides of their card from the app's Me tab, or, once the team
+skill has asked for it, as two photos on WhatsApp (`sendGasCardFromPhotos`, with the number read off the front;
+`team-paper.ts` and the worker's `src/team-paper.test.ts`). Ben gets one queue card per card sent, looks the number up on Gas Safe Register (it has no API) and records the registration's
 end date, each kind of gas work with its own end date, that insurance covers gas work and that the engineer is
 listed under Handy's registration. A card Ben checked is the only source of the `gas_safe` accreditation and
 of the kinds of gas work (`gasWorkOn` in `@handy-os/scheduling`); `gas_safe` typed on a profile counts for

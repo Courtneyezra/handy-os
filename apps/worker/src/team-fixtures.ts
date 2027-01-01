@@ -1,13 +1,18 @@
 /**
  * The seeded handyman's record as the team skill's tests and signed journeys set it up: his open
- * WhatsApp window, the day his insurance ends, jobs he completed with the customer's sign-off, and
- * complaints passed to him. `now` is the test's clock, read each time so a journey can move it.
+ * WhatsApp window, the day his insurance ends, jobs he completed with the customer's sign-off,
+ * complaints passed to him, and photos he sends back. `now` is the test's clock, read each time so a
+ * journey can move it.
  */
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { receiveMessage } from '@handy-os/comms';
 import { partyActor, systemActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import type { SeededBusiness, TestDatabase } from '@handy-os/db/testing';
+import { JOURNEY_MEDIA_DIR } from '@handy-os/evals';
+import { memoryObjectStore } from '@handy-os/money';
 import { eq } from 'drizzle-orm';
 
 const BY = systemActor('test');
@@ -120,5 +125,51 @@ export function teamFixtures(t: TestDatabase, business: SeededBusiness, now: () 
     );
   }
 
-  return { handymanWrites, insuredUntil, completed, complaintPassed };
+  /**
+   * The handyman sends `count` photos on WhatsApp at `at`, as one message. The provider answers each with
+   * one of `PAPER_PHOTOS`; what is read off it is the test's scripted reading. Answers the message's turn.
+   */
+  async function handymanSendsPhotos(count: number, at: Date = now()): Promise<string> {
+    const received = await receiveMessage(
+      t.db,
+      business,
+      {
+        channel: 'whatsapp',
+        from: `whatsapp:${business.contractorPhone}`,
+        to: `whatsapp:${business.businessPhone}`,
+        body: '',
+        media: Array.from({ length: count }, () => ({
+          contentType: 'image/png',
+          ref: `twilio/messages/MM${randomUUID().replaceAll('-', '')}/media/ME1`,
+        })),
+        profileName: null,
+        providerMessageId: `SM${randomUUID().replaceAll('-', '')}`,
+      },
+      { now: () => at },
+    );
+    if (received.outcome !== 'recorded') throw new Error(`his photos were ${received.outcome}`);
+    return received.turnId;
+  }
+
+  return { handymanWrites, handymanSendsPhotos, insuredUntil, completed, complaintPassed };
 }
+
+const drawing = (file: string) => ({
+  bytes: new Uint8Array(readFileSync(join(JOURNEY_MEDIA_DIR, file))),
+  contentType: 'image/png',
+});
+
+/**
+ * Free-licence drawings (packages/evals/journeys/media/README.md), which the provider answers his photos
+ * with in turn: the two sides of a card he sends are two different photos, as they would be.
+ */
+const PAPER_PHOTOS = [drawing('gas-record.png'), drawing('hole-in-wall.png')] as const;
+
+/** Where his photos are copied from and kept. */
+export const paperMedia = () => {
+  let read = 0;
+  return {
+    store: memoryObjectStore({ durability: 'stored' }),
+    provider: { read: async () => PAPER_PHOTOS[read++ % PAPER_PHOTOS.length]! },
+  };
+};

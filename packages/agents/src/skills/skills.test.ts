@@ -83,7 +83,7 @@ describe('the skill folders', () => {
     });
   });
 
-  it('register the team skill as the clock-woken skill with no stage and no card, its four tools at approve', () => {
+  it('register the team skill as the skill with no stage and no card, its five tools at approve', () => {
     expect(SKILL_STAGES.team).toEqual([]);
     expect(SKILLS.team).toMatchObject({
       piece: 6,
@@ -95,6 +95,7 @@ describe('the skill folders', () => {
         ask_for_paperwork: 'approve',
         score_handyman: 'approve',
         give_feedback: 'approve',
+        take_returned_paper: 'approve',
       },
     });
   });
