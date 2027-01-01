@@ -45,6 +45,7 @@ import {
   prospectEmail,
   readOutreachEnabled,
   readOutreachFacts,
+  recordOutreachDecision,
   startProspect,
 } from '@handy-os/orchestration';
 import { and, eq, gte, sql } from 'drizzle-orm';
@@ -128,12 +129,28 @@ async function message(
   now: Date,
 ): Promise<Acted> {
   const ready = await withBusiness(db, context, async (scope) => {
-    if (!(await standing(scope, 'message_prospect'))) return null;
+    if (!(await standing(scope, 'message_prospect'))) {
+      await recordOutreachDecision(scope, {
+        partyId,
+        decision: 'message_withheld',
+        step: number,
+        by: OUTREACH_ACTOR,
+        at: now,
+      });
+      return null;
+    }
     const email = await prospectEmail(scope, partyId);
     if (!email) {
       await closeFile(scope, partyId, 'not_contactable', now);
       return 'closed' as const;
     }
+    await recordOutreachDecision(scope, {
+      partyId,
+      decision: 'message_approved',
+      step: number,
+      by: OUTREACH_ACTOR,
+      at: now,
+    });
     return {
       firstName: await firstNameOf(scope, partyId),
       preparedThrough: await customerInputSequence(scope, partyId),

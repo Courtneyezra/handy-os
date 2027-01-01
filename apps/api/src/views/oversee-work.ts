@@ -17,6 +17,7 @@ import {
 import { schema, type BusinessScope } from '@handy-os/db';
 import { readCommitments, type Commitment } from '@handy-os/orchestration';
 import { and, desc, eq, inArray } from 'drizzle-orm';
+import { outreachRunItem } from './oversee-outreach';
 
 const { jobs, objectives, parties, properties, conversations, turns } = schema;
 
@@ -342,6 +343,8 @@ export async function overseeWork(scope: BusinessScope): Promise<OverseeWork> {
     });
   }
 
+  const run = await outreachRunItem(scope);
+  if (run) items.push(run);
   items.sort((a, b) => b.lastUpdate.localeCompare(a.lastUpdate));
   const live = items.filter((i) => i.state !== 'done' && i.state !== 'stopped');
   const work = {

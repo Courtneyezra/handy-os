@@ -9,6 +9,7 @@ import {
 import { PillButton } from '@handy-os/ui';
 import { useEffect, useState } from 'react';
 import { Link } from 'wouter';
+import { OutreachRecord } from './OutreachRecord';
 import './desk.css';
 
 export const WORK_PAGE_SIZE = 8;
@@ -85,7 +86,7 @@ function Detail({ item, onBack }: { item: OverseeWorkItem; onBack: () => void })
       <div className="r15d-head">
         <div>
           <div className="bk-eyebrow">
-            {item.kind === 'job' ? 'Job' : item.kind === 'chat' ? 'Conversation' : 'Home visit'}
+            {{ job: 'Job', chat: 'Conversation', visit: 'Home visit', outreach: 'Outreach' }[item.kind]}
           </div>
           <h2 className="bk-title">
             {item.kind === 'job' ? <Link href={`/jobs/${item.id}`}>{item.title}</Link> : item.title}
@@ -104,6 +105,7 @@ function Detail({ item, onBack }: { item: OverseeWorkItem; onBack: () => void })
           </div>
         ))}
       </dl>
+      {item.kind === 'outreach' ? <OutreachRecord /> : null}
       {item.lead ? (
         <div aria-label="Lead overview">
           <ol className="r15d-ow-stages" aria-label="Stage overview">
