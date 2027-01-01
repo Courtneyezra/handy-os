@@ -132,6 +132,7 @@ import {
   CommitmentMovedPayload,
   CommitmentOpenedPayload,
 } from './commitments';
+import { EffectIntentMovedPayload, EffectIntentRecordedPayload } from './effects';
 import { GROWTH_DRAFT_KINDS } from './growth-drafts';
 import { OUTREACH_CLOSE_REASONS, OUTREACH_DECISIONS, OUTREACH_KINDS } from './outreach';
 import { SEARCH_CONSOLE_STATES } from './search-console';
@@ -256,6 +257,7 @@ export const DOMAIN_TABLES = [
   'supplier_order_lines',
   'handyman_abilities',
   'commitments',
+  'effect_intents',
 ] as const;
 export type DomainTable = (typeof DOMAIN_TABLES)[number];
 
@@ -1003,6 +1005,12 @@ export const EVENT_REGISTRY = {
   'commitment.acknowledged': { subject: 'commitments', version: 1, payload: CommitmentAcknowledgedPayload },
   'commitment.revised': { subject: 'commitments', version: 1, payload: CommitmentRevisedPayload },
   'commitment.closed': { subject: 'commitments', version: 1, payload: CommitmentClosedPayload },
+  /**
+   * The effect key (`effect_intents`, @handy-os/db `recordEffect`): one outside effect, a message, a charge
+   * or a refund, recorded before it is sent and moved as the provider answers. Ids and states only.
+   */
+  'effect_intent.recorded': { subject: 'effect_intents', version: 1, payload: EffectIntentRecordedPayload },
+  'effect_intent.moved': { subject: 'effect_intents', version: 1, payload: EffectIntentMovedPayload },
   'contractor.profile_set': {
     subject: 'contractor_profiles',
     version: 1,

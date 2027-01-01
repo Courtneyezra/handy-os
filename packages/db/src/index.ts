@@ -19,6 +19,19 @@ export {
 } from './client';
 export { uuidOfKey } from './key-uuid';
 export { appendEvent, DuplicateEventError, InvalidEventError, type RecordedEvent } from './events';
+export {
+  claimEffect,
+  EFFECT_STALE_MS,
+  EffectKeyError,
+  holdStaleEffects,
+  holdStaleEffect,
+  readEffect,
+  recordEffect,
+  settleEffect,
+  type EffectInput,
+  type EffectIntent,
+  type EffectOutcome,
+} from './effect-intents';
 export { EVENT_CHANNEL, parseNotice, type LiveNotice } from './live-notice';
 export {
   DEFAULT_MAX_ATTEMPTS,

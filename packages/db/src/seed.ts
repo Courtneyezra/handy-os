@@ -897,6 +897,28 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       { jobId },
     );
 
+    // A message the provider confirmed, under the key it was recorded with before it was asked.
+    const effectId = randomUUID();
+    await tx.insert(s.effectIntents).values({
+      id: effectId,
+      businessId,
+      effectKey: `message:seed:${effectId}:whatsapp:0`,
+      kind: 'message',
+      operation: 'agent.desk',
+      subjectRef: `turn:${effectId}`,
+      provider: 'whatsapp',
+      state: 'confirmed',
+      submissions: 1,
+      providerReference: 'SM_seed',
+      localReceipt: 'reply:SM_seed',
+    });
+    await record(
+      'effect_intent.recorded',
+      effectId,
+      { kind: 'message', operation: 'agent.desk', amountPence: null },
+      { jobId },
+    );
+
     // An erasure carried out for someone who wrote once and asked to be forgotten. Their party row
     // stays (nothing is deleted) with the name gone; the request is the record that it was done.
     const erasedPartyId = randomUUID();

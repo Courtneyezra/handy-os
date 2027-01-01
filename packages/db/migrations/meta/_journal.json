@@ -1373,6 +1373,20 @@
       "when": 1798654227252,
       "tag": "0195_guard_commitments",
       "breakpoints": true
+    },
+    {
+      "idx": 196,
+      "version": "7",
+      "when": 1798747791559,
+      "tag": "0196_effect_intents",
+      "breakpoints": true
+    },
+    {
+      "idx": 197,
+      "version": "7",
+      "when": 1798747802496,
+      "tag": "0197_guard_effect_intents",
+      "breakpoints": true
     }
   ]
 }
