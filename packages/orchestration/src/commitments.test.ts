@@ -22,9 +22,10 @@ import {
   type SeededBusinesses,
   type TestDatabase,
 } from '@handy-os/db/testing';
+import { closeCommitment } from './commitments';
+import * as orchestration from './index';
 import {
   acknowledgeCommitment,
-  closeCommitment,
   CommitmentRuleError,
   holdCommitment,
   moveCommitment,
@@ -221,6 +222,11 @@ describe('the commitment record', () => {
     await expect(
       first((scope) => holdCommitment(scope, { commitmentId, holder: 'rules', at: minutes(41) })),
     ).rejects.toThrow(/closed/);
+  });
+
+  it('offers no app or other package a way to close a commitment but the writer of the record that closed it', () => {
+    expect(orchestration).not.toHaveProperty('closeCommitment');
+    expect(orchestration).toHaveProperty('syncCommitments');
   });
 
   it('a business never reads or changes another business’s commitments', async () => {

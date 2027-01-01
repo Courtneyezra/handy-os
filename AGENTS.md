@@ -60,7 +60,7 @@ Each of these happens in exactly one place. Do not add a second.
 
 - **One event path**: `appendEvent` in `packages/db`. A row change and its typed event in one `withBusiness` transaction. Enforced by the database.
 - **One business scope**: `withBusiness` in `packages/db`. One transaction, one business. Enforced by the database.
-- **One permission check**: `can` in `packages/identity`, over the role table in `packages/contracts`. Built.
+- **One permission check**: `can` in `packages/identity`, over the role table in `packages/contracts`, and over scoped grants (`access_grants`) for one operation on one subject. Built; issuing a grant is switched off (`identity.scoped_grants`).
 - **One gate**: `sendMessage` in `packages/comms`. A message leaves only through it. Enforced by the lint.
 - **One price writer**: `packages/quoting`'s `price-writer.ts`. Enforced by the lint.
 - **One resolver**: `dayCapacity` and `capacityOverDays` in `packages/scheduling`. Built.

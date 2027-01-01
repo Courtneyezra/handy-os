@@ -574,9 +574,11 @@ export {
   withdrawSupplierOrders,
 } from './supplier-orders';
 
+// `closeCommitment` stays inside the package: a commitment closes only through the writer of the record
+// that closed it (`syncCommitments` for a card), so no app or other package can close one on evidence that
+// writer never checked.
 export {
   acknowledgeCommitment,
-  closeCommitment,
   CommitmentRuleError,
   COMMITMENTS_ACTOR,
   holdCommitment,

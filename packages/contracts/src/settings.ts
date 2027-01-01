@@ -205,6 +205,8 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
   // Off until the business switches it on: the outreach skill writes to people who have not written to us.
   'outreach.enabled': flag('orchestration'),
   'compliance.marketing_requires_consent': flag('identity'),
+  // Off until every running build reads scoped grants: no grant is issued while it is off.
+  'identity.scoped_grants': flag('identity'),
   'compliance.retention_enabled': flag('compliance'),
   'compliance.privacy_contact': value('compliance'),
   ...Object.fromEntries(

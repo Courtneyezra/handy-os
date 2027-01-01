@@ -1,0 +1,80 @@
+{
+  "id": "r15-u08-ordinary",
+  "title": "U08-ordinary - Ada accepts in her ten minutes, the tenant is told she is coming, and she makes the home safe",
+  "kind": "regression",
+  "tags": ["night", "make-safe"],
+  "fixture": "night-make-safe",
+  "persona": {
+    "name": "Maya Example",
+    "about": "An invented tenant reporting a danger-now emergency late on a weeknight. Their landlord, an invented person, is on Handy's landlord plan with this home, and the founder has set the emergency rate."
+  },
+  "stages": [
+    {
+      "id": "taken",
+      "title": "Ada accepts",
+      "beats": [
+        {
+          "do": "night_report",
+          "checkpoints": [
+            {
+              "id": "ada-asked",
+              "title": "Ada is asked",
+              "nightVisit": "offered",
+              "askedNow": "Ada",
+              "alerted": ["Ada"]
+            }
+          ]
+        },
+        {
+          "do": "night_accept",
+          "handyman": "Ada",
+          "arriveInMinutes": 30,
+          "checkpoints": [
+            {
+              "id": "tenant-told",
+              "title": "The card is charged once and the tenant is told Ada is coming and when: thirty minutes after she accepts",
+              "nightVisit": "accepted",
+              "chargedPence": 9000,
+              "replied": true,
+              "says": ["Ada", "expects to arrive at 11:03pm"],
+              "notAlerted": ["Bo"]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "safe",
+      "title": "Ada reaches the home and makes it safe",
+      "beats": [
+        {
+          "do": "night_reach",
+          "handyman": "Ada",
+          "checkpoints": [
+            {
+              "id": "reached",
+              "title": "The visit shows Ada at the home",
+              "nightVisit": "reached"
+            }
+          ]
+        },
+        {
+          "do": "night_safe",
+          "handyman": "Ada",
+          "checkpoints": [
+            {
+              "id": "made-safe",
+              "title": "The tenant is told the home is safe and the photos are on the home's record",
+              "nightVisit": "safe",
+              "replied": true,
+              "says": ["has made your home safe"],
+              "recordedOnJob": true,
+              "chargedPence": 9000
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "note": "Revision 15's case, played on main's night visit through the worker. Who owns the report while nobody has taken it (the night duty) waits for the captain's rule and its own change, which adds its checkpoints here."
+}
