@@ -426,6 +426,7 @@ export {
   type PicksHandyman,
 } from './picks';
 export { dayOnOffer, paidDayPicker, PaidDayUnavailableError, pickPaidDay } from './paid-day';
+export { paidDayAskDied } from './booking-paid-day';
 export { doorYesWait, earlyStartYesNeeded, runDoorWait } from './door-yes';
 export { earlyStartFor, recordEarlyStartRequest, type EarlyStartRecorded } from './early-start';
 export { answerGap, gapAskWords, lapseGap, offerGap, sendGapAsk } from './gaps';

@@ -571,6 +571,14 @@ export const QUEUE_REGISTRY = {
     payload: z.strictObject({ jobId: id, checkoutId: id, raised: z.literal(true).optional() }),
   },
   /**
+   * A paid job left with no day (rule B15): the booking skill's ask for her to pick one. `visit` is the
+   * booking whose day she lost (`visitOf`), so work for one lost day never speaks for a later one. Its
+   * handler sends nothing: a job still waiting on that lost day is Ben's `paid_without_date` card.
+   */
+  'booking.paid_day_ask': { payload: z.strictObject({ jobId: id, visit: z.string().min(1).max(64) }) },
+  /** A day after that ask: a job still waiting on the same lost day is Ben's card. */
+  'booking.paid_day_fallback': { payload: z.strictObject({ jobId: id, visit: z.string().min(1).max(64) }) },
+  /**
    * The evening's reminders for the visits on `day`, due the day before. It queues a
    * `booking.reminder` for each booking confirmed for that day, and the following day's run.
    */
