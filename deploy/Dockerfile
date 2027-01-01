@@ -39,6 +39,10 @@ ARG VITE_POSTHOG_KEY
 ENV VITE_POSTHOG_KEY=$VITE_POSTHOG_KEY
 ARG VITE_POSTHOG_HOST
 ENV VITE_POSTHOG_HOST=$VITE_POSTHOG_HOST
+# Only the live build counts: production sets WEBSITE_INDEXABLE to true, staging never does, and the
+# website reads the same word for the same reason.
+ARG WEBSITE_INDEXABLE
+ENV VITE_ANALYTICS_LIVE=$WEBSITE_INDEXABLE
 RUN test -n "$VITE_CLERK_PUBLISHABLE_KEY"
 RUN pnpm web:build
 # The website is written at build time from these names; the build stops if one the pages need is

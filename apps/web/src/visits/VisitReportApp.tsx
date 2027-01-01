@@ -6,6 +6,7 @@ import { VISIT_REPORT_API_PATH, VisitReportView } from '@handy-os/contracts';
 import { Button, Card, Chip, CustomerPage } from '@handy-os/ui';
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
+import { VisitNote } from '../analytics/VisitNote';
 import { PrivacyLink } from '../privacy/PrivacyLink';
 import { VisitRecapCard } from './VisitRecapCard';
 import { dateWords, monthWords, reportStateWords, STATE_TONE } from './words';
@@ -64,6 +65,7 @@ function Frame({ children }: { children: ReactNode }) {
     <CustomerPage>
       {children}
       <PrivacyLink />
+      <VisitNote />
     </CustomerPage>
   );
 }

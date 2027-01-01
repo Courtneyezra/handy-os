@@ -62,23 +62,42 @@ export function analyticsHead(): string {
     `if(off)return;${SNIPPET}var cfg=${config};` +
     // The version of a tested page rides every event (the first pageview too), so visits are counted per version.
     `cfg.before_send=function(e){var m=document.querySelector('meta[name="hs-page-version"]'),v=m&&m.getAttribute('content');` +
-    `if(v&&e&&e.properties)e.properties.page_test_version=v;return e};` +
+    `if(v&&e&&e.properties)e.properties.page_test_version=v;` +
+    // A choice made after the page loaded, here or on a customer page, stops the next event.
+    `try{if(${CHOSEN_OUT_JS})return null}catch(x){}return e};` +
     `posthog.init(${key},cfg)})();</script>`
   );
 }
 
-/** The footer's statement and the opt-out switch. */
+/** The statement and the opt-out switch. The page's one script (`analyticsFooter`) brings every switch on the page to life. */
+export function analyticsNote(): string {
+  if (!site().posthogKey || !site().indexable) return '';
+  return (
+    '            <p class="futil visit-note">We count visits to this site, without recording your screen, to see which pages help. ' +
+    '<a href="/privacy#counting">What is counted</a> &middot; <button type="button" class="linkbtn visit-toggle">Stop counting my visits</button></p>'
+  );
+}
+
+/**
+ * The footer's statement and the one script behind every switch on the page. The state is the cookie on the
+ * parent domain, which the quote page and the other customer pages read; a choice kept by an earlier
+ * version in this browser's storage is carried into the cookie. PostHog holds no opt-out state of its own:
+ * each event checks the cookie as it leaves.
+ */
 export function analyticsFooter(): string {
   if (!site().posthogKey || !site().indexable) return '';
   const key = JSON.stringify(OPT_OUT_KEY);
   const domain = sharedParentDomain(site().host, new URL(site().appOrigin).hostname);
-  const attributes = `; Path=/; SameSite=Lax; Secure${domain ? `; Domain=${domain}` : ''}`;
+  const attributes = JSON.stringify(`; Path=/; SameSite=Lax; Secure${domain ? `; Domain=${domain}` : ''}`);
   return (
-    '            <p class="futil" id="visit-note">We count visits to this site, without recording your screen, to see which pages help. ' +
-    `<a href="/privacy">What is counted</a> &middot; <button type="button" id="visit-toggle" class="linkbtn">Stop counting my visits</button></p>
-            <script>(function(){var b=document.getElementById('visit-toggle');if(!b)return;var k=${key};` +
+    analyticsNote() +
+    `
+            <script>(function(){var k=${key},a=${attributes};` +
     `function off(){try{return ${CHOSEN_OUT_JS}}catch(e){return false}}` +
-    `function show(){b.textContent=off()?'Count my visits again':'Stop counting my visits'}show();` +
-    `b.addEventListener('click',function(){try{if(off()){localStorage.removeItem(k);document.cookie=k+'=; Max-Age=0'+${JSON.stringify(attributes)}}else{localStorage.setItem(k,'1');document.cookie=k+'=1; Max-Age=31536000'+${JSON.stringify(attributes)};if(window.posthog&&posthog.opt_out_capturing)posthog.opt_out_capturing()}}catch(e){}show()})})();</script>`
+    `function set(on){try{if(on){localStorage.setItem(k,'1');document.cookie=k+'=1; Max-Age=31536000'+a}else{localStorage.removeItem(k);document.cookie=k+'=; Max-Age=0'+a}}catch(e){}}` +
+    `if(off())set(true);` +
+    `var bs=document.querySelectorAll('.visit-toggle');` +
+    `function show(){for(var i=0;i<bs.length;i++)bs[i].textContent=off()?'Count my visits again':'Stop counting my visits'}show();` +
+    `for(var i=0;i<bs.length;i++)bs[i].addEventListener('click',function(){set(!off());show()})})();</script>`
   );
 }

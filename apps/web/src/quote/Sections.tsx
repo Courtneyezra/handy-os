@@ -42,6 +42,7 @@ import {
 } from 'lucide-react';
 import type { ReactNode } from 'react';
 import handyMark from '../assets/handy-mark-large.webp';
+import { VisitNote } from '../analytics/VisitNote';
 import { PrivacyLink } from '../privacy/PrivacyLink';
 import { tradeWords } from '../screens/handymanWords';
 import { AxaMark, isAxa } from './AxaMark';
@@ -1041,6 +1042,7 @@ export function Footer({ business }: { business: QuotePageView['business'] }) {
         <p className="text-[12px]">
           <PrivacyLink />
         </p>
+        <VisitNote />
       </div>
     </footer>
   );

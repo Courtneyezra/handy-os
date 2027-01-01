@@ -278,6 +278,6 @@ export const PROCESSORS: readonly Processor[] = [
     noTraining: true,
     status: 'in_use',
     agreement:
-      "PostHog's data processing agreement, accepted before the key is set; the project is on PostHog Cloud EU in Frankfurt, so there is no UK transfer addendum; the website, the quote page, the other customer pages and the app's customer pages use that one project (staff and handyman screens send nothing) (WEBSITE_POSTHOG_KEY, shared with the web build as VITE_POSTHOG_KEY), with recordings off unless a person agrees; website visit counting relies on the statistics exemption of the Data (Use and Access) Act 2025, so it stays off for a visitor who opts out or sends Global Privacy Control or Do Not Track, on the website and on every customer page",
+      "PostHog's data processing agreement, accepted before the key is set; the project is on PostHog Cloud EU in Frankfurt, so there is no UK transfer addendum; the website, the quote page and the other customer pages (not staff or handyman screens, and not the handyman invitation) use that one project (WEBSITE_POSTHOG_KEY, shared with the web build as VITE_POSTHOG_KEY), with recordings off unless a person agrees; counting relies on the statistics exemption of the Data (Use and Access) Act 2025, which the founder's adviser confirms before the key is set, for the website and for the quote page and the other customer pages; it stays off for a visitor who opts out or sends Global Privacy Control or Do Not Track, on the website and on every customer page",
   },
 ];

@@ -7,6 +7,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { analyticsFooter, analyticsHead, sharedParentDomain } from './analytics';
 import { readSiteConfig, useSiteConfig } from './config';
+import { renderPrivacy } from './pages/privacy';
 
 const ENV = {
   WEBSITE_ADDRESS: 'invented.example.com',
@@ -60,15 +61,49 @@ describe('Stop counting my visits', () => {
   it('sets a cookie the customer pages read, then clears it on Count my visits again', () => {
     document.body.innerHTML = analyticsFooter();
     run(analyticsFooter());
-    const button = document.getElementById('visit-toggle')!;
+    const button = document.querySelector<HTMLButtonElement>('.visit-toggle')!;
     expect(button.textContent).toBe('Stop counting my visits');
     button.click();
     expect(document.cookie).toContain('hs_visits_off=1');
-    expect(localStorage.getItem('hs_visits_off')).toBe('1');
     expect(button.textContent).toBe('Count my visits again');
     button.click();
     expect(document.cookie).not.toContain('hs_visits_off');
     expect(button.textContent).toBe('Stop counting my visits');
+  });
+
+  // HAO-2160: the privacy page's own switch and the footer's both work, because one script serves every switch.
+  it('works from the switch on the privacy page as well as the footer, and both show the one state', () => {
+    const page = renderPrivacy();
+    const body = new DOMParser().parseFromString(page, 'text/html').body;
+    document.body.innerHTML = body.innerHTML.replace(/<script[\s\S]*?<\/script>/g, '');
+    expect(page).toContain('id="counting"');
+    const toggles = [...document.querySelectorAll<HTMLButtonElement>('.visit-toggle')];
+    expect(toggles).toHaveLength(2);
+    for (const script of body.querySelectorAll('script'))
+      if (script.textContent?.includes('visit-toggle')) new Function(script.textContent)();
+    toggles[0]!.click();
+    expect(document.cookie).toContain('hs_visits_off=1');
+    expect(toggles.map((t) => t.textContent)).toEqual(['Count my visits again', 'Count my visits again']);
+    toggles[1]!.click();
+    expect(document.cookie).not.toContain('hs_visits_off');
+    expect(toggles.map((t) => t.textContent)).toEqual(['Stop counting my visits', 'Stop counting my visits']);
+  });
+
+  it('carries a choice an earlier version kept only in this browser into the cookie', () => {
+    localStorage.setItem('hs_visits_off', '1');
+    document.body.innerHTML = analyticsFooter();
+    run(analyticsFooter());
+    expect(document.cookie).toContain('hs_visits_off=1');
+  });
+
+  it('stops PostHog at the next event when the choice is made after the page loaded', () => {
+    run(analyticsHead());
+    const [, config] = (
+      window as unknown as { posthog: { _i: [string, { before_send: (e: object) => unknown }][] } }
+    ).posthog._i[0]!;
+    expect(config.before_send({ properties: {} })).not.toBeNull();
+    document.cookie = 'hs_visits_off=1; Path=/';
+    expect(config.before_send({ properties: {} })).toBeNull();
   });
 });
 

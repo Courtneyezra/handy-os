@@ -1,33 +1,32 @@
 /**
  * The line every customer page carries once visits are counted: what is counted, and the switch to
  * stop it. The same words as the public website's footer, in its look (small navy text on white).
- * It shows only when the build has a PostHog key, so staging, which has none, shows nothing.
+ * Each customer view carries it beside its privacy link. It shows only on a build that counts (a key, and
+ * the live build) and only on a customer page, so no staff screen ever shows it.
  */
 import { useState } from 'react';
-import { createRoot } from 'react-dom/client';
-import { analyticsEnabled, countingChosenOff, setCountingOff } from './analytics';
+import { analyticsEnabled, countingChosenOff, isCustomerPage, setCountingOff } from './analytics';
 
-/** The website's privacy page, which says what is counted: the app's address without its first label. */
+/** The website's privacy page, which says what is counted and holds the switch: the app's address without its first label. */
 function whatIsCounted(): string {
   const labels = window.location.hostname.split('.');
-  return labels.length >= 3 ? `https://${labels.slice(1).join('.')}/privacy` : '/privacy';
+  return labels.length >= 3 ? `https://${labels.slice(1).join('.')}/privacy#counting` : '/privacy#counting';
 }
 
 export function VisitNote() {
   const [off, setOff] = useState(countingChosenOff);
-  if (!analyticsEnabled()) return null;
+  if (!analyticsEnabled() || !isCustomerPage(window.location.pathname)) return null;
   return (
     <p
       id="visit-note"
       style={{
-        margin: 0,
-        padding: '14px 16px 20px',
+        margin: '8px 0 0',
+        padding: 0,
         textAlign: 'center',
         fontSize: 13,
         lineHeight: 1.6,
         color: '#1B2A4A',
         opacity: 0.75,
-        background: '#fff',
         fontFamily: 'inherit',
       }}
     >
@@ -56,12 +55,4 @@ export function VisitNote() {
       </button>
     </p>
   );
-}
-
-/** Put the line under the page, in a place of its own so no customer page has to carry it. */
-export function mountVisitNote(): void {
-  if (!analyticsEnabled()) return;
-  const host = document.createElement('div');
-  document.body.appendChild(host);
-  createRoot(host).render(<VisitNote />);
 }

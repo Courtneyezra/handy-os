@@ -22,8 +22,7 @@ import { isPrivacyPath } from './privacy/path';
 import { quoteTokenOf } from './quote/token';
 import { chooseSession } from './session/choose';
 import { watchForUpdates } from './lib/update';
-import { isCustomerPage, trackPage } from './analytics/analytics';
-import { mountVisitNote } from './analytics/VisitNote';
+import { trackPage } from './analytics/analytics';
 import {
   landlordRecapTokenOf,
   landlordTokenOf,
@@ -48,7 +47,6 @@ const baseUrl = import.meta.env.VITE_API_BASE_URL?.trim();
 const api = baseUrl ? { baseUrl } : undefined;
 const root = createRoot(document.getElementById('root')!);
 watchForUpdates();
-if (isCustomerPage(window.location.pathname)) mountVisitNote();
 
 // The signed-in app follows its own navigation (App), so only the pages below are counted here.
 async function renderApp() {

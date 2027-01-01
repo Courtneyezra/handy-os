@@ -31,6 +31,7 @@ const clearCookie = () => {
 
 beforeEach(() => {
   vi.stubEnv('VITE_POSTHOG_KEY', 'phc_invented');
+  vi.stubEnv('VITE_ANALYTICS_LIVE', 'true');
   Object.values(posthog).forEach((fn) => fn.mockReset());
   clearCookie();
 });
@@ -50,7 +51,6 @@ describe('which pages are counted', () => {
     ['/visit-report/abcdefghijklmnopqrstuvwxyz0123456789', '/visit-report/:token'],
     ['/landlord-recap/abcdefghijklmnopqrstuvwxyz0123456789', '/landlord-recap/:token'],
     ['/my-homes', '/my-homes'],
-    ['/join/abcdefghijklmnopqrstuvwxyz0123456789', '/join/:token'],
   ])('counts %s, as %s', async (path, name) => {
     const { trackPage } = await load();
     trackPage(path);
@@ -76,6 +76,19 @@ describe('which pages are counted', () => {
     expect(posthog.init).not.toHaveBeenCalled();
     expect(posthog.capture).not.toHaveBeenCalled();
   });
+
+  // HAO-2160: staging never counts, even when given a project key; only the live build does.
+  it.each([undefined, '', 'false'])(
+    'loads nothing on a build that is not the live one (live flag %j), key or not',
+    async (flag) => {
+      vi.stubEnv('VITE_ANALYTICS_LIVE', flag as string);
+      const { trackPage } = await load();
+      trackPage('/quote/aB3-x_9Zk2Lm0pQrStUvWx');
+      await flush();
+      expect(posthog.init).not.toHaveBeenCalled();
+      expect(posthog.capture).not.toHaveBeenCalled();
+    },
+  );
 
   it('loads nothing without a project key', async () => {
     vi.stubEnv('VITE_POSTHOG_KEY', '');
@@ -109,10 +122,7 @@ describe('a visitor who is out', () => {
 });
 
 describe('the line on a customer page', () => {
-  it('says what is counted, and Stop counting my visits sets the parent-domain cookie and stops capture', async () => {
-    const { trackPage } = await load();
-    trackPage('/quote/aB3-x_9Zk2Lm0pQrStUvWx');
-    await flush();
+  it('says what is counted, and Stop counting my visits sets the parent-domain cookie and back again', async () => {
     const { VisitNote } = await import('./VisitNote');
     render(<VisitNote />);
     expect(
@@ -120,21 +130,42 @@ describe('the line on a customer page', () => {
     ).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'What is counted' })).toHaveAttribute(
       'href',
-      'https://invented.example.com/privacy',
+      'https://invented.example.com/privacy#counting',
     );
     await userEvent.click(screen.getByRole('button', { name: 'Stop counting my visits' }));
     expect(document.cookie).toContain('hs_visits_off=1');
-    expect(posthog.opt_out_capturing).toHaveBeenCalled();
     expect(screen.getByRole('button', { name: 'Count my visits again' })).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Count my visits again' }));
     expect(document.cookie).not.toContain('hs_visits_off');
   });
 
-  it('shows nothing when the build has no project key, as on staging', async () => {
-    vi.stubEnv('VITE_POSTHOG_KEY', '');
-    vi.resetModules();
+  it.each([undefined, 'false'])(
+    'shows nothing on a build that is not live (flag %j), as on staging',
+    async (flag) => {
+      vi.stubEnv('VITE_ANALYTICS_LIVE', flag as string);
+      const { VisitNote } = await import('./VisitNote');
+      const { container } = render(<VisitNote />);
+      expect(container).toBeEmptyDOMElement();
+    },
+  );
+
+  it('shows nothing on a staff screen, and follows the page when the address changes', async () => {
     const { VisitNote } = await import('./VisitNote');
-    const { container } = render(<VisitNote />);
-    expect(container).toBeEmptyDOMElement();
+    window.history.pushState({}, '', '/desk');
+    const staff = render(<VisitNote />);
+    expect(staff.container).toBeEmptyDOMElement();
+    staff.unmount();
+    window.history.pushState({}, '', '/my-homes');
+    render(<VisitNote />);
+    expect(screen.getByRole('button', { name: 'Stop counting my visits' })).toBeInTheDocument();
+  });
+
+  it('is in the quote page itself, beside its privacy link', async () => {
+    const { Footer } = await import('../quote/Sections');
+    render(
+      <Footer business={{ name: 'Handy Services', vatNumber: null, whatsapp: '+447700900123' } as never} />,
+    );
+    expect(screen.getByRole('link', { name: 'Privacy notice' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Stop counting my visits' })).toBeInTheDocument();
   });
 });

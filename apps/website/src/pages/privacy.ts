@@ -1,5 +1,5 @@
 /** /privacy: what the website counts and how to stop it, and where the full privacy notice is. */
-import { analyticsFooter } from '../analytics';
+import { analyticsNote } from '../analytics';
 import { site } from '../config';
 import { BRAND_FACTS } from '../facts';
 import { escapeHtml } from '../html';
@@ -8,11 +8,11 @@ import { renderLayout } from '../seo/layout';
 export function renderPrivacy(): string {
   const { origin, appOrigin, posthogKey } = site();
   const counting = posthogKey
-    ? `<h2>Counting visits to this website</h2>
+    ? `<h2 id="counting">Counting visits to this website</h2>
 <p>${escapeHtml(BRAND_FACTS.name)} counts visits to this website with PostHog, a service that records which pages are opened, from which page a visitor arrived and what they click. We use it only to see which pages help people and which do not.</p>
 <p>It sets one cookie in your browser to tell one visit from another. Our quote page and the other pages we send you links to, at ${escapeHtml(appOrigin.replace('https://', ''))}, read the same cookie, so a visit here can be linked to a quote you open later. The counts are kept in PostHog's European cloud, in Frankfurt. It does not record your screen, and it is not used to show you advertising or to follow you to other sites.</p>
 <p>You can stop it now: use the switch below, or turn on the Global Privacy Control or Do Not Track setting in your browser, and the website and those pages load PostHog for you no more. The switch sets a small cookie, shared with those pages, that remembers your choice.</p>
-<div class="prose">${analyticsFooter().replace('class="futil"', 'class="futil" style="opacity:1;font-size:16px"')}</div>`
+<div class="prose">${analyticsNote().replace('class="futil visit-note"', 'class="futil visit-note" style="opacity:1;font-size:16px"')}</div>`
     : '';
   const versions = `<h2>Comparing two versions of a page</h2>
 <p>From time to time we show some visitors one wording of a page and the rest another, to learn which is clearer. While we do, a small cookie in your browser remembers which wording you were shown, so the page does not change between visits. It holds one word and nothing about you. If you send us a quote request, we note which wording the first page you saw had, so we can tell which one helped. Search engines, and browsers that send the Global Privacy Control or Do Not Track signal, are always shown the standard page and given no cookie.</p>`;

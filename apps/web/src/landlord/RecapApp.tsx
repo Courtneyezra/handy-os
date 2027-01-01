@@ -2,6 +2,7 @@ import { LANDLORD_RECAP_API_PATH, LandlordRecapView } from '@handy-os/contracts'
 import { Body, Button, Card, Screen, TopBar } from '@handy-os/ui';
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
+import { VisitNote } from '../analytics/VisitNote';
 import { PrivacyLink } from '../privacy/PrivacyLink';
 import { RecapStories } from './RecapStories';
 
@@ -14,6 +15,7 @@ function Frame({ children }: { children: ReactNode }) {
       <Body className="hs-report">
         {children}
         <PrivacyLink />
+        <VisitNote />
       </Body>
     </Screen>
   );

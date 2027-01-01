@@ -9,9 +9,9 @@
  * visits" (on the website or here; a cookie on the parent domain), or whose browser sends Global Privacy
  * Control or Do Not Track, loads nothing. Screen recordings are off until the person agrees
  * (`setRecordingConsent`), and mask every word and input when they are on.
- * Without VITE_POSTHOG_KEY nothing loads and nothing is sent.
+ * Without VITE_POSTHOG_KEY, or on a build that is not the live one, nothing loads and nothing is sent.
  */
-import type { PostHog } from 'posthog-js';
+import type { PostHog, PostHogConfig } from 'posthog-js';
 import { pageNameOf } from './page-name';
 
 const CONSENT_KEY = 'hs-recording-consent';
@@ -28,7 +28,6 @@ const CUSTOMER_PAGES = new Set([
   'visit-report',
   'landlord-recap',
   'my-homes',
-  'join',
 ]);
 
 export function isCustomerPage(pathname: string): boolean {
@@ -41,9 +40,13 @@ function parentDomain(hostname: string): string | null {
   return labels.length >= 3 ? labels.slice(1).join('.') : null;
 }
 
-/** Whether counting is on for this key: the website is on the same project only when a key is set. */
+/**
+ * Whether this build counts at all: it has a project key and is the live one. Staging never counts,
+ * whatever key it is given; only the production build is marked live (the image reads the website's
+ * WEBSITE_INDEXABLE, which only production sets to `true`).
+ */
 export function analyticsEnabled(): boolean {
-  return !!import.meta.env.VITE_POSTHOG_KEY?.trim();
+  return !!import.meta.env.VITE_POSTHOG_KEY?.trim() && import.meta.env.VITE_ANALYTICS_LIVE === 'true';
 }
 
 /** The visitor chose to stop being counted, here or on the website. */
@@ -74,7 +77,6 @@ export function setCountingOff(off: boolean): void {
   document.cookie = off
     ? `${OPT_OUT_COOKIE}=1; Max-Age=31536000${attributes}`
     : `${OPT_OUT_COOKIE}=; Max-Age=0${attributes}`;
-  if (off) void loaded?.then((posthog) => posthog.opt_out_capturing()).catch(() => {});
 }
 
 let loaded: Promise<PostHog> | null = null;
@@ -87,43 +89,70 @@ function readConsent(): boolean {
   }
 }
 
-/** PostHog adds the full address to every event; rewrite each address it holds to a page name, no query or fragment. */
+/** A key that holds an address, a path or a referrer, whatever prefix the SDK gives it (`$session_entry_url`, `$prev_pageview_pathname`). */
+const ADDRESS_KEY = /(url|pathname|referrer)$/;
+
+function scrubAddress(value: string): string | null {
+  // PostHog's own marker for a visit that came from nowhere.
+  if (value === '$direct') return value;
+  if (value.startsWith('/')) return pageNameOf(value.split(/[?#]/)[0]!);
+  try {
+    const url = new URL(value);
+    return `${url.origin}${pageNameOf(url.pathname)}`;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * PostHog adds the full address to every event, and again as the session's entry address: rewrite each
+ * address it holds, at any depth, to a page name with no query or fragment. The page's title is dropped,
+ * as a title can carry a customer's name.
+ */
 export function scrubProperties(properties: Record<string, unknown>): Record<string, unknown> {
-  const clean: Record<string, unknown> = { ...properties };
-  for (const key of Object.keys(clean)) {
-    const value = clean[key];
-    if (typeof value !== 'string') continue;
-    if (key === '$pathname' || key === '$prev_pageview_pathname') clean[key] = pageNameOf(value);
-    else if (/(^\$(current_url|referrer|initial_referrer|initial_current_url|initial_pathname)$)/.test(key)) {
-      try {
-        const url = new URL(value);
-        clean[key] = `${url.origin}${pageNameOf(url.pathname)}`;
-      } catch {
-        delete clean[key];
-      }
-    }
+  const clean: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(properties)) {
+    if (key === 'title') continue;
+    if (typeof value === 'string' && ADDRESS_KEY.test(key)) {
+      const address = scrubAddress(value);
+      if (address !== null) clean[key] = address;
+    } else if (value && typeof value === 'object' && !Array.isArray(value)) {
+      clean[key] = scrubProperties(value as Record<string, unknown>);
+    } else clean[key] = value;
   }
   return clean;
 }
 
+/**
+ * What runs on every event before it leaves: nothing at all for a visitor who is out at this moment
+ * (the cookie is read again each time, so a choice made on the website or on any page applies at once,
+ * with no opt-out state of the SDK's own to get out of step), otherwise the scrubbed event.
+ */
+export function beforeSend<E extends { properties?: Record<string, unknown> }>(event: E | null): E | null {
+  if (!event || countingOff()) return null;
+  return { ...event, properties: scrubProperties(event.properties ?? {}) };
+}
+
+/** The SDK's settings; its host is the EU cloud in Frankfurt unless the build names another. */
+export function posthogConfig(host: string | undefined): Partial<PostHogConfig> {
+  return {
+    api_host: host || 'https://eu.i.posthog.com',
+    autocapture: false,
+    capture_pageview: false,
+    capture_pageleave: false,
+    disable_surveys: true,
+    respect_dnt: true,
+    disable_session_recording: !readConsent(),
+    session_recording: { maskAllInputs: true, maskTextSelector: '*' },
+    mask_all_text: true,
+    mask_all_element_attributes: true,
+    before_send: beforeSend,
+  };
+}
+
 function start(key: string, host: string | undefined): Promise<PostHog> {
   return import('posthog-js').then(({ default: posthog }) => {
-    posthog.init(key, {
-      api_host: host || 'https://eu.i.posthog.com',
-      autocapture: false,
-      capture_pageview: false,
-      capture_pageleave: false,
-      disable_surveys: true,
-      respect_dnt: true,
-      disable_session_recording: !readConsent(),
-      session_recording: { maskAllInputs: true, maskTextSelector: '*' },
-      mask_all_text: true,
-      mask_all_element_attributes: true,
-      before_send: (event) => {
-        if (event) event.properties = scrubProperties(event.properties ?? {});
-        return event;
-      },
-    });
+    posthog.init(key, posthogConfig(host));
     return posthog;
   });
 }
@@ -132,7 +161,7 @@ function start(key: string, host: string | undefined): Promise<PostHog> {
 function ensureLoaded(): Promise<PostHog> | null {
   if (loaded) return loaded;
   const key = import.meta.env.VITE_POSTHOG_KEY?.trim();
-  if (!key) return null;
+  if (!key || !analyticsEnabled()) return null;
   loaded = start(key, import.meta.env.VITE_POSTHOG_HOST?.trim());
   loaded.catch(() => {
     // A blocked script must never break the app.
