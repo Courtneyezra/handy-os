@@ -1,9 +1,9 @@
 import { agentActor, type AutonomyLevel } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { autonomyLevel, caseFileOfJob, caseSegment, lockAutonomy, recordAgentDecision } from '@handy-os/desk';
-import { and, eq } from 'drizzle-orm';
+import { and, desc, eq, isNull } from 'drizzle-orm';
 
-const { events } = schema;
+const { bookings, events } = schema;
 const TOOL = 'offer_job_round';
 const roundKey = (checkoutId: string) => `booking:${TOOL}:${checkoutId}`;
 export const BOOKING_AGENT_ACTOR = agentActor('lead');
@@ -62,4 +62,26 @@ export function recordBookingDecision(
     at: input.at,
     idempotencyKey: roundKey(input.checkoutId),
   });
+}
+
+/**
+ * The booking whose day a paid job lost: its newest place, or `first` when it never had one. It names
+ * the lost day a paid-day ask is for, so work queued for one lost day stands down once the job has
+ * booked and lost another.
+ */
+export async function visitOf(scope: BusinessScope, jobId: string): Promise<string> {
+  const [row] = await scope.tx
+    .select({ id: bookings.id })
+    .from(bookings)
+    .where(
+      and(
+        eq(bookings.businessId, scope.businessId),
+        eq(bookings.jobId, jobId),
+        eq(bookings.offerHold, false),
+        isNull(bookings.changeOfBookingId),
+      ),
+    )
+    .orderBy(desc(bookings.heldAt), desc(bookings.id))
+    .limit(1);
+  return row?.id ?? 'first';
 }

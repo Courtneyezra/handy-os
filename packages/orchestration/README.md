@@ -82,6 +82,11 @@ freeing his held day and withdrawing his price (`lapseOffer`).
   (`jobCancel` takes a job held at the door although its stage moved when he set off). A landlord's or
   manager's job, a tenant's repair a landlord pays for, a visit after the 14th day and a job with no paid
   checkout are never held. The tap that records her yes is the confirmation part's.
+- **Paid-day work only cards** (`src/booking-paid-day.ts`): a `booking.paid_day_ask` or
+  `booking.paid_day_fallback` job, run or discarded by an older worker, sends nothing. It raises Ben's
+  `paid_without_date` card while the job is still paid (accepted, not ended), unclaimed, with no
+  confirmed booking and on the same lost day (`visitOf`), and does nothing otherwise. Proved by
+  `apps/worker/src/paid-day-work.test.ts`.
 - **A paid customer with no date picks one** (`src/paid-day.ts`): while the `paid_without_date` card is
   open and no claim or confirmed booking stands, `pickPaidDay` books a day from the lead's diary, or from
   every eligible handyman's where nobody leads the job, at the price already paid, and clears the card. An evening she did not pay for adds its fee once she has agreed to the figure; a daytime day gives back an evening she did pay for. An evening that ends a paid two-hour window also needs her agreeing to the window's credit, kept apart from the evening fee.

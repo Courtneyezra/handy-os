@@ -125,6 +125,8 @@ function recording(on: Partial<QueueHandlers> = {}) {
     'booking.day_move': note,
     'booking.address_ask': note,
     'booking.address_check': note,
+    'booking.paid_day_ask': note,
+    'booking.paid_day_fallback': note,
     'booking.late_notice': note,
     'job.early_start_door_wait': note,
     'handyman.notify': note,

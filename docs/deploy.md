@@ -454,13 +454,14 @@ Releasing together still leaves a few minutes in which the older worker is claim
 API or worker has queued work. The newer worker sweeps every minute for what that loses
 ([`apps/worker/src/lost-retries.ts`](../apps/worker/src/lost-retries.ts)):
 
-- An `inbound.message.retry` or `case.draft_retry` job dead as `is not in the queue vocabulary` has
-  its dead handler run once, which puts the card on Ben's desk. The job stays dead, with
-  `; its dead handler has since run` added to its error.
+- An `inbound.message.retry`, `case.draft_retry`, `booking.paid_day_ask` or
+  `booking.paid_day_fallback` job dead as `is not in the queue vocabulary` has its dead handler run
+  once, which puts the card on Ben's desk (for the two paid-day kinds, only while the job is still
+  paid with no day). The job stays dead, with `; its dead handler has since run` added to its error.
 - A kept message still pending more than 8 minutes after it arrived, with no try left queued, is
   carded the same way. One with a try queued is left to the queue.
 
-The sweep covers those two kinds only. A job of any other new kind that an older worker discards
+The sweep covers those four kinds only. A job of any other new kind that an older worker discards
 stays on the dead-letter list with no card. A change that adds a kind a customer waits on must give
 it a dead handler and add it to `RECOVERABLE_DISCARDS`
 ([`apps/worker/src/queue.ts`](../apps/worker/src/queue.ts)), or have its worker deployed before the
