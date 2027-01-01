@@ -56,3 +56,10 @@ export function bandOf(tab: string, view: MyLandlordView, first: string): TabBan
     sub: `${plural(view.homes.length, 'home', 'homes')} on your account`,
   };
 }
+
+/** The visits page sits under the Homes tab but is titled for what it lists. */
+export const visitsBand = (view: MyLandlordView): TabBand => ({
+  label: 'Visits',
+  line: view.visits.length ? 'Your home visits.' : 'No home visits yet.',
+  sub: `${plural(needsYou(view).visits.length, 'visit', 'visits')} to book`,
+});

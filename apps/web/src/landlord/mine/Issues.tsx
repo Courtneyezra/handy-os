@@ -113,9 +113,9 @@ export function HomeIssues({ view, propertyId }: { view: MyLandlordView; propert
   const wishes = view.wishes.filter((wish) => wish.propertyId === propertyId);
   return (
     <>
-      <section aria-label="Wish list" className="hs-stack">
-        <h2>Wish list</h2>
-        {wishes.length ? (
+      {wishes.length > 0 && (
+        <section aria-label="Wish list" className="hs-stack">
+          <h2>Wish list</h2>
           <Card>
             <ul className="hs-stack">
               {wishes.map((wish) => (
@@ -123,13 +123,11 @@ export function HomeIssues({ view, propertyId }: { view: MyLandlordView; propert
               ))}
             </ul>
           </Card>
-        ) : (
-          <p className="hs-mine-sub">Nothing is waiting. Tenants can message Handy about what can wait.</p>
-        )}
-      </section>
-      <section aria-label="Sorted without a call-out" className="hs-stack">
-        <h2>Sorted without a call-out</h2>
-        {sorted.length ? (
+        </section>
+      )}
+      {sorted.length > 0 && (
+        <section aria-label="Sorted without a call-out" className="hs-stack">
+          <h2>Sorted without a call-out</h2>
           <Card>
             <ul>
               {sorted.map((issue) => (
@@ -137,10 +135,8 @@ export function HomeIssues({ view, propertyId }: { view: MyLandlordView; propert
               ))}
             </ul>
           </Card>
-        ) : (
-          <p className="hs-mine-sub">Nothing yet.</p>
-        )}
-      </section>
+        </section>
+      )}
     </>
   );
 }

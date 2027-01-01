@@ -890,3 +890,18 @@ a.hs-mine-rowlink:focus-visible {
 .hs-mine-pound .hs-field {
   flex: 1;
 }
+/* The customer look makes every amber chip dark; a warning on a date or a fault keeps its amber. */
+.hs-look-customer .hs-chip-a.hs-chip-warn {
+  background: var(--amber-100);
+  color: var(--amber-800);
+}
+.hs-mine-summary {
+  font-weight: 600;
+}
+/* A folded panel holds a card of its own: no second frame inside the first. */
+.hs-mine-shut > .hs-card {
+  box-shadow: none;
+  border: 0;
+  padding: 0;
+  margin-top: 12px;
+}

@@ -7,7 +7,7 @@
  * Everyone here is invented, on Ofcom's drama numbers.
  */
 import type { MyHome, MyLandlordView, MyPlan, MyRepair, MyRepairDetail, MyVisit } from '@handy-os/contracts';
-import { screen, waitFor, within } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { fakeSignedIn } from '../../session/fake';
@@ -498,7 +498,7 @@ describe('a signed-in landlord’s homes', () => {
     expect(within(needs).getByRole('button', { name: 'Book the visit' })).toBeVisible();
     expect(screen.getAllByRole('button', { name: 'Book the visit' })).toHaveLength(1);
     expect(screen.queryByText('Pick a day for the first home visit.')).toBeNull();
-    expect(screen.getByRole('region', { name: 'Home visits here' })).toHaveTextContent('No visits yet.');
+    expect(screen.queryByRole('region', { name: 'Home visits here' })).toBeNull();
   });
 
   it('gives a plan home its rental database answers to copy, and says what is still missing', async () => {
@@ -1170,5 +1170,83 @@ describe('the limit line on Home and Repairs (HAO-2065 pick 4)', () => {
     await lineAt('/my-homes', notJoined);
     expect(screen.queryByText(/Repairs up to/)).toBeNull();
     expect(screen.queryByText(/We ask you before every repair/)).toBeNull();
+  });
+});
+
+/** Picks 5 to 8 of the landlord-pages review: a home's page summary first, Visits titled, warnings amber, a first-day Home. */
+describe('the landlord pages’ tidy-up', () => {
+  it('opens a home with one summary line and hides the empty sections, folding the rental database', async () => {
+    renderApp({ answers: base, at: `/my-homes/homes/${HOME}` });
+    expect(await screen.findByRole('heading', { level: 1, name: ADDRESS })).toBeVisible();
+    expect(
+      screen.getByText(
+        'Maya Example · 2 repairs open · Gas check due 15 January 2027 · £43 paid for repairs this year',
+      ),
+    ).toBeVisible();
+    expect(screen.queryByRole('region', { name: 'Wish list' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Sorted without a call-out' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Home visits here' })).toBeNull();
+    const rental = screen.getByRole('region', { name: 'Rental database' });
+    expect(within(rental).getByText('Answers ready to copy').closest('details')).not.toHaveAttribute('open');
+    await userEvent.click(within(rental).getByText('Answers ready to copy'));
+    expect(within(rental).getByRole('list', { name: 'Rental database answers' })).toBeVisible();
+  });
+
+  it('titles the visits page Visits, with a way back to Homes', async () => {
+    renderApp({ answers: base, at: '/my-homes/visits' });
+    expect(await screen.findByRole('heading', { level: 1, name: 'No home visits yet.' })).toBeVisible();
+    expect(screen.getByText('Visits', { selector: '.bk-pill' })).toBeVisible();
+    const back = screen
+      .getAllByRole('link', { name: 'Homes' })
+      .find((link) => link.classList.contains('hs-mine-backlink'));
+    expect(back).toHaveAttribute('href', '/my-homes/homes');
+  });
+
+  it('marks a paper that is due with the warning chip, and one in date with none', async () => {
+    const inDate = { ...view.homes[0]!.papers[0]!, due: false };
+    renderApp({
+      answers: {
+        ...base,
+        ...answer('myLandlord', {
+          ...view,
+          homes: [{ ...view.homes[0]!, papers: [inDate] }, view.homes[1]!],
+        }),
+      },
+      at: `/my-homes/homes/${HOME}`,
+    });
+    expect(await screen.findByText('In date')).not.toHaveClass('hs-chip-warn');
+    cleanup();
+    renderApp({ answers: base, at: `/my-homes/homes/${HOME}` });
+    expect(await screen.findByText('Due soon')).toHaveClass('hs-chip-a', 'hs-chip-warn');
+  });
+
+  it('tells a landlord off the plan with nothing waiting or booked what will land, and offers the plan', async () => {
+    renderApp({
+      answers: { ...base, ...answer('myLandlord', { ...view, repairs: [], homes: [view.homes[1]!] }) },
+      at: '/my-homes',
+    });
+    expect(
+      await screen.findByRole('heading', { name: 'When a tenant reports a repair, its price lands here.' }),
+    ).toBeVisible();
+    expect(screen.queryByRole('heading', { name: 'Nothing needs you right now' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Put your homes on the plan' })).toHaveAttribute(
+      'href',
+      '/my-homes/plan',
+    );
+  });
+
+  it('offers no plan button to a landlord already on the plan', async () => {
+    const onPlan: MyVisit = { propertyId: HOME, address: ADDRESS, open: null, last: null };
+    renderApp({
+      answers: {
+        ...base,
+        ...answer('myLandlord', { ...view, repairs: [], homes: [view.homes[1]!], visits: [onPlan] }),
+      },
+      at: '/my-homes',
+    });
+    expect(
+      await screen.findByRole('heading', { name: 'When a tenant reports a repair, its price lands here.' }),
+    ).toBeVisible();
+    expect(screen.queryByRole('link', { name: 'Put your homes on the plan' })).toBeNull();
   });
 });
