@@ -11,7 +11,7 @@
  */
 import type { CancelJobRefund, CancelJobResult } from '@handy-os/contracts';
 import { partyActor } from '@handy-os/contracts';
-import { withBusiness, type Database } from '@handy-os/db';
+import { withBusiness, type BusinessScope, type Database } from '@handy-os/db';
 import type { GateDeps } from '@handy-os/comms';
 import { PermissionDeniedError, type Principal } from '@handy-os/identity';
 import type { PaymentProvider } from '@handy-os/money';
@@ -40,14 +40,23 @@ export async function cancelDeskJob(
   principal: Principal,
   jobId: string,
   now: Date,
-  deps: { notices: GateDeps | null; payments: PaymentProvider | null },
+  deps: {
+    notices: GateDeps | null;
+    payments: PaymentProvider | null;
+    /** Written in the cancel's own transaction, so it stands only if the cancel does, before the provider is asked. */
+    alsoRecord?: (scope: BusinessScope) => Promise<void>;
+  },
 ): Promise<CancelJobResult> {
   // Nothing is cancelled that could not be refunded or told.
   if (!deps.notices) throw new JobCancelError(503, 'notices_not_configured');
   if (!deps.payments) throw new JobCancelError(503, 'payments_not_configured');
   let cancelled;
   try {
-    cancelled = await withBusiness(db, principal, (scope) => cancelJob(scope, { jobId, by: principal }, now));
+    cancelled = await withBusiness(db, principal, async (scope) => {
+      const made = await cancelJob(scope, { jobId, by: principal }, now);
+      await deps.alsoRecord?.(scope);
+      return made;
+    });
   } catch (error) {
     if (error instanceof JobCancelRefusedError) throw new JobCancelError(409, 'not_cancellable');
     if (error instanceof JobNotFoundError) throw new JobCancelError(404, 'not_found');

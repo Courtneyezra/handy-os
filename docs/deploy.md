@@ -594,7 +594,8 @@ one is missing.
   it, since nobody in the container is signed in. The confirmed run records `job.money_fix_run` on the
   job (the command, who decided it, who ran it, the amount) before Stripe is asked, so a refund Stripe
   then refuses is on record as asked for; a run stopped after that point and run again by the same
-  people records nothing more.
+  people records nothing more. A cancel records it with the cancel itself, so a cancel the desk
+  refuses (Ben cancelled the job first, say) records nothing.
 - `invoice-void` is refused for an invoice Handy OS issued and for one with any payment against it,
   before its pay link is touched. Withdrawing the link deactivates it and expires any checkout the
   customer had already opened from it. If the customer paid first, nothing is voided: the payment is

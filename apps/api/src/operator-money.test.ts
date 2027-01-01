@@ -14,7 +14,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { and, eq } from 'drizzle-orm';
 import { createFakeProviders } from '@handy-os/comms/testing';
 import { partyActor } from '@handy-os/contracts';
-import { schema, withBusiness, type BusinessScope } from '@handy-os/db';
+import { schema, withBusiness, type BusinessScope, type Database } from '@handy-os/db';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -37,6 +37,7 @@ import {
   type PaymentProvider,
 } from '@handy-os/money';
 import { carriedOverInvoice, newJob, pay, REPAIR_LINES, TEST } from '@handy-os/money/testing';
+import { cancelJob } from '@handy-os/orchestration';
 import { deskJobMoney, signOffFromDesk } from './job-money';
 import {
   OperatorRefusal,
@@ -631,6 +632,39 @@ describe('job-cancel', () => {
     expect(done.code).toBe(1);
     expect((await jobRow(job.jobId))?.stage).toBe('cancelled');
     expect(await first((scope) => paidAndNotRefunded(scope, job.jobId))).toBe(job.deposit);
+  });
+
+  it('records nothing when the desk refuses the cancel after the preview read it as cancellable', async () => {
+    // Intent: the run is recorded only as made; a cancel the desk refused was not made by this program.
+    const job = await depositPaid();
+    let rehearsed = false;
+    const racing = new Proxy(t.db, {
+      get(target, key) {
+        if (key === 'transaction')
+          return async (...args: Parameters<Database['transaction']>) => {
+            if (rehearsed) {
+              rehearsed = false;
+              // Ben cancels the job on the desk between the program's rehearsal and its cancel.
+              await withBusiness(target, seeded.first, async (scope) => {
+                const principal = await loadPrincipal(scope, admin());
+                await cancelJob(scope, { jobId: job.jobId, by: principal }, at);
+              });
+            }
+            return target.transaction(...args).catch((error: unknown) => {
+              if (error instanceof Error && error.message === 'rehearsed') rehearsed = true;
+              throw error;
+            });
+          };
+        const value: unknown = Reflect.get(target, key);
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    });
+    const args = ['job-cancel', ...business, '--job', job.jobId, '--by', admin(), '--ran-by', owner()];
+    await expect(
+      runOperator(racing, config, parseOperatorArgs([...args, '--confirm']), () => {}, liveDeps().deps),
+    ).rejects.toThrow(/the desk refused it: not_cancellable/);
+    expect((await jobRow(job.jobId))?.stage).toBe('cancelled');
+    expect(await runsOn(job.jobId)).toEqual([]);
   });
 });
 

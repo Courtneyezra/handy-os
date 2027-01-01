@@ -1582,36 +1582,36 @@ async function running(scope: BusinessScope, partyId: string): Promise<{ partyId
 }
 
 /**
- * Record that the program is making this refund or cancel, who decided it and who ran it, in its own
- * transaction before the provider is asked. A run that stopped after recording and is run again with
- * the same figures, by the same people, records nothing more.
+ * Record that the program is making this refund or cancel, who decided it and who ran it, before the
+ * provider is asked: a refund in its own transaction, so a refund the provider refuses is on record as
+ * asked for, and a cancel in the cancel's, so a cancel the desk refuses leaves no record. A run that
+ * stopped after recording and is run again with the same figures, by the same people, records nothing
+ * more.
  */
 async function recordMoneyFixRun(
-  db: Database,
-  request: { businessId: string; jobId: string; command: 'job-refund' | 'job-cancel'; change: string },
+  scope: BusinessScope,
+  request: { jobId: string; command: 'job-refund' | 'job-cancel'; change: string },
   run: { decidedBy: string; ranBy: string; amountPence: number; at: Date },
 ): Promise<void> {
   const key = `job.money_fix_run:${request.command}:${request.jobId}:${request.change}:${run.decidedBy}:${run.ranBy}`;
-  await withBusiness(db, request, async (scope) => {
-    const [recorded] = await scope.tx
-      .select({ id: schema.events.id })
-      .from(schema.events)
-      .where(and(eq(schema.events.businessId, scope.businessId), eq(schema.events.idempotencyKey, key)));
-    if (recorded) return;
-    await appendEvent(scope, {
-      type: 'job.money_fix_run',
-      actor: OPERATOR_ACTOR,
-      subjectId: request.jobId,
-      payload: {
-        command: request.command,
-        decidedBy: run.decidedBy,
-        ranBy: run.ranBy,
-        amountPence: run.amountPence,
-      },
-      idempotencyKey: key,
-      occurredAt: run.at,
-      jobId: request.jobId,
-    });
+  const [recorded] = await scope.tx
+    .select({ id: schema.events.id })
+    .from(schema.events)
+    .where(and(eq(schema.events.businessId, scope.businessId), eq(schema.events.idempotencyKey, key)));
+  if (recorded) return;
+  await appendEvent(scope, {
+    type: 'job.money_fix_run',
+    actor: OPERATOR_ACTOR,
+    subjectId: request.jobId,
+    payload: {
+      command: request.command,
+      decidedBy: run.decidedBy,
+      ranBy: run.ranBy,
+      amountPence: run.amountPence,
+    },
+    idempotencyKey: key,
+    occurredAt: run.at,
+    jobId: request.jobId,
   });
 }
 
@@ -1853,10 +1853,12 @@ async function jobRefund(
   }
   const { payments } = live(deps, ['payments']);
   const { principal } = read.by;
-  await recordMoneyFixRun(
-    db,
-    { ...request, change: `${read.refunded}:${request.amountPence}` },
-    { decidedBy: principal.partyId, ranBy: read.ranBy.partyId, amountPence: request.amountPence, at: now },
+  await withBusiness(db, request, (scope) =>
+    recordMoneyFixRun(
+      scope,
+      { ...request, change: `${read.refunded}:${request.amountPence}` },
+      { decidedBy: principal.partyId, ranBy: read.ranBy.partyId, amountPence: request.amountPence, at: now },
+    ),
   );
   try {
     const raised = await raiseRefundCard(db, principal, request, now);
@@ -1929,22 +1931,25 @@ async function jobCancel(
   say(`  recorded as made by this program, run by ${read.ranBy.name}`);
   if (!request.confirm) return previewed(say);
   const { payments, notices } = live(deps, ['payments', 'notices']);
-  await recordMoneyFixRun(
-    db,
-    { ...request, change: 'cancel' },
-    {
-      decidedBy: read.by.principal.partyId,
-      ranBy: read.ranBy.partyId,
-      amountPence: refundPence,
-      at: now,
-    },
-  );
-  const answer = await cancelDeskJob(db, read.by.principal, request.jobId, now, { notices, payments }).catch(
-    (error: unknown) => {
-      if (error instanceof JobCancelError) throw new OperatorRefusal(`the desk refused it: ${error.code}`);
-      throw error;
-    },
-  );
+  const alsoRecord = (scope: BusinessScope) =>
+    recordMoneyFixRun(
+      scope,
+      { ...request, change: 'cancel' },
+      {
+        decidedBy: read.by.principal.partyId,
+        ranBy: read.ranBy.partyId,
+        amountPence: refundPence,
+        at: now,
+      },
+    );
+  const answer = await cancelDeskJob(db, read.by.principal, request.jobId, now, {
+    notices,
+    payments,
+    alsoRecord,
+  }).catch((error: unknown) => {
+    if (error instanceof JobCancelError) throw new OperatorRefusal(`the desk refused it: ${error.code}`);
+    throw error;
+  });
   say(`  cancelled by ${read.by.name}`);
   if (answer.refund === 'on_your_list') {
     say("  the payment provider did not confirm the refund: its card stays on Ben's list with the reason");
