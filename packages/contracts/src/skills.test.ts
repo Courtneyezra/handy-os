@@ -134,3 +134,21 @@ it('starts the booking dispatch tool at approve', () => {
   expect(SKILLS.booking.tools.offer_job_round).toBe('approve');
   expect(LAUNCH_AUTONOMY.offer_job_round).toBe('approve');
 });
+
+describe('the team skill', () => {
+  // Intent: HAO-1113 piece 6 and HAO-1128's ticked journeys: paperwork kept as a status, feedback and a quality score.
+  it('starts every new tool at approve, runs as a rule and takes no card kind from Ben', () => {
+    expect(SKILLS.team.built).toBe(true);
+    expect(SKILLS.team.cardKinds).toEqual([]);
+    for (const tool of [
+      'keep_paperwork_status',
+      'ask_for_paperwork',
+      'score_handyman',
+      'give_feedback',
+    ] as const) {
+      expect(SKILLS.team.tools[tool]).toBe('approve');
+      expect(LAUNCH_AUTONOMY[tool]).toBe('approve');
+      expect(RULE_RUN_ACTIONS).toContain(tool);
+    }
+  });
+});

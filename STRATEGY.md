@@ -120,7 +120,7 @@ What a person can try on staging, by milestone:
 5. **Booking skill.** Oversee › Work by skill › Booking: a paid job with no free handyman gets rebooked by the agent.
 6. **Money skill.** Oversee › Work by skill › Money: the agent chases a failed test-card balance. Ben signs the pay run once. Refunds stay his.
 7. **Growth end switched on.** Oversee › Loop: outreach, review and repeat lit. A ready prospect shows on the Desk as "Ring a prospect". The agent writes to past customers and asks for reviews; a person makes only the ready calls.
-8. **Urgent night report and team skill.** An invented night report reaches the on-call handyman at once and shows in Oversee. The on-call chain acts first; the team skill keeps handymen's paperwork.
+8. **Urgent night report and team skill.** An invented night report reaches the on-call handyman at once and shows in Oversee. The on-call chain acts first; the team skill keeps handymen's paperwork as a status and scores each handyman's quality from what customers signed off (built in HAO-1122, waiting for the captain's merge); a score feeds no matcher and changes no pay.
 
 Milestones build in order, and each is proved by signed journeys or an eval. A milestone that touches a rule the Vision names gets a careful review before it merges: commitments, effect keys, urgent report, the staging demo and the outreach switch. The states above are rewritten each morning from the newest entry of the [roadmap log](docs/roadmap-log.md).
 

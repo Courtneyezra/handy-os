@@ -1,0 +1,219 @@
+/**
+ * The team skill (HAO-1113 piece 6): what the one Handy agent keeps about the people who do the work.
+ * Two things, both read from the record and both kept as a status, never as a judgement of a person:
+ *
+ *   paperwork   each working handyman's insurance, Gas Safe card, tax profile and CIS check, as one
+ *               status: clear, expiring, missing or lapsed
+ *   quality     a score out of 100 from what customers and the completion check said about his last
+ *               jobs, and a fixed line of feedback to him when something new has come in
+ *
+ * Code decides every step and the words are fixed lines, so the agent asks for a document and reports
+ * what customers said; it never decides who works (vetting and matching stay where they are), never
+ * withholds pay and never rates a person from words a customer wrote. Pure: the clock that acts on
+ * it is the worker's `team.ts` and the readers are `@handy-os/orchestration`'s `team-skill.ts`.
+ */
+
+/** The papers a status is kept for. `gas_safe` is listed only for a handyman who holds a card. */
+export const PAPERWORK_ITEMS = ['insurance', 'gas_safe', 'tax_profile', 'cis'] as const;
+export type PaperworkItem = (typeof PAPERWORK_ITEMS)[number];
+
+/** Worst last: a status is the worst state among its items. */
+export const PAPERWORK_STATES = ['clear', 'expiring', 'missing', 'lapsed'] as const;
+export type PaperworkState = (typeof PAPERWORK_STATES)[number];
+
+/** The quality bands a score falls in. */
+export const QUALITY_BANDS = ['strong', 'steady', 'watch'] as const;
+export type QualityBand = (typeof QUALITY_BANDS)[number];
+
+export const TEAM_TIMING = {
+  /** A paper that ends within this many days is `expiring`. */
+  expiringWithinDays: 30,
+  /** A handyman is asked again for the same paper after this many days. */
+  askAgainAfterDays: 14,
+  /** What a quality score reads: his jobs completed in this many days. */
+  scoreWindowDays: 90,
+  /** Fewer completed jobs than this and he has no score yet: a few jobs say nothing about him. */
+  minJobsForScore: 3,
+  /** Feedback goes at most once in this many days, and only when something new has come in. */
+  feedbackEveryDays: 7,
+} as const;
+
+/** The papers a handyman can send himself; CIS and the tax profile are Ben's to verify, so they are never asked for. */
+export const PAPERWORK_HE_SENDS = ['insurance', 'gas_safe'] as const satisfies readonly PaperworkItem[];
+
+/** The reasons on the decision record, one per action of the skill. */
+export const TEAM_REASONS = {
+  paperwork_checked: "a handyman's paperwork status changed since it was last kept",
+  paperwork_asked: 'a paper he can send has ended or is about to, and he has not been asked lately',
+  quality_scored: 'a working handyman has enough completed jobs and his score is a week or more old',
+  feedback_given:
+    'customers or the completion check said something new about his jobs since his last feedback',
+} as const;
+export type TeamReason = keyof typeof TEAM_REASONS;
+
+/** What a paperwork status is read from: dates and yes-or-no, never the documents themselves. */
+export interface PaperworkFacts {
+  /** The last UK day his insurance covers, 'YYYY-MM-DD', or null when none is on file. */
+  insuredUntil: string | null;
+  /** His current Gas Safe card, when he has one: the last day its registration covers and whether Ben's check still stands. */
+  gasCard: { registrationEndsOn: string; checked: boolean } | null;
+  taxProfile: boolean;
+  cis: boolean;
+}
+
+export interface PaperworkReading {
+  status: PaperworkState;
+  items: { item: PaperworkItem; state: PaperworkState; endsOn?: string }[];
+}
+
+const DAY_MS = 24 * 60 * 60_000;
+
+/** `day` plus `days`, both 'YYYY-MM-DD', in UTC: calendar days, so no clock change moves it. */
+function plusDays(day: string, days: number): string {
+  return new Date(Date.parse(`${day}T00:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10);
+}
+
+function endingState(endsOn: string, today: string): PaperworkState {
+  if (endsOn < today) return 'lapsed';
+  return endsOn <= plusDays(today, TEAM_TIMING.expiringWithinDays) ? 'expiring' : 'clear';
+}
+
+export function paperworkOf(facts: PaperworkFacts, today: string): PaperworkReading {
+  const items: PaperworkReading['items'] = [
+    facts.insuredUntil
+      ? { item: 'insurance', state: endingState(facts.insuredUntil, today), endsOn: facts.insuredUntil }
+      : { item: 'insurance', state: 'missing' },
+  ];
+  if (facts.gasCard)
+    items.push({
+      item: 'gas_safe',
+      state: facts.gasCard.checked ? endingState(facts.gasCard.registrationEndsOn, today) : 'lapsed',
+      endsOn: facts.gasCard.registrationEndsOn,
+    });
+  items.push({ item: 'tax_profile', state: facts.taxProfile ? 'clear' : 'missing' });
+  items.push({ item: 'cis', state: facts.cis ? 'clear' : 'missing' });
+  const worst = Math.max(...items.map((one) => PAPERWORK_STATES.indexOf(one.state)));
+  return { status: PAPERWORK_STATES[worst]!, items };
+}
+
+/** The papers he can send that are not clear, in the register's order: what he is asked for. */
+export function paperworkToAsk(reading: PaperworkReading): PaperworkItem[] {
+  return reading.items
+    .filter((one) => (PAPERWORK_HE_SENDS as readonly string[]).includes(one.item) && one.state !== 'clear')
+    .map((one) => one.item);
+}
+
+/** What the last kept status and the last ask say, so the next step is read from the record. */
+export interface PaperworkHistory {
+  keptStatus: PaperworkState | null;
+  askedAt: Date | null;
+  /** The items the last ask named. */
+  askedFor: readonly PaperworkItem[];
+}
+
+export type PaperworkStep = { step: 'keep_status' } | { step: 'ask'; items: PaperworkItem[] };
+
+/**
+ * What the skill does next for one handyman, or null while it waits. A changed status is kept first;
+ * he is asked for a paper he can send when one is not clear and either he has not been asked or the
+ * last ask was too long ago, or the ask would name a paper the last one did not.
+ */
+export function nextPaperworkStep(
+  reading: PaperworkReading,
+  history: PaperworkHistory,
+  now: Date,
+): PaperworkStep | null {
+  if (history.keptStatus !== reading.status) return { step: 'keep_status' };
+  const items = paperworkToAsk(reading);
+  if (!items.length) return null;
+  const quiet = history.askedAt
+    ? (now.getTime() - history.askedAt.getTime()) / DAY_MS >= TEAM_TIMING.askAgainAfterDays
+    : true;
+  const newPaper = items.some((item) => !history.askedFor.includes(item));
+  return quiet || newPaper ? { step: 'ask', items } : null;
+}
+
+const PAPER_WORDS: Record<(typeof PAPERWORK_HE_SENDS)[number], string> = {
+  insurance: 'your insurance certificate',
+  gas_safe: 'your Gas Safe card',
+};
+
+/** The fixed line asking for a paper. It names what is needed and promises nothing about work. */
+export function paperworkAskWords(firstName: string | null, items: readonly PaperworkItem[]): string {
+  const wanted = items
+    .filter((item): item is (typeof PAPERWORK_HE_SENDS)[number] => item in PAPER_WORDS)
+    .map((item) => PAPER_WORDS[item]);
+  const list = wanted.length > 1 ? `${wanted.slice(0, -1).join(', ')} and ${wanted.at(-1)}` : wanted[0]!;
+  return `Hi ${firstName ?? 'there'}, it's Handy Services. We need ${list} up to date on your file, which is ending or has ended. Please send a photo of it here and Ben will check it.`;
+}
+
+/** What a quality score is read from: counted from the record in the score window, never a customer's words. */
+export interface QualityFacts {
+  /** Jobs he completed in the window. */
+  jobs: number;
+  /** Of those, the customer's own sign-off said not happy. */
+  notHappy: number;
+  /** Of those, the customer signed off happy. */
+  happy: number;
+  /** Complaints about his work passed to him in the window. */
+  complaints: number;
+  /** Completion checks that failed in the window. */
+  failedChecks: number;
+}
+
+export interface QualityReading {
+  /** 0 to 100, or null until he has `minJobsForScore` completed jobs. */
+  score: number | null;
+  band: QualityBand | null;
+}
+
+/**
+ * Each job counts against him by what went wrong with it: a customer not happy in full, a complaint
+ * three quarters, a failed completion check a quarter. The score is what is left of his jobs.
+ */
+export function qualityOf(facts: QualityFacts): QualityReading {
+  if (facts.jobs < TEAM_TIMING.minJobsForScore) return { score: null, band: null };
+  const lost = facts.notHappy + facts.complaints * 0.75 + facts.failedChecks * 0.25;
+  const score = Math.round(100 * Math.max(0, 1 - lost / facts.jobs));
+  return { score, band: score >= 90 ? 'strong' : score >= 70 ? 'steady' : 'watch' };
+}
+
+/** What the last feedback and score say, so the next step is read from the record. */
+export interface QualityHistory {
+  scoredAt: Date | null;
+  scoredWith: number | null;
+  feedbackAt: Date | null;
+  /** Customer sign-offs and complaints that came in after the last feedback. */
+  newSinceFeedback: number;
+}
+
+export type QualityStep = { step: 'score' } | { step: 'give_feedback' };
+
+export function nextQualityStep(
+  reading: QualityReading,
+  history: QualityHistory,
+  now: Date,
+): QualityStep | null {
+  if (reading.score === null) return null;
+  const weekOld = (at: Date | null) =>
+    !at || (now.getTime() - at.getTime()) / DAY_MS >= TEAM_TIMING.feedbackEveryDays;
+  if (weekOld(history.scoredAt) || history.scoredWith !== reading.score) return { step: 'score' };
+  if (history.newSinceFeedback > 0 && weekOld(history.feedbackAt)) return { step: 'give_feedback' };
+  return null;
+}
+
+/**
+ * The fixed line of feedback: the counts from his last jobs and what they mean, in the business's voice.
+ * It names no customer and no wording, and says nothing about pay or future work.
+ */
+export function feedbackWords(firstName: string | null, facts: QualityFacts, band: QualityBand): string {
+  const hello = `Hi ${firstName ?? 'there'}, it's Handy Services with your feedback from the last ${TEAM_TIMING.scoreWindowDays} days.`;
+  const counts = `You completed ${facts.jobs} jobs: ${facts.happy} customers signed off happy${
+    facts.notHappy ? `, ${facts.notHappy} not happy` : ''
+  }${facts.complaints ? `, and ${facts.complaints} complaint${facts.complaints === 1 ? '' : 's'} came in` : ''}.`;
+  const close =
+    band === 'strong'
+      ? 'Thank you, that is a strong run.'
+      : 'Reply here if you want to talk any of it through.';
+  return `${hello} ${counts} ${close}`;
+}
