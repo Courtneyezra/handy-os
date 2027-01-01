@@ -431,8 +431,11 @@ export function localBusinessLd(city: SeoCity, placeName?: string): Record<strin
     priceRange: SEO_BRAND.priceRange,
     address: {
       '@type': 'PostalAddress',
-      addressLocality: city.name,
-      addressRegion: city.county,
+      streetAddress: SEO_BRAND.streetAddress,
+      // The premises the Business Profile shows, on every page: the page's city is areaServed.
+      addressLocality: BRAND_FACTS.cities.nottingham.name,
+      addressRegion: BRAND_FACTS.cities.nottingham.county,
+      postalCode: SEO_BRAND.postalCode,
       addressCountry: 'GB',
     },
     geo: {

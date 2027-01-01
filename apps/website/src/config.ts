@@ -8,6 +8,9 @@
  *   WEBSITE_BRAND_NAME     the trading name (`HANDY_BUSINESS_TRADING_NAME` in the deployment)
  *   WEBSITE_MAIN_NUMBER    the main number in E.164 (`TWILIO_FROM_NUMBER`, the number Handy OS sends from)
  *   WEBSITE_BUSINESS_ID    the business the enquiry form joins (`HANDY_BUSINESS_ID`)
+ *   WEBSITE_STREET_ADDRESS the street address the Business Profile shows: `street, area, postcode`
+ *   WEBSITE_PROFILE_URL    the Business Profile's Google Maps link (optional; `sameAs` in the business data)
+ *   WEBSITE_INSTAGRAM_URL  the Instagram account's address (optional; `sameAs`)
  *   WEBSITE_POSTHOG_KEY    PostHog's public project key; unset, the site counts nothing
  *   WEBSITE_POSTHOG_HOST   PostHog's ingestion host
  *   WEBSITE_INDEXABLE      `true` on production only; otherwise the pages ask not to be indexed
@@ -27,6 +30,12 @@ export interface SiteConfig {
   /** Digits only, the form wa.me takes. */
   whatsappDigits: string;
   businessId: string;
+  /** `75 Holden St, Radford`: everything before the postcode. */
+  streetAddress: string;
+  /** `NG7 3QH`. */
+  postalCode: string;
+  /** The profile and Instagram addresses that are set. */
+  sameAs: string[];
   posthogKey: string | null;
   posthogHost: string;
   /** False off production: pages are written noindex and robots.txt refuses every crawler. */
@@ -49,6 +58,16 @@ export function displayNumber(e164: string): string {
   return uk ? `+44 ${uk[1]} ${uk[2]}` : e164;
 }
 
+const UK_POSTCODE = /^[A-Z]{1,2}\d[A-Z\d]? ?\d[A-Z]{2}$/i;
+
+const httpsAddress = (value: string): boolean => {
+  try {
+    return new URL(value).protocol === 'https:';
+  } catch {
+    return false;
+  }
+};
+
 export function readSiteConfig(env: Record<string, string | undefined>): SiteConfig {
   const get = (name: string): string => (env[name] ?? '').trim();
   const missing: string[] = [];
@@ -57,6 +76,18 @@ export function readSiteConfig(env: Record<string, string | undefined>): SiteCon
   const brandName = get('WEBSITE_BRAND_NAME');
   const phoneE164 = get('WEBSITE_MAIN_NUMBER');
   const businessId = get('WEBSITE_BUSINESS_ID');
+  const parts = get('WEBSITE_STREET_ADDRESS')
+    .split(',')
+    .map((part) => part.trim());
+  const postalCode = (parts.length > 1 ? parts.pop() : '')?.toUpperCase() ?? '';
+  const streetAddress = parts.join(', ');
+  if (!streetAddress || !UK_POSTCODE.test(postalCode)) missing.push('WEBSITE_STREET_ADDRESS');
+  const sameAs = ['WEBSITE_PROFILE_URL', 'WEBSITE_INSTAGRAM_URL'].flatMap((name) => {
+    const value = get(name);
+    if (!value) return [];
+    if (!httpsAddress(value)) missing.push(name);
+    return [value];
+  });
   if (!bareAddress(host)) missing.push('WEBSITE_ADDRESS');
   if (!bareAddress(app)) missing.push('SITE_ADDRESS');
   if (!brandName) missing.push('WEBSITE_BRAND_NAME');
@@ -72,6 +103,9 @@ export function readSiteConfig(env: Record<string, string | undefined>): SiteCon
     phoneDisplay: displayNumber(phoneE164),
     whatsappDigits: phoneE164.slice(1),
     businessId,
+    streetAddress,
+    postalCode,
+    sameAs,
     posthogKey: get('WEBSITE_POSTHOG_KEY') || null,
     posthogHost: get('WEBSITE_POSTHOG_HOST') || 'https://us.i.posthog.com',
     indexable: get('WEBSITE_INDEXABLE') === 'true',
