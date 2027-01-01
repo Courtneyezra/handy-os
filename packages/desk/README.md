@@ -104,6 +104,9 @@ insurance policy setting while it is current, the service area (`area.coverage`,
 (`policy.cancellation`, in words by `cancellationWords`; the captain's terms until set). Both are read
 in `business-policy.ts` (`business-policy.test.ts`). An entry naming a token with no value, such as the insurance entry before the policy is set
 or after it lapses, reaches no agent; an unknown token is refused when the words are written.
+"Lapses" is judged on the day `approvedKnowledge` is handed: each agent's reader (the desk's, the
+lead agent's, the quote agent's and Ben's manual draft's) passes its own injected clock, so a
+replayed day is told the policy current on that day, whatever the computer's date.
 
 The repository's seed (`knowledge-base-seed.json` in @handy-os/contracts) holds entries from the
 business facts the rulings record and the old website's public copy, never past conversations.
@@ -366,7 +369,8 @@ ruling N of `docs/rulings.md`). The four this package was built to honour:
 ## Tests
 
 `pnpm test`. Test people are invented, phone numbers are in Ofcom's drama ranges and email addresses
-are under `.invalid` (`src/testing.ts` has the drama customer).
+are under `.invalid` (`src/testing.ts` has the drama customer, and `approveInsurance` with the
+golden scenarios' insurance policy for a test of the knowledge base's clock).
 
 For payout exception behavior and its regression evidence, see
 [the money guide](../money/README.md#the-rules).

@@ -5,7 +5,12 @@
  * from one invented conversation and the same scripted model answers. No network.
  */
 import { randomUUID } from 'node:crypto';
-import { FakeModelClient, readIntakeLines, type QuoteAgentOutput } from '@handy-os/agents';
+import {
+  FakeModelClient,
+  QUOTE_AGENT_SYSTEM,
+  readIntakeLines,
+  type QuoteAgentOutput,
+} from '@handy-os/agents';
 import { ensureConversation } from '@handy-os/comms';
 import { systemActor } from '@handy-os/contracts';
 import { withBusiness } from '@handy-os/db';
@@ -16,12 +21,17 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import { caseFileOfJob, createCaseFile, recordFact } from '@handy-os/desk';
-import { openConversation } from '@handy-os/desk/testing';
-import { draftQuoteForOperator, manualQuoteVisit } from '@handy-os/orchestration';
+import {
+  approveInsurance,
+  GOLDEN_INSURANCE_POLICY,
+  GOLDEN_INSURANCE_WORDS,
+  openConversation,
+} from '@handy-os/desk/testing';
+import { draftQuoteForOperator, fillQuoteJobsForOperator, manualQuoteVisit } from '@handy-os/orchestration';
 import { addTestHandyman, addTestJob, milesNorth } from '@handy-os/orchestration/testing';
 import { loadQuoteForJob, loadQuoteVersion, previewManualQuote } from '@handy-os/quoting';
 import { createFakeModel, createFakeRunner } from '@handy-os/quoting/testing';
-import { afterAll, beforeAll, expect, it } from 'vitest';
+import { afterAll, beforeAll, expect, it, onTestFinished, vi } from 'vitest';
 import { draftScopedQuote } from './quote-draft';
 
 let t: TestDatabase;
@@ -322,4 +332,25 @@ it('prices both ways when the customer asked for both, though the first draft pr
   expect(stored.alternatives.map((one) => [one.description, one.eitherOr])).toEqual([
     ['Fit a tiled bath panel', stored.lines[0]!.eitherOr],
   ]);
+});
+
+// Intent: Ben's draft is told what Handy's own draft is told. A replay of golden scenarios 116 and 162
+// sits inside a policy that ended on 31 Dec 2026, so each reads the knowledge base on the desk's day.
+it("reads the knowledge base current on the desk's day, not the computer's, for the draft and the jobs Handy fills in", async () => {
+  await approveInsurance(t.db, business, GOLDEN_INSURANCE_POLICY, NOW);
+  const jobId = await askedJob();
+  vi.useFakeTimers({ toFake: ['Date'] });
+  onTestFinished(() => void vi.useRealTimers());
+  vi.setSystemTime(new Date('2027-01-04T09:00:00Z'));
+  const client = model();
+  await ask(jobId, client);
+  await fillQuoteJobsForOperator(
+    t.db,
+    business,
+    { jobId, byPartyId: business.parties.operator, words: 'Rehang the back door', listed: [] },
+    { client, vroom: null, now: () => NOW },
+  );
+  const drafting = client.calls.filter((call) => call.system.startsWith(QUOTE_AGENT_SYSTEM));
+  expect(drafting).toHaveLength(2);
+  for (const call of drafting) expect(call.system).toContain(`- Are you insured? ${GOLDEN_INSURANCE_WORDS}`);
 });

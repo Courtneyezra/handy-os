@@ -1,11 +1,14 @@
 /**
- * Test fixtures for the conversation record: a drama customer and a conversation opened as the
- * channel layer would open one. No real person, ever: the numbers are in Ofcom's drama ranges and
- * the email is under `.invalid`.
+ * Test fixtures for the conversation record: a drama customer, a conversation opened as the channel
+ * layer would open one, and the insurance entry approved under the golden scenarios' policy. No real
+ * person, ever: the numbers are in Ofcom's drama ranges and the email is under `.invalid`.
  */
 import { randomUUID } from 'node:crypto';
+import { systemActor, type MoneySettingValue } from '@handy-os/contracts';
+import { withBusiness, writeSetting, type BusinessContext, type Database } from '@handy-os/db';
 import { appendTurn, open, type CaseFile, type CaseFileDeps, type Turn, type TurnMedia } from './case-file';
 import { canonical, type ChannelKind, type ResolveResult, type Role } from './identity';
+import { approveKnowledgeEntry, listKnowledgeBase, markKnowledgeFactChecked } from './knowledge-base';
 
 /** The drama customer's mobile, in the Ofcom drama range (no subscriber exists, ever). */
 export const DRAMA_PHONE = '+447700900942';
@@ -108,4 +111,37 @@ export function customerSays(
   );
   if (!added.ok) throw new Error(`the turn was refused: ${added.reason}`);
   return added.value;
+}
+
+/** The insurance policy golden scenarios 116 and 162 replay: AXA, 1 January to 31 December 2026. */
+export const GOLDEN_INSURANCE_POLICY: MoneySettingValue<'insurance.policy'> = {
+  insurer: 'AXA',
+  validFrom: '2026-01-01',
+  validUntil: '2026-12-31',
+  limits: ['£2 million public liability'],
+};
+
+/** The seeded insurance entry's approved words under `GOLDEN_INSURANCE_POLICY`. */
+export const GOLDEN_INSURANCE_WORDS =
+  "Yes, we're fully insured: £2 million public liability, underwritten by AXA, and everyone we send is DBS checked.";
+
+/**
+ * Sets the insurance policy and approves the seeded insurance entry, as Ben does. An agent is shown
+ * the entry only on a day inside the policy, which is how a test sees a reader on the wrong clock.
+ * The entry's fact check is marked once, so this runs once per business in a database.
+ */
+export async function approveInsurance(
+  db: Database,
+  context: BusinessContext,
+  policy: MoneySettingValue<'insurance.policy'>,
+  at: Date,
+): Promise<void> {
+  const by = systemActor('test');
+  await withBusiness(db, context, async (scope) => {
+    await writeSetting(scope, { key: 'insurance.policy', value: policy, by, at });
+    const insurance = (await listKnowledgeBase(scope)).find((entry) => entry.key === 'insurance');
+    if (!insurance?.draft) throw new Error('the seed holds no insurance draft to approve');
+    await markKnowledgeFactChecked(scope, insurance.id, by, at);
+    await approveKnowledgeEntry(scope, insurance.id, insurance.draft, by, () => true, at);
+  });
 }
