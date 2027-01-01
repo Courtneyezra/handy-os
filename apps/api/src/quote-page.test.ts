@@ -3740,8 +3740,8 @@ describe('extra work found on site, answered on the quote page', () => {
         }),
       );
     const cards = () =>
-      t.admin<{ id: string; context: unknown }>(
-        `select id, context from exceptions where job_id = $1 and kind = 'below_paid'`,
+      t.admin<{ id: string; context: unknown; resolution: string | null }>(
+        `select id, context, resolution from exceptions where job_id = $1 and kind = 'below_paid'`,
         [jobId],
       );
 
@@ -3752,9 +3752,12 @@ describe('extra work found on site, answered on the quote page', () => {
       {
         id: expect.any(String) as string,
         context: { proposedTotalPence: before.extraWork!.totalPence, paidPence: before.booking!.paidPence },
+        resolution: null,
       },
     ]);
-    expect((await exceptionsOf(jobId)).filter((item) => item.kind === 'below_paid')).toEqual([
+    const onDesk = async () => (await exceptionsOf(jobId)).filter((item) => item.kind === 'below_paid');
+    const shown = await onDesk();
+    expect(shown).toEqual([
       expect.objectContaining({
         kind: 'below_paid',
         proposedTotalPence: before.extraWork!.totalPence,
@@ -3765,6 +3768,7 @@ describe('extra work found on site, answered on the quote page', () => {
     const again = await accept();
     expect([again.status, await again.json()]).toEqual([409, { error: 'below_paid' }]);
     expect(await cards()).toEqual(raised);
+    expect((await onDesk()).map((item) => item.id)).toEqual(shown.map((item) => item.id));
 
     expect(await one(`select status from extra_work where id = $1`, [found.extraWorkId])).toEqual({
       status: 'proposed',
