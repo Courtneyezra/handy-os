@@ -135,6 +135,7 @@ import {
 import { EffectIntentMovedPayload, EffectIntentRecordedPayload } from './effects';
 import { GROWTH_DRAFT_KINDS } from './growth-drafts';
 import { OUTREACH_CLOSE_REASONS, OUTREACH_DECISIONS, OUTREACH_KINDS } from './outreach';
+import { PAPERWORK_ITEMS, PAPERWORK_STATES, QUALITY_BANDS } from './team';
 import { SEARCH_CONSOLE_STATES } from './search-console';
 import type { Actor } from './actors';
 
@@ -397,6 +398,38 @@ export const EVENT_REGISTRY = {
       decision: z.enum(OUTREACH_DECISIONS),
       step: z.union([z.literal(1), z.literal(2)]).optional(),
     }),
+  },
+  /**
+   * The team skill's record of a working handyman (HAO-1113 piece 6), on his party. A paperwork status
+   * is the last `team.paperwork_status`; it carries each paper's state and never a document or a date
+   * of birth. A score carries counts and the number it gave. Ids, states and counts only.
+   */
+  'team.paperwork_status': {
+    subject: 'parties',
+    version: 1,
+    payload: z.strictObject({
+      status: z.enum(PAPERWORK_STATES),
+      items: z.array(z.strictObject({ item: z.enum(PAPERWORK_ITEMS), state: z.enum(PAPERWORK_STATES) })),
+    }),
+  },
+  'team.paperwork_asked': {
+    subject: 'parties',
+    version: 1,
+    payload: z.strictObject({ items: z.array(z.enum(PAPERWORK_ITEMS)).min(1) }),
+  },
+  'team.quality_scored': {
+    subject: 'parties',
+    version: 1,
+    payload: z.strictObject({
+      score: z.number().int().min(0).max(100),
+      band: z.enum(QUALITY_BANDS),
+      jobs: z.number().int().min(0),
+    }),
+  },
+  'team.feedback_given': {
+    subject: 'parties',
+    version: 1,
+    payload: z.strictObject({ score: z.number().int().min(0).max(100) }),
   },
   'party.identifier_added': {
     subject: 'party_identifiers',

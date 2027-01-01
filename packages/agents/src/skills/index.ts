@@ -16,6 +16,7 @@ import { LANDLORD_STAGES } from './landlord/stages';
 import { OUTREACH_PREP_STAGES } from './outreach-prep/stages';
 import { QUOTED_STAGES } from './quoted/stages';
 import { SCOPING_STAGES } from './scoping/stages';
+import { TEAM_STAGES } from './team/stages';
 import { WATCH_STAGES } from './watch/stages';
 
 export { LEAD_SYSTEM } from './handy/standing';
@@ -30,4 +31,5 @@ export const SKILL_STAGES = {
   watch: WATCH_STAGES,
   growth: GROWTH_STAGES,
   outreach_prep: OUTREACH_PREP_STAGES,
+  team: TEAM_STAGES,
 } as const satisfies Partial<Record<SkillId, readonly StateConfigEntry[]>>;

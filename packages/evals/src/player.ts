@@ -186,6 +186,12 @@ export interface BeatObservation {
   watchCleared?: number;
   /** The aftercare skill's recorded actions, sorted and comma-joined, or none; when the door looks. */
   aftercareActed?: string;
+  /** The team skill's recorded tools, sorted and comma-joined, or none; when the door looks. */
+  teamActed?: string;
+  /** The paperwork status the team skill last kept, or none; when the door looks. */
+  paperworkStatus?: string;
+  /** The quality score the team skill last gave, or null; when the door looks. */
+  qualityScore?: number | null;
   /** The booking skill's recorded tools, sorted and comma-joined, or none; when the door looks. */
   bookingActed?: string;
   /** Messages the provider has sent the handyman who did the work, in all so far; when the door looks. */
@@ -812,6 +818,9 @@ export function scoreCheckpoint(
     'watchCleared',
     'aftercareActed',
     'bookingActed',
+    'teamActed',
+    'paperworkStatus',
+    'qualityScore',
     'handymanSends',
     'guaranteeQuestions',
     'guaranteeQuestionSends',

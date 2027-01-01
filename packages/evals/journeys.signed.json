@@ -8,9 +8,9 @@
     "copied": "2026-10-06"
   },
   "files": {
-    "aftercare-complaint-chased.json": "3464adf10642177b3aaf62a81d0ac70f30c868797195f0f7d078b732c4b416e1",
-    "aftercare-complaint-answered.json": "37abbebb6e1c6a751abc280edff29ff5aa036ea03dbc884e1d69018d256b0a02",
     "aftercare-claim-clarified.json": "57e73fd4c3ebfe73324eef01befc990aaa231b92ec03ebb8bc82b4ee08d4cd83",
+    "aftercare-complaint-answered.json": "37abbebb6e1c6a751abc280edff29ff5aa036ea03dbc884e1d69018d256b0a02",
+    "aftercare-complaint-chased.json": "3464adf10642177b3aaf62a81d0ac70f30c868797195f0f7d078b732c4b416e1",
     "aftercare-failed-completion.json": "613c63c13d47e3f3b7e85c5ba1d3aa13fb63af48370fb783fb770240f12f3f51",
     "aftercare-guarantee-claim.json": "a69ec577e3fe36e973b7590e0e822aa0f2ad08cf3f00ac6726dc0bbd6ab4b2fe",
     "aftercare-happy-check.json": "08e98d0ec7fcbc5e69dcdc7b9b5c369cd4d09f65f46851b835051ad4aac4c957",
@@ -24,6 +24,7 @@
     "date-change.json": "ffa23bd9dff20e35b392979bc3f9c034ef761280d409c8af850af439acdedb2a",
     "dropped-claim.json": "fbe06fbc75891f3238b6237aa6e2cee50662bd23338256f1ce91fd82db6d55bb",
     "easy-job-quoted-in-three-turns.json": "b0874af2817889c28a3ae691e2d545f3e2b3ecabb8b63e552dffba3d662a04c9",
+    "email-enquiry-quoted-by-email.json": "7a2caa6c720b7cf807cf8e231ebb6dde148b7bc7fc952a1dec372d2813993149",
     "emergency-any-hour.json": "d5413b6097f9db9c26767985b606acf7e143023d80032cf1d22d281ed82256cb",
     "flexible-job-picked.json": "2556bb101638992f495762a27c93196704416bf14b061817b315063f0d59580a",
     "goes-quiet-then-returns.json": "4e9fc9ebaa739bb4b819ffe961937c7f3a4cf4ddec2b3dd6431e0c95cf7650ac",
@@ -51,6 +52,8 @@
     "quoted-chat-closes-after-30-days.json": "6905e4299cef381c4d0e1433d975d5fb363b129666aa8b097981c640c4cc914f",
     "returning-customer.json": "04ec2adacab289f30b8e81c5f41054d04dd9d4df8f7e1b53e7ff4d7f5fcb539d",
     "stop-and-opt-out.json": "2bd870126bb5d3e925b0b038b04302697a5dac511b3c40e57e696a2254ca22ce",
+    "team-paperwork-kept.json": "07691d03cf6f3c6e4336772298a507a74080a08f2dcec09339ae16e8431ceda3",
+    "team-quality-feedback.json": "aa09e9034c0ee10f5d943da8be0c5a693cc61815d62c5c26363ed5956657baa8",
     "three-messages-at-once.json": "79daa0011db4bb84758e00d52c9fc9fd4547c8803f19e4b9e575cdb80d260b7d",
     "unclear-job-no-offers.json": "891ecf13687dac0b58e503334cdf06a131316c3c58e6609774706a6c6966ca73",
     "watch-clears-a-held-card.json": "207d3171768747b43612166b14f2a742b4bc8d5df7bdcf29dff45b1e43a90213",
@@ -296,6 +299,11 @@
       "date": "2027-01-01",
       "decision": "Desk rules W1 to W7, status new: what the customer and the handyman are told about work found on site. found-work-on-site is a new journey, played by the worker with the models scripted: an accepted find, a declined one, gas named on the video and no price in two minutes. No previously signed journey changed.",
       "files": ["found-work-on-site.json"]
+    },
+    {
+      "date": "2027-01-01",
+      "decision": "Team skill (HAO-1113 piece 6): team-paperwork-kept and team-quality-feedback are new journeys, played by the team fixture with the team_insurance_ends, team_handyman_writes, team_jobs_completed and team_wake beats. The skill keeps a handyman's paperwork as a status, asks him once for a paper that is ending, and scores him from what customers signed off and complained of; it sends only inside his open window and changes no matching or pay. No signed file changed.",
+      "files": ["team-paperwork-kept.json", "team-quality-feedback.json"]
     }
   ]
 }

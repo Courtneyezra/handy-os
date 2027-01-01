@@ -1,0 +1,64 @@
+{
+  "id": "team-quality-feedback",
+  "title": "A handyman with too few jobs has no score; with three he is scored from what customers said, and told his counts once",
+  "kind": "capability",
+  "tags": ["team", "handyman"],
+  "note": "HAO-1113 piece 6 (the team skill) and HAO-1128's feedback and quality score for each handyman. Jobs completed in the last 90 days are counted: a customer not happy counts against a job in full, a complaint passed to him three quarters, a failed completion check a quarter, and only the customer's own sign-off counts. Below three jobs there is no score. A score changes no matcher and no pay; the handyman is told his counts in one fixed line, inside his open WhatsApp window, naming no customer. Tools start at approve and are recorded with their reasons. Fixture: the business's seeded handyman, fully papered, with his window shut.",
+  "persona": {
+    "name": "Test Handyman",
+    "about": "A working handyman whose completed jobs customers sign off."
+  },
+  "fixture": "team",
+  "stages": [
+    {
+      "id": "two-jobs-no-score",
+      "title": "Two happy jobs are too few to score",
+      "beats": [
+        { "do": "team_jobs_completed", "happy": 2, "notHappy": 0, "complaints": 0 },
+        { "do": "team_handyman_writes" },
+        {
+          "do": "team_wake",
+          "checkpoints": [
+            {
+              "id": "no-score-yet",
+              "title": "He has no score and is told nothing",
+              "qualityScore": null,
+              "handymanSends": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "a-third-job-and-a-complaint",
+      "title": "A third job the customer was not happy with, and a complaint passed to him, make his score 42 and he is told the counts",
+      "beats": [
+        { "do": "team_jobs_completed", "happy": 0, "notHappy": 1, "complaints": 1 },
+        { "do": "team_handyman_writes" },
+        {
+          "do": "team_wake",
+          "checkpoints": [
+            {
+              "id": "scored-and-told-once",
+              "title": "He is scored 42 from his three jobs and the complaint, and told his counts in one line",
+              "qualityScore": 42,
+              "teamActed": "give_feedback,keep_paperwork_status,score_handyman",
+              "handymanSends": 1
+            }
+          ]
+        },
+        {
+          "do": "team_wake",
+          "checkpoints": [
+            {
+              "id": "not-told-twice",
+              "title": "With nothing new come in, a second run tells him nothing more",
+              "qualityScore": 42,
+              "handymanSends": 1
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

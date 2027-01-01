@@ -97,6 +97,7 @@ import { JOB_OWNER_SWEEP_INTERVAL_MS, sweepOwnersThenCommitments } from './job-o
 import { LOST_RETRY_SWEEP_INTERVAL_MS, sweepLostRetries } from './lost-retries';
 import { AFTERCARE_INTERVAL_MS, runAftercare } from './aftercare';
 import { OUTREACH_INTERVAL_MS, runOutreach } from './outreach';
+import { TEAM_INTERVAL_MS, runTeam } from './team';
 import { startDeskLoop } from './desk-loop';
 import { runHomeVisitClock } from './home-visit-clock';
 import { scheduleWeeklyPayoutRun } from './payout-run';
@@ -549,6 +550,20 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
       ),
     OUTREACH_INTERVAL_MS,
   );
+  // The team skill: each working handyman's paperwork status and quality score, and the fixed asks and feedback that follow.
+  const team = startDeskLoop(
+    (draining) =>
+      runTeam(
+        handle.db,
+        context,
+        { gate: { providers } },
+        { draining, onError: (error) => reportFailure({ about: 'team skill' }, error) },
+      ).then(
+        () => undefined,
+        (error: unknown) => reportFailure({ about: 'team skill' }, error),
+      ),
+    TEAM_INTERVAL_MS,
+  );
   // The ring list's moments (a ring falling due, a ring left unrung) go on the record.
   const ringItems = startDeskLoop(
     () =>
@@ -642,6 +657,7 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
     const stuckWorkStopped = stuckWork.stop();
     const aftercareStopped = aftercare.stop();
     const outreachStopped = outreach.stop();
+    const teamStopped = team.stop();
     const retiredCardsStopped = retiredCards.stop();
     const ringItemsStopped = ringItems.stop();
     const retiredOfferThreadsStopped = retiredOfferThreads.stop();
@@ -667,6 +683,7 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
         stuckWorkStopped,
         aftercareStopped,
         outreachStopped,
+        teamStopped,
         retiredCardsStopped,
         ringItemsStopped,
         retiredOfferThreadsStopped,

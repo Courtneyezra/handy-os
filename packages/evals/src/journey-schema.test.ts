@@ -96,6 +96,8 @@ describe('journey files', () => {
       'quoted-chat-closes-after-30-days',
       'returning-customer',
       'stop-and-opt-out',
+      'team-paperwork-kept',
+      'team-quality-feedback',
       'three-messages-at-once',
       'unclear-job-no-offers',
       'watch-clears-a-held-card',
