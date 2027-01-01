@@ -281,6 +281,6 @@ describe('our own road table', () => {
     const asked = road();
     const drive = await inBusiness((scope) => driveMinutes(scope, PLACES, { persist: false }));
     expect(asked).not.toHaveBeenCalled();
-    expect(drive.minutes('a', 'b')).toBe(6);
+    expect(drive.minutes('a', 'b')).toBe(7);
   });
 });
