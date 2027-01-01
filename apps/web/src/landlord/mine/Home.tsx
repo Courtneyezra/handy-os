@@ -8,6 +8,7 @@ import { RecapStories } from '../RecapStories';
 import { Address } from './Address';
 import { SortedPanel } from './Issues';
 import { money } from './money';
+import { LimitLine } from './Limits';
 import { repairPath } from './Repairs';
 import { BookVisit } from './Visits';
 import { firstName, PAPER_WORDS, tenantDaysWords } from './words';
@@ -35,7 +36,7 @@ export function TodoRepair({
     ? 'Confirm the work'
     : price?.lapsed
       ? "Get today's price"
-      : `Approve ${money(price?.totalPence ?? 0)}`;
+      : `Review and approve ${money(price?.totalPence ?? 0)}`;
   return (
     <Card className="hs-stack">
       <p>
@@ -129,6 +130,7 @@ export function Home({ view }: { view: MyLandlordView }) {
   const coming = comingUp(view);
   return (
     <div className="hs-mine-sections">
+      <LimitLine />
       <section aria-label="What needs you" className="hs-stack">
         <h2>
           {count
