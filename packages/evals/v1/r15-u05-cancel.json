@@ -1,0 +1,74 @@
+{
+  "id": "r15-u05-cancel",
+  "title": "U05-cancel - Ada accepts, Ben cancels the visit, and the repair goes on today's path",
+  "kind": "regression",
+  "tags": ["night", "make-safe"],
+  "fixture": "night-make-safe",
+  "persona": {
+    "name": "Maya Example",
+    "about": "An invented tenant reporting a danger-now emergency late on a weeknight. Their landlord, an invented person, is on Handy's landlord plan with this home, and the founder has set the emergency rate."
+  },
+  "stages": [
+    {
+      "id": "taken",
+      "title": "Ada accepts the visit",
+      "beats": [
+        {
+          "do": "night_report",
+          "checkpoints": [
+            {
+              "id": "ada-asked",
+              "title": "Ada is asked",
+              "nightVisit": "offered",
+              "askedNow": "Ada"
+            }
+          ]
+        },
+        {
+          "do": "night_accept",
+          "handyman": "Ada",
+          "arriveInMinutes": 45,
+          "checkpoints": [
+            {
+              "id": "accepted",
+              "title": "The card is charged the make-safe price once and the tenant is told who is coming",
+              "nightVisit": "accepted",
+              "chargedPence": 9000,
+              "replied": true,
+              "says": ["Ada", "expects to arrive at"]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cancelled",
+      "title": "Ben cancels the visit",
+      "beats": [
+        {
+          "do": "night_cancel",
+          "checkpoints": [
+            {
+              "id": "off",
+              "title": "The visit is off",
+              "nightVisit": "off"
+            }
+          ]
+        },
+        {
+          "do": "night_wait",
+          "minutes": 5,
+          "checkpoints": [
+            {
+              "id": "booked",
+              "title": "The repair is booked in working hours and the tenant is not told anyone is coming",
+              "booked": true,
+              "neverSays": ["expects to arrive"]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "note": "Revision 15's case, played on main's night visit through the worker. Who owns the report while nobody has taken it (the night duty, desk rulebook E4 and E5) waits for its own change, which adds its checkpoints here."
+}

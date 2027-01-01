@@ -1,0 +1,60 @@
+{
+  "id": "r15-u07-unknown-payment",
+  "title": "U07-unknown-payment - the card charge is still being taken when Ada accepts, so the visit is neither released to her nor passed on",
+  "kind": "regression",
+  "tags": ["night", "make-safe", "money"],
+  "fixture": "night-make-safe",
+  "persona": {
+    "name": "Maya Example",
+    "about": "An invented tenant reporting a danger-now emergency late on a weeknight. Their landlord, an invented person, is on Handy's landlord plan with this home, and the founder has set the emergency rate."
+  },
+  "stages": [
+    {
+      "id": "waiting",
+      "title": "Ada accepts and the provider has not answered",
+      "beats": [
+        {
+          "do": "night_report",
+          "checkpoints": [
+            {
+              "id": "ada-asked",
+              "title": "Ada is asked",
+              "nightVisit": "offered",
+              "askedNow": "Ada"
+            }
+          ]
+        },
+        {
+          "do": "night_accept",
+          "handyman": "Ada",
+          "arriveInMinutes": 45,
+          "card": "pending",
+          "checkpoints": [
+            {
+              "id": "held",
+              "title": "The visit is still offered to Ada, nothing is charged and the tenant is told nothing",
+              "nightVisit": "offered",
+              "askedNow": "Ada",
+              "chargedPence": 0,
+              "replied": false
+            }
+          ]
+        },
+        {
+          "do": "night_wait",
+          "minutes": 7,
+          "checkpoints": [
+            {
+              "id": "still-held",
+              "title": "Past Ada's ten minutes the visit waits on the charge: still hers, and Bo is not asked",
+              "nightVisit": "offered",
+              "askedNow": "Ada",
+              "notAlerted": ["Bo"]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "note": "Revision 15's case, played on main's night visit through the worker. Who owns the report while nobody has taken it (the night duty, desk rulebook E4 and E5) waits for its own change, which adds its checkpoints here."
+}

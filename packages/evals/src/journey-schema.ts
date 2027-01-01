@@ -574,11 +574,32 @@ export type Beat =
   /** A handyman drops the job he claimed, or whose offer the customer picked. */
   | (BeatBase & { do: 'handyman_drop'; handyman: string })
   /** The tenant's danger-now emergency is on the repair and its booking step runs, at the stage's hour. */
-  | (BeatBase & { do: 'night_report' })
+  | (BeatBase & {
+      do: 'night_report';
+      /** Nobody is marked on call that night. */
+      noOneOnCall?: boolean;
+      /** The landlord plan's emergency and spending limits, in pence, set before the report is priced. */
+      planLimitPence?: number;
+    })
   /** Time passes with no one answering: the queue's clocks run through `minutes`. */
   | (BeatBase & { do: 'night_wait'; minutes: number })
-  /** The handyman taps accept on the visit and gives the time he will arrive, `arriveInMinutes` from now. */
-  | (BeatBase & { do: 'night_accept'; handyman: string; arriveInMinutes: number })
+  /**
+   * The handyman taps accept on the visit and gives the time he will arrive, `arriveInMinutes` from now.
+   * `card` is how the landlord's card answers the charge: declined, or still being taken (pending).
+   */
+  | (BeatBase & {
+      do: 'night_accept';
+      handyman: string;
+      arriveInMinutes: number;
+      card?: (typeof NIGHT_CARD_ANSWERS)[number];
+    })
+  /** Ben cancels the visit's job. */
+  | (BeatBase & { do: 'night_cancel' })
+  /**
+   * `afterMinutes` later, the repair's booking step, which has already run, is claimed again by a fresh
+   * worker, as when the one that ran it was lost before it could mark it done.
+   */
+  | (BeatBase & { do: 'night_restart'; afterMinutes: number })
   /** The handyman marks that he is at the home. */
   | (BeatBase & { do: 'night_reach'; handyman: string })
   /** The handyman files a before and an after photo, and marks the home safe; `video` adds a video of what is left. */
@@ -656,7 +677,11 @@ export const NIGHT_BEATS = [
   'night_accept',
   'night_reach',
   'night_safe',
+  'night_cancel',
+  'night_restart',
 ] as const;
+/** How the landlord's card answers a night visit's charge, when a journey says. */
+export const NIGHT_CARD_ANSWERS = ['declined', 'pending'] as const;
 /** The steps of a night visit a checkpoint may name. */
 export const NIGHT_VISIT_STEPS = ['offered', 'with_ben', 'accepted', 'reached', 'safe', 'off'] as const;
 
@@ -1368,9 +1393,21 @@ export function validateJourney(j: unknown, mediaDir?: string | readonly string[
       }
       if (b.do === 'night_wait' && (!Number.isInteger(b.minutes) || b.minutes < 1))
         problems.push(`${bat}: night_wait needs whole minutes from 1`);
+      if (b.do === 'night_restart' && (!Number.isInteger(b.afterMinutes) || b.afterMinutes < 1))
+        problems.push(`${bat}: night_restart needs whole afterMinutes from 1`);
+      if (
+        b.do === 'night_report' &&
+        b.planLimitPence !== undefined &&
+        (!Number.isInteger(b.planLimitPence) || b.planLimitPence < 0)
+      )
+        problems.push(`${bat}: night_report planLimitPence must be whole pence from 0`);
+      if (b.do === 'night_report' && b.noOneOnCall !== undefined && typeof b.noOneOnCall !== 'boolean')
+        problems.push(`${bat}: night_report noOneOnCall must be true or false`);
       if (b.do === 'night_accept') {
         if (!Number.isInteger(b.arriveInMinutes) || b.arriveInMinutes < 1)
           problems.push(`${bat}: night_accept needs whole arriveInMinutes from 1`);
+        if (b.card !== undefined && !(NIGHT_CARD_ANSWERS as readonly string[]).includes(b.card))
+          problems.push(`${bat}: night_accept card must be one of ${NIGHT_CARD_ANSWERS.join(', ')}`);
       }
       if (
         (b.do === 'night_accept' || b.do === 'night_reach' || b.do === 'night_safe') &&

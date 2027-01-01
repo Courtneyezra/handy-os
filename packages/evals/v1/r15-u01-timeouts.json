@@ -1,0 +1,97 @@
+{
+  "id": "r15-u01-timeouts",
+  "title": "U01-timeouts - nobody answers: Ada for ten minutes, then Bo for ten, then Ben for ten, and the repair goes on today's path",
+  "kind": "regression",
+  "tags": ["night", "make-safe"],
+  "fixture": "night-make-safe",
+  "persona": {
+    "name": "Maya Example",
+    "about": "An invented tenant reporting a danger-now emergency late on a weeknight. Their landlord, an invented person, is on Handy's landlord plan with this home, and the founder has set the emergency rate."
+  },
+  "stages": [
+    {
+      "id": "reported",
+      "title": "The report offers the visit to Ada, first on call",
+      "beats": [
+        {
+          "do": "night_report",
+          "checkpoints": [
+            {
+              "id": "ada-asked",
+              "title": "Ada is asked, nothing is charged",
+              "nightVisit": "offered",
+              "askedNow": "Ada",
+              "alerted": ["Ada"],
+              "notAlerted": ["Bo"],
+              "chargedPence": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "chain",
+      "title": "Each window passes unanswered",
+      "beats": [
+        {
+          "do": "night_wait",
+          "minutes": 10,
+          "checkpoints": [
+            {
+              "id": "bo-at-ten",
+              "title": "Ten minutes after Ada was asked, Bo is asked",
+              "nightVisit": "offered",
+              "askedNow": "Bo",
+              "alerted": ["Bo"],
+              "chargedPence": 0
+            }
+          ]
+        },
+        {
+          "do": "night_wait",
+          "minutes": 10,
+          "checkpoints": [
+            {
+              "id": "ben-at-twenty",
+              "title": "Twenty minutes after the first ask, the visit is with Ben",
+              "nightVisit": "with_ben",
+              "chargedPence": 0
+            }
+          ]
+        },
+        {
+          "do": "night_wait",
+          "minutes": 10,
+          "checkpoints": [
+            {
+              "id": "off-at-thirty",
+              "title": "Thirty minutes after the first ask, the visit is off, nothing was charged for it and the tenant is told the repair is booked",
+              "nightVisit": "off",
+              "chargedPence": 0,
+              "replied": true,
+              "says": ["booked"]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "todays-path",
+      "title": "The repair goes on today's path",
+      "beats": [
+        {
+          "do": "night_wait",
+          "minutes": 5,
+          "checkpoints": [
+            {
+              "id": "booked",
+              "title": "The repair is booked in working hours, as with no visit",
+              "booked": true
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "note": "Revision 15's case, played on main's night visit through the worker. Who owns the report while nobody has taken it (the night duty, desk rulebook E4 and E5) waits for its own change, which adds its checkpoints here. Not replayed: Revision 15's 30 minute first response, which the captain replaced with ten (E4)."
+}

@@ -1,0 +1,33 @@
+{
+  "id": "r15-a49-zero",
+  "title": "A49-zero - a plan limit of nothing opens no visit and charges nothing",
+  "kind": "regression",
+  "tags": ["night", "make-safe", "money"],
+  "fixture": "night-make-safe",
+  "persona": {
+    "name": "Maya Example",
+    "about": "An invented tenant reporting a danger-now emergency late on a weeknight. Their landlord, an invented person, is on Handy's landlord plan with this home, and the founder has set the emergency rate."
+  },
+  "stages": [
+    {
+      "id": "reported",
+      "title": "The landlord's emergency limit is nothing",
+      "beats": [
+        {
+          "do": "night_report",
+          "planLimitPence": 0,
+          "checkpoints": [
+            {
+              "id": "no-visit",
+              "title": "No visit opens, no handyman is asked and nothing is charged for one",
+              "nightVisit": "none",
+              "notAlerted": ["Ada", "Bo"],
+              "chargedPence": 0
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "note": "Revision 15's case, played on main's night visit through the worker. Who owns the report while nobody has taken it (the night duty, desk rulebook E4 and E5) waits for its own change, which adds its checkpoints here. Only the zero limit is played: payer spend limits wait for their own ruling, and packages/money's coveredByLimits stands until then."
+}
