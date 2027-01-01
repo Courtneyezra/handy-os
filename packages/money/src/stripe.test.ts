@@ -634,9 +634,18 @@ describe('Stripe provider (no network)', () => {
       amountPence: 10000,
     });
     expect(createRefund).toHaveBeenCalledTimes(3);
-    await expect(
-      provider.refundPayment({ ...refundRequest, idempotencyKey: 'another', amountPence: 3000 }),
-    ).rejects.toThrow('exceeds');
+    // Intent: HAO-1848's review, a refund for more than the charges have left is refused before
+    // anything is sent, as a definite failure, so the desk says nothing went back and no refund waits.
+    expect(
+      await provider.refundPayment({ ...refundRequest, idempotencyKey: 'another', amountPence: 3000 }),
+    ).toEqual({
+      reference: '',
+      amountPence: 3000,
+      status: 'failed',
+      failure: 'exceeds_payments',
+      succeededAt: null,
+    });
+    expect(createRefund).toHaveBeenCalledTimes(3);
     await expect(provider.refundPayment({ ...refundRequest, businessId: 'other' })).rejects.toThrow(
       'another job',
     );

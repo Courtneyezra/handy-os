@@ -824,8 +824,18 @@ export function createStripePaymentProvider(options: {
       const successful = existing.filter((refund) => !gone(refund));
       for (const refund of successful) remaining -= refund.amount;
       if (remaining < 0) throw new Error('refund retry amount changed');
-      if (charges.reduce((sum, charge) => sum + charge.amount - charge.amount_refunded, 0) < remaining)
-        throw new Error('refund exceeds job payments');
+      if (charges.reduce((sum, charge) => sum + charge.amount - charge.amount_refunded, 0) < remaining) {
+        // Refused before anything was sent: a definite no, so the card can say nothing went back and
+        // leave the job's other refunds free. Once part of this attempt has gone, what it left is unknown.
+        if (successful.length) throw new Error('refund exceeds job payments');
+        return {
+          reference: '',
+          amountPence: request.amountPence,
+          status: 'failed',
+          failure: 'exceeds_payments',
+          succeededAt: null,
+        };
+      }
       const results = [...successful];
       for (const charge of charges) {
         if (!remaining) break;
