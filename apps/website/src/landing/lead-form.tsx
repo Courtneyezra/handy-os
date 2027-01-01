@@ -27,7 +27,7 @@ function jobFromLink(search: string): string {
 }
 
 export function LeadForm() {
-  const { phoneE164, phoneDisplay, whatsappDigits, enquiryPath, currentOffer, tree } = useLanding();
+  const { phoneE164, phoneDisplay, whatsappDigits, enquiryPath, currentOffer, tree, city } = useLanding();
   const words = tree?.form;
   const [job, setJob] = useState('');
   const [postcode, setPostcode] = useState('');
@@ -168,11 +168,9 @@ export function LeadForm() {
               {words?.badge ?? 'Available Now'}
             </span>
           </div>
-          <h3 className="text-2xl font-bold text-white mb-2">
-            {words?.heading ?? 'Get a Fixed Price Quote'}
-          </h3>
+          <h3 className="text-2xl font-bold text-white mb-2">{words?.heading ?? 'Request a call back'}</h3>
           <p className="text-slate-300 text-sm">
-            {words?.lead ?? "Enter your details. We'll verify availability and call you back with a price."}
+            {words?.lead ?? "We'll check availability and call you with a fixed price."}
           </p>
           {currentOffer && (
             <p className="mt-3 text-sm font-semibold text-amber-300">
@@ -182,39 +180,46 @@ export function LeadForm() {
         </div>
 
         <form onSubmit={submit} className="space-y-4 relative z-10">
-          <div>
+          <label className="block">
+            {!tree && <span className="block mb-1 text-sm text-slate-200">What needs doing?</span>}
             <textarea
               aria-label={words?.label ?? 'What needs doing?'}
-              placeholder={words?.placeholder ?? 'What needs doing? (e.g. leaking tap, TV mounting...)'}
+              placeholder={words?.placeholder ?? 'For example, the kitchen tap is dripping'}
               className={`${FIELD} min-h-[100px] resize-none`}
               value={job}
               onChange={(event) => setJob(event.target.value)}
               maxLength={3500}
               required
             />
-          </div>
+          </label>
 
           <div className="grid grid-cols-2 gap-3">
-            <input
-              type="text"
-              aria-label="Postcode or address"
-              placeholder={words?.postcode ?? 'Postcode / Address'}
-              autoComplete="postal-code"
-              className={`${FIELD} h-12`}
-              value={postcode}
-              onChange={(event) => setPostcode(event.target.value)}
-              maxLength={200}
-            />
-            <input
-              type="tel"
-              aria-label="Phone number"
-              placeholder="Phone Number"
-              autoComplete="tel"
-              className={`${FIELD} h-12 md:text-sm`}
-              value={phone}
-              onChange={(event) => setPhone(event.target.value)}
-              maxLength={40}
-            />
+            <label>
+              {!tree && <span className="block mb-1 text-sm text-slate-200">Postcode or address</span>}
+              <input
+                type="text"
+                aria-label="Postcode or address"
+                placeholder={words?.postcode ?? (city === 'derby' ? 'e.g. DE1 1AA' : 'e.g. NG1 1AA')}
+                autoComplete="postal-code"
+                className={`${FIELD} h-12`}
+                value={postcode}
+                onChange={(event) => setPostcode(event.target.value)}
+                maxLength={200}
+              />
+            </label>
+            <label>
+              {!tree && <span className="block mb-1 text-sm text-slate-200">Phone number</span>}
+              <input
+                type="tel"
+                aria-label="Phone number"
+                placeholder={tree ? 'Phone Number' : undefined}
+                autoComplete="tel"
+                className={`${FIELD} h-12 md:text-sm`}
+                value={phone}
+                onChange={(event) => setPhone(event.target.value)}
+                maxLength={40}
+              />
+            </label>
           </div>
 
           {/* Only a bot sees this field, and fills it in. */}

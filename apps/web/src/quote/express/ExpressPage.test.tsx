@@ -820,13 +820,18 @@ describe('the welcome gift card', () => {
     expect(screen.getByRole('region', { name: 'One extra job, free' })).toHaveTextContent('Welcome gift');
   });
 
-  it('offers three free jobs worth what the dearest is, and says only that the price is held', async () => {
+  it('keeps the gift separate from the single price deadline', async () => {
     const { api } = show();
     await ready();
     const card = screen.getByRole('region', { name: 'One extra job, free' });
     expect(within(card).getAllByRole('radio')).toHaveLength(3);
     expect(card).toHaveTextContent('Worth up to £65 · Alex does it on the same visit');
-    expect(card).toHaveTextContent('Your price is held till Thu 09:14');
+    expect(card).not.toHaveTextContent(/price held/i);
+    expect(screen.getByText('Price held until Thu 09:14')).toHaveAttribute(
+      'datetime',
+      EXPRESS_VIEW.priceLockedUntil!,
+    );
+    expect(screen.queryByRole('timer')).toBeNull();
     expect(card).not.toHaveTextContent(/to keep it/i);
     await waitFor(() =>
       expect(api.interactions).toContainEqual(expect.objectContaining({ name: 'gift_shown' })),
@@ -881,11 +886,9 @@ describe('the welcome gift card', () => {
     // each one happens only when the test moves the fake clock past it.
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
-      const { api } = show(EXPRESS_VIEW, { firstVisit: true, pace: SLOW });
-      // A first open holds the recap screen about two seconds before the quote draws.
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(2_000);
-      });
+      const deadline = '2026-10-06T10:15:00Z';
+      const { api } = show(expressView({ priceLockedUntil: deadline }), { firstVisit: true, pace: SLOW });
+      fireEvent.click(await screen.findByRole('button', { name: 'View quote' }));
       // The price with the gift on it: the gift is active, so the welcome's timer is running.
       await ready(pounds(FLEX_WITH_GIFT.deposit.duePence));
       await act(async () => {
@@ -899,7 +902,11 @@ describe('the welcome gift card', () => {
       await act(async () => {
         await vi.advanceTimersByTimeAsync(SLOW.nudgeAfterMs);
       });
-      expect(screen.getByText('Your free job is saved · price held till Thu 09:14')).toBeInTheDocument();
+      expect(bar()).toContainElement(screen.getByText('Price held until Tue 11:15'));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(Date.parse(deadline) - NOW.getTime());
+      });
+      expect(screen.queryByText(/Price held until/)).toBeNull();
       expect(api.interactions.filter((i) => i.name === 'nudge_shown')).toHaveLength(1);
     } finally {
       cleanup();
@@ -907,10 +914,16 @@ describe('the welcome gift card', () => {
     }
   });
 
+  it('never advertises a hold that expired before the quote opened', async () => {
+    show(expressView({ priceLockedUntil: '2026-10-06T09:00:00Z' }));
+    await ready();
+    expect(screen.queryByText(/price (is )?held/i)).toBeNull();
+  });
+
   it('does not welcome a return visit', async () => {
     show(EXPRESS_VIEW, { firstVisit: false, pace: FAST });
     await ready();
-    await screen.findByText(/price held till/);
+    await within(bar()).findByText(/Price held until/);
     expect(screen.queryByText(/Welcome gift added/)).toBeNull();
   });
 });
@@ -3861,7 +3874,7 @@ describe('three ways to book', () => {
     expect(way(/Pick a day/)).toHaveAttribute('aria-checked', 'true');
     expect(way(/Let us pick/)).toHaveAttribute('aria-checked', 'false');
     expect(total()).toBe('£180');
-    expect(within(bar()).getByRole('button', { name: 'Book Pick a day' })).toBeInTheDocument();
+    expect(within(bar()).getByRole('button', { name: 'Book Pick a day' })).toHaveTextContent(/^Book$/);
   });
 
   // Plan (HAO-454): Priority on evenings alone is priced on its tile, opens its evenings by name on a
