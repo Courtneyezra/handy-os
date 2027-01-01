@@ -244,6 +244,18 @@ export const OPERATOR_SETTINGS: readonly SettingRule[] = [
     write: (scope, value, by) => setQuotingSetting(scope, 'quoting.send_wait', value as QuoteSendWait, by),
   },
   {
+    key: 'quoting.second_follow_up.enabled',
+    kind: 'switch',
+    about:
+      'the second quote follow-up ("your quote\'s still there", 9 AM the next day) on (true) or off (false); the first follow-up is not changed',
+    write: (scope, value, by) =>
+      setQuotingSetting(scope, 'quoting.second_follow_up.enabled', value as boolean, by),
+    warning: (value) =>
+      value === true
+        ? 'On, the second follow-up goes to a customer offered the way to refuse quote reminders on the number or address the quote went to, who has not refused. It reads as marketing: switch it on only once that offer is sent.'
+        : null,
+  },
+  {
     key: 'compliance.retention_enabled',
     kind: 'switch',
     about: 'the retention sweep on (true) or off (false)',

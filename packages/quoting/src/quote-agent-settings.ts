@@ -44,6 +44,9 @@
  *                        from `minMinutes` to `maxMinutes` after the approval, drawn once for each
  *                        version (`quoteSendWaitEnds` in deliver-quote.ts). 3 to 8 when unset; 0 to 0
  *                        sends at once
+ *   quoting.second_follow_up.enabled  whether the second quote follow-up ("your quote's still there")
+ *                        may go. It reads as marketing (HAO-1956), so it is off when unset. The first
+ *                        follow-up shares its sender but not this switch
  *
  * A row that does not hold a valid value is ignored. Settings with defaults fall back to them;
  * an absent or invalid emergency rate leaves emergency quoting unavailable.
@@ -729,6 +732,7 @@ const QUOTING_SETTINGS = {
   // The same for an evening booked as Priority, the late-night rush.
   'quoting.evening_priority_fee_pence': z.number().int().min(0).max(20_000),
   'quoting.send_wait': QuoteSendWaitSchema,
+  'quoting.second_follow_up.enabled': z.boolean(),
 } as const;
 export type QuotingSettingKey = keyof typeof QUOTING_SETTINGS;
 export const QUOTING_SETTING_KEYS = Object.keys(QUOTING_SETTINGS) as QuotingSettingKey[];
@@ -873,6 +877,13 @@ export const loadQuoteSendWait = async (scope: BusinessScope): Promise<QuoteSend
 /** Fast-track as it stands: `DEFAULT_FAST_TRACK_CONFIG` (off) when unset or invalid. */
 export const loadFastTrackConfig = async (scope: BusinessScope): Promise<FastTrackConfig> =>
   (await read(scope, 'quoting.fast_track')) ?? { ...DEFAULT_FAST_TRACK_CONFIG };
+
+/**
+ * Whether the second quote follow-up may go: only once the business sets it true. The follow-up job
+ * reads it again as the message goes, so switching it off stops one already queued.
+ */
+export const loadSecondFollowUpEnabled = async (scope: BusinessScope): Promise<boolean> =>
+  (await read(scope, 'quoting.second_follow_up.enabled')) === true;
 
 export const loadQuoteDrafter = async (scope: BusinessScope): Promise<QuoteDrafter> =>
   (await read(scope, 'quoting.drafter')) ?? 'quote_agent';

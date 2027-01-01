@@ -38,13 +38,21 @@ import {
   type CaseFile,
   type UrgencyReading,
 } from '@handy-os/desk';
-import { addressesOfParty, optOutsOfParty } from '@handy-os/identity';
+import {
+  addressesOfParty,
+  hasMarketingConsent,
+  marketingNeedsConsent,
+  optOutsExceptReminderRefusals,
+  optOutsOfParty,
+  reminderOptOutOffered,
+} from '@handy-os/identity';
 import {
   BEFORE_BOOKING,
   customerWroteAfter,
   dayThreeFollowUpDue,
   findQuoteLinkForJob,
   loadQuoteVersion,
+  loadSecondFollowUpEnabled,
   firstFollowUpDue,
   cueKeysOfVersion,
   followUpOffersCall,
@@ -168,6 +176,8 @@ export async function sendQuoteFollowUp(
         channel: due.channel,
         jobId: work.payload.jobId,
         idempotencyKey: key,
+        // The first check-in is a service message: the gate lets it past a refusal of quote reminders.
+        ...(work.payload.step === 'first' ? { firstQuoteCheckIn: true } : {}),
       },
       {
         ...deps.gate,
@@ -175,6 +185,7 @@ export async function sendQuoteFollowUp(
         // The payment can land while the words are written: the send reads it again before it goes.
         assertCurrent: async (scope: BusinessScope, own) => {
           await claim.assertCurrent(scope);
+          if (!(await mayStillSend(scope, due.partyId, work.payload))) throw new FollowUpStoppedError();
           if (await paidOrBooked(scope, work.payload.jobId, work.payload.versionId))
             throw new FollowUpStoppedError();
           // Read once the send is under way, where the contact is held, never at the reservation.
@@ -191,6 +202,38 @@ export async function sendQuoteFollowUp(
     await withBusiness(db, context, (scope) =>
       recordFollowUp(scope, work.payload, result, now, due.line, variant),
     );
+}
+
+/**
+ * Whether the customer's wishes and the business's switch still let this step go. Any stop ends the
+ * first follow-up as ever, except a refusal of reminders, which it leaves alone (HAO-1956). The second
+ * follow-up and the day-3 reminder read as marketing. The second goes only while the business has it
+ * switched on (`quoting.second_follow_up.enabled`): it shares the first's sender, so that sender's
+ * switch cannot hold it back alone. The day-3 reminder has a sender of its own, which the gate
+ * switches. Both also need the refusal to have been offered, in a message delivered to the address
+ * the quote went to (an offer seen on another channel or number says nothing about this one), and
+ * consent where the business asks for it. Read at the send boundary again, so a refusal or a switch
+ * turned off while the words are written wins.
+ */
+async function mayStillSend(
+  scope: BusinessScope,
+  partyId: string,
+  { step, anchorTurnId }: Pick<QueueWork<'quote.follow_up'>['payload'], 'step' | 'anchorTurnId'>,
+): Promise<boolean> {
+  if (step === 'second' && !(await loadSecondFollowUpEnabled(scope))) return false;
+  const stops = (
+    step === 'first'
+      ? await optOutsExceptReminderRefusals(scope, partyId)
+      : await optOutsOfParty(scope, partyId)
+  ).filter((optOut) => optOut.scope !== 'call');
+  if (stops.length) return false;
+  if (step === 'first') return true;
+  const [quoteSent] = await scope.tx
+    .select({ channel: turns.channel, identifierId: turns.partyIdentifierId })
+    .from(turns)
+    .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, anchorTurnId)));
+  if (!quoteSent || !(await reminderOptOutOffered(scope, partyId, quoteSent))) return false;
+  return !(await marketingNeedsConsent(scope)) || (await hasMarketingConsent(scope, partyId));
 }
 
 /**
@@ -225,7 +268,9 @@ async function handedBackSince(
 
 class FollowUpStoppedError extends Error {
   constructor() {
-    super('the customer paid or booked, or the chat was handed back, before the follow-up went');
+    super(
+      'the customer paid, booked, asked for no more, or had the chat handed back, before the follow-up went',
+    );
     this.name = 'FollowUpStoppedError';
   }
 }
@@ -395,7 +440,7 @@ async function followUpDue(
   // A chat handed back after this schedule's own clock began is timed again from that handback.
   if (await handedBackSince(scope, anchor.conversationId, payload, anchor.at)) return null;
 
-  if ((await optOutsOfParty(scope, partyId)).some((optOut) => optOut.scope !== 'call')) return null;
+  if (!(await mayStillSend(scope, partyId, { step, anchorTurnId }))) return null;
   const conversation = await conversationOf(scope, partyId);
   if (conversation?.control === 'human' || conversation?.humanHoldsThread) return null;
   // The gate's own reading of a handyman holding the thread, so a quote given back to the desk is followed up.

@@ -30,8 +30,16 @@ import {
   MARKETING_CONSENT_SETTING,
   recordMarketingConsent,
   recordOptOut,
+  recordReminderRefusal,
 } from '@handy-os/identity';
-import { GAP_MAX_MS, GAP_MIN_MS, takeThread, releaseThread, threadHolds } from '@handy-os/desk';
+import {
+  GAP_MAX_MS,
+  GAP_MIN_MS,
+  quoteFollowUpWords,
+  takeThread,
+  releaseThread,
+  threadHolds,
+} from '@handy-os/desk';
 import { eq } from 'drizzle-orm';
 import { openEnquiryJob } from '@handy-os/desk';
 import { DEFAULT_MISSED_CALL_TEXT } from './call-settings';
@@ -1274,6 +1282,88 @@ describe('the opt-out ledger at the gate', () => {
         'opted_out',
       );
       expect(wires(customer.phone)).toEqual([]);
+    },
+  );
+
+  const refuseReminders = async (who: { partyId: string; identifierId: string }) => {
+    const refusal = await optOut(who, 'marketing');
+    await withBusiness(t.db, seeded.first, (s) =>
+      recordReminderRefusal(s, {
+        consentId: refusal.consentId,
+        partyId: who.partyId,
+        turnId: randomUUID(),
+        by: partyActor(who.partyId),
+      }),
+    );
+  };
+  const quoteFollowUp = (partyId: string, over: Partial<OutboundMessage> = {}) =>
+    reply(partyId, {
+      sender: 'system.quote_followup',
+      approver: systemActor('quote_followup'),
+      body: quoteFollowUpWords('unopened', {
+        firstName: 'Sam',
+        link: 'https://handy.invalid/q/abc',
+        morning: false,
+        byText: true,
+      }),
+      ...over,
+    });
+
+  // HAO-1956 review: what a customer owes is a service message; only a broader withdrawal bars it.
+  it('sends the opening invoice collection to a customer who only refused quote reminders', async () => {
+    const customer = await whatsappCustomer();
+    await refuseReminders(customer);
+    expect(
+      (
+        await send(
+          await reply(customer.partyId, {
+            sender: 'system.opening_invoice',
+            approver: systemActor('opening_invoice'),
+          }),
+        )
+      ).outcome,
+    ).toBe('sent');
+    expect(wires(customer.phone)).toEqual(['whatsapp']);
+  });
+
+  // HAO-1956 review: the first quote check-in is the one quote follow-up a refusal of reminders lets
+  // through; the sender's other sends, the second follow-up and a landlord's price reminders, honour it.
+  it('lets only the marked first quote check-in past a refusal of quote reminders', async () => {
+    const customer = await whatsappCustomer();
+    await refuseReminders(customer);
+    expectRefused(await send(await quoteFollowUp(customer.partyId)), 'opted_out');
+    expectRefused(
+      await send(
+        await reply(customer.partyId, {
+          sender: 'system.aftercare_check_in',
+          approver: systemActor('aftercare_check_in'),
+          firstQuoteCheckIn: true,
+        }),
+      ),
+      'opted_out',
+    );
+    expect(wires(customer.phone)).toEqual([]);
+    expect((await send(await quoteFollowUp(customer.partyId, { firstQuoteCheckIn: true }))).outcome).toBe(
+      'sent',
+    );
+    expect(wires(customer.phone)).toEqual(['whatsapp']);
+  });
+
+  it.each([true, false])(
+    'carries a quote follow-up marked first check-in %s to its text fallback past a later refusal only when marked',
+    async (firstQuoteCheckIn) => {
+      const customer = await whatsappCustomer();
+      await receiveSms(customer.phone);
+      const sent = await send(await quoteFollowUp(customer.partyId, { firstQuoteCheckIn }));
+      if (sent.outcome !== 'sent') throw new Error(JSON.stringify(sent));
+      await refuseReminders(customer);
+      await deliveryReported(
+        t.db,
+        seeded.first,
+        { deliveryId: sent.deliveryId!, status: 'failed', code: 63003 },
+        { providers, now: () => NOW },
+      );
+      expect(wires(customer.phone)).toEqual(firstQuoteCheckIn ? ['whatsapp', 'sms'] : ['whatsapp']);
     },
   );
 

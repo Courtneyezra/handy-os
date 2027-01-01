@@ -19,6 +19,7 @@ import {
   RateCardSchema,
   loadDefaultRateCard,
   loadPriceCard,
+  loadSecondFollowUpEnabled,
   QUOTING_SETTING_KEYS,
   QuotingSettingError,
   setQuotingSetting,
@@ -92,5 +93,17 @@ describe('the materials markup', () => {
         ),
       ),
     ).rejects.toThrow(QuotingSettingError);
+  });
+});
+
+// HAO-1956 engineering call: the second quote follow-up reads as marketing, so it goes only once switched on.
+describe('the second follow-up’s switch', () => {
+  it('is off until the business sets it', async () => {
+    const inFirst = <T>(work: (scope: BusinessScope) => Promise<T>) => withBusiness(t.db, seeded.first, work);
+    expect(await inFirst(loadSecondFollowUpEnabled)).toBe(false);
+    await inFirst((scope) => setQuotingSetting(scope, 'quoting.second_follow_up.enabled', true, TEST));
+    expect(await inFirst(loadSecondFollowUpEnabled)).toBe(true);
+    await inFirst((scope) => setQuotingSetting(scope, 'quoting.second_follow_up.enabled', false, TEST));
+    expect(await inFirst(loadSecondFollowUpEnabled)).toBe(false);
   });
 });
