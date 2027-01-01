@@ -101,8 +101,9 @@ as before.
 With `--roads`, two more variants play: `as_built_roads`, today's rules with the table named, which
 must score exactly as `as_built` and send the table no request (the bench stops if it does), and
 `road_times`, Full days booking with the table, read against `full_days` for the road times' own
-effect. The quote's days go to the routing sidecar when `HANDY_VROOM_URL` names one, as in
-production. `--only a,b` plays only the variants named.
+effect. Every other variant plays with no table named, whatever the shell's `HANDY_OSRM_URL` says.
+The quote's days go to the routing sidecar when `HANDY_VROOM_URL` names one, as in production.
+`--only a,b` plays only the variants named.
 
 The Road table workflow (`.github/workflows/road-table.yml`) plays both months this way, seeds 1 to
 10 of each variant in two jobs of their own, split the same way for every variant, and

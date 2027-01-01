@@ -51,14 +51,15 @@ const bench = await openBench({ roads });
 try {
   for (const variant of variants.length ? variants : [BASELINE]) {
     for (let seed = firstSeed; seed < firstSeed + seeds; seed += 1) {
-      const { scores, outcome, roadTableAsks } = await bench.play(scenario, seed, variant);
+      const { scores, outcome, table } = await bench.play(scenario, seed, variant);
       console.log(
         JSON.stringify({
           scenario: scenario.name,
           variant: variant.name,
           seed,
           scoredOn: roads ? 'road table' : 'estimate',
-          roadTableAsks,
+          roadTableAsks: table.asks,
+          roadTableFailed: table.failed,
           scores,
           problems: outcome.problems,
         }),
@@ -68,8 +69,8 @@ try {
       if (unexpected.length) throw new Error(`problems (seed ${seed}): ${unexpected.join('; ')}`);
       // As built never asks the road table, whatever HANDY_OSRM_URL names (packages/orchestration/src/travel.ts).
       const strategy = variant.settings['allocation.strategy'] ?? 'as_built';
-      if (variant.roads && strategy === 'as_built' && roadTableAsks > 0)
-        throw new Error(`${variant.name} asked the road table ${roadTableAsks} times (seed ${seed})`);
+      if (variant.roads && strategy === 'as_built' && table.asks > 0)
+        throw new Error(`${variant.name} asked the road table ${table.asks} times (seed ${seed})`);
     }
     writeScorecard();
   }

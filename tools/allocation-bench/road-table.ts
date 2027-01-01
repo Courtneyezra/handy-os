@@ -121,27 +121,45 @@ export function benchDrives(roads: string | undefined, booksWithRoads: boolean):
   };
 }
 
+/** What the app asked of a road table while a month played: requests, those answered, and those that failed. */
+export interface TableWatch {
+  asks: number;
+  answered: number;
+  failed: number;
+}
+
 /**
- * Run `work` with the app's road table set to `roads` (`HANDY_OSRM_URL`), counting every request the
- * app sends it, and put the environment back after. No table, no change and no count.
+ * Run `work` with the app's road table set to `roads` (`HANDY_OSRM_URL`), or to none at all when
+ * `roads` is undefined, and put the environment back after. A month booked on the estimate must
+ * not inherit a table from the shell it runs in, so none is not the same as leaving it alone. Every
+ * table request the app sends, to whatever address, is counted in the watch as it goes; the bench's
+ * own reads of the table (`benchFetch`) are not.
  */
 export async function withRoadTable<T>(
   roads: string | undefined,
-  work: () => Promise<T>,
-): Promise<{ result: T; asks: number }> {
-  if (!roads) return { result: await work(), asks: 0 };
+  work: (watch: TableWatch) => Promise<T>,
+): Promise<{ result: T; watch: TableWatch }> {
   const before = process.env.HANDY_OSRM_URL;
   const appFetch = globalThis.fetch;
-  const table = `${roads.replace(/\/$/, '')}/table/`;
-  let asks = 0;
-  process.env.HANDY_OSRM_URL = roads;
-  globalThis.fetch = ((input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
+  const watch: TableWatch = { asks: 0, answered: 0, failed: 0 };
+  if (roads) process.env.HANDY_OSRM_URL = roads;
+  else delete process.env.HANDY_OSRM_URL;
+  globalThis.fetch = (async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
     const url = input instanceof Request ? input.url : String(input);
-    if (url.startsWith(table)) asks += 1;
-    return appFetch(input, init);
+    if (!url.includes('/table/v1/')) return appFetch(input, init);
+    watch.asks += 1;
+    try {
+      const response = await appFetch(input, init);
+      if (response.ok) watch.answered += 1;
+      else watch.failed += 1;
+      return response;
+    } catch (error) {
+      watch.failed += 1;
+      throw error;
+    }
   }) as typeof fetch;
   try {
-    return { result: await work(), asks };
+    return { result: await work(watch), watch };
   } finally {
     globalThis.fetch = appFetch;
     if (before === undefined) delete process.env.HANDY_OSRM_URL;

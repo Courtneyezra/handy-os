@@ -3,18 +3,18 @@ import type { SeededBusiness, TestDatabase } from '@handy-os/db/testing';
 import { createTestDatabase, seedTestBusinesses, snapshotTestDatabase } from '@handy-os/db/testing';
 import { scenarioClock } from './clock';
 import { playMonth } from './play';
-import { benchDrives, withRoadTable } from './road-table';
+import { benchDrives, withRoadTable, type TableWatch } from './road-table';
 import { drawMonth, type Scenario } from './scenario';
 import { score, type Outcome, type Scores } from './score';
 import type { Variant } from './variants';
 
 export interface Bench {
-  /** `roadTableAsks` counts the requests the app sent the road table while the month played. */
+  /** `table` counts the requests the app sent a road table while the month played. */
   play(
     scenario: Scenario,
     seed: number,
     variant: Variant,
-  ): Promise<{ outcome: Outcome; scores: Scores; roadTableAsks: number }>;
+  ): Promise<{ outcome: Outcome; scores: Scores; table: TableWatch }>;
   close(): Promise<void>;
 }
 
@@ -34,7 +34,7 @@ export async function openBench(options: { roads?: string } = {}): Promise<Bench
       const strategy = variant.settings['allocation.strategy'] ?? 'as_built';
       const drives = benchDrives(options.roads, variant.roads === true && strategy !== 'as_built');
       const clock = scenarioClock(new Date(`${scenario.start}T06:00:00Z`));
-      let played: { result: Outcome; asks: number };
+      let played: { result: Outcome; watch: TableWatch };
       try {
         played = await withRoadTable(variant.roads ? options.roads : undefined, () =>
           playMonth({ t, business, month, variant, clock, drives }),
@@ -46,7 +46,7 @@ export async function openBench(options: { roads?: string } = {}): Promise<Bench
       const places = [...Object.values(outcome.homes), ...outcome.visits.map((visit) => visit.place)];
       const planned = await drives.planned(places);
       const real = await drives.real(places);
-      return { outcome, scores: score(outcome, scenario, { planned, real }), roadTableAsks: played.asks };
+      return { outcome, scores: score(outcome, scenario, { planned, real }), table: played.watch };
     },
     close: () => t.close(),
   };
