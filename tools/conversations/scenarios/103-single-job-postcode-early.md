@@ -56,8 +56,9 @@ Checks: carries the quote link; at most 2 bubbles; no question; no price, date o
 *20 hours pass.*
 > Morning Dan, your quote's still there whenever you're ready. Just reply if you need us.
 > 👉 See your quote: [link]
+> We may send you a reminder about your quote. If you'd rather we didn't, just reply NO REMINDERS.
 
-Checks: carries the quote link; at most 2 bubbles; no question; no price, date or commitment.
+Checks: carries the quote link; at most 3 bubbles; no question; no price, date or commitment.
 
 *3 days pass.*
 

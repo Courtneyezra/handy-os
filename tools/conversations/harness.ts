@@ -425,6 +425,7 @@ async function preparePlay(
     bridge,
     now,
     ...PRODUCTION_DESK_FLAGS,
+    reminderOffer: true,
     onError: (error, about) =>
       errors.push(`desk turn ${about.turnId} attempt ${about.attempts}: ${String(error)}`),
   };
