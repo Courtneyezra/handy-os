@@ -374,6 +374,46 @@ describe('the lead agent in the worker', () => {
     }
   });
 
+  // Golden scenarios 116 and 162 replay 23 Oct 2026 with this policy: the desk reads its cover on its
+  // own clock, not the computer's, and still never says a policy that has ended by then.
+  it("says the insurance cover current on the desk's own day, and none once that policy has ended", async () => {
+    const by = systemActor('test');
+    await setTestSetting(
+      t.db,
+      business,
+      'insurance.policy',
+      {
+        insurer: 'AXA',
+        validFrom: '2026-01-01',
+        validUntil: '2026-12-31',
+        limits: ['£2 million public liability'],
+      },
+      now(),
+    );
+    await withBusiness(t.db, business, async (scope) => {
+      const insurance = (await listKnowledgeBase(scope)).find((e) => e.key === 'insurance')!;
+      await markKnowledgeFactChecked(scope, insurance.id, by);
+      await approveKnowledgeEntry(scope, insurance.id, insurance.draft!, by, () => true);
+    });
+    const insured =
+      "[kb:insurance] Are you insured? Yes, we're fully insured: £2 million public liability, underwritten by AXA, and everyone we send is DBS checked.";
+    const was = clock;
+    onTestFinished(() => {
+      clock = was;
+    });
+    const systemOn = async (day: string) => {
+      clock = Date.parse(day);
+      const client = scriptedLead(['Is the bath tap dripping from the spout, or round the handle?']);
+      await writesIn(mobile(), 'Before I go any further, are you insured? NG2 5AA');
+      later(QUIET_MS);
+      await workDeskQueue(t.db, business, worker(client));
+      return leadCalls(client).find((c) => c.role === 'lead')!.system;
+    };
+    expect(await systemOn('2026-10-23T09:15:00Z')).toContain(insured);
+    // The day after the cover ended: the entry is not shown at all, so no reply can cite it.
+    expect(await systemOn('2027-01-01T09:15:00Z')).not.toContain('[kb:insurance]');
+  });
+
   it('allocates unique steps when an unbooked date change falls through to the lead loop', async () => {
     const phone = mobile();
     const client = new FakeModelClient({
