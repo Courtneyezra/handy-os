@@ -113,7 +113,9 @@ describe('placesFor', () => {
     expect(placed?.dates.map((d) => [d.day, d.partyId])).toEqual([[THURSDAY, people.bea]]);
   });
 
-  it('gives no place in the morning Bea has paid for: she is not the pick for it', async () => {
+  // HAO-1990: her diary still has room that morning and the page offers it, so a refusal here refused
+  // the customer's checkout.
+  it('fits the job into the morning Bea has paid for, after her visit, and names her for it', async () => {
     await strategy('full_days');
     const placed = await inBusiness((scope) =>
       placesFor(scope, newJob, {
@@ -121,8 +123,8 @@ describe('placesFor', () => {
         window: { onDay: THURSDAY, slot: 'am', accept: 'am', minutes: 60 },
       }),
     );
-    expect(placed?.fits.get(people.bea)?.places).toEqual([]);
-    expect(placed?.dates.map((d) => d.partyId)).toEqual([people.ann]);
+    expect(placed?.fits.get(people.bea)?.places.map((p) => p.day)).toEqual([THURSDAY]);
+    expect(placed?.dates.map((d) => [d.day, d.partyId])).toEqual([[THURSDAY, people.bea]]);
   });
 
   it('weighs only the one handyman named, as a claim by him does', async () => {

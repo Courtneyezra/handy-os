@@ -23,9 +23,10 @@ export interface TimelineStop {
   kind: 'job' | 'merchant';
   durationMinutes: number;
   payPence: number;
-  /** The part of the day a booking holds the job to; nothing else is put there. */
+  /** The part of the day a booking holds the job to; unpinned work is not put there. */
   half?: 'am' | 'pm' | 'day' | null;
   bookedStartMinute?: number;
+  /** A new job's pinned half, which it may share with the bookings in it. */
   withinHalf?: 'am' | 'pm';
   /** The arrival window the customer was told, in minutes from midnight; the arrival stays inside it. */
   told?: { from: number; to: number } | null;
@@ -70,13 +71,15 @@ const asStop = (stop: TimelineStop): DayStop => ({
   withinHalf: stop.withinHalf,
 });
 
+const NONE_BOOKED: ReadonlySet<DayStop['half']> = new Set();
+
 function periodsOf(shape: DayShape): WorkPeriod[] {
   return [shape.am, shape.pm].filter((period): period is WorkPeriod => period !== null);
 }
 
 /**
- * The day in the order given. A paid visit's start is the one it would have alone on the day, so a
- * later drive that would push it is a breach, never a quiet move.
+ * The day in the order given. A paid visit keeps the start it has among the day's paid visits walked
+ * alone in that order, so a later drive or job that would push it is a breach, never a quiet move.
  */
 export function walkDay(
   order: readonly TimelineStop[],
@@ -84,9 +87,37 @@ export function walkDay(
   maxDriveMinutes: number,
   shape: DayShape,
 ): DayTimeline {
+  const booked: ReadonlySet<DayStop['half']> = new Set(order.map((stop) => stop.half).filter(Boolean));
+  // The diary lets bookings share a half and records each at the half's first minute, so the second
+  // paid visit of a morning already starts after the first: that is its start, not a move.
+  const sold = walk(
+    order.filter((stop) => stop.paid && !stop.told),
+    drive,
+    maxDriveMinutes,
+    shape,
+    booked,
+    null,
+  );
+  return walk(
+    order,
+    drive,
+    maxDriveMinutes,
+    shape,
+    booked,
+    new Map(sold.visits.map((visit) => [visit.id, visit.arriveMinute])),
+  );
+}
+
+function walk(
+  order: readonly TimelineStop[],
+  drive: DriveTable,
+  maxDriveMinutes: number,
+  shape: DayShape,
+  booked: ReadonlySet<DayStop['half']>,
+  paidStarts: ReadonlyMap<string, number> | null,
+): DayTimeline {
   const visits: TimelineVisit[] = [];
   const breaches: TimelineBreach[] = [];
-  const booked = new Set(order.map((stop) => stop.half).filter(Boolean));
   let cursor = 0;
   let previous: string | null = null;
   let totalDrive = 0;
@@ -101,29 +132,30 @@ export function walkDay(
     }
     const ready = previous ? cursor + driveMinutes : 0;
     const earliest = stop.told ? Math.max(ready, stop.told.from) : ready;
+    // A new job pinned to a half may share it with the bookings there, as the diary books it: the
+    // resolver has said the half has room, and the walk keeps it clear of their visits. Unpinned work
+    // still takes only a half no booking holds.
     const slot =
       stop.kind === 'merchant'
         ? placeWork(earliest, stop.durationMinutes, periodsOf(shape))
-        : placeInHalf(earliest, asStop(stop), booked, shape);
+        : placeInHalf(earliest, asStop(stop), stop.withinHalf && !stop.half ? NONE_BOOKED : booked, shape);
     if (!slot) {
       breaches.push({ stopId: stop.id, reason: 'no_room' });
       continue;
     }
     if (stop.told && slot.start > stop.told.to)
       breaches.push({ stopId: stop.id, reason: 'outside_told_window', arriveMinute: slot.start });
-    // A paid visit with no told window keeps the start it has alone on the day. One with a told window
-    // is held to the window the customer was told, which `outside_told_window` already checks: the
-    // diary's own start (09:00) is not the commitment when the window opens later.
-    if (stop.paid && !stop.told) {
-      const alone = placeInHalf(0, asStop(stop), booked, shape);
-      if (alone && slot.start !== alone.start)
-        breaches.push({
-          stopId: stop.id,
-          reason: 'paid_visit_moved',
-          arriveMinute: slot.start,
-          wasMinute: alone.start,
-        });
-    }
+    // A paid visit with a told window is held to the window the customer was told, which
+    // `outside_told_window` already checks: the diary's own start (09:00) is not the commitment when
+    // the window opens later.
+    const was = stop.paid && !stop.told ? paidStarts?.get(stop.id) : undefined;
+    if (was !== undefined && slot.start !== was)
+      breaches.push({
+        stopId: stop.id,
+        reason: 'paid_visit_moved',
+        arriveMinute: slot.start,
+        wasMinute: was,
+      });
     visits.push({
       id: stop.id,
       kind: stop.kind,
