@@ -1,0 +1,35 @@
+{
+  "id": "quote-curtain-poles",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2027-01-01",
+  "category": "curtain_blinds",
+  "notes": "Invented customer-supplied items and a clear installation brief.",
+  "brief": {
+    "category": "curtain_blinds",
+    "job_type": "fit two customer-supplied curtain poles on solid walls"
+  },
+  "media_analysis": [],
+  "handyman": {
+    "rate_card_ref": "ratecard:invented-v1",
+    "markup": 0.15
+  },
+  "expected_quote": {
+    "lines": [
+      {
+        "description": "Fit two customer-supplied curtain poles",
+        "hours": 2,
+        "materials": [],
+        "price_pence": 9000,
+        "price_tolerance": 0.1,
+        "unit": "hour",
+        "quantity": 2,
+        "category": "curtain_blinds"
+      }
+    ],
+    "total_pence": 9000,
+    "total_tolerance": 0.1,
+    "open_questions_expected": [],
+    "catalogue_items_allowed": []
+  }
+}

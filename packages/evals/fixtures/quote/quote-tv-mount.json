@@ -1,0 +1,35 @@
+{
+  "id": "quote-tv-mount",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2027-01-01",
+  "category": "tv_mounting",
+  "notes": "Invented customer-supplied items and a clear installation brief.",
+  "brief": {
+    "category": "tv_mounting",
+    "job_type": "mount customer-supplied television with customer-supplied bracket on solid wall"
+  },
+  "media_analysis": [],
+  "handyman": {
+    "rate_card_ref": "ratecard:invented-v1",
+    "markup": 0.15
+  },
+  "expected_quote": {
+    "lines": [
+      {
+        "description": "Mount customer-supplied television on solid wall",
+        "hours": 2,
+        "materials": [],
+        "price_pence": 9000,
+        "price_tolerance": 0.1,
+        "unit": "hour",
+        "quantity": 2,
+        "category": "tv_mounting"
+      }
+    ],
+    "total_pence": 9000,
+    "total_tolerance": 0.1,
+    "open_questions_expected": [],
+    "catalogue_items_allowed": []
+  }
+}

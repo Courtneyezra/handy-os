@@ -1,0 +1,35 @@
+{
+  "id": "quote-flat-pack-wardrobe",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2027-01-01",
+  "category": "flat_pack",
+  "notes": "Invented customer-supplied items and a clear installation brief.",
+  "brief": {
+    "category": "flat_pack",
+    "job_type": "assemble customer-supplied flat-pack wardrobe"
+  },
+  "media_analysis": [],
+  "handyman": {
+    "rate_card_ref": "ratecard:invented-v1",
+    "markup": 0.15
+  },
+  "expected_quote": {
+    "lines": [
+      {
+        "description": "Assemble customer-supplied flat-pack wardrobe",
+        "hours": 2,
+        "materials": [],
+        "price_pence": 9000,
+        "price_tolerance": 0.1,
+        "unit": "hour",
+        "quantity": 2,
+        "category": "flat_pack"
+      }
+    ],
+    "total_pence": 9000,
+    "total_tolerance": 0.1,
+    "open_questions_expected": [],
+    "catalogue_items_allowed": []
+  }
+}

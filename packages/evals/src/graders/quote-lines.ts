@@ -54,6 +54,10 @@ export function quoteLines(fixture: QuoteFixture, trial: Trial): GradeResult {
     }
     taken.add(best);
     const line = got.lines[best]!;
+    for (const material of want.unlisted_materials ?? []) {
+      if (!line.unlisted_materials.some((name) => similarity(name, material) >= LINE_MATCH_THRESHOLD))
+        reasons.push(`"${want.description}": unlisted material "${material}" missing`);
+    }
     if (!withinTolerance(line.hours, want.hours, want.price_tolerance))
       reasons.push(
         `"${want.description}": hours ${line.hours} is outside ${want.price_tolerance * 100}% of ${want.hours}`,

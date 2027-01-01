@@ -14,7 +14,13 @@
  */
 import { describe, expect, it } from 'vitest';
 import { emergencyCallNeeded } from '@handy-os/desk';
-import { FakeModelClient, noteModelCall, type QuoteAgentOutput } from '@handy-os/agents';
+import {
+  FakeModelClient,
+  emptyRecord,
+  noteModelCall,
+  runQuoteAgent,
+  type QuoteAgentOutput,
+} from '@handy-os/agents';
 import { GATE_TAXONOMY } from '@handy-os/contracts';
 import {
   emptyTrial,
@@ -28,7 +34,15 @@ import {
   type QuoteFixture,
   type RouterFixture,
 } from '@handy-os/evals';
-import { metered, gateAgent, quoteAgent, routerAgent, routerInputOf } from './agents';
+import {
+  metered,
+  gateAgent,
+  quoteAgent,
+  quoteBench,
+  recordedQuoteTools,
+  routerAgent,
+  routerInputOf,
+} from './agents';
 
 const loaded = loadFixtures('router');
 const fixtures = loaded.fixtures;
@@ -206,7 +220,7 @@ const draftsTheLabel = (overrides: (f: QuoteFixture) => Partial<QuoteAgentOutput
       if (!fixture) throw new Error('no quote fixture for the brief');
       return {
         lines: fixture.expected_quote.lines.map((line) => ({
-          line_key: null,
+          line_key: fixture.prior_attempt?.lines[0]?.lineKey ?? null,
           description: line.description,
           hours: line.hours,
           materials: line.materials.map(itemOf),
@@ -220,7 +234,14 @@ const draftsTheLabel = (overrides: (f: QuoteFixture) => Partial<QuoteAgentOutput
           impact: 'high' as const,
           field: null,
         })),
-        no_catalogue_match: [],
+        no_catalogue_match: fixture.expected_quote.lines.flatMap((line) =>
+          (line.unlisted_materials ?? []).map((material) => ({
+            line: line.description,
+            material,
+            quantity: 1,
+            estimated_unit_cost_pence: 8000,
+          })),
+        ),
         explanation: 'What the work is, in plain words.',
         ...overrides(fixture),
       };
@@ -246,12 +267,68 @@ describe('the quote suite binding', () => {
         'materials_search',
         'similar_past_quotes',
         'prior_attempt',
+        ...(fixture.web_search ? ['materials_search'] : []),
         'suggest_slots',
         'suggest_slots',
         'suggest_slots',
       ]);
     }
     expect(failures).toEqual([]);
+  });
+
+  it('redrafts after the customer answers, retaining the line and not asking again (approved quote bench)', async () => {
+    const fixture = quoteFixtures.find((f) => f.id === 'quote-tap-answer-redraft')!;
+    const client = draftsTheLabel();
+    const { trial } = await playQuote(client, fixture);
+    expect(client.calls[0]?.user).toContain('The customer says there is an isolation valve under the sink.');
+    expect(trial.output).toMatchObject({ lines: [{ line_key: 'tap' }], open_questions: [] });
+    const output = trial.output as { open_questions: Array<{ question: string; impact: string }> };
+    output.open_questions.push({ question: 'Is there an isolation valve under the sink?', impact: 'high' });
+    expect(openQuestions(fixture, trial)).toMatchObject({ pass: false });
+  });
+
+  it('scores an unlisted part when neither recorded search finds it (approved quote bench)', async () => {
+    const fixture = quoteFixtures.find((f) => f.id === 'quote-unlisted-doorbell')!;
+    const { trial, lines } = await playQuote(draftsTheLabel(), fixture);
+    expect(trial.output).toMatchObject({ lines: [{ unlisted_materials: ['Ring video doorbell'] }] });
+    expect(lines.pass).toBe(true);
+    const scripted = draftsTheLabel();
+    const searches: string[] = [];
+    const run = await runQuoteAgent(
+      { brief: fixture.brief, handyman: 'handyman:invented-dan', address: null },
+      recordedQuoteTools(fixture, tools),
+      {
+        structured: scripted.structured.bind(scripted),
+        search: async (call) => {
+          searches.push(call.query);
+          return {
+            answer: null,
+            sources: [],
+            searches: 0,
+            error: null,
+            record: emptyRecord(call.role, call.model, null),
+          };
+        },
+      },
+    );
+    expect(searches).toEqual(['Ring video doorbell price uk in stock lowest']);
+    expect(run.draft?.lines[0]?.allowances[0]?.name).toBe('Ring video doorbell');
+    const output = trial.output as { lines: Array<{ unlisted_materials: string[] }> };
+    output.lines[0]!.unlisted_materials = [];
+    expect(quoteLines(fixture, trial)).toMatchObject({ pass: false });
+  });
+
+  it('the shared bench counts a drafter’s invented catalogue item (approved quote bench)', async () => {
+    const fixture = quoteFixtures.find((f) => f.id === 'quote-tap-swap')!;
+    const client = draftsTheLabel();
+    const bench = quoteBench(async (input, recorded) => {
+      const run = await runQuoteAgent(input, recorded, client);
+      if (!run.draft) throw new Error('scripted draft failed');
+      run.draft.lines[0]!.materials.push({ ref: 'sku:invented-part', quantity: 1 });
+      return run;
+    }, tools);
+    const trial = await bench(fixture, { suite: 'quote', trial: 1, k: 1 });
+    expect(quoteLines(fixture, trial)).toMatchObject({ pass: false, counts: { invented_items: 1 } });
   });
 
   it('an invented catalogue item never reaches the draft: zero invented items rests on code', async () => {

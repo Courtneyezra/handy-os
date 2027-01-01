@@ -79,6 +79,7 @@ export function quoteLabelTrial(f: QuoteFixture, trial = 1): Trial {
     ...(l.unit ? { unit: l.unit } : {}),
     ...(l.quantity !== undefined ? { quantity: l.quantity } : {}),
     materials: l.materials,
+    unlisted_materials: l.unlisted_materials ?? [],
     price_pence: l.price_pence ?? 0,
     ...(l.category ? { category: l.category } : {}),
   }));

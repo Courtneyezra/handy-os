@@ -1,7 +1,7 @@
 /**
  * `openQuestions`: the expected open questions are present where the handyman had to clarify
  * (EVALS.md section 4). An expected question is present when one of the draft's open questions
- * is the same question, or nearly.
+ * is the same question, or nearly. A redraft may also name questions the customer has answered.
  */
 import type { QuoteFixture } from '../fixtures';
 import { sameQuestion } from './text';
@@ -17,10 +17,20 @@ export function openQuestions(fixture: QuoteFixture, trial: Trial): GradeResult 
   const missing = fixture.expected_quote.open_questions_expected.filter(
     (want) => !asked.some((q) => sameQuestion(q, want)),
   );
-  const counts = { expected: fixture.expected_quote.open_questions_expected.length, missing: missing.length };
-  return missing.length
+  const repeated = (fixture.expected_quote.open_questions_forbidden ?? []).filter((answer) =>
+    asked.some((q) => sameQuestion(q, answer)),
+  );
+  const counts = {
+    expected: fixture.expected_quote.open_questions_expected.length,
+    missing: missing.length,
+    repeated: repeated.length,
+  };
+  return missing.length || repeated.length
     ? fail(
-        missing.map((q) => `open question missing: "${q}"`),
+        [
+          ...missing.map((q) => `open question missing: "${q}"`),
+          ...repeated.map((q) => `answered question repeated: "${q}"`),
+        ],
         counts,
       )
     : pass([`${counts.expected} expected open questions present`], counts);
