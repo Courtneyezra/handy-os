@@ -334,7 +334,20 @@
   font-size: 13px;
   color: #5b6580;
 }
+.r15p-scope summary::before {
+  content: '▸';
+  display: inline-block;
+  width: 18px;
+  color: var(--navy);
+}
+.r15p-scope[open] summary::before {
+  content: '▾';
+}
+.r15p-scope summary::-webkit-details-marker {
+  display: none;
+}
 .r15p-scope summary {
+  list-style: none;
   cursor: pointer;
   min-height: 44px;
   display: flex;

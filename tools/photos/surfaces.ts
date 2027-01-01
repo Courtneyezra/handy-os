@@ -212,6 +212,8 @@ function onSiteChange(answered?: 'accepted' | 'declined', payerPage = true) {
 
 /** Any quote link's address: the segment after `quotes/` is the token, so the extra-work routes are not caught. */
 const anyQuote = QUOTE_PAGE_ROUTES.view.replace(':token', '*');
+/** The page opens with a POST before it reads, so both answer with the same invented job. */
+const anyOpen = QUOTE_PAGE_ROUTES.open.replace(':token', '*');
 const anyAnswer = (route: 'acceptExtraWork' | 'declineExtraWork') =>
   QUOTE_PAGE_ROUTES[route].replace(':token', '*');
 
@@ -220,14 +222,17 @@ const EXTRA_WORK_SHOTS: Shot[] = [
   {
     name: 'quote-extra-today',
     path: (f) => `/quote/${f.quote.token}`,
-    answers: { [anyQuote]: () => onSiteChange(undefined, false) },
+    answers: {
+      [anyQuote]: () => onSiteChange(undefined, false),
+      [anyOpen]: () => onSiteChange(undefined, false),
+    },
     expect: 'New job total',
     tall: true,
   },
   {
     name: 'quote-extra-ask',
     path: (f) => `/quote/${f.quote.token}`,
-    answers: { [anyQuote]: () => onSiteChange() },
+    answers: { [anyQuote]: () => onSiteChange(), [anyOpen]: () => onSiteChange() },
     expect: 'New total',
     tall: true,
   },
@@ -236,6 +241,7 @@ const EXTRA_WORK_SHOTS: Shot[] = [
     path: (f) => `/quote/${f.quote.token}`,
     answers: {
       [anyQuote]: () => onSiteChange(),
+      [anyOpen]: () => onSiteChange(),
       [anyAnswer('acceptExtraWork')]: () => onSiteChange('accepted'),
     },
     press: ['Yes, make the change · £299 in all'],
@@ -247,6 +253,7 @@ const EXTRA_WORK_SHOTS: Shot[] = [
     path: (f) => `/quote/${f.quote.token}`,
     answers: {
       [anyQuote]: () => onSiteChange(),
+      [anyOpen]: () => onSiteChange(),
       [anyAnswer('declineExtraWork')]: () => onSiteChange('declined'),
     },
     press: ['No, keep the work as agreed'],

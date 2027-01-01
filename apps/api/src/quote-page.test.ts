@@ -3854,7 +3854,13 @@ describe('extra work on the payer approval page, behind handyman.handycam', () =
     expect(off.extraWork).toMatchObject({ extraWorkId });
     expect(off.extraWork?.payerPage).toBeUndefined();
     await withBusiness(t.db, seeded.first, (scope) => setHandycamEnabled(scope, true, TEST));
-    expect((await page(token)).extraWork).toMatchObject({ extraWorkId, payerPage: true });
+    const on = (await page(token)).extraWork;
+    expect(on).toMatchObject({ extraWorkId, payerPage: true });
+    // The page tells two lines of one name apart by the quote line's key.
+    const keys = await t.admin<{ line_key: string }>(`select line_key from extra_work where id = $1`, [
+      extraWorkId,
+    ]);
+    expect(on?.changes).toEqual([expect.objectContaining({ change: 'added', lineKey: keys[0]!.line_key })]);
   });
 
   it('keeps the original work through today’s decline route with the setting on', async () => {
