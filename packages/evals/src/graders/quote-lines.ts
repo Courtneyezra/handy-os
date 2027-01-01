@@ -1,15 +1,16 @@
 /**
- * `quoteLines`: lines matched to the expected ones by description similarity (threshold 0.8);
- * exact unit, quantity and job category where the label states them; price within tolerance where it states one;
- * omitted and invented lines counted; the total within tolerance is a hard gate; no catalogue item
- * outside the allowed set (EVALS.md section 4). The label is what the handyman sent.
+ * `quoteLines`: lines matched to the expected ones when they name the same work (`sameWork`: near-identical
+ * text, or the same thing worked on once synonyms and filler are folded), as many pairs as can be made;
+ * exact unit, quantity and job category where the label states them; price within tolerance where it
+ * states one; omitted and invented lines counted; the total within tolerance is a hard gate; no catalogue
+ * item outside the allowed set (EVALS.md section 4). The label is what the handyman sent.
  */
 import type { QuoteFixture } from '../fixtures';
-import { similarity } from './text';
+import { sameWork, workAffinity } from './equivalence';
 import { QuoteOutput, type Trial } from './trial';
 import { fail, incomplete, pass, type GradeResult } from './types';
 
-export const LINE_MATCH_THRESHOLD = 0.8;
+export { LINE_MATCH_THRESHOLD } from './equivalence';
 
 /** The expected total: the label's, else the sum of its priced lines; null when no line is priced. */
 export function expectedTotalPence(fixture: QuoteFixture): number | null {
@@ -33,29 +34,22 @@ export function quoteLines(fixture: QuoteFixture, trial: Trial): GradeResult {
   const expected = fixture.expected_quote;
   const reasons: string[] = [];
 
-  // Match each expected line to the most similar unmatched draft line.
-  const taken = new Set<number>();
+  const pairs = pairLines(
+    expected.lines.map((l) => l.description),
+    got.lines.map((l) => l.description),
+  );
+  const taken = new Set(pairs.filter((i) => i >= 0));
   let omitted = 0;
-  for (const want of expected.lines) {
-    let best = -1;
-    let bestScore = 0;
-    got.lines.forEach((line, i) => {
-      if (taken.has(i)) return;
-      const s = similarity(line.description, want.description);
-      if (s > bestScore) {
-        bestScore = s;
-        best = i;
-      }
-    });
-    if (best < 0 || bestScore < LINE_MATCH_THRESHOLD) {
+  for (const [w, want] of expected.lines.entries()) {
+    const best = pairs[w]!;
+    if (best < 0) {
       omitted++;
       reasons.push(`omitted line "${want.description}"`);
       continue;
     }
-    taken.add(best);
     const line = got.lines[best]!;
     for (const material of want.unlisted_materials ?? []) {
-      if (!line.unlisted_materials.some((name) => similarity(name, material) >= LINE_MATCH_THRESHOLD))
+      if (!line.unlisted_materials.some((name) => sameWork(name, material)))
         reasons.push(`"${want.description}": unlisted material "${material}" missing`);
     }
     if (!withinTolerance(line.hours, want.hours, want.price_tolerance))
@@ -104,4 +98,26 @@ export function quoteLines(fixture: QuoteFixture, trial: Trial): GradeResult {
   return reasons.length
     ? fail(reasons, counts)
     : pass([`${expected.lines.length} lines matched; total within tolerance`], counts);
+}
+
+/**
+ * For each expected line, the index of the draft line it is paired with, or -1: of the pairs that name
+ * the same work, the closest first (`workAffinity`), each line in one pair at most. Pairing in the
+ * label's order instead would give "Fit curtain pole" the draft's bay pole before "Fit bay curtain pole"
+ * could claim it.
+ */
+export function pairLines(expected: readonly string[], drafted: readonly string[]): number[] {
+  const candidates = expected
+    .flatMap((want, w) =>
+      drafted.flatMap((got, d) => (sameWork(want, got) ? [{ w, d, score: workAffinity(want, got) }] : [])),
+    )
+    .sort((a, b) => b.score - a.score);
+  const pairs = expected.map(() => -1);
+  const taken = new Set<number>();
+  for (const { w, d } of candidates) {
+    if (pairs[w] !== -1 || taken.has(d)) continue;
+    pairs[w] = d;
+    taken.add(d);
+  }
+  return pairs;
 }
