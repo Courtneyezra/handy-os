@@ -1,6 +1,6 @@
 /**
  * `quoteLines`: lines matched to the expected ones when they name the same work (`sameWork`: near-identical
- * text, or the same thing worked on once synonyms and filler are folded), as many pairs as can be made;
+ * text, or the same work once synonyms, filler and verbs are folded), closest pairs first;
  * exact unit, quantity and job category where the label states them; price within tolerance where it
  * states one; omitted and invented lines counted; the total within tolerance is a hard gate; no catalogue
  * item outside the allowed set (EVALS.md section 4). The label is what the handyman sent.
