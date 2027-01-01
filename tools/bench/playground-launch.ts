@@ -11,6 +11,7 @@ import { randomUUID } from 'node:crypto';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { claimFolder, playgroundEnv } from './playground';
+import { cleanupPlayground } from './throwaway';
 
 const { values } = parseArgs({
   options: { port: { type: 'string', default: '4396' }, folder: { type: 'string' } },
@@ -69,10 +70,13 @@ try {
     `playground: ${ref} at ${commit.slice(0, 9)}${modified ? ' with local changes' : ''} on http://${host}:${port}/chat/`,
   );
 } catch (error) {
-  // A failed start takes the one stop path: the server's own handler closes the database before the process exits 1. Before it has a handler there is nothing to close.
+  // Before the server has its stop handler nothing else will close the database, so the one cleanup runs here; after it, that handler's own drain does.
   console.error(`playground: ${error instanceof Error ? error.message : String(error)}`);
   process.exitCode = 1;
-  if (process.listenerCount('SIGTERM') === 0) process.exit(1);
+  if (process.listenerCount('SIGTERM') === 0) {
+    await cleanupPlayground().catch(() => undefined);
+    process.exit(1);
+  }
   process.kill(process.pid, 'SIGTERM');
   await new Promise(() => undefined);
 }

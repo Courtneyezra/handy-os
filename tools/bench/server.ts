@@ -42,6 +42,7 @@ import {
 } from '../conversations/inspection';
 import { benchClient, guardedDescribe, guardedTranscribe, type BenchAccounting } from './model-client';
 import { drainBench, startBenchDatabase } from './shutdown';
+import { playgroundPostgres } from './throwaway';
 import { tracedDeskPass, tracedQueue } from './traced-queue';
 import { journeyScenarios, playScriptedJourney } from './journeys';
 import { casesRoute } from './cases-route';
@@ -236,7 +237,11 @@ function saveChat(now = false) {
   );
 }
 const database = await startBenchDatabase(async () =>
-  PERSIST ? benchPostgres('handy_bench') : realPostgres('handy_bench'),
+  PERSIST
+    ? benchPostgres('handy_bench')
+    : PLAYGROUND
+      ? playgroundPostgres('handy_bench')
+      : realPostgres('handy_bench'),
 );
 const kept = PERSIST && !(database as { fresh?: boolean }).fresh ? chat.load() : null;
 if (PERSIST && !(database as { fresh?: boolean }).fresh && !kept)

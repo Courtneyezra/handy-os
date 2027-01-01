@@ -11,10 +11,12 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { createServer as createHttpServer } from 'node:http';
 import { createServer } from 'node:net';
 import { dirname, join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import {
   IDLE_STOP_MS,
@@ -489,4 +491,74 @@ describe('the launcher before anything exists', () => {
       }
     }
   }, 600_000);
+
+  const freePort = () =>
+    new Promise<number>((done) => {
+      const probe = createServer().listen(0, '127.0.0.1', () => {
+        const { port } = probe.address() as { port: number };
+        probe.close(() => done(port));
+      });
+    });
+
+  it('a start that fails after the database opens leaves no postgres or initdb process and no data folder', async () => {
+    const root = resolve(import.meta.dirname, '..', '..');
+    const home = tmp();
+    const folder = join(home, 'pg');
+    // The first write of the seed fails, which happens after the database is up and migrated.
+    const failing = join(home, 'fail-seed.mjs');
+    const pgPath = createRequire(join(root, 'tools', 'bench', 'x.ts')).resolve('pg');
+    writeFileSync(
+      failing,
+      [
+        `import pg from ${JSON.stringify(pathToFileURL(pgPath).href)};`,
+        'for (const target of [pg.Pool.prototype, pg.Client.prototype]) {',
+        '  const query = target.query;',
+        '  target.query = function (...args) {',
+        "    const text = typeof args[0] === 'string' ? args[0] : args[0]?.text;",
+        "    if (/insert into \"?businesses\"?/i.test(text ?? '')) throw new Error('forced startup failure');",
+        '    return query.apply(this, args);',
+        '  };',
+        '}',
+      ].join('\n'),
+    );
+    const port = await freePort();
+    const output: string[] = [];
+    const child = spawn(
+      process.execPath,
+      [
+        '--import',
+        'tsx',
+        '--import',
+        pathToFileURL(failing).href,
+        'tools/bench/playground-launch.ts',
+        '--port',
+        String(port),
+        '--folder',
+        folder,
+      ],
+      { cwd: root, env: { PATH: process.env.PATH, HOME: home }, detached: true },
+    );
+    child.stdout!.on('data', (chunk) => output.push(String(chunk)));
+    child.stderr!.on('data', (chunk) => output.push(String(chunk)));
+    try {
+      expect(await new Promise((done) => child.on('exit', done)), output.join('')).toBe(1);
+      expect(output.join('')).toContain('forced startup failure');
+      // No process of this run's database is left, whether it is postgres or initdb.
+      const left = (() => {
+        try {
+          return execFileSync('pgrep', ['-af', folder], { encoding: 'utf8' }).trim();
+        } catch {
+          return '';
+        }
+      })();
+      expect(left).toBe('');
+      expect(readdirSync(join(folder, 'out', 'postgres'))).toEqual([]);
+    } finally {
+      try {
+        process.kill(-child.pid!, 'SIGKILL');
+      } catch {
+        // already gone
+      }
+    }
+  }, 900_000);
 });

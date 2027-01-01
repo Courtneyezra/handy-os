@@ -355,4 +355,36 @@ describe('one way to stop', () => {
     },
     240_000,
   );
+
+  it('a Ctrl-C to the whole process group answers the request in flight, then stops the database itself', async () => {
+    const port = await freePort();
+    const host = `127.0.0.1:${port}`;
+    const origin = `http://${host}`;
+    const run = start(port, 'group');
+    try {
+      expect(await waitUp(port), run.output()).toBe(true);
+      const { pid } = clusterOf(run.child.pid!);
+      const { scenarios } = JSON.parse((await send(port, 'GET', '/__bench/journeys', { host })).text) as {
+        scenarios: { id: string }[];
+      };
+      const playing = send(
+        port,
+        'POST',
+        '/__bench/journeys/run',
+        { host, origin, 'content-type': 'application/json' },
+        JSON.stringify({ id: scenarios[0]!.id }),
+      );
+      await new Promise((r) => setTimeout(r, 1000));
+      // A terminal's Ctrl-C signals every process in the foreground group, not one pid.
+      process.kill(-run.child.pid!, 'SIGINT');
+      const answered = await playing;
+      expect(answered.status).toBe(200);
+      expect(JSON.parse(answered.text)).toMatchObject({ id: scenarios[0]!.id });
+      expect(await run.exit).toBe(0);
+      expect(run.output()).toContain('stopped on SIGINT');
+      expect(alive(pid)).toBe(false);
+    } finally {
+      killGroup(run.child.pid!);
+    }
+  }, 600_000);
 });
