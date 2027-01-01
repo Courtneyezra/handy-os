@@ -1327,7 +1327,8 @@ describe('the customer’s quote', () => {
     const reviews = (await screen.findByRole('heading', { name: 'What our customers say' })).closest(
       'section',
     )!;
-    expect(reviews).toHaveTextContent('4.8 out of 5 · 37 Google reviews');
+    expect(reviews).toHaveTextContent('4.8 · 37 Google reviews');
+    expect(screen.getAllByRole('link', { name: /4.8 · 37 Google reviews/ })).toHaveLength(2);
     expect(reviews).toHaveTextContent('Jo P., on Google');
     expect(within(reviews).getByRole('link', { name: 'Read all our reviews on Google' })).toHaveAttribute(
       'href',

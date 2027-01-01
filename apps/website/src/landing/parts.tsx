@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { ArrowRight, Star } from 'lucide-react';
-import { useLanding } from './context';
+import { type Showcase, useLanding } from './context';
 import handLogo from './images/hand-logo.webp';
 
 const PRESSABLE =
@@ -86,4 +86,8 @@ export function Stars({
 /** The Google rating with what follows it, or only what follows it while the rating is not known. */
 export function rated(rating: number | undefined, rest: string): string {
   return rating === undefined ? rest : `${rating.toFixed(1)} · ${rest}`;
+}
+
+export function reviewSummary(reviews: NonNullable<Showcase['reviews']>): string {
+  return `${reviews.rating.toFixed(1)} · ${reviews.count} Google ${reviews.count === 1 ? 'review' : 'reviews'}`;
 }

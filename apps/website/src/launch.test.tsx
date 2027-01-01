@@ -104,9 +104,9 @@ async function load(name: string, path: string, script: RegExp, visit: Visit) {
       el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}))}
     var form=document.querySelector('form#quote')||document.querySelector('form');
     var message=form.querySelector('textarea');
-    var phone=form.querySelector('input[type=tel],input[placeholder^="Phone"],input[name=phone]');
-    var postcode=form.querySelector('input[placeholder^="Postcode"],input[name=postcode]');
-    put(message,'A dripping tap');if(phone)put(phone,'07700 900456');if(postcode)put(postcode,'NG1 1AA');
+    var phone=form.querySelector('input[autocomplete=tel]');
+    var postcode=form.querySelector('input[autocomplete=postal-code]');
+    put(message,'A dripping tap');put(phone,'07700 900456');put(postcode,'NG1 1AA');
     var button=form.querySelector('button[type=submit]');button.click()})()`);
   await settle();
   const sent = JSON.parse(String(window.eval('JSON.stringify(window.__sent)'))) as {

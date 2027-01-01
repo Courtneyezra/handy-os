@@ -211,7 +211,7 @@ export const HERO_IMAGE_SIZES = '100vw';
 const HIGH_PRIORITY = { fetchpriority: 'high' } as Record<string, string>;
 
 /**
- * The old `ValueHero`: the large greeting, the job's outcome in italics, and who stands behind the
+ * The old `ValueHero`: the greeting, the job's outcome in italics, and who stands behind the
  * quote. The words are the approved version's own. Behind them is the photo the business set as
  * its hero (`heroImageUrl`), darkened so the words stay readable: decoration, never this customer's
  * job or the handyman's work, so it carries no caption. With none set the slot stays dark.
@@ -225,7 +225,7 @@ export function ValueHero({ view, children }: { view: QuotePageView; children?: 
       className={
         photo
           ? // A team photo: the people sit in its lower half, so the words go in the sky above them.
-            'relative overflow-hidden bg-slate-900 min-h-[88vh] lg:min-h-[90vh] !justify-start pt-20 lg:pt-28'
+            'relative overflow-hidden bg-slate-900 min-h-[max(88vh,720px)] lg:min-h-[max(90vh,720px)] !justify-start pt-12 sm:pt-20 lg:pt-24'
           : 'relative overflow-hidden bg-slate-900 min-h-[68vh] lg:min-h-[82vh]'
       }
     >
@@ -242,15 +242,13 @@ export function ValueHero({ view, children }: { view: QuotePageView; children?: 
               alt=""
               {...HIGH_PRIORITY}
               decoding="async"
-              className="absolute inset-0 w-full h-full object-cover object-[50%_100%]"
+              className="absolute inset-x-0 bottom-0 w-full h-[63%] md:h-[78%] object-cover object-top"
               data-testid="hero-image"
             />
-            {/* Dimmed all over, as the hero always was, so the photo sets the scene without pulling
-                the eye from the price; darker still where the words are. */}
-            <div className="absolute inset-0 bg-slate-950/60" />
-            <div className="absolute inset-x-0 top-0 h-3/5 bg-gradient-to-b from-slate-950/80 via-slate-950/40 to-transparent" />
+            {/* Keep the words legible against sky without dimming the team in the lower half. */}
+            <div className="absolute inset-x-0 top-[37%] md:top-[22%] h-1/4 md:h-2/5 bg-gradient-to-b from-slate-900 via-slate-900/75 to-transparent" />
             {/* A deeper fade where the price card overlaps, so the card stands out against the photo. */}
-            <div className="absolute inset-x-0 bottom-0 h-1/4 bg-gradient-to-t from-slate-950 via-slate-950/70 to-transparent" />
+            <div className="absolute inset-x-0 bottom-0 h-1/5 bg-gradient-to-t from-slate-950 via-slate-950/70 to-transparent" />
           </>
         ) : (
           <>
@@ -272,16 +270,14 @@ export function ValueHero({ view, children }: { view: QuotePageView; children?: 
         viewport={{ once: true }}
         className="max-w-2xl lg:max-w-3xl z-10 relative"
       >
-        <h1 className="text-5xl md:text-7xl lg:text-8xl font-extrabold tracking-tight mb-4 drop-shadow-sm text-white leading-tight">
+        <h1 className="text-4xl md:text-6xl lg:text-7xl font-extrabold tracking-tight mb-4 drop-shadow-sm text-white leading-tight">
           {view.customerFirstName
             ? `${view.context?.returning ? 'Welcome back' : 'Hi'} ${view.customerFirstName},`
             : view.context?.returning
               ? 'Welcome back,'
               : 'Hi there,'}
         </h1>
-        <p className="text-2xl lg:text-3xl font-bold text-white/90 italic mb-3 drop-shadow-sm">
-          "{headline}"
-        </p>
+        <p className="text-3xl lg:text-4xl font-bold text-white italic mb-3 drop-shadow-sm">"{headline}"</p>
         {view.repairHome && (
           <p className="mb-3 text-base font-semibold text-white drop-shadow-sm">
             Your tenant’s repair at {view.repairHome}
@@ -295,12 +291,11 @@ export function ValueHero({ view, children }: { view: QuotePageView; children?: 
             href={view.reviews.url}
             target="_blank"
             rel="noopener noreferrer"
-            className="mb-4 inline-flex items-center gap-2 whitespace-nowrap text-[14px] font-semibold text-white"
+            className="mb-4 inline-flex flex-wrap justify-center items-center gap-2 text-[14px] font-semibold text-white"
           >
             <GoogleMark />
-            <span>{view.reviews.rating.toFixed(1)}</span>
             <Stars rating={view.reviews.rating} className="w-4 h-4" />
-            <span className="text-slate-300 font-medium">{view.reviews.count} reviews</span>
+            <span>{reviewSummary(view.reviews)}</span>
           </a>
         ) : (
           view.quote?.message && (
@@ -772,6 +767,10 @@ function policyDate(day: string): string {
 const REVIEW_DAY = new Intl.DateTimeFormat('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 
 /** Stars out of five, for a figure to one decimal place. Decorative: the figure is said in words. */
+function reviewSummary(reviews: NonNullable<QuotePageView['reviews']>): string {
+  return `${reviews.rating.toFixed(1)} · ${reviews.count} Google ${reviews.count === 1 ? 'review' : 'reviews'}`;
+}
+
 /** Google's four-colour G, small, beside the rating. */
 function GoogleMark() {
   return (
@@ -802,7 +801,7 @@ function Stars({ rating, className }: { rating: number; className: string }) {
       {[1, 2, 3, 4, 5].map((n) => (
         <Star
           key={n}
-          className={`${className} ${rating >= n - 0.25 ? 'fill-[#F5B301] text-[#F5B301]' : 'text-slate-300'}`}
+          className={`${className} ${Math.round(rating) >= n ? 'fill-[#F5B301] text-[#F5B301]' : 'text-slate-300'}`}
         />
       ))}
     </span>
@@ -835,12 +834,10 @@ export function SocialProof({ view }: { view: QuotePageView }) {
                 href={reviews.url}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-2 text-[15px] font-semibold text-slate-700"
+                className="inline-flex flex-wrap justify-center items-center gap-2 text-[15px] font-semibold text-slate-700"
               >
                 <Stars rating={reviews.rating} className="w-5 h-5" />
-                <span className="whitespace-nowrap">
-                  {reviews.rating.toFixed(1)} out of 5 · {reviews.count} Google reviews
-                </span>
+                <span className="whitespace-nowrap">{reviewSummary(reviews)}</span>
               </a>
             )}
           </div>
@@ -959,15 +956,14 @@ export function WorkGallery({ view }: { view: QuotePageView }) {
 
 /** What Handy does on every job, in the old comparison table. Nothing is claimed of anyone else. */
 const COMMITMENTS = [
-  'Fixed price',
-  'Extra work only with your yes',
   'Photos before the balance',
+  'Extra work only with your yes',
+  GUARANTEE_WORDS,
+  'Fixed price',
   'Proper invoice',
   'One number for the whole job',
-  GUARANTEE_WORDS,
 ];
 
-/** "Everything a handyman should be": the old `HassleComparisonCard` section, with Handy's column only. */
 export function Compare() {
   return (
     <SectionWrapper className="bg-white" aria-labelledby="compare-heading">
@@ -977,7 +973,7 @@ export function Compare() {
             id="compare-heading"
             className="text-3xl md:text-4xl lg:text-5xl font-extrabold text-slate-900 leading-[1.1] tracking-tight"
           >
-            Everything a handyman <span className="text-[#5a8209]">should be</span>, and usually isn’t.
+            What you get with <span className="text-[#5a8209]">Handy</span>
           </h2>
         </div>
         <div className="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden">

@@ -4,9 +4,8 @@
  * costs nothing; "No thanks" takes it off and "Add it back" returns it.
  *
  * The gifts, what each is worth and who may have one are the API's (`welcomeGift`); the card shows
- * the first three and the checkout checks the pick again. It says only what is true: the price is
- * held until the quote's own lock ends. The gift is the customer's while they are eligible, so the
- * card does not say it lapses with the price.
+ * the first three and the checkout checks the pick again. The gift is the customer's while
+ * they are eligible, independent of how long the price is held.
  */
 import type { QuotePageView } from '@handy-os/contracts';
 import { Check, Clock, Gift } from 'lucide-react';
@@ -27,7 +26,6 @@ export function GiftCard({
   picked,
   paused,
   handymanName,
-  heldUntil,
   onPick,
   onDecline,
   onRestore,
@@ -38,8 +36,6 @@ export function GiftCard({
   /** The jobs kept no longer reach the gift's floor: it waits until they do. */
   paused: boolean;
   handymanName: string | null;
-  /** When the price stops being held, as words. Null before the lock has started. */
-  heldUntil: string | null;
   onPick: (id: string) => void;
   onDecline: () => void;
   onRestore: () => void;
@@ -94,9 +90,7 @@ export function GiftCard({
           <Clock size={13} strokeWidth={2.4} aria-hidden="true" />
           {paused
             ? `Yours with ${pounds(offer.minQuotePence)} or more of jobs on the visit`
-            : heldUntil
-              ? `Your price is held till ${heldUntil}`
-              : 'Done on the same visit'}
+            : 'Done on the same visit'}
         </span>
         <button type="button" className="ex-gift-no" onClick={picked ? onDecline : onRestore}>
           {picked ? 'No thanks' : 'Add it back'}

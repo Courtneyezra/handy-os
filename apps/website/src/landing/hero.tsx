@@ -13,7 +13,7 @@ import {
 import { PRICE_FIRST } from '../content/page-tests';
 import { useCtaClick, useLanding, whatsappUrl } from './context';
 import { LeadForm } from './lead-form';
-import { AxaLogo, GoogleIcon, HERO_BUTTON, Stars, WhatsAppIcon } from './parts';
+import { AxaLogo, GoogleIcon, HERO_BUTTON, Stars, WhatsAppIcon, reviewSummary } from './parts';
 import { ROSTER } from './roster';
 import { startSnow } from './snow';
 
@@ -22,12 +22,16 @@ export function ReviewsBanner() {
   return (
     <div className="bg-amber-500 text-slate-900 py-1.5 px-4 flex items-center justify-center gap-x-2 font-bold">
       <GoogleIcon className="w-3.5 h-3.5" />
-      <span className="flex items-center gap-0.5">
-        <Stars className="w-3 h-3 fill-slate-900 text-slate-900" />
-      </span>
-      <span className="text-xs md:text-sm whitespace-nowrap">
-        {reviews ? `${reviews.rating.toFixed(1)} · ${reviews.count} Google reviews` : 'Google reviews'}
-      </span>
+      {reviews && (
+        <span className="flex items-center gap-0.5">
+          <Stars
+            filled={Math.round(reviews.rating)}
+            empty="w-3 h-3"
+            className="w-3 h-3 fill-slate-900 text-slate-900"
+          />
+        </span>
+      )}
+      <span className="text-xs md:text-sm">{reviews ? reviewSummary(reviews) : 'Google reviews'}</span>
     </div>
   );
 }
