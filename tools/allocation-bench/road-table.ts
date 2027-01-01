@@ -27,21 +27,35 @@ export interface Drives {
 }
 
 /**
+ * How long one of the bench's reads may take, in milliseconds. The table answers a block in well
+ * under a second; a table that took the connection and went silent must fail the month with the
+ * read named, long before the job's own time limit stops it with nothing said.
+ */
+const TABLE_READ_DEADLINE_MS = 30_000;
+
+/**
  * The bench's own request to the table: its status and its body read as JSON, null when it is not.
  * Each goes on a connection of its own, never a pooled one. osrm-routed closes a connection left idle
  * five seconds, while the platform fetch keeps one three seconds by timers a busy month's play
  * starves, so a read could go out on a connection the table was closing and fail with "other side
  * closed". Node's own client, not the fetch `withRoadTable` counts, so the bench's reads are never
- * counted as the app's.
+ * counted as the app's. Past `deadlineMs` the connection is dropped and the read fails, naming it.
  */
-function benchGet(url: string): Promise<{ status: number; body: unknown }> {
+function benchGet(url: string, deadlineMs: number): Promise<{ status: number; body: unknown }> {
   const get = url.startsWith('https:') ? httpsGet : httpGet;
+  const signal = AbortSignal.timeout(deadlineMs);
   return new Promise((resolve, reject) => {
+    const failed = (error: Error) =>
+      reject(
+        signal.aborted
+          ? new Error(`the road table did not answer within ${deadlineMs} ms: ${url}`, { cause: error })
+          : error,
+      );
     const answer = (response: IncomingMessage) => {
       let text = '';
       response.setEncoding('utf8');
       response.on('data', (chunk: string) => (text += chunk));
-      response.on('error', reject);
+      response.on('error', failed);
       response.on('end', () => {
         let body: unknown = null;
         try {
@@ -52,7 +66,7 @@ function benchGet(url: string): Promise<{ status: number; body: unknown }> {
         resolve({ status: response.statusCode ?? 0, body });
       });
     };
-    get(url, { agent: false }, answer).on('error', reject);
+    get(url, { agent: false, signal }, answer).on('error', failed);
   });
 }
 /** OSRM answers a table of up to 100 places a side (`--max-table-size` in deploy/osrm); blocks of 50 keep a request to 100. */
@@ -82,7 +96,11 @@ export async function estimateDrive(places: readonly LatLng[]): Promise<Drive> {
 }
 
 /** Seconds from each place to each other, from the table at `base`, in blocks of at most 100 places. */
-async function tableSeconds(base: string, places: readonly LatLng[]): Promise<number[][]> {
+async function tableSeconds(
+  base: string,
+  places: readonly LatLng[],
+  deadlineMs: number,
+): Promise<number[][]> {
   const seconds = places.map(() => places.map(() => 0));
   for (let from = 0; from < places.length; from += BLOCK) {
     for (let to = 0; to < places.length; to += BLOCK) {
@@ -94,7 +112,7 @@ async function tableSeconds(base: string, places: readonly LatLng[]): Promise<nu
       const url =
         `${base.replace(/\/$/, '')}/table/v1/driving/${coordinates}?annotations=duration` +
         `&sources=${indices(0, sources.length)}&destinations=${indices(sources.length, destinations.length)}`;
-      const answered = await benchGet(url);
+      const answered = await benchGet(url, deadlineMs);
       const body = answered.body as { code?: string; durations?: Array<Array<number | null>> } | null;
       if (answered.status !== 200 || body?.code !== 'Ok' || !body.durations)
         throw new Error(`the road table answered ${answered.status} ${body?.code ?? ''} for ${url}`);
@@ -113,9 +131,13 @@ async function tableSeconds(base: string, places: readonly LatLng[]): Promise<nu
 }
 
 /** The real drive: the table's road time between the places' own coordinates, in minutes. */
-export async function roadDrive(base: string, places: readonly LatLng[]): Promise<Drive> {
+export async function roadDrive(
+  base: string,
+  places: readonly LatLng[],
+  deadlineMs = TABLE_READ_DEADLINE_MS,
+): Promise<Drive> {
   const unique = uniqueOf(places);
-  const seconds = await tableSeconds(base, unique);
+  const seconds = await tableSeconds(base, unique, deadlineMs);
   return lookup(
     unique,
     seconds.map((row) => row.map((value) => value / 60)),

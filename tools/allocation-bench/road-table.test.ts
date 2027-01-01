@@ -3,7 +3,9 @@
  * estimate never inherits a road table from the shell it runs in, and every request the app sends a
  * table is counted, with whether it was answered. The bench's own reads of the real drives keep
  * working when the table closes the connection a read would reuse, as osrm-routed does to one idle
- * five seconds, which the first real-image run of the quiet month met ("fetch failed: other side closed").
+ * five seconds, which the first real-image run of the quiet month met ("fetch failed: other side closed");
+ * and a table that goes silent fails the read, named, within its deadline instead of holding the
+ * month until the job's own time limit.
  */
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -74,5 +76,33 @@ it('reads the real drives again after the table closed the connection of the las
     ]);
   } finally {
     table.close();
+  }
+});
+
+it('fails a read the table never finishes answering within its deadline, naming it, and drops the connection', async () => {
+  const sherwood: LatLng = { latitude: 52.9877, longitude: -1.1526 };
+  const carlton: LatLng = { latitude: 52.9658, longitude: -1.0798 };
+  // Two ways a table can go silent: it takes the request and never answers, or it starts the answer
+  // and stops. Each holds its connection open until the client lets go.
+  for (const stall of ['silent', 'stalled'] as const) {
+    let dropped = false;
+    const table = createServer((request, response) => {
+      request.socket.on('close', () => (dropped = true));
+      if (stall === 'stalled') {
+        response.writeHead(200, { 'Content-Type': 'application/json' });
+        response.write('{"code":"Ok","durations":[[0,');
+      }
+    });
+    await new Promise<void>((listening) => table.listen(0, '127.0.0.1', listening));
+    const base = `http://127.0.0.1:${(table.address() as AddressInfo).port}`;
+    try {
+      await expect(roadDrive(base, [sherwood, carlton], 200)).rejects.toThrow(
+        `the road table did not answer within 200 ms: ${base}/table/v1/driving/-1.1526,52.9877;`,
+      );
+      await expect.poll(() => dropped).toBe(true);
+    } finally {
+      table.closeAllConnections();
+      table.close();
+    }
   }
 });
