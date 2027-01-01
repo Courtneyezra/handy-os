@@ -33,8 +33,8 @@ describe('the skill folders', () => {
 
   it('give a skill no tool that none of its stages mounts, unless the clock wakes it', () => {
     for (const [id, stages] of Object.entries(SKILL_STAGES)) {
-      // The watch, growth and outreach prep skills read no chat stage: the clock wakes them, so their tools mount nowhere in a turn.
-      if (id === 'watch' || id === 'growth' || id === 'outreach_prep') continue;
+      // The watch, growth, outreach prep and team skills read no chat stage: the clock wakes them, so their tools mount nowhere in a turn.
+      if (id === 'watch' || id === 'growth' || id === 'outreach_prep' || id === 'team') continue;
       const mounted = new Set(stages.flatMap((s) => s.tools));
       // A tool the clock runs as a rule mounts in no turn, so it is the register's alone.
       const clock = Object.keys(SKILLS[id as keyof typeof SKILLS].tools).filter((tool) =>
@@ -79,6 +79,22 @@ describe('the skill folders', () => {
         message_prospect: 'approve',
         hand_over_call: 'approve',
         close_prospect: 'approve',
+      },
+    });
+  });
+
+  it('register the team skill as the clock-woken skill with no stage and no card, its four tools at approve', () => {
+    expect(SKILL_STAGES.team).toEqual([]);
+    expect(SKILLS.team).toMatchObject({
+      piece: 6,
+      built: true,
+      stages: [],
+      cardKinds: [],
+      tools: {
+        keep_paperwork_status: 'approve',
+        ask_for_paperwork: 'approve',
+        score_handyman: 'approve',
+        give_feedback: 'approve',
       },
     });
   });
