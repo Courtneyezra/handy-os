@@ -68,6 +68,7 @@ import { chargeFor, checkoutPriceOf, stepWhole, tiersOnPage, totalsOf } from './
 import { recordedQuoteChoices } from './quote-choices';
 import {
   offerFlexDays,
+  seedFixtureCustomer,
   seedFixtureHandyman,
   seedQuoteFixture,
   useEachTaskMinimum,
@@ -872,6 +873,8 @@ describe("Pick a Day's route bands", () => {
     floorPence: number;
     days: { jobsThatDay: number; addedDriveMinutes: number }[];
     lockedFirst?: boolean;
+    /** A new customer who takes the welcome gift with the visit. */
+    gift?: boolean;
     pick: number;
   }) {
     await withBusiness(t.db, business, async (scope) => {
@@ -885,12 +888,16 @@ describe("Pick a Day's route bands", () => {
     });
     try {
       const handyman = await seedFixtureHandyman(t.db, business, 'Sam Sample', NOW);
+      const customer = opts.gift ? await seedFixtureCustomer(t.db, business) : undefined;
       const fixture = await seedQuoteFixture(t.db, business, {
         handyman,
         threeLines: true,
+        ...(customer ? { customer } : {}),
         choice: { explanation: 'Three small jobs', now: NOW },
       });
-      const open = past((await page(fixture.token)).dates);
+      const view = await page(fixture.token);
+      const giftId = opts.gift ? view.welcomeGift!.options[0]!.id : undefined;
+      const open = past(view.dates);
       const offered = (count: number) =>
         open.slice(1, 1 + count).map((date, index) => ({
           date: date.day,
@@ -922,12 +929,17 @@ describe("Pick a Day's route bands", () => {
         expect(renewed).toBe(true);
       } else await offerFlexDays(t.db, business, fixture, { pick_a_day: offered(opts.days.length) }, NOW);
       const day = open[1 + opts.pick]!;
-      const shown = await price(fixture.token, { tier: 'pick_a_day', day: day.day });
+      const shown = await price(fixture.token, {
+        tier: 'pick_a_day',
+        day: day.day,
+        ...(giftId ? { gift: giftId } : {}),
+      });
       const response = await post(routes, path('checkout', fixture.token), {
         tier: 'pick_a_day',
         day: day.day,
         slot: day.slots[0],
         paymentOption: 'deposit_then_balance',
+        ...(giftId ? { gift: giftId } : {}),
       });
       expect(response.status).toBe(200);
       await pay(QuoteCheckoutStarted.parse(await response.json()).payUrl);
@@ -970,6 +982,86 @@ describe("Pick a Day's route bands", () => {
       [version.id],
     );
     expect(recorded!.lone).toBe(chosen.lonePence);
+  });
+
+  // Intent: the engineering call on HAO-1911, "the lone charge does not apply when a gift is selected": a new customer
+  // who takes the welcome gift pays the day's band as it was before any lift, the calendar the price answer shows
+  // carries that band and no stale lifted one, and his live pay is his time, the gift and that band.
+  it('charges no lone lift when a welcome gift is selected, and shows no stale band', async () => {
+    const { shown, version, pays, invoiceGross } = await bookedWithLoneCharge({
+      floorPence: 15_000,
+      days: [{ jobsThatDay: 0, addedDriveMinutes: 14 }],
+      gift: true,
+      pick: 0,
+    });
+    const chosen = dateRouteChosenOf(version.pricing)!;
+    expect(chosen).toMatchObject({ band: 'new_day', bandPence: 2000 });
+    expect(chosen.lonePence).toBeUndefined();
+    expect(shown.routeBandPence).toBe(2000);
+    expect(invoiceGross).toBe(shown.totalPence);
+    const calendar = shown.dateTiers!.find((tier) => tier.tier === 'pick_a_day')!.days;
+    expect(calendar.map((d) => d.band?.pence)).toEqual([2000]);
+    // The gift's pay is on top of his time and the unlifted band, and the floor is not chased.
+    const work = workPayOfVersion(version)!;
+    expect(pays.agreedPayPence).toBeGreaterThan(work.labourPence + 2000 - chosen.vatPence);
+    expect(pays.agreedPayPence).toBeLessThan(15_000);
+  });
+
+  // Intent: the engineering call on HAO-1911, "remove the contractor's internal work-pay figure from the public quote
+  // price response, with a test that reads the raw JSON": neither the page nor the price answer carries his pay or the
+  // floor a lifted day was set from.
+  it('keeps the handyman’s work pay and the floor out of the page and price answers, read as raw JSON', async () => {
+    await withBusiness(t.db, business, async (scope) => {
+      await writeSetting(scope, { key: 'allocation.strategy', value: 'full_days', by: systemActor('test') });
+      await setLoneVisitSetting(scope, 'routing.lone_visit_floor_pence', 15_000, systemActor('test'));
+      await setLoneVisitSetting(scope, 'routing.lone_visit_charge', true, systemActor('test'));
+    });
+    try {
+      const handyman = await seedFixtureHandyman(t.db, business, 'Sam Sample', NOW);
+      const fixture = await seedQuoteFixture(t.db, business, {
+        handyman,
+        threeLines: true,
+        choice: { explanation: 'Three small jobs', now: NOW },
+      });
+      const day = past((await page(fixture.token)).dates)[1]!;
+      await offerFlexDays(
+        t.db,
+        business,
+        fixture,
+        { pick_a_day: [{ date: day.day, routeReason: 'Free', jobsThatDay: 0, addedDriveMinutes: 14 }] },
+        NOW,
+      );
+      const stored = await withBusiness(t.db, business, (scope) =>
+        loadQuoteVersion(scope, fixture.versionId),
+      );
+      const storedBand = (
+        stored!.flexOptions as { tiers: { days: { band?: Record<string, unknown> }[] }[] }
+      ).tiers
+        .flatMap((tier) => tier.days)
+        .find((d) => d.band)!.band!;
+      expect(storedBand.loneVisit, 'the stored band does carry his pay').toBeDefined();
+      const viewText = await (await routes(new Request(`${API}${path('view', fixture.token)}`))).text();
+      const priceText = await (
+        await post(routes, path('price', fixture.token), { tier: 'pick_a_day', day: day.day })
+      ).text();
+      for (const text of [viewText, priceText]) {
+        for (const secret of [
+          'loneVisit',
+          'payPence',
+          'lonePence',
+          'loneFloorPence',
+          'loneDate',
+          'floorPence',
+        ])
+          expect(text, secret).not.toContain(secret);
+        expect(text).toContain('"band":{"kind":"new_day","pence":');
+      }
+    } finally {
+      await withBusiness(t.db, business, async (scope) => {
+        await setLoneVisitSetting(scope, 'routing.lone_visit_charge', false, systemActor('test'));
+        await writeSetting(scope, { key: 'allocation.strategy', value: 'as_built', by: systemActor('test') });
+      });
+    }
   });
 
   // Intent: acceptance 4, the worked control: a day he already works is charged today's £10 band, no lift, and
@@ -2285,6 +2377,7 @@ it('passes a lifted lone day through the commercial envelope only by its stored 
       lonePence: 7000,
       loneFloorPence: 9000,
       loneDate: { weekend: true, evening: false, visits: 1 },
+      loneVisit: { payPence: 0, floorPence: 9000, vatRateBps: 0 },
     };
     const day = (band: Record<string, unknown>) => [
       { date: '2026-11-07', routeReason: 'Empty weekend', band },
@@ -2302,6 +2395,50 @@ it('passes a lifted lone day through the commercial envelope only by its stored 
     await expect(
       recordedQuoteChoices.charge(scope, without.version, {
         accepted: [without.small.lineKey],
+        tier: 'pick_a_day',
+        day: '2026-11-07',
+      }),
+    ).rejects.toThrow('combined envelope');
+  });
+});
+
+// Intent: the engineering call on HAO-1911, "when the treatment band needed no lift, use the neutral tariff's own
+// floor and extras": the treatment's work pays the floor on its own, but the neutral tariff's lower labour would
+// not, so checkout compares the band with the neutral price's own floor band. Without that the same band is refused.
+it('compares a band that needed no lift with the neutral tariff’s own floor at checkout', async () => {
+  const fixture = await quoted();
+  await withBusiness(t.db, business, async (scope) => {
+    const unlifted = {
+      kind: 'new_day',
+      pence: 9000,
+      loneDate: { weekend: true, evening: false, visits: 1 },
+      loneVisit: { payPence: 9000, floorPence: 9000, vatRateBps: 0 },
+    };
+    const day = (band: Record<string, unknown>) => [
+      { date: '2026-11-07', routeReason: 'Empty weekend', band },
+    ];
+    const asShare = async (band: Record<string, unknown>) => {
+      const made = await commercialVersionWith(scope, fixture.versionId, day(band), 3000);
+      return {
+        ...made,
+        version: {
+          ...made.version,
+          pricing: { ...(made.version.pricing as object), handymanLabourSharePercent: 1 },
+        },
+      };
+    };
+    const withFloor = await asShare(unlifted);
+    await expect(
+      recordedQuoteChoices.charge(scope, withFloor.version, {
+        accepted: [withFloor.small.lineKey],
+        tier: 'pick_a_day',
+        day: '2026-11-07',
+      }),
+    ).resolves.toBeDefined();
+    const plain = await asShare({ kind: 'new_day', pence: 9000 });
+    await expect(
+      recordedQuoteChoices.charge(scope, plain.version, {
+        accepted: [plain.small.lineKey],
         tier: 'pick_a_day',
         day: '2026-11-07',
       }),

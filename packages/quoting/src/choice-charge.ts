@@ -12,14 +12,14 @@ import {
   assertAcceptedCommercialEnvelope,
   flexConfigForPricing,
   flexOptionsOf,
-  bandWithGiftPay,
+  bandForGift,
   keptTierPrice,
   loneEnvelopeOf,
   routeBanded,
   routeBandFor,
   type FlexOption,
 } from './flex-options';
-import { eveningFeeOf, workPayOfVersion, type giftPayOf } from './pay';
+import { eveningFeeOf, type giftPayOf } from './pay';
 import { instantFeeLinesOf, isFastTrackLine, workRate } from './picks';
 import {
   customerContribution,
@@ -99,7 +99,7 @@ export async function chargeQuoteChoice(
     tier: FlexTier | null;
     day?: string | null;
     slot?: DiarySlot | null;
-    /** The welcome gift the customer chose: its pay counts toward a lone day's floor, so it lowers the lift. */
+    /** The welcome gift the customer chose: the lone-visit charge does not apply with one. */
     gift?: Parameters<typeof giftPayOf>[0];
   },
 ): Promise<ChargedChoice> {
@@ -114,7 +114,7 @@ export async function chargeQuoteChoice(
   const work = kept.filter((line) => !isServiceOptionLine(line));
   const emergency = emergencyChargeLines({ ...version, lines: work }, accepted);
   const lines = pricedLinesOfQuote(emergency ?? work);
-  const giftPayPence = workPayOfVersion(version, gift)?.giftPence ?? 0;
+  const giftSelected = Boolean(gift);
   const charged = await chargeWork(
     scope,
     version,
@@ -122,10 +122,10 @@ export async function chargeQuoteChoice(
     tier,
     emergency !== null,
     day ?? null,
-    giftPayPence,
+    giftSelected,
   );
   const option = flexOptionsOf(version.flexOptions)?.tiers.find((o) => o.tier === tier);
-  const band = option && day ? bandWithGiftPay(routeBandFor(option, day), giftPayPence) : null;
+  const band = option && day ? bandForGift(routeBandFor(option, day), giftSelected) : null;
   assertAcceptedCommercialEnvelope(
     version.pricing,
     accepted,
@@ -171,7 +171,7 @@ async function chargeWork(
   tier: FlexTier | null,
   emergency: boolean,
   day: string | null,
-  giftPayPence: number,
+  giftSelected: boolean,
 ): Promise<Omit<ChargedChoice, 'workCount'>> {
   const none = { discountPence: 0, premiumPence: 0, routeBandPence: 0 };
   if (tier === null) return { lines, ...none };
@@ -182,7 +182,7 @@ async function chargeWork(
   if (tier === 'pick_a_day' && routeBanded(option)) {
     // Pick a Day is at full price; the day's band, as the version stored it, is what it adds. With
     // no day picked yet (the page's price before the tap) it adds nothing.
-    const band = day ? bandWithGiftPay(routeBandFor(option, day), giftPayPence) : null;
+    const band = day ? bandForGift(routeBandFor(option, day), giftSelected) : null;
     if (band === 'unpriced') throw new DayUnpricedError(day);
     const routeBandPence = band?.pence ?? 0;
     return { lines: routeBandPence > 0 ? onLabour(lines, routeBandPence) : lines, ...none, routeBandPence };

@@ -196,7 +196,6 @@ import {
   type giftPayOf,
   ownPriceOf,
   payOf,
-  workPayOfVersion,
   type DateRouteChosen,
 } from './pay';
 import {
@@ -222,7 +221,7 @@ import {
   assertCommercialEnvelope,
   flexDaysOf,
   bandedDays,
-  bandWithGiftPay,
+  bandForGift,
   flexOptionsOf,
   flexDiscountBasisOf,
   flexOptionsFor,
@@ -642,7 +641,8 @@ async function writeQuoteFlexDays(
           days,
           'labour',
         );
-    const economics = await checkStoredEconomics(scope, version, options, !stored);
+    const shown = new Set(Object.keys(held?.tiers.find((t) => t.tier === 'pick_a_day')?.pricedBands ?? {}));
+    const economics = await checkStoredEconomics(scope, version, options, !stored, undefined, shown);
     if (mode === 'renew' && JSON.stringify(options) === JSON.stringify(stored)) return false;
     await scope.tx
       .update(quoteVersions)
@@ -825,8 +825,10 @@ async function checkStoredEconomics(
   options = flexOptionsOf(version.flexOptions),
   fresh = false,
   finalShare?: number,
+  /** Dates a customer may already have seen priced: the contribution check never leaves one of them off. */
+  shown?: ReadonlySet<string>,
 ) {
-  const economics = await checkCountedEconomics(scope, version, options, fresh, finalShare);
+  const economics = await checkCountedEconomics(scope, version, options, fresh, finalShare, shown);
   const failed = await failedPick(scope, { ...version, flexOptions: options }, finalShare);
   if (failed) {
     if (!economics.grandfathered) throw failed;
@@ -866,6 +868,7 @@ async function checkCountedEconomics(
   options: FlexOptions | null,
   fresh: boolean,
   finalShare?: number,
+  shown?: ReadonlySet<string>,
 ) {
   const { settings } = await loadPricingSettings(scope);
   const pricing = version.pricing as Record<string, unknown>;
@@ -894,6 +897,7 @@ async function checkCountedEconomics(
     options,
     await quotePaymentTerms(scope, pricing),
     fresh,
+    shown,
   );
   const failed = economics.outcomes.find((basis) => !basis.passed);
   economics.grandfathered = grandfathered;
@@ -6634,7 +6638,7 @@ export async function recordDateRouteChoice(
     versionId: string;
     day: string | null;
     chargedPence: number;
-    /** The welcome gift the checkout charged with: its pay counts toward a lone day's floor, as the charge counted it. */
+    /** The welcome gift the checkout charged with: the lone-visit charge does not apply with one, as the charge read it. */
     gift?: Parameters<typeof giftPayOf>[0];
     /** The evening fee the checkout charged on top; 0 for any other part of the day. */
     eveningPence?: number;
@@ -6648,12 +6652,7 @@ export async function recordDateRouteChoice(
   const option = flexOptionsOf(version.flexOptions)?.tiers.find((t) => t.tier === 'pick_a_day');
   let chosen: DateRouteChosen | null = null;
   if (input.day !== null) {
-    const band = option
-      ? bandWithGiftPay(
-          routeBandFor(option, input.day),
-          workPayOfVersion(version, input.gift)?.giftPence ?? 0,
-        )
-      : null;
+    const band = option ? bandForGift(routeBandFor(option, input.day), Boolean(input.gift)) : null;
     if (band === 'unpriced')
       throw new QuoteLinesFixedError(version.id, `Pick a Day has no band for ${input.day}`);
     if (band && band.pence === input.chargedPence) {

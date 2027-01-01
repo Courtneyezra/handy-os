@@ -3711,7 +3711,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         const now = clock();
         const open = await loadOpenCheckout(scope, standing.jobId);
         const commitment = open?.payUrl && open.expiresAt > now ? open : null;
-        // The gift is known before the charge: its pay counts toward a lone day's floor.
+        // The gift is known before the charge: the lone-visit charge does not apply with one.
         const gift = await giftFor(scope, standing, version, giftId, accepted, commitment, now);
         const charged = await chargeFor(
           scope,

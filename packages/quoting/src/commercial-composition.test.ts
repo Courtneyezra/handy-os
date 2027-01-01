@@ -286,7 +286,7 @@ describe('commercial composition with the neutral date and extras comparator', (
     ).toThrow('combined envelope');
     expect(() =>
       assertAcceptedCommercialEnvelope(pricing, ['small'], 13200, 'pick_a_day', 'new_day_far', {
-        floorBandPence: 6000,
+        visit: { payPence: 0, floorPence: 6000, vatRateBps: 0 },
         weekend: false,
         evening: false,
         visits: 1,
@@ -294,7 +294,7 @@ describe('commercial composition with the neutral date and extras comparator', (
     ).not.toThrow();
     expect(() =>
       assertAcceptedCommercialEnvelope(pricing, ['small'], 14200, 'pick_a_day', 'new_day_far', {
-        floorBandPence: 6000,
+        visit: { payPence: 0, floorPence: 6000, vatRateBps: 0 },
         weekend: false,
         evening: false,
         visits: 1,
@@ -305,7 +305,7 @@ describe('commercial composition with the neutral date and extras comparator', (
     // nothing, and the same £50 over a floor band with no extras is £15 of movement.
     expect(() =>
       assertAcceptedCommercialEnvelope(pricing, ['small'], 12200, 'pick_a_day', 'new_day_far', {
-        floorBandPence: 3500,
+        visit: { payPence: 0, floorPence: 3500, vatRateBps: 0 },
         weekend: true,
         evening: false,
         visits: 1,
@@ -313,7 +313,7 @@ describe('commercial composition with the neutral date and extras comparator', (
     ).not.toThrow();
     expect(() =>
       assertAcceptedCommercialEnvelope(pricing, ['small'], 12200, 'pick_a_day', 'new_day_far', {
-        floorBandPence: 3500,
+        visit: { payPence: 0, floorPence: 3500, vatRateBps: 0 },
         weekend: false,
         evening: false,
         visits: 1,

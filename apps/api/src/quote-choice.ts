@@ -39,7 +39,7 @@ import {
   type ServiceOption,
 } from '@handy-os/contracts';
 import type { BusinessScope } from '@handy-os/db';
-import { checkFlexChoice } from '@handy-os/domain';
+import { checkFlexChoice, publicRouteBand } from '@handy-os/domain';
 import {
   lineTotals,
   loadVatAccounting,
@@ -622,7 +622,16 @@ export async function tiersOnPage(
         continue;
       }
       try {
-        const work = await chargeFor(scope, choices, version, accepted, rule.tier, day.day);
+        const work = await chargeFor(
+          scope,
+          choices,
+          version,
+          accepted,
+          rule.tier,
+          day.day,
+          null,
+          context.gift,
+        );
         const extra = await chargeOptions(scope, version, accepted, work.lines, options);
         const stepped = await stepWhole(scope, version, accepted, work, extra);
         const price = await totalsOf(scope, stepped.lines, terms, {
@@ -631,7 +640,12 @@ export async function tiersOnPage(
           options: extra.priced,
           routeBandPence: work.routeBandPence,
         });
-        pricedDays.push({ ...day, totalPence: price.totalPence });
+        // With a gift the day goes at the band it had before any lone-visit lift: the calendar shows what it charges.
+        const shown =
+          !context.gift || work.routeBandPence === day.band.pence
+            ? day
+            : { ...day, band: publicRouteBand({ kind: day.band.kind, pence: work.routeBandPence }) };
+        pricedDays.push({ ...shown, totalPence: price.totalPence });
         bandedTotals.set(day.day, { totals: price, stepPence: stepped.stepPence, work });
       } catch (error) {
         if (error instanceof QuoteEconomicsError) continue;

@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { vatWithin } from '@handy-os/domain';
 import { DEFAULT_FLEX_CONFIG } from './quote-agent-settings';
-import { bandedDays, bandWithGiftPay, loneEnvelopeOf, loneLiftPence, type LoneVisit } from './flex-options';
+import { bandedDays, bandForGift, loneEnvelopeOf, loneLiftPence, type LoneVisit } from './flex-options';
 
 const bands = DEFAULT_FLEX_CONFIG.tiers.find((t) => t.tier === 'pick_a_day')!.routeBands!;
 // A Monday, so no weekend extra.
@@ -107,10 +107,10 @@ describe('the lone-visit charge on Pick a Day', () => {
 
   // Acceptance 5: the accepted-choice check reads the stored day's floor and its own date kind, so a weekend
   // treatment price is never compared with a weekday neutral one.
-  it('hands the accepted-choice check the stored floor band and the kind of date it was priced for', () => {
+  it('hands the accepted-choice check the stored visit and the kind of date it was priced for', () => {
     const [day] = bandedDays(bands, [empty({ date: '2026-11-07', lone })]);
     expect(loneEnvelopeOf(day!.band)).toEqual({
-      floorBandPence: 6000,
+      visit: lone,
       weekend: true,
       evening: false,
       visits: 1,
@@ -123,36 +123,27 @@ describe('the lone-visit charge on Pick a Day', () => {
     expect(loneEnvelopeOf('unpriced')).toBeUndefined();
   });
 
-  // Intent: the plan's one reckoning counts the customer's welcome gift pay in the floor, so a gift chosen at
-  // checkout shrinks the lift the day was shown with (shown-to-paid price is the lower, never a shortfall).
-  it('counts a welcome gift’s pay in the floor, so the lift shrinks and the work still reaches £75', () => {
-    const [day] = bandedDays(bands, [empty({ lone })]);
-    const lifted = bandWithGiftPay(day!.band, 2500) as NonNullable<typeof day>['band'] & object;
-    expect(lifted.pence).toBe(3000);
-    expect(lifted.lonePence).toBe(1000);
-    expect(2500 + 2500 + net(lifted.pence)).toBe(7500);
-    expect(bandWithGiftPay(day!.band, 5000)).toMatchObject({ pence: 2000 });
-    expect(bandWithGiftPay(day!.band, 5000)).not.toHaveProperty('lonePence');
+  // Intent: the engineering call on HAO-1911, "the lone charge does not apply when a gift is selected": the day goes at
+  // the band it had before the lift, and keeps its date so the accepted-choice check still reads its own extras.
+  it('takes the lift off a day when a gift is selected, and keeps the date for the envelope check', () => {
+    const [day] = bandedDays(bands, [empty({ date: '2026-11-07', lone })]);
+    const withGift = bandForGift(day!.band, true)!;
+    expect(withGift).toMatchObject({ kind: 'new_day', pence: 4000 });
+    expect(withGift).not.toHaveProperty('lonePence');
+    expect(withGift).not.toHaveProperty('loneFloorPence');
+    expect(loneEnvelopeOf(withGift)).toEqual({ visit: lone, weekend: true, evening: false, visits: 1 });
+    expect(bandForGift(day!.band, false)).toEqual(day!.band);
   });
 
   it('leaves a band with no recorded lift as it is, so a worked day and a locked price never move', () => {
     const band = { kind: 'worked' as const, pence: 1000 };
-    expect(bandWithGiftPay(band, 2500)).toEqual(band);
+    expect(bandForGift(band, true)).toEqual(band);
   });
 
-  // Intent: the engineering call on HAO-1911, "the neutral tariff's own extras even when the remaining floor is zero":
-  // a gift that pays the whole floor leaves no lift, but the accepted-choice check still needs the date's own extras.
-  it('keeps the date’s own time extras for the accepted-choice check when a gift pays the whole floor', () => {
-    const [day] = bandedDays(bands, [empty({ date: '2026-11-07', lone })]);
-    const covered = bandWithGiftPay(day!.band, 7500)!;
-    expect(covered).not.toHaveProperty('lonePence');
-    expect(loneEnvelopeOf(covered)).toEqual({ floorBandPence: 0, weekend: true, evening: false, visits: 1 });
-  });
-
-  it('stamps an empty day whose work already pays the floor, so a later gift or the envelope check can read its date', () => {
+  it('stamps an empty day whose work already pays the floor, so the envelope check can read its date', () => {
     const [day] = bandedDays(bands, [empty({ lone: { ...lone, payPence: 8000 } })]);
     expect(loneEnvelopeOf(day!.band)).toEqual({
-      floorBandPence: 0,
+      visit: { ...lone, payPence: 8000 },
       weekend: false,
       evening: false,
       visits: 1,

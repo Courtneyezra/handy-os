@@ -141,6 +141,15 @@ export function routeBandLabel(band: RouteBand): string {
   return `+£${Number.isInteger(pounds) ? pounds : pounds.toFixed(2)}`;
 }
 
+/**
+ * A day's band as the customer's page and the public price routes show it: its kind, its charge and its label.
+ * The stored band also holds the handyman's work pay and the floor the lone-visit charge was set from, which
+ * belong to the business and never leave it.
+ */
+export function publicRouteBand(band: RouteBand): { kind: RouteBand['kind']; pence: number; label: string } {
+  return { kind: band.kind, pence: band.pence, label: routeBandLabel(band) };
+}
+
 export interface FlexConfig {
   /** A discounted price is rounded to whole pounds; a tier with no discount keeps the quote's total. */
   roundToWholePounds: boolean;

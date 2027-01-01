@@ -8,6 +8,7 @@
  * to offer and who picks the day. Proved by `agent-quote.test.ts`.
  */
 import { FLEX_TIERS, type FlexTier } from '@handy-os/contracts';
+import { handymanPayOf, payRateCardOf, payTiersOf } from './pay';
 import { z } from 'zod';
 import {
   DEFAULT_FLEX_CONFIG,
@@ -644,6 +645,33 @@ export function dateRouteEntry(options: FlexOptions, settingsVersion: string) {
   };
 }
 
+/**
+ * The floor band the neutral tariff's own price would have set for a lone day: the stored visit's pay where pay
+ * follows time (an hourly card or tiers, the same on either tariff), and the share of the neutral tariff's own labour
+ * where it follows the price. It is read whether or not the treatment price needed a lift, so the comparison never
+ * stands a lifted treatment against an unlifted neutral price, or the other way round.
+ */
+function neutralLoneFloorPence(
+  pricing: unknown,
+  visit: LoneVisit | undefined,
+  neutralLines: ReadonlyArray<{ labourPence: number }>,
+): number {
+  if (!visit) return 0;
+  const share = (pricing as { handymanLabourSharePercent?: unknown } | null)?.handymanLabourSharePercent;
+  const followsTime = Boolean(payRateCardOf(pricing) || payTiersOf(pricing)) || typeof share !== 'number';
+  const payPence = followsTime
+    ? visit.payPence
+    : handymanPayOf(
+        neutralLines.map((line) => ({
+          labourPence: line.labourPence,
+          vatRateBps: visit.vatRateBps,
+          materials: [],
+        })),
+        share,
+      );
+  return loneFloorBandPence({ ...visit, payPence });
+}
+
 /** Compare exact rounded outcomes with the same neutral scope, date product, route and payment
  * basis. A renamed date premium cannot escape the combined commercial bounds. */
 export function assertCommercialEnvelope(
@@ -730,45 +758,33 @@ export function assertCommercialEnvelope(
         check(
           option.tier,
           option.totalPence + day.band.pence,
-          control.totalPence + Math.max(band.pence, day.band.loneFloorPence ?? 0),
+          control.totalPence +
+            Math.max(band.pence, neutralLoneFloorPence(pricing, day.band.loneVisit, neutral.lines)),
         );
     }
   }
 }
 
 /**
- * A lifted day's band once the customer's welcome gift is known: the gift's pay counts toward the floor, so
- * the lift shrinks by what it already covers. A band with no lift recorded is a locked price and stays as it is.
+ * A lifted day's band once a welcome gift is selected: the lone-visit charge does not apply with a gift, so the
+ * day goes at the band it had before the lift. Its date and visit stay, so the accepted-choice check still reads the
+ * neutral tariff's own extras for it. A band with no lift recorded is a locked price and stays as it is.
  */
-export function bandWithGiftPay<B extends RouteBand | 'unpriced' | null | undefined>(
+export function bandForGift<B extends RouteBand | 'unpriced' | null | undefined>(
   band: B,
-  giftPayPence: number,
+  giftSelected: boolean,
 ): B {
-  if (!band || band === 'unpriced' || !band.lonePence || !band.loneVisit || giftPayPence <= 0) return band;
-  const { lonePence, ...withFloor } = band;
-  const rest = { ...withFloor };
-  delete rest.loneFloorPence;
-  const base = band.pence - lonePence;
-  const floorBand = loneFloorBandPence({
-    ...band.loneVisit,
-    payPence: band.loneVisit.payPence + giftPayPence,
-  });
-  const lift = Math.max(0, floorBand - base);
-  return {
-    ...rest,
-    pence: base + lift,
-    ...(lift > 0 ? { lonePence: lift } : {}),
-    ...(floorBand > 0 ? { loneFloorPence: floorBand } : {}),
-  } as B;
+  if (!band || band === 'unpriced' || !band.lonePence || !giftSelected) return band;
+  const { lonePence, ...rest } = band;
+  const unlifted = { ...rest, pence: band.pence - lonePence };
+  delete unlifted.loneFloorPence;
+  return unlifted as B;
 }
 
 /** What the accepted-choice check needs of a day the lone-visit floor was applied to; undefined on any other day. */
 export function loneEnvelopeOf(band: RouteBand | 'unpriced' | null | undefined) {
   if (!band || band === 'unpriced' || !band.loneDate) return undefined;
-  return {
-    floorBandPence: band.loneFloorPence ?? 0,
-    ...(band.loneDate ?? { weekend: false, evening: false, visits: 1 }),
-  };
+  return { ...(band.loneVisit ? { visit: band.loneVisit } : {}), ...band.loneDate };
 }
 
 export function assertAcceptedCommercialEnvelope(
@@ -782,7 +798,7 @@ export function assertAcceptedCommercialEnvelope(
    * so its band is the larger of its own (its own time extras for the date included, never the treatment's)
    * and the floor's, and only experimental movement uses the caps.
    */
-  lone?: { floorBandPence: number; weekend: boolean; evening: boolean; visits: number },
+  lone?: { visit?: LoneVisit; weekend: boolean; evening: boolean; visits: number },
 ): void {
   const parsed = PricedWithBasis.safeParse(pricing);
   if (!parsed.success) return;
@@ -827,7 +843,9 @@ export function assertAcceptedCommercialEnvelope(
       const neutralExtra = lone
         ? visitExtraPence(option.routeBands, { weekend: lone.weekend, evening: lone.evening }) * lone.visits
         : 0;
-      control += lone ? Math.max(neutralBand + neutralExtra, lone.floorBandPence) : neutralBand;
+      control += lone
+        ? Math.max(neutralBand + neutralExtra, neutralLoneFloorPence(pricing, lone.visit, kept))
+        : neutralBand;
     }
   }
   const bounds = commercialBounds(Math.max(0, baselineLabour), inputs.commercial!.profile);

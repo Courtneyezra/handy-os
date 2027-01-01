@@ -25,7 +25,7 @@ import {
 } from '@handy-os/contracts';
 import { isTenantsRepair, type BusinessScope } from '@handy-os/db';
 import { landlordOwnJobOf } from '@handy-os/identity';
-import { routeBandLabel, type RouteBand, type RouteBands, type TierPremium } from '@handy-os/domain';
+import { publicRouteBand, type RouteBand, type RouteBands, type TierPremium } from '@handy-os/domain';
 import {
   chargeQuoteChoice,
   decideQuoteLines,
@@ -110,7 +110,7 @@ export interface QuoteChoices {
       tier: FlexTier | null;
       day?: string | null;
       slot?: DiarySlot | null;
-      /** The welcome gift chosen: its pay counts toward a lone day's floor. */
+      /** The welcome gift chosen: the lone-visit charge does not apply with one. */
       gift?: EconomicsGift | null;
     },
   ): Promise<ChargedChoice>;
@@ -175,9 +175,7 @@ export const recordedQuoteChoices: QuoteChoices = {
         date: day.date,
         routeReason: day.routeReason,
         ...slotOf(day.slot),
-        ...(routeBanded(option) && day.band
-          ? { band: { ...day.band, label: routeBandLabel(day.band) } }
-          : {}),
+        ...(routeBanded(option) && day.band ? { band: publicRouteBand(day.band) } : {}),
       })),
     })),
   charge: chargeQuoteChoice,

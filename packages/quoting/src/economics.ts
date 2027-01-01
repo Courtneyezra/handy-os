@@ -527,11 +527,12 @@ export async function prepareEconomics(
   options: FlexOptions | null,
   requestedTerms: PaymentTerms,
   fresh: boolean,
+  shown: ReadonlySet<string> = new Set(),
 ): Promise<PreparedEconomics> {
   return span('guards', 'quoting.contribution', (trace) => {
     let checks = 0;
     let failed = 0;
-    const prepared = preparedChecks(context, lines, options, requestedTerms, fresh, (basis) => {
+    const prepared = preparedChecks(context, lines, options, requestedTerms, fresh, shown, (basis) => {
       checks += 1;
       if (!basis.passed) failed += 1;
     });
@@ -562,6 +563,7 @@ function preparedChecks(
   options: FlexOptions | null,
   requestedTerms: PaymentTerms,
   fresh: boolean,
+  shown: ReadonlySet<string>,
   onCheck: (basis: ContributionBasis) => void,
 ): PreparedEconomics {
   let terms = { ...requestedTerms };
@@ -606,10 +608,11 @@ function preparedChecks(
   const outcomes: ContributionBasis[] = [base, at(total, 'pay_in_full')];
   for (const tier of options?.tiers ?? []) {
     // A day the lone-visit charge lifted that would break the contribution floor is left off, never
-    // offered without the charge: its price is the one the floor was set on. Other days fail the quote as before.
+    // offered without the charge; a date the customer may already have seen is never left off, whatever it now costs: its price is the one the floor was set on. Other days fail the quote as before.
     const offered = tier.days.filter(
       (day) =>
         !day.band?.lonePence ||
+        shown.has(day.date) ||
         (['deposit_then_balance', 'pay_in_full'] as const).every(
           (option) =>
             at(tier.totalPence, option, day.band!.pence, tier.discountBasis ?? 'total', false).passed,
