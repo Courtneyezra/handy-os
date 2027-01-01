@@ -1,0 +1,37 @@
+{
+  "id": "quote-hang-pictures",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2027-01-01",
+  "category": "general_fixing",
+  "notes": "Invented: general fixing is the second busiest category of real quoted jobs (quote-categories.json). Six customer-supplied framed pictures on plasterboard walls; the hour and a half is an estimate, not a measurement.",
+  "brief": {
+    "category": "general_fixing",
+    "job_type": "hang six customer-supplied framed pictures",
+    "wall_type": "plasterboard",
+    "customer_supplies_part": true
+  },
+  "media_analysis": [],
+  "handyman": {
+    "rate_card_ref": "ratecard:invented-v1",
+    "markup": 0.15
+  },
+  "expected_quote": {
+    "lines": [
+      {
+        "description": "Hang six customer-supplied framed pictures",
+        "hours": 1.5,
+        "materials": [],
+        "price_pence": 6750,
+        "price_tolerance": 0.1,
+        "unit": "hour",
+        "quantity": 1.5,
+        "category": "general_fixing"
+      }
+    ],
+    "total_pence": 6750,
+    "total_tolerance": 0.1,
+    "open_questions_expected": [],
+    "catalogue_items_allowed": []
+  }
+}
