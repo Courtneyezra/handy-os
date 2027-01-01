@@ -110,7 +110,7 @@ it("puts the price link in the landlord's thread and none in the tenant's", asyn
       scripted.beforeTurn(turn);
       const { observation: observed } = await play.turn(turn, scenario.turns[i + 1]);
       const stamp = () => new Date(Date.UTC(2026, 11, 4, 10, 0, at++)).toISOString();
-      inbound.push({ phone: tenant, at: stamp(), body: turn.customer.join(' ') });
+      inbound.push({ phone: tenant, at: stamp(), body: 'customer' in turn ? turn.customer.join(' ') : '' });
       // The writer's own replies come back as the turn's replies; the others' as what was sent to them.
       for (const reply of observed.replies) outbound.push({ to: tenant, at: stamp(), body: reply.body });
       for (const [who, replies] of Object.entries(observed.sentTo ?? {}))

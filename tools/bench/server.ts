@@ -31,7 +31,12 @@ import {
   signTwilio,
 } from '@handy-os/comms/testing';
 import { type ProductionConfig } from '@handy-os/contracts';
-import { createTestDatabase, realPostgres, seedTestBusinesses } from '@handy-os/db/testing';
+import {
+  createTestDatabase,
+  realPostgres,
+  seedTestBusinesses,
+  type SeededBusiness,
+} from '@handy-os/db/testing';
 import { TraceCollector, span, withTrace, type TraceSpan } from '@handy-os/telemetry';
 import {
   captureInspection,
@@ -536,9 +541,17 @@ let households = kept?.households ?? 0;
 const isWriter = (phone: string) => customers.includes(phone) || writers.some((w) => w.phone === phone);
 async function newHousehold() {
   const { setup, writers: made } = benchHousehold(++households, takePhone);
+  // A kept database's record holds no party ids, and a household needs the seeded handyman's.
+  if (!('parties' in business)) throw new Error('a household is built on a freshly seeded database only');
   // The playground's database is its own and in memory, so a household is built on it as it stands.
   await buildHousehold(
-    { db: database.db, admin: database.admin, business, payments: fakePayments, now: () => new Date() },
+    {
+      db: database.db,
+      admin: database.admin,
+      business: business as SeededBusiness,
+      payments: fakePayments,
+      now: () => new Date(),
+    },
     setup,
   );
   writers.push(...made);
