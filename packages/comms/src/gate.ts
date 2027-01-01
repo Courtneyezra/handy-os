@@ -78,6 +78,8 @@ import {
   POST_CALL_GENERAL_TEMPLATE,
   POST_CALL_BENS_ASK_TEMPLATE,
   PICKS_JOB_ALERT_TEMPLATE,
+  TEAM_FEEDBACK_TEMPLATE,
+  TEAM_PAPERWORK_ASK_TEMPLATE,
   PREFERENCE_CONFIRMATIONS,
   STOP_LINES,
   exceptionKey,
@@ -482,8 +484,9 @@ type Decision = { go: true; plan: Plan } | { go: false; result: SendResult };
 /**
  * The approved copy a sender may fall back to when the WhatsApp session is shut: a notice to a
  * handyman, his sign-in invitation, the customer's quote-ready message, a handyman's price
- * arriving, a booking's confirmation and day-before reminder, and the ask about a change to a booked
- * job. Proposed copy goes only once approved and configured. Any other sender's free text is refused
+ * arriving, a booking's confirmation and day-before reminder, the ask about a change to a booked
+ * job, and the team skill's ask for a paper and feedback to a handyman. Proposed copy goes only once
+ * approved and configured. Any other sender's free text is refused
  * once it has shut.
  */
 const CLOSED_WINDOW_TEMPLATES: Partial<Record<SenderKey, readonly string[]>> = {
@@ -499,6 +502,7 @@ const CLOSED_WINDOW_TEMPLATES: Partial<Record<SenderKey, readonly string[]>> = {
     VISIT_RUNNING_LATE_TEMPLATE,
     EXTRA_WORK_ASK_TEMPLATE,
   ],
+  'system.team': [TEAM_PAPERWORK_ASK_TEMPLATE, TEAM_FEEDBACK_TEMPLATE],
 };
 
 /**
