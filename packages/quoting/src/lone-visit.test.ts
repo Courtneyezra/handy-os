@@ -5,7 +5,14 @@
 import { describe, expect, it } from 'vitest';
 import { vatWithin } from '@handy-os/domain';
 import { DEFAULT_FLEX_CONFIG } from './quote-agent-settings';
-import { bandedDays, loneFloorBandPence, type LoneVisit } from './flex-options';
+import {
+  bandedDays,
+  flexOptionsFor,
+  flexOptionsOf,
+  loneEnvelopeOf,
+  loneFloorBandPence,
+  type LoneVisit,
+} from './flex-options';
 
 const bands = DEFAULT_FLEX_CONFIG.tiers.find((t) => t.tier === 'pick_a_day')!.routeBands!;
 // A Monday, so no weekend extra.
@@ -28,6 +35,7 @@ describe('the lone-visit charge on Pick a Day', () => {
       pence: 6000,
       lonePence: 4000,
       loneDate: { weekend: false, evening: false, visits: 1 },
+      loneVisit: { ...lone },
     });
     expect(2500 + net(day!.band!.pence)).toBe(7500);
   });
@@ -39,6 +47,7 @@ describe('the lone-visit charge on Pick a Day', () => {
       pence: 6000,
       lonePence: 3000,
       loneDate: { weekend: false, evening: false, visits: 1 },
+      loneVisit: { ...lone },
     });
   });
 
@@ -49,6 +58,7 @@ describe('the lone-visit charge on Pick a Day', () => {
       pence: 6000,
       lonePence: 2000,
       loneDate: { weekend: true, evening: false, visits: 1 },
+      loneVisit: { ...lone },
     });
   });
 
@@ -107,6 +117,7 @@ describe('the lone-visit charge on Pick a Day', () => {
       kind: 'new_day',
       pence: 2000,
       loneDate: { weekend: false, evening: false, visits: 1 },
+      loneVisit: { ...lone, payPence: 8000 },
     });
     // A business may price a new day at £0: the mark stays, with nothing in the band to show it.
     const [free] = bandedDays({ ...bands, newDayPence: 0 }, [empty({ lone: { ...lone, payPence: 8000 } })]);
@@ -114,6 +125,39 @@ describe('the lone-visit charge on Pick a Day', () => {
       kind: 'new_day',
       pence: 0,
       loneDate: { weekend: false, evening: false, visits: 1 },
+      loneVisit: { ...lone, payPence: 8000 },
     });
+  });
+
+  // Intent: HAO-2062 acceptance 2 and 4, the neutral comparison reads the visit and the kind of date the floor was
+  // worked for, never the treatment price's own extras.
+  it('hands the accepted-choice check the stored visit and the kind of date it was priced for', () => {
+    const [day] = bandedDays(bands, [empty({ date: '2026-11-07', lone })]);
+    expect(loneEnvelopeOf(day!.band)).toEqual({
+      visit: lone,
+      lifted: true,
+      weekend: true,
+      evening: false,
+      visits: 1,
+    });
+    expect(loneEnvelopeOf(bandedDays(bands, [empty()])[0]!.band)).toBeUndefined();
+    expect(loneEnvelopeOf('unpriced')).toBeUndefined();
+  });
+
+  it('keeps each line’s VAT rate and extra time through the stored record, a 0% line included', () => {
+    const visit = {
+      ...lone,
+      lineVatRateBps: { tap: 2000, seal: 0 },
+      allowanceMinutes: { tap: 30 },
+    };
+    const options = flexOptionsFor(
+      DEFAULT_FLEX_CONFIG,
+      { finalPricePence: 10_000, totalMaterialsWithMarginPence: 0 },
+      30,
+      { pick_a_day: [empty({ lone: visit })] },
+      'labour',
+    );
+    const read = flexOptionsOf(JSON.parse(JSON.stringify(options)))!;
+    expect(read.tiers.find((o) => o.tier === 'pick_a_day')!.days[0]!.band!.loneVisit).toEqual(visit);
   });
 });

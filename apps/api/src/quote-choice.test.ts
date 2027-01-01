@@ -2737,3 +2737,219 @@ it('keeps frozen rounding for a partial commercial Priority charge after live se
     }
   });
 });
+
+// Intent: HAO-2062, a commercially composed quote's lifted lone date is checked against the neutral price with its own
+// lone floor, and a date left unlifted against the neutral band alone. Driven through the checkout's own charge.
+describe('the accepted-choice check on a lone Pick a Day date of a commercial quote', () => {
+  const lonely = async (opts: {
+    lines: Array<{ minutes: number; labourPence: number; vatRateBps: number }>;
+    hourlyPence: number;
+    sharePercent: number;
+    date: string;
+    band: Record<string, unknown>;
+  }) => {
+    const fixture = await quoted();
+    const stored = await withBusiness(
+      t.db,
+      business,
+      async (scope) => (await loadQuoteVersion(scope, fixture.versionId))!,
+    );
+    {
+      const keys = stored.lines.slice(0, opts.lines.length).map((line) => line.lineKey);
+      const basis = priceFactorBasis(
+        keys.map((key, i) => ({
+          key,
+          category: 'plumbing_minor',
+          minutes: opts.lines[i]!.minutes,
+          materials: [],
+          categoryMinimumPence: null,
+        })),
+        {
+          version: 1,
+          hourlyPence: opts.hourlyPence,
+          minimumChargePence: 0,
+          materialsMarkupBps: 0,
+          categoryHourlyPence: {},
+          categoryMinimumPence: {},
+          areas: { enabled: false, rules: [] },
+        },
+        {
+          ...NO_PRICE_FACTORS,
+          commercial: { ...DEFAULT_COMMERCIAL_POLICY, enabled: true, startedAt: '2026-10-01T00:00:00Z' },
+        },
+        {
+          ...NO_FACTOR_INPUTS,
+          commercial: {
+            version: 1,
+            profile: 'stretch',
+            cohort: 'treatment',
+            capturedAt: '2026-11-04T09:00:00Z',
+            projection: { bundle: null, portfolio: null },
+            demand: null,
+            comparison: {
+              treatment: { viewed: 100, paid: 40 },
+              control: { viewed: 20, paid: 8 },
+              maturedDays: 21,
+            },
+            serviceOptions: [],
+          },
+        },
+      );
+      const lines = stored.lines.slice(0, opts.lines.length).map((line, i) => ({
+        ...line,
+        labourPence: opts.lines[i]!.labourPence,
+        adjustmentPence: 0,
+        materialsPence: 0,
+        linePence: opts.lines[i]!.labourPence,
+        vatRateBps: opts.lines[i]!.vatRateBps,
+      }));
+      const total = lines.reduce((sum, line) => sum + line.linePence, 0);
+      const band = opts.band as { kind: string; pence: number };
+      const version = {
+        ...stored,
+        pricing: {
+          factorBasis: basis,
+          picksSend: true,
+          handymanLabourSharePercent: opts.sharePercent,
+        },
+        lines,
+        flexOptions: {
+          baseTotalPence: total,
+          tiers: [
+            {
+              tier: 'pick_a_day',
+              label: 'Pick a Day',
+              summary: '',
+              chooser: 'exact_date',
+              discountBps: 0,
+              discountLabel: '',
+              maxDates: 1,
+              windowDays: 1,
+              horizonDays: 14,
+              confirmNoticeHours: 0,
+              popular: false,
+              totalPence: total,
+              discountPence: 0,
+              premiumPence: 0,
+              premiumLabel: '',
+              depositPence: 0,
+              routeBands: {
+                nearbyMaxAddedMinutes: 15,
+                nearbyPence: 0,
+                workedPence: 1000,
+                newDayPence: 2000,
+                farRoundTripMinutes: 45,
+                farNewDayPence: 3000,
+                weekendPence: 0,
+              },
+              pricedBands: { [opts.date]: band },
+              days: [{ date: opts.date, routeReason: 'An empty day', band }],
+            },
+          ],
+        },
+      };
+      return {
+        keys,
+        charge: () =>
+          withBusiness(t.db, business, (scope) =>
+            recordedQuoteChoices.charge(scope, version, {
+              accepted: keys,
+              tier: 'pick_a_day',
+              day: opts.date,
+            }),
+          ),
+      };
+    }
+  };
+  const visitOf = (floorPence: number, lineVatRateBps?: Record<string, number>) => ({
+    payPence: 0,
+    floorPence,
+    vatRateBps: 2000,
+    ...(lineVatRateBps ? { lineVatRateBps } : {}),
+  });
+
+  it('takes a lifted weekend date at the neutral price’s own weekend extra, where a weekday date of the same price is refused', async () => {
+    // A £60 line (9 minutes at £400 an hour), half its labour paid to him. The treatment price has no weekend extra:
+    // its far new-day band is £30, lifted £25 to £55 by the floor. The neutral tariff's own Saturday is £30 and £20,
+    // £50, over the £25 floor band his £30 pay leaves. £55 is £5 over £50, inside the £12 envelope; against the
+    // £30 of a weekday the same £55 is £25 over, outside it.
+    const band = (weekend: boolean) => ({
+      kind: 'new_day_far',
+      pence: 5500,
+      lonePence: 2500,
+      loneDate: { weekend, evening: false, visits: 1 },
+      loneVisit: visitOf(5500),
+    });
+    const lines = [{ minutes: 9, labourPence: 6000, vatRateBps: 0 }];
+    const saturday = await lonely({
+      lines,
+      hourlyPence: 40000,
+      sharePercent: 50,
+      date: '2026-11-07',
+      band: band(true),
+    });
+    const charged = await saturday.charge();
+    expect(charged.routeBandPence).toBe(5500);
+    const tuesday = await lonely({
+      lines,
+      hourlyPence: 40000,
+      sharePercent: 50,
+      date: '2026-11-03',
+      band: band(false),
+    });
+    await expect(tuesday.charge()).rejects.toThrow('combined envelope');
+  });
+
+  it('works the neutral floor from each line’s own VAT rate: a £240 line at 20% and a £120 line at 0%', async () => {
+    // Share pay at 30% of the neutral labour net of VAT is £96 (£200 and £120 net), a £54 shortfall against a £150
+    // floor and a £64.80 band on the neutral side. At the highest rate on both lines it is £90 and £72. A £50 band
+    // is £14.80 under the first and £22 under the second; the envelope allows £18.
+    const lines = [
+      { minutes: 60, labourPence: 24000, vatRateBps: 2000 },
+      { minutes: 30, labourPence: 12000, vatRateBps: 0 },
+    ];
+    const band = (lineVatRateBps?: Record<string, number>) => ({
+      kind: 'new_day_far',
+      pence: 5000,
+      lonePence: 2000,
+      loneDate: { weekend: false, evening: false, visits: 1 },
+      loneVisit: visitOf(15000, lineVatRateBps),
+    });
+    const own = await lonely({
+      lines,
+      hourlyPence: 24000,
+      sharePercent: 30,
+      date: '2026-11-03',
+      band: band({ line_1: 2000, line_2: 0 }),
+    });
+    expect((await own.charge()).routeBandPence).toBe(5000);
+    const highestOnly = await lonely({
+      lines,
+      hourlyPence: 24000,
+      sharePercent: 30,
+      date: '2026-11-03',
+      band: band(),
+    });
+    await expect(highestOnly.charge()).rejects.toThrow('combined envelope');
+  });
+
+  it('compares a lone date the treatment did not lift with the neutral band alone, whatever the floor', async () => {
+    // Nothing was added to this £30 band, so the neutral price is not lifted either: a £200 floor, which would ask the
+    // neutral side for a £200 band, is not applied.
+    const charged = await (
+      await lonely({
+        lines: [{ minutes: 9, labourPence: 3600, vatRateBps: 0 }],
+        hourlyPence: 24000,
+        sharePercent: 0,
+        date: '2026-11-03',
+        band: {
+          kind: 'new_day_far',
+          pence: 3000,
+          loneDate: { weekend: false, evening: false, visits: 1 },
+          loneVisit: visitOf(20000),
+        },
+      })
+    ).charge();
+    expect(charged.routeBandPence).toBe(3000);
+  });
+});

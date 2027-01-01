@@ -8,6 +8,7 @@
  * to offer and who picks the day. Proved by `agent-quote.test.ts`.
  */
 import { FLEX_TIERS, type FlexTier } from '@handy-os/contracts';
+import { labourPayOf, payRateCardOf } from './pay';
 import { z } from 'zod';
 import {
   DEFAULT_FLEX_CONFIG,
@@ -48,6 +49,10 @@ export interface LoneVisit {
   payPence: number;
   floorPence: number;
   vatRateBps: number;
+  /** Each line's own VAT rate by line key: a neutral pay reckoning reads it, never the highest rate on every line. */
+  lineVatRateBps?: Record<string, number>;
+  /** The time each line carries beyond its minutes, by line key. */
+  allowanceMinutes?: Record<string, number>;
 }
 
 /**
@@ -201,14 +206,6 @@ export function flexDaysOf(stored: unknown): FlexDays | null {
  * when the version offered none, or what is stored is not that shape. What the customer's date
  * choice (WP7) reads.
  */
-/** Whether the price record is composed commercially: its date prices are checked against a neutral tariff. */
-export function isCommercialPricing(pricing: unknown): boolean {
-  const parsed = PricedWithBasis.safeParse(pricing);
-  if (!parsed.success) return false;
-  const { config, inputs } = parsed.data.factorBasis;
-  return commercialIsActive(config.commercial, inputs.commercial);
-}
-
 export function flexOptionsOf(stored: unknown): FlexOptions | null {
   if (!stored || typeof stored !== 'object') return null;
   const { baseTotalPence, tiers } = stored as { baseTotalPence?: unknown; tiers?: unknown };
@@ -294,7 +291,7 @@ const ROUTE_BAND_KINDS: readonly RouteBandKind[] = ['nearby', 'worked', 'new_day
 /** A stored day's band, when it is one. */
 function bandOf(stored: unknown): RouteBand | undefined {
   if (!stored || typeof stored !== 'object') return undefined;
-  const { kind, pence, lonePence, loneDate } = stored as Partial<RouteBand>;
+  const { kind, pence, lonePence, loneDate, loneVisit } = stored as Partial<RouteBand>;
   return ROUTE_BAND_KINDS.includes(kind as RouteBandKind) && wholeAtLeastZero(pence)
     ? {
         kind: kind as RouteBandKind,
@@ -307,9 +304,35 @@ function bandOf(stored: unknown): RouteBand | undefined {
         loneDate.visits > 0
           ? { loneDate: { weekend: loneDate.weekend, evening: loneDate.evening, visits: loneDate.visits } }
           : {}),
+        ...(loneVisit &&
+        wholeAtLeastZero(loneVisit.payPence) &&
+        wholeAtLeastZero(loneVisit.floorPence) &&
+        wholeAtLeastZero(loneVisit.vatRateBps)
+          ? {
+              loneVisit: {
+                payPence: loneVisit.payPence,
+                floorPence: loneVisit.floorPence,
+                vatRateBps: loneVisit.vatRateBps,
+                ...(figuresByLine(loneVisit.lineVatRateBps, true)
+                  ? { lineVatRateBps: figuresByLine(loneVisit.lineVatRateBps, true) }
+                  : {}),
+                ...(figuresByLine(loneVisit.allowanceMinutes)
+                  ? { allowanceMinutes: figuresByLine(loneVisit.allowanceMinutes) }
+                  : {}),
+              },
+            }
+          : {}),
       }
     : undefined;
 }
+
+/** A stored figure by line key, keeping each whole one; zero is a rate, never extra time. */
+const figuresByLine = (stored: unknown, zeroKept = false): Record<string, number> | undefined => {
+  const kept = Object.entries(
+    (stored && typeof stored === 'object' ? stored : {}) as Record<string, unknown>,
+  ).filter((entry): entry is [string, number] => wholeAtLeastZero(entry[1]) && (zeroKept || entry[1] > 0));
+  return kept.length ? Object.fromEntries(kept) : undefined;
+};
 
 /** A stored record of priced bands, keeping each date whose band is one. */
 function pricedBandsOf(stored: unknown): Record<string, RouteBand> {
@@ -390,6 +413,8 @@ export function bandedDays(
         ...(lone && d.jobsThatDay === 0
           ? { loneDate: { weekend, evening: Boolean(d.evening), visits } }
           : {}),
+        // The visit the floor was worked from, so a neutral price can reckon the same one on its own tariff.
+        ...(lone && d.jobsThatDay === 0 ? { loneVisit: { ...lone } } : {}),
       },
     };
   });
@@ -629,6 +654,41 @@ export function dateRouteEntry(options: FlexOptions, settingsVersion: string) {
   };
 }
 
+/**
+ * The floor band the neutral tariff's own price would have set for a lone day the treatment price lifted. Pay that
+ * follows time (an hourly card) is the same on either tariff, so the stored visit's pay stands; pay that follows
+ * the price (tiers, or a share of labour) is reckoned again on the neutral tariff's own labour by the one reckoning,
+ * at each line's own VAT rate.
+ */
+export function neutralLoneFloorPence(
+  pricing: unknown,
+  visit: LoneVisit | undefined,
+  neutralLines: ReadonlyArray<{ key: string; labourPence: number }>,
+  basisLines: ReadonlyArray<{ key: string; category: string; minutes: number }>,
+): number {
+  if (!visit) return 0;
+  const share = (pricing as { handymanLabourSharePercent?: unknown } | null)?.handymanLabourSharePercent;
+  const payPence = payRateCardOf(pricing)
+    ? visit.payPence
+    : labourPayOf(
+        pricing,
+        typeof share === 'number' ? share : 0,
+        neutralLines.map((line) => {
+          const basis = basisLines.find((l) => l.key === line.key);
+          return {
+            lineKey: line.key,
+            category: basis?.category ?? '',
+            minutes: basis?.minutes ?? 0,
+            allowanceMinutes: visit.allowanceMinutes?.[line.key] ?? 0,
+            labourPence: line.labourPence,
+            vatRateBps: visit.lineVatRateBps?.[line.key] ?? visit.vatRateBps,
+            materials: [],
+          };
+        }),
+      );
+  return loneFloorBandPence({ ...visit, payPence });
+}
+
 /** Compare exact rounded outcomes with the same neutral scope, date product, route and payment
  * basis. A renamed date premium cannot escape the combined commercial bounds. */
 export function assertCommercialEnvelope(
@@ -664,6 +724,8 @@ export function assertCommercialEnvelope(
         list?.map((day) => {
           const copy = { ...day };
           delete copy.band;
+          // The neutral price is the unlifted one; the stored day's floor is applied below, on both sides alike.
+          delete copy.lone;
           return copy;
         }),
       ]),
@@ -708,9 +770,31 @@ export function assertCommercialEnvelope(
     for (const day of option.days) {
       if (!day.band) continue;
       const band = control.days.find((d) => d.date === day.date)?.band;
-      if (band) check(option.tier, option.totalPence + day.band.pence, control.totalPence + band.pence);
+      // The neutral date carries the day's stored floor too, over its own tariff's time extras.
+      if (band)
+        check(
+          option.tier,
+          option.totalPence + day.band.pence,
+          control.totalPence +
+            Math.max(
+              band.pence,
+              day.band.lonePence
+                ? neutralLoneFloorPence(pricing, day.band.loneVisit, neutral.lines, basis.lines)
+                : 0,
+            ),
+        );
     }
   }
+}
+
+/** What the accepted-choice check needs of a day the lone-visit floor was applied to; undefined on any other day. */
+export function loneEnvelopeOf(band: RouteBand | 'unpriced' | null | undefined) {
+  if (!band || band === 'unpriced' || !band.loneDate) return undefined;
+  return {
+    ...(band.loneVisit ? { visit: band.loneVisit } : {}),
+    lifted: Boolean(band.lonePence),
+    ...band.loneDate,
+  };
 }
 
 export function assertAcceptedCommercialEnvelope(
@@ -719,6 +803,11 @@ export function assertAcceptedCommercialEnvelope(
   proposedWorkPence: number,
   tier: FlexTier | null = null,
   bandKind?: RouteBandKind,
+  /**
+   * A day the lone-visit floor was applied to: the neutral price carries the floor too, so its band is the larger of
+   * its own (its own time extras for the date included, never the treatment's) and the floor's.
+   */
+  lone?: { visit?: LoneVisit; lifted?: boolean; weekend: boolean; evening: boolean; visits: number },
 ): void {
   const parsed = PricedWithBasis.safeParse(pricing);
   if (!parsed.success) return;
@@ -759,7 +848,16 @@ export function assertAcceptedCommercialEnvelope(
         new_day: 'newDayPence',
         new_day_far: 'farNewDayPence',
       } as const;
-      control += option.routeBands[key[bandKind]];
+      const neutralBand = option.routeBands[key[bandKind]];
+      const neutralExtra = lone
+        ? visitExtraPence(option.routeBands, { weekend: lone.weekend, evening: lone.evening }) * lone.visits
+        : 0;
+      control += lone
+        ? Math.max(
+            neutralBand + neutralExtra,
+            lone.lifted ? neutralLoneFloorPence(pricing, lone.visit, kept, basis.lines) : 0,
+          )
+        : neutralBand;
     }
   }
   const bounds = commercialBounds(Math.max(0, baselineLabour), inputs.commercial!.profile);

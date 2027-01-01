@@ -16,6 +16,7 @@ import {
 } from '@handy-os/db/testing';
 import {
   DEFAULT_COMMERCIAL_POLICY,
+  DEFAULT_PAY_TIERS,
   NO_FACTOR_INPUTS,
   NO_PRICE_FACTORS,
   priceFactorBasis,
@@ -26,7 +27,7 @@ import { and, eq } from 'drizzle-orm';
 import {
   bandedDays,
   flexOptionsOf,
-  isCommercialPricing,
+  neutralLoneFloorPence,
   pricedBands,
   routeBanded,
   routeBandFor,
@@ -206,14 +207,14 @@ const pickDays = (options: unknown) =>
   (options as FlexOptions).tiers.find((o) => o.tier === 'pick_a_day')!.days.map((d) => [d.date, d.band]);
 const pickADay = async (versionId: string) =>
   flexOptionsOf((await load(versionId)).flexOptions)!.tiers.find((o) => o.tier === 'pick_a_day')!;
-const renew = (versionId: string, pick: FlexDay[]) =>
+const renew = (versionId: string, pick: FlexDay[], minutes = 60) =>
   renewQuoteFlexDays(
     t.db,
     business,
     {
       versionId,
       pricedFor: partyActor(business.parties.contractor),
-      minutes: 60,
+      minutes,
       days: { pick_a_day: pick },
     },
     NOW,
@@ -470,12 +471,15 @@ describe('the lone-visit charge on a stored quote', () => {
     expect((await bandOf(versionId, DAYS[3]!))?.lonePence).toBeGreaterThan(0);
   });
 
-  // Intent: HAO-2056 Part 1, acceptance 6: a commercially composed quote carries no lift and no lone mark until the
-  // neutral price check can compare one.
-  it('lifts nothing on a commercially composed quote', async () => {
+  // Intent: HAO-2062 acceptance 4 and 6: a commercially composed quote lifts an empty day too, the stored visit
+  // carries each line's own VAT rate and extra time from a real draft, and the neutral reckoning reads them.
+  it('lifts an empty day on a commercially composed quote and stores the visit by line', async () => {
     await switchTo(true);
     await packerIs('full_days');
     const { versionId } = await drafted({ pick_a_day: [day(DAYS[0]!, 2, 4)] });
+    // Setup and cleanup time is the estimate path's; the agent's draft carries none, so the line is given 120 minutes.
+    await t.admin('SET session_replication_role = replica');
+    await t.admin('update quote_lines set allowance_minutes = 120 where quote_version_id = $1', [versionId]);
     const stored = await load(versionId);
     const basis = priceFactorBasis(
       [{ key: 'tap', category: 'plumbing_minor', minutes: 60, materials: [], categoryMinimumPence: null }],
@@ -502,14 +506,28 @@ describe('the lone-visit charge on a stored quote', () => {
         },
       },
     );
-    expect(isCommercialPricing({ factorBasis: basis })).toBe(true);
-    await t.admin('SET session_replication_role = replica');
     await t.admin('update quote_versions set pricing = $1::jsonb where id = $2', [
       JSON.stringify({ ...(stored.pricing as object), factorBasis: basis }),
       versionId,
     ]);
     await t.admin('SET session_replication_role = origin');
-    expect(await renew(versionId, [day(DAYS[0]!, 2, 4), day(DAYS[2]!, 0, 12)])).toBe(true);
-    expect(await bandOf(versionId, DAYS[2]!)).toEqual({ kind: 'new_day', pence: 2000 });
+    expect(await renew(versionId, [day(DAYS[0]!, 2, 4), day(DAYS[2]!, 0, 12)], 180)).toBe(true);
+    const band = (await bandOf(versionId, DAYS[2]!))!;
+    expect(band.lonePence).toBeGreaterThan(0);
+    expect(band.loneDate).toEqual({ weekend: false, evening: false, visits: 1 });
+    expect(band.loneVisit).toMatchObject({
+      floorPence: 7500,
+      lineVatRateBps: { tap: 2000 },
+      allowanceMinutes: { tap: 120 },
+    });
+    // On tiers the 180 minutes at the £28 specialist floor pay £84, over the £75 floor: the neutral price needs no lift.
+    // With the extra time dropped the same line pays the £60 visit minimum, and a £15 shortfall asks a £18 band.
+    const pricing = { payTiers: DEFAULT_PAY_TIERS };
+    const neutral = [{ key: 'tap', labourPence: 6000 }];
+    const lines = [{ key: 'tap', category: 'plumbing_minor', minutes: 60 }];
+    expect(neutralLoneFloorPence(pricing, band.loneVisit, neutral, lines)).toBe(0);
+    expect(
+      neutralLoneFloorPence(pricing, { ...band.loneVisit!, allowanceMinutes: undefined }, neutral, lines),
+    ).toBe(1800);
   });
 });

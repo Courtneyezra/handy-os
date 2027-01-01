@@ -3,13 +3,14 @@
  * work on is priced so that his labour pay (`labourPayOf`, the one reckoning agreed pay also uses) and
  * the day's band, net of the VAT inside it, reach a floor. The shortfall is a fixed charge in the
  * day's band, stored with the date, so a customer who saw a price keeps it. A commercially composed
- * quote is never lifted. Proved by `lone-visit.test.ts`.
+ * quote is lifted too: the neutral price it is checked against carries the same floor. Proved by
+ * `lone-visit.test.ts`.
  */
 import { and, eq, inArray } from 'drizzle-orm';
 import type { Actor } from '@handy-os/contracts';
 import { ALLOCATION_STRATEGIES, DEFAULT_ALLOCATION_STRATEGY } from '@handy-os/domain';
 import { schema, writeSetting, type BusinessScope } from '@handy-os/db';
-import { isCommercialPricing, type FlexDays, type LoneVisit } from './flex-options';
+import type { FlexDays, LoneVisit } from './flex-options';
 import { workPayOfVersion } from './pay';
 import type { QuoteVersionView } from './quotes';
 
@@ -82,21 +83,30 @@ const bandVatRateBps = (lines: ReadonlyArray<{ vatRateBps: number }>): number =>
 /**
  * What a visit alone must pay for a stored version's work. Its work pay is the one agreed pay reads,
  * without the version's stored band (the band being priced is what the floor sets). Undefined while the
- * charge is off, the version names no pay rule, or its price is composed commercially: its date prices
- * are checked against a neutral tariff that carries no lift.
+ * charge is off or the version names no pay rule.
  */
 export async function loneVisitForVersion(
   scope: BusinessScope,
   version: QuoteVersionView,
 ): Promise<LoneVisit | undefined> {
   const settings = await readLoneVisitSettings(scope);
-  if (!settings.charge || isCommercialPricing(version.pricing)) return undefined;
+  if (!settings.charge) return undefined;
   const work = workPayOfVersion(version);
   if (!work) return undefined;
+  const kept = version.lines.filter((line) => line.status !== 'declined');
+  const allowance = kept.filter((line) => (line.allowanceMinutes ?? 0) > 0);
   return {
     payPence: work.labourPence,
     floorPence: settings.floorPence,
-    vatRateBps: bandVatRateBps(version.lines.filter((line) => line.status !== 'declined')),
+    vatRateBps: bandVatRateBps(kept),
+    lineVatRateBps: Object.fromEntries(kept.map((line) => [line.lineKey, line.vatRateBps])),
+    ...(allowance.length
+      ? {
+          allowanceMinutes: Object.fromEntries(
+            allowance.map((line) => [line.lineKey, line.allowanceMinutes!]),
+          ),
+        }
+      : {}),
   };
 }
 
