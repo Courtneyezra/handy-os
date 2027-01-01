@@ -122,6 +122,15 @@ describe('HandyCam list with the setting on', () => {
     expect((await read()).jobs.map((job) => job.step)).toEqual(['arrived', null]);
   });
 
+  it('lists the customers of his jobs this week, once each, at a home on record (New quote, acceptance 1)', async () => {
+    const { customers } = HandycamView.parse(await read());
+    expect(customers.map((c) => [c.fromJobId, c.address, c.today])).toEqual([
+      [today, '2 Test Street, Nottingham, NG1 2BB', true],
+      [later, '2 Test Street, Nottingham, NG1 1AA', false],
+    ]);
+    expect(customers.map((c) => c.fromJobId)).not.toContain(past);
+  });
+
   it('shows no customer price: the view holds no money field at all', async () => {
     const text = JSON.stringify(await read());
     expect(text).not.toMatch(/pence|price|pay|£/i);

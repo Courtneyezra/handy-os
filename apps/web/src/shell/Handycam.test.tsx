@@ -20,6 +20,20 @@ const TAP = { jobId: sheet().job.jobId };
 const LATER_ID = job(2).jobId;
 const DOC = '00000000-0000-4000-8000-000000000891';
 const EXTRA_ID = '00000000-0000-4000-8000-000000000880';
+const MADE = {
+  jobId: '00000000-0000-4000-8000-000000000a77',
+  siteQuoteId: '00000000-0000-4000-8000-000000000a78',
+};
+const SITE_DOC = '00000000-0000-4000-8000-000000000892';
+
+const adaHome = (over: Partial<HandycamCustomer> = {}): HandycamCustomer => ({
+  fromJobId: TAP.jobId,
+  customerName: 'Ada Example',
+  address: '2 Test Street, Nottingham, NG1 2BB',
+  day: '2026-10-07',
+  today: true,
+  ...over,
+});
 
 const grout = (over: Partial<HandycamJob> = {}): HandycamJob => ({
   jobId: TAP.jobId,
@@ -67,6 +81,39 @@ const base = (view: HandycamView): Record<string, unknown> => ({
     'jobFileStored',
     { documentId: DOC, durability: 'stored', url: null },
     { ...TAP, documentId: DOC },
+  ),
+});
+
+const siteBase = (customers: HandycamCustomer[]) => ({
+  ...on([grout()], customers),
+  ...answer('jobSiteQuoteStart', MADE, TAP),
+  ...answer('jobSiteQuote', { siteQuoteId: MADE.siteQuoteId, status: 'pricing' }, { jobId: MADE.jobId }),
+  ...answer(
+    'handymanSiteQuote',
+    {
+      ...MADE,
+      customerName: 'Ada Example',
+      address: '2 Test Street, Nottingham, NG1 2BB',
+      status: 'pricing',
+      work: [],
+      offer: 'none',
+      offerEndsAt: null,
+    },
+    { jobId: MADE.jobId },
+  ),
+  ...answer(
+    'jobFileUpload',
+    {
+      documentId: SITE_DOC,
+      uploadUrl: 'https://files.example.invalid/upload',
+      headers: { 'content-type': 'video/mp4' },
+    },
+    { jobId: MADE.jobId },
+  ),
+  ...answer(
+    'jobFileStored',
+    { documentId: SITE_DOC, durability: 'stored', url: null },
+    { jobId: MADE.jobId, documentId: SITE_DOC },
   ),
 });
 
@@ -217,6 +264,60 @@ describe('with the setting on', () => {
     renderApp({ at: '/work', answers: on([grout(), shelf()]) });
     await open();
     expect(screen.getByRole('dialog', { name: 'Amend job' }).textContent).not.toMatch(/£/);
+  });
+});
+
+describe('New quote', () => {
+  const openQuote = async () => {
+    await userEvent.click(await screen.findByRole('button', { name: 'HandyCam' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: 'New quote' }));
+  };
+
+  it('lists the customers whose quote it can be, with their home and day, and no price', async () => {
+    renderApp({
+      at: '/work',
+      answers: siteBase([
+        adaHome(),
+        adaHome({
+          fromJobId: LATER_ID,
+          customerName: 'Bob Example',
+          today: false,
+          day: '2026-10-09',
+          address: '9 Other Road, Nottingham, NG1 1AA',
+        }),
+      ]),
+    });
+    await openQuote();
+    const rows = within(screen.getByRole('list', { name: 'Whose quote' })).getAllByRole('listitem');
+    expect(rows.map((row) => within(row).getByRole('button').textContent)).toEqual([
+      'Quote for Ada Example',
+      'Quote for Bob Example',
+    ]);
+    expect(within(rows[0]!).getByText(/2 Test Street, Nottingham, NG1 2BB · Today/)).toBeVisible();
+    expect(screen.getByRole('dialog', { name: 'New quote' }).textContent).not.toMatch(/£/);
+  });
+
+  it('says so when no customer of his has a home on record this week', async () => {
+    renderApp({ at: '/work', answers: siteBase([]) });
+    await openQuote();
+    expect(await screen.findByRole('status')).toHaveTextContent(/home on record/);
+  });
+
+  it('makes the customer’s new job on the tap, films in the camera and lands on the new quote', async () => {
+    standInCamera();
+    const { calls, path } = renderApp({ at: '/work', answers: siteBase([adaHome()]) });
+    await openQuote();
+    await userEvent.click(screen.getByRole('button', { name: 'Quote for Ada Example' }));
+    expect(await screen.findByLabelText('Camera preview')).toBeInTheDocument();
+    expect(bodies(calls, '/site-quote/start')).toHaveLength(1);
+    await userEvent.click(screen.getByRole('button', { name: 'Stop recording' }));
+    expect(await screen.findByText('Video added')).toBeVisible();
+    await userEvent.click(screen.getByRole('button', { name: 'Get the price' }));
+    await waitFor(() => expect(path()).toBe(`/jobs/${MADE.jobId}/site-quote`));
+    expect(bodies(calls, `${MADE.jobId}/site-quote`).filter(Boolean)).toEqual([{ videoId: SITE_DOC }]);
+    expect(bodies(calls, '/files')[0]).toMatchObject({ kind: 'extra_work_video' });
+    expect(await screen.findByRole('status')).toHaveTextContent(/Handy is pricing the work/);
+    expect(screen.queryByText(/£/)).toBeNull();
   });
 });
 

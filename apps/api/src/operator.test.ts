@@ -321,6 +321,7 @@ describe('setting-set', () => {
       'compliance.retention.call_recording_days': ['60', 60],
       'visits.upkeep_score_enabled': ['true', true],
       'handyman.handycam': ['true', true],
+      'handyman.site_quote_owner': ['as_usual', 'as_usual'],
       'compliance.privacy_contact': [JSON.stringify(privacyContact), privacyContact],
       'desk.waiting_notice.approver_minutes': ['10', 10],
       'desk.waiting_notice.owner_minutes': ['30', 30],
