@@ -87,7 +87,7 @@ export async function priceSiteQuoteJob(
         },
       ],
       // A question the draft would ask the customer is Ben's to clarify (Q3): nobody is here to answer it.
-      gate: { reopenSpent: false, answers: [] },
+      gate: { redraftOf: null, reopenSpent: false, answers: [] },
     },
     { llm: asQuotingModel(client), runner: asEstimatorRunner(client), quoteAgent: deps.quoteAgent },
   );
