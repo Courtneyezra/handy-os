@@ -1,10 +1,11 @@
 /**
  * A refund the payment provider has confirmed went back: one Ben chose to give (the founder, past the
  * business's refund limit on the job), one the Handy Guarantee owes because the desk cancelled the
- * job, which nobody approves, or a night visit's charge that bought nothing, given back from what it
- * holds unallocated. Money leaves as one ledger adjustment: income already taken is reversed first,
- * then anything still held unallocated. The invoice is not voided or reissued. A retry of the same key
- * posts nothing again.
+ * job, which nobody approves, or money held unallocated that bought nothing: a night visit's charge,
+ * or one held payment Ben signs back (rule H14). Money leaves as one ledger adjustment. A refund Ben
+ * chose or the guarantee owes reverses income already taken first, then anything still held
+ * unallocated; money that bought nothing (`from: 'unallocated'`) comes from the held money alone. The
+ * invoice is not voided or reissued. A retry of the same key posts nothing again.
  */
 import type { Actor } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
