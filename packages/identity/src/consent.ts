@@ -344,6 +344,33 @@ export async function reminderOptOutOffered(scope: BusinessScope, partyId: strin
   return !!offered;
 }
 
+/**
+ * Whether a form enquiry in one of the party's chats had the box ticked. The choice stays on the enquiry
+ * (an unverified form never edits a customer's record), but it is honoured here as a refusal: a ticked
+ * box held back from a matched customer would send a reminder the person asked not to get, and an
+ * unticked one grants nothing, because the offer is proved by the delivered message alone.
+ */
+export async function reminderRefusedOnEnquiry(scope: BusinessScope, partyId: string): Promise<boolean> {
+  const [ticked] = await scope.tx
+    .select({ id: events.id })
+    .from(events)
+    .innerJoin(turns, and(eq(turns.businessId, events.businessId), eq(turns.id, events.subjectId)))
+    .innerJoin(
+      conversations,
+      and(eq(conversations.businessId, turns.businessId), eq(conversations.id, turns.conversationId)),
+    )
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.type, 'enquiry.reminder_choice'),
+        sql`${events.payload} @> '{"noReminders":true}'::jsonb`,
+        eq(conversations.partyId, partyId),
+      ),
+    )
+    .limit(1);
+  return !!ticked;
+}
+
 /** Mark a live marketing opt-out as the customer's refusal of reminders, once, when it was just recorded. */
 export async function recordReminderRefusal(
   scope: BusinessScope,

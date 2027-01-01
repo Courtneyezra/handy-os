@@ -30,6 +30,7 @@ import {
   MARKETING_CONSENT_SETTING,
   recordMarketingConsent,
   recordOptOut,
+  recordReminderRefusal,
 } from '@handy-os/identity';
 import { GAP_MAX_MS, GAP_MIN_MS, takeThread, releaseThread, threadHolds } from '@handy-os/desk';
 import { eq } from 'drizzle-orm';
@@ -1276,6 +1277,31 @@ describe('the opt-out ledger at the gate', () => {
       expect(wires(customer.phone)).toEqual([]);
     },
   );
+
+  // HAO-1956 review: what a customer owes is a service message; only a broader withdrawal bars it.
+  it('sends the opening invoice collection to a customer who only refused quote reminders', async () => {
+    const customer = await whatsappCustomer();
+    const refusal = await optOut(customer, 'marketing');
+    await withBusiness(t.db, seeded.first, (s) =>
+      recordReminderRefusal(s, {
+        consentId: refusal.consentId,
+        partyId: customer.partyId,
+        turnId: randomUUID(),
+        by: partyActor(customer.partyId),
+      }),
+    );
+    expect(
+      (
+        await send(
+          await reply(customer.partyId, {
+            sender: 'system.opening_invoice',
+            approver: systemActor('opening_invoice'),
+          }),
+        )
+      ).outcome,
+    ).toBe('sent');
+    expect(wires(customer.phone)).toEqual(['whatsapp']);
+  });
 
   it('a STOP recorded after an opening invoice send also bars its delayed SMS fallback', async () => {
     const customer = await whatsappCustomer();

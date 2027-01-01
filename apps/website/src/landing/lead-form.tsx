@@ -1,7 +1,8 @@
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowRight, Camera, Loader2 } from 'lucide-react';
-import { REMINDER_OPT_OUT_LABEL, REMINDER_USE_NOTE } from '@handy-os/contracts';
+// The subpath, not the package: the landing server bundle leaves packages external and Node loads this file alone.
+import { REMINDER_OPT_OUT_LABEL, REMINDER_USE_NOTE } from '@handy-os/contracts/send-lines';
 import { firstTouch, useLanding, whatsappUrl } from './context';
 import { BUTTON, SUBMIT_BUTTON } from './parts';
 

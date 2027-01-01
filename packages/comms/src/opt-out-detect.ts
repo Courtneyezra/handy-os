@@ -52,6 +52,10 @@ const segmentsOf = (text: string | null | undefined): string[] =>
 
 const refuses = (segment: string) => REFUSES_REMINDERS.test(segment) && !KEEPS_REMINDERS.test(segment);
 const courtesy = (segment: string) => segment.split(' ').every((word) => COURTESY.has(word));
+/** A refusing segment with nothing else said in it: "please no more reminders", never "stop reminders and delete my data". */
+const refusesAlone = (segment: string) =>
+  refuses(segment) &&
+  courtesy(segment.replace(REFUSES_REMINDERS, ' ').replace(/\s+/g, ' ').trim() || 'please');
 
 /**
  * `standalone` when the message is nothing but the refusal and courtesies, so nothing else needs
@@ -67,7 +71,7 @@ export function reminderRefusalIn(message: {
   const inBody = body.some(refuses);
   const inSubject = subject.some(refuses);
   if (!inBody && !inSubject) return null;
-  const rest = (inBody ? body : subject).filter((segment) => !refuses(segment) && !courtesy(segment));
+  const rest = (inBody ? body : subject).filter((segment) => !refusesAlone(segment) && !courtesy(segment));
   const alone = inBody ? rest.length === 0 : body.every(courtesy);
   return alone ? 'standalone' : 'mixed';
 }

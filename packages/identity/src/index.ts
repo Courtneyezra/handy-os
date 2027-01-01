@@ -80,6 +80,7 @@ export {
   recordOptOut,
   recordReminderRefusal,
   reminderOptOutOffered,
+  reminderRefusedOnEnquiry,
   reminderRefusalsOf,
   recordCallConsent,
   newerCallPreference,

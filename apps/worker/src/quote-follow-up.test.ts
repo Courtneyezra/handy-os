@@ -580,6 +580,30 @@ describe('a refusal of reminders keeps the first follow-up (HAO-1956)', () => {
     expect(customer.heard().map((m) => m.body)).toEqual([words.unopened('Hi Alex', customer.link)]);
   });
 
+  // HAO-1956 review: a ticked form box stays on the enquiry, and is still honoured by the reminders.
+  it('stops the second follow-up and the day-3 reminder for a customer whose enquiry form had the box ticked', async () => {
+    const customer = await quotedCustomer();
+    const [asked] = await t.admin<{ id: string }>(
+      `select id from turns where direction = 'inbound' and party_identifier_id in
+         (select id from party_identifiers where party_id = $1)`,
+      [customer.partyId],
+    );
+    await withBusiness(t.db, business, (scope) =>
+      appendEvent(scope, {
+        type: 'enquiry.reminder_choice',
+        actor: systemActor('test'),
+        subjectId: asked!.id,
+        payload: { noReminders: true },
+        idempotencyKey: `test:choice:${asked!.id}`,
+        partyId: customer.partyId,
+      }),
+    );
+    await configureReminder(true);
+    await runUntil(at(customer.day, '12:00', 6));
+    await configureReminder(false);
+    expect((await followedUp(customer)).map((row) => row.step)).toEqual(['first']);
+  });
+
   it('is not the same as any other marketing withdrawal, which still ends every follow-up', async () => {
     const customer = await quotedCustomer();
     await withBusiness(t.db, business, async (scope) => {
