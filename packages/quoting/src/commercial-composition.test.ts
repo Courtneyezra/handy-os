@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_COMMERCIAL_POLICY,
+  DEFAULT_PAY_TIERS,
   DEFAULT_PRICE_FACTORS,
   NO_FACTOR_INPUTS,
   NO_PRICE_FACTORS,
@@ -287,6 +288,7 @@ describe('commercial composition with the neutral date and extras comparator', (
     expect(() =>
       assertAcceptedCommercialEnvelope(pricing, ['small'], 13200, 'pick_a_day', 'new_day_far', {
         visit: { payPence: 0, floorPence: 6000, vatRateBps: 0 },
+        lifted: true,
         weekend: false,
         evening: false,
         visits: 1,
@@ -295,10 +297,30 @@ describe('commercial composition with the neutral date and extras comparator', (
     expect(() =>
       assertAcceptedCommercialEnvelope(pricing, ['small'], 14200, 'pick_a_day', 'new_day_far', {
         visit: { payPence: 0, floorPence: 6000, vatRateBps: 0 },
+        lifted: true,
         weekend: false,
         evening: false,
         visits: 1,
       }),
+    ).toThrow('combined envelope');
+    // Intent: the captain's findings on HAO-1911, "treats price-dependent pay tiers correctly": under pay tiers the
+    // neutral price's own pay (a £60 specialist visit minimum) already covers a £60 floor, so the neutral date
+    // carries no lift and £132 is no longer a fixed charge both sides share.
+    expect(() =>
+      assertAcceptedCommercialEnvelope(
+        { ...pricing, payTiers: DEFAULT_PAY_TIERS },
+        ['small'],
+        13200,
+        'pick_a_day',
+        'new_day_far',
+        {
+          visit: { payPence: 0, floorPence: 6000, vatRateBps: 0 },
+          lifted: true,
+          weekend: false,
+          evening: false,
+          visits: 1,
+        },
+      ),
     ).toThrow('combined envelope');
     // The floor lifts the treatment's band, never the neutral price's time extras: a weekend's £20 inside
     // a £35 floor band still counts in full, so a £50 weekend date priced at the neutral figure moves
@@ -306,6 +328,7 @@ describe('commercial composition with the neutral date and extras comparator', (
     expect(() =>
       assertAcceptedCommercialEnvelope(pricing, ['small'], 12200, 'pick_a_day', 'new_day_far', {
         visit: { payPence: 0, floorPence: 3500, vatRateBps: 0 },
+        lifted: true,
         weekend: true,
         evening: false,
         visits: 1,
@@ -314,6 +337,7 @@ describe('commercial composition with the neutral date and extras comparator', (
     expect(() =>
       assertAcceptedCommercialEnvelope(pricing, ['small'], 12200, 'pick_a_day', 'new_day_far', {
         visit: { payPence: 0, floorPence: 3500, vatRateBps: 0 },
+        lifted: true,
         weekend: false,
         evening: false,
         visits: 1,

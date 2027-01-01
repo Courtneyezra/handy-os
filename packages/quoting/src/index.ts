@@ -479,6 +479,7 @@ export {
   shownPrice,
   steppedCharge,
   DayUnpricedError,
+  GiftOnLoneDateError,
   TierUnavailableError,
   type ChargedChoice,
 } from './choice-charge';

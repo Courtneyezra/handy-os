@@ -608,21 +608,22 @@ function preparedChecks(
   const outcomes: ContributionBasis[] = [base, at(total, 'pay_in_full')];
   for (const tier of options?.tiers ?? []) {
     // A day the lone-visit charge lifted that would break the contribution floor is left off, never
-    // offered without the charge; a date the customer may already have seen is never left off, whatever it now costs: its price is the one the floor was set on. Other days fail the quote as before.
+    // offered without the charge, and a new checkout cannot book it. Other days fail the quote as before.
     const offered = tier.days.filter(
       (day) =>
         !day.band?.lonePence ||
-        shown.has(day.date) ||
         (['deposit_then_balance', 'pay_in_full'] as const).every(
           (option) =>
             at(tier.totalPence, option, day.band!.pence, tier.discountBasis ?? 'total', false).passed,
         ),
     );
-    // A day left off was never shown, so its lifted band is not kept as a price: a refresh prices it again under
-    // the settings of the day. The tier stays banded, so no date is ever offered again at no charge.
+    // A date left off that was never shown loses its lifted band, so a refresh prices it again under the settings of
+    // the day; one already shown keeps the band it was shown at, as the record of that price. The tier stays banded,
+    // so no date is ever offered again at no charge.
     if (offered.length < tier.days.length) {
       for (const day of tier.days) {
         if (offered.includes(day)) continue;
+        if (shown.has(day.date)) continue;
         if (tier.pricedBands?.[day.date]?.lonePence) delete tier.pricedBands[day.date];
         if (tier.pricedHandymen) delete tier.pricedHandymen[day.date];
       }

@@ -2272,7 +2272,6 @@ async function startCheckout(
       versionId: version.id,
       day: choice.tier === 'pick_a_day' ? (choice.places[0]?.day ?? null) : null,
       chargedPence: choice.charged.routeBandPence,
-      gift,
       eveningPence: choice.charged.eveningPence ?? 0,
       checkoutKey: opened.checkout.id,
       by,
@@ -3711,7 +3710,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
         const now = clock();
         const open = await loadOpenCheckout(scope, standing.jobId);
         const commitment = open?.payUrl && open.expiresAt > now ? open : null;
-        // The gift is known before the charge: the lone-visit charge does not apply with one.
+        // The gift is known before the charge: a lone Pick a Day date refuses it.
         const gift = await giftFor(scope, standing, version, giftId, accepted, commitment, now);
         const charged = await chargeFor(
           scope,

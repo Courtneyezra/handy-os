@@ -12,7 +12,6 @@ import {
   assertAcceptedCommercialEnvelope,
   flexConfigForPricing,
   flexOptionsOf,
-  bandForGift,
   keptTierPrice,
   loneEnvelopeOf,
   routeBanded,
@@ -67,6 +66,14 @@ export class DayUnpricedError extends Error {
   }
 }
 
+/** A welcome gift was chosen for a lone Pick a Day date: the gift is not offered on one, so his lone floor stays whole. */
+export class GiftOnLoneDateError extends Error {
+  constructor(readonly day: string | null) {
+    super(`a welcome gift is not offered on the lone date ${day ?? ''}`);
+    this.name = 'GiftOnLoneDateError';
+  }
+}
+
 /** A tier's saving taken off the lines it discounts, shared by what each comes to. */
 function lessTierDiscount(
   lines: readonly PricedLine[],
@@ -99,7 +106,7 @@ export async function chargeQuoteChoice(
     tier: FlexTier | null;
     day?: string | null;
     slot?: DiarySlot | null;
-    /** The welcome gift the customer chose: the lone-visit charge does not apply with one. */
+    /** The welcome gift the customer chose: refused on a lone date. */
     gift?: Parameters<typeof giftPayOf>[0];
   },
 ): Promise<ChargedChoice> {
@@ -114,7 +121,6 @@ export async function chargeQuoteChoice(
   const work = kept.filter((line) => !isServiceOptionLine(line));
   const emergency = emergencyChargeLines({ ...version, lines: work }, accepted);
   const lines = pricedLinesOfQuote(emergency ?? work);
-  const giftSelected = Boolean(gift);
   const charged = await chargeWork(
     scope,
     version,
@@ -122,10 +128,10 @@ export async function chargeQuoteChoice(
     tier,
     emergency !== null,
     day ?? null,
-    giftSelected,
+    Boolean(gift),
   );
   const option = flexOptionsOf(version.flexOptions)?.tiers.find((o) => o.tier === tier);
-  const band = option && day ? bandForGift(routeBandFor(option, day), giftSelected) : null;
+  const band = option && day ? routeBandFor(option, day) : null;
   assertAcceptedCommercialEnvelope(
     version.pricing,
     accepted,
@@ -182,8 +188,9 @@ async function chargeWork(
   if (tier === 'pick_a_day' && routeBanded(option)) {
     // Pick a Day is at full price; the day's band, as the version stored it, is what it adds. With
     // no day picked yet (the page's price before the tap) it adds nothing.
-    const band = day ? bandForGift(routeBandFor(option, day), giftSelected) : null;
+    const band = day ? routeBandFor(option, day) : null;
     if (band === 'unpriced') throw new DayUnpricedError(day);
+    if (giftSelected && band?.lonePence) throw new GiftOnLoneDateError(day);
     const routeBandPence = band?.pence ?? 0;
     return { lines: routeBandPence > 0 ? onLabour(lines, routeBandPence) : lines, ...none, routeBandPence };
   }

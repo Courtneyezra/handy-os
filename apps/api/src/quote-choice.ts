@@ -39,7 +39,7 @@ import {
   type ServiceOption,
 } from '@handy-os/contracts';
 import type { BusinessScope } from '@handy-os/db';
-import { checkFlexChoice, publicRouteBand } from '@handy-os/domain';
+import { checkFlexChoice } from '@handy-os/domain';
 import {
   lineTotals,
   loadVatAccounting,
@@ -69,6 +69,7 @@ import {
   serviceOptionsOffered,
   serviceOptionVatRateBps,
   steppedCharge,
+  GiftOnLoneDateError,
   ServiceOptionUnavailableError,
   type PricedServiceOption,
   type QuoteVersionView,
@@ -319,6 +320,7 @@ export async function chargeFor(
     if (error instanceof TierUnavailableError) throw new ChoiceRefused('tier_unavailable');
     // A banded Pick a Day day the version holds no band for: the day is no longer on offer.
     if (error instanceof DayUnpricedError) throw new ChoiceRefused('slot_unavailable');
+    if (error instanceof GiftOnLoneDateError) throw new ChoiceRefused('gift_unavailable');
     throw error;
   }
 }
@@ -640,15 +642,11 @@ export async function tiersOnPage(
           options: extra.priced,
           routeBandPence: work.routeBandPence,
         });
-        // With a gift the day goes at the band it had before any lone-visit lift: the calendar shows what it charges.
-        const shown =
-          !context.gift || work.routeBandPence === day.band.pence
-            ? day
-            : { ...day, band: publicRouteBand({ kind: day.band.kind, pence: work.routeBandPence }) };
-        pricedDays.push({ ...shown, totalPence: price.totalPence });
+        pricedDays.push({ ...day, totalPence: price.totalPence });
         bandedTotals.set(day.day, { totals: price, stepPence: stepped.stepPence, work });
       } catch (error) {
-        if (error instanceof QuoteEconomicsError) continue;
+        // A lone date is not on offer with a gift chosen.
+        if (error instanceof QuoteEconomicsError || error instanceof ChoiceRefused) continue;
         throw error;
       }
     }

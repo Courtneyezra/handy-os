@@ -929,17 +929,35 @@ describe("Pick a Day's route bands", () => {
         expect(renewed).toBe(true);
       } else await offerFlexDays(t.db, business, fixture, { pick_a_day: offered(opts.days.length) }, NOW);
       const day = open[1 + opts.pick]!;
-      const shown = await price(fixture.token, {
-        tier: 'pick_a_day',
-        day: day.day,
-        ...(giftId ? { gift: giftId } : {}),
-      });
+      if (giftId) {
+        const body = (which: typeof day) => ({
+          tier: 'pick_a_day',
+          day: which.day,
+          slot: which.slots[0],
+          paymentOption: 'deposit_then_balance',
+          gift: giftId,
+        });
+        const other = open[1 + (opts.pick === 0 ? 1 : 0)]!;
+        const priceBody = (which: typeof day) => ({ tier: 'pick_a_day', day: which.day, gift: giftId });
+        const priced = await post(routes, path('price', fixture.token), priceBody(day));
+        const checkout = await post(routes, path('checkout', fixture.token), body(day));
+        const otherPriced = await post(routes, path('price', fixture.token), priceBody(other));
+        return {
+          priced: [priced.status, await priced.json()],
+          checkout: [checkout.status, await checkout.json()],
+          calendar: QuoteChoicePrice.parse(await otherPriced.json()).dateTiers!.find(
+            (tier) => tier.tier === 'pick_a_day',
+          )!.days,
+          lone: day.day,
+          other: other.day,
+        };
+      }
+      const shown = await price(fixture.token, { tier: 'pick_a_day', day: day.day });
       const response = await post(routes, path('checkout', fixture.token), {
         tier: 'pick_a_day',
         day: day.day,
         slot: day.slots[0],
         paymentOption: 'deposit_then_balance',
-        ...(giftId ? { gift: giftId } : {}),
       });
       expect(response.status).toBe(200);
       await pay(QuoteCheckoutStarted.parse(await response.json()).payUrl);
@@ -984,27 +1002,21 @@ describe("Pick a Day's route bands", () => {
     expect(recorded!.lone).toBe(chosen.lonePence);
   });
 
-  // Intent: the engineering call on HAO-1911, "the lone charge does not apply when a gift is selected": a new customer
-  // who takes the welcome gift pays the day's band as it was before any lift, the calendar the price answer shows
-  // carries that band and no stale lifted one, and his live pay is his time, the gift and that band.
-  it('charges no lone lift when a welcome gift is selected, and shows no stale band', async () => {
-    const { shown, version, pays, invoiceGross } = await bookedWithLoneCharge({
+  // Intent: the captain's choice on HAO-1911, "No gift on lone dates": a lone Pick a Day date is neither offered nor
+  // accepted with a welcome gift, at the price answer and at checkout, while a date that carries work still is.
+  it('refuses the welcome gift on a lone date at price and checkout, and leaves the lone date off the calendar', async () => {
+    const out = (await bookedWithLoneCharge({
       floorPence: 15_000,
-      days: [{ jobsThatDay: 0, addedDriveMinutes: 14 }],
+      days: [
+        { jobsThatDay: 0, addedDriveMinutes: 14 },
+        { jobsThatDay: 1, addedDriveMinutes: 10 },
+      ],
       gift: true,
       pick: 0,
-    });
-    const chosen = dateRouteChosenOf(version.pricing)!;
-    expect(chosen).toMatchObject({ band: 'new_day', bandPence: 2000 });
-    expect(chosen.lonePence).toBeUndefined();
-    expect(shown.routeBandPence).toBe(2000);
-    expect(invoiceGross).toBe(shown.totalPence);
-    const calendar = shown.dateTiers!.find((tier) => tier.tier === 'pick_a_day')!.days;
-    expect(calendar.map((d) => d.band?.pence)).toEqual([2000]);
-    // The gift's pay is on top of his time and the unlifted band, and the floor is not chased.
-    const work = workPayOfVersion(version)!;
-    expect(pays.agreedPayPence).toBeGreaterThan(work.labourPence + 2000 - chosen.vatPence);
-    expect(pays.agreedPayPence).toBeLessThan(15_000);
+    })) as Exclude<Awaited<ReturnType<typeof bookedWithLoneCharge>>, { shown: unknown }>;
+    expect(out.priced).toEqual([409, { error: 'gift_unavailable' }]);
+    expect(out.checkout).toEqual([409, { error: 'gift_unavailable' }]);
+    expect(out.calendar.map((d) => d.day)).toEqual([out.other]);
   });
 
   // Intent: the engineering call on HAO-1911, "remove the contractor's internal work-pay figure from the public quote
@@ -2402,43 +2414,32 @@ it('passes a lifted lone day through the commercial envelope only by its stored 
   });
 });
 
-// Intent: the engineering call on HAO-1911, "when the treatment band needed no lift, use the neutral tariff's own
-// floor and extras": the treatment's work pays the floor on its own, but the neutral tariff's lower labour would
-// not, so checkout compares the band with the neutral price's own floor band. Without that the same band is refused.
-it('compares a band that needed no lift with the neutral tariff’s own floor at checkout', async () => {
+// Intent: the captain's findings on HAO-1911, "the commercial comparator drops the neutral lift together with the
+// treatment lift": a band that needed no lift is compared with the neutral tariff's own band and nothing more, so it
+// cannot borrow a floor neither side applied.
+it('compares a band that needed no lift with the neutral band alone at checkout', async () => {
   const fixture = await quoted();
   await withBusiness(t.db, business, async (scope) => {
-    const unlifted = {
-      kind: 'new_day',
-      pence: 9000,
-      loneDate: { weekend: true, evening: false, visits: 1 },
-      loneVisit: { payPence: 9000, floorPence: 9000, vatRateBps: 0 },
-    };
-    const day = (band: Record<string, unknown>) => [
-      { date: '2026-11-07', routeReason: 'Empty weekend', band },
-    ];
-    const asShare = async (band: Record<string, unknown>) => {
-      const made = await commercialVersionWith(scope, fixture.versionId, day(band), 3000);
-      return {
-        ...made,
-        version: {
-          ...made.version,
-          pricing: { ...(made.version.pricing as object), handymanLabourSharePercent: 1 },
+    const unlifted = await commercialVersionWith(
+      scope,
+      fixture.versionId,
+      [
+        {
+          date: '2026-11-07',
+          routeReason: 'Empty weekend',
+          band: {
+            kind: 'new_day',
+            pence: 9000,
+            loneDate: { weekend: true, evening: false, visits: 1 },
+            loneVisit: { payPence: 9000, floorPence: 9000, vatRateBps: 0 },
+          },
         },
-      };
-    };
-    const withFloor = await asShare(unlifted);
+      ],
+      3000,
+    );
     await expect(
-      recordedQuoteChoices.charge(scope, withFloor.version, {
-        accepted: [withFloor.small.lineKey],
-        tier: 'pick_a_day',
-        day: '2026-11-07',
-      }),
-    ).resolves.toBeDefined();
-    const plain = await asShare({ kind: 'new_day', pence: 9000 });
-    await expect(
-      recordedQuoteChoices.charge(scope, plain.version, {
-        accepted: [plain.small.lineKey],
+      recordedQuoteChoices.charge(scope, unlifted.version, {
+        accepted: [unlifted.small.lineKey],
         tier: 'pick_a_day',
         day: '2026-11-07',
       }),

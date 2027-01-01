@@ -360,10 +360,13 @@ describe('a lone-visit charge that breaks the contribution floor', () => {
     expect(pickADay(options).days.map((d) => d.date)).toEqual(['2027-03-01']);
   });
 
-  // Intent: the engineering call on HAO-1911, "prices once shown stay": a date the customer may already have seen
-  // is never left off, so the quote fails on it instead of erasing its price.
-  it('never leaves off a date that was already shown, and fails the quote on it', async () => {
+  // Intent: the engineering call on HAO-1911, "a shortfall on an approved shown date withholds that date from a new
+  // checkout, never only a warning": the date comes off the offered days, the quote still passes, and the price it
+  // was shown at stays on record.
+  it('withholds a shown date that now breaks the floor, and keeps the price it was shown at', async () => {
     const options = offered([day('2027-03-02', { kind: 'new_day', pence: 60_000, lonePence: 58_000 })]);
+    const tier = pickADay(options);
+    tier.pricedBands = { '2027-03-02': { kind: 'new_day', pence: 60_000, lonePence: 58_000 } };
     const result = await prepareEconomics(
       context,
       lines,
@@ -372,8 +375,9 @@ describe('a lone-visit charge that breaks the contribution floor', () => {
       false,
       new Set(['2027-03-02']),
     );
-    expect(pickADay(options).days.map((d) => d.date)).toEqual(['2027-03-02']);
-    expect(result.outcomes.some((basis) => !basis.passed)).toBe(true);
+    expect(tier.days).toEqual([]);
+    expect(tier.pricedBands).toEqual({ '2027-03-02': { kind: 'new_day', pence: 60_000, lonePence: 58_000 } });
+    expect(result.outcomes.every((basis) => basis.passed)).toBe(true);
   });
 
   it('still fails the quote for a band that breaks the floor with no charge in it', async () => {
