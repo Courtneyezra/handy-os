@@ -126,6 +126,11 @@ running out; `apps/worker/src/landlord-intake.test.ts` builds it and plays the s
 The fixture `night-make-safe` is a plan home and its tenant at an hour outside the working day, two on-call handymen
 and the founder's emergency rate; `apps/worker/src/tenant-repair.test.ts` builds it and plays the signed journey `night-make-safe` on it
 through the `night_*` beats and the `nightVisit`, `askedNow` and `chargedPence` checkpoints.
+The fixture `found-work` is a tap repair booked for a Monday with its deposit paid and its handyman on his way, one job for each stage;
+`apps/worker/src/found-work-journeys.test.ts` builds it and plays the signed journey `found-work-on-site` on it through the
+`handyman_here`, `handyman_finds`, `handyman_sends_find`, `customer_answers_find` and `handyman_finishes` beats and the `foundWork`,
+`handymanSees`, `benCardShows`, `agreedWorkStands`, `agreedPayRevised`, `invoiceGrew` and `balanceIncludesExtra` checkpoints. The models are
+scripted; the worker's queue prices, chases and presents the balance. The door calls the orchestration commands the API's routes call.
 The fixture `balance-due` is a finished job, deposit paid, whose balance invoice has just reached
 the customer with its link to pay, and the desk's chat with them on the job; the worker's door builds
 it and plays `balance-payment-fails-then-lands` on it through `pay_balance` (with and without `fails`)

@@ -56,7 +56,8 @@
     "watch-clears-a-held-card.json": "207d3171768747b43612166b14f2a742b4bc8d5df7bdcf29dff45b1e43a90213",
     "web-form-lead.json": "9b2c9657d72c7233a96b0493c0e9ecc87c0bc56177aec8f0600ae6a0485e6580",
     "yes-please-ring-me.json": "6479b23feb5de6a5d84a245723ca65f7b0f913c8355c1d8edcc5ffba3365fc20",
-    "email-enquiry-quoted-by-email.json": "7a2caa6c720b7cf807cf8e231ebb6dde148b7bc7fc952a1dec372d2813993149"
+    "email-enquiry-quoted-by-email.json": "7a2caa6c720b7cf807cf8e231ebb6dde148b7bc7fc952a1dec372d2813993149",
+    "found-work-on-site.json": "54e1cde00277c74022110b390cf28d5b55ca07c080210612991eeeb045caa2b8"
   },
   "revisions": [
     {
@@ -195,7 +196,7 @@
     },
     {
       "date": "2026-12-08",
-      "decision": "New journey for the out-of-hours make-safe visit a danger-now emergency at a landlord-plan home now gets, as the captain's plan set it: pays within £250, charged only when a handyman accepts, two on-call handymen then Ben, the tenant and landlord told who is coming, and the work on the home's record. Draft for the captain's sign-off in the pull request.",
+      "decision": "New journey for the out-of-hours make-safe visit a danger-now emergency at a landlord-plan home now gets, as the captain's plan set it: pays within \u00a3250, charged only when a handyman accepts, two on-call handymen then Ben, the tenant and landlord told who is coming, and the work on the home's record. Draft for the captain's sign-off in the pull request.",
       "files": ["night-make-safe.json"]
     },
     {
@@ -290,6 +291,11 @@
       "date": "2027-01-01",
       "decision": "Desk rule B16: one booking dispatch round for the first unclaimed paid post, with real worker alerts and the existing fallback on refusal. No previously signed journey changed.",
       "files": ["booking-unclaimed-offer-round.json"]
+    },
+    {
+      "date": "2027-01-01",
+      "decision": "Desk rules W1 to W7, status new: what the customer and the handyman are told about work found on site. found-work-on-site is a new journey, played by the worker with the models scripted: an accepted find, a declined one, gas named on the video and no price in two minutes. No previously signed journey changed.",
+      "files": ["found-work-on-site.json"]
     }
   ]
 }
