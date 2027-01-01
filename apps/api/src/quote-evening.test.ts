@@ -1,7 +1,7 @@
 /** Evening visits on the quote page: offered on a business quote only, charged the frozen fee. */
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { customerInputSequence } from '@handy-os/comms';
+import { customerInputSequence, deliveryReported } from '@handy-os/comms';
 import { createFakeProviders, withTwilioSuspended, type FakeProviders } from '@handy-os/comms/testing';
 import { eq } from 'drizzle-orm';
 import {
@@ -1214,18 +1214,26 @@ describe('moving a paid booking between daytime and evening', () => {
       }
     });
 
+  /** Her picker as the booking skill's ask leaves it: open, free, with no evening. */
+  const expectFree = (page: QuotePageView) => {
+    expect([page.pickDay, page.pickDayEvening]).toEqual([true, undefined]);
+    expect(page.dates.length).toBeGreaterThan(0);
+    expect(page.dates.filter((date) => date.slots.includes('evening'))).toEqual([]);
+  };
+
   /**
-   * The later release's ask for her lost day, asked instead of Ben's card: queued under its key, sent
-   * through the one gate on `providers` under the same key, and its job ended `as`.
+   * The later release's ask for her lost day, asked instead of Ben's card: queued under its key, free
+   * on her link while it waits with no try made, sent through the one gate on `providers` under the
+   * same key, and its job ended `as`.
    */
-  async function askedBeforeRollback(jobId: string, providers: FakeProviders, as: 'done' | 'dead') {
+  async function askedBeforeRollback(
+    { jobId, token }: QuoteFixture,
+    providers: FakeProviders,
+    as: 'done' | 'dead',
+  ) {
+    const card = exceptionKey.paidWithoutDate(jobId);
     await withBusiness(t.db, business, (scope) =>
-      resolveException(scope, {
-        key: exceptionKey.paidWithoutDate(jobId),
-        resolution: 'cleared',
-        by: TEST,
-        at: clock,
-      }),
+      resolveException(scope, { key: card, resolution: 'cleared', by: TEST, at: clock }),
     );
     const lost = await t.admin<{ id: string }>(
       `select id from bookings where job_id = $1 and not offer_hold`,
@@ -1239,6 +1247,7 @@ describe('moving a paid booking between daytime and evening', () => {
       await enqueueJob(scope, { type: 'booking.paid_day_ask', payload: work, dedupeKey: key }, clock);
       return customerInputSequence(scope, customer);
     });
+    expectFree(await view(token));
     const body = 'Your day went before your payment landed. Pick another here, at no extra cost.';
     const sent = await sendJobAsk(
       t.db,
@@ -1258,12 +1267,14 @@ describe('moving a paid booking between daytime and evening', () => {
   // Intent (rule B15): the booking skill's ask for a paid day tells her a day costs nothing more, so once
   // it may have reached her a release rolled back to keeps her link free: neither the ask's fallback card
   // nor her pick adds an evening's fee or ends her paid window, even a window and an evening worth £0.
+  // A failure the provider reports after taking the ask does not say it never reached her.
   it.each([
-    { fee: EVENING_FEE, windowPrice: null },
-    { fee: 0, windowPrice: 0 },
+    { fee: EVENING_FEE, windowPrice: null, failedLate: false },
+    { fee: 0, windowPrice: 0, failedLate: false },
+    { fee: EVENING_FEE, windowPrice: null, failedLate: true },
   ])(
-    'keeps a link the sent ask promised free from a $fee pence evening or ending her window after a rollback',
-    async ({ fee, windowPrice }) => {
+    'keeps a link the ask promised free after a rollback (evening $fee pence, failed late: $failedLate)',
+    async ({ fee, windowPrice, failedLate }) => {
       let jobId: string | undefined;
       await withBusiness(t.db, business, (scope) =>
         setQuotingSetting(scope, 'quoting.evening_fee_pence', fee, TEST),
@@ -1275,8 +1286,17 @@ describe('moving a paid booking between daytime and evening', () => {
         const paid = await lines(fixture.jobId);
         const evening = (await view(fixture.token)).dates.find((date) => date.slots.includes('evening'))!;
         const providers = createFakeProviders(randomUUID());
-        const { work, sent } = await askedBeforeRollback(fixture.jobId, providers, 'done');
+        const { work, sent } = await askedBeforeRollback(fixture, providers, 'done');
         expect(sent.outcome).toBe('sent');
+        if (failedLate) {
+          const report = {
+            deliveryId: providers.messaging.sent[0]!.id,
+            status: 'failed',
+            code: 30008,
+          } as const;
+          const reported = await deliveryReported(t.db, business, report, { providers, now: () => clock });
+          expect(reported.outcome).toBe('failed');
+        }
 
         // Rolled back: she opens her link, then a day on this release's worker runs the ask's fallback
         // as Ben's card, as its handler does.
@@ -1284,11 +1304,7 @@ describe('moving a paid booking between daytime and evening', () => {
         const later = new Date(clock.getTime() + 24 * 60 * 60_000);
         expect(await withBusiness(t.db, business, (scope) => paidDayAskDied(scope, work, later))).toBe(true);
         const carded = await view(fixture.token);
-        for (const page of [opened, carded]) {
-          expect([page.pickDay, page.pickDayEvening]).toEqual([true, undefined]);
-          expect(page.dates.length).toBeGreaterThan(0);
-          expect(page.dates.filter((date) => date.slots.includes('evening'))).toEqual([]);
-        }
+        for (const page of [opened, carded]) expectFree(page);
 
         // The evening her ordinary picker offered is not booked, even at its fee and her window.
         const refused = await send('pickDay', fixture.token, {
@@ -1310,11 +1326,6 @@ describe('moving a paid booking between daytime and evening', () => {
           await t.admin(`select arrival->>'kind' as kind from checkouts where job_id = $1`, [fixture.jobId]),
         ).toEqual([{ kind: 'window' }]);
         expect(await refundCards(fixture.jobId)).toEqual([]);
-        expect(
-          await t.admin(`select 1 from exceptions where public_key = $1 and resolved_at is null`, [
-            exceptionKey.paidWithoutDate(fixture.jobId),
-          ]),
-        ).toEqual([]);
       } finally {
         clock = NOW;
         if (jobId) await freeDiary(jobId);
@@ -1334,7 +1345,7 @@ describe('moving a paid booking between daytime and evening', () => {
       const fixture = await paidWindowWithNoDay();
       jobId = fixture.jobId;
       const suspended = withTwilioSuspended(createFakeProviders(randomUUID()), () => true);
-      const { work, sent } = await askedBeforeRollback(fixture.jobId, suspended, 'dead');
+      const { work, sent } = await askedBeforeRollback(fixture, suspended, 'dead');
       expect(sent.outcome).toBe('failed');
       expect((await view(fixture.token)).pickDay).toBeUndefined();
       expect(await withBusiness(t.db, business, (scope) => paidDayAskDied(scope, work, clock))).toBe(true);

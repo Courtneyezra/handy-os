@@ -43,11 +43,12 @@ export const mayHaveGone = (send: { status: TurnStatus; deliveryId: string | nul
 
 /**
  * Whether the booking skill's ask to pick a day for the one her job lost may have reached her, or still
- * may: an ask for that day queued and not yet run, or a try of it the provider took or has not answered.
- * The ask tells her a day costs nothing more, so her picker stays free from then (B15). An ask that ended
- * with every try refused, or with none, surely never went and leaves Ben's ordinary picker. It is read
- * from the queue and the gate's record because a release rolled back to knows the ask's kind and keys
- * but not the later release's own record of it.
+ * may: an ask for that day still waiting to run (not yet tried, due again after a failed try, or handed
+ * to the next contact hours), or a try of it the provider took or has not answered. The ask tells her a
+ * day costs nothing more, so her picker stays free from then (B15). An ask that ended with every try
+ * refused, or with none, surely never went and leaves Ben's ordinary picker. It is read from the queue
+ * and the gate's record because a release rolled back to knows the ask's kind and keys but not the
+ * later release's own record of it.
  */
 export async function paidDayAsked(scope: BusinessScope, jobId: string): Promise<boolean> {
   const { queueJobs } = queueSchema;
