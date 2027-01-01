@@ -43,7 +43,7 @@ runners below invoke externally bound agents; this package contains no model cli
 
 ```
 pnpm test            # the harness's own tests, with everything else
-pnpm evals:list      # check every journey and the rulings record, and list them; plays nothing
+pnpm evals:list      # check and list journeys, quote fixtures and the rulings record; plays nothing
 pnpm evals:list -- --rulings-source /path/to/the/live/record.md    # also: is docs/rulings.md behind?
 pnpm evals:gate      # the agent evals' PR gate: label mode with no credential, live with OPENROUTER_API_KEY
 pnpm evals:nightly   # six graded suites, pass^5; Langfuse export when configured
@@ -349,7 +349,11 @@ recorded is reported, not failed. Every failing regression case blocks regardles
 capability cases are excluded from gating rates and recorded floors. Scoping reports carry
 required-field recall into the baseline and compare it independently of pass rate
 (`src/review-regressions.test.ts`). Catalogue checks cover both top-level items and line materials;
-line materials may also use the descriptions explicitly named by the fixture.
+line materials may also use the descriptions explicitly named by the fixture. The shared quote bench
+(`tools/evals/agents.ts`) takes a drafter over the same fixture, recorded tools and pricing arithmetic;
+the current quote agent is one such drafter. Quote fixtures can include a prior attempt and an empty
+recorded web-price search. Where a label names an unlisted material, the grader requires it on the
+matched line as an allowance rather than silently accepting its omission.
 
 Two modes. With no model credential the gate runs in **label mode**: every fixture's label played as
 a trial through its graders on the same `pr_gate` subset, no model, nothing spent

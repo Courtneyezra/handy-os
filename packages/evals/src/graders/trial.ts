@@ -126,6 +126,7 @@ export const QuoteOutput = z.object({
       unit: z.string().optional(),
       quantity: z.number().min(0).optional(),
       materials: z.array(z.string()).default([]),
+      unlisted_materials: z.array(z.string()).default([]),
       price_pence: z.number().int().min(0),
       confidence: z.number().min(0).max(1).optional(),
       category: z.string().optional(),

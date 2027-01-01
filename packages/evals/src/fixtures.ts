@@ -282,6 +282,7 @@ export const ExpectedQuoteLine = z.strictObject({
   price_tolerance: z.number().min(0).max(1).default(0.1),
   /** The job category the line should be matched to, where the label states one. */
   category: z.enum(JOB_CATEGORIES).optional(),
+  unlisted_materials: z.array(text.max(80)).optional(),
 });
 export type ExpectedQuoteLine = z.infer<typeof ExpectedQuoteLine>;
 
@@ -290,6 +291,7 @@ export const ExpectedQuote = z.strictObject({
   total_pence: pence.optional(),
   total_tolerance: z.number().min(0).max(1).default(0.1),
   open_questions_expected: z.array(text.max(200)).default([]),
+  open_questions_forbidden: z.array(text.max(200)).optional(),
   /** Every catalogue item the draft may cite; an item outside it is invented. Empty allows none. */
   catalogue_items_allowed: z.array(z.string().regex(/^sku:[a-z0-9][a-z0-9_-]*$/)),
 });
@@ -311,6 +313,22 @@ export const QuoteFixture = withProvenanceRule(
       .strictObject({
         config: z.partialRecord(z.enum(PRICE_FACTOR_NAMES), z.record(z.string(), z.unknown())),
         inputs: z.record(z.string(), z.unknown()),
+      })
+      .optional(),
+    web_search: z.literal('no_results').optional(),
+    prior_attempt: z
+      .strictObject({
+        versionNo: z.number().int().positive(),
+        lines: z.array(
+          z.strictObject({
+            lineKey: text,
+            description: text,
+            hours: z.number().min(0),
+            materials: z.array(z.strictObject({ ref: text, quantity: z.number().positive() })),
+          }),
+        ),
+        openQuestions: z.array(z.strictObject({ question: text, impact: z.enum(['low', 'medium', 'high']) })),
+        clarification: text.nullable(),
       })
       .optional(),
     expected_quote: ExpectedQuote,

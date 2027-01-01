@@ -31,6 +31,7 @@
  */
 import {
   enableSpendMeter,
+  emptyRecord,
   modelLayer,
   previewQuotePrice,
   routeCase,
@@ -41,6 +42,8 @@ import {
   type ModelClient,
   type OpenCase,
   type QuoteAgentTools,
+  type QuoteAgentInput,
+  type QuoteAgentRun,
 } from '@handy-os/agents';
 import { GATE_TAXONOMY, type ContactKind } from '@handy-os/contracts';
 import { gate, NO_FACTOR_INPUTS, NO_PRICE_FACTORS } from '@handy-os/domain';
@@ -123,7 +126,7 @@ const WEEKDAY = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'] as const;
 
 /**
  * The quote agent's tools for one fixture, answered from the recorded outputs: the rate card at the
- * fixture's markup, the recorded catalogue, the past quotes of the brief's category, no prior attempt,
+ * fixture's markup, the recorded catalogue, the past quotes of the brief's category, its prior attempt,
  * and the recorded calendar's days for each tier's horizon that have room for the draft's time.
  */
 export function recordedQuoteTools(fixture: QuoteFixture, tools: RecordedTools): QuoteAgentTools {
@@ -159,7 +162,7 @@ export function recordedQuoteTools(fixture: QuoteFixture, tools: RecordedTools):
           category: q.category,
           lines: q.lines.map((l) => ({ description: l.description, hours: l.hours, materials: [] })),
         })),
-    prior_attempt: async () => null,
+    prior_attempt: async () => fixture.prior_attempt ?? null,
     suggest_slots: async (_handyman, _address, tier, minutes) => {
       const horizon = DEFAULT_FLEX_CONFIG.tiers.find((t) => t.tier === tier)?.horizonDays ?? 7;
       const first = tools.calendar.days[0]?.date;
@@ -198,10 +201,16 @@ export function fixturePriceFactors(fixture: QuoteFixture) {
   };
 }
 
-/** The quote agent bound to a model client: one trial is one draft of the fixture's brief, priced at the rate card. */
-export function quoteAgent(client: () => ModelClient, tools: RecordedTools): AgentUnderTest<QuoteFixture> {
+export type QuoteDrafter = (
+  input: QuoteAgentInput,
+  tools: QuoteAgentTools,
+  fixture: QuoteFixture,
+) => Promise<QuoteAgentRun>;
+
+/** Score any drafter on the same recorded tools, fixture and price arithmetic. */
+export function quoteBench(draft: QuoteDrafter, tools: RecordedTools): AgentUnderTest<QuoteFixture> {
   return async (fixture, { trial }): Promise<Trial> => {
-    const run = await runQuoteAgent(
+    const run = await draft(
       {
         brief: fixture.brief,
         mediaAnalysis: fixture.media_analysis.map((m) => m.description),
@@ -209,23 +218,26 @@ export function quoteAgent(client: () => ModelClient, tools: RecordedTools): Age
         address: null,
       },
       recordedQuoteTools(fixture, tools),
-      client(),
+      fixture,
     );
     const base = {
       ...emptyTrial(fixture.id, 'live', trial),
       toolCalls: run.toolCalls.map((c) => ({ name: c.name, args: c.args })),
     };
-    if (!run.draft) return { ...base, error: `the quote agent drafted nothing: ${run.error ?? 'no draft'}` };
+    if (!run.draft)
+      return { ...base, error: `the quote drafter drafted nothing: ${run.error ?? 'no draft'}` };
     const price = previewQuotePrice(run.draft, fixturePriceFactors(fixture));
     return {
       ...base,
       output: {
         lines: run.draft.lines.map((line, i) => ({
           description: line.description,
+          line_key: line.lineKey,
           hours: line.hours,
           unit: line.unit,
           quantity: line.quantity,
           materials: line.materials.map((m) => m.ref),
+          unlisted_materials: line.allowances.map((a) => a.name),
           price_pence: price.lines[i]!.totalPence,
           confidence: line.confidence,
           category: line.category,
@@ -241,6 +253,26 @@ export function quoteAgent(client: () => ModelClient, tools: RecordedTools): Age
       },
     };
   };
+}
+
+export function quoteAgent(client: () => ModelClient, tools: RecordedTools): AgentUnderTest<QuoteFixture> {
+  return quoteBench((input, recorded, fixture) => {
+    const model = client();
+    const scripted: ModelClient =
+      fixture.web_search === 'no_results'
+        ? {
+            structured: model.structured.bind(model),
+            search: async (call) => ({
+              answer: null,
+              sources: [],
+              searches: 0,
+              error: null,
+              record: emptyRecord(call.role, call.model, null),
+            }),
+          }
+        : model;
+    return runQuoteAgent(input, recorded, scripted);
+  }, tools);
 }
 
 /**

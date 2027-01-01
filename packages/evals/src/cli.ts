@@ -1,14 +1,15 @@
 /**
  * The spec, checked and listed. Plays nothing and spends nothing.
  *
- *   pnpm evals:list                                   every journey with its stages and checkpoints, then each V1 journey
+ *   pnpm evals:list                                   every journey, V1 journey and quote fixture
  *   pnpm evals:list -- --rulings-source <file>        also compare docs/rulings.md with the live record
  *
- * Exit 1 when a journey file is invalid, a journey cites an answer the rulings record does not hold, code, tests or a journey cites an answer the rulebook marks overtaken,
+ * Exit 1 when a journey or quote fixture is invalid, a journey cites an answer the rulings record does not hold, code, tests or a journey cites an answer the rulebook marks overtaken,
  * the record disagrees with itself, or it is behind the live record it was compared with.
  */
 import { pathToFileURL } from 'node:url';
 import { productionHostRefusal } from '@handy-os/contracts';
+import { loadFixtures } from './fixtures';
 import { checkpointsOf, loadJourneys, loadV1Journeys, type Journey } from './journey-schema';
 import { checkOvertakenCitations } from './overtaken';
 import { readRulings, rulingsProblems, staleness } from './rulings';
@@ -62,6 +63,12 @@ export function main(argv: string[]): number {
   console.log(
     `${v1.journeys.length} v1 journeys; ${v1.journeys.filter((journey) => !journey.pending).length} ready to play`,
   );
+
+  const quote = loadFixtures('quote');
+  problems.push(...quote.problems);
+  for (const fixture of quote.fixtures)
+    console.log(`quote fixture ${fixture.id}  (${fixture.suite}, ${fixture.category})`);
+  console.log(`${quote.fixtures.length} quote fixtures`);
 
   if (source) {
     const stale = staleness(rulings, readRulings(source));
