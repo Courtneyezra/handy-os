@@ -6,7 +6,9 @@
  *
  * Regenerate only from a checkout without the charge: `PARITY_WRITE=1 pnpm test tools/allocation-bench/parity.test.ts`.
  * The golden was last played on main at 20a772c90: main's newer commits had moved the off-path output of the
- * small-and-large redrafted case, so the earlier golden no longer matched main.
+ * small-and-large redrafted case, so the earlier golden no longer matched main. Its full_days entry was played
+ * again once the day timeline let a job share a half with a paid visit: all three visits go to one handyman,
+ * one lone visit instead of three. The other entries were left as played at 20a772c90.
  */
 import { readFileSync, writeFileSync } from 'node:fs';
 import { afterAll, beforeAll, expect, it } from 'vitest';
