@@ -328,7 +328,9 @@ describe('the landlord’s frame', () => {
     ).toEqual(['Home1 need you', 'Repairs1 need you', 'Homes', 'Plan']);
     expect(within(tabs).getByRole('link', { name: /^Home\d/ })).toHaveAttribute('aria-current', 'page');
     await userEvent.click(within(tabs).getByRole('link', { name: 'Homes' }));
-    expect(await screen.findByRole('heading', { level: 1, name: 'You have 2 homes on Handy.' })).toBeVisible();
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'You have 2 homes on Handy.' }),
+    ).toBeVisible();
     expect(within(tabs).getByRole('link', { name: 'Homes' })).toHaveAttribute('aria-current', 'page');
   });
 

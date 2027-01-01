@@ -44,7 +44,9 @@ export function bandOf(tab: string, view: MyLandlordView, first: string): TabBan
     const papers = view.homes.flatMap((home) => home.papers).filter((paper) => paper.due).length;
     return {
       label: 'Homes',
-      line: view.homes.length ? `You have ${plural(view.homes.length, 'home', 'homes')} on Handy.` : 'No homes yet.',
+      line: view.homes.length
+        ? `You have ${plural(view.homes.length, 'home', 'homes')} on Handy.`
+        : 'No homes yet.',
       sub: `${plural(todo.visits.length, 'visit', 'visits')} to book · ${plural(papers, 'paper', 'papers')} due`,
     };
   }

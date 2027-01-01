@@ -15,7 +15,14 @@ export interface CustomerPageProps {
   children?: ReactNode;
 }
 
-export function CustomerPage({ bar, lead, className, mark, band, children }: CustomerPageProps): ReactElement {
+export function CustomerPage({
+  bar,
+  lead,
+  className,
+  mark,
+  band,
+  children,
+}: CustomerPageProps): ReactElement {
   return (
     <div className={`hs hs-cust hs-look-customer hs-cpage${className ? ` ${className}` : ''}`}>
       <header className="hs-cbar">
