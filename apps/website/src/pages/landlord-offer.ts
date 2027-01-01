@@ -136,7 +136,6 @@ ${landlordOfferForm()}
 </section>`;
 }
 
-/** The offer page, which the old address /property-managers serves too, naming /landlords as its canonical. */
 export async function renderLandlordOffer(): Promise<string> {
   const { css, scriptPaths, renderOffer } = await landingBundle();
   const { origin, appOrigin, businessId } = site();
