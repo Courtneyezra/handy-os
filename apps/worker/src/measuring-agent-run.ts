@@ -23,6 +23,7 @@ export function nextAgentRun(now: Date): { runOn: string; at: Date } {
 
 export const GROWTH_WEEKLY_DEDUPE = (runOn: string) => `growth.weekly:${runOn}`;
 export const SEARCH_CONSOLE_DEDUPE = (runOn: string) => `growth.search_console:${runOn}`;
+export const MAPS_RANK_DEDUPE = (runOn: string) => `growth.maps_rank:${runOn}`;
 export const MEASURING_AGENT_DEDUPE = (runOn: string) => `measuring_agent.weekly:${runOn}`;
 
 export async function scheduleMeasuringAgent(db: Database, business: { businessId: string }, now: Date) {
@@ -45,6 +46,17 @@ export async function scheduleMeasuringAgent(db: Database, business: { businessI
         type: 'growth.search_console',
         payload: { runOn },
         dedupeKey: SEARCH_CONSOLE_DEDUPE(runOn),
+        runAt: new Date(Math.max(now.getTime(), at.getTime() - SEARCH_CONSOLE_LEAD_MS)),
+      },
+      now,
+    );
+    // Its own job, so DataForSEO being slow or down never holds the Search Console read.
+    await enqueueJob(
+      scope,
+      {
+        type: 'growth.maps_rank',
+        payload: { runOn },
+        dedupeKey: MAPS_RANK_DEDUPE(runOn),
         runAt: new Date(Math.max(now.getTime(), at.getTime() - SEARCH_CONSOLE_LEAD_MS)),
       },
       now,

@@ -73,6 +73,8 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
   'quoting.send_wait': value('quoting'),
   /** Whether the growth skill's weekly run drafts pages and offers. Off until the founder switches it on (HAO-1300). */
   'growth.drafting': flag('orchestration'),
+  /** The most a month of Google Maps rank checks may cost at DataForSEO, in US dollars (2). */
+  'growth.maps_rank_cap_usd': value('orchestration'),
   'quoting.website_tests': value('quoting'),
   'quoting.customer_price': value('quoting'),
   'quoting.reviews': value('quoting'),

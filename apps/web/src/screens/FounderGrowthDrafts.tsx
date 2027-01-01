@@ -6,7 +6,10 @@
  * preview link that expires, and "Live pages" lists what is published, each with Unpublish.
  */
 import {
+  MAPS_GRID_SIZE,
   MAX_WAITING_GROWTH_DRAFTS,
+  mapsRankMoves,
+  type GrowthMapsRank,
   offerGiftRevision,
   type GrowthDraftInput,
   type GrowthDraftsView,
@@ -499,12 +502,70 @@ function DraftingNote() {
   );
 }
 
+const cellWords = (rank: number | null) => (rank === null ? 'not in the list' : `number ${rank}`);
+
+/**
+ * Where the Business Profile ranks in the Google Maps list at each point of the grid around the premises,
+ * one small grid for each search, north at the top. A change is named only for a search where a rank moved.
+ */
+function MapsRank({ read }: { read: GrowthMapsRank }) {
+  const searches = [...new Set(read.thisWeek.points.map((p) => p.search))];
+  const moves = mapsRankMoves(read);
+  const size = Array.from({ length: MAPS_GRID_SIZE }, (_, i) => i);
+  return (
+    <section aria-label="Google Maps rank" className="hs-stack">
+      <h3>Google Maps rank, week of {read.thisWeek.runOn}</h3>
+      <p className="hs-mut">
+        Where the profile comes in the Maps list at points 2 km apart around the premises. A dash means it is
+        not in the list.
+      </p>
+      {moves.length > 0 ? (
+        <ul aria-label="What moved since last week">
+          {moves.map((move) => (
+            <li key={move.search}>
+              {move.search}: {move.up > 0 ? `up at ${move.up} ${move.up === 1 ? 'point' : 'points'}` : ''}
+              {move.up > 0 && move.down > 0 ? ', ' : ''}
+              {move.down > 0 ? `down at ${move.down} ${move.down === 1 ? 'point' : 'points'}` : ''}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {searches.map((search) => (
+        <table key={search} aria-label={`Rank for ${search}`}>
+          <caption>{search}</caption>
+          <tbody>
+            {size.map((row) => (
+              <tr key={row}>
+                {size.map((col) => {
+                  const point = read.thisWeek.points.find(
+                    (p) => p.search === search && p.row === row && p.col === col,
+                  );
+                  return (
+                    <td key={col} className="fp-num" aria-label={point ? cellWords(point.rank) : 'not read'}>
+                      {point ? (point.rank ?? '–') : ''}
+                    </td>
+                  );
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ))}
+    </section>
+  );
+}
+
 export function GrowthDrafts({ waiting }: { waiting: number }) {
   // Always read: the answer also carries the one-time word that Google refused the Search Console key.
   const drafts = useRoute('growthDrafts', undefined);
   const view: GrowthDraftsView | undefined = drafts.data;
   // The server tells it once and a refetch no longer carries it, so it is held here while the panel is open.
   const [refusedAt, setRefusedAt] = useState<string | null>(null);
+  const [cappedAt, setCappedAt] = useState<string | null>(null);
+  const cappedTold = view?.mapsRankCapped?.at;
+  useEffect(() => {
+    if (cappedTold) setCappedAt(cappedTold);
+  }, [cappedTold]);
   const told = view?.searchConsoleRefused?.at;
   useEffect(() => {
     if (told) setRefusedAt(told);
@@ -523,6 +584,13 @@ export function GrowthDrafts({ waiting }: { waiting: number }) {
           until a working key is added. The agent still drafts from paid jobs and the diary.
         </p>
       ) : null}
+      {cappedAt ? (
+        <p role="alert">
+          The monthly spend cap on the Google Maps rank check stopped this week&apos;s run, so it sent
+          nothing. Raise the cap to read Maps again this month.
+        </p>
+      ) : null}
+      {view?.mapsRank ? <MapsRank read={view.mapsRank} /> : null}
       {waiting === 0 ? (
         <p className="hs-mut">No page or offer is waiting for you.</p>
       ) : drafts.isPending ? (

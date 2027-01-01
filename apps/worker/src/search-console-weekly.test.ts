@@ -3,6 +3,9 @@
  * the queue's `growth.search_console` reads Google once and keeps the figures for that business alone;
  * staging reads nothing, key or no key; with no key nothing is read. Google is a recorded answer behind a fake
  * `fetch`: no live call is made.
+ *
+ * Also HAO-2124's maps-rank-check part: the queue's `growth.maps_rank` asks DataForSEO the same way, reads nothing
+ * on staging or with no key, and neither a DataForSEO failure nor its being off touches the Search Console read.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { ProductionConfig } from '@handy-os/contracts';
@@ -12,7 +15,13 @@ import {
   type SeededBusinesses,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { fakeGoogle, testServiceAccount } from '@handy-os/orchestration/testing';
+import {
+  fakeDataForSeo,
+  fakeGoogle,
+  TEST_MAPS_CENTRE,
+  TEST_PLACE_ID,
+  testServiceAccount,
+} from '@handy-os/orchestration/testing';
 import { workerComposition } from './production';
 
 let t: TestDatabase;
@@ -105,5 +114,71 @@ describe('the Search Console read on the worker', () => {
     const parts = workerComposition(t.db, config(seeded.second.businessId, false), google.fetchImpl, {});
     expect(await run(parts, seeded.second, '2026-12-14')).toEqual({ outcome: 'skipped' });
     expect(google.requests).toEqual([]);
+  });
+});
+
+const mapsEnv = {
+  DATAFORSEO_LOGIN: 'login@handy.example.invalid',
+  DATAFORSEO_PASSWORD: 'test-password',
+  MAPS_RANK_PLACE_ID: TEST_PLACE_ID,
+  MAPS_RANK_CENTRE: TEST_MAPS_CENTRE,
+};
+const mapsRun = (parts: ReturnType<typeof workerComposition>, business: SeededBusinesses['first']) =>
+  parts.handlers['growth.maps_rank']!(
+    { businessId: business.businessId, payload: { runOn: '2027-01-04' } } as never,
+    NOW,
+  );
+const mapsRows = (business: SeededBusinesses['first']) =>
+  t.admin<{ state: string }>(`select state from maps_rank_runs where business_id = $1`, [
+    business.businessId,
+  ]);
+
+describe('the Google Maps rank check on the worker', () => {
+  it('asks DataForSEO for the business that was asked and for no other', async () => {
+    const dataForSeo = fakeDataForSeo({ lists: () => ['a', TEST_PLACE_ID] });
+    const parts = workerComposition(
+      t.db,
+      config(seeded.first.businessId, false),
+      dataForSeo.fetchImpl,
+      mapsEnv,
+    );
+    expect(await mapsRun(parts, seeded.first)).toEqual({ outcome: 'read', points: 150 });
+    expect(await mapsRows(seeded.first)).toEqual([{ state: 'read' }]);
+    expect(await mapsRows(seeded.second)).toEqual([]);
+  });
+
+  it('asks nothing on staging, with the key set', async () => {
+    const dataForSeo = fakeDataForSeo({ lists: () => [] });
+    const parts = workerComposition(
+      t.db,
+      config(seeded.second.businessId, true),
+      dataForSeo.fetchImpl,
+      mapsEnv,
+    );
+    expect(await mapsRun(parts, seeded.second)).toEqual({ outcome: 'skipped' });
+    expect(dataForSeo.requests).toEqual([]);
+  });
+
+  it('asks nothing with no key', async () => {
+    const dataForSeo = fakeDataForSeo({ lists: () => [] });
+    const parts = workerComposition(t.db, config(seeded.second.businessId, false), dataForSeo.fetchImpl, {});
+    expect(await mapsRun(parts, seeded.second)).toEqual({ outcome: 'skipped' });
+    expect(dataForSeo.requests).toEqual([]);
+  });
+
+  it('keeps the Search Console read running when DataForSEO fails', async () => {
+    const google = fakeGoogle({});
+    const failing = fakeDataForSeo({ lists: () => 'fail' });
+    const fetchImpl: typeof fetch = (input, init) =>
+      String(input).startsWith('https://api.dataforseo.com')
+        ? failing.fetchImpl(input, init)
+        : google.fetchImpl(input, init);
+    const parts = workerComposition(t.db, config(seeded.second.businessId, false), fetchImpl, {
+      ...env,
+      ...mapsEnv,
+    });
+    expect(await mapsRun(parts, seeded.second)).toEqual({ outcome: 'unavailable' });
+    expect(await mapsRows(seeded.second)).toEqual([]);
+    expect(await run(parts, seeded.second, '2026-12-14')).toEqual({ outcome: 'read', rows: 4 });
   });
 });

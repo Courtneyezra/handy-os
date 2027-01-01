@@ -615,6 +615,7 @@ export * from './team-skill';
 export * from './team-paper';
 export * from './page-records';
 export * from './search-console';
+export * from './maps-rank';
 export {
   handOnShutDay,
   heldPlaceIds,

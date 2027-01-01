@@ -65,6 +65,7 @@ import {
   type VettedHandyman,
 } from '@handy-os/scheduling';
 import { and, desc, eq, gte, inArray, lt, sql } from 'drizzle-orm';
+import { latestMapsRank } from './maps-rank';
 import { latestSearchConsole } from './search-console';
 import {
   GrowthDraftRefusedError,
@@ -428,6 +429,7 @@ export async function readGrowth(
       .sort((a, b) => Date.parse(a.start) - Date.parse(b.start))
       .map(line),
     searchConsole: await latestSearchConsole(scope),
+    mapsRank: await latestMapsRank(scope),
     verdicts: options.verdicts === false ? [] : await recentVerdicts(scope),
     room: roomOf(eligible),
   };

@@ -10,14 +10,28 @@ import {
   API_ROUTES,
   BUSINESS_HEADER,
   offerGiftRevision,
+  partyActor,
   systemActor,
   type ApiRouteKey,
   type GrowthDraftsView,
   type OfferGift,
 } from '@handy-os/contracts';
 import { withBusiness } from '@handy-os/db';
-import { runSearchConsoleRead, saveGrowthDraft, searchConsoleFromEnv } from '@handy-os/orchestration';
-import { fakeGoogle, testServiceAccount } from '@handy-os/orchestration/testing';
+import {
+  mapsRankFromEnv,
+  runMapsRankRead,
+  runSearchConsoleRead,
+  saveGrowthDraft,
+  searchConsoleFromEnv,
+  setMapsRankCapUsd,
+} from '@handy-os/orchestration';
+import {
+  fakeDataForSeo,
+  fakeGoogle,
+  TEST_MAPS_CENTRE,
+  TEST_PLACE_ID,
+  testServiceAccount,
+} from '@handy-os/orchestration/testing';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -243,5 +257,38 @@ describe('the founder’s growth drafts', () => {
     expect((await view('otherOwner', seeded.second)).searchConsoleRefused).toBeNull();
     expect((await view('owner')).searchConsoleRefused).toEqual({ at: expect.any(String) });
     expect((await view('owner')).searchConsoleRefused).toBeNull();
+  });
+
+  // HAO-2124: the panel's view carries the Maps rank grids and tells the founder once that the spend cap stopped a run.
+  it('returns this week and last week of Maps rank, and tells the founder once that the cap stopped a run', async () => {
+    const dataForSeo = fakeDataForSeo({ lists: () => ['a', TEST_PLACE_ID] });
+    const config = mapsRankFromEnv(
+      {
+        DATAFORSEO_LOGIN: 'login@handy.example.invalid',
+        DATAFORSEO_PASSWORD: 'test-password',
+        MAPS_RANK_PLACE_ID: TEST_PLACE_ID,
+        MAPS_RANK_CENTRE: TEST_MAPS_CENTRE,
+      },
+      dataForSeo.fetchImpl,
+      { sleep: async () => {}, pollMs: 0 },
+    )!;
+    const view = async (as: string, business = seeded.first) =>
+      (await (await ask('growthDrafts', as, {}, undefined, business)).json()) as GrowthDraftsView;
+    expect((await view('owner')).mapsRank).toBeNull();
+    for (const runOn of ['2027-01-04', '2027-01-11'])
+      await runMapsRankRead(t.db, seeded.first, { config, now: NOW, runOn });
+    const read = (await view('owner')).mapsRank!;
+    expect([read.thisWeek.runOn, read.lastWeek!.runOn]).toEqual(['2027-01-11', '2027-01-04']);
+    expect(read.thisWeek.points).toHaveLength(150);
+    expect((await view('otherOwner', seeded.second)).mapsRank).toBeNull();
+
+    // Six more weeks' searches would pass a one-cent cap, so the run is stopped before it asks.
+    await withBusiness(t.db, seeded.first, (scope) =>
+      setMapsRankCapUsd(scope, 0.01, partyActor(seeded.first.parties.owner), NOW),
+    );
+    await runMapsRankRead(t.db, seeded.first, { config, now: NOW, runOn: '2027-01-18' });
+    expect((await view('otherOwner', seeded.second)).mapsRankCapped).toBeNull();
+    expect((await view('owner')).mapsRankCapped).toEqual({ at: expect.any(String) });
+    expect((await view('owner')).mapsRankCapped).toBeNull();
   });
 });

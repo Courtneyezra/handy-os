@@ -20,4 +20,13 @@ describe('the processor register', () => {
     for (const p of PROCESSORS)
       if (!p.data.some((d) => /^none/.test(d)) && p.id !== 'stripe') expect(p.noTraining).toBe(true);
   });
+
+  // HAO-2124: the Maps rank check sends search words and map points, and no person's data.
+  it('lists DataForSEO as taking search words and map points and no personal data', () => {
+    const entry = PROCESSORS.find((p) => p.id === 'dataforseo');
+    expect(entry?.name).toBe('DataForSEO');
+    expect(entry?.data).toHaveLength(1);
+    expect(entry?.data[0]).toMatch(/^none/);
+    expect(page).toContain('| DataForSEO');
+  });
 });

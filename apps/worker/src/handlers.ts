@@ -89,6 +89,8 @@ import {
   lapseGrowthDraft,
   runGrowthWeek,
   runSearchConsoleRead,
+  runMapsRankRead,
+  type MapsRankConfig,
   type SearchConsole,
 } from '@handy-os/orchestration';
 import {
@@ -201,6 +203,8 @@ export interface HandlerDependencies {
   screwfix?: ScrewfixApify | null;
   /** The Search Console client the weekly read runs through. Null with no key, and always on staging: nothing is read. */
   searchConsole?: SearchConsole | null;
+  /** The weekly Google Maps rank check; null when it is off (no key, or staging). */
+  mapsRank?: MapsRankConfig | null;
 }
 
 export function queueHandlers({
@@ -227,6 +231,7 @@ export function queueHandlers({
   push = null,
   screwfix = null,
   searchConsole = null,
+  mapsRank = null,
 }: HandlerDependencies): QueueHandlers {
   return {
     'lead.nudges.start': async (work, now) => {
@@ -885,6 +890,19 @@ export function queueHandlers({
         { businessId: work.businessId },
         {
           client: searchConsole,
+          now,
+          runOn: work.payload.runOn,
+          ...(work.claim ? { assertCurrent: (scope) => work.claim!.assertCurrent(scope) } : {}),
+        },
+      );
+    },
+    'growth.maps_rank': async (work, now) => {
+      if (!mapsRank) return { outcome: 'skipped' as const };
+      return runMapsRankRead(
+        db,
+        { businessId: work.businessId },
+        {
+          config: mapsRank,
           now,
           runOn: work.payload.runOn,
           ...(work.claim ? { assertCurrent: (scope) => work.claim!.assertCurrent(scope) } : {}),

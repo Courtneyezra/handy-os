@@ -354,6 +354,65 @@ export function fakeGoogle(options: {
   return { fetchImpl, requests };
 }
 
+/** Where the invented profile stands in the fake's lists, and the premises the fake's grid is centred on. */
+export const TEST_PLACE_ID = 'ChIJ-handy-test-profile';
+export const TEST_MAPS_CENTRE = '52.9548,-1.1581';
+
+/**
+ * A `fetch` that plays DataForSEO's Google Maps standard queue: `task_post` takes a batch and answers with
+ * task ids, `task_get/advanced/<id>` answers with the Maps list `lists` gives for that task's keyword and
+ * point, or with a failure when it gives `'fail'`. Records every request and every task posted.
+ */
+export function fakeDataForSeo(options: {
+  lists: (task: { keyword: string; latitude: number; longitude: number; tag: string }) => string[] | 'fail';
+  /** The status the post answers with. */
+  post?: number;
+}) {
+  const requests: { url: string; authorization: string | null }[] = [];
+  const tasks = new Map<string, { keyword: string; latitude: number; longitude: number; tag: string }>();
+  const fetchImpl: typeof fetch = async (input, init) => {
+    const url = String(input);
+    const headers = new Headers(init?.headers);
+    requests.push({ url, authorization: headers.get('authorization') });
+    const base = 'https://api.dataforseo.com/v3/serp/google/maps/';
+    if (url === `${base}task_post`) {
+      if (options.post && options.post !== 200) return Response.json({}, { status: options.post });
+      const batch = JSON.parse(String(init?.body)) as {
+        keyword: string;
+        location_coordinate: string;
+        tag: string;
+      }[];
+      const made = batch.map((task) => {
+        const [latitude, longitude] = task.location_coordinate.split(',').map(Number) as [number, number];
+        const id = `task-${tasks.size + 1}`;
+        tasks.set(id, { keyword: task.keyword, latitude, longitude, tag: task.tag });
+        return { id, status_code: 20100, data: { tag: task.tag } };
+      });
+      return Response.json({ status_code: 20000, tasks: made });
+    }
+    if (url.startsWith(`${base}task_get/advanced/`)) {
+      const task = tasks.get(url.slice(`${base}task_get/advanced/`.length));
+      const list = task ? options.lists(task) : 'fail';
+      if (list === 'fail') return Response.json({ tasks: [{ status_code: 50000, result: null }] });
+      return Response.json({
+        tasks: [
+          {
+            status_code: 20000,
+            result: [
+              {
+                items_count: list.length,
+                items: list.map((place_id, i) => ({ type: 'maps_search', rank_group: i + 1, place_id })),
+              },
+            ],
+          },
+        ],
+      });
+    }
+    throw new Error(`the test reached ${url}, which DataForSEO's fake does not answer`);
+  };
+  return { fetchImpl, requests, tasks };
+}
+
 /** An invented service account key: a throwaway RSA key made for the test, naming no real account. */
 export function testServiceAccount(): string {
   const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
