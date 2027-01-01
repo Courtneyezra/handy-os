@@ -33,7 +33,8 @@
         "price_pence": 9690,
         "price_tolerance": 0.1,
         "unit": "hour",
-        "quantity": 2
+        "quantity": 2,
+        "category": "plastering"
       },
       {
         "description": "Repaint patched area to match",
@@ -42,7 +43,8 @@
         "price_pence": 7720,
         "price_tolerance": 0.1,
         "unit": "hour",
-        "quantity": 1
+        "quantity": 1,
+        "category": "painting"
       }
     ],
     "total_pence": 17410,
