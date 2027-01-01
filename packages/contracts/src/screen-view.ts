@@ -142,7 +142,20 @@ export const SubjectFactFamilies = {
   tools: z.strictObject({ global_mount: z.boolean(), unrelated_subject_access_count: count }),
   other: z.strictObject({ reminder_state: text }),
   handycam: z.strictObject({
-    status: z.enum(['recording', 'read', 'waiting', 'approved', 'declined', 'offline', 'checked']),
+    status: z.enum([
+      'recording',
+      'read',
+      'waiting',
+      'approved',
+      'declined',
+      'offline',
+      'checked',
+      // Live finds only: Handy is still reading it, or asks him first.
+      'pricing',
+      'asking',
+    ]),
+    /** What Handy asks him before it can price the find. */
+    questions: z.array(text),
     scope_revision: count,
     answers: z.record(z.string(), z.union([z.string(), z.number()])),
     evidence: z.array(text),

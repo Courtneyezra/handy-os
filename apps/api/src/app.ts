@@ -308,6 +308,7 @@ import { handymanInbox } from './views/inbox';
 import { withThreadMedia } from './views/thread-media';
 import { handymanWork } from './views/handyman';
 import { handymanHandycam } from './views/handycam';
+import { handymanHandycamFind } from './views/handycam-find';
 import { me } from './views/me';
 import { quoteForHandyman } from './views/quotes';
 import { jobSheet } from './views/sheet';
@@ -657,6 +658,9 @@ export function createApp(options: AppOptions): Hono<Env> {
 
   serve('me', ({ scope, principal }) => me(scope, principal));
   serve('handymanHandycam', ({ scope, principal, now }) => handymanHandycam(scope, principal.partyId, now));
+  serve('handymanHandycamFind', async ({ scope, principal, params }) =>
+    isUuid(params.jobId!) ? handymanHandycamFind(scope, principal.partyId, params.jobId!) : null,
+  );
   serve('handymanWork', ({ scope, principal, requestUrl, now }) =>
     handymanWork(scope, principal.partyId, photos, requestUrl, now),
   );
