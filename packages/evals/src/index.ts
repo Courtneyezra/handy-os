@@ -111,3 +111,4 @@ export * from './langfuse-export';
 export * from './eval-history';
 export * from './binding';
 export * from './scoreboard-source';
+export * from './scoping-bench';

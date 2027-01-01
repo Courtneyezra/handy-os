@@ -67,14 +67,49 @@ export interface ScopingBench {
     pending: JourneyRef[];
   };
   unestablished: Unestablished[];
-  baseline: {
-    status: 'missing';
-    reason: string;
-    metrics: Record<
-      'askCount' | 'automaticQuoteFirstShare' | 'scopeCoverage' | 'sideAnswer' | 'progress',
-      null
-    >;
-  };
+  baseline: ScopingBaseline;
+}
+
+/**
+ * The five measures of one as-built replay. Each is read from what the desk did on a case, never
+ * from a label: a share over its own denominator, with `met` and `of` beside it. `sideAnswer` stays
+ * null: no frozen case carries a side question, so the replay cannot read it, and the record says why.
+ */
+export interface ScopingMeasures {
+  askCount: { total: number; cases: number; mean: number };
+  automaticQuoteFirstShare: { met: number; of: number; share: number };
+  scopeCoverage: { captured: number; of: number; share: number };
+  sideAnswer: null;
+  progress: { met: number; of: number; share: number };
+}
+
+export type ScopingBaseline =
+  | { status: 'missing'; reason: string; metrics: null }
+  | {
+      status: 'recorded';
+      runId: string;
+      ranOn: string;
+      cases: number;
+      errored: number;
+      spentPence: number;
+      metrics: ScopingMeasures;
+      sideAnswerReason: string;
+    };
+
+/**
+ * The replay's recorded baseline, written by `pnpm evals:scoping-replay --record-baseline` from a
+ * live run. Absent until that run has happened; the manifest then says so rather than guessing.
+ */
+export const SCOPING_BENCH_BASELINE = path.join(SCOPING_BENCH_DIR, 'baseline.json');
+
+function readBaseline(): ScopingBaseline {
+  if (!fs.existsSync(SCOPING_BENCH_BASELINE))
+    return {
+      status: 'missing',
+      reason: 'no as-built replay has been recorded; no estimate is recorded in its place',
+      metrics: null,
+    };
+  return JSON.parse(fs.readFileSync(SCOPING_BENCH_BASELINE, 'utf8')) as ScopingBaseline;
 }
 
 const JOURNEY_DIRS = ['journeys', 'v1', 'fixtures/scoping'];
@@ -207,30 +242,15 @@ export function buildScopingBench(): ScopingBench {
           'no signed rule fixes how old evidence may be or how long scoping material is kept for scoping; the compliance retention settings are per business',
       },
       {
-        what: 'the as-built replay',
+        what: 'side-answer measure',
         reason:
-          'a live replay spends on models and this task may not run paid checks; scripted models would record the script, not the desk',
+          'no frozen case carries a side question, so the replay has nothing to answer beside the scoping; the baseline records it as null',
       },
     ],
-    baseline: {
-      status: 'missing',
-      reason: 'no as-built replay has run; no estimate is recorded in its place',
-      metrics: {
-        askCount: null,
-        automaticQuoteFirstShare: null,
-        scopeCoverage: null,
-        sideAnswer: null,
-        progress: null,
-      },
-    },
+    baseline: readBaseline(),
   };
 }
 
 export function loadScopingBenchManifest(): ScopingBench {
   return JSON.parse(fs.readFileSync(SCOPING_BENCH_MANIFEST, 'utf8')) as ScopingBench;
-}
-
-if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) {
-  fs.mkdirSync(SCOPING_BENCH_DIR, { recursive: true });
-  fs.writeFileSync(SCOPING_BENCH_MANIFEST, `${JSON.stringify(buildScopingBench(), null, 2)}\n`);
 }

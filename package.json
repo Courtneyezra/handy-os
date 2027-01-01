@@ -31,6 +31,7 @@
     "e2e:iphone:local": "playwright test --project=iphone-chromium",
     "evals:quality": "tsx tools/v1/quality-live.ts",
     "evals:reply-style": "tsx tools/evals/reply-style-live.ts --max-run-gbp 3",
+    "evals:scoping-replay": "tsx tools/evals/scoping-replay.ts",
     "evals:call-reply": "tsx tools/v1/call-reply-live.ts",
     "evals:filing": "tsx tools/v1/filing-live.ts",
     "test:contention": "vitest run tools/v1/contact-contention.test.ts --maxWorkers=2",

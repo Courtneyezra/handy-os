@@ -11,7 +11,7 @@
     "gate": "tsx src/gate.ts",
     "nightly": "tsx src/nightly.ts",
     "baseline": "tsx src/baseline-cli.ts",
-    "scoping-bench": "tsx src/scoping-bench.ts"
+    "scoping-bench": "tsx src/scoping-bench-cli.ts && prettier --write scoping-bench/manifest.json"
   },
   "dependencies": {
     "@handy-os/contracts": "workspace:*",
