@@ -62,12 +62,15 @@ it('rejects conflicting oracles for the same complete classifier input', () => {
 });
 
 // Rule A14's reminder-refusal set: its pass rate, played with scripted readings.
-const readsAsLabelled = (misread: Record<string, string> = {}) => {
+const readsAsLabelled = (misread: Record<string, string | { kind: string; confidence: number }> = {}) => {
   let index = 0;
   return new FakeModelClient({
     router: () => {
       const fixture = reminderRefusalFixtures[index++]!;
-      return { communication: { kind: misread[fixture.id] ?? fixture.expectedKind, confidence: 0.97 } };
+      const reading = misread[fixture.id] ?? fixture.expectedKind;
+      return {
+        communication: typeof reading === 'string' ? { kind: reading, confidence: 0.97 } : reading,
+      };
     },
   });
 };
@@ -82,10 +85,9 @@ it('reads every message of the reminder-refusal set through the production class
   expect(client.calls.every((call) => call.system === COMMUNICATION_SYSTEM)).toBe(true);
   expect(result.status).toBe('passed');
   expect(result.asksRight.count).toBe(result.asksRight.denominator);
-  // Enough rows that ask nothing for 95% to leave room for one misreading.
-  expect(Math.ceil(0.95 * result.asksNothingRight.denominator)).toBeLessThan(
-    result.asksNothingRight.denominator,
-  );
+  // Enough rows on each side for 95% to leave room for one misreading.
+  for (const side of [result.asksRight, result.asksNothingRight])
+    expect(Math.ceil(0.95 * side.denominator)).toBeLessThan(side.denominator);
 });
 
 it('fails a reading that finds no refusal of reminders, as one with no kind for it did', async () => {
@@ -101,10 +103,30 @@ it('fails on one missed refusal, and on one stop or no-calls wish cut down to a 
   const [noCalls] = idsOf(['call_only']);
   for (const misread of [
     { [refusal!]: 'none' },
+    { [refusal!]: { kind: 'call_only', confidence: 0.6 } },
     { [stop!]: 'marketing_only' },
+    { [stop!]: 'call_only' },
     { [noCalls!]: 'marketing_only' },
-  ])
-    expect((await evaluateReminderRefusals(readsAsLabelled(misread))).status).toBe('quality-failed');
+  ]) {
+    const result = await evaluateReminderRefusals(readsAsLabelled(misread));
+    expect(result.lostRequests.count).toBe(1);
+    expect(result.status).toBe('quality-failed');
+  }
+});
+
+it('passes two requests read stricter than asked, and fails three', async () => {
+  const [refusal, another, third] = idsOf(['marketing_only']);
+  const [noCalls] = idsOf(['call_only']);
+  const two = await evaluateReminderRefusals(
+    readsAsLabelled({ [refusal!]: 'all_contact', [noCalls!]: 'all_contact' }),
+  );
+  expect(two.lostRequests.count).toBe(0);
+  expect(two.asksRight.count).toBe(two.asksRight.denominator - 2);
+  expect(two.status).toBe('passed');
+  const three = await evaluateReminderRefusals(
+    readsAsLabelled({ [refusal!]: 'all_contact', [another!]: 'all_contact', [third!]: 'all_contact' }),
+  );
+  expect(three.status).toBe('quality-failed');
 });
 
 it('passes one refusal read into a message that asks nothing, and fails two', async () => {
@@ -127,6 +149,23 @@ it('counts none and delivery_status alike, and fails any stop read into a messag
   const stop = await evaluateReminderRefusals(readsAsLabelled({ [quietIds[0]!]: 'all_contact' }));
   expect(stop.falseWithdrawals.count).toBe(1);
   expect(stop.status).toBe('quality-failed');
+  const noCalls = await evaluateReminderRefusals(
+    readsAsLabelled({ [quietIds[0]!]: { kind: 'call_only', confidence: 0.6 } }),
+  );
+  expect(noCalls.falseWithdrawals.count).toBe(1);
+  expect(noCalls.status).toBe('quality-failed');
+});
+
+// The intake asks about an unsure stop once and records nothing for an unsure call request.
+it('counts an unsure stop or call request in a message that asks nothing against the rate, not as recorded', async () => {
+  for (const kind of ['all_contact', 'calls_allowed']) {
+    const result = await evaluateReminderRefusals(
+      readsAsLabelled({ [quietIds[0]!]: { kind, confidence: 0.6 } }),
+    );
+    expect(result.falseWithdrawals.count).toBe(0);
+    expect(result.asksNothingRight.count).toBe(result.asksNothingRight.denominator - 1);
+    expect(result.status).toBe('passed');
+  }
 });
 
 it('reports a reminder-refusal run with failed readings as incomplete', async () => {
