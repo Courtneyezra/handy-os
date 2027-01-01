@@ -1,7 +1,7 @@
 /**
- * One handyman's day walked twice: as the diary believes it (each job takes its estimate, the drive
- * is the straight-line estimate) and as it really runs (the drawn overrun, a stop at a merchant's
- * counter before a job that needs parts, a traffic factor on the drive). The gap between the two is
+ * One handyman's day walked twice: as the diary believes it (each job takes its estimate, each drive
+ * the one the day was booked with) and as it really runs (the drawn overrun, a stop at a merchant's
+ * counter before a job that needs parts, the real drive with a traffic factor on it). The gap between the two is
  * what running late and an early finish are about. Nothing here reads a database or a clock.
  */
 import type { LatLng } from '@handy-os/scheduling';

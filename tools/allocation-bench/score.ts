@@ -1,7 +1,8 @@
 /**
  * A played month's scores, as arithmetic over what ended in the diary. Nothing here reads a database
  * or a clock, so a traffic factor is applied afterwards: it changes what a day takes, not what was
- * booked, because today's rules do not see traffic.
+ * booked, because today's rules do not see traffic. A day is believed on the drive it was booked with
+ * and driven on the real one (`ScoreDrives`); with no road table the two are the same estimate.
  */
 import type { LatLng } from '@handy-os/scheduling';
 import { PEAKS, SLOT_HOURS, walkDay, type Drive, type WalkSlot } from './day-walk';
@@ -218,15 +219,21 @@ export interface Scores {
 
 export type { Drive } from './day-walk';
 
-/** One handyman's day driven in booking order: its drive, and the arrivals past the part told. */
-export function driveDay(home: LatLng, visits: readonly Visit[], factor: number, drive: Drive) {
+/** What a month's days are believed to take (`planned`) and really take before traffic (`real`). */
+export interface ScoreDrives {
+  planned: Drive;
+  real: Drive;
+}
+
+/** One handyman's day driven in booking order: its real drive, and the arrivals past the part told. */
+export function driveDay(home: LatLng, visits: readonly Visit[], factor: number, drives: ScoreDrives) {
   const weekday = ![0, 6].includes(weekdayOf(visits[0]!.day));
   const { driven, late } = walkDay(
     home,
     visits,
-    drive,
+    drives.planned,
     (from, to, departs) =>
-      drive(from, to) * (weekday && PEAKS.some(([a, b]) => departs >= a && departs < b) ? factor : 1),
+      drives.real(from, to) * (weekday && PEAKS.some(([a, b]) => departs >= a && departs < b) ? factor : 1),
   );
   return { driven, late };
 }
@@ -235,7 +242,11 @@ const mean = (values: readonly number[]): number | null =>
   values.length ? values.reduce((sum, v) => sum + v, 0) / values.length : null;
 const round = (value: number | null): number | null => (value === null ? null : Math.round(value * 10) / 10);
 
-export function score(outcome: Outcome, period: { start: string; weeks: number }, drive: Drive): Scores {
+export function score(
+  outcome: Outcome,
+  period: { start: string; weeks: number },
+  drives: ScoreDrives,
+): Scores {
   const days = new Map<string, Visit[]>();
   for (const visit of outcome.visits) {
     const key = `${visit.handyman}\n${visit.day}`;
@@ -261,7 +272,7 @@ export function score(outcome: Outcome, period: { start: string; weeks: number }
   const traffic: Record<string, number | null> = {};
   for (const factor of TRAFFIC_FACTORS) {
     const driven = [...days.values()].map((visits) =>
-      driveDay(outcome.homes[visits[0]!.handyman]!, visits, factor, drive),
+      driveDay(outcome.homes[visits[0]!.handyman]!, visits, factor, drives),
     );
     traffic[`driveMinutesPerJob@${factor}`] = jobsDriven
       ? round(driven.reduce((sum, d) => sum + d.driven, 0) / jobsDriven)
@@ -272,7 +283,7 @@ export function score(outcome: Outcome, period: { start: string; weeks: number }
   const changes = outcome.changes;
   // The real day at no traffic: where a customer is kept waiting past the part told, or he runs late.
   const walked = [...days.values()].flatMap(
-    (visits) => walkDay(outcome.homes[visits[0]!.handyman]!, visits, drive).walked,
+    (visits) => walkDay(outcome.homes[visits[0]!.handyman]!, visits, drives.planned, drives.real).walked,
   );
   const lateJobs = new Set(
     walked.filter((w) => w.arrival > SLOT_HOURS[w.visit.slot][1]).map((w) => w.visit.jobIndex),

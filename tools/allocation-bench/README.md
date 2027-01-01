@@ -3,7 +3,7 @@
 Plays an invented month through the app's own routes (the quote page, the payment webhook, the Feed,
 the diary routes, the worker's queue) on a throwaway database and scores what ended in the diary. No
 model is called, no live diary is read and no price is changed. `pnpm bench:allocation [scenario.json]
-[--seeds N] [--variant name:key=value] [--scorecard out.json]`.
+[--seeds N] [--variant name:key=value] [--scorecard out.json] [--roads url] [--only a,b]`.
 
 ## Scenarios
 
@@ -88,6 +88,25 @@ ratios, and include all cases, not only the cases the step changed. A miss remai
 | Date prices      | Route-band pounds, flexible savings and share of jobs on quiet days, alongside pounds per handyman day and same-day asks turned away.                                            |
 | Diary views      | Promise mismatches across Day, Work and Feed.                                                                                                                                    |
 | Shadow           | Decision coverage and four weeks of observation are assessed outside this bench; its off result must equal the baseline.                                                         |
+
+## Road times
+
+`--roads http://127.0.0.1:5000` names our own road table (`deploy/osrm`). Every variant's days are
+then driven on the table's road times between the places' own coordinates, whatever the variant
+booked with, so a variant booked on the straight-line estimate meets the roads it did not see. The
+diary still believes the drive the app booked with: the estimate, or for a variant that books with
+the table, its whole minutes between one-kilometre cells. Without `--roads`, both are the estimate,
+as before.
+
+With `--roads`, two more variants play: `as_built_roads`, today's rules with the table named, which
+must score exactly as `as_built` and send the table no request (the bench stops if it does), and
+`road_times`, Full days booking with the table, read against `full_days` for the road times' own
+effect. The quote's days go to the routing sidecar when `HANDY_VROOM_URL` names one, as in
+production. `--only a,b` plays only the variants named.
+
+The Road table workflow (`.github/workflows/road-table.yml`) plays both months this way, each
+variant in its own job over the same seeds, and `road-summary.ts` puts the logs together into one
+table of the road-times gate and fails if `as_built_roads` differs from `as_built` on any seed.
 
 ## Baseline
 

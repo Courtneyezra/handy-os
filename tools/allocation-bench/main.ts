@@ -4,13 +4,17 @@
  * Plays the month once with today's rules and once per variant, then prints each one's scores. With
  * `--scorecard`, also writes each variant's scores over all its seeds, and their mean, to that file:
  * the baseline a later variant is judged against (`baselines/as_built.json`).
+ *
+ * `--roads http://127.0.0.1:5000` names our own road table (deploy/osrm): every variant is then scored
+ * on its road times, and the road-times variants (`ROAD_VARIANTS`) are played too. `--only a,b` plays
+ * only the variants named.
  */
 import { readFileSync, writeFileSync } from 'node:fs';
 import { mergeScorecards, scorecard, type Scorecard } from './scorecard';
 import { flexRefreshFailed, type Scores } from './score';
 import { Scenario } from './scenario';
 import { openBench } from './run';
-import { BASELINE, parseVariant, VARIANTS, type Variant } from './variants';
+import { BASELINE, parseVariant, ROAD_VARIANTS, VARIANTS, type Variant } from './variants';
 
 const args = process.argv.slice(2);
 const flag = (name: string): string[] => args.flatMap((a, i) => (a === `--${name}` ? [args[i + 1]!] : []));
@@ -19,7 +23,15 @@ const file =
   new URL('./scenarios/invented-month.json', import.meta.url).pathname;
 const seeds = Number(flag('seeds')[0] ?? 3);
 const firstSeed = Number(flag('first-seed')[0] ?? 1);
-const variants: Variant[] = [...VARIANTS, ...flag('variant').map(parseVariant)];
+const [roads] = flag('roads');
+const only = flag('only')[0]?.split(',');
+const variants: Variant[] = [
+  ...VARIANTS,
+  ...(roads ? ROAD_VARIANTS : []),
+  ...flag('variant').map(parseVariant),
+].filter((variant) => !only || only.includes(variant.name));
+for (const name of only ?? [])
+  if (!variants.some((variant) => variant.name === name)) throw new Error(`no variant is named ${name}`);
 
 const [mergeInto] = flag('merge');
 if (mergeInto) {
@@ -35,16 +47,18 @@ if (mergeInto) {
 
 const played: Record<string, Array<{ seed: number; scores: Scores }>> = {};
 const scenario = Scenario.parse(JSON.parse(readFileSync(file, 'utf8')));
-const bench = await openBench();
+const bench = await openBench({ roads });
 try {
   for (const variant of variants.length ? variants : [BASELINE]) {
     for (let seed = firstSeed; seed < firstSeed + seeds; seed += 1) {
-      const { scores, outcome } = await bench.play(scenario, seed, variant);
+      const { scores, outcome, roadTableAsks } = await bench.play(scenario, seed, variant);
       console.log(
         JSON.stringify({
           scenario: scenario.name,
           variant: variant.name,
           seed,
+          scoredOn: roads ? 'road table' : 'estimate',
+          roadTableAsks,
           scores,
           problems: outcome.problems,
         }),
@@ -52,6 +66,10 @@ try {
       (played[variant.name] ??= []).push({ seed, scores });
       const unexpected = outcome.problems.filter((problem) => !flexRefreshFailed(problem));
       if (unexpected.length) throw new Error(`problems (seed ${seed}): ${unexpected.join('; ')}`);
+      // As built never asks the road table, whatever HANDY_OSRM_URL names (packages/orchestration/src/travel.ts).
+      const strategy = variant.settings['allocation.strategy'] ?? 'as_built';
+      if (variant.roads && strategy === 'as_built' && roadTableAsks > 0)
+        throw new Error(`${variant.name} asked the road table ${roadTableAsks} times (seed ${seed})`);
     }
     writeScorecard();
   }

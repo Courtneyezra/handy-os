@@ -2,36 +2,51 @@
 import type { SeededBusiness, TestDatabase } from '@handy-os/db/testing';
 import { createTestDatabase, seedTestBusinesses, snapshotTestDatabase } from '@handy-os/db/testing';
 import { scenarioClock } from './clock';
-import { benchDrive, playMonth } from './play';
+import { playMonth } from './play';
+import { benchDrives, withRoadTable } from './road-table';
 import { drawMonth, type Scenario } from './scenario';
 import { score, type Outcome, type Scores } from './score';
 import type { Variant } from './variants';
 
 export interface Bench {
-  play(scenario: Scenario, seed: number, variant: Variant): Promise<{ outcome: Outcome; scores: Scores }>;
+  /** `roadTableAsks` counts the requests the app sent the road table while the month played. */
+  play(
+    scenario: Scenario,
+    seed: number,
+    variant: Variant,
+  ): Promise<{ outcome: Outcome; scores: Scores; roadTableAsks: number }>;
   close(): Promise<void>;
 }
 
-export async function openBench(): Promise<Bench> {
+/** `roads` is our own road table's address (`--roads`): every month is then scored on its road times. */
+export async function openBench(options: { roads?: string } = {}): Promise<Bench> {
   const t: TestDatabase = await createTestDatabase();
   const business: SeededBusiness = (await seedTestBusinesses(t.db)).first;
   const reset = await snapshotTestDatabase(t);
   return {
     async play(scenario, seed, variant) {
+      if (variant.roads && !options.roads)
+        throw new Error(`${variant.name} books with a road table: name one with --roads`);
       await reset();
       const month = drawMonth(scenario, seed);
+      // Under as_built the app books with the estimate whatever table is named (packages/orchestration/src/travel.ts),
+      // so only a road variant with a packer strategy believes the table; the asks counted below check it.
+      const strategy = variant.settings['allocation.strategy'] ?? 'as_built';
+      const drives = benchDrives(options.roads, variant.roads === true && strategy !== 'as_built');
       const clock = scenarioClock(new Date(`${scenario.start}T06:00:00Z`));
-      let outcome: Outcome;
+      let played: { result: Outcome; asks: number };
       try {
-        outcome = await playMonth({ t, business, month, variant, clock });
+        played = await withRoadTable(variant.roads ? options.roads : undefined, () =>
+          playMonth({ t, business, month, variant, clock, drives }),
+        );
       } finally {
         clock.restore();
       }
-      const drive = await benchDrive([
-        ...Object.values(outcome.homes),
-        ...outcome.visits.map((visit) => visit.place),
-      ]);
-      return { outcome, scores: score(outcome, scenario, drive) };
+      const outcome = played.result;
+      const places = [...Object.values(outcome.homes), ...outcome.visits.map((visit) => visit.place)];
+      const planned = await drives.planned(places);
+      const real = await drives.real(places);
+      return { outcome, scores: score(outcome, scenario, { planned, real }), roadTableAsks: played.asks };
     },
     close: () => t.close(),
   };

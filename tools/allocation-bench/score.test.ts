@@ -37,7 +37,7 @@ it('scores a Monday of two jobs worked by hand', () => {
     readouts: {},
   };
   // Every leg is 10 minutes; at 1.3 only the 08:50 leg to the first job falls in the 07:30-09:30 peak.
-  const scores = score(outcome, { start: '2027-03-01', weeks: 4 }, () => 10);
+  const scores = score(outcome, { start: '2027-03-01', weeks: 4 }, { planned: () => 10, real: () => 10 });
   expect(scores.poundsPerHandymanDay).toBe(210);
   expect(scores.daysToFirstDate).toBe(3);
   expect(scores.loneVisits).toBe(0);
@@ -67,9 +67,44 @@ it('counts a gap fill unsafe when the day it joins runs on past the part told an
     homes: { Ash: home },
     readouts: {},
   };
-  const scores = score(outcome, { start: '2027-03-01', weeks: 4 }, () => 10);
+  const scores = score(outcome, { start: '2027-03-01', weeks: 4 }, { planned: () => 10, real: () => 10 });
   expect(scores.unsafeGapFills).toBe(1);
   expect(scores.gapsFilled).toBe(1);
   // Both jobs finish the day after the part told closed: job 1 is the one a customer waits for.
   expect(scores.paidPromisesBroken).toBe(1);
+});
+
+// Intent (the road-times step, STRATEGY.md booking engine step 6): a run on the road table is scored
+// on its road times, not the straight line. The day is believed on the drive it was booked with and
+// driven on the real one.
+it('drives a day believed at ten-minute legs on its forty-minute roads: both visits late and untold', () => {
+  const outcome: Outcome = {
+    enquiries: 2,
+    booked: 2,
+    nobodyCouldTake: [],
+    heldForBen: [],
+    noDayInWindow: 0,
+    paidWithoutHandyman: 0,
+    daysToFirstDate: [],
+    movedAfterSickness: 0,
+    movedByCustomer: 0,
+    handedBackLate: 0,
+    problems: [],
+    unplacedJobs: [],
+    changes: noChanges(),
+    visits: [visit('am', 0, 12_000), visit('am', 1, 9_000)],
+    homes: { Ash: home },
+    readouts: {},
+  };
+  // Believed: leave 08:50, at job 0 09:00 to 10:00, at job 1 10:10. Really: job 0 at 09:30 (30 late)
+  // to 10:30, job 1 at 11:10 (60 late), home at 12:50: 120 minutes driven for two jobs.
+  const roads = score(outcome, { start: '2027-03-01', weeks: 4 }, { planned: () => 10, real: () => 40 });
+  expect(roads.lateUnannounced).toBe(2);
+  expect(roads['driveMinutesPerJob@1']).toBe(60);
+  // At 1.3 only the 08:50 leg is in the morning peak: 52 + 40 + 40 = 132 for two jobs.
+  expect(roads['driveMinutesPerJob@1.3']).toBe(66);
+  expect(roads['lateArrivals@1.6']).toBe(0);
+  const believed = score(outcome, { start: '2027-03-01', weeks: 4 }, { planned: () => 10, real: () => 10 });
+  expect(believed.lateUnannounced).toBe(0);
+  expect(believed['driveMinutesPerJob@1']).toBe(15);
 });
