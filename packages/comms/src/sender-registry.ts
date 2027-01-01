@@ -310,8 +310,8 @@ export const SENDER_REGISTRY = {
   },
   /**
    * The team skill's line to a handyman: the ask for a paper that has ended or is about to, and the
-   * feedback on his last jobs. Fixed words, sent only inside his open WhatsApp window, and never
-   * a price, pay or a promise of work.
+   * feedback on his last jobs. Fixed words: free text inside his open WhatsApp window, and outside it
+   * only as their approved template. Never a price, pay or a promise of work.
    */
   'system.team': {
     what: 'a fixed line to a handyman asking for a paper that is ending, or giving feedback on his last jobs, never pay or a promise of work',
