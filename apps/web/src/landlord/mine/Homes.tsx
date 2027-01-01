@@ -33,6 +33,15 @@ const timeWords = (iso: string) =>
     timeZone: 'Europe/London',
   });
 
+/** The one line a home's page opens with, made only from what the existing read holds. */
+export const summaryWords = (home: MyHome): string =>
+  [
+    home.tenants.length ? home.tenants.map((tenant) => tenant.name).join(', ') : 'Empty',
+    openWords(home),
+    papersLine(home.papers).words,
+    `${money(home.yearPence)} paid for repairs this year`,
+  ].join(' · ');
+
 export const homePath = (propertyId: string) => `/my-homes/homes/${propertyId}`;
 
 function HomeRow({ home, added }: { home: MyHome; added: boolean }) {
@@ -80,8 +89,8 @@ export function HomePage({ view, propertyId }: { view: MyLandlordView; propertyI
         <h1>
           <Address address={home.address} />
         </h1>
+        <p className="hs-mine-summary">{summaryWords(home)}</p>
         {home.ownerName && <p className="hs-mine-sub">Owner: {home.ownerName}</p>}
-        {home.tenants.length === 0 && <p className="hs-mine-sub">Empty</p>}
         {home.tenants.map((tenant, index) => (
           <p key={index} className="hs-mine-sub">
             {tenant.name}
@@ -127,17 +136,13 @@ export function HomePage({ view, propertyId }: { view: MyLandlordView; propertyI
           view={{ ...view.recap, homes: view.recap.homes.filter((item) => item.propertyId === propertyId) }}
         />
       )}
-      <section aria-label="Home visits here" className="hs-stack">
-        {visit?.last && <VisitRecapCard checks={visit.last.checks} />}
-        <h2>Home visits</h2>
-        {!visit ? (
-          <p className="hs-mine-sub">Visits are part of the landlord plan. Add this home under Plan.</p>
-        ) : asked && !visit.last ? (
-          <p className="hs-mine-sub">No visits yet.</p>
-        ) : (
+      {visit && (visit.last || !asked) && (
+        <section aria-label="Home visits here" className="hs-stack">
+          {visit.last && <VisitRecapCard checks={visit.last.checks} />}
+          <h2>Home visits</h2>
           <Visit visit={asked ? { ...visit, open: null } : visit} book={book} />
-        )}
-      </section>
+        </section>
+      )}
       <section aria-label="Papers" className="hs-stack">
         <h2>Papers</h2>
         {home.papers.length ? (
@@ -156,7 +161,13 @@ export function HomePage({ view, propertyId }: { view: MyLandlordView; propertyI
                       </span>
                     )}
                   </span>
-                  <Chip tone={paper.due ? 'a' : 'g'}>{paper.due ? 'Due soon' : 'In date'}</Chip>
+                  {paper.due ? (
+                    <Chip tone="a" className="hs-chip-warn">
+                      Due soon
+                    </Chip>
+                  ) : (
+                    <Chip tone="g">In date</Chip>
+                  )}
                 </li>
               ))}
             </ul>
@@ -167,7 +178,12 @@ export function HomePage({ view, propertyId }: { view: MyLandlordView; propertyI
       </section>
       <section aria-label="Rental database" className="hs-stack">
         <h2>Rental database</h2>
-        <RentalPanel home={home} />
+        <Card>
+          <details className="hs-mine-fold">
+            <summary>{home.rental ? 'Answers ready to copy' : 'Part of the landlord plan'}</summary>
+            <RentalPanel home={home} />
+          </details>
+        </Card>
       </section>
       <section aria-label="Home file" className="hs-stack">
         <h2>Home file</h2>

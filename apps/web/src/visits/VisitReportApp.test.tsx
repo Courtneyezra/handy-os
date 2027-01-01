@@ -65,3 +65,19 @@ describe('a visit report with a clip and the tenant’s upkeep', () => {
     expect(screen.queryByText(/Upkeep/)).not.toBeInTheDocument();
   });
 });
+
+/** The captain's pick 6 of the landlord-pages review: a fault on the report is amber, not black. */
+describe('a check that needs work on the visit report', () => {
+  it('wears the warning chip, and a good check does not', async () => {
+    const view = report(null);
+    open({
+      ...view,
+      checks: [
+        { ...view.checks[0]!, video: null },
+        { kind: 'room', name: 'Bathroom', state: 'needs_work', note: '', photos: [], video: null },
+      ],
+    });
+    expect(await screen.findByText('Needs work')).toHaveClass('hs-chip-a', 'hs-chip-warn');
+    expect(screen.getByText('Good')).not.toHaveClass('hs-chip-warn');
+  });
+});
