@@ -5,6 +5,7 @@
  */
 import type { LatLng } from '@handy-os/scheduling';
 import { PEAKS, SLOT_HOURS, walkDay, type Drive, type WalkSlot } from './day-walk';
+import type { MoneyReadout } from './readout';
 import { addDays, weekdayOf } from './scenario';
 
 export const DAY_AIM_PENCE = 20_000;
@@ -149,6 +150,8 @@ export interface Outcome {
   changes: DayChanges;
   visits: Visit[];
   homes: Record<string, LatLng>;
+  /** Each placed job's money at the end, by its index: what the customer settled and its live agreed pay. */
+  readouts: Record<number, MoneyReadout>;
 }
 
 /** The known route-band floor failure is a real worker outcome, not a playback refusal. */

@@ -30,7 +30,24 @@ switching an event on never moves another's draw.
 | Ben moves                      | a share of bookings                                        | Ben asks for a day move through the desk, or puts the job back on the Feed for another handyman. The customer confirms a new day.                                                                                                                                                                                                                                                       |
 | Ben cancels                    | a share of booked jobs, before the work starts             | Through the desk's cancel route: day freed, paid money refunded                                                                                                                                                                                                                                                                                                                         |
 
-Listed-job cases worked out by hand are in `day-changes.test.ts` and `new-cases.test.ts`.
+Listed-job cases worked out by hand are in `day-changes.test.ts`, `new-cases.test.ts` and `money-cases.test.ts`.
+A listed job may also file a reimbursable receipt on its first quote line once booked (`receipt`), or leave
+an unpaid checkout on the last other day offered before paying for its own (`abandonsEarlier`).
+
+## Money readout
+
+Each placed job's money is read after play and the worker's queue have drained (`readout.ts`): what the
+customer settled (the paid checkout's lines, and the route band its own `quote.date_route_chosen` event
+recorded) and the job's live agreed pay, read only through money's `liveAgreedPayOf`. The bench never
+queries an agreed pay row, so a released lead's row is never counted. Each readout is kept in the outcome
+by job index.
+
+Visit pay is the live agreed total (labour, route band and welcome gift), and premium is the live route
+band, each pro-rated by minutes and days as the visit before. Extra visits take the same share of the total.
+Before this, visit pay came from the quote's guide pay and premium from the version's latest band, so a
+redrafted quote or a checkout that charged another band was scored from a figure the handyman never agreed to.
+The baselines were re-recorded on the new reading (see Baseline), and the parity guard (`parity.test.ts`, against its
+golden played on main) passes with the charge off.
 
 ## Scores added for the booking engine
 
@@ -74,9 +91,16 @@ ratios, and include all cases, not only the cases the step changed. A miss remai
 
 ## Baseline
 
-`baselines/as_built/` holds 20 seeds of the quiet and the busy month under `as_built`. Rerun with
-`pnpm bench:allocation tools/allocation-bench/scenarios/busy-month.json --seeds 20 --scorecard tools/allocation-bench/baselines/as_built/busy-month.json` (and the same for quiet).
+`baselines/as_built/` holds the `as_built` variant of the quiet and the busy month, at three seeds each. Rerun with
+`pnpm bench:allocation tools/allocation-bench/scenarios/busy-month.json --seeds 3 --scorecard tools/allocation-bench/baselines/as_built/busy-month.json` (and the same for quiet). The quiet file also holds the other variants; the busy file holds `as_built` only.
 A later variant's result is read against these files' `mean` and `total`.
+
+Both files were re-recorded when visit pay and premium moved to the money readout (see above). They went from 20 seeds to 3,
+because 20 seeds take hours in the shared heavy-run queue. Means, the old 20-seed baseline against the new 3-seed one:
+busy month pay per handyman day 130.70 to 125.77, premium 99.20 to 150.03, lowest weekly pay 233.19 to 288.97;
+quiet month pay per handyman day 89.13 to 85.47, premium 51.27 to 38.90. An earlier version of this note said the busy
+month's pay and premium did not change; that was wrong. The cause of the premium change is not isolated yet: three seeds
+do not separate the reading change from sampling. A 20-seed rerun is owed before a variant is judged against these files.
 
 A redrafted short job can hit the existing route-band contribution-floor failure in its queued
 flexible-day refresh; HAO-1282 owns the fix. The bench records the failure in `flexRefreshFailures` and prints

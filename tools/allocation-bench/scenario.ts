@@ -70,6 +70,12 @@ const ListedJob = z.strictObject({
   /** Customer wrote shortly before a same-day illness. */
   sickRecentMessage: z.boolean().optional(),
   foundWork: z.object({ minutes: z.number().int().positive(), answer: z.enum(['yes', 'no']) }).optional(),
+  /** Opens a checkout on the dearest other day and leaves it unpaid, before paying the day she chose. */
+  abandonsEarlier: z.boolean().default(false),
+  /** The handyman files a reimbursable receipt on the job's first quote line once it is booked. */
+  receipt: z.object({ pence: z.number().int().positive() }).optional(),
+  /** The desk places a lead on the job before the customer pays, with the first handyman in the scenario. */
+  deskLeadFirst: z.boolean().default(false),
 });
 
 export const Scenario = z.strictObject({
@@ -192,6 +198,9 @@ export interface PlayedJob {
   benMoveTo: 'day' | 'handyman';
   sickRecentMessage: boolean;
   foundWork: { minutes: number; answer: 'yes' | 'no' } | null;
+  abandonsEarlier: boolean;
+  receipt: { pence: number } | null;
+  deskLeadFirst: boolean;
 }
 
 export interface Month {
@@ -360,6 +369,9 @@ export function drawMonth(scenario: Scenario, seed: number): Month {
       // A generator of its own, so a month drawn before this trait existed is drawn the same.
       redrafted:
         job.redrafted ?? draws(scenario.name, seed, 'redrafted', index)() < scenario.customers.redraftedShare,
+      abandonsEarlier: job.abandonsEarlier ?? false,
+      receipt: job.receipt ?? null,
+      deskLeadFirst: job.deskLeadFirst ?? false,
     };
   });
   const sick = new Map(

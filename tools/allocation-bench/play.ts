@@ -32,21 +32,14 @@ import {
   recordFoundPrice,
   estimateTravelTime,
   memoryObjectStore,
+  assignLead,
   nobodyEligible,
   quoteAgentTools,
   readQuoteAgentJob,
   setContractorProfile,
   vetHandyman,
 } from '@handy-os/orchestration';
-import {
-  createQuoteLink,
-  dateRoutePayPence,
-  draftAgentQuote,
-  guideRangeOf,
-  judgeInstantPrice,
-  loadQuoteVersion,
-  type FlexDays,
-} from '@handy-os/quoting';
+import { createQuoteLink, draftAgentQuote, judgeInstantPrice, type FlexDays } from '@handy-os/quoting';
 import {
   extraVisitsOfJob,
   jobNeeds,
@@ -60,6 +53,7 @@ import {
 import { createWorker, queueHandlers } from '@handy-os/worker';
 import { BENCH_DISTRICTS } from '../bench/postcodes';
 import type { ScenarioClock } from './clock';
+import { moneyReadout } from './readout';
 import { addDays, draws, weekdayOf, type Month, type PlayedJob } from './scenario';
 import { SLOT_HOURS, walkDay, type WalkVisit } from './day-walk';
 import { LATE_REPORT_MINUTES, noChanges, type Cause, type Outcome, type Visit } from './score';
@@ -134,6 +128,7 @@ export async function playMonth(input: {
     changes: noChanges(),
     visits: [],
     homes: {},
+    readouts: {},
   };
   const { changes } = outcome;
   /** Jobs Ben cancelled, which are neither placed nor unplaced at the end. */
@@ -570,6 +565,20 @@ export async function playMonth(input: {
     const flexible = job.books === 'let_us_pick' && picks.instant?.flexible;
     const chosen = days[0];
     if (!flexible && !chosen) return void (outcome.noDayInWindow += 1);
+    // A checkout left unpaid on another day: the last day offered, which is not the one she pays for.
+    if (job.abandonsEarlier && !flexible && days.length > 1) {
+      const other = days[days.length - 1]!;
+      const left = await page(token, 'bookInstant', {
+        paymentOption: 'deposit_then_balance',
+        ...(tier ? { tier: 'pick_a_day' } : {}),
+        day: other.day,
+        slot: other.slots[0],
+      });
+      if (!left.ok) return refused('abandoned booking', left);
+      // She leaves the payment in progress, as the page's cancel says, and chooses again.
+      const dropped = await page(token, 'cancel', {});
+      if (!dropped.ok) return refused('cancel payment', dropped);
+    }
     const started = await page(token, 'bookInstant', {
       paymentOption: 'deposit_then_balance',
       ...(flexible
@@ -577,6 +586,13 @@ export async function playMonth(input: {
         : { ...(tier ? { tier: 'pick_a_day' } : {}), day: chosen!.day, slot: chosen!.slots[0] }),
     });
     if (!started.ok) return refused('booking', started);
+    // The desk takes the lead while the checkout is open and before she pays.
+    if (job.deskLeadFirst) {
+      const holder = handymen.get(scenario.handymen[0]!.name)!;
+      await scoped((scope) =>
+        assignLead(scope, { jobId, contractorPartyId: holder, by: BENCH }, new Date(now)),
+      );
+    }
     return pay(job, jobId, token, started);
   }
 
@@ -602,9 +618,55 @@ export async function playMonth(input: {
     booked.set(jobId, entry);
     if (job.ask !== 'normal') changes.sameDaySold += 1;
     await runClocks(now);
+    if (job.receipt) await receiptOn(jobId, job.receipt.pence);
     entry.minutes = (await scoped((scope) => jobNeeds(scope, jobId))).minutes;
     await afterBooking(jobId);
     watchFeed(jobId);
+  }
+
+  /** The handyman who holds the job uploads a receipt for a material on its first quote line, for Ben to repay. */
+  async function receiptOn(jobId: string, pence: number): Promise<void> {
+    const holder = await leadOf(jobId);
+    if (!holder) return void outcome.problems.push(`a receipt was due on job ${jobId} with no lead`);
+    const bytes = Buffer.from(`invented receipt for ${jobId}`);
+    const sha256 = createHash('sha256').update(bytes).digest('hex');
+    const contentType = 'image/jpeg';
+    const upload = await asHandyman(
+      holder,
+      'jobFileUpload',
+      { jobId },
+      {
+        kind: 'receipt',
+        contentType,
+        byteLength: bytes.byteLength,
+        sha256,
+      },
+    );
+    if (!upload.ok) return refused('receipt upload', upload);
+    const prepared = (await upload.json()) as { documentId: string; uploadUrl?: string };
+    if (prepared.uploadUrl) {
+      const put = await app.request(prepared.uploadUrl, {
+        method: 'PUT',
+        headers: { 'content-type': contentType },
+        body: bytes,
+      });
+      if (!put.ok) return refused('receipt bytes', put);
+    }
+    const stored = await asHandyman(holder, 'jobFileStored', { jobId, documentId: prepared.documentId }, {});
+    if (!stored.ok) return refused('receipt stored', stored);
+    const filed = await asHandyman(
+      holder,
+      'jobReceipt',
+      { jobId },
+      {
+        name: 'invented materials',
+        quantity: 1,
+        receiptUnitPence: pence,
+        documentId: prepared.documentId,
+        lineKey: 'line_1',
+      },
+    );
+    if (!filed.ok) return refused('receipt', filed);
   }
 
   // ------------------------------------------------------------ what goes wrong, and the Feed
@@ -1295,17 +1357,18 @@ export async function playMonth(input: {
       outcome.unplacedJobs.push(job.index);
       continue;
     }
-    const { guide, needs, version, extras } = await scoped(async (scope) => {
-      const guide = await guideRangeOf(scope, jobId);
-      return {
-        guide,
-        needs: await jobNeeds(scope, jobId),
-        extras: await extraVisitsOfJob(scope, jobId),
-        version: guide && (await loadQuoteVersion(scope, guide.versionId)),
-      };
-    });
-    // His pay already holds the route band the booking charged, net of its VAT (`payOf`).
-    const premiumPence = version ? dateRoutePayPence(version.pricing) : 0;
+    const { money, needs, extras } = await scoped(async (scope) => ({
+      money: await moneyReadout(scope, jobId),
+      needs: await jobNeeds(scope, jobId),
+      extras: await extraVisitsOfJob(scope, jobId),
+    }));
+    outcome.readouts[job.index] = money;
+    // The live agreed pay holds the route band the booking charged, net of its VAT, and the gift.
+    const agreed = money.agreed;
+    if (!agreed) {
+      outcome.problems.push(`job ${job.index} is booked with no live agreed pay`);
+      continue;
+    }
     const dates = (booking.days as Array<string | Date>).map((d) =>
       typeof d === 'string' ? d.slice(0, 10) : d.toISOString().slice(0, 10),
     );
@@ -1320,8 +1383,8 @@ export async function playMonth(input: {
         minutes: mainMinutes / dates.length,
         overrun: job.overrun,
         counterDelay: job.counterDelay,
-        payPence: Math.round((guide!.handyPayPence * mainMinutes) / needs.minutes / dates.length),
-        premiumPence: Math.round(premiumPence / dates.length),
+        payPence: Math.round((agreed.totalPence * mainMinutes) / needs.minutes / dates.length),
+        premiumPence: Math.round(agreed.routeBandPence / dates.length),
         jobIndex: job.index,
       });
     for (const extra of extras) {
@@ -1336,7 +1399,7 @@ export async function playMonth(input: {
           minutes: extra.minutes / extra.days.length,
           overrun: 1,
           counterDelay: 0,
-          payPence: Math.round((guide!.handyPayPence * extra.minutes) / needs.minutes / extra.days.length),
+          payPence: Math.round((agreed.totalPence * extra.minutes) / needs.minutes / extra.days.length),
           premiumPence: 0,
           jobIndex: job.index,
         });
