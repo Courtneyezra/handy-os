@@ -315,15 +315,20 @@ export function contributionBasis(context: EconomicsContext, choice: EconomicsCh
   const plan = paid ? null : paymentPlan(choice.chargedLines, choice.paymentOption, choice.terms);
   const chargedLines = paid ? [...choice.chargedLines, ...paid.feeLines] : plan!.lines;
   const total = chargedLines.reduce((sum, line) => sum + line.grossPence, 0);
+  const receivedPence = paid ? paid.receiptsPence.reduce((sum, amount) => sum + amount, 0) : 0;
   const chargesPence = (
     paid
-      ? [
-          ...paid.receiptsPence,
-          Math.max(0, total - paid.receiptsPence.reduce((sum, amount) => sum + amount, 0)),
-        ]
+      ? [...paid.receiptsPence, Math.max(0, total - receivedPence)]
       : [plan!.dueOnAcceptancePence, plan!.balancePence]
   ).filter((n) => n > 0);
-  const sales = contributionSales(chargedLines, context.accounting, chargesPence);
+  // Paid more than the lines now come to (work taken off a paid job): the difference is the
+  // customer's to have back, so VAT is due only on what is kept, taken off the latest receipts
+  // first. The provider keeps its fee on every payment it took, so fees stay on `chargesPence`.
+  const sales = contributionSales(
+    chargedLines,
+    context.accounting,
+    receivedPence > total ? keptOf(chargesPence, total) : chargesPence,
+  );
   const { providerFeesPence, reservePence } = contributionAllowances({
     chargesPence,
     netSalesPence: sales.netSalesPence,
@@ -402,6 +407,18 @@ export function contributionBasis(context: EconomicsContext, choice: EconomicsCh
     chargesPence,
   };
 }
+/** The charges, in order, up to `totalPence`: what is kept of them when more than that was taken. */
+function keptOf(chargesPence: readonly number[], totalPence: number): number[] {
+  let left = totalPence;
+  return chargesPence
+    .map((charge) => {
+      const kept = Math.min(charge, left);
+      left -= kept;
+      return kept;
+    })
+    .filter((n) => n > 0);
+}
+
 /** What a `quoting.contribution` span says of a check: the quote it is for and the check's result. */
 function contributionMetadata(context: EconomicsContext, basis: ContributionBasis) {
   return {

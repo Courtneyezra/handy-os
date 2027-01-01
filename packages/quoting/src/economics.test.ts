@@ -142,6 +142,35 @@ describe('final quote economics', () => {
     expect(settled.base.costs.providerFeesPence).toBe(265);
   });
 
+  it('owes VAT only on what is kept when more was paid than a revision comes to, and keeps every receipt’s fee', async () => {
+    const paidInvoice = {
+      paymentOption: 'deposit_then_balance' as const,
+      receiptsPence: [3000, 12_000],
+      feeLines: [],
+    };
+    const revised = [{ ...lines[0]!, labourPence: 10_000, vatRateBps: 2000 }];
+    const flatRate = { scheme: 'flat_rate' as const, flatRateBps: 1650 };
+    const result = await prepareEconomics(
+      { ...context, accounting: flatRate, paidInvoice },
+      revised,
+      null,
+      paymentTermsOf(30, 5),
+      false,
+    );
+    expect(result.base).toMatchObject({
+      grossPence: 10_000,
+      vatDuePence: 1650,
+      netSalesPence: 8350,
+      chargesPence: [3000, 12_000],
+      costs: { providerFeesPence: 265 },
+    });
+    const unregistered = contributionBasis(
+      { ...context, paidInvoice },
+      { ...choice(10_000), costLines: lines },
+    );
+    expect(unregistered).toMatchObject({ grossPence: 10_000, vatDuePence: 0, netSalesPence: 10_000 });
+  });
+
   it('counts contractor receipts once, adds catalogued materials once, and never discounts his agreed pay', () => {
     const costLines = [
       {
