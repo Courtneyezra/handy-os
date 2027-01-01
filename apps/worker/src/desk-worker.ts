@@ -129,6 +129,12 @@ export interface DeskWorkerDeps {
    */
   caseRouter?: boolean;
   /**
+   * Whether the desk's first reply in a new chat ends with the way to refuse quote reminders
+   * (HAO-1956). The production worker switches it on; a test about anything else leaves it off so its
+   * first reply stays the one message it asserts.
+   */
+  reminderOffer?: boolean;
+  /**
    * The lead agent (WP3; ./lead-agent.ts) answers each customer turn past the desk's deterministic
    * stops, in place of the desk's own lanes and composer. The production worker switches it on.
    */
@@ -482,7 +488,7 @@ export function deskFor(db: Database, context: BusinessContext, deps: DeskWorker
         held: false,
         by: null,
       },
-    reminderOffer: reminderOfferPort(db, context),
+    ...(deps.reminderOffer ? { reminderOffer: reminderOfferPort(db, context) } : {}),
     readCommunication: (_file, turn) =>
       withBusiness(db, context, async (scope) => {
         const sources = await scope.tx
@@ -736,6 +742,7 @@ export async function workDeskQueue(
             // A bare hello is the customer's first reply from the desk like any other (HAO-1956): it
             // carries the reminder opt-out, as no emergency, complaint or escalation answer does.
             const offer =
+              deps.reminderOffer === true &&
               !emergencyReply &&
               kind === 'greeting' &&
               (await withBusiness(db, context, (scope) => reminderOfferDue(scope, partyId)));

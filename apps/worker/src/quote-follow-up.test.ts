@@ -99,10 +99,12 @@ const DAY = 24 * HOUR;
 let t: TestDatabase;
 let business: SeededBusiness;
 let providers: FakeProviders;
+let offerProviders: FakeProviders;
 beforeAll(async () => {
   t = await createTestDatabase();
   business = (await seedTestBusinesses(t.db)).first;
   providers = createFakeProviders();
+  offerProviders = createFakeProviders('offer');
 });
 afterAll(() => t.close());
 
@@ -288,7 +290,8 @@ async function approvedQuote(customerPartyId: string, minutes = 60, offered = tr
  * through the gate as it goes: the record that they were shown it is the sent message itself.
  */
 async function offerRefusalTo(partyId: string) {
-  // On the channel they wrote on, a minute before the quote, through providers of its own so the
+  // On the channel they wrote on, a minute before the quote, through providers of their own (their
+  // own delivery ids, which the table keeps unique) so the
   // follow-ups' own sends stay the only ones the tests count.
   const [wrote] = await t.admin<{ channel: 'whatsapp' | 'sms' | 'email' }>(
     `select turn.channel from turns turn join conversations c on c.business_id=turn.business_id and c.id=turn.conversation_id
@@ -309,7 +312,7 @@ async function offerRefusalTo(partyId: string) {
       preparedThrough: await withBusiness(t.db, business, (scope) => customerInputSequence(scope, partyId)),
       idempotencyKey: `test:offer:${randomUUID()}`,
     },
-    { providers: createFakeProviders(), now: earlier },
+    { providers: offerProviders, now: earlier },
   );
   if (sent.outcome !== 'sent') throw new Error(`the offer: ${JSON.stringify(sent)}`);
   return sent;

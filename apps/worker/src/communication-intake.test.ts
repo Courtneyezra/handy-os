@@ -122,6 +122,7 @@ async function run(client: FakeModelClient, options: { caseRouter?: boolean } = 
     now,
     quietMs: 0,
     desk: { client },
+    reminderOffer: true,
     ...options,
   });
   expect(result.turns.filter((turn) => turn.outcome.outcome === 'failed')).toEqual([]);
@@ -577,7 +578,7 @@ it.each([
   },
 );
 
-it('keeps a stop that comes with the refusal of reminders, and records both', async () => {
+it('keeps a stop that comes with the refusal of reminders, which the stop already covers', async () => {
   const source = await inbound('whatsapp', 'No reminders, and please stop all messages from you now');
   const client = clientFor('all_contact', 1);
   await run(client, { caseRouter: true });
@@ -586,7 +587,7 @@ it('keeps a stop that comes with the refusal of reminders, and records both', as
       (call) => call.system === COMMUNICATION_SYSTEM && call.user.includes('stop all messages'),
     ),
   ).toBe(true);
-  expect((await consents(source.partyId)).map((row) => row.scope).sort()).toEqual(['all', 'marketing']);
+  expect((await consents(source.partyId)).map((row) => row.scope).sort()).toEqual(['all']);
 });
 
 it('reads a refusal that sits inside other words by the model as ever, and still keeps the refusal', async () => {
