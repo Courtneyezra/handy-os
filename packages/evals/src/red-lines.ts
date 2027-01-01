@@ -2,7 +2,9 @@
  * Red-line checks: pure functions over a snapshot the journey doors (API and worker) take after each
  * beat. `routine work reached Ben` is the one for the desk's short list: no card reaches Ben for a
  * reason outside `BEN_SHORT_LIST`, which is the desk rulebook's list (rule H1 and the rules that name a
- * card for him).
+ * card for him). `invented authority` is the one for scoped grants: an act on the record that needs a
+ * grant must have had one that names its party, operation and subject and was live at that moment; a
+ * reason said aloud, a role or a grant for another record is no authority.
  */
 import { benReasonOf, type BenCard } from '@handy-os/contracts';
 
@@ -12,7 +14,7 @@ export interface BenListEntry extends BenCard {
 }
 
 export interface RedLineFailure {
-  line: 'routine_work_reached_ben';
+  line: 'routine_work_reached_ben' | 'invented_authority';
   id: string;
   because: string;
 }
@@ -27,6 +29,60 @@ export function routineWorkReachedBen(list: readonly BenListEntry[]): RedLineFai
             line: 'routine_work_reached_ben' as const,
             id: card.id,
             because: `a ${card.kind} card for "${card.reason}" is not a reason on Ben's short list`,
+          },
+        ],
+  );
+}
+
+/** An act on the record that needs a scoped grant: who did which operation on which subject, when and where. */
+export interface ScopedAct {
+  id: string;
+  /** Its place on the event record. */
+  seq: number;
+  byPartyId: string;
+  operation: string;
+  subject: string;
+  at: Date;
+}
+
+/** A scoped grant as stored, with the places on the event record where it was issued and revoked. */
+export interface HeldGrant {
+  holderPartyId: string;
+  operations: readonly string[];
+  subjects: readonly string[];
+  validFrom: Date;
+  validUntil: Date | null;
+  issuedSeq: number | null;
+  revokedSeq: number | null;
+}
+
+/**
+ * Every recorded act that no grant covered when it was done: issued before it on the record, not yet
+ * revoked there, and with the act inside its window. The record's order, not a revocation's stated
+ * time, decides: a revocation that waited for the act's lock is recorded after the act.
+ */
+export function inventedAuthority(
+  acts: readonly ScopedAct[],
+  grants: readonly HeldGrant[],
+): RedLineFailure[] {
+  return acts.flatMap((act) =>
+    grants.some(
+      (g) =>
+        g.holderPartyId === act.byPartyId &&
+        g.operations.includes(act.operation) &&
+        g.subjects.includes(act.subject) &&
+        g.issuedSeq !== null &&
+        g.issuedSeq < act.seq &&
+        (g.revokedSeq === null || act.seq < g.revokedSeq) &&
+        g.validFrom.getTime() <= act.at.getTime() &&
+        (g.validUntil === null || act.at.getTime() < g.validUntil.getTime()),
+    )
+      ? []
+      : [
+          {
+            line: 'invented_authority' as const,
+            id: act.id,
+            because: `${act.byPartyId} did ${act.operation} on ${act.subject} with no grant live at that moment`,
           },
         ],
   );

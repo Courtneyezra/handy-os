@@ -549,7 +549,8 @@ closed it, who acknowledged it, and its state: the fields of `ScreenObligation`.
 folded in, not copied: each card that asks something of a person has one commitment (`card:<id>`), opened,
 revised, handed over and closed by the worker's sweep (`sweepCommitments`) after the job-owner sweep, and
 only through `openCommitment`, `holdCommitment`, `acknowledgeCommitment`, `reviseCommitment` and
-`closeCommitment`, each with its typed event. A due time is labelled: `agreed` when somebody promised it
+`closeCommitment`, each with its typed event. `closeCommitment` is not exported from the package: a commitment
+closes only through the writer of the record that closed it, the sweep for a card. A due time is labelled: `agreed` when somebody promised it
 (a booked callback's slot only), `review_target` for the desk's own look-again time on any
 other card, a call task's target included (60 minutes when urgent, a day otherwise), which is never shown or sent as a promise. A missed
 callback's replacement card (it names the booked card it replaces) carries the one commitment (the database's unique `callback_key` names the first booking, so overlapping sweeps make no second one, and the source only moves forward to the replacement), its agreed

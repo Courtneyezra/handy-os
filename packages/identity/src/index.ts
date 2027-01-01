@@ -66,6 +66,15 @@ export {
   type LoginLink,
 } from './logins';
 export { can, PermissionDeniedError, requireCapability, type Principal } from './permissions';
+export {
+  grantScoped,
+  GrantRefusedError,
+  recordedScopedActs,
+  requireGrant,
+  revokeScoped,
+  setScopedGrants,
+  storedGrants,
+} from './grants';
 export { assignRole, loadPrincipal, revokeRole, type RoleChange } from './roles';
 export {
   hasMarketingConsent,
