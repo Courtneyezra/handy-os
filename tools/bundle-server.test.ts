@@ -110,6 +110,18 @@ describe('production bundle', () => {
     expect(worker.stderr).not.toContain('ENOENT');
     expect(worker.stderr).toContain('refusing to start');
 
+    // The migration step, as the pre-deploy command runs it, gets as far as the same boot check. Its
+    // module only runs when it is the script started, and one that never ran would exit 0 and let the
+    // deploy go on unmigrated.
+    const migration = await run([join(out, 'dist', 'migrate.js')], {
+      PATH: process.env.PATH ?? '',
+      HOME: process.env.HOME ?? '/tmp',
+      NODE_ENV: 'production',
+    });
+    expect(migration.code).toBe(1);
+    expect(migration.stderr).toContain('refusing to start');
+    expect(migration.stderr).toContain('DATABASE_URL');
+
     // The operator program, as the image runs it: with no arguments it refuses and prints its usage
     // before it reads the environment; with a command it gets as far as the same boot check.
     const bare = { PATH: process.env.PATH ?? '', HOME: process.env.HOME ?? '/tmp', NODE_ENV: 'production' };
