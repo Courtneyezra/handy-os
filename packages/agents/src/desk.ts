@@ -407,6 +407,11 @@ export interface DeskDeps extends CaseFileDeps {
    * minima over current sourced scope), and the pass is checked again just before the draft is stored.
    */
   quoteReadiness?: boolean;
+  /**
+   * Off by default. On, scoping reads the evidence first and asks one price-bearing question inside
+   * the signed limits (rulebook S16); bounded assumptions carry price and duration unknowns.
+   */
+  evidenceFirstAsks?: boolean;
   finishScopeRead?: (
     file: CaseFile,
     turn: Turn,
@@ -3073,6 +3078,7 @@ export class Desk implements DeskLike {
         // No Service lane answers a question about the business yet, so Scoping reads the reviewed rows.
         {
           knowledgeBase: true,
+          ...(this.deps.evidenceFirstAsks ? { evidenceFirst: true } : {}),
           neutralOpening:
             !gasSafety && !route.fallback && !file.intent && !file.job.type && !turn.media.length,
         },
