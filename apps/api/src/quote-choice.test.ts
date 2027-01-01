@@ -1129,11 +1129,11 @@ describe("Pick a Day's route bands", () => {
   // Intent: acceptance 4, the worked control: a day he already works is charged today's £10 band, no lift, and
   // his live pay is his time plus that band net of its VAT.
   it('charges a worked day its plain band, with no lift, through to his live pay', async () => {
-    const { version, pays } = await bookedWithLoneCharge({
+    const { version, pays } = (await bookedWithLoneCharge({
       floorPence: 15_000,
       days: [{ jobsThatDay: 1, addedDriveMinutes: 14 }],
       pick: 0,
-    });
+    })) as Extract<Awaited<ReturnType<typeof bookedWithLoneCharge>>, { shown: unknown }>;
     const chosen = dateRouteChosenOf(version.pricing)!;
     expect(chosen).toMatchObject({ band: 'worked', bandPence: 1000 });
     expect(chosen.lonePence).toBeUndefined();
@@ -1145,7 +1145,7 @@ describe("Pick a Day's route bands", () => {
   // Intent: acceptance 4, the price-locked control: a date the customer was shown before the charge went on keeps
   // the price it was shown, so no lift reaches checkout or his pay.
   it('keeps the price of a date shown before the charge went on, through to his live pay', async () => {
-    const { version, pays } = await bookedWithLoneCharge({
+    const { version, pays } = (await bookedWithLoneCharge({
       floorPence: 15_000,
       days: [
         { jobsThatDay: 0, addedDriveMinutes: 14 },
@@ -1153,7 +1153,7 @@ describe("Pick a Day's route bands", () => {
       ],
       lockedFirst: true,
       pick: 0,
-    });
+    })) as Extract<Awaited<ReturnType<typeof bookedWithLoneCharge>>, { shown: unknown }>;
     const chosen = dateRouteChosenOf(version.pricing)!;
     expect(chosen).toMatchObject({ band: 'new_day', bandPence: 2000 });
     expect(chosen.lonePence).toBeUndefined();

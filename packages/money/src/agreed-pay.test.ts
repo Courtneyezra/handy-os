@@ -82,7 +82,7 @@ describe('what a version works out for a handyman', () => {
     const gift = {
       skuId: crypto.randomUUID(),
       label: 'Reseal a basin',
-      category: 'silicone_sealant',
+      category: 'silicone_sealant' as const,
       listPricePence: 4_000,
       vatPence: 0,
       minutes: 30,
