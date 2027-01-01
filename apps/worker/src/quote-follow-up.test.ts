@@ -20,6 +20,7 @@ import {
   keepInboundForRetry,
   sendDeskMessage,
   receiveEmail,
+  receiveForm,
   receiveMessage,
   sendMessage,
   setConversationControl,
@@ -201,6 +202,24 @@ async function writesIn(phone: string, body: string, profileName: string | null 
   return arrived;
 }
 
+/** The same customer sends the website's quote form with the reminder box as given. */
+async function fillsForm(phone: string, noReminders: boolean) {
+  const arrived = await receiveForm(
+    t.db,
+    business,
+    {
+      submissionId: randomUUID(),
+      name: 'Alex Example',
+      phone,
+      message: 'Can you also look at my dripping tap?',
+      noReminders,
+    },
+    { now },
+  );
+  if (arrived.outcome !== 'recorded') throw new Error(`the form was ${arrived.outcome}`);
+  return arrived;
+}
+
 /**
  * They write, and the webhook keeps it as it does when storing the turn fails, until `lift`. The
  * kept row's words go once it is taken in, so its status is read by the provider's id.
@@ -315,6 +334,14 @@ async function offerRefusalTo(partyId: string) {
     { providers: offerProviders, now: earlier },
   );
   if (sent.outcome !== 'sent') throw new Error(`the offer: ${JSON.stringify(sent)}`);
+  // Only a delivered message counts as the offer shown.
+  const reported = await deliveryReported(
+    t.db,
+    business,
+    { deliveryId: sent.deliveryId!, status: 'delivered' },
+    { providers: offerProviders, now: earlier },
+  );
+  if (reported.outcome !== 'delivered') throw new Error(`the offer's delivery: ${reported.outcome}`);
   return sent;
 }
 
@@ -578,30 +605,6 @@ describe('a refusal of reminders keeps the first follow-up (HAO-1956)', () => {
     await configureReminder(false);
     expect((await followedUp(customer)).map((row) => row.step)).toEqual(['first']);
     expect(customer.heard().map((m) => m.body)).toEqual([words.unopened('Hi Alex', customer.link)]);
-  });
-
-  // HAO-1956 review: a ticked form box stays on the enquiry, and is still honoured by the reminders.
-  it('stops the second follow-up and the day-3 reminder for a customer whose enquiry form had the box ticked', async () => {
-    const customer = await quotedCustomer();
-    const [asked] = await t.admin<{ id: string }>(
-      `select id from turns where direction = 'inbound' and party_identifier_id in
-         (select id from party_identifiers where party_id = $1)`,
-      [customer.partyId],
-    );
-    await withBusiness(t.db, business, (scope) =>
-      appendEvent(scope, {
-        type: 'enquiry.reminder_choice',
-        actor: systemActor('test'),
-        subjectId: asked!.id,
-        payload: { noReminders: true },
-        idempotencyKey: `test:choice:${asked!.id}`,
-        partyId: customer.partyId,
-      }),
-    );
-    await configureReminder(true);
-    await runUntil(at(customer.day, '12:00', 6));
-    await configureReminder(false);
-    expect((await followedUp(customer)).map((row) => row.step)).toEqual(['first']);
   });
 
   it('is not the same as any other marketing withdrawal, which still ends every follow-up', async () => {
@@ -2537,4 +2540,50 @@ describe('a quoted customer who waited while Ben held the chat', () => {
     },
     JOURNEY_TIMEOUT,
   );
+});
+
+// Last in the file: a form submission leaves a turn on the desk queue that the journeys above must not
+// find unread.
+describe('a form box ticked at the enquiry a quote answered (HAO-1956)', () => {
+  // HAO-1956 review: a ticked form box stays on the enquiry, and is honoured for the quote that enquiry got.
+  it('stops the second follow-up and the day-3 reminder when the form the quote answered had the box ticked', async () => {
+    const day = freshDay();
+    clock = at(day, '09:50').getTime();
+    const phone = mobile();
+    const first = await writesIn(phone, 'Can you fix a dripping tap?');
+    clock += MINUTE;
+    await fillsForm(phone, true);
+    clock = at(day, '10:00').getTime();
+    const quote = await approvedQuote(first.partyId);
+    await deliver(quote);
+    await queuePass();
+    await configureReminder(true);
+    await runUntil(at(day, '12:00', 6));
+    await configureReminder(false);
+    expect((await followedUp({ jobId: quote.jobId })).map((row) => row.step)).toEqual(['first']);
+  });
+
+  // A later enquiry carries its own choice: the quote it got is judged by that one.
+  it('judges a quote by the box on the enquiry it answered, not an earlier ticked one', async () => {
+    const day = freshDay();
+    clock = at(day, '09:40').getTime();
+    const phone = mobile();
+    const first = await writesIn(phone, 'Can you fix a dripping tap?');
+    clock += MINUTE;
+    await fillsForm(phone, true);
+    clock += MINUTE;
+    await fillsForm(phone, false);
+    clock = at(day, '10:00').getTime();
+    const quote = await approvedQuote(first.partyId);
+    await deliver(quote);
+    await queuePass();
+    await configureReminder(true);
+    await runUntil(at(day, '12:00', 6));
+    await configureReminder(false);
+    expect((await followedUp({ jobId: quote.jobId })).map((row) => row.step)).toEqual([
+      'first',
+      'second',
+      'day_three',
+    ]);
+  });
 });

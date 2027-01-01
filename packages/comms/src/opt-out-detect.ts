@@ -16,13 +16,14 @@ export function detectOptOut(text: string | null | undefined): OptOutMatch | nul
  * A refusal of quote reminders ("NO REMINDERS", "No quote reminders", "please don't send me any more
  * reminders", "stop the reminders"), the answer to the line offered when we took the number (HAO-1956).
  * It is a marketing-only opt-out apart from `detectOptOut`'s stop. It is read a sentence or line at a
- * time, so "Don't stop sending reminders" and "thanks for the reminder" refuse nothing, and an email's
- * subject is read apart from its body: a body of "NO REMINDERS" under "Re: Your quote" is a refusal.
+ * time, so "Don't stop sending reminders" and "thanks for the reminder" refuse nothing. An email's
+ * subject is read with its body: "NO REMINDERS" under "Re: Your quote" is a refusal, but not one to
+ * act on unread.
  */
 const REMINDER = String.raw`(?:(?:quote|quotes|any|the|these|those|a|your|further|more|other|future)\s+)*reminders?`;
 const REFUSES_REMINDERS = new RegExp(
   [
-    String.raw`(?:^|\b(?:but|and|so|just|please|thanks|thank you)\s+)no\s+(?:more\s+|further\s+)?${REMINDER}(?:\s+(?:please|thanks|thank you))?$`,
+    String.raw`(?:^|\b(?:but|and|so|just|please|thanks|thank you)\s+)no\s+(?:more\s+|further\s+)?${REMINDER}(?:\s+(?:please|thanks|thank you))?(?=\s|$)`,
     String.raw`\b(?:stop|cancel|end)\s+(?:(?:sending|texting|messaging|emailing)\s+)?(?:me\s+)?${REMINDER}`,
     String.raw`\b(?:stop|cancel)\s+reminding\s+me`,
     String.raw`\b(?:dont|do not|never|no need to)\s+(?:send|text|message|whatsapp|email|give|bother)\s+(?:me\s+)?(?:with\s+)?${REMINDER}`,
@@ -68,11 +69,10 @@ export function reminderRefusalIn(message: {
 }): 'standalone' | 'mixed' | null {
   const body = segmentsOf(message.body);
   const subject = segmentsOf(message.subject);
-  const inBody = body.some(refuses);
-  const inSubject = subject.some(refuses);
-  if (!inBody && !inSubject) return null;
-  const rest = (inBody ? body : subject).filter((segment) => !refusesAlone(segment) && !courtesy(segment));
-  const alone = inBody ? rest.length === 0 : body.every(courtesy);
+  if (!body.some(refuses) && !subject.some(refuses)) return null;
+  // Every segment of the subject and the body must be the refusal or a courtesy: anything else, a
+  // subject line such as "Delete my data" included, is for the model to read.
+  const alone = [...subject, ...body].every((segment) => refusesAlone(segment) || courtesy(segment));
   return alone ? 'standalone' : 'mixed';
 }
 

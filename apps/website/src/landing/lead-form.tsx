@@ -85,10 +85,10 @@ export function LeadForm() {
           headers: { accept: 'application/json', 'content-type': 'application/json' },
           body: JSON.stringify(body),
         });
-      // A route deployed before the box refuses its field with a 422: the enquiry goes again without
-      // it, so a rollout or rollback loses no request, and with no choice on it no reminder follows.
+      // A route deployed before the box refuses its field with a 422. An unticked box asks for nothing,
+      // so the enquiry goes again without it; a ticked one is a refusal, never dropped to send.
       let reply = await post({ ...request, noReminders });
-      if (reply.status === 422) reply = await post(request);
+      if (reply.status === 422 && !noReminders) reply = await post(request);
       if (!reply.ok) throw new Error(String(reply.status));
       setSent(true);
       setNotice({

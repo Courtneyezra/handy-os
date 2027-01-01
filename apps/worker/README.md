@@ -126,7 +126,9 @@ stage has no nudge.
   goes. The first follow-up keeps its service treatment: a refusal of reminders (a marketing opt-out
   marked `reminder.refused`) does not stop it, though any other stop does, and the sender registry's
   `passesReminderRefusal` says so to the gate. `reminder-offer.ts` decides who is offered the line on
-  a first reply.
+  a first reply. A quote form's ticked box (`enquiry.reminder_choice`, saved with the enquiry) holds them back
+  too, for the quote that enquiry got only: `reminderRefusedOnEnquiry` reads the latest choice in the quote's
+  chat as of the quote, so a later enquiry carries its own.
 - A follow-up waits 30 minutes, once, when the customer was on the quote page in the last 30 minutes
   or was sent anything in the last hour. One of the first two more than 12 hours late is dropped; the
   night it waits for the morning does not count.
@@ -166,7 +168,8 @@ proves them. What the record holds about the quote (`follow-up-record.ts`) is re
   escalation as ids and short words). An escalation reaches the desk as `TurnOptions.escalation`.
 
 `PRODUCTION_DESK_FLAGS` in `src/desk-worker.ts` enables `caseRouter` and
-`leadAgent` on `workDeskQueue`. `startWorker`, the V1 door and the live messaging runners spread
+`leadAgent` on `workDeskQueue`; the reminder opt-out offer (`reminderOffer`) is set only by `production.ts`
+(and the tests and the conversations harness that play the production desk), so other runners offer nothing. `startWorker`, the V1 door and the live messaging runners spread
 this shared value. The [agents guide](../../packages/agents/README.md#the-case-router-wp1)
 owns the greeting exception that opens no case, scoping continuation, and escalation replies.
 Proved by `src/case-routing.test.ts`, which covers the

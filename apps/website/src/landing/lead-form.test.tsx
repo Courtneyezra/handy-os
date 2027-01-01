@@ -91,9 +91,9 @@ it.each([false, true])(
   },
 );
 
-// HAO-1956 review: a route deployed before the box refuses its field with a 422, and a customer's
-// request must still arrive, without a choice that would let a reminder follow.
-it('sends the enquiry again without the box when a route deployed earlier refuses the field', async () => {
+// HAO-1956 review: a route deployed before the box refuses its field with a 422. An unticked box asked
+// for nothing, so the request still arrives without it; a ticked one is never dropped to get it through.
+it('sends the enquiry again without the box left unticked when a route deployed earlier refuses the field', async () => {
   const sent: { body: string }[] = [];
   vi.stubGlobal('fetch', (_path: string, init: { body: string }) => {
     sent.push({ body: init.body });
@@ -106,13 +106,29 @@ it('sends the enquiry again without the box when a route deployed earlier refuse
   renderForm();
   const person = userEvent.setup();
   await fillIn(person);
-  await person.click(screen.getByRole('checkbox', { name: "Don't send me reminders about my quote" }));
   await person.click(screen.getByRole('button', { name: 'Request Call Back' }));
   await screen.findByRole('heading', { name: 'Request Received!' });
   expect(sent).toHaveLength(2);
-  expect(JSON.parse(sent[0]!.body).noReminders).toBe(true);
+  expect(JSON.parse(sent[0]!.body).noReminders).toBe(false);
   expect(JSON.parse(sent[1]!.body)).not.toHaveProperty('noReminders');
   expect(JSON.parse(sent[1]!.body).submissionId).toBe(JSON.parse(sent[0]!.body).submissionId);
+});
+
+it('does not send a ticked box’s enquiry without the box when a route deployed earlier refuses the field', async () => {
+  const sent: { body: string }[] = [];
+  vi.stubGlobal('fetch', (_path: string, init: { body: string }) => {
+    sent.push({ body: init.body });
+    return Promise.resolve(Response.json({ error: 'invalid_form' }, { status: 422 }));
+  });
+  renderForm();
+  const person = userEvent.setup();
+  await fillIn(person);
+  await person.click(screen.getByRole('checkbox', { name: "Don't send me reminders about my quote" }));
+  await person.click(screen.getByRole('button', { name: 'Request Call Back' }));
+  await vi.waitFor(() => expect(sent).toHaveLength(1));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(sent).toHaveLength(1);
+  expect(screen.queryByRole('heading', { name: 'Request Received!' })).toBeNull();
 });
 
 it('starts another request with the box unticked, never carrying the last choice over', async () => {

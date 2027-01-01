@@ -85,20 +85,20 @@ const report = (deliveryId: string, status: 'delivered' | 'failed') =>
     { providers, now },
   );
 
-it('counts as offered once the message carrying the line went, and stays so when it is delivered', async () => {
+it('counts as offered only once the message carrying the line is reported delivered', async () => {
   const { partyId } = await newCustomer();
   expect(await offered(partyId)).toBe(false);
   const sent = await sendOffer(partyId);
-  expect(await offered(partyId)).toBe(true);
+  // The provider has taken it; nothing says the customer has it, so no reminder rests on it yet.
+  expect(await offered(partyId)).toBe(false);
   expect(await port().due(partyId)).toBe(false);
   await report(sent.deliveryId!, 'delivered');
   expect(await offered(partyId)).toBe(true);
 });
 
-it('takes the offer back when the provider reports the message failed', async () => {
+it('never counts a message the provider reports failed', async () => {
   const { partyId } = await newCustomer();
   const sent = await sendOffer(partyId);
-  expect(await offered(partyId)).toBe(true);
   await report(sent.deliveryId!, 'failed');
   expect(await offered(partyId)).toBe(false);
 });
