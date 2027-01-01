@@ -167,6 +167,9 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
   // How long a handyman booked straight in by a payment may hand the job back with no bar.
   'picks.hand_back_minutes': value('orchestration'),
   'routing.new_day_cost_minutes': value('orchestration'),
+  // A small job alone on an empty day is offered with a customer charge that lifts the handyman's visit to the floor (HAO-876 Part 2); off until switched on.
+  'routing.lone_visit_charge': flag('orchestration'),
+  'routing.lone_visit_floor_pence': value('orchestration'),
   // The day packer chooses the handyman at every booking step (HAO-876): as_built is today's rules.
   'allocation.strategy': value('orchestration'),
   // Minutes the packer's pick has to himself before the Feed alerts everyone else; 0 alerts all at once.
