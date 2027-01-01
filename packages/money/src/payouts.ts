@@ -344,6 +344,8 @@ export async function completionVouched(scope: BusinessScope, invoiceId: string)
       and(
         eq(events.businessId, scope.businessId),
         eq(events.idempotencyKey, `invoice.completion_vouched:${invoiceId}`),
+        eq(events.type, 'invoice.completion_vouched'),
+        eq(events.subjectId, invoiceId),
       ),
     );
   return Boolean(found);
