@@ -8,6 +8,7 @@ import { once } from 'node:events';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { websiteCampaignKey, websitePageKey } from '@handy-os/contracts';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { startWeb } from '../deploy/railway/web.mjs';
 import { readSiteConfig, useSiteConfig } from '../apps/website/src/config';
@@ -363,6 +364,23 @@ describe('old customer links and forwards', () => {
   ])('forwards %s to %s', async (from, to) => {
     const reply = await site(from);
     expect([reply.status, reply.headers.location]).toEqual([301, to]);
+  });
+
+  // HAO-2068: a search engine held the old addresses as a second copy of the landlord page and a 404.
+  it.each([
+    ['/property-managers', '/landlords'],
+    ['/video-instant', '/video-quote'],
+  ])('forwards the earlier address %s to %s, keeping the query', async (from, to) => {
+    const reply = await site(`${from}?utm_source=x`);
+    expect([reply.status, reply.headers.location]).toEqual([301, `${to}?utm_source=x`]);
+    expect((await site(to)).status, to).toBe(200);
+  });
+
+  it('lands a visitor who arrives through /property-managers with campaign tags where the growth read counts the landlords page and that campaign', async () => {
+    const reply = await site('/property-managers?utm_source=google&utm_medium=cpc&utm_campaign=nottingham');
+    const landing = new URL(reply.headers.location!, `https://${CONFIG.host}`);
+    expect(websitePageKey(landing.pathname)).toBe('landlords');
+    expect(websiteCampaignKey(landing.searchParams.get('utm_campaign'))).toBe('nottingham');
   });
 });
 
