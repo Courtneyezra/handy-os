@@ -100,6 +100,21 @@ inspection. Mark bad saves a case as a plain file in `<folder>/cases`, which a r
 - **No credential** reaches it: the launcher starts every process (page build, server) with a few
   shell variables and the bench settings only (`playgroundEnv`), and the scripted server loads no key file.
 
+## Write as a tenant or a landlord
+
+**New household** puts an invented Handy Property household on the bench's database, through the code a
+golden conversation's `setup.property` uses (`tools/conversations/household.ts`): a landlord with three
+homes (let and on the plan with a saved card; let and off the plan; the landlord's own, no tenant), a tenant
+in each let home and a vetted handyman. The playground's database is its own and in memory, so the household is
+added to it as it stands, and each one takes new numbers from the `+447700900xxx` range and new addresses.
+
+The **Write as** switch above the chat picks a new customer, a tenant (named by home) or the landlord. Each
+keeps its own thread, which holds what that number wrote and what Handy sent it, so the price link a repair
+sends the landlord is in the landlord's thread and not the tenant's. The switch counts what Handy sent the
+other numbers since their thread was last open. Writing needs a live model: the scripted playground builds
+households but answers no free chat. The turn view names the party on each turn and its skill (a tenant's
+scoping reads as scoping with tenant context), and shows the landlord skill's tools with their effects.
+
 ## Mark bad
 
 Each turn card in the journey inspector has Mark bad: it asks what went wrong (required) and what a good

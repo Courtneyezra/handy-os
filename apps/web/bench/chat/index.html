@@ -338,6 +338,23 @@
         font-size: 12px;
         font-weight: 600;
       }
+      .pill.party {
+        background: #e0e7ff;
+        color: #1e3a8a;
+      }
+      .badge {
+        display: inline-block;
+        min-width: 18px;
+        padding: 0 6px;
+        border-radius: 999px;
+        background: #f5a623;
+        color: #1a1a1a;
+        font-size: 11px;
+        text-align: center;
+      }
+      .badge[hidden] {
+        display: none;
+      }
       .pill.none {
         background: #eceff1;
         color: #546e7a;
@@ -620,12 +637,13 @@
           <span class="spend" id="spend">spend …</span>
           <button class="ghost mobile-only" id="toDesk" type="button">Desk ›</button>
         </header>
-        <header style="padding-top: 0">
-          <div class="who">
-            <small>You are customer <b id="me" style="display: inline">…</b></small>
-          </div>
-          <select id="pick" aria-label="Customer identity" style="max-width: 9.5em"></select>
-          <button class="ghost" id="newCustomer" type="button">New customer</button>
+        <header style="padding-top: 0; flex-wrap: wrap">
+          <label class="who">
+            <small>Write as <b id="newCount" class="badge" hidden></b></small>
+            <select id="writeAs" aria-label="Write as" style="max-width: 15em"></select>
+          </label>
+          <button class="ghost" id="newHousehold" type="button">New household</button>
+          <small class="who-line" id="whoWrites" style="flex-basis: 100%">…</small>
         </header>
         <div class="note" id="note">
           Local bench: real Handy OS intake, worker and gate; nothing reaches a phone.
