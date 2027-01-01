@@ -65,6 +65,9 @@ import {
   turnCanAnswer,
   type LocationParse,
   regulatedWithoutLine,
+  assumeBounded,
+  holdAtLimit,
+  withinLimits,
 } from '@handy-os/desk';
 import { SPECIALIST_MODEL, type ModelClient } from './models/clients';
 import {
@@ -196,6 +199,12 @@ export interface ScopeOptions {
    * lane that does.
    */
   knowledgeBase?: boolean;
+  /**
+   * Evidence-first asks (rulebook S16), off by default: bounded assumptions stand in for price or
+   * duration unknowns, one price-bearing question is asked inside the signed limits, timing is never
+   * asked, and a hard input whose ask is spent holds the case for Ben.
+   */
+  evidenceFirst?: boolean;
 }
 
 /**
@@ -675,7 +684,7 @@ async function scopeThrough(
 
   const assessed = await answer<{ assessment: ScopingAssessment }>(conn, 'assess_scope', {
     caseFileId: file.id,
-    assessment,
+    assessment: opts.evidenceFirst && assessment ? holdAtLimit(file, assumeBounded(assessment)) : assessment,
   });
   if (file.job.location && deps.serviceArea && !(await deps.serviceArea(file.job.location))) {
     assessed.assessment = {
@@ -738,7 +747,7 @@ async function scopeThrough(
   }
   if (!ready && file.stage === 'ready' && !file.job.quoteRef)
     setStage(file, 'scoping', 'new evidence no longer supports a ready scoping assessment', deps);
-  const next =
+  const chosen =
     stopped || reply === 'clarify'
       ? null
       : (
@@ -748,6 +757,7 @@ async function scopeThrough(
             { caseFileId: file.id },
           )
         ).next;
+  const next = opts.evidenceFirst ? withinLimits(file, chosen) : chosen;
   const proposal: Proposal = {
     nextQuestion: next,
     // Calls are not offered at intake; the surviving callback offer rides with the quote (answer 143).
