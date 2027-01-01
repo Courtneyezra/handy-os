@@ -644,7 +644,7 @@ page-test version (first-touch version tokens, with the test they belong to) and
 offers, the founder's last 20 verdicts with their reasons, and room by trade and area. It returns counts, labels,
 dates and ids, never a customer's name, contact detail or words. A visitor's first page reads as one of the
 website's own pages, served whether or not a search engine may index them, by the list the website and the contracts share (`website-pages.ts`: `home`, a top-level
-page such as `landlords` (the old `/property-managers` address is the same page) or `tree-surgeon/<town>`, `<city>`, `<city>/<service>` or `<city>/<service>/<suburb>`, each a
+page such as `landlords` (a first page recorded at the old `/property-managers` address, which now forwards there, counts as it) or `tree-surgeon/<town>`, `<city>`, `<city>/<service>` or `<city>/<service>/<suburb>`, each a
 combination the website builds) and a campaign as `<service>-<city>` for a launched city and a service or `<city>`; each is its
 own group, so a service page and its suburb page, or two cities' campaigns, never merge. Anything else, what a visitor
 typed or a city and service the website does not build together included, is `unknown` with its jobs counted and its

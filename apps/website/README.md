@@ -15,7 +15,7 @@ time, and one script takes them over in the browser for the form, the tabs, the 
 Their pictures, fonts and script are served from `/assets`. The number, the brand, the form and the review
 figures come from the same places as on every other page.
 
-`/landlords` (and the old `/property-managers`, the same page) is drawn from the same components and
+`/landlords` (the old `/property-managers` forwards there) is drawn from the same components and
 build, with its own sections (`src/landing/offer-sections.tsx`) and its own script. Its words are in
 `src/content/property-managers.ts` and its figures are the plan's, from `@handy-os/contracts`. Its join
 form and footer are plain HTML after the part the script takes over (`src/pages/landlord-offer.ts`).
@@ -76,7 +76,9 @@ and its count (`/public/v1/landlord-offer/…`), the public
 gallery read (`/public/v1/showcase/…`) and the seasonal offer read (`/public/v1/offer/…`) reach the API. Old customer-link paths (`/quote`, `/pay`,
 `/admin`, the old shop and the rest, listed in `src/routes.ts`) pass to the old app on
 `WEBSITE_LEGACY_ORIGIN` (default `www.<WEBSITE_ADDRESS>`) with the path and query kept. Retired pages
-forward to the home page.
+forward to the home page or the page that replaced them. The earlier addresses of live pages, `/property-managers`
+(now `/landlords`) and `/video-instant` (now `/video-quote`), forward with the query kept, so a search engine
+drops the old address and an ad's campaign tags still reach the page.
 
 ## Page tests
 

@@ -51,12 +51,12 @@ it("states the profile address and links in every page's business data (HAO-725)
   expect(String(files.get('index.html'))).not.toContain('aggregateRating');
 });
 
-it('serves the offer page at the new address and at the old one, with the join form', async () => {
+it('serves the offer page at its address with the join form, and no copy at the old one', async () => {
   const files = await built();
   const fresh = String(files.get('landlords/index.html'));
-  const old = String(files.get('property-managers/index.html'));
 
-  expect(old).toBe(fresh);
+  // HAO-2068: the old address forwards here (src/routes.ts), so the build writes no second copy to be indexed.
+  expect(files.has('property-managers/index.html')).toBe(false);
   const heading = /<h1[\s\S]*?<\/h1>/.exec(fresh)?.[0].replace(/<[^>]*>/g, ' ');
   expect(heading?.split(/\s+/).join(' ').trim()).toBe('Your tenants message us. You just say yes.');
   expect(fresh).toContain('<link rel="canonical" href="https://handy.example.invalid/landlords"');
