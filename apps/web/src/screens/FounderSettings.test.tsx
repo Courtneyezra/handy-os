@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /** The founder's settings, read only: grouped, where each value comes from, and its last change. */
-import type { FounderSettingsView } from '@handy-os/contracts';
+import { PROFILE_REVIEW_URL, type FounderSettingsView } from '@handy-os/contracts';
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
@@ -283,7 +283,7 @@ describe('the founder’s settings', () => {
 
   // HAO-1940 milestone 7: the founder sets the review link, and sees the message it goes in, before it is live.
   it('previews the Review link with the message it goes in, and saves only what was previewed', async () => {
-    const link = 'https://g.page/r/CaTBbeu5MahxEBM/review';
+    const link = PROFILE_REVIEW_URL;
     const entry = (url: string) => ({
       id: 'review_link',
       label: 'Review link',
@@ -316,7 +316,8 @@ describe('the founder’s settings', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Show review link' }));
     await userEvent.click(screen.getByRole('button', { name: 'Change review link' }));
     const form = screen.getByRole('form', { name: 'Change review link' });
-    await userEvent.type(within(form).getByRole('textbox'), link);
+    // HAO-725 part review-ask: the form opens holding the profile's own address, so nothing is typed.
+    expect(within(form).getByRole('textbox')).toHaveValue(link);
     await userEvent.click(within(form).getByRole('button', { name: 'Preview the change' }));
     expect(await within(form).findByText(/a short review helps other people find us/)).toBeInTheDocument();
     await userEvent.click(within(form).getByRole('button', { name: 'Make it live' }));

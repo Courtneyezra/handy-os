@@ -961,3 +961,26 @@ export const SkuAutoSendPolicy = z.strictObject({
   reviewEvery: z.number().int().min(1).max(5),
 });
 export type SkuAutoSendPolicy = z.infer<typeof SkuAutoSendPolicy>;
+
+/**
+ * The Handy Services Google Business Profile's own write-a-review address (Radford, Nottingham; Maps
+ * place 0x4879c102572baf41:0x71a831b9eb6dc1a4). The place id is that pair of 64-bit numbers as Google
+ * encodes one, so the link opens the review box on the profile itself and never a search page.
+ */
+export const PROFILE_REVIEW_URL =
+  'https://search.google.com/local/writereview?placeid=ChIJQa8rVwLBeUgRpMFt67kxqHE';
+
+/** Whether a saved link is the profile's write-a-review address, whatever its tracking parameters or case of host. */
+export function isProfileReviewUrl(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return (
+      url.protocol === 'https:' &&
+      url.hostname === 'search.google.com' &&
+      url.pathname === '/local/writereview' &&
+      url.searchParams.get('placeid') === new URL(PROFILE_REVIEW_URL).searchParams.get('placeid')
+    );
+  } catch {
+    return false;
+  }
+}

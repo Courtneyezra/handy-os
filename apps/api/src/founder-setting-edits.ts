@@ -24,6 +24,7 @@ import {
   QUOTE_PAGE_TEST_WORDS,
   WEBSITE_PAGE_TESTS,
   WEBSITE_PAGE_TEST_WORDS,
+  isProfileReviewUrl,
   FOUNDER_SETTING_EDITS,
   FOUNDER_SETTINGS,
   refundAssignee,
@@ -1097,6 +1098,11 @@ const reviewLink: Editable<'review_link'> = {
         ? [
             `Once a customer whose job went well has answered the check after it, the agent sends one message: “${reviewWords('Sam', edit.url)}”`,
             'It goes once per job, and only while the customer’s answer still holds the conversation open.',
+            ...(isProfileReviewUrl(edit.url)
+              ? []
+              : [
+                  'This is not the Google profile’s own write-a-review address, so its reviews will not grow the profile’s count.',
+                ]),
           ]
         : ['No review is asked for: the agent still checks in after a job, then stops.'],
     };

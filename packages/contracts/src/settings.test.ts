@@ -9,6 +9,8 @@ import {
   DEFAULT_CANCELLATION_POLICY,
   DEFAULT_HOUSE_RULES,
   houseRulesFrom,
+  isProfileReviewUrl,
+  PROFILE_REVIEW_URL,
   houseRulesWords,
   outOfAreaWords,
   QUOTE_CALL_LINE,
@@ -148,5 +150,23 @@ describe('the house rules', () => {
     ).toBe(
       "Sorry, we don't cover DE1. We work in Nottingham postcodes NG1 to NG3, so we can't take this one on.",
     );
+  });
+});
+
+// HAO-725 part review-ask: the profile is Handy Services, Radford (Maps place 0x4879c102572baf41:0x71a831b9eb6dc1a4).
+describe('the Google profile review address', () => {
+  it('is the place id of that Maps feature, and only that address passes', () => {
+    expect(PROFILE_REVIEW_URL).toBe(
+      'https://search.google.com/local/writereview?placeid=ChIJQa8rVwLBeUgRpMFt67kxqHE',
+    );
+    expect(isProfileReviewUrl(`${PROFILE_REVIEW_URL}&source=sms`)).toBe(true);
+    for (const other of [
+      'https://g.page/r/CaTBbeu5MahxEBM/review',
+      'https://search.google.com/local/writereview?placeid=ChIJOther',
+      'http://search.google.com/local/writereview?placeid=ChIJQa8rVwLBeUgRpMFt67kxqHE',
+      'https://www.google.com/maps/place/Handy+Services',
+      'not a link',
+    ])
+      expect(isProfileReviewUrl(other), other).toBe(false);
   });
 });

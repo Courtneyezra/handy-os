@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { loadCallSettings, senderIdentityFor } from '@handy-os/comms';
 import { loadPrivacyNotice, loadRetentionPolicy } from '@handy-os/compliance';
-import { HANDYMAN_SKILLS, partyActor } from '@handy-os/contracts';
+import { HANDYMAN_SKILLS, PROFILE_REVIEW_URL, partyActor } from '@handy-os/contracts';
 import { FakeModelClient, FaultModelClient, type ModelClient } from '@handy-os/agents';
 import { appendEvent, readSettingHistory, schema, withBusiness } from '@handy-os/db';
 import { ensureBusiness } from '@handy-os/db/production';
@@ -1322,6 +1322,47 @@ describe('lines-refile arguments', () => {
     for (const bad of ['0', '-3', '2.5', 'Infinity', 'many', '1e9'])
       expect(() => parse('--limit', bad)).toThrow(/whole number/);
     expect(() => parse('--limit', '5', '--confirm')).toThrow(/applies to the preview/);
+  });
+});
+
+describe('review-ask-report', () => {
+  // HAO-725 part review-ask: the builder reads the link, the level and the asks, and changes none of them.
+  it('reports the link, the ask level and 60 days of asks, and writes nothing', async () => {
+    const on = ['--business', seeded.first.businessId];
+    const seededConfig = { ...config, businessId: seeded.first.businessId };
+    const set = (value: string) =>
+      operate(
+        ['setting-set', ...on, '--key', 'aftercare.review_url', '--value', value, '--confirm'],
+        seededConfig,
+      );
+    const read = async () =>
+      JSON.parse((await operate(['review-ask-report', ...on], seededConfig)).lines.at(-1)!);
+    expect(await read()).toMatchObject({
+      reviewLink: null,
+      isProfileWriteReviewAddress: false,
+      askForReviewLevel: 'approve',
+      last60Days: { checkIns: 0, reviewAsks: 0 },
+    });
+    await set('https://g.page/r/CaTBbeu5MahxEBM/review');
+    const settings = () =>
+      t.admin('select key, value from settings where business_id = $1 order by key', [
+        seeded.first.businessId,
+      ]);
+    const before = await settings();
+    const events = () =>
+      t.admin<{ n: string }>('select count(*) as n from events where business_id = $1', [
+        seeded.first.businessId,
+      ]);
+    const eventsBefore = await events();
+    expect(await read()).toMatchObject({
+      reviewLink: 'https://g.page/r/CaTBbeu5MahxEBM/review',
+      isProfileWriteReviewAddress: false,
+      askForReviewLevel: 'approve',
+    });
+    expect(await settings()).toEqual(before);
+    expect(await events()).toEqual(eventsBefore);
+    await set(PROFILE_REVIEW_URL);
+    expect(await read()).toMatchObject({ isProfileWriteReviewAddress: true });
   });
 });
 

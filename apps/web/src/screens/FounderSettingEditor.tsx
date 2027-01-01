@@ -5,6 +5,8 @@
  * the value or the setting moved since, the preview is asked for again.
  */
 import {
+  PROFILE_REVIEW_URL,
+  isProfileReviewUrl,
   POSTCODE_DISTRICT_PATTERN,
   QUOTE_PAGE_EXPERIMENT_NAMES,
   QUOTE_PAGE_TEST_WORDS,
@@ -143,7 +145,10 @@ function initialForm(id: FounderSettingEditId, edit: unknown): Form {
   } else if (id === 'growth_drafts') {
     flags.enabled = (edit as FounderSettingEdit<'growth_drafts'>).enabled;
   } else if (id === 'review_link') {
-    fields.url = (edit as FounderSettingEdit<'review_link'>).url;
+    // Prepared: unless the saved link already is the profile's own address, the form opens holding it,
+    // so the founder previews and makes it live with no typing.
+    const { url } = edit as FounderSettingEdit<'review_link'>;
+    fields.url = isProfileReviewUrl(url) ? url : PROFILE_REVIEW_URL;
   } else if (id === 'ring_line') {
     fields.line = asPounds((edit as FounderSettingEdit<'ring_line'>).pence);
   } else if (id === 'spam_floor') {

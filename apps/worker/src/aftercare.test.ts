@@ -33,6 +33,7 @@ import {
 } from '@handy-os/desk';
 import { liftOptOut, recordOptOut } from '@handy-os/identity';
 import { setReviewUrl } from '@handy-os/orchestration';
+import { PROFILE_REVIEW_URL } from '@handy-os/contracts';
 import { and, eq } from 'drizzle-orm';
 import { awaitingCheckAnswer, awaitingClaimAnswer, runAftercare } from './aftercare';
 import { claimQuestionUnsent } from './desk-intake';
@@ -598,6 +599,24 @@ describe('the ask for a review', () => {
     ]);
     expect((await decisions()).map((d) => d.payload.tool)).toEqual(['check_in_after_job', 'ask_for_review']);
     expect(await run(afterDone(28))).toEqual(nothing);
+  });
+
+  // HAO-725 part review-ask: the ask must carry exactly the Google profile's write-a-review address.
+  it('carries exactly the saved profile address to her WhatsApp, once, and never after her window shuts', async () => {
+    await withBusiness(t.db, business, (scope) => setReviewUrl(scope, PROFILE_REVIEW_URL, BY));
+    await checkedAndAnswered();
+    const before = providers.messaging.sent.length;
+    expect(await run(afterDone(27.6))).toEqual({ ...nothing, reviewsAsked: 1 });
+    const asks = providers.messaging.sent.slice(before);
+    expect(asks).toHaveLength(1);
+    expect(asks[0]!.body).toBe(
+      `Thanks for letting us know, Test. If you have a minute, a short review helps other people find us: https://search.google.com/local/writereview?placeid=ChIJQa8rVwLBeUgRpMFt67kxqHE`,
+    );
+    expect(asks[0]!.to).toContain(phone);
+    // Once per job, and nothing once her 24 hours from her answer are over.
+    expect(await run(afterDone(28))).toEqual(nothing);
+    expect(await run(afterDone(27 + 25))).toEqual(nothing);
+    expect(providers.messaging.sent.slice(before)).toHaveLength(1);
   });
 
   it('is not asked with no review link, or once her answer is more than 20 hours old', async () => {

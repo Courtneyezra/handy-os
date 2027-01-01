@@ -17,6 +17,7 @@ import {
   type ExceptionItem,
   type JobCard,
   type JobStage,
+  PROFILE_REVIEW_URL,
 } from '@handy-os/contracts';
 import { appendEvent, readSettingHistory, schema, withBusiness, writeSetting } from '@handy-os/db';
 import {
@@ -3268,6 +3269,12 @@ describe('the 8am brief, the handymen, and the founder’s week', () => {
     expect(previewed.notes[0]).toContain(
       `If you have a minute, a short review helps other people find us: ${link}`,
     );
+    // A link that is not the profile's own address is saved if wanted, and said so in the preview.
+    expect(previewed.notes.join(' ')).toContain('not the Google profile’s own write-a-review address');
+    const profile = API_ROUTES.founderSettingPreview.response.parse(
+      await (await post('owner', { url: PROFILE_REVIEW_URL }, true)).json(),
+    );
+    expect(profile.notes.join(' ')).not.toContain('not the Google profile’s own');
     expect(await withBusiness(t.db, business, (scope) => readReviewUrl(scope))).toBeNull();
 
     const saved = await post(
