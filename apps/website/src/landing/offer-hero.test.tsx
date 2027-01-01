@@ -1,11 +1,14 @@
 // @vitest-environment jsdom
 /** The captain's words for the landing page (HAO-723): the offer in the hero, tagged, under snow that respects reduced motion. */
 import { CHRISTMAS_OFFER as CHRISTMAS_RECORD, FormEnquiryRequest, publicOfferOf } from '@handy-os/contracts';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { LandingContext, useLiveOffer } from './context';
-import { Hero } from './hero';
+import { LandingContext, type Showcase, useLiveOffer } from './context';
+import { Hero, ReviewsBanner } from './hero';
+import { OneVisitSection } from './home-sections';
+import { LandingHeader } from './header';
+import { ReelsSection } from './reels';
 import { type LiveOffer, toLiveOffer } from './offer';
 import { startSnow } from './snow';
 
@@ -23,7 +26,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function page(offer: LiveOffer | null) {
+function page(offer: LiveOffer | null, showcase: Showcase = {}) {
   return (
     <LandingContext.Provider
       value={{
@@ -38,17 +41,24 @@ function page(offer: LiveOffer | null) {
         offerPath: '/offer',
         services: [],
         year: 2026,
-        showcase: {},
+        showcase,
         currentOffer: offer,
       }}
     >
+      <LandingHeader />
+      <ReviewsBanner />
       <Hero />
+      <ReelsSection intro="Sample clips" />
     </LandingContext.Provider>
   );
 }
 
 function stubMotion(reduced: boolean) {
-  vi.stubGlobal('matchMedia', (query: string) => ({ matches: reduced && query.includes('reduce') }));
+  vi.stubGlobal('matchMedia', (query: string) => ({
+    matches: reduced && query.includes('reduce'),
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  }));
   const frames = vi.fn(() => 1);
   vi.stubGlobal('requestAnimationFrame', frames);
   vi.stubGlobal('cancelAnimationFrame', () => {});
@@ -177,4 +187,39 @@ it('drops the built offer past its closing moment even when the read fails', asy
   vi.setSystemTime(Date.parse('2026-12-21T00:00:00Z'));
   render(<Probe built={CHRISTMAS_OFFER} />);
   expect(await screen.findByText('no offer')).toBeTruthy();
+});
+
+it('separates the household count from the Google rating and shows captions while muted', async () => {
+  stubMotion(true);
+  const { rerender } = render(page(null));
+  const header = screen.getByRole('banner');
+  expect(header.textContent).toContain('300+ homeowners served');
+  rerender(
+    page(null, {
+      reviews: { rating: 4.7, count: 36, reviews: [], url: 'https://reviews.invalid' },
+      workGallery: [
+        { media: 'video', real: true, url: 'https://video.invalid/tap', caption: 'Replacing a tap in Derby' },
+      ],
+    }),
+  );
+  expect(screen.getAllByText('4.7 · 36 Google reviews')).toHaveLength(2);
+  expect(header.textContent).not.toContain('300+');
+  expect(screen.getByText('Replacing a tap')).toBeTruthy();
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: 'Turn on sound for Replacing a tap' }));
+  expect(screen.getByRole('button', { name: 'Mute Replacing a tap' }).getAttribute('aria-pressed')).toBe(
+    'true',
+  );
+});
+
+it('marks the three ranges as examples and shows one read-only quote extract', () => {
+  render(<OneVisitSection />);
+  expect(screen.getAllByText('Example only')).toHaveLength(3);
+  const sample = screen.getByRole('figure');
+  expect(sample.textContent).toContain('Example only');
+  expect(sample.textContent).toContain('£150');
+  expect(sample.textContent).toContain('£45 deposit today');
+  expect(sample.textContent).toContain('£105 after the job');
+  expect(within(sample).queryByRole('button')).toBeNull();
+  expect(within(sample).queryByRole('link')).toBeNull();
 });

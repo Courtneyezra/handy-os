@@ -5,12 +5,13 @@ import type { Segment } from './segment-switcher';
 
 const COMPARISONS: Record<Segment, { title: string; rows: [without: string, withUs: string][] }> = {
   home: {
-    title: 'No waiting. No chasing. No mess.',
+    title: 'What you get with Handy',
     rows: [
-      ['2-3 week wait', 'Booked this week'],
       ['Left guessing', 'Photo updates as we go'],
-      ['Mess left behind', "Spotless when we're done"],
+      ['Unexpected extras', 'Extra work only with your approval'],
       ['No comeback if it fails', GUARANTEE_SHORT],
+      ['2-3 week wait', 'Booked this week'],
+      ['Mess left behind', "Spotless when we're done"],
     ],
   },
   rentals: {
