@@ -1,0 +1,15 @@
+**
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!.npmrc
+!apps/*/package.json
+!packages/**/package.json
+!packages/**/src/**
+!packages/evals/journeys/media/dripping-tap.jpg
+!tools/staging-demo/**
+**/node_modules
+**/dist
+**/.env
+**/.env.*
+**/*.test.ts
