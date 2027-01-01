@@ -510,6 +510,34 @@ invoice collection and its stricter opt-out rules are owned by
 - Payout approval records a `done` job on its property as `closed`; it does not stand in for the
   independent handyman and customer completion confirmations or gate the customer's invoice.
 
+## Staff fixes
+
+Three changes a staff member decides for a job the ordinary path cannot finish: no handyman closed it
+in the app, or its balance came over from the old app. Each takes the person as its actor (a
+`party:` actor, never a system one), and the operator program's money commands are their one caller
+([docs/deploy.md](../../docs/deploy.md#money-fixes)). Proved by `src/staff-fixes.test.ts`.
+
+- **A balance presented on a person's word.** `completeJob` with `vouched: true` presents the balance
+  without the completion check: no after photo, no sign-offs and no cards holding the job are asked
+  for. Everything else is as a finished job's presentation, and `invoice.completion_vouched` records
+  who vouched, under them. `balanceToPresent` reads the invoice it would present, under the same
+  rules, writing nothing. The handyman's payout still asks for completion photos
+  (`no_completion_photos`), so a vouched job's pay is approved by hand.
+- **A line taken off.** `removeInvoiceLine` takes one line off a job's live invoice, named by its
+  place and the amount it charges, before the balance is presented. Totals, VAT and the scheme flag
+  are worked again from the lines left; the deposit asked is never more than the new total. It posts
+  nothing, since an invoice reaches the ledger only as it is paid, and leaves the accepted quote and
+  the handyman's agreed pay as they were. Refused once the balance is presented, for the last line,
+  and where the new total would be less than what was paid; a total equal to it marks the invoice paid.
+- **A carried-over balance voided.** `voidOpeningInvoice` voids an unpaid opening invoice (one the
+  cutover import made) and reverses its opening entry, `debit owner_equity / credit
+accounts_receivable`, in the same transaction, so it leaves the operator's list and its reminders
+  send nothing. Refused for an invoice Handy OS issued, one with any payment against it, a job whose
+  receivable is less than the invoice, and one whose pay link the provider has not withdrawn: the
+  caller asks `cancelPayment` first and passes the answer in `withdrawn`. Stripe's `cancelPayment` on
+  a balance link deactivates it and expires every checkout already opened from it, answering paid
+  when one was paid first (`src/stripe.test.ts`, "withdrawing a balance link").
+
 ## The fallback: the agent/marketplace model
 
 **Documented, not a build target.** In the agent model the handyman, not Handy, sells the job to the

@@ -4,14 +4,11 @@ import { gatewayCredits, modelLayer, quoteMessageComposer, tracedRecording } fro
 import {
   createDeepgramCallTranscriber,
   DEEPGRAM_MODEL,
-  createResendProvider,
-  createTwilioProvider,
   createTwilioVoiceProvider,
   readCallRecording,
   readDeepgramBalance,
   readTwilioBalance,
   stagingPhoneAllowed,
-  stagingProviders,
   stagingVoice,
 } from '@handy-os/comms';
 import { loadProductionConfig, reportFailure, type ProductionConfig } from '@handy-os/contracts';
@@ -20,12 +17,13 @@ import { listenToEvents, openDatabase } from '@handy-os/db/production';
 import { postcodeDirectory } from '@handy-os/desk';
 import { createGooglePlacesLookup } from '@handy-os/identity';
 import { shutdownTelemetry } from '@handy-os/telemetry/node';
-import { createStripePaymentProvider, documentStoreFromObjectStore, s3ObjectStore } from '@handy-os/money';
+import { documentStoreFromObjectStore, s3ObjectStore } from '@handy-os/money';
 import { configuredVroom } from '@handy-os/orchestration';
 import { createApp } from './app';
 import { createNoticeHub } from './live';
 import { createAuthFromEnv } from './auth';
 import { listenHttp } from './http';
+import { liveChannels, livePayments } from './live-deps';
 import type { LiveNotices } from './live';
 
 function storageConfig(
@@ -60,27 +58,11 @@ export function createProductionApp(
     authToken: config.twilioAuthToken,
     ...(fetchImpl ? { fetch: fetchImpl } : {}),
   };
-  const messaging = createTwilioProvider({
-    ...twilio,
-    statusCallbackUrl: `${config.publicBaseUrl}/webhooks/twilio/${config.businessId}/message-status`,
-  });
-  const email = createResendProvider({
-    apiKey: config.resendApiKey,
-    ...(fetchImpl ? { fetch: fetchImpl } : {}),
-  });
   const allow = config.stagingAllowlist;
-  const providers = allow ? stagingProviders({ messaging, email }, allow) : { messaging, email };
+  const providers = liveChannels(config, fetchImpl);
   const voice = createTwilioVoiceProvider(twilio);
   const dialAllowed = allow ? stagingPhoneAllowed(allow) : undefined;
-  const payments =
-    config.stripeSecretKey && config.stripeWebhookSecret
-      ? createStripePaymentProvider({
-          secretKey: config.stripeSecretKey,
-          businessId: config.businessId,
-          returnUrl: config.webBaseUrl,
-          ...(config.stripePublishableKey ? { publishableKey: config.stripePublishableKey } : {}),
-        })
-      : null;
+  const payments = livePayments(config);
   const recordingTranscriber = createDeepgramCallTranscriber({
     apiKey: config.deepgramApiKey,
     ...(fetchImpl ? { fetch: fetchImpl } : {}),
