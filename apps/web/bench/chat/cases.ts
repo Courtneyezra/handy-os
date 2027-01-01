@@ -14,7 +14,7 @@ export interface CaseConfig {
 export interface CaseRow {
   id: string;
   title: string;
-  state: 'saved' | 'unreadable';
+  state: 'saved' | 'fix_open' | 'fixed' | 'unreadable';
   turns: number;
 }
 
@@ -71,12 +71,19 @@ export function readMarkForm(form: HTMLFormElement): {
   };
 }
 
+const STATE_LABEL: Record<CaseRow['state'], string> = {
+  saved: 'Saved, waiting for a fix',
+  fix_open: 'Fix open',
+  fixed: 'Fixed',
+  unreadable: 'Unreadable',
+};
+
 export function renderCases(rows: CaseRow[]): string {
   if (!rows.length) return '<p>No saved cases yet. Press Mark bad on a turn.</p>';
   return `<ul class="cases">${rows
     .map(
       (c) =>
-        `<li><code>${escapeHtml(c.id)}</code> ${escapeHtml(c.title)} <span class="pill ${c.state === 'saved' ? '' : 'none'}">${c.state === 'saved' ? 'Saved, waiting for a fix' : 'Unreadable'}</span> <small>${c.turns} turn${c.turns === 1 ? '' : 's'}</small></li>`,
+        `<li><code>${escapeHtml(c.id)}</code> ${escapeHtml(c.title)} <span class="pill ${c.state === 'unreadable' ? 'none' : ''}">${STATE_LABEL[c.state]}</span> <small>${c.turns} turn${c.turns === 1 ? '' : 's'}</small></li>`,
     )
     .join('')}</ul>`;
 }

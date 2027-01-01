@@ -285,13 +285,19 @@ export function saveCase(input: MarkBad, dir = SCENARIOS_DIR): SavedCase {
 export interface CaseRow {
   id: string;
   title: string;
-  /** `saved`: waiting for a fix. `unreadable`: the file no longer parses as a scenario. */
-  state: 'saved' | 'unreadable';
+  /**
+   * `saved`: waiting for a fix. `fix_open`: a branch carries its file. `fixed`: its file is on main.
+   * `unreadable`: the file no longer parses as a scenario.
+   */
+  state: 'saved' | 'fix_open' | 'fixed' | 'unreadable';
   turns: number;
 }
 
 /** Every case the playground saved in the folder, by its file name; one damaged file is one unreadable row. */
-export function listCases(dir = SCENARIOS_DIR): CaseRow[] {
+export function listCases(
+  dir = SCENARIOS_DIR,
+  stateOf: (id: string) => 'saved' | 'fix_open' | 'fixed' = () => 'saved',
+): CaseRow[] {
   if (!existsSync(dir)) return [];
   return readdirSync(dir)
     .filter((f) => /^\d+-marked-bad\.yaml$/.test(f))
@@ -299,7 +305,7 @@ export function listCases(dir = SCENARIOS_DIR): CaseRow[] {
       const id = f.replace(/\.yaml$/, '');
       try {
         const scenario = readScenario(join(dir, f));
-        return { id, title: scenario.title, state: 'saved', turns: scenario.turns.length };
+        return { id, title: scenario.title, state: stateOf(id), turns: scenario.turns.length };
       } catch {
         return { id, title: id, state: 'unreadable', turns: 0 };
       }

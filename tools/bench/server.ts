@@ -45,6 +45,7 @@ import { drainBench, startBenchDatabase } from './shutdown';
 import { tracedDeskPass, tracedQueue } from './traced-queue';
 import { JOURNEY_IDS, journeyScenarios, playScriptedJourney } from './journeys';
 import { casesRoute } from './cases-route';
+import { fixStateOf, runOnSave } from './case-fix';
 import type { ScenarioResult } from '../conversations/run';
 import { SCENARIOS_DIR } from '../conversations/scenario';
 import { beginGuard, noSpendFlags } from '@handy-os/evals';
@@ -665,6 +666,8 @@ const handleBench = async (request: Request): Promise<Response> => {
       return await casesRoute(request, {
         casesDir: CASES_DIR,
         origin: ORIGIN,
+        stateOf: (id) => fixStateOf(process.cwd(), id),
+        onSave: (id, file) => runOnSave(process.env.BENCH_ON_SAVE_COMMAND, id, file),
         hasMedia: (phone) => inbound.some((m) => m.phone === phone && m.media),
         sourceOf: async (source) => {
           if ('journey' in source) {
