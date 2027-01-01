@@ -74,11 +74,6 @@ export async function loadPrivacyNotice(scope: BusinessScope): Promise<PrivacyNo
   const sender = (channel: 'whatsapp' | 'call') =>
     senders.find((row) => row.channel === channel)?.address ?? null;
   const policy = await loadRetentionPolicy(scope);
-  const [routing] = await scope.tx
-    .select({ value: settings.value })
-    .from(settings)
-    .where(and(eq(settings.businessId, scope.businessId), eq(settings.key, 'routing.outside_provider')));
-  const trafficCheckOn = routing?.value === 'google_traffic';
   return {
     business: { name: business.name, legalEntity: business.legalEntity?.trim() || null },
     contact: await loadPrivacyContact(scope),
@@ -95,14 +90,8 @@ export async function loadPrivacyNotice(scope: BusinessScope): Promise<PrivacyNo
     threeWays: (await loadQuotePageConfig(scope)).checkout.ways === 'three_ways',
     processors: PROCESSORS.filter((processor) => processor.status === 'in_use').map((processor) => ({
       name: processor.name,
-      purpose:
-        trafficCheckOn && processor.routesUse
-          ? `${processor.purpose}. ${processor.routesUse.purpose}`
-          : processor.purpose,
-      data:
-        trafficCheckOn && processor.routesUse
-          ? [...processor.data, ...processor.routesUse.data]
-          : [...processor.data],
+      purpose: processor.purpose,
+      data: [...processor.data],
       location: processor.location,
     })),
   };

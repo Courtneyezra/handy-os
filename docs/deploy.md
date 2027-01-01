@@ -378,7 +378,7 @@ The worker shows a customer the WhatsApp typing indicator (a Twilio beta) while 
 
 The property and full-address rules are owned by the desk's [fresh-enquiry projection](../packages/desk/README.md#fresh-enquiry-projection).
 
-A routing table is optional. Leave `HANDY_OSRM_URL` unset unless it is localhost, a private address, a name under `railway.internal`, or a host named in `HANDY_OSRM_ALLOWED_HOSTS`. The `osrm` service ([deploy/osrm](../deploy/osrm/README.md)) is declared in both Railway configs but connected to nothing: at the allocation switch-on a person sets `HANDY_OSRM_URL=http://osrm.railway.internal:5000` on `api` and `worker`. The table is asked only while `allocation.strategy` is not `as_built`.
+A routing table is optional. Leave `HANDY_OSRM_URL` unset unless it is localhost, a private address, a name under `railway.internal`, or a host named in `HANDY_OSRM_ALLOWED_HOSTS`. The `osrm` service ([deploy/osrm](../deploy/osrm/README.md)) is declared in both Railway configs but connected to nothing: a person sets `HANDY_OSRM_URL=http://osrm.railway.internal:5000` on `api` and `worker`.
 
 ## Durable workflows, telemetry and the prompt cache
 
@@ -947,8 +947,6 @@ Where the quote page asks for the job's address, it can suggest addresses as the
 3. Have the founder accept Google's terms, as recorded on Google Maps in the processor register (`packages/compliance/src/processors.ts`), before the key is set in production. Production's key has been set since 6 Dec 2026.
 4. Create `GOOGLE_MAPS_API_KEY` as a shared variable in Railway (it is named in `OPTIONAL_SHARED`) and apply. On staging set it on `api`.
 5. Open a booked quote that still needs its address, search, pick and save.
-
-The same key also serves Google's Routes API for the booked-day traffic check, which is off: it sends nothing until a person enables Routes API on the key's project, sets a daily quota on it, and names `google_traffic` for `routing.outside_provider` at the switch-on decision (the processor register's Routes use records what is sent: the day's stops rounded to about a kilometre, never a door, postcode or name).
 
 The address bias is the job's own point rounded to about a kilometre. Google bills each address entry's requests together by a session token. Each quote link may ask 60 searches and 15 picks an hour, counted in the API process. A search that fails is reported as an error of `quotes/address/search` or `quotes/address/pick`, with the provider's status and never what was typed.
 

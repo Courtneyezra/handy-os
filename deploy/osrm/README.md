@@ -11,9 +11,8 @@ Railway service is declared in `deploy/railway/services.ts` and each environment
   postcode, a name or a job.
 - **One table feeds everything.** `driveMinutes` reads it, and the day timeline, the day packer's
   fit and the matrices sent to VROOM are all built from that one answer.
-- **Off until the allocation strategy is on.** `HANDY_OSRM_URL` is not set in either environment's
-  config. Even where it is set, `driveMinutes` uses it only while `allocation.strategy` is not
-  `as_built`; otherwise drives stay on the straight-line estimate at 22 mph.
+- **Off until a person connects it.** `HANDY_OSRM_URL` is not set in either environment's
+  config, so drives stay on the straight-line estimate at 22 mph until it is.
 - **Without it, nothing stops.** An unset URL, a refused host, a slow table (3 seconds) or an error
   leaves each drive on the estimate.
 - **Refreshing the map.** Rebuild the image: the extract is downloaded at build time.

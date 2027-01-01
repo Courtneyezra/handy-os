@@ -5,7 +5,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { systemActor } from '@handy-os/contracts';
-import { appendEvent, schema, withBusiness, writeSetting, type BusinessScope } from '@handy-os/db';
+import { appendEvent, schema, withBusiness, type BusinessScope } from '@handy-os/db';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -15,11 +15,9 @@ import {
 import { confirmBooking, holdSlot, type LatLng } from '@handy-os/scheduling';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { driveMinutes } from './travel';
-import { packerFits } from './day';
 import { placesFor } from './places';
 import { vetHandyman } from './picks';
-import { readDayPlanSettings, setAllocationSetting, setOutsideRoutingProvider } from './settings';
-import type { TrafficCheck } from './traffic';
+import { setAllocationSetting } from './settings';
 import { addTestHandyman, addTestJob, milesNorth, TEST_CENTRE } from './testing';
 
 /** Monday 9 November 2026, 09:00 in the UK (GMT). */
@@ -149,130 +147,7 @@ describe('placesFor', () => {
   });
 });
 
-/**
- * Part 6, the traffic check (HAO-876's answer: our own road times choose, Google's traffic times check
- * each booked day). Bea's paid Thursday morning is in Sherwood; the new job is a few hundred metres away.
- */
-describe('the traffic check of a booked day', () => {
-  const outside = (value: string) => inBusiness((scope) => setOutsideRoutingProvider(scope, value, BY));
-  const slowRoads = (minutes: number) => {
-    const calls: Array<{ points: Array<{ latitude: number; longitude: number }>; departAt: Date }> = [];
-    const check: TrafficCheck = {
-      async legs(points, departAt) {
-        calls.push({ points: [...points], departAt });
-        return points.map((_, i) => points.map((__, j) => (i === j ? 0 : minutes)));
-      },
-    };
-    return { calls, check };
-  };
-  const thursdayPm = (traffic: TrafficCheck) =>
-    inBusiness(async (scope) => {
-      const fits = await packerFits(scope, newJob, [people.bea], NOW, {
-        onDay: THURSDAY,
-        slot: 'pm',
-        accept: 'pm',
-        minutes: 60,
-        strategy: 'full_days',
-        traffic,
-        persist: false,
-      });
-      return fits.get(people.bea)?.places ?? [];
-    });
-
-  it('asks nothing while routing.outside_provider is none, and offers the day as our own table does', async () => {
-    await outside('none');
-    const { calls, check } = slowRoads(60);
-    const places = await thursdayPm(check);
-    expect(calls).toEqual([]);
-    expect(places.map((place) => place.day)).toEqual([THURSDAY]);
-  });
-
-  it("drops a day Google finds too slow to share, and sends only the day's own stops at one-kilometre cells", async () => {
-    await outside('google_traffic');
-    const { calls, check } = slowRoads(60);
-    const places = await thursdayPm(check);
-    expect(places).toEqual([]);
-    expect(calls).toHaveLength(1);
-    expect(calls[0]!.departAt.toISOString()).toBe('2026-11-12T08:00:00.000Z');
-    for (const point of calls[0]!.points) {
-      expect(Math.round(point.latitude * 100) / 100).toBe(point.latitude);
-      expect(Math.round(point.longitude * 100) / 100).toBe(point.longitude);
-    }
-  });
-
-  it('keeps the day but adds the slower drive, so its route band is no better, when it still fits the cap', async () => {
-    await outside('none');
-    const before = (await thursdayPm(slowRoads(0).check))[0]!;
-    await outside('google_traffic');
-    const after = (await thursdayPm(slowRoads(20).check))[0]!;
-    expect(after.day).toBe(THURSDAY);
-    expect(after.addedDriveMinutes).toBeGreaterThan(before.addedDriveMinutes);
-    expect(after.bandRank).toBeGreaterThanOrEqual(before.bandRank ?? 0);
-  });
-
-  it('asks nothing for a day with no booked job on it: only a booked day is checked', async () => {
-    await outside('google_traffic');
-    const { calls, check } = slowRoads(60);
-    const places = await inBusiness(async (scope) => {
-      const fits = await packerFits(scope, newJob, [people.bea], NOW, {
-        onDay: '2026-11-13',
-        slot: 'pm',
-        accept: 'pm',
-        minutes: 60,
-        strategy: 'full_days',
-        traffic: check,
-        persist: false,
-      });
-      return fits.get(people.bea)?.places ?? [];
-    });
-    expect(calls).toEqual([]);
-    expect(places.map((place) => place.day)).toEqual(['2026-11-13']);
-    await outside('none');
-  });
-
-  it('asks Google about a day once in one booking operation, however many times it weighs the day', async () => {
-    await outside('google_traffic');
-    const { calls, check } = slowRoads(5);
-    await inBusiness(async (scope) => {
-      for (let round = 0; round < 3; round += 1)
-        await packerFits(scope, newJob, [people.bea], NOW, {
-          onDay: THURSDAY,
-          slot: 'pm',
-          accept: 'pm',
-          minutes: 60,
-          strategy: 'full_days',
-          traffic: check,
-          persist: false,
-        });
-    });
-    expect(calls).toHaveLength(1);
-    await outside('none');
-  });
-
-  it('names only none or google_traffic as the outside provider, and reads any other stored value as none', async () => {
-    await expect(outside('mapbox')).rejects.toThrow('none, google_traffic');
-    await inBusiness((scope) =>
-      writeSetting(scope, { key: 'routing.outside_provider', value: 'mapbox', by: BY }),
-    );
-    expect((await inBusiness((scope) => readDayPlanSettings(scope))).outsideProvider).toBe('none');
-    await outside('none');
-  });
-
-  it('asks nothing under as_built, whatever the setting names', async () => {
-    await outside('google_traffic');
-    await strategy('as_built');
-    const { calls, check } = slowRoads(60);
-    const placed = await inBusiness((scope) =>
-      placesFor(scope, newJob, { now: NOW, window: { onDay: THURSDAY, slot: 'pm', accept: 'pm' } }),
-    );
-    expect(placed).toBeNull();
-    expect(calls).toEqual([]);
-    expect(check).toBeDefined();
-    await outside('none');
-  });
-});
-
-/** Part 6, our own road table: configured by `HANDY_OSRM_URL`, used only once the engine is on. */
+/** Part 6, our own road table: configured by `HANDY_OSRM_URL` and asked through `driveMinutes` with one-kilometre cells. */
 describe('our own road table', () => {
   afterEach(() => {
     vi.unstubAllEnvs();
@@ -304,8 +179,7 @@ describe('our own road table', () => {
     return asked;
   };
 
-  it('is asked once the engine is on, with one-kilometre cells only, and gives the table minutes', async () => {
-    await strategy('full_days');
+  it('is asked once, with one-kilometre cells only, and gives the table minutes', async () => {
     const asked = road();
     const drive = await inBusiness((scope) => driveMinutes(scope, PLACES, { persist: false }));
     expect(asked).toHaveBeenCalledTimes(1);
@@ -313,28 +187,5 @@ describe('our own road table', () => {
       'http://osrm.railway.internal:5000/table/v1/driving/-1.15,52.99;-1.16,52.95?annotations=duration,distance',
     );
     expect([drive.minutes('a', 'b'), drive.minutes('b', 'a')]).toEqual([21, 22]);
-  });
-
-  it('is never asked while allocation.strategy is as_built: the drive stays the straight-line estimate', async () => {
-    await strategy('as_built');
-    const asked = road();
-    const drive = await inBusiness((scope) => driveMinutes(scope, PLACES, { persist: false }));
-    expect(asked).not.toHaveBeenCalled();
-    expect(drive.minutes('a', 'b')).toBe(7);
-  });
-
-  it('leaves the drives it measured unread once allocation.strategy is back at as_built', async () => {
-    await strategy('full_days');
-    const asked = road();
-    const measured = await inBusiness((scope) => driveMinutes(scope, PLACES, { persist: true }));
-    expect(asked).toHaveBeenCalledTimes(1);
-    expect(measured.minutes('a', 'b')).toBe(21);
-    await strategy('as_built');
-    const back = await inBusiness((scope) => driveMinutes(scope, PLACES, { persist: false }));
-    expect(asked).toHaveBeenCalledTimes(1);
-    expect(back.minutes('a', 'b')).toBe(7);
-    await strategy('full_days');
-    const again = await inBusiness((scope) => driveMinutes(scope, PLACES, { persist: false }));
-    expect(again.minutes('a', 'b')).toBe(21);
   });
 });

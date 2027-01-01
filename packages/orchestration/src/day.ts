@@ -72,7 +72,6 @@ import {
 } from './matcher';
 import { readDayPlanSettings, readMatchingSettings, type RoutingSettings } from './settings';
 import { handymanBase } from './handyman-base';
-import { trafficCheckedDrive, trafficBudgetOf, configuredTrafficCheck, type TrafficCheck } from './traffic';
 import { driveMinutes, routingDeadline, type TravelPlace, type TravelTimeProvider } from './travel';
 
 const { assignments, bookings, homeVisits, jobs, objectives, offers, payouts, properties } = schema;
@@ -87,8 +86,6 @@ export interface DayOptions {
   persist?: boolean;
   /** One wait for the routing table across the whole match; past it, every drive is estimated. */
   deadline?: AbortSignal;
-  /** Google's traffic check of a booked day; absent means the host's own (`GOOGLE_MAPS_API_KEY`), null none. */
-  traffic?: TrafficCheck | null;
 }
 
 interface JobFacts {
@@ -843,14 +840,6 @@ async function bestFit(
   const packedDays = pack(others, diary, drive, settings, now);
   const used = new Map(packedDays.map((day) => [day.day, day.used]));
   const bands = strategy ? await pickADayBands(scope) : null;
-  // Under a strategy, and only when the business named Google for it, each day it is asked about is
-  // checked against traffic: a drive Google finds slower makes the day fit less or cost more.
-  const trafficCheck =
-    strategy && settings.outsideProvider === 'google_traffic'
-      ? options.traffic === undefined
-        ? configuredTrafficCheck()
-        : options.traffic
-      : null;
   let best: BestFit | null = null;
   const places: PackerPlace[] = [];
   for (const day of diary) {
@@ -871,19 +860,6 @@ async function bestFit(
         })
       : [];
     const existing = packedDay?.jobs.map(toStop) ?? [];
-    // Only a day that already holds a booked job is checked: on an empty day there is no booked route
-    // to check, and the matrix would carry only a customer who has not booked.
-    const dayDrive =
-      trafficCheck && order.length > 0
-        ? await trafficCheckedDrive(
-            drive,
-            [...placesOf([...order, candidate]), ...(base ? [base] : [])],
-            day.day,
-            now,
-            trafficCheck,
-            trafficBudgetOf(scope),
-          )
-        : drive;
     // An evening takes no part of the daytime route: the booking check alone says whether it fits.
     const placed = strategy
       ? insertOrdered(
@@ -894,7 +870,7 @@ async function bestFit(
             ...(window.told ? { told: window.told } : {}),
             ...(window.slot ? { withinHalf: window.slot } : {}),
           },
-          dayDrive,
+          drive,
           settings.maxDriveMinutes,
           shapeOf(day, now),
         )
@@ -929,8 +905,7 @@ async function bestFit(
       ? score.addedDriveMinutes
       : base
         ? Math.round(
-            (dayDrive.minutes(base.id, candidate.jobId) ?? 0) +
-              (dayDrive.minutes(candidate.jobId, base.id) ?? 0),
+            (drive.minutes(base.id, candidate.jobId) ?? 0) + (drive.minutes(candidate.jobId, base.id) ?? 0),
           )
         : score.addedDriveMinutes;
     if (strategy) {

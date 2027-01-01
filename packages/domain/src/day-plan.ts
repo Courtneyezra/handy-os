@@ -22,14 +22,8 @@ export const DEFAULT_GROUPED_DAYS_FIRST = true;
  */
 export const FULL_DAY_WORK_MINUTES = 480;
 
-/**
- * The named rule: a customer's location is not sent to an outside routing company, with one
- * exception the captain allowed (HAO-876): `google_traffic`, Google's Routes API, asked only for the
- * traffic times of a booked day and only with coordinates rounded to a one-kilometre cell.
- */
+/** The named rule: a customer's location is not sent to an outside routing company. */
 export const OUTSIDE_ROUTING_PROVIDER = 'none' as const;
-export const OUTSIDE_ROUTING_PROVIDERS = ['none', 'google_traffic'] as const;
-export type OutsideRoutingProvider = (typeof OUTSIDE_ROUTING_PROVIDERS)[number];
 
 /** A stretch of a day given to work, in minutes from midnight, UK wall time. */
 export interface WorkPeriod {

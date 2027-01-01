@@ -217,7 +217,6 @@ export {
   HAND_BACK_MINUTES_RANGE,
   readUpkeepScoreEnabled,
   setUpkeepScoreEnabled,
-  setOutsideRoutingProvider,
   UPKEEP_SCORE_SETTING,
   readHandBackMinutes,
   setHandBackMinutes,
@@ -264,15 +263,6 @@ export {
   type TravelPlace,
   type TravelTimeProvider,
 } from './travel';
-export {
-  configuredTrafficCheck,
-  googleTrafficCheck,
-  trafficCheckedDrive,
-  MAX_TRAFFIC_STOPS,
-  ROUTES_MATRIX_URL,
-  TRAFFIC_DEPARTURE,
-  type TrafficCheck,
-} from './traffic';
 export {
   askToPutRight,
   completionBackstop,

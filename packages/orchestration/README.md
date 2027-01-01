@@ -438,18 +438,10 @@ that suit the handyman's route, each with a plain-English route reason and no pr
   provider (`driveMinutes`: the self-hosted OSRM table, else the estimate), so the sidecar is never
   sent a location. Job time windows preserve booked halves and the selected candidate half, and exclude booked halves from unbooked work in both routes. Proved against recorded vroom-express answers (see the [recording guide](../../deploy/vroom/README.md#recorded-answers-for-the-tests))
   to the test's invented problems (`src/fixtures/vroom-solution.json`) in `src/suggest-slots.test.ts`.
-- **Road times are the engine's.** While `allocation.strategy` is `as_built`, `driveMinutes` never asks
-  the self-hosted road table (`HANDY_OSRM_URL`, `deploy/osrm`): drives stay straight lines at 22 mph.
-  With a strategy on, one table feeds the day timeline, the packer's fit and the VROOM matrix. Proved
-  in `src/places.test.ts` ("our own road table").
-- **Google checks each booked day's traffic, once named.** Only with a strategy on and
-  `routing.outside_provider` set to `google_traffic` (`setOutsideRoutingProvider`; any other stored value
-  reads as `none`), `packerFits` asks Google's Routes API (`src/traffic.ts`) for each day it fits a job to,
-  with that day's stops and his base rounded to a cell of 0.01 degrees, the day's 08:00 departure and
-  nothing else. Each drive keeps the larger of our table's minutes and Google's, so the check only slows
-  a day: it can drop a date the table offered or raise its added drive and so its route band. A missing
-  key, a day not ahead, more than 25 stops or any failure leaves the day on our own table. Nothing of
-  Google's is stored. Proved in `src/traffic.test.ts` and `src/places.test.ts` ("the traffic check of a booked day").
+- **Our own road table.** The self-hosted OSRM table (`HANDY_OSRM_URL`, `deploy/osrm`, on Railway's private
+  network) feeds `driveMinutes`, and so the day timeline, the packer's fit and the VROOM matrix; it is asked
+  with coordinates rounded to a one-kilometre cell only, and only a host on this machine or a private network.
+  Proved in `src/places.test.ts` ("our own road table"). Google's traffic times are not used.
 - **Without the sidecar nothing stops.** No `HANDY_VROOM_URL`, or a failure, and the same difference
   is measured along the baseline and feasible insertion orders already produced by the day planner (`source: 'estimate'`).
   Proved in `src/suggest-slots.test.ts`.

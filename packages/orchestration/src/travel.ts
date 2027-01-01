@@ -1,6 +1,6 @@
 /**
  * Travel time for the suggested day. A customer's location stays here: the only provider that may
- * be asked is a self-hosted OSRM, on this machine, a private network (Railway's included), or a host the operator names
+ * be asked is a self-hosted OSRM, on this machine, a private network, or a host the operator names
  * in `HANDY_OSRM_ALLOWED_HOSTS` (none by default). Anything else is refused. It is asked only with
  * coordinates rounded to a cell of about a kilometre, never a door or a postcode. With no base URL
  * configured, the drive is estimated on this machine and nothing is asked at all.
@@ -14,7 +14,6 @@ import { systemActor, type TravelTimeSource } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { locationKey, postcodeDistrict, type DriveTable } from '@handy-os/domain';
 import { distanceMiles, type LatLng } from '@handy-os/scheduling';
-import { readAllocationSettings } from './settings';
 import { and, eq, inArray } from 'drizzle-orm';
 
 const { travelTimes } = schema;
@@ -244,11 +243,7 @@ export async function driveMinutes(
   places: readonly TravelPlace[],
   options: { provider?: TravelTimeProvider; persist?: boolean; deadline?: AbortSignal } = {},
 ): Promise<DriveTable> {
-  // Road times are part of the booking engine: while `allocation.strategy` is `as_built`, a configured
-  // table is left unasked and every drive is the estimate it always was, so the measured drives kept
-  // while the engine was on are left unread too.
-  const estimateOnly = !options.provider && (await readAllocationSettings(scope)).strategy === 'as_built';
-  const provider = options.provider ?? (estimateOnly ? estimateTravelTime() : configuredTravelTime());
+  const provider = options.provider ?? configuredTravelTime();
   const cells = new Map<string, Cell>();
   for (const place of places) {
     const point = pointOf(place);
@@ -264,7 +259,7 @@ export async function driveMinutes(
   const keys = [
     ...new Set([...cells.values()].map((cell) => cell.key).filter((key): key is string => key !== null)),
   ];
-  if (keys.length && !estimateOnly) {
+  if (keys.length) {
     const rows = await scope.tx
       .select({
         fromKey: travelTimes.fromKey,
