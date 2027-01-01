@@ -538,6 +538,7 @@ export {
   prepareGasCardPhoto,
   refuseUncheckedGasCard,
   sendGasCard,
+  sendGasCardFromPhotos,
   sendGasCardRenewal,
   watchGasCards,
   type GasCardRefusal,
@@ -606,6 +607,7 @@ export * from './growth-drafts';
 export * from './growth-skill';
 export * from './outreach';
 export * from './team-skill';
+export * from './team-paper';
 export * from './page-records';
 export * from './search-console';
 export {

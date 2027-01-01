@@ -314,7 +314,7 @@ export const SENDER_REGISTRY = {
    * only as their approved template. Never a price, pay or a promise of work.
    */
   'system.team': {
-    what: 'a fixed line to a handyman asking for a paper that is ending, or giving feedback on his last jobs, never pay or a promise of work',
+    what: 'a fixed line to a handyman asking for a paper that is ending, answering the photo he sent back of it, or giving feedback on his last jobs, never pay or a promise of work',
     actor: { is: 'system', name: 'team' },
     purpose: 'service_reply',
     kind: 'transactional',
