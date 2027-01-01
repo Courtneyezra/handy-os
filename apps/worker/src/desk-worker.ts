@@ -65,7 +65,14 @@ import {
 } from '@handy-os/desk';
 import { reviewQuoteScope, scopeReviewLineTitles, lastSentQuote } from '@handy-os/quoting';
 import { CLAIM_QUESTION, exceptionKey, systemActor } from '@handy-os/contracts';
-import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
+import {
+  holdStaleEffects,
+  schema,
+  withBusiness,
+  type BusinessContext,
+  type BusinessScope,
+  type Database,
+} from '@handy-os/db';
 import { reconcileMediaReviews } from './media-review';
 import { handleCallTurn } from './post-call';
 import { callFirst } from './call-first';
@@ -553,6 +560,7 @@ export async function workDeskQueue(
 ): Promise<QueuePass> {
   const client = deps.desk?.client ?? modelLayer();
   await reconcilePendingSends(db, context, (deps.now ?? (() => new Date()))());
+  await withBusiness(db, context, (scope) => holdStaleEffects(scope, (deps.now ?? (() => new Date()))()));
   await reconcileMediaReviews(db, context, (deps.now ?? (() => new Date()))());
   const threshold = communicationThreshold(deps.desk?.communicationThreshold);
   const placeEmergencyCallback = async (turnId: string, claim?: DeskClaimGuard) => {

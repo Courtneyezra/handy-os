@@ -133,6 +133,7 @@ import { carriesSomeoneElsesContact } from './personal-contact';
 import { maskedSessionForJob } from './masked-sessions';
 import { handymanOnLine, maskedNumberOf } from './masked-numbers';
 import { senderIdentityFor } from './sender-identities';
+import { followTurnEffects, sendUnderKey } from './message-effect';
 import {
   isSwitchable,
   senderEntry,
@@ -1606,8 +1607,32 @@ async function guardedDelivery(
   completed: SendAttempt[] = [],
   log?: GateDeps['log'],
 ): Promise<Delivery> {
-  const track = async (send: () => Promise<SendAttempt>, scope?: BusinessScope) => {
-    const tried = await send();
+  const track = async (send: () => Promise<SendAttempt>, channel: MessageChannel, scope?: BusinessScope) => {
+    const slot = completed.filter((done) => done.channel === channel).length;
+    const tried =
+      (await sendUnderKey(
+        db,
+        context,
+        {
+          turnId: plan.turnId,
+          channel,
+          slot,
+          sender: plan.sender,
+          toPartyId: plan.partyId,
+          by: plan.approver,
+          at: now(),
+        },
+        send,
+        scope,
+      )) ??
+      // Another caller holds this send: it is asked no more, and its outcome is not known here.
+      ({
+        channel,
+        ok: false,
+        unknown: true,
+        code: null,
+        error: 'this send is already claimed under its effect key',
+      } satisfies SendAttempt);
     completed.push(tried);
     if (plan.bursts && scope && tried.channel === 'whatsapp' && tried.ok && tried.deliveryId) {
       const record = (scope: BusinessScope) =>
@@ -1639,14 +1664,17 @@ async function guardedDelivery(
       providers,
       (send, channel) =>
         withBusiness(db, context, async (scope) =>
-          (await contactMayDeliver(scope, plan, now, channel, assertCurrent)) ? track(send, scope) : null,
+          (await contactMayDeliver(scope, plan, now, channel, assertCurrent))
+            ? track(send, channel, scope)
+            : null,
         ),
       log,
     );
   return deliver(
     plan,
     providers,
-    async (send, channel) => ((await mayDeliver(db, context, plan, now, channel)) ? track(send) : null),
+    async (send, channel) =>
+      (await mayDeliver(db, context, plan, now, channel)) ? track(send, channel) : null,
     log,
   );
 }
@@ -2076,6 +2104,7 @@ async function unknownSend(
     channel,
     ...(turn.jobId ? { jobId: turn.jobId } : {}),
   });
+  await followTurnEffects(scope, turn.id, by, at);
   // The receipt usually follows: Ben's card waits for it, and is raised only if the outcome is still
   // unknown then (the founder's decision of 18 Nov 2026, revisiting ruling 170).
   await enqueueJob(
@@ -2166,6 +2195,17 @@ async function settle(
   plan: Plan,
   delivery: Delivery,
   now = new Date(),
+): Promise<SendResult> {
+  const result = await settleTurn(scope, plan, delivery, now);
+  await followTurnEffects(scope, plan.turnId, plan.approver, now);
+  return result;
+}
+
+async function settleTurn(
+  scope: BusinessScope,
+  plan: Plan,
+  delivery: Delivery,
+  now: Date,
 ): Promise<SendResult> {
   const about = {
     partyId: plan.partyId,
@@ -2504,6 +2544,17 @@ async function recordedSend(scope: BusinessScope, turnId: string): Promise<Recor
 }
 
 async function noteReport(
+  scope: BusinessScope,
+  report: DeliveryReport,
+  now: Date,
+): Promise<DeliveryOutcome | { plan: Plan; whatsappFailure: WhatsAppFailure; recorded: RecordedSend }> {
+  const step = await noteReportOf(scope, report, now);
+  const turnId = 'plan' in step ? step.plan.turnId : 'turnId' in step ? step.turnId : undefined;
+  if (turnId) await followTurnEffects(scope, turnId, systemGate, now);
+  return step;
+}
+
+async function noteReportOf(
   scope: BusinessScope,
   report: DeliveryReport,
   now: Date,

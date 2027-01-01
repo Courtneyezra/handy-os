@@ -34,6 +34,16 @@ customer reply since its source turn prevents sending and leaves the card open. 
 [`proposed-send.test.ts`](src/proposed-send.test.ts). Follow-up scheduling belongs to the
 [worker guide](../../apps/worker/README.md#the-lead-agents-nudge-schedule-wp3).
 
+## The effect key of a message (`src/message-effect.ts`)
+
+Every provider send the gate makes is its own effect (`effect_intents`, `@handy-os/db`), claimed and committed
+before the provider is asked: `message:<turn id>:<channel>:<n>` is the nth send on that channel, so each
+WhatsApp bubble and each SMS or email that carries the words in WhatsApp's place has a key of its own. A send
+whose key is already claimed is never asked again and reads as one whose outcome is unknown. The turn and its
+receipts stay the policy record; a turn the provider took confirms the unknown sends on its channel, and a turn
+read as unknown holds a claimed one. A failed turn settles nothing. A send made inside a transaction the caller
+holds (a burst's later bubbles) commits its claim with it. A turn a build without the key already sent reads as sent, and is not sent again (see "Effect keys, overlap and rollback" in `docs/deploy.md`). Proved by `src/effect-keys.test.ts`.
+
 ## A person's own words from the desk
 
 `readDeskWriting` and `sendDeskMessage` (`src/desk-writing.ts`) are Ben's box under a customer's
