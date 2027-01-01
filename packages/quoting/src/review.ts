@@ -25,6 +25,8 @@ export interface QuoteReview {
   /** Set once a person has passed the price; the system may then approve and send it. */
   releasedAt?: string;
   releasedBy?: string;
+  /** Gas work or asbestos named on a quote made on site: no Send releases the price. */
+  evidence?: 'gas' | 'asbestos';
 }
 
 export const reviewOf = (pricing: unknown): QuoteReview | null =>
@@ -294,7 +296,9 @@ export async function keepAnEyeOf(
       : [];
     const reasons: KeepAnEyeReason[] = [];
     if (priced.includes('over_money_line')) reasons.push('big');
-    if (priced.some((reason) => !['over_money_line', 'tenant_home', 'restarted'].includes(reason)))
+    if (
+      priced.some((reason) => !['over_money_line', 'tenant_home', 'restarted', 'site_quote'].includes(reason))
+    )
       reasons.push('complex');
     if (commercialPlaces.has(jobId) || companies.has(customerPartyId) || priced.includes('tenant_home'))
       reasons.push('commercial');

@@ -1,11 +1,12 @@
 /**
  * A quote a handyman made on site, as he sees it: whose it is, where it stands and what Handy made of
- * the work. Never a price or a total. Once it is paid, whether he is offered the job first.
+ * the work. Never a price or a total. Once it is paid, where the job really stands: offered to him first,
+ * up for claim, taken by him or taken by another.
  */
 import type { SiteQuoteView } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { serviceAddressOf } from '@handy-os/desk';
-import { firstOfferHolder, siteQuoteOf } from '@handy-os/orchestration';
+import { firstOfferHolder, jobIsUpForClaim, leadOf, siteQuoteOf } from '@handy-os/orchestration';
 import { loadQuoteForJob } from '@handy-os/quoting';
 import { and, eq } from 'drizzle-orm';
 
@@ -18,7 +19,7 @@ export async function handymanSiteQuote(
   const row = await siteQuoteOf(scope, jobId, partyId);
   if (!row) return null;
   const [job] = await scope.tx
-    .select({ customerPartyId: schema.jobs.customerPartyId, stage: schema.jobs.stage })
+    .select({ customerPartyId: schema.jobs.customerPartyId })
     .from(schema.jobs)
     .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
   const [customer] = job
@@ -32,7 +33,16 @@ export async function handymanSiteQuote(
   const address = await serviceAddressOf(scope, jobId);
   const quote = await loadQuoteForJob(scope, jobId);
   const first = await firstOfferHolder(scope, jobId, now);
-  const paid = job?.stage === 'accepted' || job?.stage === 'scheduled' || job?.stage === 'in_progress';
+  const lead = await leadOf(scope, jobId);
+  const offer: SiteQuoteView['offer'] = lead
+    ? lead === partyId
+      ? 'yours'
+      : 'taken'
+    : first
+      ? 'offered_to_you'
+      : (await jobIsUpForClaim(scope, jobId))
+        ? 'posted'
+        : 'none';
   return {
     jobId,
     siteQuoteId: row.id,
@@ -45,7 +55,7 @@ export async function handymanSiteQuote(
     work: (quote?.current?.lines ?? [])
       .filter((line) => line.status !== 'declined')
       .map((line) => line.description),
-    offer: first ? 'offered_to_you' : paid ? 'posted' : 'none',
-    offerEndsAt: first ? first.endsAt.toISOString() : null,
+    offer,
+    offerEndsAt: offer === 'offered_to_you' && first ? first.endsAt.toISOString() : null,
   };
 }

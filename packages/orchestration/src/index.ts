@@ -408,6 +408,7 @@ export {
   holdsOrMayTake,
   instantPageFlexible,
   claimJob,
+  leadOf,
   closeInstantCheckout,
   dropClaim,
   putBackOnFeed,
@@ -641,10 +642,13 @@ export { packedOrder, packerSettings, lastAtProperty } from './allocation';
 export { placeAccepts, placesFor, type PlacesFor, type PlacesForInput } from './places';
 
 export {
+  bookedCustomerJobs,
   customerJobOf,
   filesSiteQuote,
   firstOfferHolder,
   holdSiteQuoteForBen,
+  jobIsUpForClaim,
+  markSiteQuotePriced,
   markSiteQuoteSent,
   openSiteQuote,
   recordSiteVideoWords,

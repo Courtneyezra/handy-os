@@ -346,10 +346,15 @@ it returns the same job. He may file his recording on it (`job-files.ts` lets th
 [worker](../../apps/worker/src/site-quote.ts) reads and prices with the desk's own drafter. Ben's
 card is a `held` exception with the reason `site_quote_unpriced`, raised only for gas work, asbestos,
 tree work, a question to clarify or a price the price writer will not send (`site_quotes.ben_reason`);
-nothing is sent then. Once it is paid, the setting `handyman.site_quote_owner` (`first_offer`, the
+nothing is sent then, and the held draft carries the shared review hold (`holdSiteQuoteDraft`: reason
+`site_quote`, with `evidence` for gas or asbestos), so the ordinary unsent-quote watch never sends it. The
+status says `priced` when the price writer approved it and `sent` only once the quote link was
+delivered; pricing that fails its last try goes to Ben. With `handyman.handycam` off both writes answer
+not found; the raw words and video words go with an erasure (`site_quote.redacted`). Once it is paid, the setting `handyman.site_quote_owner` (`first_offer`, the
 default, or `as_usual`) decides who is offered the job: `firstOfferHolder` reads the 30 minutes from the
 claim's `openedAt`, `picks.ts` refuses everyone else's claim and Feed place in that window and alerts
-only the quoting handyman first. Proved by `src/site-quote-first-offer.test.ts` and the worker's
+only the quoting handyman first, and the claim is offered, never assigned to him, even on a day of his
+own diary. Proved by `src/site-quote-first-offer.test.ts` and the worker's
 `site-quote.test.ts`.
 
 ## The quote wait

@@ -68,18 +68,18 @@ beforeAll(async () => {
 afterAll(() => t?.close());
 
 /** A quoted-on-site job whose customer picks a morning and pays: the job the payment acts on. */
-async function paidSiteJob(owner: SiteQuoteOwner): Promise<string> {
+async function paidSiteJob(owner: SiteQuoteOwner, at = JOB_AT): Promise<string> {
   const day = DAYS[used++]!;
   const fromJobId = await addTestJob(t.db, business, {
     customerPartyId: business.parties.customer,
     skills: ['carpentry'],
-    location: JOB_AT,
+    location: at,
     postcode: 'NG5 2AB',
   });
   const jobId = await addTestJob(t.db, business, {
     customerPartyId: business.parties.customer,
     skills: ['carpentry'],
-    location: JOB_AT,
+    location: at,
     postcode: 'NG5 2AB',
   });
   const quote = await inBusiness((scope) =>
@@ -157,6 +157,20 @@ describe('first_offer when the paid day falls in another handyman’s diary', ()
     await claim(late, people.nearer, new Date(NOW.getTime() + 31 * MINUTE));
     expect(await leadNow(late)).toBe(people.nearer);
     expect((await inBusiness((scope) => loadJobBooking(scope, late)))?.contractorPartyId).toBe(people.nearer);
+  });
+});
+
+describe('first_offer when the paid day falls in the quoting handyman’s own diary', () => {
+  // Review finding 4 (HAO-2144): his diary holding the day is no reason to assign him the job unasked.
+  it('offers it to him and assigns nobody, and the other handyman takes it once his 30 minutes are up', async () => {
+    const jobId = await paidSiteJob('first_offer', TEST_CENTRE);
+    expect(await claimStatus(jobId)).toBe('open');
+    expect(await leadNow(jobId)).toBeNull();
+    await expect(claim(jobId, people.nearer, new Date(NOW.getTime() + 5 * MINUTE))).rejects.toMatchObject({
+      refusal: 'not_eligible',
+    });
+    await claim(jobId, people.nearer, new Date(NOW.getTime() + 31 * MINUTE));
+    expect(await leadNow(jobId)).toBe(people.nearer);
   });
 });
 

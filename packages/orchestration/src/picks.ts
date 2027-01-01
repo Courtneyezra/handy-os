@@ -1615,9 +1615,10 @@ export async function bookForHolder(scope: BusinessScope, claim: ClaimRow, now: 
     await openPaid(scope, claim, 'booked_instant', now);
     return true;
   }
-  // A job quoted on site is offered to the handyman who quoted it before anyone else holds it.
+  // A job quoted on site is offered, never assigned: whoever's diary holds the day, the quoting handyman
+  // is offered it first, then every handyman who fits it (`firstOfferHolder`).
   const site = await siteQuoteOf(scope, jobId);
-  if (site?.owner === 'first_offer' && site.byPartyId !== contractorPartyId) {
+  if (site?.owner === 'first_offer') {
     await openPaid(scope, claim, 'booked_instant', now);
     return true;
   }

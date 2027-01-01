@@ -7,10 +7,10 @@
  * first for 30 minutes (`first_offer`), then every handyman as for any paid job. An embedded Postgres,
  * a scripted model and the real worker function; everyone is invented.
  */
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { FakeModelClient, type DescribeCall, type QuoteAgentOutput } from '@handy-os/agents';
-import { systemActor } from '@handy-os/contracts';
+import { queueMaxAttempts, systemActor } from '@handy-os/contracts';
 import { withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -25,11 +25,15 @@ import {
   openSiteQuote,
   prepareJobFile,
   reportSiteQuote,
+  setHandycamEnabled,
   siteQuoteOf,
+  watchUnsentQuotes,
 } from '@handy-os/orchestration';
-import { addTestJob } from '@handy-os/orchestration/testing';
+import { addTestJob, markTestJobScheduled } from '@handy-os/orchestration/testing';
 import { loadQuoteForJob } from '@handy-os/quoting';
+import { createFakePaymentProvider } from '@handy-os/money';
 import { recordImportedBooking } from '@handy-os/scheduling';
+import { queueHandlers } from './handlers';
 import { priceSiteQuoteJob } from './site-quote';
 
 const TEST = systemActor('test');
@@ -66,6 +70,7 @@ let day = 0;
 beforeAll(async () => {
   t = await createTestDatabase();
   business = (await seedTestBusinesses(t.db)).first;
+  await withBusiness(t.db, business, (scope) => setHandycamEnabled(scope, true, TEST));
 });
 afterAll(async () => {
   await t.close();
@@ -76,7 +81,7 @@ async function fromJob(): Promise<string> {
   const jobId = await addTestJob(t.db, business, {
     customerPartyId: business.parties.customer,
     skills: [],
-    postcode: `NG1 ${day++}AA`,
+    postcode: `NG1 ${day % 9}A${String.fromCharCode(65 + Math.floor(day++ / 9))}`,
     title: 'Fix a tap',
   });
   await withBusiness(t.db, business, async (scope) => {
@@ -85,19 +90,24 @@ async function fromJob(): Promise<string> {
       {
         jobId,
         contractorPartyId: handyman(),
-        days: [`2026-10-${String(7 + Math.floor(day / 2)).padStart(2, '0')}`],
-        slot: day % 2 ? 'pm' : 'am',
-        minutes: 60,
+        days: [`2026-10-${String(7 + (day % 7)).padStart(2, '0')}`],
+        slot: Math.floor(day / 7) % 2 ? 'pm' : 'am',
+        minutes: 5,
         by: TEST,
       },
       NOW,
     );
     await assignLead(scope, { jobId, contractorPartyId: handyman(), by: TEST }, NOW);
+    await markTestJobScheduled(scope, jobId);
   });
   return jobId;
 }
 
-async function file(jobId: string, kind: 'extra_work_video' | 'extra_work_photo', contentType: string) {
+async function file(
+  jobId: string,
+  kind: 'extra_work_video' | 'extra_work_photo' | 'receipt' | 'signature' | 'before',
+  contentType: string,
+) {
   const bytes = Uint8Array.from(Buffer.from(`${jobId}:${kind}`));
   const prepared = await prepareJobFile(
     t.db,
@@ -173,7 +183,7 @@ describe('New quote through the worker', () => {
     const seen: DescribeCall[] = [];
     const client = new FakeModelClient({ specialist: () => ANSWER });
     const outcome = await price(made.siteQuoteId, client, describeAs(seen));
-    expect(outcome).toBe('sent');
+    expect(outcome).toBe('priced');
     expect(seen.map((call) => [call.kind, call.purpose])).toEqual([
       ['video', 'found_work'],
       ['image', undefined],
@@ -193,7 +203,8 @@ describe('New quote through the worker', () => {
       [made.jobId, made.from],
     );
     expect(job).toEqual({ same_customer: true, same_home: true });
-    expect((await statusOf(made.jobId)).status).toBe('sent');
+    // Priced is not sent: the link goes on its own job, and only its delivery says sent.
+    expect((await statusOf(made.jobId)).status).toBe('priced');
     expect(await cards(made.jobId)).toEqual([]);
     // A repeat finds nothing left to price.
     expect(await price(made.siteQuoteId, client)).toBe('skipped');
@@ -244,12 +255,89 @@ describe('what goes to Ben, and nothing sent', () => {
   });
 });
 
+describe('a draft held for Ben stays unsent', () => {
+  // Review finding 1 (HAO-2144): the ordinary quote watch approves any old draft, Ben's included.
+  it('is not sent by the ordinary quote watch, and no message or link job is queued', async () => {
+    const made = await filmed();
+    const unsure: QuoteAgentOutput = {
+      ...ANSWER,
+      open_questions: [{ question: 'Is the basin ceramic or steel?', impact: 'high', field: null }],
+    };
+    expect(await price(made.siteQuoteId, new FakeModelClient({ specialist: () => unsure }))).toBe('held');
+    const drafted = await withBusiness(t.db, business, (scope) => loadQuoteForJob(scope, made.jobId));
+    expect(drafted?.current?.status).toBe('draft');
+
+    const later = new Date(NOW.getTime() + 3 * 60 * 60_000);
+    await watchUnsentQuotes(t.db, business, { now: later });
+
+    const after = await withBusiness(t.db, business, (scope) => loadQuoteForJob(scope, made.jobId));
+    expect(after?.current?.status).toBe('draft');
+    expect(await statusOf(made.jobId)).toMatchObject({ status: 'with_ben' });
+    expect(
+      await t.admin(
+        "select type from queue.jobs where business_id = $1 and type like 'quote.%' and payload::text like $2",
+        [business.businessId, `%${made.jobId}%`],
+      ),
+    ).toEqual([]);
+  });
+});
+
+describe('what he may file while quoting', () => {
+  // Review finding 3 (HAO-2144): the recording and photos of the work, and no other file on the job.
+  it('takes his recording and photos and refuses a receipt or a signature on the job', async () => {
+    const from = await fromJob();
+    const made = await openSiteQuote(t.db, business, { fromJobId: from, byPartyId: handyman() }, NOW);
+    await expect(file(made.jobId, 'extra_work_video', 'video/mp4')).resolves.toEqual(expect.any(String));
+    for (const kind of ['receipt', 'signature', 'before'] as const)
+      await expect(file(made.jobId, kind, 'image/png')).rejects.toThrow(/not_found/);
+  });
+});
+
 describe('opening it', () => {
   it('gives a double tap on New quote the same job', async () => {
     const from = await fromJob();
     const first = await openSiteQuote(t.db, business, { fromJobId: from, byPartyId: handyman() }, NOW);
     const again = await openSiteQuote(t.db, business, { fromJobId: from, byPartyId: handyman() }, NOW);
     expect(again).toEqual(first);
+  });
+
+  it('leaves one job for two taps at once', async () => {
+    const from = await fromJob();
+    const taps = await Promise.all([
+      openSiteQuote(t.db, business, { fromJobId: from, byPartyId: handyman() }, NOW),
+      openSiteQuote(t.db, business, { fromJobId: from, byPartyId: handyman() }, NOW),
+    ]);
+    expect(taps[1]).toEqual(taps[0]);
+    const [count] = await t.admin<{ n: string }>(
+      'select count(*) as n from site_quotes where business_id = $1 and from_job_id = $2',
+      [business.businessId, from],
+    );
+    expect(Number(count?.n)).toBe(1);
+  });
+
+  // Review finding 2 (HAO-2144): the switch gates the list, so it gates both writes too.
+  it('stops both writes while handyman.handycam is off, and takes them again once it is on', async () => {
+    const from = await fromJob();
+    const made = await openSiteQuote(t.db, business, { fromJobId: from, byPartyId: handyman() }, NOW);
+    const videoId = await file(made.jobId, 'extra_work_video', 'video/mp4');
+    const off = () => withBusiness(t.db, business, (scope) => setHandycamEnabled(scope, false, TEST));
+    await off();
+    try {
+      await expect(
+        openSiteQuote(t.db, business, { fromJobId: from, byPartyId: handyman() }, NOW),
+      ).rejects.toThrow(/not_found/);
+      await expect(
+        reportSiteQuote(t.db, business, { jobId: made.jobId, byPartyId: handyman(), videoId }, NOW),
+      ).rejects.toThrow(/not_found/);
+    } finally {
+      await withBusiness(t.db, business, (scope) => setHandycamEnabled(scope, true, TEST));
+    }
+    await expect(
+      openSiteQuote(t.db, business, { fromJobId: from, byPartyId: handyman() }, NOW),
+    ).resolves.toEqual(made);
+    await expect(
+      reportSiteQuote(t.db, business, { jobId: made.jobId, byPartyId: handyman(), videoId }, NOW),
+    ).resolves.toMatchObject({ status: 'pricing' });
   });
 
   it('refuses a job that is not his booked job this week', async () => {
@@ -262,5 +350,39 @@ describe('opening it', () => {
     await expect(
       openSiteQuote(t.db, business, { fromJobId: other, byPartyId: handyman() }, NOW),
     ).rejects.toThrow(/not_found/);
+  });
+});
+
+describe('pricing that cannot finish', () => {
+  // Review finding 5 (HAO-2144): a screen must not say Handy is pricing for ever once the tries are spent.
+  const run = async (siteQuoteId: string, attempt: number) => {
+    const failing = new FakeModelClient({ specialist: () => ANSWER });
+    const handlers = queueHandlers({
+      db: t.db,
+      payments: createFakePaymentProvider(),
+      quoteAgent: { client: failing, vroom: null, now: () => NOW },
+      describeMedia: async () => {
+        throw new Error('the vision service is down');
+      },
+    });
+    return handlers['site_quote.price'](
+      {
+        id: randomUUID(),
+        businessId: business.businessId,
+        type: 'site_quote.price',
+        payload: { siteQuoteId },
+        attempt,
+      },
+      NOW,
+    );
+  };
+
+  it('is tried again until the last try, then goes to Ben with nothing sent', async () => {
+    const made = await filmed();
+    await expect(run(made.siteQuoteId, 1)).rejects.toThrow();
+    expect((await statusOf(made.jobId)).status).toBe('pricing');
+    expect(await run(made.siteQuoteId, queueMaxAttempts('site_quote.price'))).toBe('held');
+    expect(await statusOf(made.jobId)).toMatchObject({ status: 'with_ben', benReason: 'outside' });
+    expect(await cards(made.jobId)).toEqual([{ reason: 'site_quote_unpriced' }]);
   });
 });

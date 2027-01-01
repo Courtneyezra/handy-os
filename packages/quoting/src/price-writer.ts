@@ -5063,6 +5063,40 @@ async function holdRestartedDraft(scope: BusinessScope, versionId: string, now: 
 }
 
 /**
+ * A quote made on site that Ben has: its draft waits for a person whatever the watch or the price
+ * writer would do, and \`evidence\` (gas or asbestos) stays on the version so no Send releases it. It raises
+ * no card of its own: the site quote's card is the one Ben has.
+ */
+export async function holdSiteQuoteDraft(
+  scope: BusinessScope,
+  versionId: string,
+  evidence: 'gas' | 'asbestos' | null,
+  now: Date,
+) {
+  const version = await loadQuoteVersion(scope, versionId);
+  if (!version || !['draft', 'revision'].includes(version.status)) return;
+  await markReview(scope, version, {
+    reasons: ['site_quote'],
+    heldAt: now.toISOString(),
+    ...(evidence ? { evidence } : {}),
+  });
+  await appendEvent(scope, {
+    type: 'quote.version_held_for_review',
+    actor: PICKS_APPROVER,
+    subjectId: version.id,
+    jobId: version.jobId,
+    payload: {
+      quoteId: version.quoteId,
+      versionNo: version.versionNo,
+      totalPence: version.totalPence,
+      reasons: ['site_quote'],
+    },
+    idempotencyKey: `quote.version_held_for_review:${version.id}`,
+    occurredAt: now,
+  });
+}
+
+/**
  * What AI approval does for a standing draft before it judges it. A draft a tenant would be sent
  * becomes the landlord's where their home's landlord stands (`handRepairToLandlord`): one written
  * before that could happen. And it ends the check on a price held from when big or complex ones were:
@@ -5077,8 +5111,9 @@ export async function endReviewHold(scope: BusinessScope, versionId: string, now
 
 /** `endReviewHold` of a standing draft, saying too whether a tenant would still be sent its price. */
 async function clearForPicks(scope: BusinessScope, version: QuoteVersionView, now: Date) {
-  // A restarted draft is held on purpose for a person to read: no automatic approval passes it.
-  if (reviewOf(version.pricing)?.reasons.includes('restarted')) return { tenants: false, ended: null };
+  // A restarted draft, and a quote from site Ben has, are held on purpose for a person to read: no automatic approval passes them.
+  const held = reviewOf(version.pricing)?.reasons;
+  if (held?.includes('restarted') || held?.includes('site_quote')) return { tenants: false, ended: null };
   const tenants =
     (await tenantWouldPay(scope, version)) &&
     !(await handRepairToLandlord(scope, { jobId: version.jobId, by: PICKS_APPROVER, at: now }));
@@ -5218,6 +5253,11 @@ export async function releaseHeldPrice(
 ): Promise<{ jobId: string; versionId: string }> {
   return withQuoteEconomics(db, context, async (scope) => {
     const version = await loadHeldForReview(scope, input.versionId, input.byPartyId);
+    const evidence = reviewOf(version.pricing)?.evidence;
+    if (evidence)
+      throw new QuoteEditRejectedError([
+        `This price names ${evidence === 'gas' ? 'gas work' : 'asbestos'}, which Handy does not price.`,
+      ]);
     const by = partyActor(input.byPartyId);
     await recordRelease(scope, version, reviewOf(version.pricing)!, by, now);
     await clearReview(scope, version.jobId, by, 'approved');

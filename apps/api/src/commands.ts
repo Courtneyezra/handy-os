@@ -115,7 +115,7 @@ export async function postRunningLate(
 
 /** The assignee is checked before the body, so a handyman who does not lead the job cannot probe it. */
 export async function postJobFile(deps: CommandDeps, principal: Principal, jobId: string, request: Request) {
-  await requireJobFileLead(deps.db, principal, jobOf(jobId), principal.partyId);
+  await requireJobFileLead(deps.db, principal, jobOf(jobId), principal.partyId, true);
   const parsed = JobFileUploadRequest.parse(await body(request));
   const prepared = await prepareJobFile(
     deps.db,
@@ -147,7 +147,7 @@ export async function postJobFileStored(
   documentId: string,
   request: Request,
 ) {
-  await requireJobFileLead(deps.db, principal, jobOf(jobId), principal.partyId);
+  await requireJobFileLead(deps.db, principal, jobOf(jobId), principal.partyId, true);
   const text = await request.text();
   let raw: unknown = {};
   if (text.trim()) {

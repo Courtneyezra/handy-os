@@ -136,10 +136,10 @@ export type FoundWorkBenReason = (typeof FOUND_WORK_BEN_REASONS)[number];
 
 /**
  * A quote a handyman makes from site for a customer he is with (HandyCam's New quote): a separate job
- * with its own first quote. `filming` waits for his recording; `pricing` for Handy; `sent` is priced and
- * with the customer; `with_ben` is Ben's and nothing has been sent.
+ * with its own first quote. `filming` waits for his recording; `pricing` for Handy; `priced` is approved and
+ * its link not yet gone; `sent` is with the customer; `with_ben` is Ben's and nothing has been sent.
  */
-export const SITE_QUOTE_STATUSES = ['filming', 'pricing', 'sent', 'with_ben'] as const;
+export const SITE_QUOTE_STATUSES = ['filming', 'pricing', 'priced', 'sent', 'with_ben'] as const;
 export type SiteQuoteStatus = (typeof SITE_QUOTE_STATUSES)[number];
 
 /**

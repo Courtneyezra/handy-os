@@ -92,6 +92,8 @@ import {
   runSearchConsoleRead,
   runMapsRankRead,
   type MapsRankConfig,
+  holdSiteQuoteForBen,
+  markSiteQuoteSent,
   type SearchConsole,
 } from '@handy-os/orchestration';
 import {
@@ -446,6 +448,12 @@ export function queueHandlers({
       );
       if (outcome === 'retry' || outcome === 'exhausted')
         throw new Error(`the quote link has not gone (${unsentOn(work, outcome)})`);
+      if (outcome === 'sent')
+        await markSiteQuoteSent(
+          db,
+          { businessId: work.businessId },
+          { jobId: work.payload.jobId, quoteVersionId: work.payload.versionId },
+        );
       return outcome;
     },
     'quote.follow_up': (work, now) => {
@@ -708,12 +716,25 @@ export function queueHandlers({
         ...(transport ? { gate: { providers: transport } } : {}),
       });
     },
-    'site_quote.price': (work, now) => {
+    'site_quote.price': async (work, now) => {
       if (!quoteAgent) throw new Error('the quote agent is not configured');
-      return priceSiteQuoteJob(db, { businessId: work.businessId }, work.payload, now, {
-        quoteAgent,
-        describe: describeMedia,
-      });
+      try {
+        return await priceSiteQuoteJob(db, { businessId: work.businessId }, work.payload, now, {
+          quoteAgent,
+          describe: describeMedia,
+        });
+      } catch (error) {
+        if (work.attempt < queueMaxAttempts(work.type)) throw error;
+        // The last try failed: the handyman is told nothing is coming by Ben having it, not by a screen
+        // that says Handy is pricing for ever.
+        await holdSiteQuoteForBen(
+          db,
+          { businessId: work.businessId },
+          { ...work.payload, reason: 'outside' },
+          now,
+        );
+        return 'held';
+      }
     },
     'extra.chase': (work, now) => chaseFoundWork(db, { businessId: work.businessId }, work.payload, now),
     'extra.alert': (work, now) => {

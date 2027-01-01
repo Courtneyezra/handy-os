@@ -1,7 +1,7 @@
 /**
  * A quote the handyman made on site, after his recording: whose it is, where it stands and what Handy
  * made of the work. The view carries no price, so there is none to show. Once the customer has paid, it
- * says whether he is offered the job first.
+ * says where the job really stands: offered to him first, on the Feed, his or another's.
  */
 import { Link } from 'wouter';
 import { useRoute } from '../api/hooks';
@@ -12,6 +12,7 @@ const POLL_MS = 5_000;
 const STANDING = {
   filming: 'Waiting for your recording.',
   pricing: 'Handy is pricing the work. It goes to the customer as soon as it is ready.',
+  priced: 'Handy has priced it. The link is on its way to the customer, and it has not gone yet.',
   sent: 'The quote has gone to the customer on their quote link.',
   with_ben: 'Ben has this one. Nothing has gone to the customer yet.',
 } as const;
@@ -47,6 +48,8 @@ export function SiteQuote({ jobId }: { jobId: string }) {
         </p>
       )}
       {data.offer === 'posted' && <p role="status">They have paid. The job is on the Feed.</p>}
+      {data.offer === 'yours' && <p role="status">They have paid and the job is yours.</p>}
+      {data.offer === 'taken' && <p role="status">They have paid. Another handyman took the job.</p>}
       <Link href="/day">Back to today</Link>
     </section>
   );

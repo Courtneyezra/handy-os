@@ -35,13 +35,14 @@ import {
   type BusinessScope,
   type Database,
 } from '@handy-os/db';
-import { namesAsbestos, namesGasWork, raiseException, treeWorkMatch } from '@handy-os/desk';
+import { namesAsbestos, namesGasWork, raiseException, serviceAddressOf, treeWorkMatch } from '@handy-os/desk';
 import { can, loadPrincipal, PermissionDeniedError } from '@handy-os/identity';
+import { holdSiteQuoteDraft, loadQuoteForJob } from '@handy-os/quoting';
 import { addDays, ukDay } from '@handy-os/scheduling';
-import { and, asc, eq, inArray, isNotNull, isNull, lte } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, isNull, lte, sql } from 'drizzle-orm';
 import { requireMedia } from './found-work';
 import { JobCommandError, lockJob } from './job-progress';
-import { readSiteQuoteOwner } from './settings';
+import { readHandycamEnabled, readSiteQuoteOwner } from './settings';
 
 const { assignments, bookings, jobClaims, jobs, objectives, siteQuotes } = schema;
 
@@ -49,42 +50,84 @@ const SITE_QUOTE = systemActor('site_quote');
 
 export type SiteQuoteRow = typeof siteQuotes.$inferSelect;
 
-/** The job of his that names a customer, if he is booked to it on a day this week and it is theirs at a home on record. */
-export async function customerJobOf(scope: BusinessScope, partyId: string, fromJobId: string, now: Date) {
+/** Stages where a job is booked to him and still to do or being done. */
+const BOOKED_STAGES = ['accepted', 'scheduled', 'in_progress'] as const;
+
+/**
+ * The one policy for whose quote New quote can be, read by the list he sees and by the write that
+ * opens it: a customer of a job booked to him (confirmed, not released, still to do or under way) on a
+ * day from today to `SITE_QUOTE_CUSTOMER_DAYS` ahead, at a home on record with an address. A tenant's
+ * repair is the landlord's job at the tenant's home, so it names no customer's home. One entry for a
+ * customer and home, by his earliest day.
+ */
+export async function bookedCustomerJobs(scope: BusinessScope, partyId: string, now: Date) {
   const today = ukDay(now);
   const last = addDays(today, SITE_QUOTE_CUSTOMER_DAYS - 1);
-  if (!isUuid(fromJobId)) return null;
-  const [row] = await scope.tx
+  const rows = await scope.tx
     .select({
+      jobId: jobs.id,
       customerPartyId: jobs.customerPartyId,
       propertyId: jobs.propertyId,
-      tenantPartyId: jobs.tenantPartyId,
       days: bookings.days,
+      slot: bookings.slot,
     })
-    .from(jobs)
+    .from(bookings)
+    .innerJoin(jobs, and(eq(jobs.businessId, bookings.businessId), eq(jobs.id, bookings.jobId)))
     .innerJoin(
       assignments,
       and(
-        eq(assignments.businessId, jobs.businessId),
-        eq(assignments.jobId, jobs.id),
+        eq(assignments.businessId, bookings.businessId),
+        eq(assignments.jobId, bookings.jobId),
         eq(assignments.contractorPartyId, partyId),
-        eq(assignments.role, 'lead'),
         isNull(assignments.releasedAt),
       ),
     )
-    .innerJoin(
-      bookings,
+    .where(
       and(
-        eq(bookings.businessId, jobs.businessId),
-        eq(bookings.jobId, jobs.id),
+        eq(bookings.businessId, scope.businessId),
         eq(bookings.contractorPartyId, partyId),
         eq(bookings.status, 'confirmed'),
+        inArray(jobs.stage, [...BOOKED_STAGES]),
+        isNotNull(jobs.propertyId),
+        isNull(jobs.tenantPartyId),
       ),
-    )
+    );
+  const found: Array<{
+    jobId: string;
+    customerPartyId: string;
+    propertyId: string;
+    day: string;
+    slot: string;
+  }> = [];
+  const seen = new Set<string>();
+  const dated = rows
+    .flatMap((row) => {
+      const day = [...row.days].sort().find((booked) => booked >= today);
+      return day && day <= last && row.propertyId ? [{ ...row, day, propertyId: row.propertyId }] : [];
+    })
+    .sort((a, b) => a.day.localeCompare(b.day) || a.slot.localeCompare(b.slot));
+  for (const row of dated) {
+    const key = `${row.customerPartyId}:${row.propertyId}`;
+    if (seen.has(key) || !(await serviceAddressOf(scope, row.jobId))) continue;
+    seen.add(key);
+    found.push(row);
+  }
+  return found;
+}
+
+/** The job of his that names a customer, when `bookedCustomerJobs` lists it or another of the same customer and home. */
+export async function customerJobOf(scope: BusinessScope, partyId: string, fromJobId: string, now: Date) {
+  if (!isUuid(fromJobId)) return null;
+  const [from] = await scope.tx
+    .select({ customerPartyId: jobs.customerPartyId, propertyId: jobs.propertyId })
+    .from(jobs)
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, fromJobId)));
-  if (!row?.propertyId || row.tenantPartyId) return null;
-  const day = [...row.days].sort().find((booked) => booked >= today && booked <= last);
-  return day ? { customerPartyId: row.customerPartyId, propertyId: row.propertyId, day } : null;
+  const listed = (await bookedCustomerJobs(scope, partyId, now)).find(
+    (row) => row.customerPartyId === from?.customerPartyId && row.propertyId === from?.propertyId,
+  );
+  return listed
+    ? { customerPartyId: listed.customerPartyId, propertyId: listed.propertyId, day: listed.day }
+    : null;
 }
 
 async function principalMay(scope: BusinessScope, partyId: string) {
@@ -106,8 +149,13 @@ export async function openSiteQuote(
 ): Promise<{ jobId: string; siteQuoteId: string }> {
   return withBusiness(db, context, async (scope) => {
     await principalMay(scope, input.byPartyId);
+    if (!(await readHandycamEnabled(scope))) throw new JobCommandError('not_found');
     const customer = await customerJobOf(scope, input.byPartyId, input.fromJobId, now);
     if (!customer) throw new JobCommandError('not_found');
+    // Two taps at once wait here for each other, so the second finds the first's job and opens none.
+    await scope.tx.execute(
+      sql`select pg_advisory_xact_lock(hashtext(${`site_quote:${scope.businessId}:${input.byPartyId}:${customer.customerPartyId}:${customer.propertyId}`}))`,
+    );
     const [waiting] = await scope.tx
       .select({ id: siteQuotes.id, jobId: siteQuotes.jobId })
       .from(siteQuotes)
@@ -227,6 +275,15 @@ export async function sendSiteQuoteToBen(
     .update(siteQuotes)
     .set({ status: 'with_ben', benReason: reason })
     .where(and(eq(siteQuotes.businessId, scope.businessId), eq(siteQuotes.id, row.id)));
+  // A draft already written stays with Ben: the ordinary quote watch sends any draft it finds.
+  const drafted = (await loadQuoteForJob(scope, row.jobId))?.current;
+  if (drafted)
+    await holdSiteQuoteDraft(
+      scope,
+      drafted.id,
+      reason === 'gas' || reason === 'asbestos' ? reason : null,
+      now,
+    );
   const raised = await raiseException(scope, {
     jobId: row.jobId,
     kind: 'held',
@@ -265,6 +322,7 @@ export async function reportSiteQuote(
 ): Promise<{ siteQuoteId: string; status: 'pricing' | 'with_ben' }> {
   return withBusiness(db, context, async (scope) => {
     await principalMay(scope, input.byPartyId);
+    if (!(await readHandycamEnabled(scope))) throw new JobCommandError('not_found');
     await lockJob(scope, input.jobId);
     const row = await siteQuoteOf(scope, input.jobId, input.byPartyId);
     if (!row) throw new JobCommandError('not_found');
@@ -395,16 +453,16 @@ export async function holdSiteQuoteForBen(
   });
 }
 
-/** The quote went to the customer. */
-export async function markSiteQuoteSent(
+/** Handy priced the quote and the price writer approved it: its link goes to the customer next, not yet. */
+export async function markSiteQuotePriced(
   db: Database,
   context: BusinessContext,
   input: { siteQuoteId: string; quoteVersionId: string },
 ): Promise<void> {
   await withBusiness(db, context, async (scope) => {
-    const updated = await scope.tx
+    const [row] = await scope.tx
       .update(siteQuotes)
-      .set({ status: 'sent' satisfies SiteQuoteStatus })
+      .set({ status: 'priced' satisfies SiteQuoteStatus })
       .where(
         and(
           eq(siteQuotes.businessId, scope.businessId),
@@ -413,7 +471,36 @@ export async function markSiteQuoteSent(
         ),
       )
       .returning({ id: siteQuotes.id, jobId: siteQuotes.jobId });
-    const [row] = updated;
+    if (!row) return;
+    await appendEvent(scope, {
+      type: 'site_quote.priced',
+      actor: SITE_QUOTE,
+      subjectId: row.id,
+      payload: { jobId: row.jobId, quoteVersionId: input.quoteVersionId },
+      idempotencyKey: `site_quote.priced:${row.id}`,
+      jobId: row.jobId,
+    });
+  });
+}
+
+/** The link to the job's first quote reached the customer: the only point at which a site quote is sent. */
+export async function markSiteQuoteSent(
+  db: Database,
+  context: BusinessContext,
+  input: { jobId: string; quoteVersionId: string },
+): Promise<void> {
+  await withBusiness(db, context, async (scope) => {
+    const [row] = await scope.tx
+      .update(siteQuotes)
+      .set({ status: 'sent' satisfies SiteQuoteStatus })
+      .where(
+        and(
+          eq(siteQuotes.businessId, scope.businessId),
+          eq(siteQuotes.jobId, input.jobId),
+          eq(siteQuotes.status, 'priced'),
+        ),
+      )
+      .returning({ id: siteQuotes.id, jobId: siteQuotes.jobId });
     if (!row) return;
     await appendEvent(scope, {
       type: 'site_quote.sent',
@@ -424,6 +511,22 @@ export async function markSiteQuoteSent(
       jobId: row.jobId,
     });
   });
+}
+
+/** Whether the job is up for claim right now: a claim of it is open. */
+export async function jobIsUpForClaim(scope: BusinessScope, jobId: string): Promise<boolean> {
+  const [open] = await scope.tx
+    .select({ id: jobClaims.id })
+    .from(jobClaims)
+    .where(
+      and(
+        eq(jobClaims.businessId, scope.businessId),
+        eq(jobClaims.jobId, jobId),
+        eq(jobClaims.status, 'open'),
+      ),
+    )
+    .limit(1);
+  return !!open;
 }
 
 /**
@@ -438,8 +541,8 @@ export async function firstOfferHolder(
 ): Promise<{ partyId: string; endsAt: Date } | null> {
   const row = await siteQuoteOf(scope, jobId);
   if (row?.owner !== 'first_offer') return null;
-  const [first] = await scope.tx
-    .select({ openedAt: jobClaims.openedAt })
+  const claims = await scope.tx
+    .select({ openedAt: jobClaims.openedAt, status: jobClaims.status })
     .from(jobClaims)
     .where(
       and(
@@ -449,9 +552,10 @@ export async function firstOfferHolder(
         lte(jobClaims.openedAt, now),
       ),
     )
-    .orderBy(asc(jobClaims.openedAt))
-    .limit(1);
-  if (!first?.openedAt) return null;
+    .orderBy(asc(jobClaims.openedAt));
+  // Offered only while the job is still up for claim: taken, dropped or cancelled, nobody is offered it.
+  const first = claims[0];
+  if (!first?.openedAt || !claims.some((claim) => claim.status === 'open')) return null;
   const endsAt = new Date(first.openedAt.getTime() + SITE_QUOTE_FIRST_OFFER_MINUTES * 60_000);
   return now < endsAt ? { partyId: row.byPartyId, endsAt } : null;
 }

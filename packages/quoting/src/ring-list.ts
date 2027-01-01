@@ -110,7 +110,7 @@ async function isComplexQuote(scope: BusinessScope, versionId: string): Promise<
   const version = await loadQuoteVersion(scope, versionId);
   if (!version) return false;
   return (await quoteReviewReasons(scope, version)).some(
-    (reason) => !['over_money_line', 'tenant_home', 'restarted'].includes(reason),
+    (reason) => !['over_money_line', 'tenant_home', 'restarted', 'site_quote'].includes(reason),
   );
 }
 

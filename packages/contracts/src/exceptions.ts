@@ -248,6 +248,8 @@ export const QUOTE_REVIEW_REASONS = [
   'tenant_home',
   /** Handy restarted the draft of a customer an earlier fault left waiting: a person reads it before it goes. */
   'restarted',
+  /** A quote a handyman made on site that Handy will not send: Ben reads it, and only Ben's Send releases it. */
+  'site_quote',
 ] as const;
 export type QuoteReviewReason = (typeof QUOTE_REVIEW_REASONS)[number];
 

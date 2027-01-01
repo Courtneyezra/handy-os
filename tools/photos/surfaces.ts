@@ -297,6 +297,22 @@ const HANDYCAM_LIST = {
       step: null,
     },
   ],
+  customers: [
+    {
+      fromJobId: '00000000-0000-4000-8000-000000000a01',
+      customerName: 'Ada Example',
+      address: '2 Example Street, Nottingham, NG1 2BB',
+      day: '2026-10-07',
+      today: true,
+    },
+    {
+      fromJobId: '00000000-0000-4000-8000-000000000a02',
+      customerName: 'Bob Example',
+      address: '9 Example Road, Nottingham, NG1 1AA',
+      day: '2026-10-09',
+      today: false,
+    },
+  ],
 };
 
 const as = (person: Shot['person'], paths: Record<string, string>, rest: Partial<Shot> = {}): Shot[] =>
@@ -897,6 +913,16 @@ export const SURFACES: Record<string, Shot[]> = {
       person: 'handyman',
       path: () => '/work',
       press: ['HandyCam', 'Amend job'],
+      answers: {
+        '/v1/handyman/handycam': HANDYCAM_LIST,
+      },
+    },
+    // New quote's list: the customers of his jobs this week, at their own homes.
+    {
+      name: 'handycam-new-quote-list',
+      person: 'handyman',
+      path: () => '/work',
+      press: ['HandyCam', 'New quote'],
       answers: {
         '/v1/handyman/handycam': HANDYCAM_LIST,
       },

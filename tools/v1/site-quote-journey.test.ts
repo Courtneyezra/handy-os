@@ -32,10 +32,16 @@ import {
   openSiteQuote,
   prepareJobFile,
   reportSiteQuote,
+  setHandycamEnabled,
   startInstantBooking,
   vetHandyman,
 } from '@handy-os/orchestration';
-import { addTestHandyman, addTestJob, milesNorth } from '@handy-os/orchestration/testing';
+import {
+  addTestHandyman,
+  addTestJob,
+  markTestJobScheduled,
+  milesNorth,
+} from '@handy-os/orchestration/testing';
 import { loadQuoteForJob, overrideInstantPrice } from '@handy-os/quoting';
 import { recordImportedBooking } from '@handy-os/scheduling';
 import { runDueQueue } from '@handy-os/worker/testing';
@@ -78,6 +84,7 @@ const quoter = () => business.parties.contractor;
 beforeAll(async () => {
   t = await createTestDatabase();
   business = (await seedTestBusinesses(t.db)).first;
+  await withBusiness(t.db, business, (scope) => setHandycamEnabled(scope, true, TEST));
   other = await addTestHandyman(t.db, business, {
     skills: ['plumbing'],
     base: HOME,
@@ -141,6 +148,7 @@ async function customerJob(): Promise<string> {
       START,
     );
     await assignLead(scope, { jobId, contractorPartyId: quoter(), by: TEST }, START);
+    await markTestJobScheduled(scope, jobId);
   });
   return jobId;
 }

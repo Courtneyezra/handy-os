@@ -4788,8 +4788,11 @@ export const SiteQuoteView = z.object({
   status: z.enum(SITE_QUOTE_STATUSES),
   /** What Handy made of the work, in his words, once it is read: what he can check. Empty before. */
   work: z.array(z.string()),
-  /** The customer has paid: whether he is offered the job first, and until when. */
-  offer: z.enum(['none', 'offered_to_you', 'posted']),
+  /**
+   * Once the customer has paid, where the job really stands: offered to him first until `offerEndsAt`,
+   * up for any handyman, taken by him, or taken by another. `none` before it is up for claim.
+   */
+  offer: z.enum(['none', 'offered_to_you', 'posted', 'yours', 'taken']),
   offerEndsAt: z.iso.datetime().nullable(),
 });
 export type SiteQuoteView = z.infer<typeof SiteQuoteView>;

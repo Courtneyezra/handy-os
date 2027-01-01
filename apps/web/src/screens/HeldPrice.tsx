@@ -20,6 +20,7 @@ export const REVIEW_REASON_WORDS: Readonly<Record<QuoteReviewReason, string>> = 
   unmeasured_area: 'floor or tiling work with no measurements',
   tenant_home: "a tenant's home, where the landlord pays",
   restarted: 'Handy restarted it for a customer an earlier fault left waiting',
+  site_quote: 'it was made from a recording on site and Handy would not send it unread',
 };
 
 export function HeldPriceFacts({ review }: { review: HeldPriceReview }) {

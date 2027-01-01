@@ -4,6 +4,8 @@
  * quote is drafted by the desk's own drafter (`draftScopedQuote`, which reads `quoting.drafter`, so the
  * quote skill's switch covers it) and stored and sent by the price writer. Gas work, asbestos and tree
  * work stop here, and so does a draft with a question left to clarify: Ben has it and nothing is sent.
+ * A quote the price writer approves is `priced`; it is `sent` only when its link has reached the customer
+ * (`quote.send_link`).
  * The models are called outside every transaction.
  */
 import { asEstimatorRunner, asQuotingModel, type DescribeCall, type DescribeResult } from '@handy-os/agents';
@@ -11,7 +13,7 @@ import { schema, withBusiness, type BusinessContext, type Database } from '@hand
 import { namesAsbestos, namesGasWork, treeWorkMatch } from '@handy-os/desk';
 import {
   holdSiteQuoteForBen,
-  markSiteQuoteSent,
+  markSiteQuotePriced,
   recordSiteVideoWords,
   siteQuoteToPrice,
 } from '@handy-os/orchestration';
@@ -32,7 +34,7 @@ export async function priceSiteQuoteJob(
   input: { siteQuoteId: string },
   now: Date,
   deps: SiteQuoteDeps,
-): Promise<'skipped' | 'sent' | 'held'> {
+): Promise<'skipped' | 'priced' | 'held'> {
   const find = await withBusiness(db, context, (scope) => siteQuoteToPrice(scope, input.siteQuoteId));
   if (!find) return 'skipped';
   const at = deps.quoteAgent.now?.() ?? now;
@@ -103,8 +105,8 @@ export async function priceSiteQuoteJob(
   // The price writer approves what it can send. One it holds (a price outside the limits, a tenant's
   // home the landlord would not pay for) stays a draft: Ben has it, and none is sent.
   if (version.current?.status === 'approved') {
-    await markSiteQuoteSent(db, context, { ...input, quoteVersionId: version.current.id });
-    return 'sent';
+    await markSiteQuotePriced(db, context, { ...input, quoteVersionId: version.current.id });
+    return 'priced';
   }
   return toBen('outside');
 }

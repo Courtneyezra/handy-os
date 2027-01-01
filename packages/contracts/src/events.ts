@@ -3222,7 +3222,13 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({ jobId: id }),
   },
-  /** Handy's first quote for the job went on its way to the customer. */
+  /** Handy priced the first quote and the price writer approved it; its link has not gone yet. */
+  'site_quote.priced': {
+    subject: 'site_quotes',
+    version: 1,
+    payload: z.strictObject({ jobId: id, quoteVersionId: id }),
+  },
+  /** The link to Handy's first quote reached the customer. */
   'site_quote.sent': {
     subject: 'site_quotes',
     version: 1,
@@ -3403,6 +3409,8 @@ export const EVENT_REGISTRY = {
   'job.redacted': { subject: 'jobs', version: 1, payload: redaction },
   /** The words of the job's title went under erasure; the objective and what points at it stay. */
   'objective.redacted': { subject: 'objectives', version: 1, payload: redaction },
+  /** The words a handyman spoke, typed or had read from his recording of a quote made on site went under erasure. */
+  'site_quote.redacted': { subject: 'site_quotes', version: 1, payload: redaction },
   /** The customer's reason and the access notes went from a completion; its verdict and the work record stay. */
   'job.completion_redacted': { subject: 'job_completions', version: 1, payload: redaction },
   /** A quote version's prose went under erasure; every amount, line and status stays. */
