@@ -446,12 +446,14 @@ that suit the handyman's route, each with a plain-English route reason and no pr
   to the test's invented problems (`src/fixtures/vroom-solution.json`) in `src/suggest-slots.test.ts`.
 - **Our own road table, only under a packer strategy.** The self-hosted OSRM table (`HANDY_OSRM_URL`, built
   from `deploy/osrm`) feeds `driveMinutes`, and so the day timeline, the packer's fit and the VROOM matrix,
-  only while `allocation.strategy` names a packer strategy. Under `as_built` every drive is the estimate
-  whatever the URL names, and what the table answers is never kept in `travel_times`, so switching back
-  reads every drive as before. It is asked with coordinates rounded to a one-kilometre cell only, and only
-  a host on this machine, a private network or one the operator names. Proved in `src/day.test.ts` ("our
-  own road table and the allocation strategy"), and against the real image by `tools/road-table/prove.ts`
-  in the Road table workflow. Traffic is not read.
+  only while `allocation.strategy` names a packer strategy. A drive is read from `travel_times` first
+  whatever the strategy; under `as_built` the table is never asked, and a drive the cache does not hold
+  is the estimate whatever the URL names. What the table answers is never kept in `travel_times`, so
+  switching back to `as_built` leaves the cache as it was: drives cached before are still read. It is
+  asked with coordinates rounded to a one-kilometre cell only, and only a host on this machine, a private
+  network or one the operator names. Proved in `src/day.test.ts` ("our own road table and the allocation
+  strategy"), and against the real image by `tools/road-table/prove.ts` in the Road table workflow.
+  Traffic is not read.
 - **Without the sidecar nothing stops.** No `HANDY_VROOM_URL`, or a failure, and the same difference
   is measured along the baseline and feasible insertion orders already produced by the day planner (`source: 'estimate'`).
   Proved in `src/suggest-slots.test.ts`.

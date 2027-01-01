@@ -6,10 +6,11 @@ places. No Railway service is declared for it yet: declaring one creates a paid 
 `railway config apply`, so it waits until a person decides to switch road times on.
 
 - **Asked only under a packer strategy.** The client (`packages/orchestration/src/travel.ts`) asks
-  the table named by `HANDY_OSRM_URL` only while `allocation.strategy` is not `as_built`. Under
-  `as_built` every drive is the straight-line estimate at 22 mph whatever the URL names, and what the
-  table answered while a strategy was on was never kept, so switching back reads every drive as
-  before.
+  the table named by `HANDY_OSRM_URL` only while `allocation.strategy` is not `as_built`. Whatever the
+  strategy, a drive is read from the drive cache (`travel_times`) first. Under `as_built` the table is
+  never asked: a drive the cache does not hold is the straight-line estimate at 22 mph, whatever the
+  URL names. The table's answers are never written to the cache, so switching back to `as_built`
+  leaves the cache as it was: drives cached before are still read, and the table has added none.
 - **Private network only.** No public domain. The client refuses a host that is not loopback, a
   private network, or one the operator names in `HANDY_OSRM_ALLOWED_HOSTS`, before it makes a
   request. It sends only coordinates rounded to a cell of about a kilometre: never a door, a
@@ -36,19 +37,31 @@ To refresh the map, take a newer 1 January's files from each county's page under
 `https://download.geofabrik.de/europe/united-kingdom/england/`, put their names and the checksums
 from the `.md5` file beside each into `map.md5`, and rebuild.
 
-## Checked on every change
+## The Road table workflow
 
 The Road table workflow (`.github/workflows/road-table.yml`) builds this image and the routing
-sidecar's whenever the image, its checks or the client change, and:
+sidecar's, then:
 
-- asks the table for a drive across Nottingham in both directions;
+- asks the table for a drive across Nottingham in both directions, and fails if the table or the
+  sidecar never answers;
 - runs `tools/road-table/prove.ts` against both images, through recording proxies: as_built sends
   the table no request and answers exactly as with no table named; full_days gives the suggested
-  day's legs, the placer's added drive and the sidecar's matrix in the table's own minutes, and
+  day's legs, the placer's added drive and the sidecar's matrix in the table's own minutes, sends the
+  sidecar only the table's minutes on the quote path and prices the quote on the days it placed, and
   keeps nothing; back at as_built, the first answers again;
 - plays the allocation bench on the table's road times (`--roads`; see
-  `tools/allocation-bench/README.md`), each variant in jobs of its own, and fails if the switched-off
-  variant scores anything other than as_built or asks the table at all.
+  `tools/allocation-bench/README.md`), each variant in jobs of its own, and fails unless every month
+  was played on every seed by every variant once, the switched-off variant scored exactly as as_built
+  and never asked the table, and the road-times variant priced quotes on days the sidecar placed on
+  the table's road times.
+
+It runs by itself on a push to `main` or an `inf/` branch, and on a pull request, that changes
+`deploy/osrm`, `deploy/vroom`, `tools/road-table`, the two clients (`packages/orchestration/src/travel.ts`
+and `vroom.ts`), the bench's code in `tools/allocation-bench` (not its tests or README), the districts
+it places jobs in (`tools/bench/postcodes.ts`) or the workflow itself. The proof and the bench also
+read the day plan, the placer, the quote path and the rest of the app, and a change to those does not
+start it: run it by hand (Actions, Road table, Run workflow) to check one, and before road times are
+switched on.
 
 ## Memory
 

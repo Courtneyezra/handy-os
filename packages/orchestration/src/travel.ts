@@ -6,9 +6,10 @@
  * configured, the drive is estimated on this machine and nothing is asked at all.
  *
  * The road table is part of the booking engine's road-times step, so it is asked only while
- * `allocation.strategy` names a packer strategy. Under `as_built` the drive is estimated whatever
- * `HANDY_OSRM_URL` names, and what the table answered while a strategy was on was never kept, so
- * switching back to `as_built` reads every drive as it did before the strategy was switched on.
+ * `allocation.strategy` names a packer strategy. The drive cache is read first whatever the strategy;
+ * under `as_built` the table is never asked, and a drive the cache does not hold is estimated
+ * whatever `HANDY_OSRM_URL` names. What the table answered while a strategy was on was never kept,
+ * so switching back to `as_built` leaves the cache as it was: drives cached before are still read.
  *
  * Measured drives are kept by postcode sector (`NG1 1`) or a coordinate cell of about a kilometre.
  * The same sector is never stored as a pair, and the ten-minute same-district assumption is never

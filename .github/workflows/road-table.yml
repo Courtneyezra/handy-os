@@ -2,25 +2,38 @@ name: Road table
 
 # Builds our own road table (deploy/osrm) from its pinned map, and the routing sidecar (deploy/vroom),
 # then checks both through the app on a runner: the proof (tools/road-table/prove.ts) that as_built
-# never asks the table and that full_days reads it through the day, the placer and the sidecar; and
-# the allocation bench driven on the table's road times (tools/allocation-bench/README.md, "Road
-# times"). The map is about 130 MB from Geofabrik and a Full days seed of the busy month can take
-# twenty minutes, so this runs only when what the table is built or checked from changes, or by hand.
+# never asks the table and that full_days reads it through the day, the placer, the quote path and
+# the sidecar; and the allocation bench driven on the table's road times (tools/allocation-bench/README.md,
+# "Road times"). The map is about 130 MB from Geofabrik and a Full days seed of the busy month can take
+# twenty minutes, so it runs by itself only when one of the paths below changes: the two images, the
+# two clients, the proof, and the bench's own code and the districts it places jobs in. The rest of
+# what it plays (the day plan, the placer, the quote path and the whole app under the bench) is
+# checked again only when it is run by hand.
 on:
   push:
     branches: [main, 'inf/**']
     paths:
       - deploy/osrm/**
+      - deploy/vroom/**
       - tools/road-table/**
-      - tools/allocation-bench/road-*.ts
       - packages/orchestration/src/travel.ts
+      - packages/orchestration/src/vroom.ts
+      - tools/allocation-bench/**
+      - '!tools/allocation-bench/**/*.test.ts'
+      - '!tools/allocation-bench/**/*.md'
+      - tools/bench/postcodes.ts
       - .github/workflows/road-table.yml
   pull_request:
     paths:
       - deploy/osrm/**
+      - deploy/vroom/**
       - tools/road-table/**
-      - tools/allocation-bench/road-*.ts
       - packages/orchestration/src/travel.ts
+      - packages/orchestration/src/vroom.ts
+      - tools/allocation-bench/**
+      - '!tools/allocation-bench/**/*.test.ts'
+      - '!tools/allocation-bench/**/*.md'
+      - tools/bench/postcodes.ts
       - .github/workflows/road-table.yml
   workflow_dispatch:
     inputs:

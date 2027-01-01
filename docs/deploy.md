@@ -378,7 +378,7 @@ The worker shows a customer the WhatsApp typing indicator (a Twilio beta) while 
 
 The property and full-address rules are owned by the desk's [fresh-enquiry projection](../packages/desk/README.md#fresh-enquiry-projection).
 
-A routing table is optional. Leave `HANDY_OSRM_URL` unset unless it is localhost, a private address, or a host named in `HANDY_OSRM_ALLOWED_HOSTS`. It is asked only while `allocation.strategy` names a packer strategy; under `as_built` every drive stays on the estimate whatever it names. Its image and map are in [`deploy/osrm`](../deploy/osrm/README.md), which declares no Railway service yet.
+A routing table is optional. Leave `HANDY_OSRM_URL` unset unless it is localhost, a private address, or a host named in `HANDY_OSRM_ALLOWED_HOSTS`. It is asked only while `allocation.strategy` names a packer strategy. A drive is read from the drive cache first whatever the strategy; under `as_built` one the cache does not hold is the estimate, whatever the URL names. The table's answers are never written to the cache, so switching back to `as_built` keeps the drives cached before and adds none. Its image and map are in [`deploy/osrm`](../deploy/osrm/README.md), which declares no Railway service yet.
 
 ## Durable workflows, telemetry and the prompt cache
 
