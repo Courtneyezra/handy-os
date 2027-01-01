@@ -3,9 +3,9 @@
  * business's existing form route on the same address (`/v1/forms/<business>/enquiry`), with its
  * hidden bot field and how long the form was open, as the app's own enquiry page does.
  *
- * A route deployed before the reminder box refuses its `noReminders` field with a 422, and a page
- * cached before the box never sends it. So a 422 is retried once without the field: the enquiry
- * goes, and with no choice on it no reminder follows.
+ * A route deployed before the reminder box refuses its `noReminders` field with a 422. A box left
+ * unticked asks for nothing, so that 422 is retried once without the field. A ticked box is a refusal
+ * the customer made, never dropped to get the enquiry through: its 422 is shown as the failure it is.
  */
 import { formEnquiryPath } from '@handy-os/contracts';
 import { site } from './config';
@@ -33,7 +33,7 @@ if(form.getAttribute('data-offer'))body.offer=form.getAttribute('data-offer');
 button.disabled=true;say('Sending...',false);
 function post(b){return fetch(POST,{method:'POST',headers:{accept:'application/json','content-type':'application/json'},body:JSON.stringify(b)})}
 post(body)
-.then(function(r){if(r.status!==422||!('noReminders' in body))return r;var rest={};for(var k in body)if(k!=='noReminders')rest[k]=body[k];return post(rest)})
+.then(function(r){if(r.status!==422||body.noReminders!==false)return r;var rest={};for(var k in body)if(k!=='noReminders')rest[k]=body[k];return post(rest)})
 .then(function(r){if(!r.ok)throw new Error(String(r.status));form.setAttribute('data-sent','1');
 say(phone?'We have it. We will reply on WhatsApp, and if we cannot reach you there someone will be in touch.':'We have it. We will reply by email.',false);form.reset()})
 .catch(function(){button.disabled=false;say('That did not send. Please try again, or message us on WhatsApp.',true)})

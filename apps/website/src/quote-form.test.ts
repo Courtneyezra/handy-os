@@ -78,9 +78,9 @@ it.each([true, false])('sends the box as it was left (ticked: %s)', async (tick)
   expect((await submit(tick)).noReminders).toBe(tick);
 });
 
-// HAO-1956 review: a route deployed before the box refuses its field with a 422; the request must
-// still arrive, without a choice that would let a reminder follow.
-it('sends the enquiry again without the box when a route deployed earlier refuses the field', async () => {
+// HAO-1956 review: a route deployed before the box refuses its field with a 422; an unticked box asked
+// for nothing, so the request still arrives without it, and a ticked one is never dropped to get it through.
+it('sends the enquiry again without the box left unticked when a route deployed earlier refuses the field', async () => {
   window.fetch = (_url: string, init: { body: string }) => {
     posted.push(JSON.parse(init.body));
     return Promise.resolve(
@@ -91,11 +91,24 @@ it('sends the enquiry again without the box when a route deployed earlier refuse
   };
   find('textarea[name=message]').value = 'The kitchen tap drips';
   find('input[name=phone]').value = '07700 900456';
-  find('input[name=noReminders]').checked = true;
   window.document.querySelector('form')!.requestSubmit();
   await new Promise((resolve) => setTimeout(resolve, 10));
   expect(posted).toHaveLength(2);
-  expect(posted[0]).toMatchObject({ noReminders: true });
+  expect(posted[0]).toMatchObject({ noReminders: false });
   expect(posted[1]).not.toHaveProperty('noReminders');
   expect(find('form').getAttribute('data-sent')).toBe('1');
+});
+
+it('does not send a ticked box’s enquiry again without the box when a route deployed earlier refuses the field', async () => {
+  window.fetch = (_url: string, init: { body: string }) => {
+    posted.push(JSON.parse(init.body));
+    return Promise.resolve(Response.json({ error: 'invalid_form' }, { status: 422 }));
+  };
+  find('textarea[name=message]').value = 'The kitchen tap drips';
+  find('input[name=phone]').value = '07700 900456';
+  find('input[name=noReminders]').checked = true;
+  window.document.querySelector('form')!.requestSubmit();
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  expect(posted).toHaveLength(1);
+  expect(find('form').getAttribute('data-sent')).not.toBe('1');
 });

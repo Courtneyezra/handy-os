@@ -46,9 +46,9 @@ export function createEnquiryClient({
       let response: Response;
       try {
         response = await post(body);
-        // A route deployed before the reminder box refuses its field with a 422: the enquiry goes again
-        // without it, so a rollout or rollback loses no request, and with no choice on it no reminder follows.
-        if (response.status === 422 && body.noReminders !== undefined) {
+        // A route deployed before the reminder box refuses its field with a 422. An unticked box asks for
+        // nothing, so the enquiry goes again without it; a ticked one is a refusal, never dropped to send.
+        if (response.status === 422 && body.noReminders === false) {
           response = await post({ ...body, noReminders: undefined });
         }
       } catch {

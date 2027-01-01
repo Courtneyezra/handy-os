@@ -19,6 +19,7 @@ import {
   sendMessage,
   ProviderSendError,
   attributeTurnToJob,
+  deliveryReported,
 } from '@handy-os/comms';
 import { createFakeProviders } from '@handy-os/comms/testing';
 import { withBusiness, schema, appendEvent } from '@handy-os/db';
@@ -67,14 +68,19 @@ beforeAll(async () => {
   business = (await seedTestBusinesses(db.db)).first;
 });
 afterAll(() => db.close());
-async function inbound(channel: 'sms' | 'whatsapp' | 'email', body: string, phone = `+447700900${serial++}`) {
+async function inbound(
+  channel: 'sms' | 'whatsapp' | 'email',
+  body: string,
+  phone = `+447700900${serial++}`,
+  subject = 'Re: Quote update',
+) {
   if (channel === 'email') {
     const id = randomUUID();
     providers.email.inbox.set(id, {
       id,
       from: `sender-${id}@example.invalid`,
       to: [business.businessEmail],
-      subject: 'Re: Quote update',
+      subject,
       text: body,
       html: null,
       headers: {},
@@ -551,7 +557,6 @@ it('bypasses the model for an exact carrier keyword even with production intake 
 it.each([
   ['whatsapp', 'NO REMINDERS'],
   ['whatsapp', "Please don't send me any more reminders"],
-  ['email', 'NO REMINDERS'],
   ['sms', 'No quote reminders'],
 ] as const)(
   'records %s %j as a marketing-only opt-out, with no model reading and no bar on service messages',
@@ -578,6 +583,22 @@ it.each([
   },
 );
 
+// HAO-1956 review: a subject line with words of its own is read by the model, and the refusal is still kept.
+it.each(['Re: Quote update', 'Delete my data'])(
+  'has the model read an email that refuses reminders under the subject %j, and still keeps the refusal',
+  async (subject) => {
+    const source = await inbound('email', 'NO REMINDERS', undefined, subject);
+    const client = clientFor('none', 1);
+    await run(client, { caseRouter: true });
+    expect(
+      client.calls.some((call) => call.system === COMMUNICATION_SYSTEM && call.user.includes(subject)),
+    ).toBe(true);
+    expect(await consents(source.partyId)).toEqual([
+      { scope: 'marketing', channel: 'email', recorded_from_turn_id: source.turnId },
+    ]);
+  },
+);
+
 it('keeps a stop that comes with the refusal of reminders, which the stop already covers', async () => {
   const source = await inbound('whatsapp', 'No reminders, and please stop all messages from you now');
   const client = clientFor('all_contact', 1);
@@ -587,7 +608,8 @@ it('keeps a stop that comes with the refusal of reminders, which the stop alread
       (call) => call.system === COMMUNICATION_SYSTEM && call.user.includes('stop all messages'),
     ),
   ).toBe(true);
-  expect((await consents(source.partyId)).map((row) => row.scope).sort()).toEqual(['all']);
+  // The stop covers everything, and the refusal of reminders is kept beside it for when the stop is lifted.
+  expect((await consents(source.partyId)).map((row) => row.scope).sort()).toEqual(['all', 'marketing']);
 });
 
 // HAO-1956 review: one sentence with a refusal and an erasure request is read, never taken for the refusal alone.
@@ -636,6 +658,10 @@ it('ends the desk’s first reply in a new chat with the refusal line, once, and
   );
   expect(sentTo(first.phone).filter((body) => body === REMINDER_OPT_OUT_LINE)).toHaveLength(1);
   expect(await withBusiness(db.db, business, (scope) => reminderOptOutOffered(scope, first.partyId))).toBe(
+    false,
+  );
+  await delivered(first.partyId);
+  expect(await withBusiness(db.db, business, (scope) => reminderOptOutOffered(scope, first.partyId))).toBe(
     true,
   );
 });
@@ -656,6 +682,7 @@ it('puts the refusal line in an email letter before its close, with no bubble br
   const letter = letters[0]!;
   expect(letter).not.toContain('---');
   expect(letter.endsWith(`${REMINDER_OPT_OUT_LINE}\n\nThanks,\nBen\nHandy Services`)).toBe(true);
+  await delivered(source.partyId);
   expect(await withBusiness(db.db, business, (scope) => reminderOptOutOffered(scope, source.partyId))).toBe(
     true,
   );
@@ -667,6 +694,7 @@ it('puts the refusal line on the greeting that answers a bare hello, once', asyn
   const greeting = sentTo(first.phone);
   expect(greeting).toHaveLength(1);
   expect(greeting[0]!.endsWith(REMINDER_OPT_OUT_LINE)).toBe(true);
+  await delivered(first.partyId);
   expect(await withBusiness(db.db, business, (scope) => reminderOptOutOffered(scope, first.partyId))).toBe(
     true,
   );
@@ -946,6 +974,25 @@ async function queuePass() {
   }).runDue();
 }
 /** A customer writes, the desk reads it, and the queue runs what it left. */
+/** The provider reports every bubble it took for the party as delivered: the offer counts once its message is. */
+async function delivered(partyId: string) {
+  const taken = await db.admin<{ delivery_id: string }>(
+    `select r->>'deliveryId' as delivery_id
+       from turns t
+       join conversations c on c.business_id=t.business_id and c.id=t.conversation_id,
+       jsonb_array_elements(t.delivery_receipts) r
+      where c.party_id=$1 and t.direction='outbound' and r->>'status'='accepted'`,
+    [partyId],
+  );
+  for (const { delivery_id } of taken)
+    await deliveryReported(
+      db.db,
+      business,
+      { deliveryId: delivery_id, status: 'delivered' },
+      { providers, now },
+    );
+}
+
 async function says(body: string, phone?: string, client = clientFor('none')) {
   const turn = await inbound('whatsapp', body, phone);
   await run(client, { caseRouter: true });

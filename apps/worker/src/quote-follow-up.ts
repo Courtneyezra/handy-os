@@ -188,7 +188,7 @@ export async function sendQuoteFollowUp(
         // The payment can land while the words are written: the send reads it again before it goes.
         assertCurrent: async (scope: BusinessScope, own) => {
           await claim.assertCurrent(scope);
-          if (!(await mayStillSend(scope, due.partyId, work.payload.step))) throw new FollowUpStoppedError();
+          if (!(await mayStillSend(scope, due.partyId, work.payload))) throw new FollowUpStoppedError();
           if (await paidOrBooked(scope, work.payload.jobId, work.payload.versionId))
             throw new FollowUpStoppedError();
           // Read once the send is under way, where the contact is held, never at the reservation.
@@ -217,7 +217,7 @@ export async function sendQuoteFollowUp(
 async function mayStillSend(
   scope: BusinessScope,
   partyId: string,
-  step: QueueWork<'quote.follow_up'>['payload']['step'],
+  { step, anchorTurnId }: Pick<QueueWork<'quote.follow_up'>['payload'], 'step' | 'anchorTurnId'>,
 ): Promise<boolean> {
   const refusals = step === 'first' ? await reminderRefusalsOf(scope, partyId) : new Set<string>();
   const stops = (await optOutsOfParty(scope, partyId)).filter(
@@ -225,7 +225,7 @@ async function mayStillSend(
   );
   if (stops.length) return false;
   if (step === 'first') return true;
-  if (!(await reminderOptOutOffered(scope, partyId)) || (await reminderRefusedOnEnquiry(scope, partyId)))
+  if (!(await reminderOptOutOffered(scope, partyId)) || (await reminderRefusedOnEnquiry(scope, anchorTurnId)))
     return false;
   return !(await marketingNeedsConsent(scope)) || (await hasMarketingConsent(scope, partyId));
 }
@@ -434,7 +434,7 @@ async function followUpDue(
   // A chat handed back after this schedule's own clock began is timed again from that handback.
   if (await handedBackSince(scope, anchor.conversationId, payload, anchor.at)) return null;
 
-  if (!(await mayStillSend(scope, partyId, step))) return null;
+  if (!(await mayStillSend(scope, partyId, { step, anchorTurnId }))) return null;
   const conversation = await conversationOf(scope, partyId);
   if (conversation?.control === 'human' || conversation?.humanHoldsThread) return null;
   // The gate's own reading of a handyman holding the thread, so a quote given back to the desk is followed up.

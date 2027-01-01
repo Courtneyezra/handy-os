@@ -278,8 +278,11 @@ describe('a refusal of reminders', () => {
 
   // The reviewer's case: an email reply keeps its normal subject and carries the refusal in the body.
   it.each([
-    [{ subject: 'Re: Your quote from Handy', body: 'NO REMINDERS' }, 'standalone'],
-    [{ subject: 'Re: Your quote from Handy', body: 'No reminders please.\n\nThanks' }, 'standalone'],
+    // A subject with words of its own is read by the model, whatever the body says.
+    [{ subject: 'Re: Your quote from Handy', body: 'NO REMINDERS' }, 'mixed'],
+    [{ subject: 'Re: Your quote from Handy', body: 'No reminders please.\n\nThanks' }, 'mixed'],
+    [{ subject: 'Delete my data', body: 'NO REMINDERS' }, 'mixed'],
+    [{ subject: 'Re:', body: 'NO REMINDERS' }, 'standalone'],
     [{ subject: 'NO REMINDERS', body: '' }, 'standalone'],
     [
       { subject: 'Re: Your quote', body: 'No reminders. Also please stop all messages and delete my data' },
@@ -291,6 +294,8 @@ describe('a refusal of reminders', () => {
     [{ body: 'Please stop sending reminders and delete my data' }, 'mixed'],
     [{ body: 'Stop the reminders and never call me' }, 'mixed'],
     [{ body: 'Stop the reminders, please' }, 'standalone'],
+    [{ body: 'NO REMINDERS and never call me' }, 'mixed'],
+    [{ body: 'No reminders but please keep the quote open' }, 'mixed'],
   ] as const)('reads %j as %s', (message, expected) => {
     expect(reminderRefusalIn(message)).toBe(expected);
   });
