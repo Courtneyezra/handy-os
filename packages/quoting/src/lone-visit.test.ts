@@ -5,7 +5,14 @@
 import { describe, expect, it } from 'vitest';
 import { vatWithin } from '@handy-os/domain';
 import { DEFAULT_FLEX_CONFIG } from './quote-agent-settings';
-import { bandedDays, loneEnvelopeOf, loneLiftPence, type LoneVisit } from './flex-options';
+import {
+  bandedDays,
+  flexOptionsFor,
+  flexOptionsOf,
+  loneEnvelopeOf,
+  loneLiftPence,
+  type LoneVisit,
+} from './flex-options';
 
 const bands = DEFAULT_FLEX_CONFIG.tiers.find((t) => t.tier === 'pick_a_day')!.routeBands!;
 // A Monday, so no weekend extra.
@@ -133,5 +140,21 @@ describe('the lone-visit charge on Pick a Day', () => {
       evening: false,
       visits: 1,
     });
+  });
+
+  // Intent: the captain's findings on HAO-1911, "the neutral comparison uses the same pay inputs as the treatment
+  // side": the time the lines carry beyond their minutes is stored with the visit and read back from the record.
+  it('keeps the visit’s extra time by line through the stored record', () => {
+    const visit = { ...lone, allowanceMinutes: { tap: 30 } };
+    const options = flexOptionsFor(
+      DEFAULT_FLEX_CONFIG,
+      { finalPricePence: 10_000, totalMaterialsWithMarginPence: 0 },
+      30,
+      { pick_a_day: [empty({ lone: visit })] },
+      'labour',
+    );
+    const read = flexOptionsOf(JSON.parse(JSON.stringify(options)))!;
+    const band = read.tiers.find((o) => o.tier === 'pick_a_day')!.days[0]!.band!;
+    expect(band.loneVisit).toEqual(visit);
   });
 });

@@ -322,6 +322,31 @@ describe('commercial composition with the neutral date and extras comparator', (
         },
       ),
     ).toThrow('combined envelope');
+    // Intent: the captain's findings on HAO-1911, "the neutral comparison uses the same pay inputs as the treatment
+    // side": ten hours of time beyond the lines' minutes lifts the neutral pay under tiers too, so the neutral floor
+    // band a £200 floor needed without it is no longer there and the same £200 date is outside the envelope.
+    const tiered = (allowanceMinutes?: Record<string, number>) => () =>
+      assertAcceptedCommercialEnvelope(
+        { ...pricing, payTiers: DEFAULT_PAY_TIERS },
+        ['small'],
+        20000,
+        'pick_a_day',
+        'new_day_far',
+        {
+          visit: {
+            payPence: 0,
+            floorPence: 20000,
+            vatRateBps: 0,
+            ...(allowanceMinutes ? { allowanceMinutes } : {}),
+          },
+          lifted: true,
+          weekend: false,
+          evening: false,
+          visits: 1,
+        },
+      );
+    expect(tiered()).not.toThrow();
+    expect(tiered({ small: 600 })).toThrow('combined envelope');
     // The floor lifts the treatment's band, never the neutral price's time extras: a weekend's £20 inside
     // a £35 floor band still counts in full, so a £50 weekend date priced at the neutral figure moves
     // nothing, and the same £50 over a floor band with no extras is £15 of movement.

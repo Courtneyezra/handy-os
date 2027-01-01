@@ -1111,6 +1111,23 @@ async function writeVersion(scope: BusinessScope, v: VersionToWrite): Promise<vo
         flexDiscountBasisOf(base?.flexOptions),
       )
     : null;
+  // The prices the base already priced stay on record beside the days it still offers: a date left off the offer keeps
+  // the band it was shown at, and a banded tier stays banded with no day on offer.
+  const priorTiers = flexOptionsOf(base?.flexOptions)?.tiers;
+  if (flexOptions && priorTiers)
+    flexOptions = {
+      ...flexOptions,
+      tiers: flexOptions.tiers.map((next) => {
+        const was = priorTiers.find((old) => old.tier === next.tier);
+        if (!was?.routeBands || !next.routeBands) return next;
+        return {
+          ...next,
+          ...(was.routed ? { routed: true as const } : {}),
+          pricedBands: pricedBands(was.pricedBands, next.days),
+          ...pricedHandymenFor(was.pricedHandymen, next.days),
+        };
+      }),
+    };
   if (grandfathered && base?.flexOptions && flexOptions) {
     const frozen = flexOptionsOf(base.flexOptions);
     if (frozen)

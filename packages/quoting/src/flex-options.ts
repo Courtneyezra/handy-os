@@ -49,6 +49,7 @@ export interface LoneVisit {
   payPence: number;
   floorPence: number;
   vatRateBps: number;
+  allowanceMinutes?: Record<string, number>;
 }
 
 /**
@@ -317,6 +318,9 @@ function bandOf(stored: unknown): RouteBand | undefined {
                 payPence: loneVisit.payPence,
                 floorPence: loneVisit.floorPence,
                 vatRateBps: loneVisit.vatRateBps,
+                ...(allowanceOf(loneVisit.allowanceMinutes)
+                  ? { allowanceMinutes: allowanceOf(loneVisit.allowanceMinutes) }
+                  : {}),
               },
             }
           : {}),
@@ -331,6 +335,13 @@ function pricedBandsOf(stored: unknown): Record<string, RouteBand> {
     Object.entries(stored).flatMap(([date, band]) => (bandOf(band) ? [[date, bandOf(band)!]] : [])),
   );
 }
+
+const allowanceOf = (stored: unknown): Record<string, number> | undefined => {
+  const kept = Object.entries(
+    (stored && typeof stored === 'object' ? stored : {}) as Record<string, unknown>,
+  ).filter((entry): entry is [string, number] => wholeAtLeastZero(entry[1]) && entry[1] > 0);
+  return kept.length ? Object.fromEntries(kept) : undefined;
+};
 
 /** Stored route bands, when every figure is whole. */
 function routeBandsOf(stored: unknown): RouteBands | undefined {
@@ -670,6 +681,7 @@ function neutralLoneFloorPence(
             lineKey: line.key,
             category: basis?.category ?? '',
             minutes: basis?.minutes ?? 0,
+            allowanceMinutes: visit.allowanceMinutes?.[line.key] ?? 0,
             labourPence: line.labourPence,
             vatRateBps: visit.vatRateBps,
             materials: [],

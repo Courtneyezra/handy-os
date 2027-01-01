@@ -40,6 +40,8 @@ export interface ChargedChoice {
   premiumPence: number;
   /** Pick a Day's route band for the day picked, on the labour lines; 0 otherwise. */
   routeBandPence: number;
+  /** What the lone-visit charge lifted that band by, inside it; absent where nothing was lifted. */
+  lonePence?: number;
   /** The evening visit's fee, the version's own, as its own line; absent or 0 for any other part of the day. */
   eveningPence?: number;
   /** The fast-track booking's own line, on Handy's instant price sold fast-track; absent or 0 otherwise. */
@@ -190,9 +192,14 @@ async function chargeWork(
     // no day picked yet (the page's price before the tap) it adds nothing.
     const band = day ? routeBandFor(option, day) : null;
     if (band === 'unpriced') throw new DayUnpricedError(day);
-    if (giftSelected && band?.lonePence) throw new GiftOnLoneDateError(day);
+    if (giftSelected && band?.loneDate) throw new GiftOnLoneDateError(day);
     const routeBandPence = band?.pence ?? 0;
-    return { lines: routeBandPence > 0 ? onLabour(lines, routeBandPence) : lines, ...none, routeBandPence };
+    return {
+      lines: routeBandPence > 0 ? onLabour(lines, routeBandPence) : lines,
+      ...none,
+      routeBandPence,
+      ...(band?.lonePence ? { lonePence: band.lonePence } : {}),
+    };
   }
   const base = sumPence(lines.map((line) => line.grossPence));
   const labourPence = sumPence(lines.filter((line) => line.kind === 'labour').map((line) => line.grossPence));

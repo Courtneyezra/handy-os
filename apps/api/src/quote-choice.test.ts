@@ -869,12 +869,24 @@ describe("Pick a Day's route bands", () => {
    * `floorPence`, offering `days` (after offering the first once with the charge off, when `lockedFirst`), and
    * picks day `pick`. Returns what the page showed and, once paid, the version, his pay page and the invoice.
    */
+  type Probe = {
+    priced: [number, unknown];
+    checkout: [number, unknown];
+    calendar: { day: string }[];
+    other?: string;
+  };
   async function bookedWithLoneCharge(opts: {
     floorPence: number;
     days: { jobsThatDay: number; addedDriveMinutes: number }[];
     lockedFirst?: boolean;
     /** A new customer who takes the welcome gift with the visit. */
     gift?: boolean;
+    /** A reserve, in basis points of sales, that leaves a plain date passing and a lifted one short. */
+    reserveBps?: number;
+    /** A reserve set after the dates are offered, so the offer on record is stale. */
+    reserveAfterOfferBps?: number;
+    /** Return the price and checkout answers as they came, booking nothing. */
+    probe?: boolean;
     pick: number;
   }) {
     await withBusiness(t.db, business, async (scope) => {
@@ -886,6 +898,14 @@ describe("Pick a Day's route bands", () => {
         systemActor('test'),
       );
     });
+    if (opts.reserveBps)
+      await withBusiness(t.db, business, (scope) =>
+        setCostAssumptions(
+          scope,
+          { ...DEFAULT_COST_ASSUMPTIONS, reserveBps: opts.reserveBps! },
+          systemActor('test'),
+        ),
+      );
     try {
       const handyman = await seedFixtureHandyman(t.db, business, 'Sam Sample', NOW);
       const customer = opts.gift ? await seedFixtureCustomer(t.db, business) : undefined;
@@ -928,28 +948,39 @@ describe("Pick a Day's route bands", () => {
         );
         expect(renewed).toBe(true);
       } else await offerFlexDays(t.db, business, fixture, { pick_a_day: offered(opts.days.length) }, NOW);
+      if (opts.reserveAfterOfferBps)
+        await withBusiness(t.db, business, (scope) =>
+          setCostAssumptions(
+            scope,
+            { ...DEFAULT_COST_ASSUMPTIONS, reserveBps: opts.reserveAfterOfferBps! },
+            systemActor('test'),
+          ),
+        );
       const day = open[1 + opts.pick]!;
-      if (giftId) {
+      if (giftId || opts.probe) {
+        const giftPart = giftId ? { gift: giftId } : {};
         const body = (which: typeof day) => ({
           tier: 'pick_a_day',
           day: which.day,
           slot: which.slots[0],
           paymentOption: 'deposit_then_balance',
-          gift: giftId,
+          ...giftPart,
         });
-        const other = open[1 + (opts.pick === 0 ? 1 : 0)]!;
-        const priceBody = (which: typeof day) => ({ tier: 'pick_a_day', day: which.day, gift: giftId });
+        const other = opts.days.length > 1 ? open[1 + (opts.pick === 0 ? 1 : 0)] : undefined;
+        const priceBody = (which: typeof day) => ({ tier: 'pick_a_day', day: which.day, ...giftPart });
         const priced = await post(routes, path('price', fixture.token), priceBody(day));
         const checkout = await post(routes, path('checkout', fixture.token), body(day));
-        const otherPriced = await post(routes, path('price', fixture.token), priceBody(other));
+        const otherPriced = other && (await post(routes, path('price', fixture.token), priceBody(other)));
         return {
           priced: [priced.status, await priced.json()],
           checkout: [checkout.status, await checkout.json()],
-          calendar: QuoteChoicePrice.parse(await otherPriced.json()).dateTiers!.find(
-            (tier) => tier.tier === 'pick_a_day',
-          )!.days,
+          calendar: otherPriced
+            ? QuoteChoicePrice.parse(await otherPriced.json()).dateTiers!.find(
+                (tier) => tier.tier === 'pick_a_day',
+              )!.days
+            : [],
           lone: day.day,
-          other: other.day,
+          other: other?.day,
         };
       }
       const shown = await price(fixture.token, { tier: 'pick_a_day', day: day.day });
@@ -976,6 +1007,7 @@ describe("Pick a Day's route bands", () => {
       await withBusiness(t.db, business, async (scope) => {
         await setLoneVisitSetting(scope, 'routing.lone_visit_charge', false, systemActor('test'));
         await writeSetting(scope, { key: 'allocation.strategy', value: 'as_built', by: systemActor('test') });
+        await setCostAssumptions(scope, DEFAULT_COST_ASSUMPTIONS, systemActor('test'));
       });
     }
   }
@@ -1004,19 +1036,58 @@ describe("Pick a Day's route bands", () => {
 
   // Intent: the captain's choice on HAO-1911, "No gift on lone dates": a lone Pick a Day date is neither offered nor
   // accepted with a welcome gift, at the price answer and at checkout, while a date that carries work still is.
-  it('refuses the welcome gift on a lone date at price and checkout, and leaves the lone date off the calendar', async () => {
+  it.each([
+    ['lifted', 15_000],
+    ['unlifted', 1_000],
+  ])(
+    'refuses the welcome gift on a %s lone date at price and checkout, and takes it on a worked date',
+    async (_kind, floorPence) => {
+      const out = (await bookedWithLoneCharge({
+        floorPence,
+        days: [
+          { jobsThatDay: 0, addedDriveMinutes: 14 },
+          { jobsThatDay: 1, addedDriveMinutes: 10 },
+        ],
+        gift: true,
+        pick: 0,
+      })) as Exclude<Awaited<ReturnType<typeof bookedWithLoneCharge>>, { shown: unknown }>;
+      expect(out.priced).toEqual([409, { error: 'gift_unavailable' }]);
+      expect(out.checkout).toEqual([409, { error: 'gift_unavailable' }]);
+      expect(out.calendar.map((d) => d.day)).toEqual([out.other]);
+    },
+  );
+
+  // Intent: the engineering call on HAO-1911, "a real pruned checkout refused": a lone date whose lift breaks the
+  // contribution floor is withheld, so a new checkout on it is refused at the price answer and at checkout.
+  it('refuses a checkout on a lone date whose lift would break the contribution floor', async () => {
     const out = (await bookedWithLoneCharge({
-      floorPence: 15_000,
+      floorPence: 50_000,
+      reserveBps: 1500,
       days: [
         { jobsThatDay: 0, addedDriveMinutes: 14 },
         { jobsThatDay: 1, addedDriveMinutes: 10 },
       ],
-      gift: true,
+      probe: true,
       pick: 0,
-    })) as Exclude<Awaited<ReturnType<typeof bookedWithLoneCharge>>, { shown: unknown }>;
-    expect(out.priced).toEqual([409, { error: 'gift_unavailable' }]);
-    expect(out.checkout).toEqual([409, { error: 'gift_unavailable' }]);
+    })) as unknown as Probe;
     expect(out.calendar.map((d) => d.day)).toEqual([out.other]);
+    expect(out).toMatchObject({
+      priced: [409, { error: 'slot_unavailable' }],
+      checkout: [409, { error: 'slot_unavailable' }],
+    });
+  });
+
+  // Intent: the engineering call on HAO-1911, "checkout itself rechecks the contribution floor against live state":
+  // a lifted date shown before costs rose is refused at checkout, never let through on the record shown earlier.
+  it('rechecks a lifted lone date against live costs at checkout', async () => {
+    const out = (await bookedWithLoneCharge({
+      floorPence: 50_000,
+      reserveAfterOfferBps: 1500,
+      days: [{ jobsThatDay: 0, addedDriveMinutes: 14 }],
+      probe: true,
+      pick: 0,
+    })) as unknown as Probe;
+    expect(out.checkout).toEqual([200, { needsConfirmation: true }]);
   });
 
   // Intent: the engineering call on HAO-1911, "remove the contractor's internal work-pay figure from the public quote

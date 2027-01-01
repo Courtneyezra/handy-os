@@ -76,6 +76,16 @@ export async function setLoneVisitSetting(
 }
 
 /** The VAT rate the band is charged at: the highest of the lines the customer keeps, as checkout reads it. */
+/** The time each line carries beyond its minutes, the same on a neutral price: only lines that carry some. */
+const allowanceOf = (
+  lines: ReadonlyArray<{ lineKey: string; allowanceMinutes?: number }>,
+): Pick<LoneVisit, 'allowanceMinutes'> => {
+  const kept = lines.filter((line) => (line.allowanceMinutes ?? 0) > 0);
+  return kept.length
+    ? { allowanceMinutes: Object.fromEntries(kept.map((line) => [line.lineKey, line.allowanceMinutes!])) }
+    : {};
+};
+
 const bandVatRateBps = (lines: ReadonlyArray<{ vatRateBps: number }>): number =>
   Math.max(0, ...lines.map((line) => line.vatRateBps));
 
@@ -95,6 +105,7 @@ export async function loneVisitForDraft(
     payPence: labourPayOf(pricing, sharePercent, lines),
     floorPence: settings.floorPence,
     vatRateBps: bandVatRateBps(lines),
+    ...allowanceOf(lines),
   };
 }
 
@@ -115,6 +126,7 @@ export async function loneVisitForVersion(
     payPence: work.labourPence + work.giftPence,
     floorPence: settings.floorPence,
     vatRateBps: bandVatRateBps(version.lines.filter((line) => line.status !== 'declined')),
+    ...allowanceOf(version.lines.filter((line) => line.status !== 'declined')),
   };
 }
 

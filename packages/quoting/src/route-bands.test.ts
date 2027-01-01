@@ -30,6 +30,7 @@ import { dateRouteChosenOf, dateRoutePayPence, payOf, workPayOfVersion } from '.
 import {
   decideQuoteLines,
   draftAgentQuote,
+  approveOrEditQuote,
   QuoteLinesFixedError,
   recordDateRouteChoice,
   renewQuoteFlexDays,
@@ -42,6 +43,7 @@ import {
 } from './lone-visit';
 import { DEFAULT_FLEX_CONFIG } from './quote-agent-settings';
 import { loadQuoteVersion } from './quotes';
+import { DEFAULT_COST_ASSUMPTIONS, setCostAssumptions } from './economics';
 
 const TEST = systemActor('test');
 const BANDS = DEFAULT_FLEX_CONFIG.tiers.find((t) => t.tier === 'pick_a_day')!.routeBands!;
@@ -512,5 +514,36 @@ describe('the lone-visit charge on a stored quote', () => {
     const band = (await bandOf(versionId, DAYS[3]!))!;
     expect(band.lonePence).toBeGreaterThan(0);
     expect(band.loneFloorPence).toBeLessThan(10_000);
+  });
+
+  // Intent: the engineering call on HAO-1911, "a pruned date keeps its shown history in the inherited-version
+  // writer": an edit that carries a shown lone date off the offer (its lift now breaks the floor) keeps the band it
+  // was shown at on record, and the tier stays banded.
+  it('keeps the band of a shown lone date the edited version no longer offers', async () => {
+    await switchTo(true);
+    await packerIs('full_days');
+    const { versionId } = await drafted({ pick_a_day: [day(DAYS[3]!, 0, 12)] });
+    const shown = (await pickADay(versionId)).pricedBands![DAYS[3]!]!;
+    expect(shown.lonePence).toBeGreaterThan(0);
+    await withBusiness(t.db, business, (scope) =>
+      setCostAssumptions(scope, { ...DEFAULT_COST_ASSUMPTIONS, reserveBps: 1500 }, TEST),
+    );
+    try {
+      const edited = await approveOrEditQuote(t.db, business, {
+        versionId,
+        byPartyId: business.parties.operator,
+        edit: { lines: [{ lineKey: 'tap', minutes: 75, materials: [] }] },
+      });
+      const next = flexOptionsOf((await load(edited.versionId)).flexOptions)!.tiers.find(
+        (o) => o.tier === 'pick_a_day',
+      )!;
+      expect(next.days.map((d) => d.date)).not.toContain(DAYS[3]!);
+      expect(next.pricedBands![DAYS[3]!]).toEqual(shown);
+      expect(routeBanded(next)).toBe(true);
+    } finally {
+      await withBusiness(t.db, business, (scope) =>
+        setCostAssumptions(scope, DEFAULT_COST_ASSUMPTIONS, TEST),
+      );
+    }
   });
 });

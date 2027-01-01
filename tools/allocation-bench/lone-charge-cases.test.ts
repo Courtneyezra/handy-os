@@ -73,6 +73,8 @@ it('takes the floor from the paid band alone after a checkout was abandoned on a
   expect(settled!.choice!.bandPence).toBe(page.bandPence);
   expect(settled!.routeBandPence).toBe(page.bandPence);
   expect(workPay(agreed!)).toBe(FLOOR_PENCE);
+  // The score counts the paid checkout's own event once, never the abandoned day's band.
+  expect(result.scores.loneChargesPounds).toBe(settled!.choice!.lonePence / 100);
 }, 180_000);
 
 it('charges nothing with the switch off: the same job is priced at its route band alone', async () => {
