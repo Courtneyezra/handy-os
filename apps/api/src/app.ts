@@ -658,7 +658,7 @@ export function createApp(options: AppOptions): Hono<Env> {
 
   serve('me', ({ scope, principal }) => me(scope, principal));
   serve('handymanHandycam', ({ scope, principal, now }) => handymanHandycam(scope, principal.partyId, now));
-  serve('handymanHandycamFind', ({ scope, principal, params }) =>
+  serve('handymanHandycamFind', async ({ scope, principal, params }) =>
     isUuid(params.jobId!) ? handymanHandycamFind(scope, principal.partyId, params.jobId!) : null,
   );
   serve('handymanWork', ({ scope, principal, requestUrl, now }) =>
