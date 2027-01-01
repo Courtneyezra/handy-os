@@ -4,8 +4,8 @@ name: Road table
 # then checks both through the app on a runner: the proof (tools/road-table/prove.ts) that as_built
 # never asks the table and that full_days reads it through the day, the placer and the sidecar; and
 # the allocation bench driven on the table's road times (tools/allocation-bench/README.md, "Road
-# times"). The map is about 130 MB from Geofabrik and the bench plays for about half an hour a part,
-# so this runs only when what the table is built or checked from changes, or by hand.
+# times"). The map is about 130 MB from Geofabrik and a Full days seed of the busy month can take
+# twenty minutes, so this runs only when what the table is built or checked from changes, or by hand.
 on:
   push:
     branches: [main, 'inf/**']
@@ -25,8 +25,8 @@ on:
   workflow_dispatch:
     inputs:
       seeds:
-        description: Seeds of each month the bench plays per variant
-        default: '10'
+        description: Seeds of each month each bench part plays per variant (two parts)
+        default: '5'
 
 permissions:
   contents: read
@@ -98,10 +98,11 @@ jobs:
           retention-days: 30
 
   bench:
-    # Each variant plays in a process of its own, over the same seeds in the same order, so the
-    # off-switch comparison in the summary meets the same months (a seed can still depend on the seeds
-    # played before it in one process).
-    name: bench, ${{ matrix.scenario }}, ${{ matrix.variant }}
+    # Each variant plays in processes of its own, over the same seeds in the same order and split the
+    # same way, so the off-switch comparison in the summary meets the same months (a seed can still
+    # depend on the seeds played before it in one process). Two parts keep each job's seeds well
+    # inside its limit.
+    name: bench, ${{ matrix.scenario }}, ${{ matrix.variant }}, part ${{ matrix.part }}
     needs: images
     runs-on: ubuntu-latest
     timeout-minutes: 150
@@ -110,6 +111,7 @@ jobs:
       matrix:
         scenario: [busy-month, quiet-month]
         variant: [as_built, as_built_roads, full_days, road_times]
+        part: [1, 2]
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -128,14 +130,16 @@ jobs:
           for i in $(seq 60); do curl --silent --fail http://127.0.0.1:5000/table/v1/driving/-1.15,52.99\;-1.08,52.97 > /dev/null && curl --silent --fail http://127.0.0.1:3000/health > /dev/null && break; sleep 2; done
       - run: >-
           pnpm bench:allocation tools/allocation-bench/scenarios/${{ matrix.scenario }}.json
-          --seeds ${{ inputs.seeds || '10' }} --roads http://127.0.0.1:5000 --only ${{ matrix.variant }}
+          --seeds "$SEEDS" --first-seed $(( (${{ matrix.part }} - 1) * SEEDS + 1 ))
+          --roads http://127.0.0.1:5000 --only ${{ matrix.variant }}
           | tee bench.log
         env:
+          SEEDS: ${{ inputs.seeds || '5' }}
           HANDY_VROOM_URL: http://127.0.0.1:3000/
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: bench-${{ matrix.scenario }}-${{ matrix.variant }}
+          name: bench-${{ matrix.scenario }}-${{ matrix.variant }}-${{ matrix.part }}
           path: bench.log
           retention-days: 30
 

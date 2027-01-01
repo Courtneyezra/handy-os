@@ -47,7 +47,7 @@ sidecar's whenever the image, its checks or the client change, and:
   day's legs, the placer's added drive and the sidecar's matrix in the table's own minutes, and
   keeps nothing; back at as_built, the first answers again;
 - plays the allocation bench on the table's road times (`--roads`; see
-  `tools/allocation-bench/README.md`), each variant in its own job, and fails if the switched-off
+  `tools/allocation-bench/README.md`), each variant in jobs of its own, and fails if the switched-off
   variant scores anything other than as_built or asks the table at all.
 
 ## Memory
