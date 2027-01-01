@@ -66,6 +66,7 @@ describe('journey files', () => {
       'ask-the-desk-bar',
       'ben-answers-the-customer-replies',
       'booked-job-questions',
+      'booking-unclaimed-offer-round',
       'call-first',
       'complaint',
       'date-change',
@@ -100,7 +101,6 @@ describe('journey files', () => {
       'web-form-lead',
       'yes-please-ring-me',
     ]);
-    expect(loaded.files).toHaveLength(43);
   });
 
   it("the golden journey carries the captain's stages as customer picks revised them, each startable on its own", () => {

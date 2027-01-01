@@ -138,6 +138,12 @@ freeing his held day and withdrawing his price (`lapseOffer`).
   complete is refused as `finished`: putting it right stays his. Proved by
   `apps/api/src/picks-journeys.test.ts` ("a paid instant job keeps its day") and
   `apps/api/src/desk-team.test.ts` ("a finished job").
+- **A first paid post still unclaimed at 30 minutes** goes round once more (desk rule B16).
+  Its payment-hold event distinguishes it from a desk move, hand-back or other repost. The new
+  claim alerts every eligible handyman and has its own 30-minute clock. At `never`, with no case to
+  record the decision on, or if the paid day cannot be held again, Ben gets the card at the first
+  deadline. A refused alert does not stop the fresh clock. The signed `booking-unclaimed-offer-round`
+  journey plays through the worker and gate; both manual card kinds stay with calls.
 - **A paid job shows him his pay**, never the price the customer paid (`feedPicksOf`).
 - **The extras a customer added** (key collection, an arrival window) are read from the job's newest
   quote version each time the post is shown (`extrasOf`, `extras` on the post), as their own line. They

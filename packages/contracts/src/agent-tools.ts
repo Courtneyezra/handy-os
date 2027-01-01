@@ -59,6 +59,7 @@ export const AGENT_TOOLS = [
   'message_prospect',
   'hand_over_call',
   'close_prospect',
+  'offer_job_round',
 ] as const;
 export type AgentTool = (typeof AGENT_TOOLS)[number];
 
@@ -158,6 +159,7 @@ export const LAUNCH_AUTONOMY = {
   message_prospect: 'approve',
   hand_over_call: 'approve',
   close_prospect: 'approve',
+  offer_job_round: 'approve',
 } as const satisfies Record<string, AutonomyLevel>;
 export type LadderAction = keyof typeof LAUNCH_AUTONOMY;
 

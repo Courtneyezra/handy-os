@@ -1,0 +1,179 @@
+{
+  "id": "booking-unclaimed-offer-round",
+  "title": "A genuine first paid post gets one more round before Ben, unless it cannot be reposted",
+  "kind": "capability",
+  "tags": [
+    "booking",
+    "customer-picks"
+  ],
+  "rules": [
+    "B16"
+  ],
+  "persona": {
+    "name": "Hannah Example",
+    "about": "A Nottingham homeowner who wants an internal door eased, on a morning she can be in."
+  },
+  "note": "The diary with room when Hannah pays is Joel’s. He is temporarily barred after handing back another visit late, so this payment opens a paid post instead of booking him. Dev and Tariq come back on customer picks before the alert runs; Sam’s insurance has lapsed. On a second job all the diaries close before the first deadline and its hold no longer stands. The real worker and comms gate run against a disposable database and in-memory providers.",
+  "stages": [
+    {
+      "id": "paid-post-and-fallback",
+      "title": "Hannah pays after changing her first choice; the second offer has its own clock, and a refused repost goes to Ben",
+      "beats": [
+        {
+          "do": "open_quote"
+        },
+        {
+          "do": "book",
+          "pay": false,
+          "daysAhead": 8
+        },
+        {
+          "do": "clock",
+          "minutes": 21
+        },
+        {
+          "do": "run"
+        },
+        {
+          "do": "book",
+          "daysAhead": 9,
+          "checkpoints": [
+            {
+              "id": "original-offer",
+              "title": "The first paid offer alerts only the eligible team; nobody is assigned and nothing waits for Ben",
+              "rules": [
+                "B16"
+              ],
+              "bookingActed": "none",
+              "openCards": "none",
+              "alerted": [
+                "Dev",
+                "Tariq"
+              ],
+              "notAlerted": [
+                "Joel",
+                "Sam"
+              ]
+            }
+          ]
+        },
+        {
+          "do": "clock",
+          "minutes": 29
+        },
+        {
+          "do": "run",
+          "checkpoints": [
+            {
+              "id": "no-early-round",
+              "title": "The first deadline has not fallen at 29 minutes",
+              "rules": [
+                "B16"
+              ],
+              "bookingActed": "none",
+              "openCards": "none",
+              "alerted": []
+            }
+          ]
+        },
+        {
+          "do": "clock",
+          "minutes": 1
+        },
+        {
+          "do": "run",
+          "checkpoints": [
+            {
+              "id": "offer-round-to-each",
+              "title": "A fresh paid offer is recorded and each eligible handyman is alerted again without a card to Ben",
+              "rules": [
+                "B16"
+              ],
+              "bookingActed": "offer_job_round",
+              "openCards": "none",
+              "alerted": [
+                "Dev",
+                "Tariq"
+              ],
+              "notAlerted": [
+                "Joel",
+                "Sam"
+              ]
+            }
+          ]
+        },
+        {
+          "do": "clock",
+          "minutes": 29
+        },
+        {
+          "do": "run",
+          "checkpoints": [
+            {
+              "id": "new-clock-still-running",
+              "title": "Ben has no unassigned card a minute before the fresh deadline",
+              "rules": [
+                "B16"
+              ],
+              "bookingActed": "offer_job_round",
+              "openCards": "none",
+              "alerted": []
+            }
+          ]
+        },
+        {
+          "do": "clock",
+          "minutes": 1
+        },
+        {
+          "do": "run",
+          "checkpoints": [
+            {
+              "id": "card-at-second-deadline",
+              "title": "Ben has the unassigned card at the second deadline with no third offer",
+              "rules": [
+                "B16"
+              ],
+              "bookingActed": "offer_job_round",
+              "openCards": "unassigned",
+              "alerted": []
+            }
+          ]
+        },
+        {
+          "do": "open_quote"
+        },
+        {
+          "do": "clock",
+          "minutes": 1
+        },
+        {
+          "do": "book",
+          "daysAhead": 10
+        },
+        {
+          "do": "diaries_shut"
+        },
+        {
+          "do": "clock",
+          "minutes": 30
+        },
+        {
+          "do": "run",
+          "checkpoints": [
+            {
+              "id": "card-at-refused-round",
+              "title": "Ben gets unassigned at the first deadline when the repost is refused; no second alert or decision is recorded",
+              "rules": [
+                "B16"
+              ],
+              "bookingActed": "none",
+              "openCards": "unassigned",
+              "alerted": []
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

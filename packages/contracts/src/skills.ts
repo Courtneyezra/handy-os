@@ -150,9 +150,12 @@ export const SKILLS = {
     piece: 4,
     built: false,
     stages: [],
+    // Dispatch acts before a card; manual commitments still belong to calls.
     cardKinds: ['unassigned', 'paid_without_date'],
     wakes: ['payment', 'handyman_update', 'clock'],
-    tools: {},
+    tools: {
+      offer_job_round: 'approve',
+    },
     seat: 'calls',
   },
   aftercare: {
@@ -254,6 +257,7 @@ export const RULE_RUN_ACTIONS: readonly string[] = [
   'message_prospect',
   'hand_over_call',
   'close_prospect',
+  'offer_job_round',
 ];
 
 /**

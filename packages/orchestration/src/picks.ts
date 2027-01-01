@@ -125,7 +125,7 @@ import {
   priorityWithheldOn,
 } from '@handy-os/scheduling';
 import { customerWindow, routeBandLabel } from '@handy-os/domain';
-import { and, asc, desc, eq, gt, gte, inArray, isNotNull, isNull, ne } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, gte, inArray, isNotNull, isNull, ne, sql } from 'drizzle-orm';
 import { assignLead, bookPaidDay, isTreeJob, releaseLead, stillToSchedule } from './assignments';
 import { daysFrom, flexibleDays, flexibleThrough, isWeekend, pickableDays } from './flexible';
 import { gapViewFor, pendingGapOf, voidGapOffer } from './gap-offers';
@@ -135,6 +135,12 @@ import { eligibleHandymen, placeAccepts, placesFor, type PicksHandyman } from '.
 import { clearProgress } from './job-progress';
 import { readHandBackMinutes } from './settings';
 import { supplierPartsFor } from './supplier-orders';
+import {
+  BOOKING_AGENT_ACTOR,
+  bookingStanding,
+  hasBookingDecision,
+  recordBookingDecision,
+} from './booking-skill';
 import { shownPost } from './feed-kept';
 
 const {
@@ -142,6 +148,7 @@ const {
   bookings,
   checkouts,
   contractorProfiles,
+  events,
   feedPosts,
   jobClaims,
   jobOffers,
@@ -348,20 +355,22 @@ export async function openSentJob(scope: BusinessScope, jobId: string, now: Date
 const unclaimedReason = ({ priorityThrough }: Pick<ClaimRow, 'priorityThrough'>) =>
   priorityThrough ? ('unclaimed_priority' as const) : ('unclaimed' as const);
 
-/** A paid job still unclaimed thirty minutes after it went up: Ben is alerted. */
+/** Only the payment’s original post gets a second round before Ben is alerted (B16). */
 export async function alertUnclaimed(
   scope: BusinessScope,
   claimId: string,
   now: Date,
-): Promise<'alerted' | 'skipped'> {
+): Promise<'alerted' | 'offered' | 'skipped'> {
   if (!isUuid(claimId)) return 'skipped';
   const named = and(eq(jobClaims.businessId, scope.businessId), eq(jobClaims.id, claimId));
   const [found] = await scope.tx.select({ jobId: jobClaims.jobId }).from(jobClaims).where(named);
   if (!found) return 'skipped';
   // The job first, as the desk's cancel locks it: a cancel that lands first has closed the claim.
-  await lockJob(scope, found.jobId);
+  const job = await lockJob(scope, found.jobId);
   const [claim] = await scope.tx.select().from(jobClaims).where(named);
   if (!claim || claim.status !== 'open') return 'skipped';
+  if (job?.stage === 'accepted' && !job.closedAt && (await offerPaidRound(scope, claim, now)))
+    return 'offered';
   await raiseUnassigned(scope, { jobId: claim.jobId, reason: unclaimedReason(claim), by: PICKS, at: now });
   return 'alerted';
 }
@@ -1554,11 +1563,20 @@ async function queueFlexDue(scope: BusinessScope, claim: Pick<ClaimRow, 'id' | '
   );
 }
 
-async function afterOpened(scope: BusinessScope, claim: ClaimRow, now: Date) {
+async function afterOpened(scope: BusinessScope, claim: ClaimRow, now: Date, bookingRound = false) {
   // Tree work is Ben's to place: nothing tells the team to take it, and no clock books it for a diary.
-  if (await isTreeJob(scope, claim.jobId)) return;
-  // A paid job to claim always alerts every eligible handyman, whether first posted or reposted.
-  await enqueueAlert(scope, { jobId: claim.jobId, kind: 'claimable', subjectId: claim.id }, now);
+  if (!bookingRound && (await isTreeJob(scope, claim.jobId))) return;
+  // The second round has a finite window of its own: no head start can hold anyone’s alert back.
+  await enqueueAlert(
+    scope,
+    {
+      jobId: claim.jobId,
+      kind: 'claimable',
+      subjectId: claim.id,
+      ...(bookingRound ? { rest: true } : {}),
+    },
+    now,
+  );
   // A flexible job has days to be picked in; Ben hears of it only if its place cannot be booked.
   if (claim.flexThrough) return queueFlexDue(scope, claim, now);
   await enqueueJob(
@@ -1867,7 +1885,7 @@ async function repost(
   input: ClaimTerms & Pick<ClaimRow, 'checkoutId'> & Partial<Pick<ClaimRow, 'flexThrough' | 'excludedDays'>>,
   by: Actor,
   now: Date,
-  reason: 'handed_back' | 'dropped_claim' | 'unclaimed',
+  reason: 'handed_back' | 'dropped_claim' | 'unclaimed' | 'booking_round',
 ): Promise<string> {
   const urgent = reason !== 'handed_back';
   const repostId = randomUUID();
@@ -1900,8 +1918,8 @@ async function repost(
     occurredAt: now,
     jobId: input.jobId,
   });
-  await afterOpened(scope, reposted!, now);
-  if (reason === 'handed_back') return repostId;
+  await afterOpened(scope, reposted!, now, reason === 'booking_round');
+  if (reason === 'handed_back' || reason === 'booking_round') return repostId;
   await raiseUnassigned(scope, {
     jobId: input.jobId,
     reason: reason === 'unclaimed' ? unclaimedReason(input) : reason,
@@ -1909,6 +1927,34 @@ async function repost(
     at: now,
   });
   return repostId;
+}
+
+async function offerPaidRound(scope: BusinessScope, claim: ClaimRow, now: Date): Promise<boolean> {
+  const { jobId, checkoutId } = claim;
+  if (!checkoutId || claim.flexThrough) return false;
+  // Settling a checkout opens its existing payment hold. A desk move, hand-back or repost creates
+  // a new claim already open, and an abandoned checkout says nothing about another claim's origin.
+  const [origin] = await scope.tx
+    .select({ id: events.id })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.idempotencyKey, `job_claim.opened:${claim.id}`),
+        eq(events.type, 'job_claim.opened'),
+        eq(events.subjectId, claim.id),
+        sql`${events.payload}->>'status' = 'awaiting_payment'`,
+      ),
+    );
+  if (!origin || (await leadOf(scope, jobId)) || (await isTreeJob(scope, jobId))) return false;
+  const standing = await bookingStanding(scope, jobId);
+  if (!standing || (await hasBookingDecision(scope, jobId, checkoutId))) return false;
+  const held = await holdPaidDay(scope, claim, BOOKING_AGENT_ACTOR, now);
+  if (!held) return false;
+  await setClaim(scope, held, { status: 'cancelled', closedAt: now }, BOOKING_AGENT_ACTOR, now);
+  const claimId = await repost(scope, held, BOOKING_AGENT_ACTOR, now, 'booking_round');
+  await recordBookingDecision(scope, { jobId, checkoutId, claimId, standing, at: now });
+  return true;
 }
 
 /**
@@ -2329,7 +2375,7 @@ export interface PicksAlertInput {
   kind: PicksAlertKind;
   /** The claim, for a paid job to claim. */
   subjectId: string;
-  /** The second round, once the packer's pick has had his head start: everyone not yet alerted. */
+  /** Alert everyone not yet told: after a head start, or together in the booking skill’s round. */
   rest?: boolean;
 }
 

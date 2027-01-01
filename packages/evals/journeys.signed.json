@@ -18,6 +18,7 @@
     "ask-the-desk-bar.json": "79566985cddeca7b2f24e4b1cbca1e4eb0da1f125db151d95e52197c7b329d21",
     "ben-answers-the-customer-replies.json": "7550f8d27ec7fabb34342e9142a20d3d38769c776efe86725ed6ac4f51345e70",
     "booked-job-questions.json": "5ffeb24c364af419b5c9af817e1553cb535d77ed038ce0e326ee6e7cba9e52ee",
+    "booking-unclaimed-offer-round.json": "08a3cc2c7085731b9b263cbf9d5b1e937e2a478dd99987d3f769781f743b2580",
     "call-first.json": "b513c52f458f5454065ed3c2f0c3ea763d025be885e3a56c0329bb426bd6807e",
     "complaint.json": "1712ee2ff37b815d7f9c9f84678dee745a461b54a072f589e3cb174b3bda361c",
     "date-change.json": "ffa23bd9dff20e35b392979bc3f9c034ef761280d409c8af850af439acdedb2a",
@@ -284,6 +285,11 @@
       "date": "2026-12-30",
       "decision": "Email as a channel of the one Handy agent: email-enquiry-quoted-by-email is a new journey. A customer who emails is answered by email, her answer by email stays on the one conversation, and her price link reaches her by email; the end-to-end door now plays email through the real email intake. No signed file changed.",
       "files": ["email-enquiry-quoted-by-email.json"]
+    },
+    {
+      "date": "2027-01-01",
+      "decision": "Desk rule B16: one booking dispatch round for the first unclaimed paid post, with real worker alerts and the existing fallback on refusal. No previously signed journey changed.",
+      "files": ["booking-unclaimed-offer-round.json"]
     }
   ]
 }
