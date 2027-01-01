@@ -359,7 +359,7 @@ export const TEST_PLACE_ID = 'ChIJ-handy-test-profile';
 export const TEST_MAPS_CENTRE = '52.9548,-1.1581';
 
 /**
- * A `fetch` that plays DataForSEO's Google Maps standard queue: `task_post` takes a batch and answers with
+ * A `fetch` that plays DataForSEO's Google Maps standard queue as treg passes it through: `task_post` takes a batch and answers with
  * task ids, `task_get/advanced/<id>` answers with the Maps list `lists` gives for that task's keyword and
  * point, or with a failure when it gives `'fail'`. Records every request and every task posted.
  */
@@ -368,13 +368,13 @@ export function fakeDataForSeo(options: {
   /** The status the post answers with. */
   post?: number;
 }) {
-  const requests: { url: string; authorization: string | null }[] = [];
+  const requests: { url: string; token: string | null }[] = [];
   const tasks = new Map<string, { keyword: string; latitude: number; longitude: number; tag: string }>();
   const fetchImpl: typeof fetch = async (input, init) => {
     const url = String(input);
     const headers = new Headers(init?.headers);
-    requests.push({ url, authorization: headers.get('authorization') });
-    const base = 'https://api.dataforseo.com/v3/serp/google/maps/';
+    requests.push({ url, token: headers.get('x-treg-token') });
+    const base = 'https://treg.to/call/dataforseo/serp/google/maps/';
     if (url === `${base}task_post`) {
       if (options.post && options.post !== 200) return Response.json({}, { status: options.post });
       const batch = JSON.parse(String(init?.body)) as {
@@ -408,7 +408,7 @@ export function fakeDataForSeo(options: {
         ],
       });
     }
-    throw new Error(`the test reached ${url}, which DataForSEO's fake does not answer`);
+    throw new Error(`the test reached ${url}, which treg's DataForSEO fake does not answer`);
   };
   return { fetchImpl, requests, tasks };
 }

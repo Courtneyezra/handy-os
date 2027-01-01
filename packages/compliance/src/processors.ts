@@ -105,18 +105,18 @@ export const PROCESSORS: readonly Processor[] = [
       'Google API Services terms. The key is a Google service account with read-only access to the website’s Search Console property, held by the worker alone (SEARCH_CONSOLE_SERVICE_ACCOUNT), made once the founder has signed in to Google. Switched on by setting it on the production worker; staging never reads',
   },
   {
-    id: 'dataforseo',
-    name: 'DataForSEO',
+    id: 'treg',
+    name: 'treg (for DataForSEO)',
     purpose:
-      'Finding where the Business Profile ranks in the Google Maps list around the premises, once a week: its Google Maps search API is asked a few search phrases (such as “handyman near me”) at a grid of map points, paid by the search',
+      'Finding where the Business Profile ranks in the Google Maps list around the premises, once a week: our server sends a few search phrases (such as “handyman near me”) at a grid of map points to treg, which passes them to DataForSEO’s Google Maps search and bills each search to our prepaid balance',
     data: [
       'none: only search phrases and map points around the premises go out, and only the place ids and ranks of businesses in Google’s Maps list come back, with no person named',
     ],
-    location: 'Europe and the United States; UK International Data Transfer Addendum',
+    location: 'United States; treg logs every call',
     noTraining: true,
     status: 'off',
     agreement:
-      'DataForSEO’s terms of service and data processing terms, to be confirmed by a person before the first live run. The key is the account login and password, held by the worker alone (DATAFORSEO_LOGIN, DATAFORSEO_PASSWORD), with the profile’s place id and the premises’ map point (MAPS_RANK_PLACE_ID, MAPS_RANK_CENTRE). Switched on by setting them on the production worker; staging never asks. The monthly spend cap is the setting growth.maps_rank_cap_usd',
+      'treg’s terms of service, and DataForSEO’s behind it, to be confirmed by a person before the first live run. treg records every call it passes on, so the search phrases and map points sit in its logs. The key is a treg key, not a DataForSEO key, held by the worker alone (TREG_KEY), with the profile’s place id and the premises’ map point (MAPS_RANK_PLACE_ID, MAPS_RANK_CENTRE). Switched on by setting them on the production worker; staging never asks. The monthly spend cap is the setting growth.maps_rank_cap_usd',
   },
   {
     id: 'openrouter',

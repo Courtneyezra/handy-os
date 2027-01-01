@@ -28,8 +28,7 @@ const SUNDAY = new Date('2027-01-03T18:00:00Z');
 let t: TestDatabase;
 let seeded: SeededBusinesses;
 const env = {
-  DATAFORSEO_LOGIN: 'login@handy.example.invalid',
-  DATAFORSEO_PASSWORD: 'test-password',
+  TREG_KEY: 'test-treg-key',
   MAPS_RANK_PLACE_ID: TEST_PLACE_ID,
   MAPS_RANK_CENTRE: TEST_MAPS_CENTRE,
 };
@@ -65,13 +64,13 @@ const rows = (business: SeededBusinesses['first']) =>
   );
 const runs = (business: SeededBusinesses['first']) =>
   t.admin<{ run_on: string; state: string; searches: number }>(
-    `select run_on::text, state, searches from maps_rank_runs where business_id = $1 order by run_on`,
+    `select run_on::text, state, searches from maps_rank_runs where business_id = $1 and run_on >= '2027-01-01' order by run_on`,
     [business.businessId],
   );
 const founder = (business: SeededBusinesses['first']) => partyActor(business.parties.owner);
 
 describe('the weekly Google Maps rank check', () => {
-  it('sends 150 searches to DataForSEO with the login, and keeps a row for each point and search', async () => {
+  it('sends 150 searches to DataForSEO through treg with the treg key, and keeps a row for each point and search', async () => {
     const google = fakeDataForSeo({ lists });
     const run = await runMapsRankRead(t.db, seeded.first, {
       config: configOn(google),
@@ -83,9 +82,10 @@ describe('the weekly Google Maps rank check', () => {
     expect(new Set([...google.tasks.values()].map((task) => task.keyword))).toEqual(
       new Set(MAPS_RANK_SEARCHES),
     );
-    expect(google.requests[0]!.authorization).toBe(
-      `Basic ${Buffer.from('login@handy.example.invalid:test-password').toString('base64')}`,
-    );
+    expect(google.requests[0]).toEqual({
+      url: 'https://treg.to/call/dataforseo/serp/google/maps/task_post',
+      token: 'test-treg-key',
+    });
     const kept = await rows(seeded.first);
     expect(kept).toHaveLength(150);
     expect(kept.find((r) => r.search === 'handyman' && r.grid_row === 0 && r.grid_col === 4)).toEqual({
@@ -135,7 +135,10 @@ describe('the weekly Google Maps rank check', () => {
     expect(read!.thisWeek.points).toHaveLength(150);
     expect(read!.thisWeek.points.find((p) => p.search === 'handyman')!.rank).toBe(1);
     expect(read!.lastWeek!.points.find((p) => p.search === 'handyman')!.rank).toBe(3);
-    expect(await withBusiness(t.db, seeded.second, (scope) => latestMapsRank(scope))).toBeNull();
+    // The other business sees only its own seeded week, never this business's.
+    expect((await withBusiness(t.db, seeded.second, (scope) => latestMapsRank(scope)))!.thisWeek.runOn).toBe(
+      '2026-10-05',
+    );
   });
 
   it('leaves out a point that failed and still keeps the rest', async () => {
@@ -157,7 +160,7 @@ describe('the weekly Google Maps rank check', () => {
 describe('when DataForSEO cannot be used', () => {
   it('is off with no key, with no place id or with a centre that is not a point', () => {
     expect(mapsRankFromEnv({})).toBeNull();
-    expect(mapsRankFromEnv({ ...env, DATAFORSEO_PASSWORD: '' })).toBeNull();
+    expect(mapsRankFromEnv({ ...env, TREG_KEY: '' })).toBeNull();
     expect(mapsRankFromEnv({ ...env, MAPS_RANK_PLACE_ID: undefined })).toBeNull();
     expect(mapsRankFromEnv({ ...env, MAPS_RANK_CENTRE: 'Nottingham' })).toBeNull();
   });

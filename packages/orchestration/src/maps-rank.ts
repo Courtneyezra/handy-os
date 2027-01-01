@@ -1,13 +1,13 @@
 /**
  * Google Maps rank check for the growth skill (HAO-2124, part maps-rank-check). The queue's
- * `growth.maps_rank` asks DataForSEO's Google Maps SERP API, in its standard queue ($0.0006 a search),
+ * `growth.maps_rank` asks DataForSEO's Google Maps SERP API through treg's pass-through (treg.to/call/dataforseo), in its standard queue ($0.0006 a search),
  * for each of `MAPS_RANK_SEARCHES` at each point of a 5 by 5 grid 2 km apart centred on the premises, once
  * a week, and keeps one row a point and search in `maps_rank_points`: the profile's rank by its place id
  * (null when it is not in the list), the result count and the first result's place id. Figures and place
  * ids only; no search word or point names a person.
  *
- * The credentials, the profile's place id and the premises' coordinates are held by the worker alone
- * (`DATAFORSEO_LOGIN`, `DATAFORSEO_PASSWORD`, `MAPS_RANK_PLACE_ID`, `MAPS_RANK_CENTRE` as "lat,lng"); none
+ * The treg key, the profile's place id and the premises' coordinates are held by the worker alone
+ * (`TREG_KEY`, `MAPS_RANK_PLACE_ID`, `MAPS_RANK_CENTRE` as "lat,lng"); none
  * is logged, stored or put in an error. Every failure of DataForSEO is kept quiet: a point that fails is
  * left out of the week, and a run where every point failed keeps nothing and ends without an error, so
  * the Search Console read and the rest of the growth skill are never held by it.
@@ -37,7 +37,8 @@ import { and, desc, eq, gte, isNull, lt, sql } from 'drizzle-orm';
 
 const { mapsRankRuns, mapsRankPoints, settings } = schema;
 
-const API = 'https://api.dataforseo.com/v3/serp/google/maps';
+/** treg's pass-through to DataForSEO: the provider's own paths under treg's base, billed to the team's treg balance. */
+const API = 'https://treg.to/call/dataforseo/serp/google/maps';
 const READER = systemActor('maps_rank');
 export const MAPS_RANK_CAP_SETTING = 'growth.maps_rank_cap_usd';
 /** DataForSEO takes up to 100 tasks in one post. */
@@ -81,7 +82,7 @@ interface DataForSeoAnswer {
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /**
- * The DataForSEO client and the profile it looks for, or null when the login, the password, the place id
+ * The DataForSEO-through-treg client and the profile it looks for, or null when the treg key, the place id
  * or the centre is not set: the check is then off.
  */
 export function mapsRankFromEnv(
@@ -89,22 +90,23 @@ export function mapsRankFromEnv(
   fetchImpl: typeof fetch = fetch,
   options: { sleep?: (ms: number) => Promise<void>; pollMs?: number; maxWaitMs?: number } = {},
 ): MapsRankConfig | null {
-  const login = env.DATAFORSEO_LOGIN?.trim();
-  const password = env.DATAFORSEO_PASSWORD?.trim();
+  const token = env.TREG_KEY?.trim();
   const placeId = env.MAPS_RANK_PLACE_ID?.trim();
   const centre = /^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/.exec(env.MAPS_RANK_CENTRE ?? '');
-  if (!login || !password || !placeId || !centre) return null;
+  if (!token || !placeId || !centre) return null;
   const latitude = Number(centre[1]);
   const longitude = Number(centre[2]);
   if (Math.abs(latitude) > 90 || Math.abs(longitude) > 180) return null;
   const sleep = options.sleep ?? wait;
   const pollMs = options.pollMs ?? 15_000;
   const maxWaitMs = options.maxWaitMs ?? 10 * 60_000;
-  const authorization = `Basic ${Buffer.from(`${login}:${password}`).toString('base64')}`;
   const call = async (path: string, body?: unknown): Promise<DataForSeoAnswer> => {
     const response = await fetchImpl(`${API}/${path}`, {
       method: body === undefined ? 'GET' : 'POST',
-      headers: { authorization, ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
+      headers: {
+        'x-treg-token': token,
+        ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+      },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
     if (!response.ok) throw new Error(`DataForSEO answered ${response.status}`);

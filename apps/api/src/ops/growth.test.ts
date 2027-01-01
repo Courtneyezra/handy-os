@@ -264,8 +264,7 @@ describe('the founder’s growth drafts', () => {
     const dataForSeo = fakeDataForSeo({ lists: () => ['a', TEST_PLACE_ID] });
     const config = mapsRankFromEnv(
       {
-        DATAFORSEO_LOGIN: 'login@handy.example.invalid',
-        DATAFORSEO_PASSWORD: 'test-password',
+        TREG_KEY: 'test-treg-key',
         MAPS_RANK_PLACE_ID: TEST_PLACE_ID,
         MAPS_RANK_CENTRE: TEST_MAPS_CENTRE,
       },
@@ -274,13 +273,13 @@ describe('the founder’s growth drafts', () => {
     )!;
     const view = async (as: string, business = seeded.first) =>
       (await (await ask('growthDrafts', as, {}, undefined, business)).json()) as GrowthDraftsView;
-    expect((await view('owner')).mapsRank).toBeNull();
+    expect((await view('owner')).mapsRank!.thisWeek.runOn).toBe('2026-10-05');
     for (const runOn of ['2027-01-04', '2027-01-11'])
       await runMapsRankRead(t.db, seeded.first, { config, now: NOW, runOn });
     const read = (await view('owner')).mapsRank!;
     expect([read.thisWeek.runOn, read.lastWeek!.runOn]).toEqual(['2027-01-11', '2027-01-04']);
     expect(read.thisWeek.points).toHaveLength(150);
-    expect((await view('otherOwner', seeded.second)).mapsRank).toBeNull();
+    expect((await view('otherOwner', seeded.second)).mapsRank!.thisWeek.runOn).toBe('2026-10-05');
 
     // Six more weeks' searches would pass a one-cent cap, so the run is stopped before it asks.
     await withBusiness(t.db, seeded.first, (scope) =>

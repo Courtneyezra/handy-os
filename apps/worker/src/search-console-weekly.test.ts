@@ -118,8 +118,7 @@ describe('the Search Console read on the worker', () => {
 });
 
 const mapsEnv = {
-  DATAFORSEO_LOGIN: 'login@handy.example.invalid',
-  DATAFORSEO_PASSWORD: 'test-password',
+  TREG_KEY: 'test-treg-key',
   MAPS_RANK_PLACE_ID: TEST_PLACE_ID,
   MAPS_RANK_CENTRE: TEST_MAPS_CENTRE,
 };
@@ -129,9 +128,10 @@ const mapsRun = (parts: ReturnType<typeof workerComposition>, business: SeededBu
     NOW,
   );
 const mapsRows = (business: SeededBusinesses['first']) =>
-  t.admin<{ state: string }>(`select state from maps_rank_runs where business_id = $1`, [
-    business.businessId,
-  ]);
+  t.admin<{ state: string }>(
+    `select state from maps_rank_runs where business_id = $1 and run_on >= '2027-01-01'`,
+    [business.businessId],
+  );
 
 describe('the Google Maps rank check on the worker', () => {
   it('asks DataForSEO for the business that was asked and for no other', async () => {
@@ -170,7 +170,7 @@ describe('the Google Maps rank check on the worker', () => {
     const google = fakeGoogle({});
     const failing = fakeDataForSeo({ lists: () => 'fail' });
     const fetchImpl: typeof fetch = (input, init) =>
-      String(input).startsWith('https://api.dataforseo.com')
+      String(input).startsWith('https://treg.to/call/dataforseo')
         ? failing.fetchImpl(input, init)
         : google.fetchImpl(input, init);
     const parts = workerComposition(t.db, config(seeded.second.businessId, false), fetchImpl, {
