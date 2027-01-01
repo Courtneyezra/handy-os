@@ -646,6 +646,25 @@ it('says whether the message went, and tries it again when the same quote is sen
   expect(again).toMatchObject({ versionId: failed.versionId, created: false, delivery: 'sent' });
 });
 
+// Desk rulebook Q15: Handy's own price waits a few minutes before it goes; Ben's press goes when he
+// makes it.
+it('sends Ben’s quote at once while Handy’s own prices wait their few minutes', async () => {
+  await vettedHandyman();
+  const { jobId } = await customerAt('phone_e164', '+447700900190');
+  const sendWait = (wait: { minMinutes: number; maxMinutes: number }) =>
+    withBusiness(t.db, seeded.first, (scope) =>
+      setQuotingSetting(scope, 'quoting.send_wait', wait, systemActor('test')),
+    );
+  await sendWait({ minMinutes: 3, maxMinutes: 8 });
+  try {
+    const { providers, send } = await checkedSend(jobId);
+    expect((await send()).delivery).toBe('sent');
+    expect(providers.messaging.sent).toHaveLength(1);
+  } finally {
+    await sendWait({ minMinutes: 0, maxMinutes: 0 });
+  }
+});
+
 /** A customer of her own, reached at one address. */
 const customerAt = async (kind: 'email' | 'phone_e164', value: string) => {
   const partyId = await seedFixtureCustomer(t.db, seeded.first);

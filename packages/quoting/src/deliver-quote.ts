@@ -702,7 +702,7 @@ const SENDS_ITSELF: readonly (Actor | null)[] = [PICKS_APPROVER, agentActor('sku
  * that sends itself, so it reaches the customer a few minutes after the desk's reply as a person's
  * would, not the same second (the captain, 1 Jan 2027). A re-price is a version of its own and waits
  * its own time. Null where nothing waits: a person approved it (Ben, or a handyman's extra work on
- * site), whose press already paces it.
+ * site), whose press already paces it, or the wait is off (0 and 0).
  */
 export async function quoteSendWaitEnds(
   scope: BusinessScope,
@@ -710,6 +710,8 @@ export async function quoteSendWaitEnds(
 ): Promise<Date | null> {
   if (!version.approvedAt || !SENDS_ITSELF.includes(version.approvedBy as Actor | null)) return null;
   const wait = await loadQuoteSendWait(scope);
+  // Off means at once on any clock, even one behind the approval's (a caller's `now`).
+  if (!wait.maxMinutes) return null;
   const spanSeconds = (wait.maxMinutes - wait.minMinutes) * 60;
   // Drawn from the version's id, never at random on each call: the turn that made the price, its
   // queued send and any later turn each ask, and must agree on when the wait ends with nothing stored.
