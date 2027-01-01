@@ -59,6 +59,8 @@ export const AGENT_TOOLS = [
   'message_prospect',
   'hand_over_call',
   'close_prospect',
+  // The booking skill can reoffer only the first unclaimed paid post (B16).
+  'offer_job_round',
 ] as const;
 export type AgentTool = (typeof AGENT_TOOLS)[number];
 
@@ -158,6 +160,8 @@ export const LAUNCH_AUTONOMY = {
   message_prospect: 'approve',
   hand_over_call: 'approve',
   close_prospect: 'approve',
+  // The booking rule acts at approve and records each round for review.
+  offer_job_round: 'approve',
 } as const satisfies Record<string, AutonomyLevel>;
 export type LadderAction = keyof typeof LAUNCH_AUTONOMY;
 

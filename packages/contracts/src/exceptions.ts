@@ -148,8 +148,8 @@ export const UNASSIGNED_REASONS = [
   'nobody_to_offer',
   'offers_expired',
   'awaiting_handyman_days',
-  // Customer picks (21 Nov 2026): a paid job unclaimed at 30 minutes; a price page with nothing to
-  // book on it, so the job is Ben's to price or place; a claimed job dropped inside 48 hours.
+  // Customer picks (21 Nov 2026): a paid job past its unclaimed deadline (after a B16 round if
+  // offered); a price page with nothing to book on it; a claimed job dropped inside 48 hours.
   // `no_offers` was a job with no handyman's offer at 10 minutes.
   'unclaimed',
   // `unclaimed`, for a job paid as Priority: it is due sooner, and his card says so.
