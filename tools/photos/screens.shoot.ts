@@ -102,6 +102,9 @@ async function shoot(browser: Browser, info: TestInfo, shot: Shot, fixture: Fixt
         .first()
         .click();
     for (const words of shot.open ?? []) await page.locator('summary', { hasText: words }).first().click();
+    // A press or a fold can ask for more (Oversee's Team record reads its own route once opened); the page
+    // is measured for the picture only after that answer is drawn, or the picture is cut at the old height.
+    if (shot.press?.length || shot.open?.length) await settle(page, pending);
     if (shot.tall) {
       const { width, height } = page.viewportSize()!;
       const whole = (await page.evaluate('document.documentElement.scrollHeight')) as number;
