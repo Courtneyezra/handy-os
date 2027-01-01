@@ -257,7 +257,7 @@ describe('a refusal of reminders', () => {
     'stop the reminders',
     'Stop the reminders, please',
     "I don't want any more reminders",
-    'ＮＯ ＲＥＭＩＮＤＥＲＳ',
+    'NO REMINDERS\n',
     'No quote reminders',
     'Thanks, but please no reminders. Cheers',
   ])('is written from %j alone', (body) => {
@@ -287,6 +287,13 @@ describe('a refusal of reminders', () => {
     'No reminders՞',
     'NO REMINDERS ✓',
     'NO REMINDERS 🙏',
+    // The check is made on the text as it came, before any folding: only plain ASCII letters, digits,
+    // spaces, ". , !" and an apostrophe between two letters (the engineering call at the review's third stop).
+    'NO REMINDERS\u037E',
+    '‘NO REMINDERS’',
+    "'NO REMINDERS'",
+    'ＮＯ ＲＥＭＩＮＤＥＲＳ',
+    'NO REMINDERS\n\n',
     // A refusal beside anything else: the rest is for the model to read.
     'No reminders, and delete my data',
     'NO REMINDERS, never call me',
@@ -324,7 +331,7 @@ describe('a refusal of reminders', () => {
 
   // An email reply keeps its subject, which is read with the body.
   it.each([
-    [{ subject: 'Re:', body: 'NO REMINDERS' }, true],
+    [{ subject: 'Re:', body: 'NO REMINDERS' }, false],
     [{ subject: 'NO REMINDERS', body: '' }, true],
     [{ subject: 'Re: Your quote', body: 'NO REMINDERS' }, false],
     [{ subject: 'Re: Your quote from Handy', body: 'No reminders please.\n\nThanks' }, false],

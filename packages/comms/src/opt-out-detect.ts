@@ -44,27 +44,18 @@ const COURTESY = new Set(
 );
 
 /**
- * All a message written down as a refusal without a model may hold, once NFKC has folded full-width
- * forms: letters (with the accents and vowel signs joined to them), digits, whitespace, plain sentence
- * punctuation and an apostrophe in a word. An allow-list, never a list of marks to block: a question
- * mark or symbol of any script, an emoji or a mark no list names ("NO REMINDERS❓", "No reminders՞")
- * leaves the message for the model to read.
+ * All a message written down as a refusal without a model may hold, checked on the text as it came,
+ * before anything is folded: plain ASCII letters, digits, spaces, ". , !" and an apostrophe between two
+ * letters, with one line break allowed at the end of the body. An allow-list, never a list of marks to
+ * block: any other character (a quotation mark, ";" or ":", a question mark of any script, anything
+ * outside ASCII) leaves the message for the model to read.
  */
-const PLAIN = /^(?:\p{L}[\p{Mn}\p{Mc}]*|\p{N}|[\s.,!;:'\u2018\u2019])*$/u;
+const PLAIN = /^(?:[A-Za-z0-9 .,!]|(?<=[A-Za-z])'(?=[A-Za-z]))*$/;
 
-// Letters and digits of every script are kept, so words in another language ("NO REMINDERS. 不要打电话")
-// are something else said beside the refusal and the message goes to the model.
 const segmentsOf = (text: string): string[] =>
   text
-    .split(/[\n.!;]+/)
-    .map((segment) =>
-      segment
-        .toLowerCase()
-        .replace(/[\u2018\u2019']/g, '')
-        .replace(/[,:]/g, ' ')
-        .replace(/\s+/g, ' ')
-        .trim(),
-    )
+    .split(/[.!]+/)
+    .map((segment) => segment.toLowerCase().replace(/'/g, '').replace(/,/g, ' ').replace(/\s+/g, ' ').trim())
     .filter(Boolean);
 
 const refuses = (segment: string) => REFUSES_REMINDERS.test(segment) && !KEEPS_REMINDERS.test(segment);
@@ -86,7 +77,7 @@ export function isStandaloneReminderRefusal(message: {
   subject?: string | null;
   body: string | null | undefined;
 }): boolean {
-  const texts = [message.subject ?? '', message.body ?? ''].map((text) => text.normalize('NFKC'));
+  const texts = [message.subject ?? '', (message.body ?? '').replace(/\r?\n$/, '')];
   if (!texts.every((text) => PLAIN.test(text))) return false;
   const segments = texts.flatMap(segmentsOf);
   return (

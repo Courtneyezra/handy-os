@@ -556,6 +556,7 @@ it.each([
   ['whatsapp', 'NO REMINDERS'],
   ['whatsapp', "Please don't send me any more reminders"],
   ['sms', 'No quote reminders'],
+  ['whatsapp', 'No more reminders, thanks!'],
 ] as const)(
   'records %s %j as a marketing-only opt-out, with no model reading and no bar on service messages',
   async (channel, body) => {
@@ -658,10 +659,18 @@ it('records only the no-calls wish that comes with a refusal of reminders in one
   ]);
 });
 
-// The engineering call at the review's stop: only whitespace and plain sentence punctuation may stand
-// beside a refusal written without the model. Any other mark or symbol, listed or not, is read.
-it.each(['NO REMINDERS❓', 'No reminders՞', 'NO REMINDERS ✓'])(
-  'has the model read %j, a refusal beside a mark that is not plain punctuation, and writes no consent',
+// The engineering calls at the review's stops: a refusal is written without the model only from plain
+// ASCII letters, digits, spaces, ". , !" and an apostrophe between letters, checked on the text as it
+// came. Any other character, listed or not, leaves it for the model.
+it.each([
+  'NO REMINDERS❓',
+  'No reminders՞',
+  'NO REMINDERS ✓',
+  'NO REMINDERS\u037E',
+  '‘NO REMINDERS’',
+  "'NO REMINDERS'",
+])(
+  'has the model read %j, a refusal beside a character outside the plain set, and writes no consent',
   async (body) => {
     const source = await inbound('whatsapp', body);
     const client = clientFor('none', 1);
