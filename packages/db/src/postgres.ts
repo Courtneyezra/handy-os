@@ -41,8 +41,35 @@ function withSslModeAsRead(databaseUrl: string): string {
   return `${databaseUrl.slice(0, queryStart)}?${params.toString()}`;
 }
 
-function poolFor(databaseUrl: string, max: number): Pool {
-  return new Pool({ connectionString: withSslModeAsRead(databaseUrl), max });
+/** How long a pool's sessions may wait before their call fails. */
+export interface WaitLimits {
+  /** Opening a connection, in milliseconds. */
+  connectMs: number;
+  /** Any one lock, in milliseconds: the session's `lock_timeout`, past which PostgreSQL fails the statement with 55P03. */
+  lockMs: number;
+  /** The sessions' `application_name`, by which another session finds them in `pg_stat_activity`. */
+  applicationName: string;
+}
+
+function poolFor(databaseUrl: string, max: number, limits?: WaitLimits): Pool {
+  const connectionString = withSslModeAsRead(databaseUrl);
+  if (!limits) return new Pool({ connectionString, max });
+  return new Pool({
+    connectionString,
+    max,
+    connectionTimeoutMillis: limits.connectMs,
+    // Set by a statement, not as pg's startup parameters, which a connection proxy may refuse. The
+    // pool runs this on each new connection before it hands it out; a failure drops the connection
+    // and fails that connect.
+    verify: (client, done) => {
+      client
+        .query("select set_config('lock_timeout', $1, false), set_config('application_name', $2, false)", [
+          `${limits.lockMs}ms`,
+          limits.applicationName,
+        ])
+        .then(() => done(), done);
+    },
+  });
 }
 
 /**
@@ -78,10 +105,10 @@ function reportEndedConnections(pool: Pool, about: string): void {
 /**
  * A pool for the live database. The URL is the founder's, including `sslmode=require` on the direct
  * Neon host, which the pool connects with as `verify-full`. The pool is not connected until the first
- * query.
+ * query. Without `limits`, a connection or a lock is waited for as long as it takes.
  */
-export function openDatabase(databaseUrl: string): ProductionHandle {
-  const pool = poolFor(databaseUrl, 10);
+export function openDatabase(databaseUrl: string, limits?: WaitLimits): ProductionHandle {
+  const pool = poolFor(databaseUrl, 10, limits);
   reportEndedConnections(pool, 'database pool');
   const db = drizzle(pool, { schema: { ...schema, queueJobs } }) as unknown as Database;
   return { db, pool, close: () => pool.end() };
