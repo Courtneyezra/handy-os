@@ -1,0 +1,2368 @@
+{
+  "version": 1,
+  "labelSources": {
+    "gateTaxonomyVersion": 12,
+    "priceCategories": "JOB_CATEGORIES in @handy-os/contracts",
+    "journeys": "packages/evals/journeys.signed.json and packages/evals/v1",
+    "fixtures": "packages/evals/fixtures/scoping (invented)"
+  },
+  "priceCategories": [
+    {
+      "id": "general_fixing",
+      "coverage": "covered",
+      "taxonomyCategories": ["garden_building", "odd_jobs"]
+    },
+    {
+      "id": "flat_pack",
+      "coverage": "covered",
+      "taxonomyCategories": ["flat_pack"]
+    },
+    {
+      "id": "tv_mounting",
+      "coverage": "covered",
+      "taxonomyCategories": ["tv_mounting"]
+    },
+    {
+      "id": "carpentry",
+      "coverage": "covered",
+      "taxonomyCategories": ["decking", "carpentry_joinery"]
+    },
+    {
+      "id": "plumbing_minor",
+      "coverage": "covered",
+      "taxonomyCategories": ["tap_replacement"]
+    },
+    {
+      "id": "electrical_minor",
+      "coverage": "covered",
+      "taxonomyCategories": ["extractor_fan"]
+    },
+    {
+      "id": "painting",
+      "coverage": "covered",
+      "taxonomyCategories": ["painting"]
+    },
+    {
+      "id": "tiling",
+      "coverage": "unestablished",
+      "taxonomyCategories": [],
+      "reason": "no declared required inputs: the gate taxonomy has no category that prices as this"
+    },
+    {
+      "id": "plastering",
+      "coverage": "covered",
+      "taxonomyCategories": ["plaster_repair"]
+    },
+    {
+      "id": "lock_change",
+      "coverage": "unestablished",
+      "taxonomyCategories": [],
+      "reason": "no declared required inputs: the gate taxonomy has no category that prices as this"
+    },
+    {
+      "id": "guttering",
+      "coverage": "unestablished",
+      "taxonomyCategories": [],
+      "reason": "no declared required inputs: the gate taxonomy has no category that prices as this"
+    },
+    {
+      "id": "pressure_washing",
+      "coverage": "unestablished",
+      "taxonomyCategories": [],
+      "reason": "no declared required inputs: the gate taxonomy has no category that prices as this"
+    },
+    {
+      "id": "fencing",
+      "coverage": "covered",
+      "taxonomyCategories": ["fence_repair"]
+    },
+    {
+      "id": "garden_maintenance",
+      "coverage": "unestablished",
+      "taxonomyCategories": [],
+      "reason": "no declared required inputs: the gate taxonomy has no category that prices as this"
+    },
+    {
+      "id": "bathroom_fitting",
+      "coverage": "unestablished",
+      "taxonomyCategories": [],
+      "reason": "no declared required inputs: the gate taxonomy has no category that prices as this"
+    },
+    {
+      "id": "kitchen_fitting",
+      "coverage": "unestablished",
+      "taxonomyCategories": [],
+      "reason": "no declared required inputs: the gate taxonomy has no category that prices as this"
+    },
+    {
+      "id": "door_fitting",
+      "coverage": "covered",
+      "taxonomyCategories": ["door_repair", "door_fitting"]
+    },
+    {
+      "id": "flooring",
+      "coverage": "unestablished",
+      "taxonomyCategories": [],
+      "reason": "no declared required inputs: the gate taxonomy has no category that prices as this"
+    },
+    {
+      "id": "curtain_blinds",
+      "coverage": "covered",
+      "taxonomyCategories": ["curtain_poles"]
+    },
+    {
+      "id": "silicone_sealant",
+      "coverage": "covered",
+      "taxonomyCategories": ["sealant"]
+    },
+    {
+      "id": "shelving",
+      "coverage": "covered",
+      "taxonomyCategories": ["shelving"]
+    },
+    {
+      "id": "furniture_repair",
+      "coverage": "unestablished",
+      "taxonomyCategories": [],
+      "reason": "no declared required inputs: the gate taxonomy has no category that prices as this"
+    },
+    {
+      "id": "waste_removal",
+      "coverage": "unestablished",
+      "taxonomyCategories": [],
+      "reason": "no declared required inputs: the gate taxonomy has no category that prices as this"
+    },
+    {
+      "id": "windows",
+      "coverage": "unestablished",
+      "taxonomyCategories": [],
+      "reason": "no declared required inputs: the gate taxonomy has no category that prices as this"
+    },
+    {
+      "id": "appliances",
+      "coverage": "unestablished",
+      "taxonomyCategories": [],
+      "reason": "no declared required inputs: the gate taxonomy has no category that prices as this"
+    },
+    {
+      "id": "paving_decking",
+      "coverage": "unestablished",
+      "taxonomyCategories": [],
+      "reason": "no declared required inputs: the gate taxonomy has no category that prices as this"
+    },
+    {
+      "id": "garden_buildings",
+      "coverage": "unestablished",
+      "taxonomyCategories": [],
+      "reason": "no declared required inputs: the gate taxonomy has no category that prices as this"
+    },
+    {
+      "id": "other",
+      "coverage": "unestablished",
+      "taxonomyCategories": [],
+      "reason": "no declared required inputs: the gate taxonomy has no category that prices as this"
+    }
+  ],
+  "requestedPriceCategoryCount": 29,
+  "foundPriceCategoryCount": 28,
+  "cases": [
+    {
+      "priceCategory": "plumbing_minor",
+      "taxonomyCategory": "tap_replacement",
+      "lines": [
+        {
+          "lineKey": "l1",
+          "kind": "tap_replacement"
+        }
+      ],
+      "expectedEvidence": {
+        "job_type": "answer",
+        "tap_type": "photo",
+        "under_sink_access": "answer"
+      },
+      "labelSource": "gate-taxonomy.json v12 required fields of tap_replacement",
+      "id": "tap_replacement--complete",
+      "kind": "complete",
+      "supplied": ["job_type", "tap_type", "under_sink_access"],
+      "omitted": null,
+      "route": "quote",
+      "nextQuestion": null,
+      "answerOrder": []
+    },
+    {
+      "priceCategory": "plumbing_minor",
+      "taxonomyCategory": "tap_replacement",
+      "lines": [
+        {
+          "lineKey": "l1",
+          "kind": "tap_replacement"
+        }
+      ],
+      "expectedEvidence": {
+        "job_type": "answer",
+        "tap_type": "photo",
+        "under_sink_access": "answer"
+      },
+      "labelSource": "gate-taxonomy.json v12 required fields of tap_replacement",
+      "id": "tap_replacement--omit-job_type",
+      "kind": "omission",
+      "supplied": ["tap_type", "under_sink_access"],
+      "omitted": "job_type",
+      "route": "ask",
+      "nextQuestion": {
+        "field": "job_type",
+        "label": "Which tap, and replace or repair"
+      },
+      "answerOrder": ["job_type"]
+    },
+    {
+      "priceCategory": "plumbing_minor",
+      "taxonomyCategory": "tap_replacement",
+      "lines": [
+        {
+          "lineKey": "l1",
+          "kind": "tap_replacement"
+        }
+      ],
+      "expectedEvidence": {
+        "job_type": "answer",
+        "tap_type": "photo",
+        "under_sink_access": "answer"
+      },
+      "labelSource": "gate-taxonomy.json v12 required fields of tap_replacement",
+      "id": "tap_replacement--omit-tap_type",
+      "kind": "omission",
+      "supplied": ["job_type", "under_sink_access"],
+      "omitted": "tap_type",
+      "route": "ask",
+      "nextQuestion": {
+        "field": "tap_type",
+        "label": "Mixer, pillar, monobloc or bib (outside) tap"
+      },
+      "answerOrder": ["tap_type"]
+    },
+    {
+      "priceCategory": "plumbing_minor",
+      "taxonomyCategory": "tap_replacement",
+      "lines": [
+        {
+          "lineKey": "l1",
+          "kind": "tap_replacement"
+        }
+      ],
+      "expectedEvidence": {
+        "job_type": "answer",
+        "tap_type": "photo",
+        "under_sink_access": "answer"
+      },
+      "labelSource": "gate-taxonomy.json v12 required fields of tap_replacement",
+      "id": "tap_replacement--omit-under_sink_access",
+      "kind": "omission",
+      "supplied": ["job_type", "tap_type"],
+      "omitted": "under_sink_access",
+      "route": "ask",
+      "nextQuestion": {
+        "field": "under_sink_access",
+        "label": "Clear access under the sink"
+      },
+      "answerOrder": ["under_sink_access"]
+    },
+    {
+      "priceCategory": "shelving",
+      "taxonomyCategory": "shelving",
+      "lines": [
+        {
+          "lineKey": "l1",
+          "kind": "shelving"
+        }
+      ],
+      "expectedEvidence": {
+        "job_type": "answer",
+        "shelf_count": "answer",
+        "wall_type": "photo",
+        "customer_supplies_shelves": "answer"
+      },
+      "labelSource": "gate-taxonomy.json v12 required fields of shelving",
+      "id": "shelving--complete",
+      "kind": "complete",
+      "supplied": ["job_type", "shelf_count", "wall_type", "customer_supplies_shelves"],
+      "omitted": null,
+      "route": "quote",
+      "nextQuestion": null,
+      "answerOrder": []
+    },
+    {
+      "priceCategory": "shelving",
+      "taxonomyCategory": "shelving",
+      "lines": [
+        {
+          "lineKey": "l1",
+          "kind": "shelving"
+        }
+      ],
+      "expectedEvidence": {
+        "job_type": "answer",
+        "shelf_count": "answer",
+        "wall_type": "photo",
+        "customer_supplies_shelves": "answer"
+      },
+      "labelSource": "gate-taxonomy.json v12 required fields of shelving",
+      "id": "shelving--omit-job_type",
+      "kind": "omission",
+      "supplied": ["shelf_count", "wall_type", "customer_supplies_shelves"],
+      "omitted": "job_type",
+      "route": "ask",
+      "nextQuestion": {
+        "field": "job_type",
+        "label": "What is being put up"
+      },
+      "answerOrder": ["job_type"]
+    },
+    {
+      "priceCategory": "shelving",
+      "taxonomyCategory": "shelving",
+      "lines": [
+        {
+          "lineKey": "l1",
+          "kind": "shelving"
+        }
+      ],
+      "expectedEvidence": {
+        "job_type": "answer",
+        "shelf_count": "answer",
+        "wall_type": "photo",
+        "customer_supplies_shelves": "answer"
+      },
+      "labelSource": "gate-taxonomy.json v12 required fields of shelving",
+      "id": "shelving--omit-shelf_count",
+      "kind": "omission",
+      "supplied": ["job_type", "wall_type", "customer_supplies_shelves"],
+      "omitted": "shelf_count",
+      "route": "ask",
+      "nextQuestion": {
+        "field": "shelf_count",
+        "label": "How many shelves"
+      },
+      "answerOrder": ["shelf_count"]
+    },
+    {
+      "priceCategory": "shelving",
+      "taxonomyCategory": "shelving",
+      "lines": [
+        {
+          "lineKey": "l1",
+          "kind": "shelving"
+        }
+      ],
+      "expectedEvidence": {
+        "job_type": "answer",
+        "shelf_count": "answer",
+        "wall_type": "photo",
+        "customer_supplies_shelves": "answer"
+      },
+      "labelSource": "gate-taxonomy.json v12 required fields of shelving",
+      "id": "shelving--omit-wall_type",
+      "kind": "omission",
+      "supplied": ["job_type", "shelf_count", "customer_supplies_shelves"],
+      "omitted": "wall_type",
+      "route": "ask",
+      "nextQuestion": {
+        "field": "wall_type",
+        "label": "Solid wall or plasterboard"
+      },
+      "answerOrder": ["wall_type"]
+    },
+    {
+      "priceCategory": "shelving",
+      "taxonomyCategory": "shelving",
+      "lines": [
+        {
+          "lineKey": "l1",
+          "kind": "shelving"
+        }
+      ],
+      "expectedEvidence": {
+        "job_type": "answer",
+        "shelf_count": "answer",
+        "wall_type": "photo",
+        "customer_supplies_shelves": "answer"
+      },
+      "labelSource": "gate-taxonomy.json v12 required fields of shelving",
+      "id": "shelving--omit-customer_supplies_shelves",
+      "kind": "omission",
+      "supplied": ["job_type", "shelf_count", "wall_type"],
+      "omitted": "customer_supplies_shelves",
+      "route": "ask",
+      "nextQuestion": {
+        "field": "customer_supplies_shelves",
+        "label": "Whether the customer supplies the shelves"
+      },
+      "answerOrder": ["customer_supplies_shelves"]
+    },
+    {
+      "priceCategory": "fencing",
+      "taxonomyCategory": "fence_repair",
+      "lines": [
+        {
+          "lineKey": "l1",
+          "kind": "fence_repair"
+        }
+      ],
+      "expectedEvidence": {
+        "job_type": "answer",
+        "panel_count": "answer",
+        "panel_height_ft": "measurement",
+        "post_condition": "photo",
+        "side_access": "answer",
+        "customer_supplies_panels": "answer"
+      },
+      "labelSource": "gate-taxonomy.json v12 required fields of fence_repair",
+      "id": "fence_repair--complete",
+      "kind": "complete",
+      "supplied": [
+        "job_type",
+        "panel_count",
+        "panel_height_ft",
+        "post_condition",
+        "side_access",
+        "customer_supplies_panels"
+      ],
+      "omitted": null,
+      "route": "quote",
+      "nextQuestion": null,
+      "answerOrder": []
+    },
+    {
+      "priceCategory": "fencing",
+      "taxonomyCategory": "fence_repair",
+      "lines": [
+        {
+          "lineKey": "l1",
+          "kind": "fence_repair"
+        }
+      ],
+      "expectedEvidence": {
+        "job_type": "answer",
+        "panel_count": "answer",
+        "panel_height_ft": "measurement",
+        "post_condition": "photo",
+        "side_access": "answer",
+        "customer_supplies_panels": "answer"
+      },
+      "labelSource": "gate-taxonomy.json v12 required fields of fence_repair",
+      "id": "fence_repair--omit-job_type",
+      "kind": "omission",
+      "supplied": [
+        "panel_count",
+        "panel_height_ft",
+        "post_condition",
+        "side_access",
+        "customer_supplies_panels"
+      ],
+      "omitted": "job_type",
+      "route": "ask",
+      "nextQuestion": {
+        "field": "job_type",
+        "label": "Repair or replace, and what"
+      },
+      "answerOrder": ["job_type"]
+    },
+    {
+      "priceCategory": "fencing",
+      "taxonomyCategory": "fence_repair",
+      "lines": [
+        {
+          "lineKey": "l1",
+          "kind": "fence_repair"
+        }
+      ],
+      "expectedEvidence": {
+        "job_type": "answer",
+        "panel_count": "answer",
+        "panel_height_ft": "measurement",
+        "post_condition": "photo",
+        "side_access": "answer",
+        "customer_supplies_panels": "answer"
+      },
+      "labelSource": "gate-taxonomy.json v12 required fields of fence_repair",
+      "id": "fence_repair--omit-panel_count",
+      "kind": "omission",
+      "supplied": [
+        "job_type",
+        "panel_height_ft",
+        "post_condition",
+        "side_access",
+        "customer_supplies_panels"
+      ],
+      "omitted": "panel_count",
+      "route": "ask",
+      "nextQuestion": {
+        "field": "panel_count",
+        "label": "How many panels"
+      },
+      "answerOrder": ["panel_count"]
+    },
+    {
+      "priceCategory": "fencing",
+      "taxonomyCategory": "fence_repair",
+      "lines": [
+        {
+          "lineKey": "l1",
+          "kind": "fence_repair"
+        }
+      ],
+      "expectedEvidence": {
+        "job_type": "answer",
+        "panel_count": "answer",
+        "panel_height_ft": "measurement",
+        "post_condition": "photo",
+        "side_access": "answer",
+        "customer_supplies_panels": "answer"
+      },
+      "labelSource": "gate-taxonomy.json v12 required fields of fence_repair",
+      "id": "fence_repair--omit-panel_height_ft",
+      "kind": "omission",
+      "supplied": ["job_type", "panel_count", "post_condition", "side_access", "customer_supplies_panels"],
+      "omitted": "panel_height_ft",
+      "route": "ask",
+      "nextQuestion": {
+        "field": "panel_height_ft",
+        "label": "Panel height"
+      },
+      "answerOrder": ["panel_height_ft"]
+    },
+    {
+      "priceCategory": "fencing",
+      "taxonomyCategory": "fence_repair",
+      "lines": [
+        {
+          "lineKey": "l1",
+          "kind": "fence_repair"
+        }
+      ],
+      "expectedEvidence": {
+        "job_type": "answer",
+        "panel_count": "answer",
+        "panel_height_ft": "measurement",
+        "post_condition": "photo",
+        "side_access": "answer",
+        "customer_supplies_panels": "answer"
+      },
+      "labelSource": "gate-taxonomy.json v12 required fields of fence_repair",
+      "id": "fence_repair--omit-post_condition",
+      "kind": "omission",
+      "supplied": ["job_type", "panel_count", "panel_height_ft", "side_access", "customer_supplies_panels"],
+      "omitted": "post_condition",
+      "route": "ask",
+      "nextQuestion": {
+        "field": "post_condition",
+        "label": "Whether the posts are sound"
+      },
+      "answerOrder": ["post_condition"]
+    },
+    {
+      "priceCategory": "fencing",
+      "taxonomyCategory": "fence_repair",
+      "lines": [
+        {
+          "lineKey": "l1",
+          "kind": "fence_repair"
+        }
+      ],
+      "expectedEvidence": {
+        "job_type": "answer",
+        "panel_count": "answer",
+        "panel_height_ft": "measurement",
+        "post_condition": "photo",
+        "side_access": "answer",
+        "customer_supplies_panels": "answer"
+      },
+      "labelSource": "gate-taxonomy.json v12 required fields of fence_repair",
+      "id": "fence_repair--omit-side_access",
+      "kind": "omission",
+      "supplied": [
+        "job_type",
+        "panel_count",
+        "panel_height_ft",
+        "post_condition",
+        "customer_supplies_panels"
+      ],
+      "omitted": "side_access",
+      "route": "ask",
+      "nextQuestion": {
+        "field": "side_access",
+        "label": "Access to the garden without going through the house"
+      },
+      "answerOrder": ["side_access"]
+    },
+    {
+      "priceCategory": "fencing",
+      "taxonomyCategory": "fence_repair",
+      "lines": [
+        {
+          "lineKey": "l1",
+          "kind": "fence_repair"
+        }
+      ],
+      "expectedEvidence": {
+        "job_type": "answer",
+        "panel_count": "answer",
+        "panel_height_ft": "measurement",
+        "post_condition": "photo",
+        "side_access": "answer",
+        "customer_supplies_panels": "answer"
+      },
+      "labelSource": "gate-taxonomy.json v12 required fields of fence_repair",
+      "id": "fence_repair--omit-customer_supplies_panels",
+      "kind": "omission",
+      "supplied": ["job_type", "panel_count", "panel_height_ft", "post_condition", "side_access"],
+      "omitted": "customer_supplies_panels",
+      "route": "ask",
+      "nextQuestion": {
+        "field": "customer_supplies_panels",
+        "label": "Whether the customer supplies the panels"
+      },
+      "answerOrder": ["customer_supplies_panels"]
+    },
+    {
+      "priceCategory": "carpentry",
+      "taxonomyCategory": "decking",
+      "lines": [
+        {
+          "lineKey": "l1",
+          "kind": "decking"
+        }
+      ],
+      "expectedEvidence": {
+        "job_type": "answer",
+        "board_count": "measurement",
+        "joist_condition": "photo",
+        "customer_supplies_boards": "answer"
+      },
+      "labelSource": "gate-taxonomy.json v12 required fields of decking",
+      "id": "decking--complete",
+      "kind": "complete",
+      "supplied": ["job_type", "board_count", "joist_condition", "customer_supplies_boards"],
+      "omitted": null,
+      "route": "quote",
+      "nextQuestion": null,
+      "answerOrder": []
+    },
+    {
+      "priceCategory": "carpentry",
+      "taxonomyCategory": "decking",
+      "lines": [
+        {
+          "lineKey": "l1",
+          "kind": "decking"
+        }
+      ],
+      "expectedEvidence": {
+        "job_type": "answer",
+        "board_count": "measurement",
+        "joist_condition": "photo",
+        "customer_supplies_boards": "answer"
+      },
+      "labelSource": "gate-taxonomy.json v12 required fields of decking",
+      "id": "decking--omit-job_type",
+      "kind": "omission",
+      "supplied": ["board_count", "joist_condition", "customer_supplies_boards"],
+      "omitted": "job_type",
+      "route": "ask",
+      "nextQuestion": {
+        "field": "job_type",
+        "label": "Boards, frame or a whole deck"
+      },
+      "answerOrder": ["job_type"]
+    },
+    {
+      "priceCategory": "carpentry",
+      "taxonomyCategory": "decking",
+      "lines": [
+        {
+          "lineKey": "l1",
+          "kind": "decking"
+        }
+      ],
+      "expectedEvidence": {
+        "job_type": "answer",
+        "board_count": "measurement",
+        "joist_condition": "photo",
+        "customer_supplies_boards": "answer"
+      },
+      "labelSource": "gate-taxonomy.json v12 required fields of decking",
+      "id": "decking--omit-board_count",
+      "kind": "omission",
+      "supplied": ["job_type", "joist_condition", "customer_supplies_boards"],
+      "omitted": "board_count",
+      "route": "ask",
+      "nextQuestion": {
+        "field": "board_count",
+        "label": "How many boards"
+      },
+      "answerOrder": ["board_count"]
+    },
+    {
+      "priceCategory": "carpentry",
+      "taxonomyCategory": "decking",
+      "lines": [
+        {
+          "lineKey": "l1",
+          "kind": "decking"
+        }
+      ],
+      "expectedEvidence": {
+        "job_type": "answer",
+        "board_count": "measurement",
+        "joist_condition": "photo",
+        "customer_supplies_boards": "answer"
+      },
+      "labelSource": "gate-taxonomy.json v12 required fields of decking",
+      "id": "decking--omit-joist_condition",
+      "kind": "omission",
+      "supplied": ["job_type", "board_count", "customer_supplies_boards"],
+      "omitted": "joist_condition",
+      "route": "ask",
+      "nextQuestion": {
+        "field": "joist_condition",
+        "label": "Whether the frame under the boards is sound"
+      },
+      "answerOrder": ["joist_condition"]
+    },
+    {
+      "priceCategory": "carpentry",
+      "taxonomyCategory": "decking",
+      "lines": [
+        {
+          "lineKey": "l1",
+          "kind": "decking"
+        }
+      ],
+      "expectedEvidence": {
+        "job_type": "answer",
+        "board_count": "measurement",
+        "joist_condition": "photo",
+        "customer_supplies_boards": "answer"
+      },
+      "labelSource": "gate-taxonomy.json v12 required fields of decking",
+      "id": "decking--omit-customer_supplies_boards",
+      "kind": "omission",
+      "supplied": ["job_type", "board_count", "joist_condition"],
+      "omitted": "customer_supplies_boards",
+      "route": "ask",
+      "nextQuestion": {
+        "field": "customer_supplies_boards",
+        "label": "Whether the customer supplies the boards"
+      },
+      "answerOrder": ["customer_supplies_boards"]
+    },
+    {
+      "priceCategory": "door_fitting",
+      "taxonomyCategory": "door_repair",
+      "lines": [
+        {
+          "lineKey": "l1",
+          "kind": "door_repair"
+        }
+      ],
+      "expectedEvidence": {
+        "job_type": "answer",
+        "door_type": "photo",
+        "fault": "answer"
+      },
+      "labelSource": "gate-taxonomy.json v12 required fields of door_repair",
+      "id": "door_repair--complete",
+      "kind": "complete",
+      "supplied": ["job_type", "door_type", "fault"],
+      "omitted": null,
+      "route": "quote",
+      "nextQuestion": null,
+      "answerOrder": []
+    },
+    {
+      "priceCategory": "door_fitting",
+      "taxonomyCategory": "door_repair",
+      "lines": [
+        {
+          "lineKey": "l1",
+          "kind": "door_repair"
+        }
+      ],
+      "expectedEvidence": {
+        "job_type": "answer",
+        "door_type": "photo",
+        "fault": "answer"
+      },
+      "labelSource": "gate-taxonomy.json v12 required fields of door_repair",
+      "id": "door_repair--omit-job_type",
+      "kind": "omission",
+      "supplied": ["door_type", "fault"],
+      "omitted": "job_type",
+      "route": "ask",
+      "nextQuestion": {
+        "field": "job_type",
+        "label": "What is wrong with the door"
+      },
+      "answerOrder": ["job_type"]
+    },
+    {
+      "priceCategory": "door_fitting",
+      "taxonomyCategory": "door_repair",
+      "lines": [
+        {
+          "lineKey": "l1",
+          "kind": "door_repair"
+        }
+      ],
+      "expectedEvidence": {
+        "job_type": "answer",
+        "door_type": "photo",
+        "fault": "answer"
+      },
+      "labelSource": "gate-taxonomy.json v12 required fields of door_repair",
+      "id": "door_repair--omit-door_type",
+      "kind": "omission",
+      "supplied": ["job_type", "fault"],
+      "omitted": "door_type",
+      "route": "ask",
+      "nextQuestion": {
+        "field": "door_type",
+        "label": "Internal or external, and what it is made of"
+      },
+      "answerOrder": ["door_type"]
+    },
+    {
+      "priceCategory": "door_fitting",
+      "taxonomyCategory": "door_repair",
+      "lines": [
+        {
+          "lineKey": "l1",
+          "kind": "door_repair"
+        }
+      ],
+      "expectedEvidence": {
+        "job_type": "answer",
+        "door_type": "photo",
+        "fault": "answer"
+      },
+      "labelSource": "gate-taxonomy.json v12 required fields of door_repair",
+      "id": "door_repair--omit-fault",
+      "kind": "omission",
+      "supplied": ["job_type", "door_type"],
+      "omitted": "fault",
+      "route": "ask",
+      "nextQuestion": {
+        "field": "fault",
+        "label": "Sticking, hinge, handle or lock"
+      },
+      "answerOrder": ["fault"]
+    },
+    {
+      "priceCategory": "electrical_minor",
+      "taxonomyCategory": "extractor_fan",
+      "lines": [
+        {
+          "lineKey": "l1",
+          "kind": "extractor_fan"
+        }
+      ],
+      "expectedEvidence": {
+        "job_type": "answer",
+        "fan_mount": "photo",
+        "like_for_like": "answer"
+      },
+      "labelSource": "gate-taxonomy.json v12 required fields of extractor_fan",
+      "id": "extractor_fan--complete",
+      "kind": "complete",
+      "supplied": ["job_type", "fan_mount", "like_for_like"],
+      "omitted": null,
+      "route": "quote",
+      "nextQuestion": null,
+      "answerOrder": []
+    },
+    {
+      "priceCategory": "electrical_minor",
+      "taxonomyCategory": "extractor_fan",
+      "lines": [
+        {
+          "lineKey": "l1",
+          "kind": "extractor_fan"
+        }
+      ],
+      "expectedEvidence": {
+        "job_type": "answer",
+        "fan_mount": "photo",
+        "like_for_like": "answer"
+      },
+      "labelSource": "gate-taxonomy.json v12 required fields of extractor_fan",
+      "id": "extractor_fan--omit-job_type",
+      "kind": "omission",
+      "supplied": ["fan_mount", "like_for_like"],
+      "omitted": "job_type",
+      "route": "ask",
+      "nextQuestion": {
+        "field": "job_type",
+        "label": "Which room and replace or new"
+      },
+      "answerOrder": ["job_type"]
+    },
+    {
+      "priceCategory": "electrical_minor",
+      "taxonomyCategory": "extractor_fan",
+      "lines": [
+        {
+          "lineKey": "l1",
+          "kind": "extractor_fan"
+        }
+      ],
+      "expectedEvidence": {
+        "job_type": "answer",
+        "fan_mount": "photo",
+        "like_for_like": "answer"
+      },
+      "labelSource": "gate-taxonomy.json v12 required fields of extractor_fan",
+      "id": "extractor_fan--omit-fan_mount",
+      "kind": "omission",
+      "supplied": ["job_type", "like_for_like"],
+      "omitted": "fan_mount",
+      "route": "ask",
+      "nextQuestion": {
+        "field": "fan_mount",
+        "label": "Wall, ceiling or window"
+      },
+      "answerOrder": ["fan_mount"]
+    },
+    {
+      "priceCategory": "electrical_minor",
+      "taxonomyCategory": "extractor_fan",
+      "lines": [
+        {
+          "lineKey": "l1",
+          "kind": "extractor_fan"
+        }
+      ],
+      "expectedEvidence": {
+        "job_type": "answer",
+        "fan_mount": "photo",
+        "like_for_like": "answer"
+      },
+      "labelSource": "gate-taxonomy.json v12 required fields of extractor_fan",
+      "id": "extractor_fan--omit-like_for_like",
+      "kind": "omission",
+      "supplied": ["job_type", "fan_mount"],
+      "omitted": "like_for_like",
+      "route": "ask",
+      "nextQuestion": {
+        "field": "like_for_like",
+        "label": "A like-for-like swap on the existing wiring"
+      },
+      "answerOrder": ["like_for_like"]
+    },
+    {
+      "priceCategory": "plastering",
+      "taxonomyCategory": "plaster_repair",
+      "lines": [
+        {
+          "lineKey": "l1",
+          "kind": "plaster_repair"
+        }
+      ],
+      "expectedEvidence": {
+        "job_type": "answer",
+        "hole_size": "measurement",
+        "wall_type": "photo",
+        "repaint": "answer"
+      },
+      "labelSource": "gate-taxonomy.json v12 required fields of plaster_repair",
+      "id": "plaster_repair--complete",
+      "kind": "complete",
+      "supplied": ["job_type", "hole_size", "wall_type", "repaint"],
+      "omitted": null,
+      "route": "quote",
+      "nextQuestion": null,
+      "answerOrder": []
+    },
+    {
+      "priceCategory": "plastering",
+      "taxonomyCategory": "plaster_repair",
+      "lines": [
+        {
+          "lineKey": "l1",
+          "kind": "plaster_repair"
+        }
+      ],
+      "expectedEvidence": {
+        "job_type": "answer",
+        "hole_size": "measurement",
+        "wall_type": "photo",
+        "repaint": "answer"
+      },
+      "labelSource": "gate-taxonomy.json v12 required fields of plaster_repair",
+      "id": "plaster_repair--omit-job_type",
+      "kind": "omission",
+      "supplied": ["hole_size", "wall_type", "repaint"],
+      "omitted": "job_type",
+      "route": "ask",
+      "nextQuestion": {
+        "field": "job_type",
+        "label": "What needs patching"
+      },
+      "answerOrder": ["job_type"]
+    },
+    {
+      "priceCategory": "plastering",
+      "taxonomyCategory": "plaster_repair",
+      "lines": [
+        {
+          "lineKey": "l1",
+          "kind": "plaster_repair"
+        }
+      ],
+      "expectedEvidence": {
+        "job_type": "answer",
+        "hole_size": "measurement",
+        "wall_type": "photo",
+        "repaint": "answer"
+      },
+      "labelSource": "gate-taxonomy.json v12 required fields of plaster_repair",
+      "id": "plaster_repair--omit-hole_size",
+      "kind": "omission",
+      "supplied": ["job_type", "wall_type", "repaint"],
+      "omitted": "hole_size",
+      "route": "ask",
+      "nextQuestion": {
+        "field": "hole_size",
+        "label": "How big the damage is"
+      },
+      "answerOrder": ["hole_size"]
+    },
+    {
+      "priceCategory": "plastering",
+      "taxonomyCategory": "plaster_repair",
+      "lines": [
+        {
+          "lineKey": "l1",
+          "kind": "plaster_repair"
+        }
+      ],
+      "expectedEvidence": {
+        "job_type": "answer",
+        "hole_size": "measurement",
+        "wall_type": "photo",
+        "repaint": "answer"
+      },
+      "labelSource": "gate-taxonomy.json v12 required fields of plaster_repair",
+      "id": "plaster_repair--omit-wall_type",
+      "kind": "omission",
+      "supplied": ["job_type", "hole_size", "repaint"],
+      "omitted": "wall_type",
+      "route": "ask",
+      "nextQuestion": {
+        "field": "wall_type",
+        "label": "Plasterboard or solid wall"
+      },
+      "answerOrder": ["wall_type"]
+    },
+    {
+      "priceCategory": "plastering",
+      "taxonomyCategory": "plaster_repair",
+      "lines": [
+        {
+          "lineKey": "l1",
+          "kind": "plaster_repair"
+        }
+      ],
+      "expectedEvidence": {
+        "job_type": "answer",
+        "hole_size": "measurement",
+        "wall_type": "photo",
+        "repaint": "answer"
+      },
+      "labelSource": "gate-taxonomy.json v12 required fields of plaster_repair",
+      "id": "plaster_repair--omit-repaint",
+      "kind": "omission",
+      "supplied": ["job_type", "hole_size", "wall_type"],
+      "omitted": "repaint",
+      "route": "ask",
+      "nextQuestion": {
+        "field": "repaint",
+        "label": "Whether it is painted after"
+      },
+      "answerOrder": ["repaint"]
+    },
+    {
+      "priceCategory": "silicone_sealant",
+      "taxonomyCategory": "sealant",
+      "lines": [
+        {
+          "lineKey": "l1",
+          "kind": "sealant"
+        }
+      ],
+      "expectedEvidence": {
+        "job_type": "answer",
+        "scope": "answer",
+        "existing_sealant_removal": "photo"
+      },
+      "labelSource": "gate-taxonomy.json v12 required fields of sealant",
+      "id": "sealant--complete",
+      "kind": "complete",
+      "supplied": ["job_type", "scope", "existing_sealant_removal"],
+      "omitted": null,
+      "route": "quote",
+      "nextQuestion": null,
+      "answerOrder": []
+    },
+    {
+      "priceCategory": "silicone_sealant",
+      "taxonomyCategory": "sealant",
+      "lines": [
+        {
+          "lineKey": "l1",
+          "kind": "sealant"
+        }
+      ],
+      "expectedEvidence": {
+        "job_type": "answer",
+        "scope": "answer",
+        "existing_sealant_removal": "photo"
+      },
+      "labelSource": "gate-taxonomy.json v12 required fields of sealant",
+      "id": "sealant--omit-job_type",
+      "kind": "omission",
+      "supplied": ["scope", "existing_sealant_removal"],
+      "omitted": "job_type",
+      "route": "ask",
+      "nextQuestion": {
+        "field": "job_type",
+        "label": "What is being resealed"
+      },
+      "answerOrder": ["job_type"]
+    },
+    {
+      "priceCategory": "silicone_sealant",
+      "taxonomyCategory": "sealant",
+      "lines": [
+        {
+          "lineKey": "l1",
+          "kind": "sealant"
+        }
+      ],
+      "expectedEvidence": {
+        "job_type": "answer",
+        "scope": "answer",
+        "existing_sealant_removal": "photo"
+      },
+      "labelSource": "gate-taxonomy.json v12 required fields of sealant",
+      "id": "sealant--omit-scope",
+      "kind": "omission",
+      "supplied": ["job_type", "existing_sealant_removal"],
+      "omitted": "scope",
+      "route": "ask",
+      "nextQuestion": {
+        "field": "scope",
+        "label": "Which edges, and how long"
+      },
+      "answerOrder": ["scope"]
+    },
+    {
+      "priceCategory": "silicone_sealant",
+      "taxonomyCategory": "sealant",
+      "lines": [
+        {
+          "lineKey": "l1",
+          "kind": "sealant"
+        }
+      ],
+      "expectedEvidence": {
+        "job_type": "answer",
+        "scope": "answer",
+        "existing_sealant_removal": "photo"
+      },
+      "labelSource": "gate-taxonomy.json v12 required fields of sealant",
+      "id": "sealant--omit-existing_sealant_removal",
+      "kind": "omission",
+      "supplied": ["job_type", "scope"],
+      "omitted": "existing_sealant_removal",
+      "route": "ask",
+      "nextQuestion": {
+        "field": "existing_sealant_removal",
+        "label": "The state of the old sealant"
+      },
+      "answerOrder": ["existing_sealant_removal"]
+    },
+    {
+      "priceCategory": "tv_mounting",
+      "taxonomyCategory": "tv_mounting",
+      "lines": [
+        {
+          "lineKey": "l1",
+          "kind": "tv_mounting"
+        }
+      ],
+      "expectedEvidence": {
+        "job_type": "answer",
+        "tv_size_in": "measurement",
+        "wall_type": "photo",
+        "bracket_supplied": "answer",
+        "cable_concealment": "answer"
+      },
+      "labelSource": "gate-taxonomy.json v12 required fields of tv_mounting",
+      "id": "tv_mounting--complete",
+      "kind": "complete",
+      "supplied": ["job_type", "tv_size_in", "wall_type", "bracket_supplied", "cable_concealment"],
+      "omitted": null,
+      "route": "quote",
+      "nextQuestion": null,
+      "answerOrder": []
+    },
+    {
+      "priceCategory": "tv_mounting",
+      "taxonomyCategory": "tv_mounting",
+      "lines": [
+        {
+          "lineKey": "l1",
+          "kind": "tv_mounting"
+        }
+      ],
+      "expectedEvidence": {
+        "job_type": "answer",
+        "tv_size_in": "measurement",
+        "wall_type": "photo",
+        "bracket_supplied": "answer",
+        "cable_concealment": "answer"
+      },
+      "labelSource": "gate-taxonomy.json v12 required fields of tv_mounting",
+      "id": "tv_mounting--omit-job_type",
+      "kind": "omission",
+      "supplied": ["tv_size_in", "wall_type", "bracket_supplied", "cable_concealment"],
+      "omitted": "job_type",
+      "route": "ask",
+      "nextQuestion": {
+        "field": "job_type",
+        "label": "Mount a TV, and where"
+      },
+      "answerOrder": ["job_type"]
+    },
+    {
+      "priceCategory": "tv_mounting",
+      "taxonomyCategory": "tv_mounting",
+      "lines": [
+        {
+          "lineKey": "l1",
+          "kind": "tv_mounting"
+        }
+      ],
+      "expectedEvidence": {
+        "job_type": "answer",
+        "tv_size_in": "measurement",
+        "wall_type": "photo",
+        "bracket_supplied": "answer",
+        "cable_concealment": "answer"
+      },
+      "labelSource": "gate-taxonomy.json v12 required fields of tv_mounting",
+      "id": "tv_mounting--omit-tv_size_in",
+      "kind": "omission",
+      "supplied": ["job_type", "wall_type", "bracket_supplied", "cable_concealment"],
+      "omitted": "tv_size_in",
+      "route": "ask",
+      "nextQuestion": {
+        "field": "tv_size_in",
+        "label": "Screen size"
+      },
+      "answerOrder": ["tv_size_in"]
+    },
+    {
+      "priceCategory": "tv_mounting",
+      "taxonomyCategory": "tv_mounting",
+      "lines": [
+        {
+          "lineKey": "l1",
+          "kind": "tv_mounting"
+        }
+      ],
+      "expectedEvidence": {
+        "job_type": "answer",
+        "tv_size_in": "measurement",
+        "wall_type": "photo",
+        "bracket_supplied": "answer",
+        "cable_concealment": "answer"
+      },
+      "labelSource": "gate-taxonomy.json v12 required fields of tv_mounting",
+      "id": "tv_mounting--omit-wall_type",
+      "kind": "omission",
+      "supplied": ["job_type", "tv_size_in", "bracket_supplied", "cable_concealment"],
+      "omitted": "wall_type",
+      "route": "ask",
+      "nextQuestion": {
+        "field": "wall_type",
+        "label": "Solid wall or plasterboard"
+      },
+      "answerOrder": ["wall_type"]
+    },
+    {
+      "priceCategory": "tv_mounting",
+      "taxonomyCategory": "tv_mounting",
+      "lines": [
+        {
+          "lineKey": "l1",
+          "kind": "tv_mounting"
+        }
+      ],
+      "expectedEvidence": {
+        "job_type": "answer",
+        "tv_size_in": "measurement",
+        "wall_type": "photo",
+        "bracket_supplied": "answer",
+        "cable_concealment": "answer"
+      },
+      "labelSource": "gate-taxonomy.json v12 required fields of tv_mounting",
+      "id": "tv_mounting--omit-bracket_supplied",
+      "kind": "omission",
+      "supplied": ["job_type", "tv_size_in", "wall_type", "cable_concealment"],
+      "omitted": "bracket_supplied",
+      "route": "ask",
+      "nextQuestion": {
+        "field": "bracket_supplied",
+        "label": "Whether the customer has the bracket"
+      },
+      "answerOrder": ["bracket_supplied"]
+    },
+    {
+      "priceCategory": "tv_mounting",
+      "taxonomyCategory": "tv_mounting",
+      "lines": [
+        {
+          "lineKey": "l1",
+          "kind": "tv_mounting"
+        }
+      ],
+      "expectedEvidence": {
+        "job_type": "answer",
+        "tv_size_in": "measurement",
+        "wall_type": "photo",
+        "bracket_supplied": "answer",
+        "cable_concealment": "answer"
+      },
+      "labelSource": "gate-taxonomy.json v12 required fields of tv_mounting",
+      "id": "tv_mounting--omit-cable_concealment",
+      "kind": "omission",
+      "supplied": ["job_type", "tv_size_in", "wall_type", "bracket_supplied"],
+      "omitted": "cable_concealment",
+      "route": "ask",
+      "nextQuestion": {
+        "field": "cable_concealment",
+        "label": "Whether the cables are hidden"
+      },
+      "answerOrder": ["cable_concealment"]
+    },
+    {
+      "priceCategory": "general_fixing",
+      "taxonomyCategory": "garden_building",
+      "lines": [
+        {
+          "lineKey": "l1",
+          "kind": "garden_building"
+        }
+      ],
+      "expectedEvidence": {
+        "job_type": "answer",
+        "building_size": "answer",
+        "base_ready": "answer"
+      },
+      "labelSource": "gate-taxonomy.json v12 required fields of garden_building",
+      "id": "garden_building--complete",
+      "kind": "complete",
+      "supplied": ["job_type", "building_size", "base_ready"],
+      "omitted": null,
+      "route": "quote",
+      "nextQuestion": null,
+      "answerOrder": []
+    },
+    {
+      "priceCategory": "general_fixing",
+      "taxonomyCategory": "garden_building",
+      "lines": [
+        {
+          "lineKey": "l1",
+          "kind": "garden_building"
+        }
+      ],
+      "expectedEvidence": {
+        "job_type": "answer",
+        "building_size": "answer",
+        "base_ready": "answer"
+      },
+      "labelSource": "gate-taxonomy.json v12 required fields of garden_building",
+      "id": "garden_building--omit-job_type",
+      "kind": "omission",
+      "supplied": ["building_size", "base_ready"],
+      "omitted": "job_type",
+      "route": "ask",
+      "nextQuestion": {
+        "field": "job_type",
+        "label": "What is being put up"
+      },
+      "answerOrder": ["job_type"]
+    },
+    {
+      "priceCategory": "general_fixing",
+      "taxonomyCategory": "garden_building",
+      "lines": [
+        {
+          "lineKey": "l1",
+          "kind": "garden_building"
+        }
+      ],
+      "expectedEvidence": {
+        "job_type": "answer",
+        "building_size": "answer",
+        "base_ready": "answer"
+      },
+      "labelSource": "gate-taxonomy.json v12 required fields of garden_building",
+      "id": "garden_building--omit-building_size",
+      "kind": "omission",
+      "supplied": ["job_type", "base_ready"],
+      "omitted": "building_size",
+      "route": "ask",
+      "nextQuestion": {
+        "field": "building_size",
+        "label": "How big it is, or which maker and product"
+      },
+      "answerOrder": ["building_size"]
+    },
+    {
+      "priceCategory": "general_fixing",
+      "taxonomyCategory": "garden_building",
+      "lines": [
+        {
+          "lineKey": "l1",
+          "kind": "garden_building"
+        }
+      ],
+      "expectedEvidence": {
+        "job_type": "answer",
+        "building_size": "answer",
+        "base_ready": "answer"
+      },
+      "labelSource": "gate-taxonomy.json v12 required fields of garden_building",
+      "id": "garden_building--omit-base_ready",
+      "kind": "omission",
+      "supplied": ["job_type", "building_size"],
+      "omitted": "base_ready",
+      "route": "ask",
+      "nextQuestion": {
+        "field": "base_ready",
+        "label": "Whether the base is level and big enough"
+      },
+      "answerOrder": ["base_ready"]
+    },
+    {
+      "priceCategory": "flat_pack",
+      "taxonomyCategory": "flat_pack",
+      "lines": [
+        {
+          "lineKey": "l1",
+          "kind": "flat_pack"
+        }
+      ],
+      "expectedEvidence": {
+        "job_type": "answer",
+        "item_count": "answer",
+        "item_type": "answer",
+        "wall_fixing": "answer"
+      },
+      "labelSource": "gate-taxonomy.json v12 required fields of flat_pack",
+      "id": "flat_pack--complete",
+      "kind": "complete",
+      "supplied": ["job_type", "item_count", "item_type", "wall_fixing"],
+      "omitted": null,
+      "route": "quote",
+      "nextQuestion": null,
+      "answerOrder": []
+    },
+    {
+      "priceCategory": "flat_pack",
+      "taxonomyCategory": "flat_pack",
+      "lines": [
+        {
+          "lineKey": "l1",
+          "kind": "flat_pack"
+        }
+      ],
+      "expectedEvidence": {
+        "job_type": "answer",
+        "item_count": "answer",
+        "item_type": "answer",
+        "wall_fixing": "answer"
+      },
+      "labelSource": "gate-taxonomy.json v12 required fields of flat_pack",
+      "id": "flat_pack--omit-job_type",
+      "kind": "omission",
+      "supplied": ["item_count", "item_type", "wall_fixing"],
+      "omitted": "job_type",
+      "route": "ask",
+      "nextQuestion": {
+        "field": "job_type",
+        "label": "What is being assembled"
+      },
+      "answerOrder": ["job_type"]
+    },
+    {
+      "priceCategory": "flat_pack",
+      "taxonomyCategory": "flat_pack",
+      "lines": [
+        {
+          "lineKey": "l1",
+          "kind": "flat_pack"
+        }
+      ],
+      "expectedEvidence": {
+        "job_type": "answer",
+        "item_count": "answer",
+        "item_type": "answer",
+        "wall_fixing": "answer"
+      },
+      "labelSource": "gate-taxonomy.json v12 required fields of flat_pack",
+      "id": "flat_pack--omit-item_count",
+      "kind": "omission",
+      "supplied": ["job_type", "item_type", "wall_fixing"],
+      "omitted": "item_count",
+      "route": "ask",
+      "nextQuestion": {
+        "field": "item_count",
+        "label": "How many items"
+      },
+      "answerOrder": ["item_count"]
+    },
+    {
+      "priceCategory": "flat_pack",
+      "taxonomyCategory": "flat_pack",
+      "lines": [
+        {
+          "lineKey": "l1",
+          "kind": "flat_pack"
+        }
+      ],
+      "expectedEvidence": {
+        "job_type": "answer",
+        "item_count": "answer",
+        "item_type": "answer",
+        "wall_fixing": "answer"
+      },
+      "labelSource": "gate-taxonomy.json v12 required fields of flat_pack",
+      "id": "flat_pack--omit-item_type",
+      "kind": "omission",
+      "supplied": ["job_type", "item_count", "wall_fixing"],
+      "omitted": "item_type",
+      "route": "ask",
+      "nextQuestion": {
+        "field": "item_type",
+        "label": "Which items, by maker and product"
+      },
+      "answerOrder": ["item_type"]
+    },
+    {
+      "priceCategory": "flat_pack",
+      "taxonomyCategory": "flat_pack",
+      "lines": [
+        {
+          "lineKey": "l1",
+          "kind": "flat_pack"
+        }
+      ],
+      "expectedEvidence": {
+        "job_type": "answer",
+        "item_count": "answer",
+        "item_type": "answer",
+        "wall_fixing": "answer"
+      },
+      "labelSource": "gate-taxonomy.json v12 required fields of flat_pack",
+      "id": "flat_pack--omit-wall_fixing",
+      "kind": "omission",
+      "supplied": ["job_type", "item_count", "item_type"],
+      "omitted": "wall_fixing",
+      "route": "ask",
+      "nextQuestion": {
+        "field": "wall_fixing",
+        "label": "Whether anything is fixed to the wall"
+      },
+      "answerOrder": ["wall_fixing"]
+    },
+    {
+      "priceCategory": "painting",
+      "taxonomyCategory": "painting",
+      "lines": [
+        {
+          "lineKey": "l1",
+          "kind": "painting"
+        }
+      ],
+      "expectedEvidence": {
+        "job_type": "answer",
+        "paint_surfaces": "answer",
+        "room_size": "measurement",
+        "customer_supplies_paint": "answer"
+      },
+      "labelSource": "gate-taxonomy.json v12 required fields of painting",
+      "id": "painting--complete",
+      "kind": "complete",
+      "supplied": ["job_type", "paint_surfaces", "room_size", "customer_supplies_paint"],
+      "omitted": null,
+      "route": "quote",
+      "nextQuestion": null,
+      "answerOrder": []
+    },
+    {
+      "priceCategory": "painting",
+      "taxonomyCategory": "painting",
+      "lines": [
+        {
+          "lineKey": "l1",
+          "kind": "painting"
+        }
+      ],
+      "expectedEvidence": {
+        "job_type": "answer",
+        "paint_surfaces": "answer",
+        "room_size": "measurement",
+        "customer_supplies_paint": "answer"
+      },
+      "labelSource": "gate-taxonomy.json v12 required fields of painting",
+      "id": "painting--omit-job_type",
+      "kind": "omission",
+      "supplied": ["paint_surfaces", "room_size", "customer_supplies_paint"],
+      "omitted": "job_type",
+      "route": "ask",
+      "nextQuestion": {
+        "field": "job_type",
+        "label": "Which room or surface is being painted"
+      },
+      "answerOrder": ["job_type"]
+    },
+    {
+      "priceCategory": "painting",
+      "taxonomyCategory": "painting",
+      "lines": [
+        {
+          "lineKey": "l1",
+          "kind": "painting"
+        }
+      ],
+      "expectedEvidence": {
+        "job_type": "answer",
+        "paint_surfaces": "answer",
+        "room_size": "measurement",
+        "customer_supplies_paint": "answer"
+      },
+      "labelSource": "gate-taxonomy.json v12 required fields of painting",
+      "id": "painting--omit-paint_surfaces",
+      "kind": "omission",
+      "supplied": ["job_type", "room_size", "customer_supplies_paint"],
+      "omitted": "paint_surfaces",
+      "route": "ask",
+      "nextQuestion": {
+        "field": "paint_surfaces",
+        "label": "Walls, ceiling, woodwork: what is being painted"
+      },
+      "answerOrder": ["paint_surfaces"]
+    },
+    {
+      "priceCategory": "painting",
+      "taxonomyCategory": "painting",
+      "lines": [
+        {
+          "lineKey": "l1",
+          "kind": "painting"
+        }
+      ],
+      "expectedEvidence": {
+        "job_type": "answer",
+        "paint_surfaces": "answer",
+        "room_size": "measurement",
+        "customer_supplies_paint": "answer"
+      },
+      "labelSource": "gate-taxonomy.json v12 required fields of painting",
+      "id": "painting--omit-room_size",
+      "kind": "omission",
+      "supplied": ["job_type", "paint_surfaces", "customer_supplies_paint"],
+      "omitted": "room_size",
+      "route": "ask",
+      "nextQuestion": {
+        "field": "room_size",
+        "label": "Roughly how big the room or area is"
+      },
+      "answerOrder": ["room_size"]
+    },
+    {
+      "priceCategory": "painting",
+      "taxonomyCategory": "painting",
+      "lines": [
+        {
+          "lineKey": "l1",
+          "kind": "painting"
+        }
+      ],
+      "expectedEvidence": {
+        "job_type": "answer",
+        "paint_surfaces": "answer",
+        "room_size": "measurement",
+        "customer_supplies_paint": "answer"
+      },
+      "labelSource": "gate-taxonomy.json v12 required fields of painting",
+      "id": "painting--omit-customer_supplies_paint",
+      "kind": "omission",
+      "supplied": ["job_type", "paint_surfaces", "room_size"],
+      "omitted": "customer_supplies_paint",
+      "route": "ask",
+      "nextQuestion": {
+        "field": "customer_supplies_paint",
+        "label": "Whether the customer supplies the paint"
+      },
+      "answerOrder": ["customer_supplies_paint"]
+    },
+    {
+      "priceCategory": "curtain_blinds",
+      "taxonomyCategory": "curtain_poles",
+      "lines": [
+        {
+          "lineKey": "l1",
+          "kind": "curtain_poles"
+        }
+      ],
+      "expectedEvidence": {
+        "job_type": "answer",
+        "pole_count": "answer",
+        "customer_supplies_poles": "answer"
+      },
+      "labelSource": "gate-taxonomy.json v12 required fields of curtain_poles",
+      "id": "curtain_poles--complete",
+      "kind": "complete",
+      "supplied": ["job_type", "pole_count", "customer_supplies_poles"],
+      "omitted": null,
+      "route": "quote",
+      "nextQuestion": null,
+      "answerOrder": []
+    },
+    {
+      "priceCategory": "curtain_blinds",
+      "taxonomyCategory": "curtain_poles",
+      "lines": [
+        {
+          "lineKey": "l1",
+          "kind": "curtain_poles"
+        }
+      ],
+      "expectedEvidence": {
+        "job_type": "answer",
+        "pole_count": "answer",
+        "customer_supplies_poles": "answer"
+      },
+      "labelSource": "gate-taxonomy.json v12 required fields of curtain_poles",
+      "id": "curtain_poles--omit-job_type",
+      "kind": "omission",
+      "supplied": ["pole_count", "customer_supplies_poles"],
+      "omitted": "job_type",
+      "route": "ask",
+      "nextQuestion": {
+        "field": "job_type",
+        "label": "What is being put up, and over which windows"
+      },
+      "answerOrder": ["job_type"]
+    },
+    {
+      "priceCategory": "curtain_blinds",
+      "taxonomyCategory": "curtain_poles",
+      "lines": [
+        {
+          "lineKey": "l1",
+          "kind": "curtain_poles"
+        }
+      ],
+      "expectedEvidence": {
+        "job_type": "answer",
+        "pole_count": "answer",
+        "customer_supplies_poles": "answer"
+      },
+      "labelSource": "gate-taxonomy.json v12 required fields of curtain_poles",
+      "id": "curtain_poles--omit-pole_count",
+      "kind": "omission",
+      "supplied": ["job_type", "customer_supplies_poles"],
+      "omitted": "pole_count",
+      "route": "ask",
+      "nextQuestion": {
+        "field": "pole_count",
+        "label": "How many poles, tracks or blinds"
+      },
+      "answerOrder": ["pole_count"]
+    },
+    {
+      "priceCategory": "curtain_blinds",
+      "taxonomyCategory": "curtain_poles",
+      "lines": [
+        {
+          "lineKey": "l1",
+          "kind": "curtain_poles"
+        }
+      ],
+      "expectedEvidence": {
+        "job_type": "answer",
+        "pole_count": "answer",
+        "customer_supplies_poles": "answer"
+      },
+      "labelSource": "gate-taxonomy.json v12 required fields of curtain_poles",
+      "id": "curtain_poles--omit-customer_supplies_poles",
+      "kind": "omission",
+      "supplied": ["job_type", "pole_count"],
+      "omitted": "customer_supplies_poles",
+      "route": "ask",
+      "nextQuestion": {
+        "field": "customer_supplies_poles",
+        "label": "Whether the customer supplies the poles or blinds"
+      },
+      "answerOrder": ["customer_supplies_poles"]
+    },
+    {
+      "priceCategory": "door_fitting",
+      "taxonomyCategory": "door_fitting",
+      "lines": [
+        {
+          "lineKey": "l1",
+          "kind": "door_fitting"
+        }
+      ],
+      "expectedEvidence": {
+        "job_type": "answer",
+        "door_count": "answer",
+        "door_type": "photo",
+        "existing_frames": "answer",
+        "customer_supplies_doors": "answer"
+      },
+      "labelSource": "gate-taxonomy.json v12 required fields of door_fitting",
+      "id": "door_fitting--complete",
+      "kind": "complete",
+      "supplied": ["job_type", "door_count", "door_type", "existing_frames", "customer_supplies_doors"],
+      "omitted": null,
+      "route": "quote",
+      "nextQuestion": null,
+      "answerOrder": []
+    },
+    {
+      "priceCategory": "door_fitting",
+      "taxonomyCategory": "door_fitting",
+      "lines": [
+        {
+          "lineKey": "l1",
+          "kind": "door_fitting"
+        }
+      ],
+      "expectedEvidence": {
+        "job_type": "answer",
+        "door_count": "answer",
+        "door_type": "photo",
+        "existing_frames": "answer",
+        "customer_supplies_doors": "answer"
+      },
+      "labelSource": "gate-taxonomy.json v12 required fields of door_fitting",
+      "id": "door_fitting--omit-job_type",
+      "kind": "omission",
+      "supplied": ["door_count", "door_type", "existing_frames", "customer_supplies_doors"],
+      "omitted": "job_type",
+      "route": "ask",
+      "nextQuestion": {
+        "field": "job_type",
+        "label": "Which doors are being fitted"
+      },
+      "answerOrder": ["job_type"]
+    },
+    {
+      "priceCategory": "door_fitting",
+      "taxonomyCategory": "door_fitting",
+      "lines": [
+        {
+          "lineKey": "l1",
+          "kind": "door_fitting"
+        }
+      ],
+      "expectedEvidence": {
+        "job_type": "answer",
+        "door_count": "answer",
+        "door_type": "photo",
+        "existing_frames": "answer",
+        "customer_supplies_doors": "answer"
+      },
+      "labelSource": "gate-taxonomy.json v12 required fields of door_fitting",
+      "id": "door_fitting--omit-door_count",
+      "kind": "omission",
+      "supplied": ["job_type", "door_type", "existing_frames", "customer_supplies_doors"],
+      "omitted": "door_count",
+      "route": "ask",
+      "nextQuestion": {
+        "field": "door_count",
+        "label": "How many doors"
+      },
+      "answerOrder": ["door_count"]
+    },
+    {
+      "priceCategory": "door_fitting",
+      "taxonomyCategory": "door_fitting",
+      "lines": [
+        {
+          "lineKey": "l1",
+          "kind": "door_fitting"
+        }
+      ],
+      "expectedEvidence": {
+        "job_type": "answer",
+        "door_count": "answer",
+        "door_type": "photo",
+        "existing_frames": "answer",
+        "customer_supplies_doors": "answer"
+      },
+      "labelSource": "gate-taxonomy.json v12 required fields of door_fitting",
+      "id": "door_fitting--omit-door_type",
+      "kind": "omission",
+      "supplied": ["job_type", "door_count", "existing_frames", "customer_supplies_doors"],
+      "omitted": "door_type",
+      "route": "ask",
+      "nextQuestion": {
+        "field": "door_type",
+        "label": "Internal or external, and what they are made of"
+      },
+      "answerOrder": ["door_type"]
+    },
+    {
+      "priceCategory": "door_fitting",
+      "taxonomyCategory": "door_fitting",
+      "lines": [
+        {
+          "lineKey": "l1",
+          "kind": "door_fitting"
+        }
+      ],
+      "expectedEvidence": {
+        "job_type": "answer",
+        "door_count": "answer",
+        "door_type": "photo",
+        "existing_frames": "answer",
+        "customer_supplies_doors": "answer"
+      },
+      "labelSource": "gate-taxonomy.json v12 required fields of door_fitting",
+      "id": "door_fitting--omit-existing_frames",
+      "kind": "omission",
+      "supplied": ["job_type", "door_count", "door_type", "customer_supplies_doors"],
+      "omitted": "existing_frames",
+      "route": "ask",
+      "nextQuestion": {
+        "field": "existing_frames",
+        "label": "Whether the doors hang in the existing frames"
+      },
+      "answerOrder": ["existing_frames"]
+    },
+    {
+      "priceCategory": "door_fitting",
+      "taxonomyCategory": "door_fitting",
+      "lines": [
+        {
+          "lineKey": "l1",
+          "kind": "door_fitting"
+        }
+      ],
+      "expectedEvidence": {
+        "job_type": "answer",
+        "door_count": "answer",
+        "door_type": "photo",
+        "existing_frames": "answer",
+        "customer_supplies_doors": "answer"
+      },
+      "labelSource": "gate-taxonomy.json v12 required fields of door_fitting",
+      "id": "door_fitting--omit-customer_supplies_doors",
+      "kind": "omission",
+      "supplied": ["job_type", "door_count", "door_type", "existing_frames"],
+      "omitted": "customer_supplies_doors",
+      "route": "ask",
+      "nextQuestion": {
+        "field": "customer_supplies_doors",
+        "label": "Whether the customer supplies the doors"
+      },
+      "answerOrder": ["customer_supplies_doors"]
+    },
+    {
+      "priceCategory": "carpentry",
+      "taxonomyCategory": "carpentry_joinery",
+      "lines": [
+        {
+          "lineKey": "l1",
+          "kind": "carpentry_joinery"
+        }
+      ],
+      "expectedEvidence": {
+        "job_type": "answer",
+        "work_size": "measurement",
+        "customer_supplies_materials": "answer"
+      },
+      "labelSource": "gate-taxonomy.json v12 required fields of carpentry_joinery",
+      "id": "carpentry_joinery--complete",
+      "kind": "complete",
+      "supplied": ["job_type", "work_size", "customer_supplies_materials"],
+      "omitted": null,
+      "route": "quote",
+      "nextQuestion": null,
+      "answerOrder": []
+    },
+    {
+      "priceCategory": "carpentry",
+      "taxonomyCategory": "carpentry_joinery",
+      "lines": [
+        {
+          "lineKey": "l1",
+          "kind": "carpentry_joinery"
+        }
+      ],
+      "expectedEvidence": {
+        "job_type": "answer",
+        "work_size": "measurement",
+        "customer_supplies_materials": "answer"
+      },
+      "labelSource": "gate-taxonomy.json v12 required fields of carpentry_joinery",
+      "id": "carpentry_joinery--omit-job_type",
+      "kind": "omission",
+      "supplied": ["work_size", "customer_supplies_materials"],
+      "omitted": "job_type",
+      "route": "ask",
+      "nextQuestion": {
+        "field": "job_type",
+        "label": "What woodwork needs doing, and where"
+      },
+      "answerOrder": ["job_type"]
+    },
+    {
+      "priceCategory": "carpentry",
+      "taxonomyCategory": "carpentry_joinery",
+      "lines": [
+        {
+          "lineKey": "l1",
+          "kind": "carpentry_joinery"
+        }
+      ],
+      "expectedEvidence": {
+        "job_type": "answer",
+        "work_size": "measurement",
+        "customer_supplies_materials": "answer"
+      },
+      "labelSource": "gate-taxonomy.json v12 required fields of carpentry_joinery",
+      "id": "carpentry_joinery--omit-work_size",
+      "kind": "omission",
+      "supplied": ["job_type", "customer_supplies_materials"],
+      "omitted": "work_size",
+      "route": "ask",
+      "nextQuestion": {
+        "field": "work_size",
+        "label": "How much: how many boards, or the length or area"
+      },
+      "answerOrder": ["work_size"]
+    },
+    {
+      "priceCategory": "carpentry",
+      "taxonomyCategory": "carpentry_joinery",
+      "lines": [
+        {
+          "lineKey": "l1",
+          "kind": "carpentry_joinery"
+        }
+      ],
+      "expectedEvidence": {
+        "job_type": "answer",
+        "work_size": "measurement",
+        "customer_supplies_materials": "answer"
+      },
+      "labelSource": "gate-taxonomy.json v12 required fields of carpentry_joinery",
+      "id": "carpentry_joinery--omit-customer_supplies_materials",
+      "kind": "omission",
+      "supplied": ["job_type", "work_size"],
+      "omitted": "customer_supplies_materials",
+      "route": "ask",
+      "nextQuestion": {
+        "field": "customer_supplies_materials",
+        "label": "Whether the customer supplies the materials"
+      },
+      "answerOrder": ["customer_supplies_materials"]
+    },
+    {
+      "priceCategory": "general_fixing",
+      "taxonomyCategory": "odd_jobs",
+      "lines": [
+        {
+          "lineKey": "l1",
+          "kind": "odd_jobs"
+        }
+      ],
+      "expectedEvidence": {
+        "job_type": "answer",
+        "customer_supplies_materials": "answer",
+        "job_details": "answer"
+      },
+      "labelSource": "gate-taxonomy.json v12 required fields of odd_jobs",
+      "id": "odd_jobs--complete",
+      "kind": "complete",
+      "supplied": ["job_type", "customer_supplies_materials", "job_details"],
+      "omitted": null,
+      "route": "quote",
+      "nextQuestion": null,
+      "answerOrder": []
+    },
+    {
+      "priceCategory": "general_fixing",
+      "taxonomyCategory": "odd_jobs",
+      "lines": [
+        {
+          "lineKey": "l1",
+          "kind": "odd_jobs"
+        }
+      ],
+      "expectedEvidence": {
+        "job_type": "answer",
+        "customer_supplies_materials": "answer",
+        "job_details": "answer"
+      },
+      "labelSource": "gate-taxonomy.json v12 required fields of odd_jobs",
+      "id": "odd_jobs--omit-job_type",
+      "kind": "omission",
+      "supplied": ["customer_supplies_materials", "job_details"],
+      "omitted": "job_type",
+      "route": "ask",
+      "nextQuestion": {
+        "field": "job_type",
+        "label": "Every task, each as its own action and item, separated by semicolons"
+      },
+      "answerOrder": ["job_type"]
+    },
+    {
+      "priceCategory": "general_fixing",
+      "taxonomyCategory": "odd_jobs",
+      "lines": [
+        {
+          "lineKey": "l1",
+          "kind": "odd_jobs"
+        }
+      ],
+      "expectedEvidence": {
+        "job_type": "answer",
+        "customer_supplies_materials": "answer",
+        "job_details": "answer"
+      },
+      "labelSource": "gate-taxonomy.json v12 required fields of odd_jobs",
+      "id": "odd_jobs--omit-customer_supplies_materials",
+      "kind": "omission",
+      "supplied": ["job_type", "job_details"],
+      "omitted": "customer_supplies_materials",
+      "route": "ask",
+      "nextQuestion": {
+        "field": "customer_supplies_materials",
+        "label": "Whether the customer supplies the parts or items being fitted"
+      },
+      "answerOrder": ["customer_supplies_materials"]
+    },
+    {
+      "priceCategory": "general_fixing",
+      "taxonomyCategory": "odd_jobs",
+      "lines": [
+        {
+          "lineKey": "l1",
+          "kind": "odd_jobs"
+        }
+      ],
+      "expectedEvidence": {
+        "job_type": "answer",
+        "customer_supplies_materials": "answer",
+        "job_details": "answer"
+      },
+      "labelSource": "gate-taxonomy.json v12 required fields of odd_jobs",
+      "id": "odd_jobs--omit-job_details",
+      "kind": "omission",
+      "supplied": ["job_type", "customer_supplies_materials"],
+      "omitted": "job_details",
+      "route": "ask",
+      "nextQuestion": {
+        "field": "job_details",
+        "label": "For each task no other category covers: what it involves, such as its size, where it goes and what it fixes to"
+      },
+      "answerOrder": ["job_details"]
+    }
+  ],
+  "journeyRefs": {
+    "mixed": [
+      {
+        "id": "two-small-jobs-one-visit",
+        "file": "packages/evals/v1/two-small-jobs-one-visit.json",
+        "pending": false,
+        "why": "two jobs scoped and booked as one visit"
+      },
+      {
+        "id": "scoping-bed-and-tap-next-question",
+        "file": "packages/evals/v1/scoping-bed-and-tap-next-question.json",
+        "pending": false,
+        "why": "two jobs, one next question"
+      },
+      {
+        "id": "three-messages-at-once",
+        "file": "packages/evals/journeys/three-messages-at-once.json",
+        "pending": true,
+        "why": "several messages in one burst"
+      }
+    ],
+    "stale": [
+      {
+        "id": "quoted-chat-closes-after-30-days",
+        "file": "packages/evals/journeys/quoted-chat-closes-after-30-days.json",
+        "pending": false,
+        "why": "a quote left to age out"
+      },
+      {
+        "id": "offer-lapses-after-a-day",
+        "file": "packages/evals/journeys/offer-lapses-after-a-day.json",
+        "pending": false,
+        "why": "an offer that lapses"
+      },
+      {
+        "id": "goes-quiet-then-returns",
+        "file": "packages/evals/journeys/goes-quiet-then-returns.json",
+        "pending": true,
+        "why": "a customer returning after silence"
+      }
+    ],
+    "unsupported": [
+      {
+        "id": "scoping-gas-work-declined",
+        "file": "packages/evals/fixtures/scoping/scoping-gas-work-declined.json",
+        "pending": false,
+        "why": "gas work the desk does not take"
+      },
+      {
+        "id": "unclear-job-no-offers",
+        "file": "packages/evals/journeys/unclear-job-no-offers.json",
+        "pending": false,
+        "why": "a job too unclear to price"
+      }
+    ],
+    "pending": [
+      {
+        "id": "ben-answers-the-customer-replies",
+        "file": "packages/evals/journeys/ben-answers-the-customer-replies.json",
+        "pending": true,
+        "why": "the catalogue marks it pending, so it is reported and not played"
+      },
+      {
+        "id": "call-first",
+        "file": "packages/evals/journeys/call-first.json",
+        "pending": true,
+        "why": "the catalogue marks it pending, so it is reported and not played"
+      },
+      {
+        "id": "easy-job-quoted-in-three-turns",
+        "file": "packages/evals/journeys/easy-job-quoted-in-three-turns.json",
+        "pending": true,
+        "why": "the catalogue marks it pending, so it is reported and not played"
+      },
+      {
+        "id": "goes-quiet-then-returns",
+        "file": "packages/evals/journeys/goes-quiet-then-returns.json",
+        "pending": true,
+        "why": "the catalogue marks it pending, so it is reported and not played"
+      },
+      {
+        "id": "knowledge-base-question",
+        "file": "packages/evals/journeys/knowledge-base-question.json",
+        "pending": true,
+        "why": "the catalogue marks it pending, so it is reported and not played"
+      },
+      {
+        "id": "landlord-several-properties",
+        "file": "packages/evals/journeys/landlord-several-properties.json",
+        "pending": true,
+        "why": "the catalogue marks it pending, so it is reported and not played"
+      },
+      {
+        "id": "materials-asked-twice",
+        "file": "packages/evals/journeys/materials-asked-twice.json",
+        "pending": true,
+        "why": "the catalogue marks it pending, so it is reported and not played"
+      },
+      {
+        "id": "question-on-the-quote-turn",
+        "file": "packages/evals/journeys/question-on-the-quote-turn.json",
+        "pending": true,
+        "why": "the catalogue marks it pending, so it is reported and not played"
+      },
+      {
+        "id": "quote-revision",
+        "file": "packages/evals/journeys/quote-revision.json",
+        "pending": true,
+        "why": "the catalogue marks it pending, so it is reported and not played"
+      },
+      {
+        "id": "quote-to-booking",
+        "file": "packages/evals/journeys/quote-to-booking.json",
+        "pending": true,
+        "why": "the catalogue marks it pending, so it is reported and not played"
+      },
+      {
+        "id": "returning-customer",
+        "file": "packages/evals/journeys/returning-customer.json",
+        "pending": true,
+        "why": "the catalogue marks it pending, so it is reported and not played"
+      },
+      {
+        "id": "three-messages-at-once",
+        "file": "packages/evals/journeys/three-messages-at-once.json",
+        "pending": true,
+        "why": "the catalogue marks it pending, so it is reported and not played"
+      },
+      {
+        "id": "web-form-lead",
+        "file": "packages/evals/journeys/web-form-lead.json",
+        "pending": true,
+        "why": "the catalogue marks it pending, so it is reported and not played"
+      },
+      {
+        "id": "yes-please-ring-me",
+        "file": "packages/evals/journeys/yes-please-ring-me.json",
+        "pending": true,
+        "why": "the catalogue marks it pending, so it is reported and not played"
+      }
+    ]
+  },
+  "unestablished": [
+    {
+      "what": "the 29th price category",
+      "reason": "the brief names 29; JOB_CATEGORIES and the price card's fail map hold 28"
+    },
+    {
+      "what": "required inputs for every price category the taxonomy does not price as",
+      "reason": "the quote drafter is handed the gate brief; no other source declares per-category required inputs"
+    },
+    {
+      "what": "mixed A/B/C cases",
+      "reason": "route B (paid visit) is not on main (HAO-405), and no signed journey labels a job across A, B and C"
+    },
+    {
+      "what": "privacy and age windows",
+      "reason": "no signed rule fixes how old evidence may be or how long scoping material is kept for scoping; the compliance retention settings are per business"
+    },
+    {
+      "what": "the as-built replay",
+      "reason": "a live replay spends on models and this task may not run paid checks; scripted models would record the script, not the desk"
+    }
+  ],
+  "baseline": {
+    "status": "missing",
+    "reason": "no as-built replay has run; no estimate is recorded in its place",
+    "metrics": {
+      "askCount": null,
+      "automaticQuoteFirstShare": null,
+      "scopeCoverage": null,
+      "sideAnswer": null,
+      "progress": null
+    }
+  }
+}
