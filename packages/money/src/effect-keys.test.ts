@@ -94,6 +94,25 @@ describe('a refund under its effect key', () => {
     });
   });
 
+  it("fails the provider's own telling when its record cannot be read, so it is delivered again", async () => {
+    const provider = createFakePaymentProvider({ now: () => at });
+    provider.refundPayment = async () => resetOnReply();
+    const request = refundRequest('refund:exception-unread:0');
+    expect(await refundOnce(t.db, seeded.first, provider, request, at)).toBeNull();
+    provider.findRefund = async () => {
+      throw new Error('the provider could not be reached');
+    };
+    await expect(confirmHeldRefund(t.db, seeded.first, provider, request, at)).rejects.toThrow(
+      'the provider could not be reached',
+    );
+    // A press meanwhile stays held rather than failing.
+    expect(await refundOnce(t.db, seeded.first, provider, request, at)).toBeNull();
+    expect(await state(`refund:${request.idempotencyKey}`)).toMatchObject({
+      state: 'submitted_unknown',
+      submissions: 1,
+    });
+  });
+
   it('holds a refund of another amount, and one with no reference, rather than booking either', async () => {
     const answer = (amountPence: number, reference: string): ProviderRefund => ({
       reference,

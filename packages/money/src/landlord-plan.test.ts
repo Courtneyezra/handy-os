@@ -689,6 +689,51 @@ describe('money taken for a month no longer owed', () => {
     ]);
     expect(plan.provider.createCalls().filter((call) => call.kind === 'refund')).toHaveLength(1);
   });
+
+  // Intent: HAO-1774 part effect-keys, the unwanted plan refund is owed in the same transaction that
+  // finds the month unwanted, so a worker that stops before asking leaves it for the clock to send, once.
+  it('is sent once by the clock when the worker stopped after finding it owed, before asking', async () => {
+    const plan = await aPlan(1);
+    const cards = plan.provider.cards;
+    const provider: FakePaymentProvider = {
+      ...plan.provider,
+      cards: {
+        ...cards,
+        charge: async (request) => {
+          const result = await cards.charge(request);
+          await scoped((scope) => endPlansForErasure(scope, { landlordId: plan.landlordId, by: TEST, now }));
+          return result;
+        },
+      },
+    };
+    const owed = `select state, submissions from effect_intents
+      where business_id = $1 and operation = 'refund_unwanted_plan_payment'`;
+    // Every transaction after the one that owed the refund fails, as a stopped worker's would.
+    let stopped = false;
+    const stopping = new Proxy(t.db, {
+      get(target, key) {
+        const value = Reflect.get(target, key) as unknown;
+        if (key !== 'transaction' || typeof value !== 'function') return value;
+        return async (...args: unknown[]) => {
+          stopped ||= (await t.admin(owed, [business.businessId])).length > 0;
+          if (stopped) throw new Error('the worker stopped');
+          return (value as (...inner: unknown[]) => unknown).apply(target, args);
+        };
+      },
+    });
+    now = on('2026-11-07');
+    await expect(runLandlordPlanClock({ ...plan.money, db: stopping, provider }, now)).rejects.toThrow();
+    expect(await t.admin(owed, [business.businessId])).toEqual([{ state: 'intent', submissions: 0 }]);
+    expect(plan.provider.cardRefunds()).toEqual([]);
+
+    await runLandlordPlanClock(plan.money, now);
+    await runLandlordPlanClock(plan.money, now);
+    expect(await t.admin(owed, [business.businessId])).toEqual([{ state: 'confirmed', submissions: 1 }]);
+    expect(plan.provider.cardRefunds()).toEqual([
+      { reference: plan.provider.cardCharges()[1]!.reference, amountPence: 3000 },
+    ]);
+    expect(plan.provider.createCalls().filter((call) => call.kind === 'refund')).toHaveLength(1);
+  });
 });
 
 describe('reminders', () => {

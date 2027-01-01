@@ -111,7 +111,10 @@ async function once<T>(db: Database, business: BusinessContext, input: Once<T>):
   let answer: T | null;
   try {
     answer = await input.lookup();
-  } catch {
+  } catch (error) {
+    // The provider's own telling must fail when its record could not be read: an acknowledged webhook
+    // is never delivered again, and no later press asks for this key. A press stays held instead.
+    if (input.readOnly) throw error;
     return null;
   }
   if (!answer || !input.valid(answer)) return null;

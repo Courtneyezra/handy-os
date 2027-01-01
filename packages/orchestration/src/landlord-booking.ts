@@ -300,9 +300,10 @@ async function prepare(
   const earlier = await ownOpenCheckout(scope, job.id, by);
   if (earlier.checkout) {
     if (earlier.checkout.providerReference) return null;
-    // A press cut short is charged again on its own checkout, whose key the provider charges once. On
-    // their own job the day it holds moves first to the one picked this time: the price is the same
-    // on every day, as the page sells no date tiers.
+    // A press cut short goes on with its own checkout, whose charge key sends the charge once: a retry
+    // of one already sent only asks the provider what it holds. On their own job the day it holds
+    // moves first to the one picked this time: the price is the same on every day, as the page sells
+    // no date tiers.
     if (
       picked &&
       !(await movedToPicked(scope, { jobId: job.id, checkout: earlier.checkout, picked, by }, now))
