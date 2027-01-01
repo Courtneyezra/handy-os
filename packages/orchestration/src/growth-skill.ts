@@ -63,6 +63,7 @@ import {
   writeSetting,
   type BusinessScope,
   type Database,
+  DuplicateEventError,
 } from '@handy-os/db';
 import { readGrowthDecisions, readOffers, readServiceAreas } from '@handy-os/desk';
 import { lockOffers } from '@handy-os/quoting';
@@ -959,14 +960,19 @@ async function recordImprovements(
     );
   if (!read) return;
   for (const item of improve)
-    await appendEvent(scope, {
-      type: 'growth.page_improvement_proposed',
-      actor: GROWTH_AGENT,
-      subjectId: read.id,
-      payload: { page: item.page, visits: item.visits, enquiries: item.enquiries },
-      idempotencyKey: `growth.page_improvement_proposed:${runOn}:${item.page}`,
-      occurredAt: now,
-    });
+    try {
+      await appendEvent(scope, {
+        type: 'growth.page_improvement_proposed',
+        actor: GROWTH_AGENT,
+        subjectId: read.id,
+        payload: { page: item.page, visits: item.visits, enquiries: item.enquiries },
+        idempotencyKey: `growth.page_improvement_proposed:${runOn}:${item.page}`,
+        occurredAt: now,
+      });
+    } catch (error) {
+      // A second run of the same week, a retry or a redelivery, finds the proposal already recorded.
+      if (!(error instanceof DuplicateEventError)) throw error;
+    }
 }
 
 async function save(

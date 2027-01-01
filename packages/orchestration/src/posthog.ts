@@ -1,14 +1,14 @@
 /**
  * PostHog's visits for the growth skill (HAO-2145, part growth-posthog-read). The queue's `growth.posthog`
  * calls the saved Endpoint `handy_growth_visits` once a week before the skill's wake, with a read-only
- * personal API key, and keeps visitors, visits and button taps by landing page, campaign and page-test version
+ * personal API key, and keeps visitors and visits by landing page, campaign and page-test version
  * in `posthog_reads` (figures only; see `parsePostHogEndpoint`). `readGrowth` returns the latest read beside
  * the record's enquiries and paid jobs.
  *
  * The key is a PostHog personal API key with the `endpoint:read` scope alone (the Query read scope cannot
  * run an Endpoint), on Handy's project only, held by the worker alone (`POSTHOG_PERSONAL_API_KEY`, with
  * `POSTHOG_PROJECT_ID` and, for the cloud region, `POSTHOG_APP_HOST`). PostHog refusing it is kept, not
- * thrown: the founder's panel says so once (`takePostHogRefusal`). Any other failure throws, so the queue
+ * thrown: the founder's panel says so once (`unseenPostHogRefusal`, then `markPostHogRefusalSeen`). Any other failure throws, so the queue
  * tries again, and past its attempts the week simply has no read.
  */
 import {
@@ -26,13 +26,15 @@ import {
 } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness, type BusinessScope, type Database } from '@handy-os/db';
 import { addDays, ukDay } from '@handy-os/scheduling';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, isNull, lte } from 'drizzle-orm';
 
 const { posthogReads } = schema;
 
 const READER = systemActor('posthog');
 /** The one host the read key is ever sent to: Handy's PostHog project is on the EU cloud. */
 export const POSTHOG_APP_HOST = 'https://eu.posthog.com';
+/** How long one call may take, its body included: a hung connection must not hold the queue's attempt open. */
+export const POSTHOG_TIMEOUT_MS = 30_000;
 
 /** PostHog would not let the key run the Endpoint: wrong, revoked or without the endpoint scope. Not worth a retry. A missing Endpoint is not this: it is a fault to fix, so it throws and the queue tells nobody. */
 export class PostHogRefusedError extends Error {
@@ -56,6 +58,7 @@ export interface PostHog {
 export function postHogFromEnv(
   env: Readonly<Record<string, string | undefined>>,
   fetchImpl: typeof fetch = fetch,
+  timeoutMs: number = POSTHOG_TIMEOUT_MS,
 ): PostHog | null {
   const key = env.POSTHOG_PERSONAL_API_KEY?.trim();
   const project = env.POSTHOG_PROJECT_ID?.trim();
@@ -68,6 +71,7 @@ export function postHogFromEnv(
         method: 'POST',
         headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
         redirect: 'error',
+        signal: AbortSignal.timeout(timeoutMs),
         // The Endpoint's query reads these two UK days, so its visits cover the days the record's jobs do.
         body: JSON.stringify({ variables: { date_from: window.startDate, date_to: window.endDate } }),
       });
@@ -120,9 +124,10 @@ export async function runPostHogRead(
   }
   return withBusiness(db, business, async (scope) => {
     await options.assertCurrent?.(scope);
-    // A key PostHog keeps refusing is told once: only the first refusal after a good read waits to be shown.
+    // A key PostHog keeps refusing is told once: a refusal the founder has already seen is not told again,
+    // but one not yet seen stays to be shown, whatever has been read since.
     const [last] = await scope.tx
-      .select({ state: posthogReads.state })
+      .select({ state: posthogReads.state, shownAt: posthogReads.shownAt })
       .from(posthogReads)
       .where(eq(posthogReads.businessId, scope.businessId))
       .orderBy(desc(posthogReads.runOn))
@@ -136,7 +141,7 @@ export async function runPostHogRead(
         windowEnd: window.endDate,
         state: refused ? 'refused' : 'read',
         figures,
-        shownAt: refused && last?.state === 'refused' ? now : null,
+        shownAt: refused && last?.state === 'refused' && last.shownAt !== null ? now : null,
         createdAt: now,
       })
       .onConflictDoNothing()
@@ -166,15 +171,14 @@ function groupVisits(
   key: (row: PostHogRow) => string | null,
   counts: RecordCounts,
 ): GrowthVisitGroup[] {
-  const groups = new Map<string, { visitors: number; visits: number; taps: number }>();
+  const groups = new Map<string, { visitors: number; visits: number }>();
   for (const row of rows) {
     const name = key(row);
     if (name === null) continue;
-    const sum = groups.get(name) ?? { visitors: 0, visits: 0, taps: 0 };
+    const sum = groups.get(name) ?? { visitors: 0, visits: 0 };
     // Visitors are added across the rows a key spans, so a visitor who came twice by two routes counts in both.
     sum.visitors += row.visitors;
     sum.visits += row.visits;
-    sum.taps += row.taps.whatsapp + row.taps.call + row.taps.form;
     groups.set(name, sum);
   }
   return [...groups]
@@ -183,6 +187,7 @@ function groupVisits(
       return {
         group,
         ...sum,
+        taps: null,
         enquiries: counts.enquiries.get(group) ?? 0,
         paid,
         paidPer100Visits: paidPer100Visits(paid, sum.visits),
@@ -228,38 +233,57 @@ export async function latestVisits(
 }
 
 /**
- * Whether PostHog refused the key and the founder has not been told: returns when it was, and marks it told
- * in the same transaction, so a second look finds nothing. Only the newest read counts: a refusal a good
- * read has come after is cleared, never told late, and one that follows a told refusal was told with it.
+ * The newest refusal the founder has not yet seen, or null. It only reads: a refusal is marked seen by
+ * `markPostHogRefusalSeen`, which the panel calls once it has drawn the notice, so a reply that never reached
+ * the screen does not use it up. A refusal stays here until seen, even if a later read failed or succeeded.
  */
-export async function takePostHogRefusal(
-  scope: BusinessScope,
-  by: Parameters<typeof appendEvent>[1]['actor'],
-  now: Date,
-): Promise<{ at: string } | null> {
+export async function unseenPostHogRefusal(scope: BusinessScope): Promise<{ at: string } | null> {
   const [latest] = await scope.tx
-    .select({
-      id: posthogReads.id,
-      state: posthogReads.state,
-      shownAt: posthogReads.shownAt,
-      createdAt: posthogReads.createdAt,
-    })
+    .select({ createdAt: posthogReads.createdAt })
     .from(posthogReads)
-    .where(eq(posthogReads.businessId, scope.businessId))
+    .where(
+      and(
+        eq(posthogReads.businessId, scope.businessId),
+        eq(posthogReads.state, 'refused'),
+        isNull(posthogReads.shownAt),
+      ),
+    )
     .orderBy(desc(posthogReads.runOn))
     .limit(1);
-  if (latest?.state !== 'refused' || latest.shownAt !== null) return null;
-  await scope.tx
+  return latest ? { at: latest.createdAt.toISOString() } : null;
+}
+
+/**
+ * The panel has shown the refusal that `at` names: every refusal recorded up to then is marked seen, each with
+ * its event. A refusal recorded after `at` was not in what the panel drew and stays to be shown. Marking again
+ * changes nothing.
+ */
+export async function markPostHogRefusalSeen(
+  scope: BusinessScope,
+  by: Parameters<typeof appendEvent>[1]['actor'],
+  at: Date,
+  now: Date,
+): Promise<number> {
+  const marked = await scope.tx
     .update(posthogReads)
     .set({ shownAt: now })
-    .where(and(eq(posthogReads.businessId, scope.businessId), eq(posthogReads.id, latest.id)));
-  await appendEvent(scope, {
-    type: 'posthog.refusal_shown',
-    actor: by,
-    subjectId: latest.id,
-    payload: {},
-    idempotencyKey: `posthog.refusal_shown:${latest.id}`,
-    occurredAt: now,
-  });
-  return { at: latest.createdAt.toISOString() };
+    .where(
+      and(
+        eq(posthogReads.businessId, scope.businessId),
+        eq(posthogReads.state, 'refused'),
+        isNull(posthogReads.shownAt),
+        lte(posthogReads.createdAt, at),
+      ),
+    )
+    .returning({ id: posthogReads.id });
+  for (const { id } of marked)
+    await appendEvent(scope, {
+      type: 'posthog.refusal_shown',
+      actor: by,
+      subjectId: id,
+      payload: {},
+      idempotencyKey: `posthog.refusal_shown:${id}`,
+      occurredAt: now,
+    });
+  return marked.length;
 }

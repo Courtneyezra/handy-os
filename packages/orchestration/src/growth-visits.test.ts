@@ -39,7 +39,6 @@ const row = (patch: Partial<PostHogRow> & Pick<PostHogRow, 'page' | 'visits'>): 
   campaign: null,
   version: null,
   visitors: Math.round(patch.visits * 0.8),
-  taps: { whatsapp: 0, call: 0, form: 0 },
   ...patch,
 });
 
@@ -121,7 +120,6 @@ const FIGURES = [
     medium: 'cpc',
     campaign: 'painter-decorator-nottingham',
     version: 'service-standard',
-    taps: { whatsapp: 10, call: 2, form: 3 },
   }),
   row({ page: 'derby/painter-decorator', visits: 300 }),
   row({ page: 'nottingham/fencing', visits: 50 }),
@@ -188,12 +186,12 @@ describe('read_growth beside PostHog visits', () => {
     expect(visits).toMatchObject({ windowStart: '2026-11-15', windowEnd: '2026-12-12' });
     // Two paid of 400 visits is 0.5 per hundred; the job before the window counts for neither.
     expect(visits!.byPage).toEqual([
-      { group: 'home', visitors: 800, visits: 1000, taps: 0, enquiries: 0, paid: 0, paidPer100Visits: 0 },
+      { group: 'home', visitors: 800, visits: 1000, taps: null, enquiries: 0, paid: 0, paidPer100Visits: 0 },
       {
         group: 'nottingham/painter-decorator',
         visitors: 320,
         visits: 400,
-        taps: 15,
+        taps: null,
         enquiries: 3,
         paid: 2,
         paidPer100Visits: 0.5,
@@ -202,7 +200,7 @@ describe('read_growth beside PostHog visits', () => {
         group: 'derby/painter-decorator',
         visitors: 240,
         visits: 300,
-        taps: 0,
+        taps: null,
         enquiries: 20,
         paid: 1,
         paidPer100Visits: 0.3,
@@ -211,7 +209,7 @@ describe('read_growth beside PostHog visits', () => {
         group: 'nottingham/fencing',
         visitors: 40,
         visits: 50,
-        taps: 0,
+        taps: null,
         enquiries: 0,
         paid: 0,
         paidPer100Visits: 0,
@@ -222,7 +220,7 @@ describe('read_growth beside PostHog visits', () => {
         group: 'google/cpc/painter-decorator-nottingham',
         visitors: 320,
         visits: 400,
-        taps: 15,
+        taps: null,
         enquiries: 3,
         paid: 2,
         paidPer100Visits: 0.5,
@@ -234,7 +232,7 @@ describe('read_growth beside PostHog visits', () => {
         test: 'service',
         visitors: 320,
         visits: 400,
-        taps: 15,
+        taps: null,
         enquiries: 3,
         paid: 2,
         paidPer100Visits: 0.5,
@@ -296,7 +294,7 @@ describe('improving a page before drafting a new one', () => {
       group: name,
       visitors: 400,
       visits: 500,
-      taps: 0,
+      taps: null,
       enquiries: 0,
       paid: 0,
       paidPer100Visits: 0,
@@ -313,6 +311,24 @@ describe('improving a page before drafting a new one', () => {
       'derby',
       'derby/painter-decorator',
     ]);
+  });
+
+  it('records an improvement-only week once, and a second run of that week ends without throwing on its own event', async () => {
+    await withBusiness(t.db, seeded.first, (scope) =>
+      setGrowthDrafting(scope, true, partyActor(seeded.first.parties.owner), MONDAY),
+    );
+    // Nothing is drafted (the drafter wrote nothing), so the week is run again by a retry or a redelivery.
+    const silent: GrowthDrafter = { draftPage: async () => null, draftOffer: async () => null };
+    for (let run = 0; run < 2; run++)
+      await expect(
+        runGrowthWeek(t.db, seeded.first, { now: MONDAY, runOn: '2026-12-14', drafter: silent }),
+      ).resolves.toMatchObject({ improve: [{ page: 'nottingham/painter-decorator' }] });
+    expect(
+      await t.admin(
+        `select 1 from events where business_id = $1 and type = 'growth.page_improvement_proposed'`,
+        [seeded.first.businessId],
+      ),
+    ).toHaveLength(1);
   });
 
   it('proposes the improvement and drafts no new page in that city, while a business with no such page still drafts one', async () => {

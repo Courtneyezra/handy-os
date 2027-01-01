@@ -251,7 +251,7 @@ describe('the founder’s growth drafts', () => {
     expect((await view('owner')).searchConsoleRefused).toBeNull();
   });
 
-  it('tells the founder once that PostHog refused the read key, and tells another business nothing', async () => {
+  it('tells the founder that PostHog refused the read key until the panel marks it seen, and tells another business nothing', async () => {
     const client = postHogFromEnv(
       {
         POSTHOG_PERSONAL_API_KEY: 'phx_test_key_not_real',
@@ -264,7 +264,14 @@ describe('the founder’s growth drafts', () => {
     const view = async (as: string, business = seeded.first) =>
       (await (await ask('growthDrafts', as, {}, undefined, business)).json()) as GrowthDraftsView;
     expect((await view('otherOwner', seeded.second)).postHogRefused).toBeNull();
-    expect((await view('owner')).postHogRefused).toEqual({ at: expect.any(String) });
+    // Reading does not use the notice up: only the panel's own mark, sent once it has drawn it, does.
+    const told = (await view('owner')).postHogRefused;
+    expect(told).toEqual({ at: expect.any(String) });
+    expect((await view('owner')).postHogRefused).toEqual(told);
+    const wrong = await ask('growthPostHogRefusalSeen', 'otherOwner', {}, { at: told!.at }, seeded.second);
+    expect(((await wrong.json()) as { seen: number }).seen).toBe(0);
+    const marked = await ask('growthPostHogRefusalSeen', 'owner', {}, { at: told!.at });
+    expect(((await marked.json()) as { seen: number }).seen).toBe(1);
     expect((await view('owner')).postHogRefused).toBeNull();
   });
 });

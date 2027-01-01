@@ -687,7 +687,7 @@ export const QUEUE_REGISTRY = {
   'growth.search_console': { payload: z.strictObject({ runOn: z.iso.date() }), maxAttempts: 3 },
   /**
    * The weekly PostHog visits read, named for the Monday of the growth wake it comes before: the last 28 days'
-   * visitors, visits and button taps by landing page, campaign and page-test version. Read-only; with no key, on staging,
+   * visitors and visits by landing page, campaign and page-test version. Read-only; with no key, on staging,
    * or when PostHog fails, nothing is told and the rest of the week runs.
    */
   'growth.posthog': { payload: z.strictObject({ runOn: z.iso.date() }), maxAttempts: 3 },

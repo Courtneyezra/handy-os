@@ -1,8 +1,8 @@
 /**
  * PostHog's visit figures for the growth skill (HAO-2145, part growth-posthog-read). A weekly job calls the
  * saved PostHog Endpoint `handy_growth_visits` with a read-only key and keeps, for each landing page,
- * campaign (utm source, medium and campaign) and page-test version, how many visitors and visits arrived and
- * how many button taps of each kind followed. Figures only: a row carries no visitor id, no address, no
+ * campaign (utm source, medium and campaign) and page-test version, how many visitors and visits arrived.
+ * Button taps are not read: pageviews carry none. Figures only: a row carries no visitor id, no address, no
  * query string and no word a person typed. A page is kept only as one of the website's own pages
  * (`websitePageKey`), a campaign tag only as the short tag the website's links carry, and a version only as a
  * page test's token.
@@ -22,10 +22,6 @@ export const POSTHOG_MAX_ROWS = 500;
 
 export const POSTHOG_STATES = ['read', 'refused'] as const;
 export type PostHogState = (typeof POSTHOG_STATES)[number];
-
-/** The kinds of button tap the Endpoint counts: a WhatsApp link, a phone link, the enquiry form's button. */
-export const POSTHOG_TAP_KINDS = ['whatsapp', 'call', 'form'] as const;
-export type PostHogTapKind = (typeof POSTHOG_TAP_KINDS)[number];
 
 const tag = z.string().regex(/^[a-z0-9][a-z0-9-]{0,47}$/);
 
@@ -76,7 +72,6 @@ export const PostHogRow = z.strictObject({
   version: z.string().min(1).max(80).nullable(),
   visitors: count,
   visits: count,
-  taps: z.strictObject({ whatsapp: count, call: count, form: count }),
 });
 export type PostHogRow = z.infer<typeof PostHogRow>;
 
@@ -87,7 +82,8 @@ export const GrowthVisitGroup = z.strictObject({
   group: z.string().min(1).max(200),
   visitors: count,
   visits: count,
-  taps: count,
+  /** Always null: the Endpoint reads pageviews, which carry no button taps, so taps are unavailable, never zero. */
+  taps: z.null(),
   enquiries: count,
   paid: count,
   /** Paid jobs for every hundred visits, to one decimal; null while the key has no visits. */
@@ -143,9 +139,6 @@ export const POSTHOG_COLUMNS = [
   'page_test_version',
   'visitors',
   'visits',
-  'taps_whatsapp',
-  'taps_call',
-  'taps_form',
 ] as const;
 
 /**
@@ -173,12 +166,10 @@ export function parsePostHogEndpoint(answer: unknown): PostHogRow[] {
       const bare = rawPath.split(/[?#]/)[0]!.toLowerCase();
       path = bare === '/' ? '/' : bare.replace(/\/+$/, '');
     }
-    const counts = ['visitors', 'visits', 'taps_whatsapp', 'taps_call', 'taps_form'].map((name) =>
-      cleanCount(get(name)),
-    );
+    const counts = ['visitors', 'visits'].map((name) => cleanCount(get(name)));
     if (counts.some((n) => n === null))
       throw new Error('the PostHog endpoint answered a count that is not a number');
-    const [visitors, visits, whatsapp, call, form] = counts as number[];
+    const [visitors, visits] = counts as number[];
     const version =
       typeof get('page_test_version') === 'string' ? (get('page_test_version') as string) : null;
     const campaign =
@@ -193,7 +184,6 @@ export function parsePostHogEndpoint(answer: unknown): PostHogRow[] {
       version: version && parseWebsiteVersionToken(version) ? version : null,
       visitors: visitors!,
       visits: visits!,
-      taps: { whatsapp: whatsapp!, call: call!, form: form! },
     };
     const key = [row.page, row.source, row.medium, row.campaign, row.version].join('\u0000');
     const earlier = kept.get(key);
@@ -204,11 +194,6 @@ export function parsePostHogEndpoint(answer: unknown): PostHogRow[] {
             ...row,
             visitors: earlier.visitors + row.visitors,
             visits: earlier.visits + row.visits,
-            taps: {
-              whatsapp: earlier.taps.whatsapp + row.taps.whatsapp,
-              call: earlier.taps.call + row.taps.call,
-              form: earlier.taps.form + row.taps.form,
-            },
           }
         : row,
     );

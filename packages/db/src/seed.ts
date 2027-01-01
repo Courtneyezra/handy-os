@@ -2227,7 +2227,6 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
           version: null,
           visitors: 60,
           visits: 72,
-          taps: { whatsapp: 9, call: 2, form: 4 },
         },
       ],
       createdAt: growthDraftAt,

@@ -1,7 +1,7 @@
 /**
  * Intent: HAO-2145's growth-posthog-read part. A weekly read calls the saved PostHog Endpoint once per
  * week with a read-only key and keeps figures (no visitor id) by landing page, campaign and page-test
- * version; a key PostHog refuses is kept and told to the founder once, not retried; any other failure
+ * version; a key PostHog refuses is kept and told to the founder until seen, not retried; any other failure
  * throws so the queue retries; and one business's figures never reach another's. PostHog is a recorded
  * answer behind a fake `fetch`: no live call is made.
  */
@@ -14,7 +14,13 @@ import {
   type SeededBusinesses,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { postHogFromEnv, postHogWindow, runPostHogRead, takePostHogRefusal } from './index';
+import {
+  markPostHogRefusalSeen,
+  postHogFromEnv,
+  postHogWindow,
+  runPostHogRead,
+  unseenPostHogRefusal,
+} from './index';
 import { fakePostHog } from './testing';
 
 const SUNDAY_EVENING = new Date('2026-12-13T18:00:00Z');
@@ -72,7 +78,6 @@ describe('the weekly PostHog read', () => {
         version: null,
         visitors: 300,
         visits: 340,
-        taps: { whatsapp: 20, call: 5, form: 9 },
       },
       {
         page: 'nottingham/painter-decorator',
@@ -82,7 +87,6 @@ describe('the weekly PostHog read', () => {
         version: 'service-standard',
         visitors: 160,
         visits: 200,
-        taps: { whatsapp: 13, call: 3, form: 7 },
       },
       {
         page: 'nottingham/painter-decorator',
@@ -92,7 +96,6 @@ describe('the weekly PostHog read', () => {
         version: 'service-price-first',
         visitors: 90,
         visits: 100,
-        taps: { whatsapp: 4, call: 1, form: 2 },
       },
       {
         page: null,
@@ -102,7 +105,6 @@ describe('the weekly PostHog read', () => {
         version: null,
         visitors: 40,
         visits: 50,
-        taps: { whatsapp: 0, call: 0, form: 0 },
       },
       {
         page: 'nottingham',
@@ -112,7 +114,6 @@ describe('the weekly PostHog read', () => {
         version: null,
         visitors: 20,
         visits: 25,
-        taps: { whatsapp: 0, call: 0, form: 0 },
       },
     ]);
     expect(JSON.stringify(row!.figures)).not.toMatch(/ph-visitor|distinct/);
@@ -131,75 +132,62 @@ describe('the weekly PostHog read', () => {
     expect(await figuresOf(seeded.second, '2026-12-14')).toEqual([]);
   });
 
+  const unseen = (business: SeededBusinesses['first']) =>
+    withBusiness(t.db, business, (scope) => unseenPostHogRefusal(scope));
+  const markSeen = (business: SeededBusinesses['first'], at: string) =>
+    withBusiness(t.db, business, (scope) =>
+      markPostHogRefusalSeen(scope, founder(business), new Date(at), MONDAY),
+    );
+  const weekly = (business: SeededBusinesses['first'], status: number | undefined, runOn: string) =>
+    runPostHogRead(t.db, business, {
+      client: clientOn(fakePostHog({ status })),
+      now: new Date(`${runOn}T05:00:00Z`),
+      runOn,
+    });
+
   it.each([
-    [401, 'first', '2026-12-21'],
-    [403, 'second', '2026-12-21'],
+    [401, 'first'],
+    [403, 'second'],
   ] as const)(
-    'keeps a key PostHog refuses with %i, does not throw, and tells the founder once',
-    async (status, which, runOn) => {
+    'keeps a key PostHog refuses with %i, does not throw, and shows it until the founder has seen it',
+    async (status, which) => {
       const business = seeded[which];
-      const run = await runPostHogRead(t.db, business, {
-        client: clientOn(fakePostHog({ status })),
-        now: new Date('2026-12-20T18:00:00Z'),
-        runOn,
-      });
-      expect(run).toEqual({ outcome: 'refused' });
-      expect(await figuresOf(business, runOn)).toMatchObject([{ state: 'refused', figures: [] }]);
-      const told = await withBusiness(t.db, business, (scope) =>
-        takePostHogRefusal(scope, founder(business), MONDAY),
-      );
-      expect(told).toEqual({ at: expect.any(String) });
-      expect(
-        await withBusiness(t.db, business, (scope) => takePostHogRefusal(scope, founder(business), MONDAY)),
-      ).toBeNull();
+      expect(await weekly(business, status, '2026-12-21')).toEqual({ outcome: 'refused' });
+      expect(await figuresOf(business, '2026-12-21')).toMatchObject([{ state: 'refused', figures: [] }]);
+      // Looking does not use it up: a reply that never reached the screen leaves it for the next look.
+      const at = '2026-12-21T05:00:00.000Z';
+      expect(await unseen(business)).toEqual({ at });
+      expect(await unseen(business)).toEqual({ at });
+      expect(await markSeen(business, at)).toBe(1);
+      expect(await unseen(business)).toBeNull();
+      expect(await markSeen(business, at)).toBe(0);
     },
   );
 
-  it('does not tell a refusal again when the next week is refused too, ', async () => {
-    const refused = fakePostHog({ status: 403 });
-    await runPostHogRead(t.db, seeded.first, {
-      client: clientOn(refused),
-      now: new Date('2026-12-27T18:00:00Z'),
-      runOn: '2026-12-28',
-    });
-    expect(
-      await withBusiness(t.db, seeded.first, (scope) =>
-        takePostHogRefusal(scope, founder(seeded.first), MONDAY),
-      ),
-    ).toBeNull();
-    await runPostHogRead(t.db, seeded.first, {
-      client: clientOn(fakePostHog({})),
-      now: new Date('2027-01-03T18:00:00Z'),
-      runOn: '2027-01-04',
-    });
-    // A good read after a refusal means the key works: a later look has nothing to tell.
-    expect(
-      await withBusiness(t.db, seeded.first, (scope) =>
-        takePostHogRefusal(scope, founder(seeded.first), MONDAY),
-      ),
-    ).toBeNull();
+  it('does not tell a seen refusal again when the next week is refused too', async () => {
+    await weekly(seeded.first, 403, '2026-12-28');
+    expect(await unseen(seeded.first)).toBeNull();
   });
 
-  it('clears a refusal nobody was shown once a good read follows, and tells the next refusal afresh', async () => {
+  it('keeps a refusal nobody has seen through a second refusal and a good read, until it is seen', async () => {
     const business = seeded.second;
-    const base = (runOn: string) => ({ now: new Date(`${runOn}T05:00:00Z`), runOn });
-    await runPostHogRead(t.db, business, {
-      client: clientOn(fakePostHog({ status: 401 })),
-      ...base('2027-02-01'),
-    });
-    await runPostHogRead(t.db, business, { client: clientOn(fakePostHog({})), ...base('2027-02-08') });
-    expect(
-      await withBusiness(t.db, business, (scope) => takePostHogRefusal(scope, founder(business), MONDAY)),
-    ).toBeNull();
-    await runPostHogRead(t.db, business, {
-      client: clientOn(fakePostHog({ status: 403 })),
-      ...base('2027-02-15'),
-    });
-    const told = await withBusiness(t.db, business, (scope) =>
-      takePostHogRefusal(scope, founder(business), MONDAY),
-    );
-    // Only the newest refusal is told, with its own date, not the cleared one's.
-    expect(told).toEqual({ at: '2027-02-15T05:00:00.000Z' });
+    await weekly(business, undefined, '2027-01-04');
+    await weekly(business, 401, '2027-01-11');
+    await weekly(business, 401, '2027-01-18');
+    await weekly(business, undefined, '2027-01-25');
+    expect(await unseen(business)).toEqual({ at: '2027-01-18T05:00:00.000Z' });
+    // Seeing it marks the earlier refusal too, so nothing of it is left to tell.
+    expect(await markSeen(business, '2027-01-18T05:00:00.000Z')).toBe(2);
+    expect(await unseen(business)).toBeNull();
+  });
+
+  it('tells a refusal after a good read afresh, and leaves one recorded after what the panel drew', async () => {
+    const business = seeded.second;
+    await weekly(business, 403, '2027-02-01');
+    expect(await unseen(business)).toEqual({ at: '2027-02-01T05:00:00.000Z' });
+    expect(await markSeen(business, '2027-01-30T00:00:00.000Z')).toBe(0);
+    expect(await unseen(business)).toEqual({ at: '2027-02-01T05:00:00.000Z' });
+    expect(await markSeen(business, '2027-02-01T05:00:00.000Z')).toBe(1);
   });
 
   it('throws on a failure that is not a refusal, so the queue tries again, and keeps nothing', async () => {
@@ -242,6 +230,15 @@ describe('the PostHog client', () => {
     const noHost: Record<string, string | undefined> = { ...env };
     delete noHost.POSTHOG_APP_HOST;
     expect(postHogFromEnv(noHost)).not.toBeNull();
+  });
+
+  it('gives up on a call that does not answer in time, so a hung connection is a failure the queue retries', async () => {
+    const hung: typeof fetch = (_url, options) =>
+      new Promise((_resolve, reject) => {
+        options?.signal?.addEventListener('abort', () => reject(options.signal?.reason));
+      });
+    const client = postHogFromEnv(env, hung, 20)!;
+    await expect(client.visits({ startDate: '2026-11-15', endDate: '2026-12-12' })).rejects.toThrow();
   });
 
   it('refuses to follow a redirect, so the key is never forwarded', async () => {

@@ -133,6 +133,33 @@ describe('Waiting for your yes', () => {
     expect(within(panel).getAllByRole('alert')).toHaveLength(1);
   });
 
+  // HAO-2161's repair: the notice is told until the panel marks it seen, and only after it has drawn it.
+  it('marks the PostHog refusal seen through the server once the notice is drawn, and only once', async () => {
+    const at = '2026-12-21T06:00:00.000Z';
+    const { calls } = renderApp({
+      answers: {
+        ...answer('me', meAs('owner', 'Test Owner')),
+        ...answer('founderView', emptyFounderView()),
+        ...answer('growthDrafts', { ...waiting, waiting: [], postHogRefused: { at } }),
+        ...answer('growthPostHogRefusalSeen', { seen: 1 }),
+      },
+    });
+    const panel = await screen.findByRole('region', { name: 'Waiting for your yes' });
+    await within(panel).findByRole('alert');
+    await vi.waitFor(() =>
+      expect(calls.filter((c) => c.method === 'POST' && c.path.endsWith('/posthog-refusal/seen'))).toEqual([
+        expect.objectContaining({ body: { at } }),
+      ]),
+    );
+  });
+
+  it('marks nothing seen when no refusal is waiting', async () => {
+    const { calls } = setup();
+    const panel = await screen.findByRole('region', { name: 'Waiting for your yes' });
+    await within(panel).findByText('Spring tidy-up');
+    expect(calls.some((c) => c.path.endsWith('/posthog-refusal/seen'))).toBe(false);
+  });
+
   it('approves, changes then approves, and rejects only with a reason', async () => {
     const { calls } = setup();
     const panel = await screen.findByRole('region', { name: 'Waiting for your yes' });

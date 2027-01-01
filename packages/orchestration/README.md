@@ -611,20 +611,20 @@ It runs the saved PostHog Endpoint `handy_growth_visits` (`POST /api/projects/<p
 with a personal API key that can only run Endpoints (`endpoint:read`; the Query read scope cannot run one) on Handy's
 project alone, which the worker alone holds (`POSTHOG_PERSONAL_API_KEY`, `POSTHOG_PROJECT_ID`). The key is sent to
 `https://eu.posthog.com` only (a different `POSTHOG_APP_HOST` turns the read off, and a redirect is an error), and only
-for a queue job of the business the worker is configured for. The body carries the two UK days of the read's window
+for a queue job of the business the worker is configured for; a call that does not answer in 30 seconds fails and is retried. The body carries the two UK days of the read's window
 (`variables.date_from`, `variables.date_to`, 28 days ending the day before), the same days the record's enquiries and
 paid jobs are counted over. The Endpoint is a SQL query that returns one row per landing page, `utm_source`,
-`utm_medium`, `utm_campaign` and `page_test_version`, with `visitors`, `visits` and `taps_whatsapp`, `taps_call` and
-`taps_form`; the worker needs every column, reads them by name, and never a visitor id. A page the website does not
+`utm_medium`, `utm_campaign` and `page_test_version`, with `visitors` and `visits`; the worker needs every column, reads them by name, and never a visitor id. A page the website does not
 serve keeps its visits with no page; a source or medium outside the website's own names, a campaign that is not one of
 the website's (`websiteCampaignKey`) and a version that is not a page test's become null. Figures are never clipped: a
 count that is not a number, or more than 500 keys, fails the read. One row a week in `posthog_reads`. With no key, on
 staging, or when PostHog fails nothing is told: a failure (including a missing Endpoint, 404) throws so the queue
 retries and, past its attempts, the week has no read, while the Search Console read and the week's drafts run as
-before. A refused key (401 or 403) is kept as a `refused` read and told once on the founder's panel
-(`takePostHogRefusal`): only the newest read counts, so a refusal a good read has come after is cleared, never told
-late. `read_growth` returns `visits` for the latest good read: by page, campaign (`source/medium/campaign`) and
-page-test version, each with visitors, visits, taps, and the record's enquiries (jobs begun) and paid jobs on the same
+before. A refused key (401 or 403) is kept as a `refused` read and shown on the founder's panel until the panel marks it seen
+(`unseenPostHogRefusal` only reads; the panel posts `growthPostHogRefusalSeen` after it has drawn the notice, which
+marks it with `markPostHogRefusalSeen`). A refusal not yet seen stays, whatever later reads did; a refusal after one
+that was seen is not told again until a good read has come between. `read_growth` returns `visits` for the latest good read: by page, campaign (`source/medium/campaign`) and
+page-test version, each with visitors, visits, `taps: null` (pageviews carry no button taps, so taps are unavailable, never zero), and the record's enquiries (jobs begun) and paid jobs on the same
 first-touch keys over the read's own window, and paid jobs per 100 visits. Code decides first: `pagesToImprove` names a
 city's own page (or one beneath it) with 100 visits or more and fewer than two enquiries per hundred visits, from the
 read made for this week's run only. The weekly run reports it in `improve`, records it as a

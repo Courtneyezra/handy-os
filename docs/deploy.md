@@ -1074,10 +1074,9 @@ The key is only ever sent to `https://eu.posthog.com`, the cloud Handy's project
 Save the SQL Endpoint `handy_growth_visits` in the project first: one row per landing page (`$entry_pathname`),
 `utm_source`, `utm_medium`, `utm_campaign` and `page_test_version` over the UK days from `{variables.date_from}` to
 `{variables.date_to}` inclusive (both string variables, `YYYY-MM-DD`), with columns
-`page_path`, `utm_source`, `utm_medium`, `utm_campaign`, `page_test_version`, `visitors`, `visits`, `taps_whatsapp`,
-`taps_call` and `taps_form`; every column is needed. Set the two variables on the production worker alone with
+`page_path`, `utm_source`, `utm_medium`, `utm_campaign`, `page_test_version`, `visitors` and `visits`; every column is needed. Button taps are not read: pageviews carry none. Set the two variables on the production worker alone with
 `railway variables` (a production variable needs a person's yes). When PostHog refuses the key the founder's panel says so
-once; nothing else changes.
+until the founder has seen it; nothing else changes.
 
 ## Search Console read
 

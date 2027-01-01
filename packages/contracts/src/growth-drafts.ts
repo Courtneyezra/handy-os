@@ -813,7 +813,7 @@ export type GrowthDraftView = z.infer<typeof GrowthDraftView>;
 export const GrowthDraftsView = z.object({
   /** Set once, when the weekly Search Console read was refused by Google (a key that no longer works); never again until the next refusal after a good read. */
   searchConsoleRefused: z.strictObject({ at: z.iso.datetime() }).nullable().default(null),
-  /** Set once, when PostHog refused the weekly visits read (a key that no longer works or lacks the endpoint scope); never again until the next refusal after a good read. */
+  /** Set while a refusal of the weekly visits read (a key that no longer works or lacks the endpoint scope) has not been seen; the panel marks it seen (`growthPostHogRefusalSeen`) once drawn. */
   postHogRefused: z.strictObject({ at: z.iso.datetime() }).nullable().default(null),
   waiting: z.array(GrowthDraftView),
   /** The title of each job a figure names, so a number opens its jobs. */
@@ -843,6 +843,10 @@ export const GrowthRejectRequest = z.strictObject({
   reason: words(300).regex(/^[^\n\r]*$/, 'a reason is one line'),
 });
 
+/** The panel has drawn the PostHog refusal notice that `at` names (the `at` the read carried). */
+export const GrowthPostHogRefusalSeen = z.strictObject({ at: z.iso.datetime() });
+export const GrowthPostHogRefusalSeenAnswer = z.strictObject({ seen: z.number().int().nonnegative() });
+
 /** Why the API refused a verdict. */
 export const GROWTH_REFUSALS = [
   'not_found',
@@ -856,6 +860,13 @@ export type GrowthRefusal = (typeof GROWTH_REFUSALS)[number];
 /** The routes the founder's panel uses. Spread into `API_ROUTES` (./api); only types come from ./api. */
 export const GROWTH_ROUTES = {
   growthDrafts: { path: '/v1/growth/drafts', anyOf: ['growth.approve'], response: GrowthDraftsView },
+  growthPostHogRefusalSeen: {
+    path: '/v1/growth/posthog-refusal/seen',
+    method: 'POST',
+    anyOf: ['growth.approve'],
+    body: GrowthPostHogRefusalSeen,
+    response: GrowthPostHogRefusalSeenAnswer,
+  },
   growthDraftApprove: {
     path: '/v1/growth/drafts/:id/approve',
     method: 'POST',
