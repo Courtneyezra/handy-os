@@ -307,12 +307,15 @@ function Limits({ plan }: { plan: MyPlan }) {
   const field = (label: string, value: string, set: (next: string) => void) => (
     <label className="hs-stack">
       {label}
-      <input
-        className="hs-field"
-        inputMode="numeric"
-        value={value}
-        onChange={(event) => set(event.target.value)}
-      />
+      <span className="hs-mine-pound">
+        <span aria-hidden="true">£</span>
+        <input
+          className="hs-field"
+          inputMode="numeric"
+          value={value}
+          onChange={(event) => set(event.target.value)}
+        />
+      </span>
     </label>
   );
   return (
