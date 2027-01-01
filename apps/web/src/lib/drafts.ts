@@ -1,0 +1,105 @@
+/**
+ * HandyCam's drafts on the phone (HAO-2059 part offline-drafts). A find he made with no signal is kept
+ * here, recording, words and photos together, until it is stored on the server or he discards it.
+ * IndexedDB, because a recording is megabytes: localStorage holds text and little of it.
+ * A draft is never read back for anyone but the person who made it, and none outlives a sign-out.
+ */
+export interface Draft {
+  /** The draft's one effect key: the server makes one find of it however often it is sent. */
+  effectKey: string;
+  partyId: string;
+  jobId: string;
+  /** What the job is called, so the phone can name it with no signal. */
+  title: string;
+  /** The approved quote's version he made it against. Null where none stood. */
+  scopeVersion: number | null;
+  /** `review`: the job's scope moved on while it waited, and he reads it against the latest before it goes. */
+  state: 'pending' | 'review';
+  video?: File;
+  voice?: { file: File; seconds: number };
+  description?: string;
+  photos: File[];
+  savedAt: number;
+}
+
+/**
+ * A file as the phone keeps it: its bytes, name and type. Bytes rather than the File itself, since
+ * Safari has lost Blobs stored in IndexedDB and a File does not survive every structured clone.
+ */
+interface KeptFile {
+  bytes: ArrayBuffer;
+  name: string;
+  type: string;
+}
+type Kept = Omit<Draft, 'video' | 'voice' | 'photos'> & {
+  video?: KeptFile;
+  voice?: { file: KeptFile; seconds: number };
+  photos: KeptFile[];
+};
+
+const keep = async (file: File): Promise<KeptFile> => ({
+  bytes: await file.arrayBuffer(),
+  name: file.name,
+  type: file.type,
+});
+const restore = (kept: KeptFile): File => new File([kept.bytes], kept.name, { type: kept.type });
+
+const DATABASE = 'handy-drafts';
+const STORE = 'drafts';
+
+function open(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open(DATABASE, 1);
+    request.onupgradeneeded = () => request.result.createObjectStore(STORE, { keyPath: 'effectKey' });
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error ?? new Error('the phone keeps no drafts'));
+  });
+}
+
+async function run<T>(mode: IDBTransactionMode, work: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+  const db = await open();
+  try {
+    return await new Promise<T>((resolve, reject) => {
+      const transaction = db.transaction(STORE, mode);
+      const request = work(transaction.objectStore(STORE));
+      transaction.oncomplete = () => resolve(request.result);
+      transaction.onerror = () => reject(transaction.error ?? new Error('the draft was not kept'));
+      transaction.onabort = () => reject(transaction.error ?? new Error('the draft was not kept'));
+    });
+  } finally {
+    db.close();
+  }
+}
+
+export async function putDraft(draft: Draft): Promise<void> {
+  const { video, voice, photos, ...rest } = draft;
+  const kept: Kept = {
+    ...rest,
+    ...(video ? { video: await keep(video) } : {}),
+    ...(voice ? { voice: { file: await keep(voice.file), seconds: voice.seconds } } : {}),
+    photos: await Promise.all(photos.map(keep)),
+  };
+  await run('readwrite', (store) => store.put(kept));
+}
+export const removeDraft = (effectKey: string): Promise<unknown> =>
+  run('readwrite', (store) => store.delete(effectKey));
+/** Every draft on the phone, oldest first. */
+export const allDrafts = async (): Promise<Draft[]> =>
+  ((await run('readonly', (store) => store.getAll())) as Kept[])
+    .map(({ video, voice, photos, ...rest }): Draft => ({
+      ...rest,
+      ...(video ? { video: restore(video) } : {}),
+      ...(voice ? { voice: { file: restore(voice.file), seconds: voice.seconds } } : {}),
+      photos: photos.map(restore),
+    }))
+    .sort((a, b) => a.savedAt - b.savedAt);
+/** Drafts of one person; anyone else's are the phone's previous owner's and are dropped here. */
+export async function draftsOf(partyId: string): Promise<Draft[]> {
+  const held = await allDrafts();
+  await Promise.all(
+    held.filter((draft) => draft.partyId !== partyId).map((draft) => removeDraft(draft.effectKey)),
+  );
+  return held.filter((draft) => draft.partyId === partyId);
+}
+/** Sign-out: nothing of his stays on the phone. */
+export const forgetDrafts = (): Promise<unknown> => run('readwrite', (store) => store.clear());

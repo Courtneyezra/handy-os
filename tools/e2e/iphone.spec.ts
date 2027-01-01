@@ -274,7 +274,14 @@ test('customer and handyman: quote, deposit, visit, extra work, photos, receipt,
   await shot(page, info, '06-handyman-arrived');
   await page.evaluate(STAND_IN_CAMERA);
   // HandyCam's button is on every handyman screen. He is on site at this job, so Amend job skips the
-  // list and opens the camera at once, already recording; his find goes to the job's page.
+  // list and opens the camera at once, already recording. There is no signal in this cellar: the find
+  // is kept on the phone, survives a reload, and goes once when signal returns (HAO-2059 offline-drafts).
+  const sends: string[] = [];
+  page.on('response', (response) => {
+    const request = response.request();
+    if (request.method() === 'POST' && request.url().endsWith('/extra-work') && response.ok())
+      sends.push(request.postData() ?? '');
+  });
   await page.getByRole('button', { name: 'HandyCam' }).tap();
   await shot(page, info, '06b-handycam-menu');
   await page.getByRole('menuitem', { name: 'Amend job' }).tap();
@@ -282,11 +289,32 @@ test('customer and handyman: quote, deposit, visit, extra work, photos, receipt,
   await shot(page, info, '06c-handycam-camera');
   await page.getByRole('button', { name: 'Stop recording' }).tap();
   await expect(page.getByText('Video added', { exact: true })).toBeVisible();
+  await page.context().setOffline(true);
   await page.getByRole('button', { name: 'Get the price' }).tap();
-  // After the recording the drawn HandyCam screens take over from Found Work's steps.
+  await expect(page.getByText('Saved on your phone.')).toBeVisible();
+  await shot(page, info, '06d-handycam-saved-offline');
+  await page.getByRole('button', { name: 'Done' }).tap();
+  // The page cannot load with the whole network gone, so from here only what he sends is cut.
+  await page.context().setOffline(false);
+  await page.route('**/*', (route) =>
+    route.request().method() === 'GET' || route.request().method() === 'HEAD'
+      ? route.continue()
+      : route.abort('connectionfailed'),
+  );
+  await page.reload();
+  await page.getByRole('button', { name: 'HandyCam' }).tap();
+  await expect(page.getByRole('menuitem', { name: 'Saved on your phone (1)' })).toBeVisible();
+  await shot(page, info, '06e-handycam-saved-after-reload');
+  expect(sends).toEqual([]);
+  await page.unroute('**/*');
+  await page.evaluate("window.dispatchEvent(new Event('online'))");
+  await expect.poll(() => sends.length).toBe(1);
+  expect(JSON.parse(sends[0]!)).toMatchObject({ effectKey: expect.any(String), videoId: expect.any(String) });
+  await page.evaluate("window.dispatchEvent(new Event('online'))");
+  expect(sends).toHaveLength(1);
   await expect(page).toHaveURL(`/jobs/${fixture.quote.jobId}/handycam`);
   await expect(page.getByText('Handy is reading it. Carry on.', { exact: true })).toBeVisible();
-  await shot(page, info, '06d-handycam-reading');
+  await shot(page, info, '06g-handycam-reading');
   const door = () => request.post('/__e2e/extra/price').then((response) => response.json());
   expect(await door()).toEqual({ standings: ['asking'] });
   await page.getByLabel('Which wall is the shelf to go on?').fill('The one by the door');

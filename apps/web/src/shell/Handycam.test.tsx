@@ -5,16 +5,20 @@
  * assigned jobs that skips itself when he is on site, and a camera that opens full screen and films
  * for up to 3 minutes; with the setting off the bar is as it was.
  */
+import 'fake-indexeddb/auto';
 import type { HandycamJob, HandycamView } from '@handy-os/contracts';
 import { webcrypto } from 'node:crypto';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { job, meAs, sheet } from '../test/fixtures';
-import { answer, renderApp } from '../test/harness';
+import { answer, refusal, renderApp } from '../test/harness';
 import { standInCamera } from '../test/recorder';
+import { allDrafts, forgetDrafts, putDraft, type Draft } from '../lib/drafts';
 
 if (!globalThis.crypto?.subtle) Object.defineProperty(globalThis, 'crypto', { value: webcrypto });
+
+afterEach(() => forgetDrafts());
 
 const TAP = { jobId: sheet().job.jobId };
 const LATER_ID = job(2).jobId;
@@ -30,6 +34,7 @@ const grout = (over: Partial<HandycamJob> = {}): HandycamJob => ({
   today: true,
   slot: 'am',
   step: null,
+  scopeVersion: 3,
   ...over,
 });
 const shelf = (): HandycamJob => ({
@@ -41,6 +46,7 @@ const shelf = (): HandycamJob => ({
   today: false,
   slot: 'pm',
   step: null,
+  scopeVersion: 1,
 });
 
 const booked = sheet({ job: job(1, { stage: 'scheduled', title: 'Re-grout the bathroom tiles' }) });
@@ -137,7 +143,11 @@ describe('with the setting on', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Stop recording' }));
     expect(await screen.findByText('Video added')).toBeVisible();
     await userEvent.click(screen.getByRole('button', { name: 'Get the price' }));
-    await waitFor(() => expect(bodies(calls, '/extra-work')).toEqual([{ videoId: DOC }]));
+    await waitFor(() =>
+      expect(bodies(calls, '/extra-work')).toEqual([
+        { videoId: DOC, effectKey: expect.any(String), scopeVersion: 3 },
+      ]),
+    );
     expect(bodies(calls, '/files')[0]).toMatchObject({ kind: 'extra_work_video' });
     await waitFor(() => expect(path()).toBe(`/jobs/${TAP.jobId}/handycam`));
   });
@@ -183,7 +193,9 @@ describe('with the setting on', () => {
     expect(await screen.findByText('Voice note added')).toBeVisible();
     await userEvent.click(screen.getByRole('button', { name: 'Get the price' }));
     await waitFor(() =>
-      expect(bodies(calls, '/extra-work')).toEqual([{ voiceId: DOC, voiceSeconds: expect.any(Number) }]),
+      expect(bodies(calls, '/extra-work')).toEqual([
+        { voiceId: DOC, voiceSeconds: expect.any(Number), effectKey: expect.any(String), scopeVersion: 3 },
+      ]),
     );
     expect(bodies(calls, '/extra-work')[0]).not.toHaveProperty('videoId');
     expect(bodies(calls, '/files')[0]).toMatchObject({ kind: 'extra_work_voice', contentType: 'audio/mp4' });
@@ -236,5 +248,169 @@ describe('with the setting off', () => {
     const day = await screen.findByRole('region', { name: 'On the day' });
     expect(within(day).getByText('Extra or changed work')).toBeVisible();
     expect(screen.queryByRole('button', { name: 'HandyCam' })).toBeNull();
+  });
+});
+
+// HAO-2059 part offline-drafts: a find made with no signal is kept on the phone and goes once, when
+// signal returns, under one effect key; a draft made against an older scope is read again first.
+describe('with no signal', () => {
+  const RETRY = { up: true };
+  /** A path that fails as a dropped connection does, for as long as the test holds the signal down. */
+  const cutWith = (answers: Record<string, unknown>, state: { up: boolean }) => {
+    const cut = (path: string) => {
+      const was = answers[path];
+      Object.defineProperty(answers, path, {
+        configurable: true,
+        enumerable: true,
+        get: () => {
+          if (!state.up) throw new TypeError('Failed to fetch');
+          return was;
+        },
+      });
+    };
+    cut(`POST /v1/jobs/${TAP.jobId}/files`);
+    cut(`POST /v1/jobs/${TAP.jobId}/files/${DOC}/stored`);
+    cut(`POST /v1/jobs/${TAP.jobId}/extra-work`);
+    return answers;
+  };
+  const film = async (words?: string) => {
+    await open();
+    expect(await screen.findByLabelText('Camera preview')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Stop recording' }));
+    await screen.findByText('Video added');
+    if (words) await userEvent.type(screen.getByLabelText(/Anything to add in words/), words);
+    await userEvent.click(screen.getByRole('button', { name: 'Get the price' }));
+  };
+  const setup = () => {
+    standInCamera();
+    RETRY.up = false;
+    return cutWith(on([grout({ step: 'arrived' })]), RETRY);
+  };
+  const backOnline = () => {
+    RETRY.up = true;
+    window.dispatchEvent(new Event('online'));
+  };
+  const posted = (calls: { path: string; method: string; body?: unknown }[]) =>
+    calls.filter((call) => call.method === 'POST' && call.path.endsWith('/extra-work'));
+
+  it('shows Saved on your phone, then sends it once when signal returns, under its one effect key', async () => {
+    const { calls } = renderApp({ at: '/work', answers: setup() });
+    await film('The grout behind the bath is also gone.');
+    expect(await screen.findByText('Saved on your phone.')).toBeVisible();
+    const [kept] = await allDrafts();
+    expect(kept).toMatchObject({ jobId: TAP.jobId, scopeVersion: 3, state: 'pending' });
+    const sentBefore = calls.length;
+
+    backOnline();
+    await waitFor(async () => expect(await allDrafts()).toEqual([]));
+    backOnline();
+    const goes = posted(calls.slice(sentBefore));
+    expect(goes.map((call) => call.body)).toEqual([
+      {
+        effectKey: kept!.effectKey,
+        scopeVersion: 3,
+        videoId: DOC,
+        description: 'The grout behind the bath is also gone.',
+      },
+    ]);
+  });
+
+  it('is still saved after the page is reloaded, and goes from there', async () => {
+    const answers = setup();
+    const first = renderApp({ at: '/work', answers });
+    await film();
+    await screen.findByText('Saved on your phone.');
+    first.unmount();
+
+    // A new page: nothing in memory but what the phone kept.
+    const { calls } = renderApp({ at: '/work', answers });
+    await userEvent.click(await screen.findByRole('button', { name: 'HandyCam' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Saved on your phone (1)' }));
+    const list = await screen.findByRole('list', { name: 'Waiting to go' });
+    expect(within(list).getByText('Re-grout the bathroom tiles')).toBeVisible();
+
+    backOnline();
+    await waitFor(() => expect(posted(calls)).toHaveLength(1));
+    await waitFor(async () => expect(await allDrafts()).toEqual([]));
+    expect(await screen.findByText('Nothing is waiting on your phone.')).toBeVisible();
+  });
+
+  it('deletes a draft from the phone when he discards it', async () => {
+    renderApp({ at: '/work', answers: setup() });
+    await film();
+    await screen.findByText('Saved on your phone.');
+    await userEvent.click(screen.getByRole('button', { name: 'Done' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'HandyCam' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Saved on your phone (1)' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Discard' }));
+    await waitFor(async () => expect(await allDrafts()).toEqual([]));
+    expect(screen.getByText('Nothing is waiting on your phone.')).toBeVisible();
+  });
+
+  it('never sends, and drops, a draft another person left on the phone', async () => {
+    standInCamera();
+    RETRY.up = true;
+    const other: Draft = {
+      effectKey: '00000000-0000-4000-8000-0000000000aa',
+      partyId: '00000000-0000-4000-8000-0000000000bb',
+      jobId: TAP.jobId,
+      title: 'Someone else’s find',
+      scopeVersion: 3,
+      state: 'pending',
+      video: new File(['x'], 'v.mp4', { type: 'video/mp4' }),
+      photos: [],
+      savedAt: 1,
+    };
+    await putDraft(other);
+    const { calls } = renderApp({ at: '/work', answers: on([grout({ step: 'arrived' })]) });
+    await screen.findByRole('button', { name: 'HandyCam' });
+    await waitFor(async () => expect(await allDrafts()).toEqual([]));
+    expect(posted(calls)).toEqual([]);
+  });
+
+  it('shows a draft again against the latest scope when the server refuses its version, and sends it once he confirms', async () => {
+    standInCamera();
+    RETRY.up = true;
+    let latest = 3;
+    const answers: Record<string, unknown> = {
+      ...on([grout({ step: 'arrived' })]),
+      [`POST /v1/jobs/${TAP.jobId}/extra-work`]: refusal(409, 'scope_changed'),
+    };
+    Object.defineProperty(answers, '/v1/handyman/handycam', {
+      configurable: true,
+      enumerable: true,
+      get: () => ({ enabled: true, jobs: [grout({ step: 'arrived', scopeVersion: latest })] }),
+    });
+    const { calls } = renderApp({ at: '/work', answers });
+    await film();
+    expect(await screen.findByText('Saved on your phone.')).toBeVisible();
+    expect(screen.getByText(/scope changed since you recorded it/)).toBeVisible();
+    expect((await allDrafts())[0]).toMatchObject({ state: 'review', scopeVersion: 3 });
+    await userEvent.click(screen.getByRole('button', { name: 'Done' }));
+
+    latest = 4;
+    answers[`POST /v1/jobs/${TAP.jobId}/extra-work`] = { extraWorkId: EXTRA_ID, status: 'pricing' };
+    await userEvent.click(await screen.findByRole('button', { name: 'HandyCam' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Saved on your phone (1)' }));
+    // It waits for his word: nothing goes while he has not read it again.
+    expect(await screen.findByText(/scope changed since you recorded this/)).toBeVisible();
+    expect(posted(calls)).toHaveLength(1);
+    await userEvent.click(screen.getByRole('button', { name: 'It still fits: send it' }));
+    await waitFor(async () => expect(await allDrafts()).toEqual([]));
+    expect(posted(calls).map((call) => call.body)).toMatchObject([{ scopeVersion: 3 }, { scopeVersion: 4 }]);
+    expect((posted(calls)[1]!.body as { effectKey: string }).effectKey).toBe(
+      (posted(calls)[0]!.body as { effectKey: string }).effectKey,
+    );
+  });
+
+  it('leaves nothing on the phone after he signs out', async () => {
+    renderApp({ at: '/work', answers: setup() });
+    await film();
+    await screen.findByText('Saved on your phone.');
+    expect(await allDrafts()).toHaveLength(1);
+    await userEvent.click(screen.getByRole('button', { name: 'Done' }));
+    await userEvent.click(await screen.findByRole('link', { name: 'Me' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Sign out' }));
+    await waitFor(async () => expect(await allDrafts()).toEqual([]));
   });
 });

@@ -12,10 +12,11 @@ import {
   type SeededBusinesses,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { assignLead, setHandycamEnabled } from '@handy-os/orchestration';
+import { assignLead, JobCommandError, setHandycamEnabled } from '@handy-os/orchestration';
 import { addTestJob } from '@handy-os/orchestration/testing';
 import { recordImportedBooking } from '@handy-os/scheduling';
 import { and, eq } from 'drizzle-orm';
+import { commandFailure } from './commands';
 import { handymanHandycam } from './views/handycam';
 
 const TEST = systemActor('test');
@@ -122,6 +123,10 @@ describe('HandyCam list with the setting on', () => {
     expect((await read()).jobs.map((job) => job.step)).toEqual(['arrived', null]);
   });
 
+  it('carries no scope version for a job with no approved quote, which the phone then sends none against', async () => {
+    expect((await read()).jobs.map((job) => job.scopeVersion)).toEqual([null, null]);
+  });
+
   it('shows no customer price: the view holds no money field at all', async () => {
     const text = JSON.stringify(await read());
     expect(text).not.toMatch(/pence|price|pay|£/i);
@@ -132,5 +137,17 @@ describe('HandyCam list with the setting on', () => {
       handymanHandycam(scope, seeded.second.parties.contractor, NOW),
     );
     expect(other).toEqual({ enabled: false, jobs: [] });
+  });
+});
+
+// HAO-2059 part offline-drafts, acceptance 2: the refusal the phone reads as "read it again".
+describe('the refusal of a draft made against an older scope', () => {
+  it('is a 409 that says scope_changed, and a draft meeting another open find says extra_open', async () => {
+    const body = async (code: 'scope_changed' | 'extra_open') => {
+      const response = commandFailure(new JobCommandError(code))!;
+      return [response.status, await response.json()];
+    };
+    expect(await body('scope_changed')).toEqual([409, { error: 'scope_changed' }]);
+    expect(await body('extra_open')).toEqual([409, { error: 'extra_open' }]);
   });
 });

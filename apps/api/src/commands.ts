@@ -209,6 +209,8 @@ export async function postExtraWork(
       ...(parsed.voiceId ? { voiceId: parsed.voiceId, voiceSeconds: parsed.voiceSeconds! } : {}),
       ...(parsed.description ? { description: parsed.description } : {}),
       ...(parsed.photoIds ? { photoIds: parsed.photoIds } : {}),
+      ...(parsed.effectKey ? { effectKey: parsed.effectKey } : {}),
+      ...(parsed.scopeVersion ? { scopeVersion: parsed.scopeVersion } : {}),
     },
     deps.notices?.now?.() ?? new Date(),
   );

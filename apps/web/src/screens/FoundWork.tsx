@@ -12,8 +12,9 @@ import {
 } from '@handy-os/contracts';
 import { formatPence } from '@handy-os/domain';
 import { Button } from '@handy-os/ui';
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
 import { refusalOf, useJobFileUpload, usePost, useRoute } from '../api/hooks';
+import type { UploadKind } from '../lib/files';
 import { minutesLabel, plural } from '../lib/format';
 import { VideoRecorder } from './VideoRecorder';
 import { VoiceRecorder } from './VoiceRecorder';
@@ -44,6 +45,7 @@ export function Describe({
   again,
   autoRecord = false,
   allowVoice = false,
+  hold = false,
   action,
   busy,
   error,
@@ -55,12 +57,25 @@ export function Describe({
   autoRecord?: boolean;
   /** HandyCam's camera screen also offers Voice only, and is where a blocked camera ends up. */
   allowVoice?: boolean;
+  /**
+   * Nothing is uploaded here: what he records stays in the page, named by a local id, and goes to
+   * `onSubmit` as files. HandyCam keeps it on the phone and sends it from there, with signal or not.
+   */
+  hold?: boolean;
   action: string;
   busy: boolean;
   error: unknown;
-  onSubmit: (found: Found, done: () => void) => void;
+  onSubmit: (found: Found, done: () => void, kept: ReadonlyMap<string, File>) => void;
 }) {
-  const upload = useJobFileUpload(jobId);
+  const uploadNow = useJobFileUpload(jobId);
+  const kept = useRef(new Map<string, File>());
+  const upload: (file: File, kind: UploadKind) => Promise<{ documentId: string }> = hold
+    ? async (file) => {
+        const documentId = `kept:${kept.current.size}`;
+        kept.current.set(documentId, file);
+        return { documentId };
+      }
+    : uploadNow;
   const [videoId, setVideoId] = useState<string>();
   const [voice, setVoice] = useState<{ id: string; seconds: number }>();
   const [voiceOnly, setVoiceOnly] = useState(false);
@@ -159,6 +174,7 @@ export function Describe({
         setWords('');
         setPhotoIds([]);
       },
+      kept.current,
     );
   };
 

@@ -677,6 +677,8 @@ export const HandycamJob = z.object({
   slot: z.enum(DIARY_SLOTS),
   /** His last tap today: on my way, arrived, or complete. Null before any, and always null for a later day. */
   step: z.enum(['on_my_way', 'arrived', 'complete']).nullable(),
+  /** The approved quote's version a find made now is checked against. Null while no approved quote stands. */
+  scopeVersion: z.number().int().min(1).nullable(),
 });
 export type HandycamJob = z.infer<typeof HandycamJob>;
 
@@ -4651,6 +4653,10 @@ export const ExtraWorkRequest = z
     voiceSeconds: z.number().int().min(1).max(FOUND_WORK_VOICE_MAX_SECONDS).optional(),
     description: extraWorkWords.optional(),
     photoIds: extraWorkPhotos.optional(),
+    /** A draft kept on his phone: its one key, so that sending it twice makes one find. */
+    effectKey: id.optional(),
+    /** The approved quote's version the draft was made against: refused (`scope_changed`) once a newer one stands. */
+    scopeVersion: z.number().int().min(1).optional(),
   })
   .refine((found) => (found.videoId === undefined) !== (found.voiceId === undefined), {
     message: 'a video or a voice note, not both and not neither',

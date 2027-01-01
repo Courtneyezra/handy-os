@@ -100,6 +100,8 @@ export class JobCommandError extends Error {
       | 'visit_changed'
       | 'waiting_for_operator'
       | 'quote_not_approved'
+      | 'scope_changed'
+      | 'extra_open'
       | 'invalid'
       | 'too_large'
       | 'not_uploaded'

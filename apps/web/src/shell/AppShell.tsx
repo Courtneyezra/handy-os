@@ -42,10 +42,12 @@ function HandymanNavigation({
   items,
   location,
   handycam,
+  partyId,
 }: {
   items: NavItem[];
   location: string;
   handycam: readonly HandycamJob[] | null;
+  partyId: string;
 }) {
   const enabled =
     location === '/' ||
@@ -81,7 +83,7 @@ function HandymanNavigation({
             (location === '/days' || location === '/statements' || location === '/what-i-can-do'));
         return (
           <Fragment key={item.href}>
-            {handycam && index === CENTRE_AFTER && <HandycamCentre jobs={handycam} />}
+            {handycam && index === CENTRE_AFTER && <HandycamCentre jobs={handycam} partyId={partyId} />}
             <Link
               href={item.href}
               className="hs-handyman-tab"
@@ -198,7 +200,12 @@ export function AppShell({
           )}
         </header>
         <Body>{children}</Body>
-        <HandymanNavigation items={bar} location={location} handycam={handycam?.jobs ?? null} />
+        <HandymanNavigation
+          items={bar}
+          location={location}
+          handycam={handycam?.jobs ?? null}
+          partyId={me.partyId}
+        />
       </Screen>
     );
   }

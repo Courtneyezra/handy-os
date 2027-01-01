@@ -30,6 +30,14 @@ tracker and the web form:
   `jobExtraWorkSend`, `jobExtraWorkNotRight` and `jobExtraWorkReplies`, unchanged. A find Handy never
   prices (gas, asbestos) keeps Found Work's words, for their safety steps. With the setting off the
   bar and the job day, Found Work included, are as they were.
+  What he films is first kept on the phone as a draft (`lib/drafts.ts`: IndexedDB, files kept as
+  bytes) and sent from there (`shell/outbox.ts`, `lib/draft-send.ts`): with no signal the camera says
+  "Saved on your phone", the bar menu gains Saved on your phone (n), and the draft goes once when the
+  phone is back online or on the half-minute retry, under one effect key that the server makes the
+  find's id. A draft stamped with the approved quote's version is refused `scope_changed` when a newer
+  one stands; it then waits in Saved on your phone with the job's latest scope until he confirms it
+  still fits. A draft is deleted when stored or discarded, another person's is dropped when he signs
+  in, and sign-out clears them all (`forgetDrafts`, in `app.tsx`).
   The same setting changes the
   customer's side of a find: the quote link's extra-work section (`quote/QuotePage.tsx`, `ExtraWork`) is
   drawn as the payer's approval page (`r15/handyman/PayerApprovalPage.tsx`) when the quote view's

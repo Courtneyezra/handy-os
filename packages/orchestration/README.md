@@ -255,6 +255,13 @@ of what he found, with words and photos if he likes, and never gives a time, par
 and agreed work that must change or come off. The find is saved and `extra.price` queued in one
 transaction. A job has one find open at a time, so a second tap adds nothing.
 
+**Drafts from the phone.** A find HandyCam kept on the phone carries `effectKey`, one per draft, which is
+the find's own id: a draft sent again returns the find it made, whatever has happened to it since, and
+never a second. It also carries `scopeVersion`, the approved quote's version it was made against; once a
+newer one stands it is refused `scope_changed` and adds nothing. A keyed draft meeting another open find
+is refused `extra_open` rather than swallowed, since its recording is nowhere else. Proved by
+`progress.test.ts`.
+
 **Voice only.** HandyCam's camera screen also takes a voice note of up to 3 minutes (`voiceId` and
 `voiceSeconds` on the find, kind `extra_work_voice`) in place of the video, never with it. The worker reads
 it through the same `found_work` reader into the same `Said:` words a video's speech gives, so

@@ -9,7 +9,7 @@
  */
 import { joinTokenOf, routeOpenTo, type ApiRouteKey, type MeView } from '@handy-os/contracts';
 import { QueryClientProvider } from '@tanstack/react-query';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Redirect, Route, Switch, useLocation } from 'wouter';
 import { SignedOutHomes } from './landlord/LandlordApp';
 import { MyHomesApp } from './landlord/mine/MyHomesApp';
@@ -50,6 +50,7 @@ import { JobPage } from './screens/JobPage';
 import { useSessionSeam, type SignedIn } from './session/session';
 import { AppShell } from './shell/AppShell';
 import { deskPlace } from './lib/deskPlace';
+import { forgetDrafts } from './lib/drafts';
 import { DeskOperate } from './screens/DeskOperate';
 import { DeskOversee } from './screens/DeskOversee';
 import { navFor, pageOpenTo } from './shell/nav';
@@ -169,11 +170,16 @@ function SignedInApp({ session, api }: { session: SignedIn; api: AppProps['api']
   // Made on sign-in and dropped on sign-out: nothing one person was shown is kept for the next.
   const [queries] = useState(createQueryClient);
   const client = useMemo(() => createApiClient({ session, ...api }), [session, api]);
+  // HandyCam's drafts on the phone are his alone: none stays for the next person to sign in.
+  const signOut = useCallback(async () => {
+    await forgetDrafts().catch(() => undefined);
+    await session.signOut();
+  }, [session]);
   return (
     <QueryClientProvider client={queries}>
       <ApiProvider value={client}>
         <Home
-          onSignOut={() => void session.signOut()}
+          onSignOut={() => void signOut()}
           live={{ baseUrl: api?.baseUrl ?? '', businessId: session.businessId }}
         />
       </ApiProvider>

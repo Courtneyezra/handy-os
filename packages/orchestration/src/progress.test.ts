@@ -1345,6 +1345,79 @@ describe('extra work found on site', () => {
     expect(await t.admin(`select id from extra_work where job_id = $1`, [jobId])).toEqual([]);
   });
 
+  // HAO-2059 part offline-drafts, acceptances 1 and 2: a draft kept on his phone carries its one effect key
+  // and the approved scope version it was made against.
+  const standingVersion = async (jobId: string) =>
+    (
+      await t.admin(
+        `select v.version_no from quote_versions v join quotes q on q.id = v.quote_id
+          where q.job_id = $1 and v.status = 'approved' order by v.version_no desc limit 1`,
+        [jobId],
+      )
+    )[0]!.version_no as number;
+
+  it('makes one find of a draft sent twice, even after the customer has answered it, and refuses one made against an older scope', async () => {
+    const { jobId } = await onSiteJob('2028-11-06');
+    const stamped = await standingVersion(jobId);
+    const effectKey = randomUUID();
+    const draft = async (over: { effectKey?: string; scopeVersion?: number }) =>
+      reportFoundWork(
+        t.db,
+        seeded.first,
+        { jobId, byPartyId: handyman(), videoId: await video(jobId), description: FIND, ...over },
+        NOW,
+      );
+    const first = await draft({ effectKey, scopeVersion: stamped });
+    expect(first).toEqual({ extraWorkId: effectKey, status: 'pricing' });
+    expect(await draft({ effectKey, scopeVersion: stamped })).toEqual(first);
+    // Another draft cannot be swallowed by the find ahead of it: its recording is nowhere else.
+    await expect(draft({ effectKey: randomUUID(), scopeVersion: stamped })).rejects.toMatchObject({
+      code: 'extra_open',
+    });
+
+    await handyPrices(effectKey);
+    await send(jobId, effectKey);
+    await acceptExtraWork(t.db, seeded.first, { jobId, byPartyId: customer() }, notices());
+    expect(await standingVersion(jobId)).toBe(stamped + 1);
+    // The reply to the first send was lost in a tunnel: the same draft goes again, and nothing is added.
+    expect(await draft({ effectKey, scopeVersion: stamped })).toMatchObject({ extraWorkId: effectKey });
+    expect(await t.admin(`select count(*)::int as n from extra_work where job_id = $1`, [jobId])).toEqual([
+      { n: 1 },
+    ]);
+
+    // A draft made against the scope before the extra is refused and adds nothing.
+    const older = randomUUID();
+    await expect(draft({ effectKey: older, scopeVersion: stamped })).rejects.toMatchObject({
+      code: 'scope_changed',
+    });
+    expect(await t.admin(`select id from extra_work where id = $1`, [older])).toEqual([]);
+    // Shown again against the latest scope, the same draft goes.
+    expect(await draft({ effectKey: older, scopeVersion: stamped + 1 })).toEqual({
+      extraWorkId: older,
+      status: 'pricing',
+    });
+  });
+
+  it('refuses a key that is already another job’s find', async () => {
+    const { jobId } = await onSiteJob('2028-11-13');
+    const effectKey = randomUUID();
+    const { jobId: other } = await onSiteJob('2028-11-20');
+    await reportFoundWork(
+      t.db,
+      seeded.first,
+      { jobId, byPartyId: handyman(), videoId: await video(jobId), description: FIND, effectKey },
+      NOW,
+    );
+    await expect(
+      reportFoundWork(
+        t.db,
+        seeded.first,
+        { jobId: other, byPartyId: handyman(), videoId: await video(other), description: FIND, effectKey },
+        NOW,
+      ),
+    ).rejects.toMatchObject({ code: 'invalid' });
+  });
+
   it('shows him Handy’s time and pay, and asks the customer only when he sends it', async () => {
     const { jobId, bookingId } = await onSiteJob('2028-01-17');
     const { extraWorkId } = await find(jobId);

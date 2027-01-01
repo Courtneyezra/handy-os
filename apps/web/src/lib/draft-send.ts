@@ -1,0 +1,50 @@
+/**
+ * Sending one draft from the phone: its files first, then the find under the draft's effect key. Where
+ * the files are stored already the server hands them back, so a send that broke half way starts over
+ * without making a second copy, and the key makes one find of every send.
+ */
+import type { ApiClient } from '../api/client';
+import { ApiFailure } from '../api/client';
+import type { Draft } from './drafts';
+import { uploadJobFile } from './files';
+
+/**
+ * `sent`: stored, so the draft can go. `offline`: no signal. `review`: the job's scope moved on, so
+ * he reads it again first. `waiting`: another find on the job is still with Handy. `failed`: the
+ * server will not take it as it is, and it stays for him to read.
+ */
+export type SendOutcome = 'sent' | 'offline' | 'review' | 'waiting' | 'failed';
+
+export async function sendDraft(client: ApiClient, draft: Draft): Promise<SendOutcome> {
+  try {
+    const video = draft.video
+      ? await uploadJobFile(client, draft.jobId, draft.video, 'extra_work_video')
+      : null;
+    const voice = draft.voice
+      ? await uploadJobFile(client, draft.jobId, draft.voice.file, 'extra_work_voice')
+      : null;
+    const photoIds: string[] = [];
+    for (const photo of draft.photos)
+      photoIds.push((await uploadJobFile(client, draft.jobId, photo, 'extra_work_photo')).documentId);
+    await client.post(
+      'jobExtraWork',
+      { jobId: draft.jobId },
+      {
+        effectKey: draft.effectKey,
+        ...(draft.scopeVersion === null ? {} : { scopeVersion: draft.scopeVersion }),
+        ...(video ? { videoId: video.documentId } : {}),
+        ...(voice && draft.voice ? { voiceId: voice.documentId, voiceSeconds: draft.voice.seconds } : {}),
+        ...(draft.description ? { description: draft.description } : {}),
+        ...(photoIds.length ? { photoIds } : {}),
+      },
+    );
+    return 'sent';
+  } catch (error) {
+    // Not an answer at all (a login that cannot be renewed with no signal): the draft is kept and tried again.
+    if (!(error instanceof ApiFailure)) return 'offline';
+    if (error.status === 0 && error.code === 'unreachable') return 'offline';
+    if (error.code === 'scope_changed') return 'review';
+    if (error.code === 'extra_open') return 'waiting';
+    return 'failed';
+  }
+}

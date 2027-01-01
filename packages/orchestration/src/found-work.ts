@@ -289,23 +289,47 @@ export async function reportFoundWork(
     voiceSeconds?: number;
     description?: string;
     photoIds?: readonly string[];
+    /**
+     * One per draft on his phone, and the find's own id: a draft sent twice (a reply lost in a tunnel)
+     * finds the first one and adds nothing.
+     */
+    effectKey?: string;
+    /** The approved quote's version he made the draft against; refused once a newer one stands. */
+    scopeVersion?: number;
   },
   now: Date = new Date(),
 ): Promise<FoundWorkResult> {
   if ((input.videoId === undefined) === (input.voiceId === undefined)) throw new JobCommandError('invalid');
   if (input.voiceId !== undefined && !input.voiceSeconds) throw new JobCommandError('invalid');
   return withBusiness(db, context, async (scope) => {
+    await lockJob(scope, input.jobId);
+    await assignedJob(scope, input.byPartyId, input.jobId, 'jobs.report_progress');
+    if (input.effectKey) {
+      // Asked for before, whatever has happened since: the find stands and nothing is added.
+      const sent = await rowOf(scope, input.effectKey);
+      if (sent) {
+        if (sent.jobId !== input.jobId || sent.foundBy !== input.byPartyId)
+          throw new JobCommandError('invalid');
+        return { extraWorkId: sent.id, status: standingOf(sent.status) };
+      }
+    }
     const job = await onSite(scope, input.byPartyId, input.jobId);
     const open = await openExtra(scope, input.jobId);
-    if (open) return { extraWorkId: open.id, status: standingOf(open.status) };
+    if (open) {
+      // A draft on his phone is a recording nowhere else: it is never swallowed by the find ahead of it.
+      if (input.effectKey) throw new JobCommandError('extra_open');
+      return { extraWorkId: open.id, status: standingOf(open.status) };
+    }
     const quote = await loadQuoteForJob(scope, input.jobId);
     if (!quote?.current || quote.current.status !== 'approved')
       throw new JobCommandError('quote_not_approved');
+    if (input.scopeVersion !== undefined && input.scopeVersion !== quote.current.versionNo)
+      throw new JobCommandError('scope_changed');
     const photoIds = [...new Set(input.photoIds ?? [])];
     if (input.videoId) await requireMedia(scope, input.jobId, 'extra_work_video', [input.videoId]);
     if (input.voiceId) await requireMedia(scope, input.jobId, 'extra_work_voice', [input.voiceId]);
     await requireMedia(scope, input.jobId, 'extra_work_photo', photoIds);
-    const extraWorkId = randomUUID();
+    const extraWorkId = input.effectKey ?? randomUUID();
     const description = input.description?.trim() ?? '';
     await scope.tx.insert(extraWork).values({
       id: extraWorkId,
