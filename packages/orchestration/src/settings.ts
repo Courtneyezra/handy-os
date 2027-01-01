@@ -23,7 +23,12 @@
  * - `matching.soft_radius_miles` is 3. A handyman this far past his radius may still be asked, after
  *   everyone inside theirs, and the offer says how far past his usual area it is.
  */
-import { GOOGLE_PLACE_ID_PATTERN, type Actor } from '@handy-os/contracts';
+import {
+  GOOGLE_PLACE_ID_PATTERN,
+  SITE_QUOTE_OWNERS,
+  type Actor,
+  type SiteQuoteOwner,
+} from '@handy-os/contracts';
 import { schema, writeSetting, type BusinessScope } from '@handy-os/db';
 import {
   ALLOCATION_STRATEGIES,
@@ -277,6 +282,38 @@ export async function setHandycamEnabled(
 ): Promise<{ changed: boolean }> {
   if (typeof enabled !== 'boolean') throw new MatchingSettingError(`${HANDYCAM_SETTING} is true or false`);
   const { changed } = await writeSetting(scope, { key: HANDYCAM_SETTING, value: enabled, by });
+  return { changed };
+}
+
+/**
+ * Who is offered a job a handyman quoted on site once it is paid: `first_offer`, the quoting handyman
+ * first for `SITE_QUOTE_FIRST_OFFER_MINUTES`, then posted as usual; `as_usual`. The captain chose
+ * first_offer (question job_owner of HAO-2059), so it is the default.
+ */
+export const SITE_QUOTE_OWNER_SETTING = 'handyman.site_quote_owner';
+
+export async function readSiteQuoteOwner(scope: BusinessScope): Promise<SiteQuoteOwner> {
+  const [row] = await scope.tx
+    .select({ value: schema.settings.value })
+    .from(schema.settings)
+    .where(
+      and(
+        eq(schema.settings.businessId, scope.businessId),
+        eq(schema.settings.key, SITE_QUOTE_OWNER_SETTING),
+      ),
+    );
+  return SITE_QUOTE_OWNERS.find((owner) => owner === row?.value) ?? 'first_offer';
+}
+
+export async function setSiteQuoteOwner(
+  scope: BusinessScope,
+  owner: unknown,
+  by: Actor,
+): Promise<{ changed: boolean }> {
+  const chosen = SITE_QUOTE_OWNERS.find((known) => known === owner);
+  if (!chosen)
+    throw new MatchingSettingError(`${SITE_QUOTE_OWNER_SETTING} is one of ${SITE_QUOTE_OWNERS.join(', ')}`);
+  const { changed } = await writeSetting(scope, { key: SITE_QUOTE_OWNER_SETTING, value: chosen, by });
   return { changed };
 }
 

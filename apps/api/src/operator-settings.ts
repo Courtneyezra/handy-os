@@ -30,6 +30,7 @@ import { MoneySettingError, setMoneySetting } from '@handy-os/money';
 import {
   MatchingSettingError,
   setHandycamEnabled,
+  setSiteQuoteOwner,
   setUpkeepScoreEnabled,
   setOutreachEnabled,
   QuoteWaitSettingError,
@@ -291,6 +292,13 @@ export const OPERATOR_SETTINGS: readonly SettingRule[] = [
     about:
       "HandyCam on (true) or off (false): the centre button in the handyman app, where Amend job films extra work on a booked job, and, for customers, the extra-work section of an open quote link drawn as the payer's approval page",
     write: (scope, value, by) => setHandycamEnabled(scope, value, by),
+  },
+  {
+    key: 'handyman.site_quote_owner',
+    kind: 'text',
+    about:
+      'who is offered a job a handyman quoted on site once it is paid: first_offer (him first for 30 minutes, then posted as usual) or as_usual (posted like any paid job)',
+    write: (scope, value, by) => setSiteQuoteOwner(scope, value, by),
   },
   {
     key: 'compliance.privacy_contact',

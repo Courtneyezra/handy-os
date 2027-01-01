@@ -104,6 +104,9 @@ import {
   ESTIMATE_CONFIDENCES,
   EXTRA_WORK_STATUSES,
   FOUND_WORK_BEN_REASONS,
+  SITE_QUOTE_BEN_REASONS,
+  SITE_QUOTE_OWNERS,
+  SITE_QUOTE_STATUSES,
   IDENTIFIER_KINDS,
   INVOICE_STATUSES,
   JOB_CATEGORIES,
@@ -3138,6 +3141,45 @@ export const jobCompletions = pgTable(
  * only then are its tasks created and those of work taken off cancelled. Extra materials raised from
  * a receipt carry no description.
  */
+/**
+ * A quote a handyman makes from site (HandyCam's New quote) for the customer of a job he is with: the
+ * new job's own record. It holds what he sent Handy to read (video, words, photos) and where the
+ * quote stands; the quote itself is the job's, written by the price writer.
+ */
+export const siteQuotes = pgTable(
+  'site_quotes',
+  {
+    id: id(),
+    businessId: businessId(),
+    /** The new job the quote is for. One site quote per job. */
+    jobId: uuid('job_id').notNull(),
+    /** The job of his that named the customer, for the record only. */
+    fromJobId: uuid('from_job_id').notNull(),
+    /** The handyman who is with the customer. */
+    byPartyId: uuid('by_party_id').notNull(),
+    status: text('status', { enum: SITE_QUOTE_STATUSES }).notNull().default('filming'),
+    /** Who is offered the job once it is paid, as the business had it set when the quote began. */
+    owner: text('owner', { enum: SITE_QUOTE_OWNERS }).notNull(),
+    description: text('description'),
+    videoId: uuid('video_id'),
+    photoIds: jsonb('photo_ids').$type<string[]>().notNull().default([]),
+    /** What Handy heard said and saw on the video: the record of what was priced from. */
+    videoWords: text('video_words'),
+    benReason: text('ben_reason', { enum: SITE_QUOTE_BEN_REASONS }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within('site_quotes_job_fk', [t.businessId, t.jobId], [jobs.businessId, jobs.id]),
+    within('site_quotes_from_job_fk', [t.businessId, t.fromJobId], [jobs.businessId, jobs.id]),
+    within('site_quotes_by_party_fk', [t.businessId, t.byPartyId], [parties.businessId, parties.id]),
+    uniqueIndex('site_quotes_job_key').on(t.businessId, t.jobId),
+    oneOf('site_quotes_status_check', t.status, SITE_QUOTE_STATUSES),
+    oneOf('site_quotes_owner_check', t.owner, SITE_QUOTE_OWNERS),
+    oneOf('site_quotes_ben_reason_check', t.benReason, SITE_QUOTE_BEN_REASONS),
+  ],
+);
+
 export const extraWork = pgTable(
   'extra_work',
   {

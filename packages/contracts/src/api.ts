@@ -164,6 +164,7 @@ import {
   INSTANT_PRICE_REASONS,
   SEND_REFUSALS,
   DESK_START_QUOTE_REFUSALS,
+  SITE_QUOTE_STATUSES,
 } from './vocabulary';
 
 /**
@@ -682,12 +683,28 @@ export const HandycamJob = z.object({
 export type HandycamJob = z.infer<typeof HandycamJob>;
 
 /**
+ * One customer New quote lists: a customer of one of his jobs today or this week, at a home on record
+ * for them. `fromJobId` is the job of his that names them; the new quote is for their home, not that job.
+ * A name and a place, never a price.
+ */
+export const HandycamCustomer = z.object({
+  fromJobId: id,
+  customerName: z.string(),
+  address: z.string(),
+  day: z.iso.date(),
+  today: z.boolean(),
+});
+export type HandycamCustomer = z.infer<typeof HandycamCustomer>;
+
+/**
  * What HandyCam's button shows. `enabled` follows the setting `handyman.handycam`; with it off the
  * list is empty and the app draws no button.
  */
 export const HandycamView = z.object({
   enabled: z.boolean(),
   jobs: z.array(HandycamJob),
+  /** Whose quote New quote can be: the customers of his jobs today and this week, at a home on record. */
+  customers: z.array(HandycamCustomer),
 });
 export type HandycamView = z.infer<typeof HandycamView>;
 
@@ -4663,6 +4680,13 @@ export const ExtraWorkRequest = z
   });
 export type ExtraWorkRequest = z.infer<typeof ExtraWorkRequest>;
 
+/**
+ * A quote made on site (HandyCam's New quote). The handyman sends his recording, words and photos, and
+ * Handy drafts the new job's first quote from them. He never gives a time, a part or a price.
+ */
+export const SiteQuoteRequest = ExtraWorkRequest;
+export type SiteQuoteRequest = z.infer<typeof SiteQuoteRequest>;
+
 /** The handyman sends Handy's price on to the customer. */
 export const ExtraWorkSendRequest = z.strictObject({ extraWorkId: id });
 export type ExtraWorkSendRequest = z.infer<typeof ExtraWorkSendRequest>;
@@ -4750,6 +4774,30 @@ const RunningLateResponse = z.object({
   toMove: z.number().int().min(0),
 });
 export type RunningLateResponse = z.infer<typeof RunningLateResponse>;
+/** The job a new quote made, and the record of it. */
+const SiteQuoteStartedResponse = z.object({ jobId: id, siteQuoteId: id });
+/**
+ * Where a quote made on site stands, for the handyman who made it: what it is for and whose it is,
+ * never a price or a total. `with_ben` says only that Ben has it.
+ */
+export const SiteQuoteView = z.object({
+  jobId: id,
+  siteQuoteId: id,
+  customerName: z.string(),
+  address: z.string().nullable(),
+  status: z.enum(SITE_QUOTE_STATUSES),
+  /** What Handy made of the work, in his words, once it is read: what he can check. Empty before. */
+  work: z.array(z.string()),
+  /** The customer has paid: whether he is offered the job first, and until when. */
+  offer: z.enum(['none', 'offered_to_you', 'posted']),
+  offerEndsAt: z.iso.datetime().nullable(),
+});
+export type SiteQuoteView = z.infer<typeof SiteQuoteView>;
+const SiteQuoteBriefedResponse = z.object({
+  siteQuoteId: id,
+  status: z.enum(['pricing', 'with_ben']),
+});
+
 const ExtraFoundResponse = z.object({
   extraWorkId: id,
   status: z.enum(['pricing', 'asking', 'checking', 'held', 'proposed']),
@@ -4824,6 +4872,12 @@ export const API_ROUTES = {
     path: '/v1/handyman/day',
     anyOf: ['offers.respond', 'jobs.view_assigned'],
     response: SuggestedDayView,
+  },
+  /** A quote he made on site: where it stands, with no price. */
+  handymanSiteQuote: {
+    path: '/v1/jobs/:jobId/site-quote',
+    anyOf: ['jobs.report_progress'],
+    response: SiteQuoteView,
   },
   /** HandyCam's button: whether it is on, and the jobs Amend job lists, today's first. */
   handymanHandycam: {
@@ -5659,6 +5713,20 @@ export const API_ROUTES = {
     method: 'POST',
     anyOf: ['jobs.report_progress'],
     response: ExtraFoundResponse,
+  },
+  /** HandyCam's New quote: a new job for the customer of this job of his, with its own first quote to come. */
+  jobSiteQuoteStart: {
+    path: '/v1/jobs/:jobId/site-quote/start',
+    method: 'POST',
+    anyOf: ['jobs.report_progress'],
+    response: SiteQuoteStartedResponse,
+  },
+  /** He sends the recording; `:jobId` is the new job. */
+  jobSiteQuote: {
+    path: '/v1/jobs/:jobId/site-quote',
+    method: 'POST',
+    anyOf: ['jobs.report_progress'],
+    response: SiteQuoteBriefedResponse,
   },
   jobExtraWorkSend: {
     path: '/v1/jobs/:jobId/extra-work/send',

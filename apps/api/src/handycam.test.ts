@@ -78,7 +78,7 @@ const read = () =>
 
 describe('HandyCam list with the setting off', () => {
   it('is off by default: no button and no jobs, though jobs are booked to him', async () => {
-    expect(await read()).toEqual({ enabled: false, jobs: [] });
+    expect(await read()).toEqual({ enabled: false, jobs: [], customers: [] });
   });
 });
 
@@ -131,6 +131,6 @@ describe('HandyCam list with the setting on', () => {
     const other = await withBusiness(t.db, seeded.second, (scope) =>
       handymanHandycam(scope, seeded.second.parties.contractor, NOW),
     );
-    expect(other).toEqual({ enabled: false, jobs: [] });
+    expect(other).toEqual({ enabled: false, jobs: [], customers: [] });
   });
 });

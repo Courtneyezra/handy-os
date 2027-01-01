@@ -337,6 +337,11 @@ export const QUEUE_REGISTRY = {
     payload: z.strictObject({ extraWorkId: id, round: z.number().int().min(0) }),
     maxAttempts: 3,
   },
+  /**
+   * Handy prices a quote a handyman made on site: the video and photos are read and the job's first
+   * quote is drafted by the desk's drafter (`quoting.drafter`) and stored by the price writer.
+   */
+  'site_quote.price': { payload: z.strictObject({ siteQuoteId: id }), maxAttempts: 3 },
   /** Read a room's clip from a home visit and draft the room's state, note, file items and upkeep. */
   'home_visit.room_read': {
     payload: z.strictObject({ checkId: id, videoId: id }),

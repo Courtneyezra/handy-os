@@ -906,6 +906,17 @@ function contextOf(item: ExceptionItem, now: Date, slim: boolean): Context {
             'The desk does not price tree work: pricing it and placing the tree team are two steps, both yours.',
           options: ['Price it by hand from the job', 'Mark it done once its price has gone'],
         };
+      if (item.reason === 'site_quote_unpriced')
+        return {
+          happened: (
+            <p>
+              A handyman filmed a job for a customer on site and Handy could not price it, or it is gas,
+              asbestos or tree work. No quote has gone to the customer.
+            </p>
+          ),
+          stopped: 'The customer has no price until you send one.',
+          options: ['Price it by hand from the job', 'Mark it done once its price has gone'],
+        };
       if (item.reason === 'visit_finding_unpriced')
         return {
           happened: (

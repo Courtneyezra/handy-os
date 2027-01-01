@@ -1,10 +1,11 @@
 /**
- * HandyCam in the handyman app: the button in the bar's middle slot, its small menu, Amend job's
- * list of his booked jobs, and the full-screen camera. What he films goes through the job's own
+ * HandyCam in the handyman app: the button in the bar's middle slot, its small menu, and the
+ * full-screen camera. Amend job lists his booked jobs; what he films goes through the job's own
  * found-work route (`jobExtraWork`), so the job's page then shows the steps Found Work already has.
- * None of it shows a customer price: the list's contract holds none.
+ * New quote lists the customers of his jobs this week; what he films makes a separate new job with its
+ * own first quote (`jobSiteQuote`). None of it shows a customer price: the contracts hold none.
  */
-import type { HandycamJob } from '@handy-os/contracts';
+import type { HandycamCustomer, HandycamJob } from '@handy-os/contracts';
 import { Button, HandycamButton, HandycamMenu, HandycamMenuItem, HandycamSlot, Sheet } from '@handy-os/ui';
 import { useState } from 'react';
 import { useLocation } from 'wouter';
@@ -39,6 +40,106 @@ function Camera({ job, onClose }: { job: HandycamJob; onClose: () => void }) {
           });
         }}
       />
+    </Sheet>
+  );
+}
+
+/** New quote's camera, full screen and already recording, for the job the customer's new quote made. */
+function SiteCamera({
+  jobId,
+  customer,
+  onClose,
+}: {
+  jobId: string;
+  customer: HandycamCustomer;
+  onClose: () => void;
+}) {
+  const [, go] = useLocation();
+  const report = usePost('jobSiteQuote', { jobId }, ['handymanSiteQuote']);
+  return (
+    <Sheet title="New quote" full onClose={onClose}>
+      <p>
+        {customer.customerName} · {customer.address}
+      </p>
+      <Describe
+        jobId={jobId}
+        autoRecord
+        action="Get the price"
+        busy={report.isPending}
+        error={report.error}
+        onSubmit={({ videoId, ...found }, done) => {
+          if (!videoId) return;
+          report.mutate(
+            { videoId, ...found },
+            {
+              onSuccess: () => {
+                done();
+                onClose();
+                go(`/jobs/${jobId}/site-quote`);
+              },
+            },
+          );
+        }}
+      />
+    </Sheet>
+  );
+}
+
+/** One customer he can quote for; tapping makes their new job and opens the camera on it. */
+function CustomerRow({
+  customer,
+  onFilm,
+}: {
+  customer: HandycamCustomer;
+  onFilm: (jobId: string, customer: HandycamCustomer) => void;
+}) {
+  const start = usePost('jobSiteQuoteStart', { jobId: customer.fromJobId }, []);
+  const [refused, setRefused] = useState(false);
+  return (
+    <li className="hs-stack">
+      <b>{customer.customerName}</b>
+      <span className="hs-tiny hs-mut">
+        {customer.address} · {customer.today ? 'Today' : dayWords(new Date(`${customer.day}T12:00:00Z`))}
+      </span>
+      <Button
+        busy={start.isPending}
+        onClick={() => {
+          setRefused(false);
+          start.mutate(
+            {},
+            {
+              onSuccess: (made) => onFilm(made.jobId, customer),
+              onError: () => setRefused(true),
+            },
+          );
+        }}
+      >
+        Quote for {customer.customerName}
+      </Button>
+      {refused && <p role="alert">That did not go through. Try again.</p>}
+    </li>
+  );
+}
+
+/** Whose quote it is: a customer of one of his jobs this week, at a home on record for them. */
+function NewQuote({ customers, onClose }: { customers: readonly HandycamCustomer[]; onClose: () => void }) {
+  const [filming, setFilming] = useState<{ jobId: string; customer: HandycamCustomer }>();
+  if (filming) return <SiteCamera jobId={filming.jobId} customer={filming.customer} onClose={onClose} />;
+  return (
+    <Sheet title="New quote" full onClose={onClose}>
+      {customers.length === 0 ? (
+        <p role="status">None of your customers this week has a home on record to quote for.</p>
+      ) : (
+        <ul className="hs-stack" aria-label="Whose quote">
+          {customers.map((customer) => (
+            <CustomerRow
+              key={customer.fromJobId}
+              customer={customer}
+              onFilm={(jobId, picked) => setFilming({ jobId, customer: picked })}
+            />
+          ))}
+        </ul>
+      )}
     </Sheet>
   );
 }
@@ -112,22 +213,32 @@ export function useHandycam(enabled: boolean) {
   return view.data && !view.isError && view.data.enabled ? view.data : null;
 }
 
-export function HandycamCentre({ jobs }: { jobs: readonly HandycamJob[] }) {
+export function HandycamCentre({
+  jobs,
+  customers,
+}: {
+  jobs: readonly HandycamJob[];
+  customers: readonly HandycamCustomer[];
+}) {
   const [menu, setMenu] = useState(false);
   const [amending, setAmending] = useState(false);
+  const [quoting, setQuoting] = useState(false);
   const onSite = jobs.find((job) => job.today && job.step === 'arrived');
   const close = () => {
     setMenu(false);
     setAmending(false);
+    setQuoting(false);
   };
   return (
     <HandycamSlot>
       <HandycamButton open={menu} onClick={() => setMenu((open) => !open)} />
-      {menu && !amending && (
+      {menu && !amending && !quoting && (
         <HandycamMenu onClose={() => setMenu(false)}>
+          <HandycamMenuItem onClick={() => setQuoting(true)}>New quote</HandycamMenuItem>
           <HandycamMenuItem onClick={() => setAmending(true)}>Amend job</HandycamMenuItem>
         </HandycamMenu>
       )}
+      {quoting && <NewQuote customers={customers} onClose={close} />}
       {amending &&
         (onSite ? <Camera job={onSite} onClose={close} /> : <AmendJob jobs={jobs} onClose={close} />)}
     </HandycamSlot>

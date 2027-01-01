@@ -2439,6 +2439,17 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
     });
     await record('extra.work_declined', extraWorkId, { quoteVersionId }, { jobId });
 
+    const siteQuoteId = randomUUID();
+    await tx.insert(s.siteQuotes).values({
+      id: siteQuoteId,
+      businessId,
+      jobId,
+      fromJobId: jobId,
+      byPartyId: parties.contractor,
+      owner: 'first_offer',
+    });
+    await record('site_quote.opened', siteQuoteId, { jobId, fromJobId: jobId }, { jobId });
+
     // A calibration row, not a change to the standing quote: the reseal line stays at 45 minutes.
     const adjustmentId = randomUUID();
     await tx.insert(s.estimateAdjustments).values({

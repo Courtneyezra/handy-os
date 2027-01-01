@@ -129,6 +129,7 @@ import {
 import { confirmPreference } from './preference-confirmation';
 import { summariseCall } from './call-summary';
 import { priceFoundWorkJob, type FoundWorkDeps } from './found-work';
+import { priceSiteQuoteJob } from './site-quote';
 import {
   escalateUnpricedFinding,
   priceHomeIssue,
@@ -705,6 +706,13 @@ export function queueHandlers({
         quoteAgent,
         describe: describeMedia,
         ...(transport ? { gate: { providers: transport } } : {}),
+      });
+    },
+    'site_quote.price': (work, now) => {
+      if (!quoteAgent) throw new Error('the quote agent is not configured');
+      return priceSiteQuoteJob(db, { businessId: work.businessId }, work.payload, now, {
+        quoteAgent,
+        describe: describeMedia,
       });
     },
     'extra.chase': (work, now) => chaseFoundWork(db, { businessId: work.businessId }, work.payload, now),

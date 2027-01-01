@@ -30,6 +30,7 @@ import { can, loadPrincipal, PermissionDeniedError } from '@handy-os/identity';
 import type { ObjectStore, SignedUpload } from '@handy-os/money';
 import { and, eq, isNull } from 'drizzle-orm';
 import { JobCommandError } from './job-progress';
+import { filesSiteQuote, siteQuoteOf } from './site-quote';
 import { documentStorageKey } from './storage';
 
 const { assignments, documents, jobCompletions, jobs, tasks } = schema;
@@ -299,7 +300,8 @@ async function assertLead(scope: BusinessScope, partyId: string, jobId: string):
         isNull(assignments.releasedAt),
       ),
     );
-  if (!lead) throw new JobCommandError('not_found');
+  // Besides its leader, a job he is quoting on site takes his recording before anyone leads it.
+  if (!lead && !(await filesSiteQuote(scope, jobId, partyId))) throw new JobCommandError('not_found');
 }
 
 async function assertBooked(scope: BusinessScope, jobId: string): Promise<void> {
@@ -321,6 +323,8 @@ async function assertBooked(scope: BusinessScope, jobId: string): Promise<void> 
       ),
     );
   if (booking) return;
+  const site = await siteQuoteOf(scope, jobId);
+  if (site?.status === 'filming') return;
   // A night make-safe visit is never booked in the diary: the handyman's accepted visit is the booking.
   const { nightVisits } = schema;
   const [night] = await scope.tx

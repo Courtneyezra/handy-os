@@ -9,6 +9,7 @@ import {
   ExtraWorkAnswerRequest,
   ExtraWorkRepliesRequest,
   ExtraWorkRequest,
+  SiteQuoteRequest,
   isUuid,
   JobCompleteRequest,
   JobFileStoredRequest,
@@ -22,7 +23,9 @@ import { type InvoicePdfDelivery, type PaymentProvider, TotalBelowPaidError } fr
 import {
   answerFoundQuestions,
   correctFoundWork,
+  openSiteQuote,
   reportFoundWork,
+  reportSiteQuote,
   sendFoundWork,
   acceptExtraWork,
   completeJob,
@@ -207,6 +210,43 @@ export async function postExtraWork(
       byPartyId: principal.partyId,
       ...(parsed.videoId ? { videoId: parsed.videoId } : {}),
       ...(parsed.voiceId ? { voiceId: parsed.voiceId, voiceSeconds: parsed.voiceSeconds! } : {}),
+      ...(parsed.description ? { description: parsed.description } : {}),
+      ...(parsed.photoIds ? { photoIds: parsed.photoIds } : {}),
+    },
+    deps.notices?.now?.() ?? new Date(),
+  );
+}
+
+/** HandyCam's New quote: a new job for the customer of this job of his, ready for his recording. */
+export async function postSiteQuoteStart(
+  deps: CommandDeps,
+  principal: Principal,
+  jobId: string,
+  _request: Request,
+) {
+  return openSiteQuote(
+    deps.db,
+    principal,
+    { fromJobId: jobOf(jobId), byPartyId: principal.partyId },
+    deps.notices?.now?.() ?? new Date(),
+  );
+}
+
+/** He sends the recording of a quote he is making on site; Handy is asked to price it from the queue. */
+export async function postSiteQuote(
+  deps: CommandDeps,
+  principal: Principal,
+  jobId: string,
+  request: Request,
+) {
+  const parsed = SiteQuoteRequest.parse(await body(request));
+  return reportSiteQuote(
+    deps.db,
+    principal,
+    {
+      jobId: jobOf(jobId),
+      byPartyId: principal.partyId,
+      videoId: parsed.videoId,
       ...(parsed.description ? { description: parsed.description } : {}),
       ...(parsed.photoIds ? { photoIds: parsed.photoIds } : {}),
     },

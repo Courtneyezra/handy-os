@@ -219,6 +219,7 @@ export const DOMAIN_TABLES = [
   'checkouts',
   'job_completions',
   'extra_work',
+  'site_quotes',
   'estimate_adjustments',
   'erasure_requests',
   'decision_rationales',
@@ -3201,6 +3202,39 @@ export const EVENT_REGISTRY = {
       kind: z.enum(BOOKING_MOVE_KINDS),
       outcome: z.enum(BOOKING_MOVE_OUTCOMES),
       feePence: z.literal(0),
+    }),
+  },
+  /** A handyman began a quote for the customer of a job he is with: a new job of its own. */
+  'site_quote.opened': {
+    subject: 'site_quotes',
+    version: 1,
+    payload: z.strictObject({ jobId: id, fromJobId: id }),
+  },
+  /** He filmed it: Handy is asked to price the new job's first quote. */
+  'site_quote.briefed': {
+    subject: 'site_quotes',
+    version: 1,
+    payload: z.strictObject({ jobId: id }),
+  },
+  /** Handy read the video of the work. */
+  'site_quote.video_read': {
+    subject: 'site_quotes',
+    version: 1,
+    payload: z.strictObject({ jobId: id }),
+  },
+  /** Handy's first quote for the job went on its way to the customer. */
+  'site_quote.sent': {
+    subject: 'site_quotes',
+    version: 1,
+    payload: z.strictObject({ jobId: id, quoteVersionId: id }),
+  },
+  /** Ben has the quote, and none is sent. */
+  'site_quote.sent_to_operator': {
+    subject: 'site_quotes',
+    version: 1,
+    payload: z.strictObject({
+      jobId: id,
+      reason: z.enum(['gas', 'asbestos', 'tree_work', 'clarify', 'outside']),
     }),
   },
   /** The handyman described extra work on site: Handy is asked to price it. */

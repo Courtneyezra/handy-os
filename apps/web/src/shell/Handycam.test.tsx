@@ -5,7 +5,7 @@
  * assigned jobs that skips itself when he is on site, and a camera that opens full screen and films
  * for up to 3 minutes; with the setting off the bar is as it was.
  */
-import type { HandycamJob, HandycamView } from '@handy-os/contracts';
+import type { HandycamCustomer, HandycamJob, HandycamView } from '@handy-os/contracts';
 import { webcrypto } from 'node:crypto';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -70,7 +70,8 @@ const base = (view: HandycamView): Record<string, unknown> => ({
   ),
 });
 
-const on = (jobs: HandycamJob[]) => base({ enabled: true, jobs });
+const on = (jobs: HandycamJob[], customers: HandycamCustomer[] = []) =>
+  base({ enabled: true, jobs, customers });
 const bar = () => screen.getByRole('navigation', { name: 'Your app' });
 const open = async () => {
   await userEvent.click(await screen.findByRole('button', { name: 'HandyCam' }));
@@ -95,7 +96,7 @@ describe('with the setting on', () => {
     }
   });
 
-  it('opens a small menu with Amend job', async () => {
+  it('opens a small menu with New quote and Amend job', async () => {
     renderApp({ at: '/work', answers: on([grout()]) });
     await userEvent.click(await screen.findByRole('button', { name: 'HandyCam' }));
     const menu = screen.getByRole('menu', { name: 'HandyCam' });
@@ -103,7 +104,7 @@ describe('with the setting on', () => {
       within(menu)
         .getAllByRole('menuitem')
         .map((item) => item.textContent),
-    ).toEqual(['Amend job']);
+    ).toEqual(['New quote', 'Amend job']);
     await userEvent.keyboard('{Escape}');
     expect(screen.queryByRole('menu')).toBeNull();
   });
@@ -221,7 +222,7 @@ describe('with the setting on', () => {
 
 describe('with the setting off', () => {
   it('leaves the bar as it was, with Me in it and no HandyCam', async () => {
-    renderApp({ at: '/work', answers: base({ enabled: false, jobs: [] }) });
+    renderApp({ at: '/work', answers: base({ enabled: false, jobs: [], customers: [] }) });
     await screen.findByRole('heading', { name: 'My work' });
     expect(
       within(bar())
@@ -232,7 +233,7 @@ describe('with the setting off', () => {
   });
 
   it('leaves the job’s day as it was', async () => {
-    renderApp({ at: `/jobs/${TAP.jobId}`, answers: base({ enabled: false, jobs: [] }) });
+    renderApp({ at: `/jobs/${TAP.jobId}`, answers: base({ enabled: false, jobs: [], customers: [] }) });
     const day = await screen.findByRole('region', { name: 'On the day' });
     expect(within(day).getByText('Extra or changed work')).toBeVisible();
     expect(screen.queryByRole('button', { name: 'HandyCam' })).toBeNull();

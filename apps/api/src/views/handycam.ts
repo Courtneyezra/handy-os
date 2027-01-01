@@ -3,11 +3,16 @@
  * when and never a price, so the button and its list cannot show what the customer pays. The setting
  * `handyman.handycam` gates it: off, the list is empty and the app draws no button.
  */
-import type { HandycamJob, HandycamView } from '@handy-os/contracts';
+import {
+  SITE_QUOTE_CUSTOMER_DAYS,
+  type HandycamCustomer,
+  type HandycamJob,
+  type HandycamView,
+} from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { serviceAddressOf } from '@handy-os/desk';
 import { readHandycamEnabled } from '@handy-os/orchestration';
-import { ukDay } from '@handy-os/scheduling';
+import { addDays, ukDay } from '@handy-os/scheduling';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { loadJobs } from './jobs';
 
@@ -21,7 +26,7 @@ export async function handymanHandycam(
   partyId: string,
   now: Date = new Date(),
 ): Promise<HandycamView> {
-  if (!(await readHandycamEnabled(scope))) return { enabled: false, jobs: [] };
+  if (!(await readHandycamEnabled(scope))) return { enabled: false, jobs: [], customers: [] };
   const today = ukDay(now);
   const rows = await scope.tx
     .select({
@@ -29,6 +34,9 @@ export async function handymanHandycam(
       days: bookings.days,
       slot: bookings.slot,
       progressStep: jobs.progressStep,
+      propertyId: jobs.propertyId,
+      customerPartyId: jobs.customerPartyId,
+      tenantPartyId: jobs.tenantPartyId,
     })
     .from(bookings)
     .innerJoin(jobs, and(eq(jobs.businessId, bookings.businessId), eq(jobs.id, bookings.jobId)))
@@ -74,5 +82,25 @@ export async function handymanHandycam(
     });
   }
   list.sort((a, b) => a.day.localeCompare(b.day) || a.slot.localeCompare(b.slot));
-  return { enabled: true, jobs: list };
+
+  // Whose quote New quote can be: a customer of one of those jobs this week, at their own home on record.
+  // A tenant's repair is the landlord's job at the tenant's home, so it names no customer's home.
+  const last = addDays(today, SITE_QUOTE_CUSTOMER_DAYS - 1);
+  const customers: HandycamCustomer[] = [];
+  const seen = new Set<string>();
+  for (const job of list) {
+    const row = rows.find((candidate) => candidate.jobId === job.jobId);
+    if (!row?.propertyId || row.tenantPartyId || !job.address || job.day > last) continue;
+    const key = `${row.customerPartyId}:${row.propertyId}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    customers.push({
+      fromJobId: job.jobId,
+      customerName: job.customerName,
+      address: job.address,
+      day: job.day,
+      today: job.today,
+    });
+  }
+  return { enabled: true, jobs: list, customers };
 }

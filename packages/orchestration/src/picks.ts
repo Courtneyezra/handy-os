@@ -137,6 +137,7 @@ import { packedPlaceOrder, packerFits, resolverAccepts, toldWindowOf } from './d
 import { eligibleHandymen, placeAccepts, placesFor, type PicksHandyman } from './places';
 import { leadSlotFor, teamDiaryDates, teamPlansFor, type TeamSplitPlan } from './team-days';
 import { clearProgress } from './job-progress';
+import { firstOfferHolder, siteQuoteOf } from './site-quote';
 import { readHandBackMinutes, readTeamDays } from './settings';
 import { supplierPartsFor } from './supplier-orders';
 import {
@@ -221,9 +222,16 @@ export async function holdsOrMayTake(
   if (!job || job.closedAt || (await jobAwaitsReview(scope, jobId))) return false;
   const claim = await liveClaimOf(scope, jobId);
   if (claim?.status !== 'open' || (await barredUntil(scope, partyId, now))) return false;
+  if (!(await mayTakeNow(scope, jobId, partyId, now))) return false;
   // Nobody may take unplaced tree work: Ben places the team, so the customer's media stays unseen until then.
   if (await isTreeJob(scope, jobId)) return false;
   return (await eligibleHandymen(scope, jobId, now)).some((handyman) => handyman.partyId === partyId);
+}
+
+/** False for everyone but the quoting handyman while the first offer of a job he quoted on site stands. */
+async function mayTakeNow(scope: BusinessScope, jobId: string, partyId: string, now: Date): Promise<boolean> {
+  const first = await firstOfferHolder(scope, jobId, now);
+  return !first || first.partyId === partyId;
 }
 
 /**
@@ -1607,6 +1615,12 @@ export async function bookForHolder(scope: BusinessScope, claim: ClaimRow, now: 
     await openPaid(scope, claim, 'booked_instant', now);
     return true;
   }
+  // A job quoted on site is offered to the handyman who quoted it before anyone else holds it.
+  const site = await siteQuoteOf(scope, jobId);
+  if (site?.owner === 'first_offer' && site.byPartyId !== contractorPartyId) {
+    await openPaid(scope, claim, 'booked_instant', now);
+    return true;
+  }
   const handBackUntil = new Date(now.getTime() + (await readHandBackMinutes(scope)) * MINUTE);
   const bookingId = await bookForLead(scope, claim, contractorPartyId, now, handBackUntil);
   if (!bookingId) return false;
@@ -1785,6 +1799,8 @@ export async function claimJob(
   if (await isTreeJob(scope, input.jobId)) throw new PicksRefusal('not_eligible');
   const eligible = await eligibleHandymen(scope, input.jobId, now);
   if (!eligible.some((h) => h.partyId === input.contractorPartyId)) throw new PicksRefusal('not_eligible');
+  if (!(await mayTakeNow(scope, input.jobId, input.contractorPartyId, now)))
+    throw new PicksRefusal('not_eligible');
   const by = partyActor(input.contractorPartyId);
   let picked: { day: string; slot: DiarySlot } | null = null;
   if (claim.flexThrough) {
@@ -2177,7 +2193,9 @@ export async function feedPicksOf(
   if (!guide) return null;
   const bar = reader.plays ? await barredUntil(scope, reader.partyId, now) : null;
   const eligible =
-    reader.plays && (await eligibleHandymen(scope, jobId, now)).some((h) => h.partyId === reader.partyId);
+    reader.plays &&
+    (await eligibleHandymen(scope, jobId, now)).some((h) => h.partyId === reader.partyId) &&
+    (await mayTakeNow(scope, jobId, reader.partyId, now));
 
   const mine = claim?.status === 'claimed' && claim.contractorPartyId === reader.partyId;
   // The visit's own start, as the drop command reads it, so the warning and the penalty agree.
@@ -2594,6 +2612,12 @@ export async function choosePicksAlerts(
     if (!gaveBack.has(handyman.partyId) && !(await barredUntil(scope, handyman.partyId, now, packer)))
       kept.push(handyman);
   candidates = kept.filter((handyman) => !alerted.has(handyman.partyId));
+  // A job he quoted on site is his first, and everyone hears when his time is up.
+  const first = input.rest ? null : await firstOfferHolder(scope, input.jobId, now);
+  if (first && candidates.some((handyman) => handyman.partyId === first.partyId)) {
+    await enqueueAlert(scope, { ...input, rest: true }, now, first.endsAt);
+    candidates = candidates.filter((handyman) => handyman.partyId === first.partyId);
+  }
   // The rest wave read again after an interruption sends every saved notice once more; the gate keys each by its alert.
   if (!candidates.length) return input.rest ? already : [];
 

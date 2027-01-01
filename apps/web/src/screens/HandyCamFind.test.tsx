@@ -37,7 +37,7 @@ const fixtureFind = (name: string, over: { canCorrect?: boolean; view?: ScreenVi
 
 const answers = (find: HandycamFindView) => ({
   ...answer('me', meAs('contractor', 'Test Handyman')),
-  ...answer('handymanHandycam', { enabled: find.enabled, jobs: [] }),
+  ...answer('handymanHandycam', { enabled: find.enabled, jobs: [], customers: [] }),
   ...answer('handymanHandycamFind', find, P),
   ...answer('jobSheet', booked, P),
   ...answer('jobExtraWorkSend', { extraWorkId: EXTRA, status: 'proposed' }, P),

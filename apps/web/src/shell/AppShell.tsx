@@ -5,7 +5,7 @@
  */
 import { routeOpenTo, type MeView } from '@handy-os/contracts';
 import { Body, Button, HandymanTabs, OutlineIcon, Screen, TopBar } from '@handy-os/ui';
-import type { HandycamJob } from '@handy-os/contracts';
+import type { HandycamView } from '@handy-os/contracts';
 import { Fragment, useEffect, type ReactNode } from 'react';
 import { Link, useLocation } from 'wouter';
 import { LIVE_REFRESH_MS, useRoute } from '../api/hooks';
@@ -45,7 +45,7 @@ function HandymanNavigation({
 }: {
   items: NavItem[];
   location: string;
-  handycam: readonly HandycamJob[] | null;
+  handycam: HandycamView | null;
 }) {
   const enabled =
     location === '/' ||
@@ -81,7 +81,9 @@ function HandymanNavigation({
             (location === '/days' || location === '/statements' || location === '/what-i-can-do'));
         return (
           <Fragment key={item.href}>
-            {handycam && index === CENTRE_AFTER && <HandycamCentre jobs={handycam} />}
+            {handycam && index === CENTRE_AFTER && (
+              <HandycamCentre jobs={handycam.jobs} customers={handycam.customers} />
+            )}
             <Link
               href={item.href}
               className="hs-handyman-tab"
@@ -198,7 +200,7 @@ export function AppShell({
           )}
         </header>
         <Body>{children}</Body>
-        <HandymanNavigation items={bar} location={location} handycam={handycam?.jobs ?? null} />
+        <HandymanNavigation items={bar} location={location} handycam={handycam} />
       </Screen>
     );
   }

@@ -161,7 +161,7 @@ async function setRow(scope: BusinessScope, id: string, values: Partial<ExtraRow
 const UNPRICED = { quoteVersionId: null, lineKey: null, minutes: 0 } as const;
 
 /** Each document named is this job's, of the kind a find carries, and still held. */
-async function requireMedia(
+export async function requireMedia(
   scope: BusinessScope,
   jobId: string,
   kind: 'extra_work_video' | 'extra_work_voice' | 'extra_work_photo',

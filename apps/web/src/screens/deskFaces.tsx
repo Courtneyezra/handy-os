@@ -216,6 +216,7 @@ function heldLabel(item: Held): string {
         late_visit: 'Running late',
         late_visit_untold: 'Tenant not told',
         visit_finding_unpriced: 'Repair to price',
+        site_quote_unpriced: 'Quote from site',
         tree_work_priced_by_hand: 'Tree job to price',
         night_visit_more: 'Repair to price',
         night_visit_unpaid: 'Night visit not paid',
@@ -1215,6 +1216,15 @@ export function faceOf(item: ExceptionItem, data: CardData, happened: ReactNode)
       return {
         ...base,
         decision: 'Price this tree job and assign the tree team',
+        facts: [waiting],
+        panels: job,
+        way: page('Price it', item.job ? `/desk/jobs/${item.job.jobId}/manual-quote` : undefined),
+        rename: done('Close, it is priced'),
+      };
+    case 'site_quote_unpriced':
+      return {
+        ...base,
+        decision: 'Price this quote made on site',
         facts: [waiting],
         panels: job,
         way: page('Price it', item.job ? `/desk/jobs/${item.job.jobId}/manual-quote` : undefined),
