@@ -55,6 +55,7 @@ import {
   setQuoteVideos,
   setBusinessReviews,
   setContractorProfile,
+  setHandycamEnabled,
   setHeroImage,
   syncCommitments,
 } from '@handy-os/orchestration';
@@ -70,6 +71,10 @@ const now = () => new Date(Date.parse('2026-10-07T10:00:00Z') + clockTick++);
 const secret = 'iphone_synthetic_webhook_only';
 const database = await createTestDatabase();
 const business = (await seedTestBusinesses(database.db)).first;
+// Staging has HandyCam's button on, so the journeys see the bar as the captain will try it.
+await withBusiness(database.db, business, (scope) =>
+  setHandycamEnabled(scope, true, systemActor('iphone-fixture')),
+);
 const dashboard = await seedDashboardFixtures(database.db, business, now(), (jobId) =>
   seedOfferQuote(database.db, business, jobId),
 );
