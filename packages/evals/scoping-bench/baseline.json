@@ -1,0 +1,32 @@
+{
+  "status": "recorded",
+  "runId": "scoping-replay-2027-01-01T17-07-10.805Z",
+  "ranOn": "2027-01-01",
+  "cases": 76,
+  "errored": 0,
+  "spentPence": 664.3990392000004,
+  "metrics": {
+    "askCount": {
+      "total": 86,
+      "cases": 76,
+      "mean": 1.131578947368421
+    },
+    "automaticQuoteFirstShare": {
+      "met": 0,
+      "of": 16,
+      "share": 0
+    },
+    "scopeCoverage": {
+      "captured": 105,
+      "of": 298,
+      "share": 0.3523489932885906
+    },
+    "sideAnswer": null,
+    "progress": {
+      "met": 20,
+      "of": 60,
+      "share": 0.3333333333333333
+    }
+  },
+  "sideAnswerReason": "no frozen case carries a side question, so the replay has nothing to answer beside the scoping"
+}
