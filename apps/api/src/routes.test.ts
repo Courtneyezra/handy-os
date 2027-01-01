@@ -3269,12 +3269,12 @@ describe('the 8am brief, the handymen, and the founder’s week', () => {
     expect(previewed.notes[0]).toContain(
       `If you have a minute, a short review helps other people find us: ${link}`,
     );
-    // A link that is not the profile's own address is saved if wanted, and said so in the preview.
-    expect(previewed.notes.join(' ')).toContain('not the Google profile’s own write-a-review address');
-    const profile = API_ROUTES.founderSettingPreview.response.parse(
-      await (await post('owner', { url: PROFILE_REVIEW_URL }, true)).json(),
-    );
-    expect(profile.notes.join(' ')).not.toContain('not the Google profile’s own');
+    // Second Test Business does not own the Handy Services profile: no claim about it, nothing prepared.
+    expect(previewed.notes.join(' ')).not.toContain('Google profile');
+    const otherView = await read('founderSettings', { as: 'owner', in: business });
+    expect(
+      otherView.groups.flatMap((g) => g.settings).find((x) => x.id === 'review_link')?.prepared,
+    ).toBeNull();
     expect(await withBusiness(t.db, business, (scope) => readReviewUrl(scope))).toBeNull();
 
     const saved = await post(
@@ -3293,6 +3293,43 @@ describe('the 8am brief, the handymen, and the founder’s week', () => {
       source: 'set',
       edit: { url: link },
     });
+  });
+
+  // HAO-725 part review-ask: only the business that owns the Handy Services profile is offered its address.
+  it('prepares the Handy Services profile address for that business only, and says when a link is not recognized', async () => {
+    const business = seeded.first;
+    const preview = async (url: string) =>
+      API_ROUTES.founderSettingPreview.response.parse(
+        await (
+          await ask('/v1/founder/settings/review_link/preview', {
+            as: 'owner',
+            in: business,
+            method: 'POST',
+            body: { url },
+          })
+        ).json(),
+      );
+    const prepared = async () =>
+      (await read('founderSettings', { as: 'owner', in: business })).groups
+        .flatMap((g) => g.settings)
+        .find((x) => x.id === 'review_link')?.prepared;
+    expect(await prepared()).toEqual({ url: PROFILE_REVIEW_URL });
+    expect((await preview('https://g.page/r/CaTBbeu5MahxEBM/review')).notes.join(' ')).toContain(
+      'not recognized as the Handy Services Google profile’s write-a-review address',
+    );
+    expect((await preview(`${PROFILE_REVIEW_URL}&placeid=other`)).notes.join(' ')).toContain(
+      'not recognized',
+    );
+    const own = await preview(PROFILE_REVIEW_URL);
+    expect(own.notes.join(' ')).not.toContain('not recognized');
+    const saved = await ask('/v1/founder/settings/review_link', {
+      as: 'owner',
+      in: business,
+      method: 'POST',
+      body: { edit: { url: PROFILE_REVIEW_URL }, previewKey: own.previewKey },
+    });
+    expect(saved.status).toBe(200);
+    expect(await prepared()).toBeNull();
   });
 
   it('changes a setting only as previewed, held to its guardrails, and keeps who changed it and why', async () => {

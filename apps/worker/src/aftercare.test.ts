@@ -613,10 +613,52 @@ describe('the ask for a review', () => {
       `Thanks for letting us know, Test. If you have a minute, a short review helps other people find us: https://search.google.com/local/writereview?placeid=ChIJQa8rVwLBeUgRpMFt67kxqHE`,
     );
     expect(asks[0]!.to).toContain(phone);
-    // Once per job, and nothing once her 24 hours from her answer are over.
+    // Once per job.
     expect(await run(afterDone(28))).toEqual(nothing);
-    expect(await run(afterDone(27 + 25))).toEqual(nothing);
     expect(providers.messaging.sent.slice(before)).toHaveLength(1);
+  });
+
+  it('is never sent outside her WhatsApp window, even to a job not yet asked and answered recently by email', async () => {
+    await withBusiness(t.db, business, (scope) => setReviewUrl(scope, PROFILE_REVIEW_URL, BY));
+    await writesIn('Thanks', afterDone(25));
+    await run(afterDone(26));
+    // Her answer comes by email at 48.4 hours, 23.4 hours after her last WhatsApp message, and the desk
+    // replies; the ask is then due at 49.1, within 20 hours of her answer but 24.1 after her last WhatsApp.
+    await withBusiness(t.db, business, async (scope) => {
+      const id = randomUUID();
+      await scope.tx.insert(schema.turns).values({
+        id,
+        businessId: scope.businessId,
+        conversationId: business.conversationId,
+        direction: 'inbound',
+        channel: 'email',
+        status: 'received',
+        body: 'Yes, all lovely, thank you',
+        retentionClass: 'conversation',
+        jobId: business.jobId,
+        occurredAt: afterDone(48.4),
+      });
+      await appendEvent(scope, {
+        type: 'turn.recorded',
+        actor: BY,
+        subjectId: id,
+        payload: {
+          conversationId: business.conversationId,
+          direction: 'inbound',
+          channel: 'email',
+          jobId: business.jobId,
+        },
+        idempotencyKey: `test:aftercare:turn:${id}`,
+        partyId: business.parties.customer,
+        jobId: business.jobId,
+        occurredAt: afterDone(48.4),
+      });
+    });
+    await deskReplies('Lovely to hear that.', afterDone(48.5));
+    const before = sent().length;
+    expect(await run(afterDone(49.1))).toEqual(nothing);
+    expect(sent().slice(before)).toEqual([]);
+    expect((await decisions()).map((d) => d.payload.tool)).toEqual(['check_in_after_job']);
   });
 
   it('is not asked with no review link, or once her answer is more than 20 hours old', async () => {

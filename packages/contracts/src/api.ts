@@ -2378,6 +2378,8 @@ export const FounderSettingView = z.object({
   edit: z.unknown().nullable(),
   /** The latest change to any of its keys; null while nobody has changed it. */
   lastChange: z.object({ by: z.string().min(1), at, versions: z.number().int().nonnegative() }).nullable(),
+  /** A change the page opens ready to preview, for a business it is meant for; absent otherwise. */
+  prepared: z.unknown().nullable().optional(),
   /** A change asked for and waiting for its co-sign; null when none waits. */
   pending: SettingProposalView.nullable().optional(),
 });

@@ -10,6 +10,7 @@ import {
   DEFAULT_HOUSE_RULES,
   houseRulesFrom,
   isProfileReviewUrl,
+  profileReviewUrlFor,
   PROFILE_REVIEW_URL,
   houseRulesWords,
   outOfAreaWords,
@@ -160,11 +161,16 @@ describe('the Google profile review address', () => {
       'https://search.google.com/local/writereview?placeid=ChIJQa8rVwLBeUgRpMFt67kxqHE',
     );
     expect(isProfileReviewUrl(`${PROFILE_REVIEW_URL}&source=sms`)).toBe(true);
+    expect(profileReviewUrlFor('Handy Services')).toBe(PROFILE_REVIEW_URL);
+    expect(profileReviewUrlFor('Second Test Business')).toBeNull();
     for (const other of [
       'https://g.page/r/CaTBbeu5MahxEBM/review',
       'https://search.google.com/local/writereview?placeid=ChIJOther',
       'http://search.google.com/local/writereview?placeid=ChIJQa8rVwLBeUgRpMFt67kxqHE',
       'https://www.google.com/maps/place/Handy+Services',
+      'https://search.google.com:8443/local/writereview?placeid=ChIJQa8rVwLBeUgRpMFt67kxqHE',
+      'https://search.google.com/local/writereview?placeid=ChIJQa8rVwLBeUgRpMFt67kxqHE&placeid=ChIJOther',
+      'https://user@search.google.com/local/writereview?placeid=ChIJQa8rVwLBeUgRpMFt67kxqHE',
       'not a link',
     ])
       expect(isProfileReviewUrl(other), other).toBe(false);

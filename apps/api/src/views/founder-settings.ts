@@ -5,6 +5,8 @@
  * says so, and shows the value the code holds. Nothing here writes.
  */
 import {
+  isProfileReviewUrl,
+  profileReviewUrlFor,
   callRuleWords,
   emojiRuleWords,
   FOUNDER_SETTING_CAPABILITY,
@@ -78,6 +80,20 @@ interface Stated {
   facts?: { label: string; value: string }[];
   /** Overrides the source the keys give, for a setting read another way. */
   source?: FounderSettingSource;
+}
+
+async function tradingNameOf(scope: BusinessScope): Promise<string | null> {
+  const [business] = await scope.tx
+    .select({ tradingName: businesses.tradingName })
+    .from(businesses)
+    .where(eq(businesses.id, scope.businessId));
+  return business?.tradingName ?? null;
+}
+
+/** The profile's address for the business that owns the profile, while it is not already saved. */
+function preparedReviewLink(tradingName: string | null, saved: string | null) {
+  const url = profileReviewUrlFor(tradingName);
+  return url && !(saved && isProfileReviewUrl(saved)) ? { url } : null;
 }
 
 /** What each setting is now. Keyed by `FounderSettingEntry.id`. */
@@ -465,6 +481,10 @@ export async function founderSettings(
       edit:
         isFounderSettingEditId(entry.id) && mayEdit(entry.id, viewer)
           ? await currentEdit(scope, entry.id)
+          : null,
+      prepared:
+        entry.id === 'review_link' && isFounderSettingEditId(entry.id) && mayEdit(entry.id, viewer)
+          ? preparedReviewLink(await tradingNameOf(scope), await readReviewUrl(scope))
           : null,
       pending: waiting.has(entry.id) ? await proposalView(scope, waiting.get(entry.id)!, viewer) : null,
       lastChange: latest

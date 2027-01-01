@@ -1326,23 +1326,52 @@ describe('lines-refile arguments', () => {
 });
 
 describe('review-ask-report', () => {
-  // HAO-725 part review-ask: the builder reads the link, the level and the asks, and changes none of them.
-  it('reports the link, the ask level and 60 days of asks, and writes nothing', async () => {
+  // HAO-725 part review-ask: the builder reads the link, the level and 60 days of asks, and changes none of them.
+  const decided = (
+    who: typeof seeded.first,
+    tool: 'check_in_after_job' | 'ask_for_review',
+    daysAgo: number,
+    key: string,
+  ) =>
+    withBusiness(t.db, who, (scope) =>
+      appendEvent(scope, {
+        type: 'agent.decided',
+        actor: 'agent:lead',
+        subjectId: randomUUID(),
+        payload: {
+          decisionId: randomUUID(),
+          agent: 'lead',
+          action: tool,
+          tool,
+          arguments: {},
+          autonomy: 'approve',
+          turnId: null,
+          skill: 'aftercare',
+        },
+        idempotencyKey: `test:review-ask-report:${key}`,
+        occurredAt: new Date(Date.now() - daysAgo * 24 * 3_600_000),
+      }),
+    );
+
+  it('counts only this business and the last 60 days, recognizes the profile address, and writes nothing', async () => {
+    const handy = { ...config, businessId: seeded.first.businessId, businessTradingName: 'Handy Services' };
     const on = ['--business', seeded.first.businessId];
-    const seededConfig = { ...config, businessId: seeded.first.businessId };
+    const report = async (...more: string[]) =>
+      JSON.parse((await operate(['review-ask-report', ...on, ...more], handy)).lines.at(-1)!);
     const set = (value: string) =>
-      operate(
-        ['setting-set', ...on, '--key', 'aftercare.review_url', '--value', value, '--confirm'],
-        seededConfig,
-      );
-    const read = async () =>
-      JSON.parse((await operate(['review-ask-report', ...on], seededConfig)).lines.at(-1)!);
-    expect(await read()).toMatchObject({
-      reviewLink: null,
-      isProfileWriteReviewAddress: false,
-      askForReviewLevel: 'approve',
-      last60Days: { checkIns: 0, reviewAsks: 0 },
-    });
+      operate(['setting-set', ...on, '--key', 'aftercare.review_url', '--value', value, '--confirm'], handy);
+    for (const [tool, daysAgo, key] of [
+      ['ask_for_review', 1, 'a1'],
+      ['ask_for_review', 59, 'a2'],
+      ['ask_for_review', 61, 'a3'],
+      ['check_in_after_job', 3, 'c1'],
+      ['check_in_after_job', 30, 'c2'],
+      ['check_in_after_job', 45, 'c3'],
+      ['check_in_after_job', 90, 'c4'],
+    ] as const)
+      await decided(seeded.first, tool, daysAgo, key);
+    await decided(seeded.second, 'ask_for_review', 2, 'other');
+
     await set('https://g.page/r/CaTBbeu5MahxEBM/review');
     const settings = () =>
       t.admin('select key, value from settings where business_id = $1 order by key', [
@@ -1354,15 +1383,33 @@ describe('review-ask-report', () => {
         seeded.first.businessId,
       ]);
     const eventsBefore = await events();
-    expect(await read()).toMatchObject({
+    expect(await report()).toMatchObject({
       reviewLink: 'https://g.page/r/CaTBbeu5MahxEBM/review',
-      isProfileWriteReviewAddress: false,
+      recognizedAsProfileWriteReviewAddress: false,
       askForReviewLevel: 'approve',
+      last60Days: { checkIns: 3, reviewAsks: 2 },
+      googleReviews: null,
+    });
+    expect(await report('--google-total-now', '133', '--google-total-60-days-ago', '125')).toMatchObject({
+      googleReviews: { now: 133, sixtyDaysAgo: 125, gained: 8, reviewsPerAsk: 4 },
     });
     expect(await settings()).toEqual(before);
     expect(await events()).toEqual(eventsBefore);
     await set(PROFILE_REVIEW_URL);
-    expect(await read()).toMatchObject({ isProfileWriteReviewAddress: true });
+    expect(await report()).toMatchObject({ recognizedAsProfileWriteReviewAddress: true });
+  });
+
+  it('makes no claim about the Google profile for another business', async () => {
+    const other = {
+      ...config,
+      businessId: seeded.first.businessId,
+      businessTradingName: 'Invented Services',
+    };
+    const printed = JSON.parse(
+      (await operate(['review-ask-report', '--business', seeded.first.businessId], other)).lines.at(-1)!,
+    );
+    expect(printed).not.toHaveProperty('recognizedAsProfileWriteReviewAddress');
+    expect(printed).not.toHaveProperty('profileWriteReviewAddress');
   });
 });
 

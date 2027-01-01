@@ -5,8 +5,6 @@
  * the value or the setting moved since, the preview is asked for again.
  */
 import {
-  PROFILE_REVIEW_URL,
-  isProfileReviewUrl,
   POSTCODE_DISTRICT_PATTERN,
   QUOTE_PAGE_EXPERIMENT_NAMES,
   QUOTE_PAGE_TEST_WORDS,
@@ -18,7 +16,7 @@ import {
   type FounderSettingSigner,
 } from '@handy-os/contracts';
 import { Button, KeyValue } from '@handy-os/ui';
-import { useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ApiFailure } from '../api/client';
 import { usePost } from '../api/hooks';
 import { poundsLabel } from '../lib/format';
@@ -67,7 +65,7 @@ function Amount({
 /** The form's text for each field, and the value it makes, or null while a field is not a number. */
 type Form = { fields: Record<string, string>; flags: Record<string, boolean> };
 
-function initialForm(id: FounderSettingEditId, edit: unknown): Form {
+function initialForm(id: FounderSettingEditId, edit: unknown, prepared: unknown): Form {
   const fields: Record<string, string> = {};
   const flags: Record<string, boolean> = {};
   if (id === 'price_card') {
@@ -145,10 +143,10 @@ function initialForm(id: FounderSettingEditId, edit: unknown): Form {
   } else if (id === 'growth_drafts') {
     flags.enabled = (edit as FounderSettingEdit<'growth_drafts'>).enabled;
   } else if (id === 'review_link') {
-    // Prepared: unless the saved link already is the profile's own address, the form opens holding it,
-    // so the founder previews and makes it live with no typing.
-    const { url } = edit as FounderSettingEdit<'review_link'>;
-    fields.url = isProfileReviewUrl(url) ? url : PROFILE_REVIEW_URL;
+    // The server prepares the business's own profile address; without one the saved link is edited.
+    fields.url =
+      (prepared as FounderSettingEdit<'review_link'> | null | undefined)?.url ??
+      (edit as FounderSettingEdit<'review_link'>).url;
   } else if (id === 'ring_line') {
     fields.line = asPounds((edit as FounderSettingEdit<'ring_line'>).pence);
   } else if (id === 'spam_floor') {
@@ -925,6 +923,7 @@ export function FounderSettingEditor({
   label,
   edit,
   signer = 'founder',
+  prepared,
   onDone,
 }: {
   id: FounderSettingEditId;
@@ -932,10 +931,12 @@ export function FounderSettingEditor({
   edit: unknown;
   /** Who co-signs a change: none, Ben, or a second staff signer. */
   signer?: FounderSettingSigner;
+  /** A change the server has ready for this business: the form opens holding it, already previewed. */
+  prepared?: unknown;
   onDone: () => void;
 }) {
   const revision = useRef(0);
-  const [form, setForm] = useState(() => initialForm(id, edit));
+  const [form, setForm] = useState(() => initialForm(id, edit, prepared));
   const [previewed, setPreviewed] = useState<{ value: unknown; preview: FounderSettingPreview } | null>(null);
   const [reason, setReason] = useState('');
   const preview = usePost('founderSettingPreview', { settingId: id }, []);
@@ -946,6 +947,18 @@ export function FounderSettingEditor({
     'settingProposals',
   ]);
   const value = valueOf(id, edit, form);
+  const askPreview = (asked: unknown, submittedRevision: number) =>
+    preview.mutateAsync(asked).then(
+      (answer) => {
+        if (revision.current === submittedRevision) setPreviewed({ value: asked, preview: answer });
+      },
+      () => undefined,
+    );
+  useEffect(() => {
+    const ready = prepared ? valueOf(id, edit, initialForm(id, edit, prepared)) : null;
+    if (ready !== null) void askPreview(ready, revision.current);
+    // Once, as the form opens: a later edit goes through the form's own Preview button.
+  }, []);
   const set = (change: (f: Form) => Form) => {
     revision.current += 1;
     setForm(change);
@@ -959,13 +972,7 @@ export function FounderSettingEditor({
       onSubmit={(e) => {
         e.preventDefault();
         if (value === null) return;
-        const submittedRevision = revision.current;
-        void preview.mutateAsync(value).then(
-          (answer) => {
-            if (revision.current === submittedRevision) setPreviewed({ value, preview: answer });
-          },
-          () => undefined,
-        );
+        void askPreview(value, revision.current);
       }}
     >
       <Fields id={id} edit={edit} form={form} set={set} />
