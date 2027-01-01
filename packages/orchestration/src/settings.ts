@@ -23,7 +23,7 @@
  * - `matching.soft_radius_miles` is 3. A handyman this far past his radius may still be asked, after
  *   everyone inside theirs, and the offer says how far past his usual area it is.
  */
-import type { Actor } from '@handy-os/contracts';
+import { GOOGLE_PLACE_ID_PATTERN, type Actor } from '@handy-os/contracts';
 import { schema, writeSetting, type BusinessScope } from '@handy-os/db';
 import {
   ALLOCATION_STRATEGIES,
@@ -279,6 +279,32 @@ export async function setHandycamEnabled(
 
 /** The link the aftercare skill asks a happy customer to review the business at. */
 export const REVIEW_URL_SETTING = 'aftercare.review_url';
+
+/** The business's Google place id, or null while none is set: nothing about its Business Profile is then proposed or claimed. */
+export const GOOGLE_PLACE_ID_SETTING = 'aftercare.google_place_id';
+
+export async function readGooglePlaceId(scope: BusinessScope): Promise<string | null> {
+  const [row] = await scope.tx
+    .select({ value: schema.settings.value })
+    .from(schema.settings)
+    .where(
+      and(eq(schema.settings.businessId, scope.businessId), eq(schema.settings.key, GOOGLE_PLACE_ID_SETTING)),
+    );
+  return typeof row?.value === 'string' && GOOGLE_PLACE_ID_PATTERN.test(row.value) ? row.value : null;
+}
+
+/** Set the place id (`ChIJ...`); an empty value clears it. */
+export async function setGooglePlaceId(
+  scope: BusinessScope,
+  placeId: unknown,
+  by: Actor,
+): Promise<{ changed: boolean }> {
+  if (placeId === '') return writeSetting(scope, { key: GOOGLE_PLACE_ID_SETTING, value: '', by });
+  if (typeof placeId !== 'string' || !GOOGLE_PLACE_ID_PATTERN.test(placeId))
+    throw new MatchingSettingError(`${GOOGLE_PLACE_ID_SETTING} is a Google place id starting ChIJ`);
+  const { changed } = await writeSetting(scope, { key: GOOGLE_PLACE_ID_SETTING, value: placeId, by });
+  return { changed };
+}
 
 /** The words of the one ask for a review. They claim no outcome: nothing in her answer was read for one. */
 export const reviewWords = (firstName: string | null, url: string) =>

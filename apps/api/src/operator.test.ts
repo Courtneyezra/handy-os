@@ -343,6 +343,7 @@ describe('setting-set', () => {
         'https://reviews.example.invalid/handy',
         'https://reviews.example.invalid/handy',
       ],
+      'aftercare.google_place_id': ['ChIJQa8rVwLBeUgRpMFt67kxqHE', 'ChIJQa8rVwLBeUgRpMFt67kxqHE'],
       'outreach.enabled': ['true', true],
       'matching.offer_timeout_minutes': ['10', 10],
       'picks.hand_back_minutes': ['90', 90],
@@ -1322,6 +1323,124 @@ describe('lines-refile arguments', () => {
     for (const bad of ['0', '-3', '2.5', 'Infinity', 'many', '1e9'])
       expect(() => parse('--limit', bad)).toThrow(/whole number/);
     expect(() => parse('--limit', '5', '--confirm')).toThrow(/applies to the preview/);
+  });
+});
+
+describe('review-ask-report', () => {
+  // HAO-725 part review-ask: the builder reads the link, the level and 60 days of asks, and changes none of them.
+  const decided = (
+    who: typeof seeded.first,
+    tool: 'check_in_after_job' | 'ask_for_review',
+    daysAgo: number,
+    key: string,
+  ) =>
+    withBusiness(t.db, who, (scope) =>
+      appendEvent(scope, {
+        type: 'agent.decided',
+        actor: 'agent:lead',
+        subjectId: randomUUID(),
+        payload: {
+          decisionId: randomUUID(),
+          agent: 'lead',
+          action: tool,
+          tool,
+          arguments: {},
+          autonomy: 'approve',
+          turnId: null,
+          skill: 'aftercare',
+        },
+        idempotencyKey: `test:review-ask-report:${key}`,
+        occurredAt: new Date(Date.now() - daysAgo * 24 * 3_600_000),
+      }),
+    );
+
+  it('counts only this business and one fixed 60-day interval, recognizes the place address, and writes nothing', async () => {
+    const handy = { ...config, businessId: seeded.first.businessId };
+    const on = ['--business', seeded.first.businessId];
+    const report = async (...more: string[]) =>
+      JSON.parse((await operate(['review-ask-report', ...on, ...more], handy)).lines.at(-1)!);
+    const set = (key: string, value: string) =>
+      operate(['setting-set', ...on, '--key', key, '--value', value, '--confirm'], handy);
+    for (const [tool, daysAgo, key] of [
+      ['ask_for_review', 1, 'a1'],
+      ['ask_for_review', 59, 'a2'],
+      ['ask_for_review', 61, 'a3'],
+      ['check_in_after_job', 3, 'c1'],
+      ['check_in_after_job', 30, 'c2'],
+      ['check_in_after_job', 45, 'c3'],
+      ['check_in_after_job', 90, 'c4'],
+    ] as const)
+      await decided(seeded.first, tool, daysAgo, key);
+    await decided(seeded.second, 'ask_for_review', 2, 'other');
+
+    await set('aftercare.review_url', 'https://g.page/r/CaTBbeu5MahxEBM/review');
+    const settings = () =>
+      t.admin('select key, value from settings where business_id = $1 order by key', [
+        seeded.first.businessId,
+      ]);
+    const before = await settings();
+    const events = () =>
+      t.admin<{ n: string }>('select count(*) as n from events where business_id = $1', [
+        seeded.first.businessId,
+      ]);
+    const eventsBefore = await events();
+    const tomorrow = new Date(Date.now() + 24 * 3_600_000).toISOString().slice(0, 10);
+    const plain = await report();
+    expect(plain).toMatchObject({
+      reviewLink: 'https://g.page/r/CaTBbeu5MahxEBM/review',
+      askForReviewLevel: 'approve',
+      inInterval: { checkIns: 3, reviewAsks: 2, googleNewReviews: null, newReviewsPerAsk: null },
+      googleLifetimeTotal: null,
+    });
+    // No place id is set: nothing is claimed about a Google profile.
+    expect(plain).not.toHaveProperty('recognizedAsProfileWriteReviewAddress');
+    expect(
+      await report('--until', tomorrow, '--google-new-reviews', '8', '--google-total', '133'),
+    ).toMatchObject({
+      inInterval: { reviewAsks: 2, googleNewReviews: 8, newReviewsPerAsk: 4 },
+      googleLifetimeTotal: 133,
+    });
+    // One fixed interval ending at midnight 30 days ago holds the asks 59 and 61 days back and the check-ins 45 and 90 days back, not the recent ones.
+    const day = new Date(Date.now() - 30 * 24 * 3_600_000).toISOString().slice(0, 10);
+    const earlier = await report('--until', day);
+    expect(earlier.interval.to).toBe(`${day}T00:00:00.000Z`);
+    expect(earlier.inInterval).toMatchObject({ checkIns: 2, reviewAsks: 2 });
+    expect(await settings()).toEqual(before);
+    expect(await events()).toEqual(eventsBefore);
+    await set('aftercare.google_place_id', 'ChIJQa8rVwLBeUgRpMFt67kxqHE');
+    await set(
+      'aftercare.review_url',
+      'https://search.google.com/local/writereview?placeid=ChIJQa8rVwLBeUgRpMFt67kxqHE',
+    );
+    expect(await report()).toMatchObject({
+      recognizedAsProfileWriteReviewAddress: true,
+      profileWriteReviewAddress:
+        'https://search.google.com/local/writereview?placeid=ChIJQa8rVwLBeUgRpMFt67kxqHE',
+    });
+  });
+
+  it('refuses a place id that is not one, and a bad --until', async () => {
+    await expect(
+      operate([
+        'setting-set',
+        ...business,
+        '--key',
+        'aftercare.google_place_id',
+        '--value',
+        'Handy',
+        '--confirm',
+      ]),
+    ).rejects.toThrow(/place id/);
+    await expect(operate(['review-ask-report', ...business, '--until', '2027-02-30'])).rejects.toThrow(
+      /--until is a day/,
+    );
+    for (const counted of [
+      ['--google-new-reviews', '8'],
+      ['--google-total', '133'],
+    ])
+      await expect(operate(['review-ask-report', ...business, ...counted]), counted[0]).rejects.toThrow(
+        /need an explicit --until/,
+      );
   });
 });
 
