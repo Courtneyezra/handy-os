@@ -1,8 +1,9 @@
 import { appendEvent, schema, withBusiness, type Database } from '@handy-os/db';
-import { ensureBusiness, openDatabase } from '@handy-os/db/production';
+import { ensureBusiness, openDatabase, type ProductionHandle } from '@handy-os/db/production';
 import {
   JOB_CATEGORIES,
   loadProductionConfig,
+  publicMessage,
   reportAndExit,
   systemActor,
   type ProductionConfig,
@@ -75,9 +76,11 @@ export async function seedStaging(
   config: ProductionConfig,
   subjects: Record<string, string | undefined>,
   now: Date = new Date(),
+  onStep: (step: string) => void = () => undefined,
 ): Promise<void> {
   if (!config.staging) throw new Error('demo seed requires validated staging configuration');
   const handymanPhone = testHandymanPhone(config, subjects);
+  onStep('business');
   await ensureBusiness(db, {
     id: config.businessId,
     slug: config.businessSlug,
@@ -87,6 +90,7 @@ export async function seedStaging(
   await withBusiness(db, { businessId: config.businessId }, async (scope) => {
     const by = systemActor('staging-seed');
     for (const [id, role] of demos) {
+      onStep(`${role} party`);
       const [existing] = await scope.tx
         .select()
         .from(schema.parties)
@@ -108,17 +112,22 @@ export async function seedStaging(
           partyId: id,
         });
       }
+      onStep(`${role} role`);
       await assignRole(scope, { partyId: id, role, by });
       const subject = subjects[`STAGING_CLERK_${role.toUpperCase()}_SUBJECT`];
-      if (subject && role !== 'customer')
+      if (subject && role !== 'customer') {
+        onStep(`${role} login`);
         await linkLogin(scope, { partyId: id, provider: 'clerk', subject, by });
+      }
       if (role === 'contractor' && handymanPhone) {
+        onStep('handyman phone');
         const holder = await findPartyByAddress(scope, handymanPhone);
         if (holder && holder.partyId !== id)
           throw new Error("STAGING_TEST_HANDYMAN_PHONE is already another party's number");
         if (!holder) await addIdentifier(scope, { partyId: id, address: handymanPhone, source: 'staff', by });
       }
       if (role === 'contractor') {
+        onStep('handyman profile');
         const [profile] = await scope.tx
           .select()
           .from(schema.contractorProfiles)
@@ -146,6 +155,7 @@ export async function seedStaging(
             rating: profile?.rating ?? null,
             by,
           });
+        onStep('handyman weekdays');
         const days = await scope.tx
           .select({ dayOfWeek: schema.availabilityPatterns.dayOfWeek })
           .from(schema.availabilityPatterns)
@@ -167,6 +177,7 @@ export async function seedStaging(
             by,
           });
         }
+        onStep('handyman vetting');
         // Handy's prices go to a customer only for a handyman Ben has vetted. Only one with neither an
         // approval nor an insurance date is vetted here; what Ben has set stays.
         const [vetted] = await scope.tx
@@ -192,26 +203,149 @@ export async function seedStaging(
             },
             now,
           );
+        onStep('on-call nights');
         for (let ahead = 0; ahead < DEMO_ON_CALL_NIGHTS; ahead++)
           await setOnCallNight(scope, { partyId: id, night: addDays(ukDay(now), ahead), by }, now);
       }
     }
     // A night make-safe visit is priced at the business's emergency rate, so one must be set; a rate
     // the business has already set stays.
+    onStep('emergency rate');
     if (!(await loadEmergencyRate(scope)))
       await setQuotingSetting(scope, 'quoting.emergency_rate', DEMO_EMERGENCY_RATE, by, 'staging demo rate');
   });
 }
 
-export async function runStagingSeed(): Promise<void> {
-  const config = loadProductionConfig(process.env);
+/**
+ * How long the deployed seed waits for a database connection, and for any one lock, before it gives
+ * up. Railway ends the whole pre-deploy (migrate, bootstrap, then this seed) at 300 s; a seed with
+ * nothing in its way is done in seconds.
+ */
+export const SEED_WAIT_MS = 30_000;
+
+/** The seed's sessions' `application_name`, by which its probe finds them waiting. */
+const SEED_SESSION = 'handy-os:staging-seed';
+
+/**
+ * Who holds what the seed waits for. It reads state, not words: no query text, no address, no
+ * user. `state` and `xact_start` read null for a session of another login unless this login may
+ * read all statistics.
+ */
+const BLOCKERS = `
+  select blocker.state, extract(epoch from now() - blocker.xact_start)::int as age_s, blocker.application_name
+  from pg_stat_activity waiting
+  cross join lateral unnest(pg_blocking_pids(waiting.pid)) as held(pid)
+  join pg_stat_activity blocker on blocker.pid = held.pid
+  where waiting.application_name = $1 and waiting.pid <> pg_backend_pid() and waiting.wait_event_type = 'Lock'`;
+
+type Blocker = {
+  state: string | null;
+  age_s: number | null;
+  application_name: string;
+};
+
+/**
+ * Reads, every `everyMs`, who blocks the seed's sessions, keeping the last it saw. PostgreSQL
+ * cancels a lock wait at `lock_timeout` without naming the holder, so the holder is caught while the
+ * wait lasts. A tick skips while a read is still out, so reads on a connection that does not answer
+ * do not pile up behind each other for `stop` to wait out.
+ */
+function watchBlockers(pool: ProductionHandle['pool'], everyMs: number) {
+  let seen: Blocker[] = [];
+  let unread: string | undefined;
+  let reading: Promise<void> | undefined;
+  const timer = setInterval(() => {
+    reading ??= pool
+      .query<Blocker>(BLOCKERS, [SEED_SESSION])
+      .then(
+        ({ rows }) => {
+          if (rows.length) seen = rows;
+        },
+        (error: unknown) => {
+          unread = publicMessage(error);
+        },
+      )
+      .finally(() => {
+        reading = undefined;
+      });
+  }, everyMs);
+  return {
+    describe(): string {
+      if (!seen.length)
+        return unread ? `its holder could not be read (${unread})` : 'its holder was not seen';
+      return seen
+        .map(({ state, age_s, application_name }) => {
+          const age = state === null ? 'unreadable' : age_s === null ? 'none open' : `${age_s} s`;
+          const name = application_name ? `"${application_name}"` : 'unnamed';
+          return `held by a session in state "${state ?? 'unreadable'}", transaction ${age}, application ${name}`;
+        })
+        .join('; ');
+    },
+    async stop(): Promise<void> {
+      clearInterval(timer);
+      await reading;
+    },
+  };
+}
+
+/**
+ * Which wait ran out, if the seed failed because one did. The query layer wraps the driver's error,
+ * so the cause chain is walked. pg gives a connection timeout no code, only these messages: the
+ * pool's when its timer fires, the client's own when its fires first.
+ */
+function waitThatRanOut(error: unknown): 'lock' | 'connection' | null {
+  for (let at = error; at instanceof Error; at = at.cause) {
+    if ((at as Error & { code?: unknown }).code === '55P03') return 'lock';
+    if (/connection timeout|timeout exceeded when trying to connect|^timeout expired$/.test(at.message))
+      return 'connection';
+  }
+  return null;
+}
+
+/**
+ * The seed against the live staging database, giving up on any connection or lock it waits for
+ * longer than `waitMs`. Giving up prints one line naming the step it was on, and for a lock who held
+ * it, and resolves, so the pre-deploy exits 0 and the deploy goes on without the seed: migrate and
+ * bootstrap still gate it. Its transaction is rolled back, and the next deploy seeds again. Any other
+ * failure rejects, which fails the deploy.
+ */
+export async function seedWithinBounds(
+  config: ProductionConfig,
+  env: Record<string, string | undefined>,
+  waitMs: number = SEED_WAIT_MS,
+  now: Date = new Date(),
+): Promise<'seeded' | 'gave_up'> {
   if (!config.staging) throw new Error('demo seed requires staging');
-  const handle = openDatabase(config.databaseUrl);
+  const handle = openDatabase(config.databaseUrl, {
+    connectMs: waitMs,
+    lockMs: waitMs,
+    applicationName: SEED_SESSION,
+  });
+  let step = 'start';
+  // Several reads within one wait, so a holder of the whole wait is seen.
+  const blockers = watchBlockers(handle.pool, Math.ceil(waitMs / 6));
   try {
-    await seedStaging(handle.db, config, process.env);
+    await seedStaging(handle.db, config, env, now, (next) => (step = next));
+    return 'seeded';
+  } catch (error) {
+    const ranOut = waitThatRanOut(error);
+    if (!ranOut) throw error;
+    await blockers.stop();
+    const waited = `${Math.round(waitMs / 1000)} s`;
+    console.log(
+      `staging seed gave up at step "${step}" after waiting ${waited} for ` +
+        (ranOut === 'lock' ? `a lock, ${blockers.describe()}` : 'a database connection') +
+        '; the deploy goes on without it, and the next deploy runs the seed again',
+    );
+    return 'gave_up';
   } finally {
+    await blockers.stop();
     await handle.close();
   }
+}
+
+export async function runStagingSeed(): Promise<void> {
+  await seedWithinBounds(loadProductionConfig(process.env), process.env);
 }
 
 if (process.argv[1]?.endsWith('staging-seed.js')) runStagingSeed().catch(reportAndExit);
