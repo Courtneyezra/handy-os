@@ -65,6 +65,8 @@ afterAll(() => t?.close());
 
 const first = <T>(work: (scope: BusinessScope) => Promise<T>) => withBusiness(t.db, seeded.first, work);
 const admin = () => seeded.first.parties.admin;
+/** The founder, whose sign-in opens the shell the program runs in. */
+const owner = () => seeded.first.parties.owner;
 
 /** The live deps on fakes, with every payment-provider call and every message counted. */
 function liveDeps(payments: FakePaymentProvider = createFakePaymentProvider({ now: () => at })) {
@@ -130,6 +132,21 @@ const jobRow = (jobId: string) =>
     return row;
   });
 
+/** What the program recorded of the refunds and cancels it made on a job. */
+const runsOn = (jobId: string) =>
+  first((scope) =>
+    scope.tx
+      .select({ actor: schema.events.actor, payload: schema.events.payload })
+      .from(schema.events)
+      .where(
+        and(
+          eq(schema.events.businessId, scope.businessId),
+          eq(schema.events.subjectId, jobId),
+          eq(schema.events.type, 'job.money_fix_run'),
+        ),
+      ),
+  );
+
 const eventsOf = (subjectId: string, type: string) =>
   first((scope) =>
     scope.tx
@@ -160,9 +177,23 @@ describe('the money commands’ arguments', () => {
     ],
     [['job-refund', '--job', job, '--amount', '0', '--reason', 'cancelled', '--by', by], /more than nothing/],
     [
-      ['job-refund', '--job', job, '--amount', '20', '--reason', 'goodwill', '--by', by, '--confirm'],
+      [
+        'job-refund',
+        '--job',
+        job,
+        '--amount',
+        '20',
+        '--reason',
+        'goodwill',
+        '--by',
+        by,
+        '--ran-by',
+        by,
+        '--confirm',
+      ],
       /needs --refunded-before/,
     ],
+    [['job-cancel', '--job', job, '--by', by], /needs --ran-by/],
     [
       ['invoice-line-remove', '--job', job, '--line', '3', '--amount', '93', '--by', by, '--confirm'],
       /needs --total-before/,
@@ -234,16 +265,46 @@ describe('the money commands’ arguments', () => {
         'cancelled',
         '--by',
         by,
+        '--ran-by',
+        by,
       ]),
     ).toMatchObject({ amountPence: 78_750 });
   });
 
   it('refuses a decider who cannot make the decision on the desk, before anything is read', async () => {
     const job = await depositPaid();
-    await expect(
-      operate(['job-cancel', ...business, '--job', job.jobId, '--by', seeded.first.parties.contractor]),
-    ).rejects.toThrow(OperatorRefusal);
+    const refused = operate([
+      'job-cancel',
+      ...business,
+      '--job',
+      job.jobId,
+      '--by',
+      seeded.first.parties.contractor,
+      '--ran-by',
+      owner(),
+    ]);
+    await expect(refused).rejects.toThrow(OperatorRefusal);
+    await expect(refused).rejects.toThrow(/--by is not a staff member/);
     expect((await jobRow(job.jobId))?.stage).toBe('accepted');
+  });
+
+  it('refuses a runner who is not staff of this business, before anything is read', async () => {
+    const job = await depositPaid();
+    await expect(
+      operate([
+        'job-cancel',
+        ...business,
+        '--job',
+        job.jobId,
+        '--by',
+        admin(),
+        '--ran-by',
+        seeded.first.parties.customer,
+        '--confirm',
+      ]),
+    ).rejects.toThrow(/--ran-by is not a staff member/);
+    expect((await jobRow(job.jobId))?.stage).toBe('accepted');
+    expect(await runsOn(job.jobId)).toEqual([]);
   });
 });
 
@@ -398,18 +459,29 @@ describe('job-refund', () => {
       'goodwill',
       '--by',
       admin(),
+      '--ran-by',
+      owner(),
     ];
     expect((await preview(args)).text).toContain('add --confirm --refunded-before 0.00');
     expect(await first((scope) => paidAndNotRefunded(scope, job.jobId))).toBe(job.deposit);
+    expect(await runsOn(job.jobId)).toEqual([]);
 
     const confirmed = [...args, '--confirm', '--refunded-before', '0.00'];
     const { deps, outside } = liveDeps();
     expect((await operate(confirmed, deps)).code).toBe(0);
     expect(await first((scope) => paidAndNotRefunded(scope, job.jobId))).toBe(job.deposit - 2000);
+    const made = [
+      {
+        actor: 'system:operator-tool',
+        payload: { command: 'job-refund', decidedBy: admin(), ranBy: owner(), amountPence: 2000 },
+      },
+    ];
+    expect(await runsOn(job.jobId)).toEqual(made);
 
     await expect(operate(confirmed, deps)).rejects.toThrow(/£20.00 has been refunded on this job/);
     expect(outside().provider).toEqual(['refundPayment']);
     expect(await first((scope) => paidAndNotRefunded(scope, job.jobId))).toBe(job.deposit - 2000);
+    expect(await runsOn(job.jobId)).toEqual(made);
   });
 
   it('answers 1 and keeps the card when the provider does not confirm it', async () => {
@@ -417,41 +489,55 @@ describe('job-refund', () => {
     const failing = createFakePaymentProvider({ now: () => at });
     failing.failRefunds('insufficient_funds');
     const { deps } = liveDeps(failing);
-    const done = await operate(
-      [
-        'job-refund',
-        ...business,
-        '--job',
-        job.jobId,
-        '--amount',
-        '20',
-        '--reason',
-        'goodwill',
-        '--by',
-        admin(),
-        '--confirm',
-        '--refunded-before',
-        '0',
-      ],
-      deps,
-    );
+    const args = [
+      'job-refund',
+      ...business,
+      '--job',
+      job.jobId,
+      '--amount',
+      '20',
+      '--reason',
+      'goodwill',
+      '--by',
+      admin(),
+      '--ran-by',
+      owner(),
+      '--confirm',
+      '--refunded-before',
+      '0',
+    ];
+    const done = await operate(args, deps);
     expect(done.code).toBe(1);
     expect(done.text).toContain('stays on Ben');
     expect(await first((scope) => paidAndNotRefunded(scope, job.jobId))).toBe(job.deposit);
+    // Recorded before the provider was asked, so a refund it refused is on record as asked for.
+    const asked = [{ command: 'job-refund', decidedBy: admin(), ranBy: owner(), amountPence: 2000 }];
+    expect((await runsOn(job.jobId)).map((run) => run.payload)).toEqual(asked);
+
+    // Tried again by the same people with the same figures: the one record stands.
+    expect((await operate(args, deps)).code).toBe(1);
+    expect((await runsOn(job.jobId)).map((run) => run.payload)).toEqual(asked);
   });
 });
 
 describe('job-cancel', () => {
   it('previews, then cancels and refunds what was paid', async () => {
     const job = await depositPaid();
-    const args = ['job-cancel', ...business, '--job', job.jobId, '--by', admin()];
+    const args = ['job-cancel', ...business, '--job', job.jobId, '--by', admin(), '--ran-by', owner()];
     await preview(args);
     expect((await jobRow(job.jobId))?.stage).toBe('accepted');
+    expect(await runsOn(job.jobId)).toEqual([]);
 
     const done = await operate([...args, '--confirm']);
     expect(done.code).toBe(0);
     expect((await jobRow(job.jobId))?.stage).toBe('cancelled');
     expect(await first((scope) => paidAndNotRefunded(scope, job.jobId))).toBe(0);
+    expect(await runsOn(job.jobId)).toEqual([
+      {
+        actor: 'system:operator-tool',
+        payload: { command: 'job-cancel', decidedBy: admin(), ranBy: owner(), amountPence: job.deposit },
+      },
+    ]);
   });
 
   it('cancels, and answers 1 with the refund left on Ben’s list, when the provider does not confirm it', async () => {
@@ -459,7 +545,7 @@ describe('job-cancel', () => {
     const failing = createFakePaymentProvider({ now: () => at });
     failing.failRefunds('insufficient_funds');
     const done = await operate(
-      ['job-cancel', ...business, '--job', job.jobId, '--by', admin(), '--confirm'],
+      ['job-cancel', ...business, '--job', job.jobId, '--by', admin(), '--ran-by', owner(), '--confirm'],
       liveDeps(failing).deps,
     );
     expect(done.code).toBe(1);
