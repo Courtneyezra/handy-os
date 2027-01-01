@@ -29,7 +29,7 @@ import {
   type SeededBusinesses,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { createCaseFile, demoteAction } from '@handy-os/desk';
+import { createCaseFile, demoteAction, raiseRefund } from '@handy-os/desk';
 import { openConversation } from '@handy-os/desk/testing';
 import { addIdentifier, createStubAuthProvider } from '@handy-os/identity';
 import {
@@ -373,7 +373,7 @@ describe('the money skill, matching money that paid for nothing', () => {
     expect((await resolve(card!.id, 'declined')).status).toBe(200);
 
     expect(await placing(jobId)).toEqual([expect.objectContaining({ amountPence: heldPence })]);
-    expect(await pass()).toMatchObject({ matched: 0 });
+    expect(await pass()).toMatchObject({ matched: 0, failed: 0 });
     expect(await placing(jobId)).toHaveLength(1);
     expect(await refunds(jobId)).toEqual([]);
     expect(asked).toEqual([]);
@@ -425,7 +425,28 @@ describe('the money skill, matching money that paid for nothing', () => {
     expect(await refunds(jobId)).toEqual([]);
   });
 
-  it('leaves money on a cancelled job to the Handy Guarantee', async () => {
+  it('leaves money on a job with a refund open with Ben, who is already deciding money there', async () => {
+    const { jobId } = await paidTwice();
+    await inside((scope) =>
+      raiseRefund(scope, {
+        jobId,
+        subjectId: jobId,
+        amountPence: 1500,
+        refundedPence: 0,
+        by: TEST,
+        at: clock,
+      }),
+    );
+
+    expect(await pass()).toMatchObject({ matched: 0, failed: 0 });
+
+    expect(await placing(jobId)).toHaveLength(1);
+    expect(await refunds(jobId)).toEqual([
+      expect.objectContaining({ amountPence: 1500, reason: 'customer_request' }),
+    ]);
+  });
+
+  it('leaves money on a cancelled job with Ben while the Handy Guarantee refund is pending', async () => {
     const { jobId } = await paidTwice();
     refundsPending = true;
     const cancelled = await app.request(`${API}${API_ROUTES.deskCancelJob.path.replace(':jobId', jobId)}`, {
