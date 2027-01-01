@@ -11,9 +11,12 @@ import { showcasePath } from './pages/showcase';
 const BUSINESS = '00000000-0000-4000-8000-0000000000aa';
 
 beforeEach(() => {
+  vi.stubEnv('WEBSITE_PROFILE_URL', 'https://maps.example.invalid/profile');
+  vi.stubEnv('WEBSITE_INSTAGRAM_URL', 'https://www.instagram.com/handymannottingham/');
   vi.stubEnv('WEBSITE_ADDRESS', 'handy.example.invalid');
   vi.stubEnv('SITE_ADDRESS', 'app.handy.example.invalid');
   vi.stubEnv('WEBSITE_BRAND_NAME', 'Handy Example');
+  vi.stubEnv('WEBSITE_STREET_ADDRESS', '1 Example Street, Exampleton, NG1 1AA');
   vi.stubEnv('WEBSITE_MAIN_NUMBER', '+447700900123');
   vi.stubEnv('WEBSITE_BUSINESS_ID', BUSINESS);
 });
@@ -23,6 +26,30 @@ const built = async () => {
   const { buildSite } = await import('./site');
   return buildSite();
 };
+
+type Business = { address: { streetAddress: string; postalCode: string }; sameAs: string[] };
+
+it("states the profile address and links in every page's business data (HAO-725)", async () => {
+  vi.stubEnv('WEBSITE_STREET_ADDRESS', '75 Holden St, Radford, NG7 3QH');
+  const files = await built();
+  const businessOn = (path: string): Business => {
+    const blocks = [
+      ...String(files.get(path)).matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g),
+    ];
+    const all = blocks.flatMap((m) => [JSON.parse(m[1]!)].flat());
+    return all.find((b) => b['@type'] === 'HomeAndConstructionBusiness') as Business;
+  };
+  for (const path of ['index.html', 'nottingham/index.html', 'derby/index.html']) {
+    const business = businessOn(path);
+    expect(business.address.streetAddress, path).toBe('75 Holden St, Radford');
+    expect(business.address.postalCode, path).toBe('NG7 3QH');
+    expect(business.sameAs, path).toEqual([
+      'https://maps.example.invalid/profile',
+      'https://www.instagram.com/handymannottingham/',
+    ]);
+  }
+  expect(String(files.get('index.html'))).not.toContain('aggregateRating');
+});
 
 it('serves the offer page at the new address and at the old one, with the join form', async () => {
   const files = await built();
