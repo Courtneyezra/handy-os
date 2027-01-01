@@ -192,7 +192,7 @@ const quoteWatch = (setup: Partial<CaseSetup> = {}): Trial['quote'] =>
     : null;
 
 /** One lead turn on a case, as the harness runs it. */
-async function playTurn(
+export async function playTurn(
   client: ModelClient,
   leadCase: LeadCase,
   tools: RecordedTools,

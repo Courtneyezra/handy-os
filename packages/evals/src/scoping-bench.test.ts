@@ -61,10 +61,15 @@ describe('the scoping benchmark', () => {
     expect(mixed.find((r) => r.id === 'two-small-jobs-one-visit')?.pending).toBe(false);
   });
 
-  it('records no baseline number: the replay has not run, and a number here would be an estimate', () => {
-    expect(manifest.baseline.status).toBe('missing');
-    expect(Object.values(manifest.baseline.metrics).every((v) => v === null)).toBe(true);
-    expect(Object.keys(manifest.baseline.metrics)).toEqual([
+  it('carries the live replay’s record over every frozen case, with side answers left unread', () => {
+    expect(manifest.baseline).toMatchObject({
+      status: 'recorded',
+      cases: manifest.cases.length,
+      errored: 0,
+      metrics: { sideAnswer: null },
+    });
+    expect(manifest.baseline.metrics).not.toBeNull();
+    expect(Object.keys(manifest.baseline.metrics ?? {})).toEqual([
       'askCount',
       'automaticQuoteFirstShare',
       'scopeCoverage',
