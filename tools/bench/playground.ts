@@ -130,13 +130,20 @@ const TYPES: Record<string, string> = {
   '.ico': 'image/x-icon',
   '.map': 'application/json',
 };
+/** The addresses the real web app answers for a party the desk wrote to. */
+export const APP_PAGE =
+  /^\/(?:quote|pick-a-day|landlord-recap|landlord)\/[^/]+\/?$|^\/my-homes(?:\/[^/]+){0,2}\/?$/;
+
 /**
  * The page the launcher built once, served by the API process itself. Only the page's own paths
  * (`/chat/…`, `/assets/…`) are answered, so no API route is shadowed; null for anything else or for
  * a file that is not under the built folder.
  */
 export function builtPage(dir: string, pathname: string): Response | null {
-  if (!pathname.startsWith('/chat/') && !pathname.startsWith('/assets/')) return null;
+  // A page the desk links to (price, day pick, landlord link, a landlord's own pages) is the real app's, opened on its address.
+  if (APP_PAGE.test(pathname)) pathname = '/index.html';
+  if (!pathname.startsWith('/chat/') && !pathname.startsWith('/assets/') && pathname !== '/index.html')
+    return null;
   const root = resolve(dir);
   const file = resolve(root, `.${pathname.endsWith('/') ? `${pathname}index.html` : pathname}`);
   if (!file.startsWith(`${root}${sep}`) || !existsSync(file) || !statSync(file).isFile()) return null;
