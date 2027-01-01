@@ -513,8 +513,22 @@ export function createStripePaymentProvider(options: {
         }
         if (reference.startsWith('plink_')) {
           const current = await linkPayment(reference);
-          if (current.status !== 'pending') return current;
-          await stripe.paymentLinks.update(reference, { active: false });
+          if (current.status === 'succeeded' || current.status === 'failed') return current;
+          if (current.status === 'pending') await stripe.paymentLinks.update(reference, { active: false });
+          // A deactivated link opens no new checkout, but one the customer opened before could still
+          // be paid: expire each, so a withdrawn link takes no money. A link found deactivated has
+          // them expired too, in case a withdrawal stopped half way. One paid meanwhile reads as paid.
+          for await (const open of stripe.checkout.sessions.list({
+            payment_link: reference,
+            status: 'open',
+            limit: 100,
+          })) {
+            try {
+              await stripe.checkout.sessions.expire(open.id);
+            } catch (error) {
+              if (!(error instanceof Stripe.errors.StripeInvalidRequestError)) throw error;
+            }
+          }
           return linkPayment(reference);
         }
         const session = await retrieve(reference);

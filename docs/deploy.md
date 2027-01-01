@@ -509,7 +509,8 @@ node /app/dist/operator.js <command> --business "$HANDY_BUSINESS_ID" [options]
 - Each change goes through the service that owns it, with its event, and each setting through its
   owner's checked setter and the one settings writer, so it is in the setting's history. No command
   writes SQL. The program is not signed in as anyone, so the history shows `system:operator-tool`,
-  never a person.
+  never a person. The [money commands](#money-fixes) are the exception: each carries out a named
+  staff member's decision (`--by`) and is recorded under them.
 - Exit codes: 0 done or previewed, 1 a failure, 2 a refusal (nothing changed), 3 the preflight found
   unresolved turns.
 
@@ -525,11 +526,46 @@ node /app/dist/operator.js <command> --business "$HANDY_BUSINESS_ID" [options]
 | `lines-refile`          | `--decisions <file>`, optional `--limit <n>`. The preview reads each moved-over quote line still unfiled with the quote model, files it to one category and every sub-category its words name (across trades), saves its decisions to the file and changes nothing. `--confirm` applies exactly that file with no model call. Sets no price, time or material; one `quote.line_refiled` event per line, and a line is filed once. Lists the gas lines and leaves them as they are; a line the model could not read is left for the next preview, and the run exits 1.               |
 | `visit-move`            | `--job <id>`, `--handyman <party id>`, `--day <YYYY-MM-DD>`, optional `--slot am`, `pm` or `full_day`, optional `--tell-customer`. Moves a paid visit to that day and gives it to the handyman as already accepted, for a reschedule agreed outside the app: the diary is not asked whether it fits, so today and beside a full-day job are allowed. A visit of several days can change handyman but not move. The handyman who held it is released with no penalty. The customer is told nothing now unless `--tell-customer`; the day-before reminder still goes for a later day. |
 | `offline-job`           | `--handyman`, `--customer`, `--address "street, town, postcode"`, `--work`, `--day`, `--slot`, `--minutes`, optional `--phone`. Books a job agreed outside the app for the handyman, with no quote, price or invoice. Nothing is sent to the customer: the phone is kept as an access note on the address, not as a way to message them.                                                                                                                                                                                                                                            |
+| `balance-present`       | `--job`, `--by <party id>`. Presents the balance of a job whose handyman and customer never confirmed it finished, on the named staff member's word that the work is done: the job moves to done, Stripe is asked for the balance and the invoice goes to the customer. See [Money fixes](#money-fixes).                                                                                                                                                                                                                                                                            |
+| `invoice-line-remove`   | `--job`, `--line <n>`, `--amount <pounds>`, `--by`; with `--confirm`, also `--total-before <pounds>` as the preview printed it. Takes line n off the job's invoice before its balance is presented; `--amount` must be what that line charges.                                                                                                                                                                                                                                                                                                                                      |
+| `job-refund`            | `--job`, `--amount <pounds>`, `--reason`, `--by`; with `--confirm`, also `--refunded-before <pounds>` as the preview printed it. Refunds money the job received through Stripe, and posts only what Stripe confirms.                                                                                                                                                                                                                                                                                                                                                                |
+| `job-cancel`            | `--job`, `--by`. The desk's cancel: the job off, its day and handyman released and told, the customer told, and what they paid refunded through Stripe.                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `invoice-void`          | `--invoice <invoice id>`, `--by`. Voids an unpaid balance carried over from the old app, withdrawing its pay link at Stripe first, and reverses its opening entry.                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `setting-set`           | `--key`, `--value`. Writes one of the settings below.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `vat-registration`      | `--number <VAT number>` or `--not-registered`. Records the business's VAT registration; this is what starts VAT being charged.                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | `legal-entity`          | `--name "<registered name>"` or `--clear`. Records the business's legal entity: the registered name its invoices, statements and privacy notice give behind the trading name.                                                                                                                                                                                                                                                                                                                                                                                                       |
 | `sender-retire`         | `--channels` with any of `whatsapp,sms,call,email`. Retires the business's sender on each. See [Changing a sender](#changing-a-sender).                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | `attribution-preflight` | Read-only, no `--confirm`. Prints the [cutover's inventory](cutover.md#one-time-inbound-currentness-cutover-before-real-traffic) of unattributed inbound turns as JSON; exits 3 if any.                                                                                                                                                                                                                                                                                                                                                                                             |
+
+### Money fixes
+
+The five money commands put right a job's money where the desk cannot: a job no handyman closed in
+the app, or a balance carried over from the old app. Each carries out the decision of the staff
+member named by `--by` (their party id), who must hold `approvals.decide` (an owner, admin or
+operator); the change is recorded under that person, through the same services the desk uses. A
+preview asks Stripe nothing and sends nothing. `balance-present`, `job-refund`, `job-cancel` and
+`invoice-void` read Stripe's and the channels' keys from the API's variables, and are refused where
+one is missing.
+
+- `balance-present` stands the person's word in for the completion check: no after photo and no
+  sign-offs are asked for, and `invoice.completion_vouched` records who vouched. Its preview names
+  any cards open on Ben's list that would otherwise hold the job. The handyman's payout still needs
+  completion photos, so it is approved by hand.
+- `invoice-line-remove` changes only the invoice: the accepted quote and the handyman's agreed pay
+  stay as they were. It is refused once the balance is presented (the customer holds a pay link for
+  the whole of it), for the last line, and where what is left would be less than the customer paid.
+  A confirmed run names the total its preview printed (`--total-before`), so running it again takes
+  nothing else off.
+- `balance-present` run again once the balance is presented hands its invoice to the outbound gate
+  again, which sends only what never went: the way to finish a run that stopped before sending.
+- `job-refund` and `job-cancel` refund through Stripe and post only what it confirms. A refund Stripe
+  does not confirm (one already made in Stripe's own dashboard, say) stays on Ben's list as a refund
+  card, and the command exits 1. A confirmed `job-refund` names what its preview printed as refunded
+  before (`--refunded-before`), so running it again after it went through is refused, not paid twice.
+- `invoice-void` is refused for an invoice Handy OS issued and for one with any payment against it,
+  before its pay link is touched. Withdrawing the link deactivates it and expires any checkout the
+  customer had already opened from it. If the customer paid first, nothing is voided: the payment is
+  recorded when Stripe reports it.
 
 ### First staff
 

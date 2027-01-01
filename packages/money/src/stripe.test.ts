@@ -87,6 +87,65 @@ describe('Stripe provider (no network)', () => {
     expect(create.mock.calls[1]![0]).not.toHaveProperty('cancel_url');
   });
 
+  // Intent: docs/deploy.md, "Money fixes": a carried-over balance is voided only once its pay link
+  // can take no more money, including through a checkout the customer opened from it before.
+  describe('withdrawing a balance link', () => {
+    const link = {
+      id: 'plink_invented',
+      url: 'https://buy.example.invalid',
+      active: true,
+      metadata: { amountPence: '12000' },
+    };
+    const opened = { ...session, id: 'cs_opened', payment_link: link.id };
+    const paid = {
+      ...opened,
+      status: 'complete',
+      payment_status: 'paid',
+      payment_intent: { latest_charge: { created: now.getTime() / 1000 } },
+    };
+    /** The link's checkouts as Stripe lists them, by status. */
+    const listing = (sdk: Stripe, byStatus: () => Partial<Record<'open' | 'complete', object[]>>) => {
+      sdk.checkout.sessions.list = vi.fn().mockImplementation((query: { status: 'open' | 'complete' }) => ({
+        async *[Symbol.asyncIterator]() {
+          yield* byStatus()[query.status] ?? [];
+        },
+      })) as never;
+    };
+
+    it('deactivates the link and expires the checkouts already opened from it', async () => {
+      const { provider, sdk, expire } = setup();
+      sdk.paymentLinks.retrieve = vi
+        .fn()
+        .mockResolvedValueOnce(link)
+        .mockResolvedValue({ ...link, active: false });
+      sdk.paymentLinks.update = vi.fn().mockResolvedValue({ ...link, active: false });
+      listing(sdk, () => ({ open: [opened] }));
+      expect(await provider.cancelPayment(link.id)).toMatchObject({
+        reference: link.id,
+        status: 'cancelled',
+      });
+      expect(sdk.paymentLinks.update).toHaveBeenCalledWith(link.id, { active: false });
+      expect(expire).toHaveBeenCalledWith('cs_opened');
+    });
+
+    it('answers paid when the customer pays an opened checkout before it expires', async () => {
+      const { provider, sdk, expire, retrieve } = setup();
+      sdk.paymentLinks.retrieve = vi.fn().mockResolvedValue(link);
+      sdk.paymentLinks.update = vi.fn().mockResolvedValue({ ...link, active: false });
+      let paidNow = false;
+      listing(sdk, () => (paidNow ? { complete: [paid] } : { open: [opened] }));
+      expire.mockImplementation(async () => {
+        paidNow = true;
+        throw new Stripe.errors.StripeInvalidRequestError({ type: 'invalid_request_error', message: 'paid' });
+      });
+      retrieve.mockResolvedValue(paid);
+      expect(await provider.cancelPayment(link.id)).toMatchObject({
+        reference: link.id,
+        status: 'succeeded',
+      });
+    });
+  });
+
   it('keeps balance links payable after the invoice due date and stops after one payment', async () => {
     const { provider, sdk, retrieve } = setup();
     const link = {

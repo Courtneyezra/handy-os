@@ -2,7 +2,7 @@
  * What the money tests share: a fresh job to charge for, the lines of a small quote, and the steps
  * that take a job to sign-off. Everyone and everything here is invented.
  */
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import {
   DEFAULT_DEPOSIT_PERCENT,
@@ -18,6 +18,7 @@ import type { SeededBusiness } from '@handy-os/db/testing';
 import { completeCardPage, openCardPage, startPlan } from './landlord-plan';
 import { createFakePaymentProvider, type FakePaymentProvider } from './provider';
 import { issueInvoice, recordCustomerPayment, type IssuedInvoice } from './invoices';
+import { credit, debit, postEntry } from './ledger';
 import { paymentTermsOf, type PaymentTerms } from './payment-terms';
 import { setMoneySetting, setVatRegistration } from './settings';
 import { pricedLine } from './vat';
@@ -99,6 +100,69 @@ export async function addCompletionPhoto(scope: BusinessScope, jobId: string): P
     idempotencyKey: `test:document.recorded:${id}`,
     jobId,
   });
+}
+
+/** What a carried-over balance owes: £120. */
+export const CARRIED_OVER_PENCE = 12_000;
+
+/**
+ * An unpaid balance as the cutover import carries one over from the old app (tools/cutover/import.ts):
+ * one zero-VAT line, presented at cutover, recognised by its importer event, and raised on the ledger
+ * against owner equity.
+ */
+export async function carriedOverInvoice(
+  scope: BusinessScope,
+  seeded: SeededBusiness,
+  customerPartyId: string = seeded.parties.customer,
+): Promise<{ jobId: string; invoiceId: string }> {
+  const balance = CARRIED_OVER_PENCE;
+  const cutoverAt = new Date('2026-11-16T09:00:00Z');
+  const jobId = await newJob(scope, { ...seeded, parties: { ...seeded.parties, customer: customerPartyId } });
+  const invoiceId = randomUUID();
+  const [last] = await scope.tx
+    .select({ number: sql<number>`coalesce(max(${schema.invoices.number}), 0)::int` })
+    .from(schema.invoices)
+    .where(eq(schema.invoices.businessId, scope.businessId));
+  await scope.tx.insert(schema.invoices).values({
+    id: invoiceId,
+    businessId: scope.businessId,
+    jobId,
+    customerPartyId,
+    number: (last?.number ?? 0) + 1,
+    lines: [
+      { category: 'general_repairs', kind: 'labour', grossPence: balance, vatRate: 'zero', vatRateBps: 0 },
+    ],
+    paymentOption: 'deposit_then_balance',
+    totalGrossPence: balance,
+    vatPence: 0,
+    dueOnAcceptancePence: 0,
+    cisInScope: false,
+    balanceDueOn: '2026-11-30',
+    balancePresentedAt: cutoverAt,
+  });
+  await appendEvent(scope, {
+    type: 'invoice.issued',
+    actor: TEST,
+    subjectId: invoiceId,
+    payload: {
+      jobId,
+      paymentOption: 'deposit_then_balance',
+      totalGrossPence: balance,
+      vatPence: 0,
+      dueOnAcceptancePence: 0,
+      cisInScope: false,
+    },
+    idempotencyKey: `cutover:invoices:${invoiceId}`,
+  });
+  await postEntry(scope, {
+    kind: 'adjustment',
+    jobId,
+    occurredAt: cutoverAt,
+    by: TEST,
+    idempotencyKey: `cutover:opening:${invoiceId}`,
+    postings: [debit('accounts_receivable', balance), credit('owner_equity', balance)],
+  });
+  return { jobId, invoiceId };
 }
 
 /** Put the business on a VAT footing: unregistered, standard accounting, or the Flat Rate Scheme at 9.5%. */

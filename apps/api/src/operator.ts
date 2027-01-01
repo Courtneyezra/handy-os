@@ -7,9 +7,24 @@ import { modelLayer } from '@handy-os/agents';
 import { loadProductionConfig, reportAndExit } from '@handy-os/contracts';
 import { postcodeLocations } from '@handy-os/desk';
 import { openDatabase } from '@handy-os/db/production';
-import { s3ObjectStore } from '@handy-os/money';
+import { documentStoreFromObjectStore, s3ObjectStore } from '@handy-os/money';
 import { readFile, writeFile } from 'node:fs/promises';
-import { OperatorRefusal, parseOperatorArgs, runOperator } from './operator-commands';
+import { liveChannels, livePayments } from './live-deps';
+import { OperatorRefusal, parseOperatorArgs, runOperator, type OperatorDeps } from './operator-commands';
+
+/** The money commands' live deps: the commands that only read or write rows get none. */
+function moneyDeps(config: ReturnType<typeof loadProductionConfig>): OperatorDeps {
+  const payments = livePayments(config);
+  return {
+    ...(payments ? { payments } : {}),
+    notices: { providers: liveChannels(config) },
+    invoicePdf: {
+      documents: documentStoreFromObjectStore(s3ObjectStore(config.objectStorage)),
+      publicBaseUrl: config.publicBaseUrl,
+    },
+    webBaseUrl: config.webBaseUrl,
+  };
+}
 
 async function main(): Promise<number> {
   const request = parseOperatorArgs(process.argv.slice(2));
@@ -35,7 +50,12 @@ async function main(): Promise<number> {
             }
           : request.command === 'feed-seed'
             ? { readFile: (path) => readFile(path, 'utf8') }
-            : {},
+            : request.command === 'balance-present' ||
+                request.command === 'job-refund' ||
+                request.command === 'job-cancel' ||
+                request.command === 'invoice-void'
+              ? moneyDeps(config)
+              : {},
     );
   } finally {
     await handle.close();

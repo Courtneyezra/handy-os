@@ -80,9 +80,11 @@ import {
 } from './invoice-pdf';
 import { readMoneySetting } from './settings';
 import { invoiceBalance, recordCustomerPayment, type RecordedPayment } from './invoices';
+import { lockJobMoney } from './job-lock';
+import { accountBalance, credit, debit, postEntry } from './ledger';
 import { formatPounds } from './pence';
 import { approvePayout, type ApprovePayout, type ApprovedPayout } from './payouts';
-import type { PaymentProvider, ProviderPayment } from './provider';
+import type { PaymentProvider, ProviderPayment, ProviderStatus } from './provider';
 import { jobStatementFor, loadIssuer } from './statements';
 
 const { documents, invoices, jobs, parties, properties, senderIdentities } = schema;
@@ -413,7 +415,12 @@ export async function loadInvoicePdf(
   return (await store.get(storageKey))?.bytes ?? null;
 }
 
-async function completableInvoice(scope: BusinessScope, jobId: string) {
+/**
+ * The job and its live invoice, locked, once the balance may be presented. `vouched` is a person's
+ * word that the work is done, which stands in for the completion check: the photos, both sign-offs
+ * and the cards that hold the invoice are not asked for.
+ */
+async function completableInvoice(scope: BusinessScope, jobId: string, vouched = false) {
   const [job] = await scope.tx
     .select()
     .from(jobs)
@@ -425,28 +432,7 @@ async function completableInvoice(scope: BusinessScope, jobId: string) {
   }
   if (!job.propertyId) throw new JobHasNoPropertyError(job.id);
   if (!(await serviceAddressOf(scope, job.id))) throw new ServiceAddressRequiredError(job.id);
-
-  const [photos] = await scope.tx
-    .select({ id: documents.id })
-    .from(documents)
-    .where(
-      and(
-        eq(documents.businessId, scope.businessId),
-        eq(documents.jobId, job.id),
-        eq(documents.kind, 'after'),
-      ),
-    )
-    .limit(1);
-  if (!photos) throw new NoCompletionPhotoError(job.id);
-  const [completion] = await scope.tx
-    .select()
-    .from(schema.jobCompletions)
-    .where(
-      and(eq(schema.jobCompletions.businessId, scope.businessId), eq(schema.jobCompletions.jobId, job.id)),
-    );
-  if (completion?.validationStatus !== 'passed' || !completion.customerSignedAt)
-    throw new MoneyRuleError('both completion sign-offs and validation are required before invoicing');
-  if (await holdingExceptions(scope, job.id)) throw new MoneyRuleError('completion has open exceptions');
+  if (!vouched) await requireCompletion(scope, job.id);
 
   const [invoice] = await scope.tx
     .select()
@@ -459,12 +445,49 @@ async function completableInvoice(scope: BusinessScope, jobId: string) {
   return { job, invoice, propertyId: job.propertyId };
 }
 
+async function requireCompletion(scope: BusinessScope, jobId: string): Promise<void> {
+  const [photos] = await scope.tx
+    .select({ id: documents.id })
+    .from(documents)
+    .where(
+      and(
+        eq(documents.businessId, scope.businessId),
+        eq(documents.jobId, jobId),
+        eq(documents.kind, 'after'),
+      ),
+    )
+    .limit(1);
+  if (!photos) throw new NoCompletionPhotoError(jobId);
+  const [completion] = await scope.tx
+    .select()
+    .from(schema.jobCompletions)
+    .where(
+      and(eq(schema.jobCompletions.businessId, scope.businessId), eq(schema.jobCompletions.jobId, jobId)),
+    );
+  if (completion?.validationStatus !== 'passed' || !completion.customerSignedAt)
+    throw new MoneyRuleError('both completion sign-offs and validation are required before invoicing');
+  if (await holdingExceptions(scope, jobId)) throw new MoneyRuleError('completion has open exceptions');
+}
+
+/**
+ * The balance invoice a job would present, read under the same rules `completeJob` applies, so what
+ * it refuses is refused here first. Asks no provider and writes nothing.
+ */
+export async function balanceToPresent(
+  scope: BusinessScope,
+  input: { jobId: string; vouched?: boolean },
+): Promise<BalanceInvoiceView & { stage: JobStage }> {
+  const { job, invoice } = await completableInvoice(scope, input.jobId, input.vouched);
+  return { ...(await balanceInvoice(scope, invoice.id)), stage: job.stage };
+}
+
 /** The balance the provider must be asked for before the job is presented, or null when none is. */
 async function balanceToRequest(
   scope: BusinessScope,
   jobId: string,
+  vouched?: boolean,
 ): Promise<{ invoiceId: string; jobId: string; amountPence: number } | null> {
-  const { job, invoice } = await completableInvoice(scope, jobId);
+  const { job, invoice } = await completableInvoice(scope, jobId, vouched);
   if (invoice.balancePresentedAt) return null;
   const { balancePence } = await balanceInvoice(scope, invoice.id);
   return balancePence > 0 ? { invoiceId: invoice.id, jobId: job.id, amountPence: balancePence } : null;
@@ -472,12 +495,12 @@ async function balanceToRequest(
 
 async function presentBalance(
   scope: BusinessScope,
-  input: { jobId: string; by: Actor },
+  input: PresentInput,
   requested: { provider: string; amountPence: number; payment: ProviderPayment | null },
   pdfDelivery: InvoicePdfDelivery,
   at: Date,
 ): Promise<PresentedBalance> {
-  const { job, invoice, propertyId } = await completableInvoice(scope, input.jobId);
+  const { job, invoice, propertyId } = await completableInvoice(scope, input.jobId, input.vouched);
 
   if (isReady(job.stage)) {
     await transitionJobStage(scope, {
@@ -560,6 +583,17 @@ async function presentBalance(
       jobId: job.id,
       partyId: invoice.customerPartyId,
     });
+    if (input.vouched)
+      await appendEvent(scope, {
+        type: 'invoice.completion_vouched',
+        actor: input.by,
+        subjectId: invoice.id,
+        payload: { jobId: job.id },
+        idempotencyKey: `invoice.completion_vouched:${invoice.id}`,
+        occurredAt: at,
+        jobId: job.id,
+        partyId: invoice.customerPartyId,
+      });
     if (view.balancePence > 0) {
       for (const step of INVOICE_REMINDER_STEPS) {
         await enqueueJob(
@@ -602,6 +636,16 @@ async function presentBalance(
   };
 }
 
+export interface PresentInput {
+  jobId: string;
+  by: Actor;
+  /**
+   * The person in `by` vouches that the work is done, in place of the completion check. Recorded as
+   * `invoice.completion_vouched` with the presentation.
+   */
+  vouched?: boolean;
+}
+
 /**
  * Finish the work: move the job to done, present the balance, and hand the invoice to the customer.
  * The send happens after the presentation has committed. Doing it again changes nothing and sends
@@ -610,7 +654,7 @@ async function presentBalance(
 export async function completeJob(
   db: Database,
   context: BusinessContext,
-  input: { jobId: string; by: Actor },
+  input: PresentInput,
   deps: {
     provider: PaymentProvider;
     pdf: InvoicePdfDelivery;
@@ -621,7 +665,11 @@ export async function completeJob(
   },
 ): Promise<PresentedBalance> {
   const at = deps.at ?? new Date();
-  const asking = await withBusiness(db, context, (scope) => balanceToRequest(scope, input.jobId));
+  if (input.vouched && !input.by.startsWith('party:'))
+    throw new MoneyRuleError('only a person can vouch that the work is done');
+  const asking = await withBusiness(db, context, (scope) =>
+    balanceToRequest(scope, input.jobId, input.vouched),
+  );
   const payment = asking
     ? await requestBalancePayment(deps.provider, context, { ...asking, returnUrl: deps.returnUrl })
     : null;
@@ -677,6 +725,98 @@ export async function openingInvoiceIds(
 
 const isOpeningInvoice = async (scope: BusinessScope, invoiceId: string) =>
   (await openingInvoiceIds(scope, [invoiceId])).has(invoiceId);
+
+export interface VoidedOpeningInvoice {
+  invoiceId: string;
+  jobId: string;
+  number: number;
+  /** What stopped being owed. */
+  balancePence: number;
+  /** False when it was void already, and nothing was written. */
+  voided: boolean;
+}
+
+export interface VoidOpeningInvoice {
+  invoiceId: string;
+  by: Actor;
+  at: Date;
+  /**
+   * The provider's answer when asked to withdraw the invoice's pay link (`cancelPayment` on its
+   * `balanceProviderReference`). Needed when a link was requested, so a void never leaves the customer
+   * a link they could still pay.
+   */
+  withdrawn?: { reference: string; status: ProviderStatus };
+}
+
+/**
+ * A person decides nobody owes a balance carried over from the old app: its deposit was refunded, or
+ * it was a test. The invoice becomes void, so it leaves the operator's list and its reminders send
+ * nothing, and its opening entry is reversed, so the receivable and the owner equity it raised are
+ * gone. Refused, writing nothing, for an invoice Handy OS issued itself, one with any payment against
+ * it (reconciled by hand), and one whose pay link the provider has not withdrawn.
+ */
+export async function voidOpeningInvoice(
+  scope: BusinessScope,
+  input: VoidOpeningInvoice,
+): Promise<VoidedOpeningInvoice> {
+  const [found] = await scope.tx
+    .select({ jobId: invoices.jobId })
+    .from(invoices)
+    .where(and(eq(invoices.businessId, scope.businessId), eq(invoices.id, input.invoiceId)));
+  if (!found) throw new NotFoundError('invoice', input.invoiceId);
+  await lockJobMoney(scope, found.jobId);
+  const [invoice] = await scope.tx
+    .select()
+    .from(invoices)
+    .where(and(eq(invoices.businessId, scope.businessId), eq(invoices.id, input.invoiceId)))
+    .for('update');
+  if (!invoice) throw new NotFoundError('invoice', input.invoiceId);
+  const answer = { invoiceId: invoice.id, jobId: invoice.jobId, number: invoice.number };
+  if (!(await isOpeningInvoice(scope, invoice.id)))
+    throw new MoneyRuleError('only a balance carried over from the old app is voided here');
+  if (invoice.status === 'void') return { ...answer, balancePence: 0, voided: false };
+  const { paidPence } = await invoiceBalance(scope, invoice.id);
+  if (paidPence > 0 || invoice.status !== 'open')
+    throw new MoneyRuleError('this invoice has payments against it: reconcile it by hand');
+  const link = invoice.balanceProviderReference;
+  const withdrawn =
+    input.withdrawn?.reference === link &&
+    (input.withdrawn.status === 'cancelled' || input.withdrawn.status === 'failed');
+  if (link && !withdrawn)
+    throw new MoneyRuleError(
+      'its pay link is out with the customer, who could still pay it: withdraw it first',
+    );
+  const balancePence = invoice.totalGrossPence;
+  // The import raised exactly this receivable against owner equity; anything less on the job means
+  // the books moved some other way, and a reversal would leave them wrong.
+  if ((await accountBalance(scope, 'accounts_receivable', { jobId: invoice.jobId })) < balancePence)
+    throw new MoneyRuleError(
+      'the ledger holds less receivable for this job than the invoice: reconcile it by hand',
+    );
+  await scope.tx
+    .update(invoices)
+    .set({ status: 'void' })
+    .where(and(eq(invoices.businessId, scope.businessId), eq(invoices.id, invoice.id)));
+  await appendEvent(scope, {
+    type: 'invoice.voided',
+    actor: input.by,
+    subjectId: invoice.id,
+    payload: { jobId: invoice.jobId, balancePence, payLinkWithdrawn: Boolean(link) },
+    idempotencyKey: `invoice.voided:${invoice.id}`,
+    occurredAt: input.at,
+    jobId: invoice.jobId,
+    partyId: invoice.customerPartyId,
+  });
+  await postEntry(scope, {
+    kind: 'adjustment',
+    jobId: invoice.jobId,
+    occurredAt: input.at,
+    by: input.by,
+    idempotencyKey: `invoice.voided:opening:${invoice.id}`,
+    postings: [debit('owner_equity', balancePence), credit('accounts_receivable', balancePence)],
+  });
+  return { ...answer, balancePence, voided: true };
+}
 
 /**
  * When a balance carried across at cutover falls due, counted from the UK day Handy OS records or
