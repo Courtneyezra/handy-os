@@ -1,0 +1,37 @@
+{
+  "id": "quote-bath-screen",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2027-01-01",
+  "category": "bathroom_fitting",
+  "notes": "Invented: bathroom fitting is among the busiest categories of real quoted jobs (quote-categories.json). A customer-supplied bath screen on a tiled wall, sealed with silicone from the catalogue; the two hours are an estimate, not a measurement.",
+  "brief": {
+    "category": "bathroom_fitting",
+    "job_type": "fit customer-supplied bath screen",
+    "wall_type": "tiled",
+    "customer_supplies_part": true
+  },
+  "media_analysis": [],
+  "handyman": {
+    "rate_card_ref": "ratecard:invented-v1",
+    "markup": 0.15
+  },
+  "expected_quote": {
+    "lines": [
+      {
+        "description": "Fit customer-supplied bath screen",
+        "hours": 2,
+        "materials": [],
+        "price_pence": 9000,
+        "price_tolerance": 0.1,
+        "unit": "hour",
+        "quantity": 2,
+        "category": "bathroom_fitting"
+      }
+    ],
+    "total_pence": 9000,
+    "total_tolerance": 0.1,
+    "open_questions_expected": [],
+    "catalogue_items_allowed": ["sku:silicone-sanitary"]
+  }
+}

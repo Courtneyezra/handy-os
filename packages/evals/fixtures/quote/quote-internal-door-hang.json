@@ -1,0 +1,38 @@
+{
+  "id": "quote-internal-door-hang",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2027-01-01",
+  "category": "door_fitting",
+  "notes": "Invented: door fitting is the busiest category of real quoted jobs (quote-categories.json). One customer-supplied standard internal door hung in its existing frame; the two hours are an estimate, not a measurement.",
+  "brief": {
+    "category": "door_fitting",
+    "job_type": "hang one customer-supplied internal door in its existing frame",
+    "door_type": "standard internal, not a fire door",
+    "hardware": "customer supplies the door, hinges and handles",
+    "customer_supplies_part": true
+  },
+  "media_analysis": [],
+  "handyman": {
+    "rate_card_ref": "ratecard:invented-v1",
+    "markup": 0.15
+  },
+  "expected_quote": {
+    "lines": [
+      {
+        "description": "Hang customer-supplied internal door",
+        "hours": 2,
+        "materials": [],
+        "price_pence": 9000,
+        "price_tolerance": 0.1,
+        "unit": "hour",
+        "quantity": 2,
+        "category": "door_fitting"
+      }
+    ],
+    "total_pence": 9000,
+    "total_tolerance": 0.1,
+    "open_questions_expected": [],
+    "catalogue_items_allowed": []
+  }
+}

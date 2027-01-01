@@ -1,0 +1,31 @@
+{
+  "read_on": "2027-01-01",
+  "from": "2026-11-15",
+  "to": "2027-01-01",
+  "source": "Handy OS production, one read-only aggregate query: each quote's newest version, its lines that count (not the spare option of an either-or pair), distinct jobs per line category, so a job with lines in two categories counts in both. Only category names and counts were read.",
+  "jobs": 93,
+  "left_out": "241 old-app quotes moved over on 2 Dec 2026, each written as one line filed other by design, and the other category itself (4 jobs).",
+  "categories": {
+    "door_fitting": 17,
+    "general_fixing": 16,
+    "curtain_blinds": 15,
+    "flat_pack": 12,
+    "plumbing_minor": 12,
+    "tv_mounting": 10,
+    "electrical_minor": 10,
+    "painting": 10,
+    "bathroom_fitting": 8,
+    "shelving": 5,
+    "lock_change": 4,
+    "silicone_sealant": 4,
+    "carpentry": 4,
+    "flooring": 3,
+    "plastering": 3,
+    "furniture_repair": 2,
+    "fencing": 2,
+    "tiling": 2,
+    "garden_maintenance": 1,
+    "garden_buildings": 1,
+    "kitchen_fitting": 1
+  }
+}
