@@ -1557,18 +1557,12 @@ describe('collecting opening invoices', () => {
   });
 
   // HAO-1956: a customer who replied NO REMINDERS refused quote reminders only; what they owe is
-  // chased as ever.
-  it('still sends the invoice reminder after a refusal of quote reminders', async () => {
+  // chased as ever, from the opening notice on.
+  it('sends the opening invoice and its reminder to a customer who had refused quote reminders', async () => {
     const prepared = await opening();
     const invoiceId = prepared.invoice.invoiceId;
-    const { provider } = countingProvider();
+    const { provider, requests } = countingProvider();
     const sent = recording();
-    await requestOpeningBalances(
-      t.db,
-      seeded.first,
-      { invoiceId, by: TEST, dryRun: false },
-      { provider, deliver: sent.deliver, at },
-    );
     let refusal!: { consentId: string };
     await first(async (scope) => {
       refusal = await recordOptOut(scope, {
@@ -1585,6 +1579,19 @@ describe('collecting opening invoices', () => {
       });
     });
     expect(
+      await requestOpeningBalances(
+        t.db,
+        seeded.first,
+        { invoiceId, by: TEST, dryRun: false },
+        { provider, deliver: sent.deliver, at },
+      ),
+    ).toMatchObject([{ outcome: 'linked', channels: ['email', 'whatsapp'] }]);
+    expect(requests()).toBe(1);
+    expect(sent.notices.map((notice) => [notice.kind, notice.channel, notice.sender])).toEqual([
+      ['invoice', 'email', 'system.opening_invoice'],
+      ['invoice', 'whatsapp', 'system.opening_invoice'],
+    ]);
+    expect(
       (await first((scope) => balanceExceptions(scope, new Date(at.getTime() + 7 * DAY)))).find(
         (row) => row.invoiceId === invoiceId,
       )?.reason,
@@ -1597,7 +1604,10 @@ describe('collecting opening invoices', () => {
         { deliver: sent.deliver },
       ),
     ).toMatchObject({ sent: 2, skipped: null });
-    expect(sent.notices.at(-1)?.sender).toBe('system.opening_invoice');
+    expect(sent.notices.slice(2).map((notice) => [notice.kind, notice.channel])).toEqual([
+      ['reminder', 'email'],
+      ['reminder', 'whatsapp'],
+    ]);
     await first((scope) => liftOptOut(scope, { consentId: refusal.consentId, by: TEST }));
   });
 
