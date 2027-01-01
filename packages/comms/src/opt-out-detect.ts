@@ -42,13 +42,6 @@ const COURTESY = new Set(
     .join(' ')
     .split(' '),
 );
-/**
- * A sentence put as a question ("Can you stop the reminders", "Will there be no more reminders", "Do
- * you stop sending reminders"), with or without its question mark. "Do not send reminders" is an
- * instruction, not a question.
- */
-const ASKS =
-  /^(?:(?:hi|hello|hey|ok|okay|so|and|but|please)\s+)*(?:can|could|would|will|wont|do(?!\s+not\b)|does|did|is|are|am|should|shall|may|might|why|how|when|what|where|who|which|have|has)\b/;
 
 const segmentsOf = (text: string | null | undefined): string[] =>
   (text ?? '')
@@ -69,15 +62,15 @@ const courtesy = (segment: string) => segment.split(' ').every((word) => COURTES
 /** A refusing segment with nothing else said in it: "please no more reminders", never "stop reminders and delete my data". */
 const refusesAlone = (segment: string) =>
   refuses(segment) &&
-  !ASKS.test(segment) &&
   courtesy(segment.replace(REFUSES_REMINDERS, ' ').replace(/\s+/g, ' ').trim() || 'please');
 
 /**
  * Whether the message is nothing but a refusal of reminders and courtesies, the only refusal written
- * down without a model's reading. A message that also says or asks anything else, a refusal put as a
- * question included, is read as any other message and no refusal is written from it: a wrong opt-out
- * would be kept on the customer's record. An email's subject is read with its body, so "NO REMINDERS"
- * under "Re: Your quote" or "Delete my data" is read by the model.
+ * down without a model's reading. A message that also says or asks anything else is read as any other
+ * message and no refusal is written from it: a wrong opt-out would be kept on the customer's record.
+ * A question is never a refusal: "Can you stop the reminders" says more than the refusal, and "No
+ * reminders?" is told apart only by its mark. An email's subject is read with its body, so "NO
+ * REMINDERS" under "Re: Your quote" or "Delete my data" is read by the model.
  */
 export function isStandaloneReminderRefusal(message: {
   subject?: string | null;

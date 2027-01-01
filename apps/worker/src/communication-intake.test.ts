@@ -590,6 +590,7 @@ it.each([
   'Will there be no more reminders?',
   'Do you stop sending reminders?',
   'Can I have no reminders',
+  'No more reminders?',
 ])('has the model read the question %j and writes no refusal', async (body) => {
   const source = await inbound('whatsapp', body);
   const client = clientFor('none', 1);
@@ -630,7 +631,10 @@ it('records only the no-calls wish that comes with a refusal of reminders in one
 });
 
 it('has the model read a refusal that sits among other words, and writes no refusal', async () => {
-  const source = await inbound('whatsapp', 'Thanks for the quote. No reminders please. Can you do Friday?');
+  const source = await inbound(
+    'whatsapp',
+    'Thanks for the quote. No reminders please. Friday suits me for the job.',
+  );
   const client = clientFor('none', 1);
   await run(client, { caseRouter: true });
   expect(readByModel(client, 'Friday')).toBe(true);

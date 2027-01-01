@@ -275,6 +275,10 @@ describe('a refusal of reminders', () => {
     'Can I have no reminders?',
     'Can I have no reminders',
     'Could you stop the reminders please',
+    // A refusal's own words, asked: only the question mark tells these apart.
+    'No reminders?',
+    'Stop the reminders?',
+    'Please, no more reminders?',
     // A refusal beside anything else: the rest is for the model to read.
     'No reminders, and delete my data',
     'NO REMINDERS, never call me',
@@ -315,7 +319,7 @@ describe('a refusal of reminders', () => {
     [{ subject: 'Re: Your quote from Handy', body: 'No reminders please.\n\nThanks' }, false],
     [{ subject: 'Delete my data', body: 'No reminders please' }, false],
     [{ subject: 'Re: Your quote', body: 'Thanks, I will book on Friday' }, false],
-    [{ subject: 'Any reminders?', body: 'No reminders' }, false],
+    [{ subject: 'No reminders?', body: 'No reminders' }, false],
   ] as const)('reads %j as a refusal alone: %s', (message, expected) => {
     expect(isStandaloneReminderRefusal(message)).toBe(expected);
   });
