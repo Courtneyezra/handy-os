@@ -384,6 +384,10 @@ Existing human-controlled threads are backfilled by migration 0059, retaining th
 latest control event, with a system actor when there is none. The [migration test](../db/src/thread-hold-migration.test.ts)
 executes the migration and proves actor selection, business separation and the unchanged desk threads.
 
+## Quote readiness (HAO-1988, off by default)
+
+`quoteReadiness` (`quote-readiness.ts`) decides whether a case may enter quoting. It is the existing `scopedReady` floor plus per-line category minima (a bounded time, at least medium confidence, a spread no wider than the category allows). It returns a pass bound to the scope revision, the rules version and the case's quote, or one typed refusal naming the single gap and whether it needs an answer or a fresh assessment. `passStillHolds` checks a pass again before the draft is stored; a changed scope, rules version or a quote already on the case spends it. `scopeRevision` reads only the job, location, media and assessed lines, so a courtesy or date preference never voids a draft. `quoterGap` accepts exactly one named gap from the quoter, and `quoterGapHasFreshEvidence` is true only once the scope has moved. The desk switches this on with `DeskDeps.quoteReadiness`; off, `scopedReady` alone gates drafting as before.
+
 ## Business service area
 
 The service area is a list of areas (`area.coverage`, `ServiceAreas` in `packages/contracts`; the
