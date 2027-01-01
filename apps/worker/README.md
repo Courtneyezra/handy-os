@@ -131,13 +131,10 @@ stage has no nudge.
   `firstQuoteCheckIn`, and the sender registry's `passesReminderRefusal` lets only that mark, and the
   opening invoice's sender, past a refusal at the gate and on a text fallback; the sender's other sends,
   the second follow-up and a landlord's price reminders, are barred by it.
-- A refusal is written by communication intake only from a message that is nothing but the refusal
-  ("NO REMINDERS", "please don't send me any more reminders"; `isStandaloneReminderRefusal` in
-  @handy-os/comms), written, as it came, in nothing but plain ASCII letters, digits, spaces, ". , !" and
-  apostrophes between letters, with at most a line break at the end. One put as a question, with any
-  other character (a quotation mark, a colon, anything outside ASCII), or with anything else said
-  beside it, is read by the communication model like any other message, and no refusal is written from
-  it.
+- No refusal of reminders is written without the communication model: every message, a bare "NO
+  REMINDERS" included, is read like any other, and only that reading may record a refusal. The model
+  has no kind for one yet, so none is recorded. `isStandaloneReminderRefusal` (@handy-os/comms) writes
+  nothing; it and its labelled set are kept as the outcomes that reading is to meet.
 - A follow-up waits 30 minutes, once, when the customer was on the quote page in the last 30 minutes
   or was sent anything in the last hour. One of the first two more than 12 hours late is dropped; the
   night it waits for the morning does not count.

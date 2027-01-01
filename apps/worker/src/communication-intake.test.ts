@@ -551,39 +551,26 @@ it('bypasses the model for an exact carrier keyword even with production intake 
   ]);
 });
 
-// HAO-1956: a refusal of reminders is a marketing-only opt-out, read in code and never a stop.
+// The engineering call at the review's last stop: no refusal of reminders is written without the
+// model. A bare NO REMINDERS, with one line break after it or two, is read as any message is, and only
+// that reading may write consent.
 it.each([
-  ['whatsapp', 'NO REMINDERS'],
-  ['whatsapp', "Please don't send me any more reminders"],
-  ['sms', 'No quote reminders'],
-  ['whatsapp', 'No more reminders, thanks!'],
-] as const)(
-  'records %s %j as a marketing-only opt-out, with no model reading and no bar on service messages',
-  async (channel, body) => {
-    const source = await inbound(channel, body);
-    const client = clientFor('all_contact', 1);
-    await run(client, { caseRouter: true });
-    expect(
-      client.calls.some((call) => call.user.includes(body) && call.system === COMMUNICATION_SYSTEM),
-    ).toBe(false);
-    expect(await consents(source.partyId)).toEqual([
-      { scope: 'marketing', channel, recorded_from_turn_id: source.turnId },
-    ]);
-    expect(
-      await withBusiness(db.db, business, (scope) =>
-        optOutBarring(scope, source.partyId, 'service_reply', { channel }),
-      ),
-    ).toBeNull();
-    expect(
-      await withBusiness(db.db, business, (scope) =>
-        optOutBarring(scope, source.partyId, 'marketing', { channel }),
-      ),
-    ).not.toBeNull();
-  },
-);
+  ['whatsapp', 'NO REMINDERS\n'],
+  ['whatsapp', 'NO REMINDERS\n\n'],
+  ['sms', 'NO REMINDERS\n'],
+  ['sms', 'NO REMINDERS\n\n'],
+  ['email', 'NO REMINDERS\n'],
+  ['email', 'NO REMINDERS\n\n'],
+] as const)('has the model read a bare refusal by %s, %j, with no consent written', async (channel, body) => {
+  const source = await inbound(channel, body, undefined, '');
+  const client = clientFor('none', 1);
+  await run(client, { caseRouter: true });
+  expect(readByModel(client, 'NO REMINDERS')).toBe(true);
+  expect(await consents(source.partyId)).toEqual([]);
+});
 
-// HAO-1956 engineering call: only a message that is nothing but the refusal writes one. A refusal put as
-// a question, or beside anything else, is read by the model like any other message and writes no refusal.
+// HAO-1956 engineering call: a refusal put as a question, or beside anything else, is read by the model
+// like any other message and writes no refusal.
 const readByModel = (client: FakeModelClient, words: string) =>
   client.calls.some((call) => call.system === COMMUNICATION_SYSTEM && call.user.includes(words));
 
@@ -659,9 +646,8 @@ it('records only the no-calls wish that comes with a refusal of reminders in one
   ]);
 });
 
-// The engineering calls at the review's stops: a refusal is written without the model only from plain
-// ASCII letters, digits, spaces, ". , !" and an apostrophe between letters, checked on the text as it
-// came. Any other character, listed or not, leaves it for the model.
+// The review's stops: a refusal beside a mark or symbol of any kind, listed or not, is read by the model
+// like any other message and writes no consent.
 it.each([
   'NO REMINDERS❓',
   'No reminders՞',

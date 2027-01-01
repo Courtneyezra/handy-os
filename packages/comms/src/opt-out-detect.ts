@@ -44,11 +44,10 @@ const COURTESY = new Set(
 );
 
 /**
- * All a message written down as a refusal without a model may hold, checked on the text as it came,
+ * All a message may hold for this reader to count it a bare refusal, checked on the text as it came,
  * before anything is folded: plain ASCII letters, digits, spaces, ". , !" and an apostrophe between two
- * letters, with one line break allowed at the end of the body. An allow-list, never a list of marks to
- * block: any other character (a quotation mark, ";" or ":", a question mark of any script, anything
- * outside ASCII) leaves the message for the model to read.
+ * letters, with one line break allowed at the end of the body. Any other character (a quotation mark,
+ * ";" or ":", a question mark of any script, anything outside ASCII) makes it something more.
  */
 const PLAIN = /^(?:[A-Za-z0-9 .,!]|(?<=[A-Za-z])'(?=[A-Za-z]))*$/;
 
@@ -66,12 +65,13 @@ const refusesAlone = (segment: string) =>
   courtesy(segment.replace(REFUSES_REMINDERS, ' ').replace(/\s+/g, ' ').trim() || 'please');
 
 /**
- * Whether the message is nothing but a refusal of reminders and courtesies, the only refusal written
- * down without a model's reading. A message that also says or asks anything else is read as any other
- * message and no refusal is written from it: a wrong opt-out would be kept on the customer's record.
- * A question is never a refusal: "Can you stop the reminders" says more than the refusal, and "No
- * reminders?" is told apart only by its mark. An email's subject is read with its body, so "NO
- * REMINDERS" under "Re: Your quote" or "Delete my data" is read by the model.
+ * Whether the message is nothing but a refusal of reminders and courtesies. Nothing is written from
+ * it: every message, a bare "NO REMINDERS" included, is read by the communication model, and only that
+ * reading may record a refusal (the engineering call at the HAO-1956 review's last stop). It and its
+ * labelled set are the outcomes that reading is to meet. A question is never a refusal: "Can you stop
+ * the reminders" says more than the refusal, and "No reminders?" is told apart only by its mark. An
+ * email's subject is read with its body, so "NO REMINDERS" under "Re: Your quote" or "Delete my data"
+ * is something more.
  */
 export function isStandaloneReminderRefusal(message: {
   subject?: string | null;
