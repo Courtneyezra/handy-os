@@ -207,7 +207,12 @@ export function LocalTrustSection() {
           </p>
 
           <div className="grid grid-cols-2 gap-6">
-            <Stat figure={showcase.reviews?.rating.toFixed(1) ?? '★'} label="Google Rating" />
+            {showcase.reviews && (
+              <Stat
+                figure={showcase.reviews.rating.toFixed(1)}
+                label={`${showcase.reviews.count} Google ${showcase.reviews.count === 1 ? 'review' : 'reviews'}`}
+              />
+            )}
             <Stat figure="300+" label="Homeowners Served" />
             <div>
               <p className="text-4xl font-bold text-white mb-1">£2M</p>

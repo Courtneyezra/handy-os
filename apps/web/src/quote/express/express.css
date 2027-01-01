@@ -48,7 +48,12 @@
 .ex-skeleton {
   box-sizing: border-box;
   min-height: 100vh;
-  padding-top: calc(30px + env(safe-area-inset-top));
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: calc(24px + env(safe-area-inset-top)) 16px calc(24px + env(safe-area-inset-bottom));
   background: var(--ex-ink);
 }
 .ex-load-mark {
@@ -75,8 +80,8 @@
   animation: ex-wave 1.5s ease-in-out infinite;
 }
 .ex-skeleton-card {
-  max-width: 420px;
-  margin: 44px 14px 0;
+  width: min(420px, 100%);
+  margin: 24px auto 0;
   padding: 20px;
   border-radius: var(--ex-corner);
   background: var(--ex-wash);
@@ -84,11 +89,6 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
-}
-@media (min-width: 448px) {
-  .ex-skeleton-card {
-    margin-inline: auto;
-  }
 }
 .ex-bone {
   display: block;
@@ -129,11 +129,22 @@
 /* The recap on a first open sits in the outline's card (`ex-skeleton-card`), its words building in line by line. */
 .ex-recap {
   color: var(--white);
-  gap: 0;
+  gap: 20px;
+  text-align: center;
+}
+.ex-view-quote {
+  min-height: 48px;
+  border: 0;
+  border-radius: var(--ex-corner);
+  background: var(--ex-yellow);
+  color: var(--navy);
+  font-weight: 700;
+  font-size: 16px;
 }
 .ex-recap h1 {
   margin: 0 0 6px;
   font-size: 20px;
+  font-weight: 700;
   line-height: 1.25;
 }
 .ex-recap p {
@@ -142,7 +153,9 @@
 }
 .ex-recap ul {
   list-style: none;
-  margin: 0;
+  width: fit-content;
+  margin: 0 auto;
+  text-align: left;
   padding: 0;
   display: flex;
   flex-direction: column;
@@ -600,7 +613,7 @@
   position: relative;
   width: 100%;
   max-width: 480px;
-  max-height: 140px;
+  max-height: 220px;
   padding: 12px 16px calc(14px + env(safe-area-inset-bottom, 0px));
   display: flex;
   flex-direction: column;
@@ -698,6 +711,21 @@
   flex-shrink: 0;
   width: 52%;
 }
+.ex-bar[data-open='false'] .ex-bar-action {
+  width: 40%;
+}
+.ex-bar[data-open='false'] .ex-book {
+  box-shadow: none;
+  border-radius: var(--ex-corner);
+}
+.ex-bar[data-open='false'] .ex-bar-day {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+.ex-bar[data-open='false'] .ex-bar-daytext {
+  white-space: normal;
+  font-weight: 600;
+}
 /* The one yellow button on the page. */
 .ex-book {
   width: 100%;
@@ -754,24 +782,28 @@ a.ex-book {
   align-items: center;
   justify-content: center;
 }
-/* In the bar's own flow, so it grows the bar and never floats over what is scrolling beneath it. */
+.ex-price-frame {
+  border-radius: var(--ex-corner);
+  border: 1px solid var(--slate-600);
+  overflow: hidden;
+  background: var(--ex-ink);
+}
+.ex-hold,
 .ex-nudge {
-  position: static;
-  align-self: flex-start;
-  margin-bottom: 8px;
-  max-width: 100%;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 12px;
-  border-radius: var(--radius-pill);
-  background: color-mix(in srgb, var(--slate-900) 92%, transparent);
-  border: 1px solid color-mix(in srgb, var(--amber-400) 50%, transparent);
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--amber-400);
-  box-shadow: 0 6px 18px color-mix(in srgb, black 40%, transparent);
-  animation: ex-rise 0.4s ease-out both;
+  display: block;
+  color: var(--slate-300);
+  font-size: 14px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.ex-hold {
+  margin-top: 6px;
+}
+.ex-nudge {
+  margin-bottom: 6px;
+}
+.ex-bar[data-theme='light'] .ex-nudge {
+  color: var(--slate-600);
 }
 .ex-bar-alert {
   margin: 0 0 8px;
@@ -2541,84 +2573,103 @@ a.ex-book {
 
 /* The price card's three ways to book, the extras before Book and the steps after it. */
 .ex-ways {
-  margin-top: 14px;
+  margin-top: 18px;
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 6px;
+  gap: 5px 8px;
   text-align: center;
 }
 .ex-way {
-  position: relative;
-  min-height: 132px;
-  padding: 18px 4px 8px;
-  border-radius: 14px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: flex-start;
-  gap: 2px;
+  min-width: 0;
+  min-height: 154px;
+  padding: 12px 3px;
+  border-radius: var(--ex-corner);
+  display: grid;
+  grid-row: span 6;
+  grid-template-rows: subgrid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+  align-items: start;
   color: var(--white);
   background: var(--ex-wash);
-  border: 2px solid var(--ex-line);
+  border: 1px solid var(--slate-600);
+  line-height: 1.3;
 }
 .ex-way[aria-checked='true'] {
-  background: color-mix(in srgb, var(--quote-green) 14%, transparent);
+  background: var(--ex-green-wash);
   border-color: var(--ex-green);
-}
-.ex-way[data-way='priority'][aria-checked='true'] {
-  background: color-mix(in srgb, var(--amber-500) 16%, transparent);
-  border-color: var(--amber-500);
+  box-shadow: inset 0 0 0 1px var(--ex-green);
 }
 .ex-way[data-full] {
-  opacity: 0.5;
+  opacity: 0.65;
   cursor: not-allowed;
   background: transparent;
   border-style: dashed;
 }
-.ex-way-tag {
-  position: absolute;
-  top: -9px;
-  left: 50%;
-  transform: translateX(-50%);
-  padding: 2px 8px;
-  border-radius: var(--radius-pill);
-  font-size: 9px;
-  font-weight: 800;
-  letter-spacing: 0.03em;
-  text-transform: uppercase;
-  white-space: nowrap;
-  color: var(--ex-ink);
-  background: var(--ex-yellow);
+.ex-way-mark {
+  grid-row: 1;
+  display: grid;
+  place-items: center;
+  width: 19px;
+  height: 19px;
+  border-radius: 50%;
+  border: 1px solid var(--slate-400);
+}
+.ex-way[aria-checked='true'] .ex-way-mark {
+  color: var(--navy);
+  background: var(--ex-green);
+  border-color: var(--ex-green);
 }
 .ex-way-name {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  font-size: 12.5px;
-  font-weight: 700;
-}
-.ex-way-name svg {
-  color: var(--amber-400);
+  grid-row: 2;
+  font-size: 14px;
+  font-weight: 600;
 }
 .ex-way-price {
-  font-size: 17px;
-  font-weight: 800;
+  grid-row: 3;
+  font-size: 20px;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
-}
-.ex-way-save {
-  font-size: 10.5px;
-  font-weight: 800;
-  color: var(--ex-green-text);
+  overflow-wrap: anywhere;
 }
 .ex-way-note {
-  margin-top: auto;
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  font-size: 10.5px;
-  line-height: 1.3;
+  grid-row: 4;
+  font-size: 13px;
   color: var(--slate-300);
+}
+.ex-way-save,
+.ex-way-tag {
+  grid-row: 5;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--slate-300);
+}
+.ex-way-save {
+  color: var(--ex-green-text);
+}
+.ex-way:has(.ex-way-save) .ex-way-tag {
+  grid-row: 6;
+}
+@media (max-width: 430px) {
+  .ex-ways {
+    margin-inline: -14px;
+    column-gap: 5px;
+  }
+  .ex-way-name {
+    font-size: 13px;
+  }
+  .ex-way-tag {
+    font-size: 11px;
+  }
+}
+@media (max-width: 359px) {
+  .ex-ways {
+    margin-inline: -19px;
+    column-gap: 4px;
+  }
+  .ex-way-tag {
+    font-size: 10px;
+  }
 }
 .ex-extras-card {
   margin-top: 14px;

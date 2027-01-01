@@ -10,7 +10,7 @@ import {
   type ServiceOption,
   type ServiceOptionOffer,
 } from '@handy-os/contracts';
-import { Check, Zap } from 'lucide-react';
+import { Check } from 'lucide-react';
 import { pounds } from '../format';
 import { optionPriceWords } from '../ServiceOptions';
 import { eveningVisitChosen, WAY_NAMES, wayNote, wayOfChoice, type VisitChoice, type Way } from './choice';
@@ -48,10 +48,10 @@ export function WaysToBook({
           onClick={() => onPick(way)}
         >
           {way.id === recommended && <span className="ex-way-tag">Recommended</span>}
-          <span className="ex-way-name">
-            {way.id === 'priority' && <Zap size={13} strokeWidth={2.8} aria-hidden="true" />}
-            {WAY_NAMES[way.id]}
+          <span className="ex-way-mark" aria-hidden="true">
+            {chosen === way.id && <Check size={14} strokeWidth={3} />}
           </span>
+          <span className="ex-way-name">{WAY_NAMES[way.id]}</span>
           {way.fullUntil ? null : way.pricePence === null ? (
             <span className="ex-way-price ex-shimmer" role="status" aria-label="Updating the price" />
           ) : (

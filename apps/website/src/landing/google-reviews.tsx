@@ -1,6 +1,6 @@
 import { Star } from 'lucide-react';
 import { useLanding } from './context';
-import { GoogleIcon } from './parts';
+import { GoogleIcon, reviewSummary } from './parts';
 
 /** The business's own Google figures, and its reviews when it has chosen some; nothing while it has neither. */
 export function GoogleReviewsSection() {
@@ -15,7 +15,7 @@ export function GoogleReviewsSection() {
             <span className="text-lg font-semibold text-gray-700">Google Reviews</span>
           </div>
           <h2 className="text-3xl font-bold mb-3 text-gray-900">What Our Customers Say</h2>
-          <div className="flex items-center justify-center gap-2">
+          <div className="flex flex-wrap items-center justify-center gap-2">
             <div className="flex items-center gap-0.5">
               {[1, 2, 3, 4, 5].map((star) => (
                 <Star
@@ -24,8 +24,7 @@ export function GoogleReviewsSection() {
                 />
               ))}
             </div>
-            <span className="text-lg font-bold text-gray-900">{reviews.rating.toFixed(1)}</span>
-            <span className="text-gray-500">({reviews.count} reviews)</span>
+            <span className="font-semibold text-gray-900">{reviewSummary(reviews)}</span>
           </div>
         </div>
 
