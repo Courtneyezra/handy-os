@@ -230,6 +230,7 @@ import {
   type FlexDays,
   type FlexOptions,
 } from './flex-options';
+import { loneVisitForVersion, withLoneVisit } from './lone-visit';
 import {
   loadEmergencyRate,
   loadEveningFeePence,
@@ -600,15 +601,19 @@ async function writeQuoteFlexDays(
         was?.[day.date] ? { ...day, handyman: was[day.date] } : day,
       );
     }
-    const days = retainInherited
-      ? filtered
-      : await fittingFlexDays(
-          scope,
-          pinned,
-          input.pricedFor,
-          await diaryMinutes(scope, input.minutes, [...version.lines, ...version.alternatives]),
-          now,
-        );
+    const lone = await loneVisitForVersion(scope, version);
+    const days = withLoneVisit(
+      retainInherited
+        ? filtered
+        : await fittingFlexDays(
+            scope,
+            pinned,
+            input.pricedFor,
+            await diaryMinutes(scope, input.minutes, [...version.lines, ...version.alternatives]),
+            now,
+          ),
+      lone,
+    );
     const tiers = flexConfigForPricing(await loadFlexConfig(scope), version.pricing);
     const stored = flexOptionsOf(version.flexOptions) ? (version.flexOptions as FlexOptions) : null;
     const held = flexOptionsOf(stored);
@@ -6639,6 +6644,7 @@ export async function recordDateRouteChoice(
         band: band.kind,
         bandPence: band.pence,
         vatPence: vatWithin(band.pence, vatRateBps),
+        ...(band.lonePence ? { lonePence: band.lonePence } : {}),
       };
     }
   }
@@ -6686,6 +6692,7 @@ export async function recordDateRouteChoice(
         band: chosen?.band ?? null,
         bandPence: chosen?.bandPence ?? 0,
         vatPence: chosen?.vatPence ?? 0,
+        ...(chosen?.lonePence ? { lonePence: chosen.lonePence } : {}),
         ...(evening ? { eveningPence: evening.feePence } : {}),
       },
       idempotencyKey: `quote.date_route_chosen:${version.id}:${input.checkoutKey}`,
