@@ -52,7 +52,12 @@ jobs:
       # The table answers a drive across Nottingham, Sherwood to Carlton, in both directions.
       - run: |
           docker run --detach --name osrm --publish 127.0.0.1:5000:5000 handy-osrm
-          for i in $(seq 60); do curl --silent --fail http://127.0.0.1:5000/table/v1/driving/-1.15,52.99\;-1.08,52.97 > table.json && break; sleep 2; done
+          ready=
+          for i in $(seq 60); do
+            if curl --silent --fail http://127.0.0.1:5000/table/v1/driving/-1.15,52.99\;-1.08,52.97 > table.json; then ready=1; break; fi
+            sleep 2
+          done
+          if [ -z "$ready" ]; then docker logs osrm; echo 'The road table never answered.'; exit 1; fi
           cat table.json
           jq --exit-status '.code == "Ok" and ([.durations[][]] | all(. != null)) and .durations[0][1] > 0 and .durations[1][0] > 0' table.json
           docker rm --force osrm
@@ -85,7 +90,13 @@ jobs:
       - run: |
           docker run --detach --name osrm --publish 127.0.0.1:5000:5000 handy-osrm
           docker run --detach --name vroom --init --publish 127.0.0.1:3000:3000 handy-vroom
-          for i in $(seq 60); do curl --silent --fail http://127.0.0.1:5000/table/v1/driving/-1.15,52.99\;-1.08,52.97 > /dev/null && curl --silent --fail http://127.0.0.1:3000/health > /dev/null && break; sleep 2; done
+          ready=
+          for i in $(seq 60); do
+            if curl --silent --fail http://127.0.0.1:5000/table/v1/driving/-1.15,52.99\;-1.08,52.97 > /dev/null &&
+              curl --silent --fail http://127.0.0.1:3000/health > /dev/null; then ready=1; break; fi
+            sleep 2
+          done
+          if [ -z "$ready" ]; then docker logs osrm; docker logs vroom; echo 'The road table or the sidecar never answered.'; exit 1; fi
       - run: pnpm exec tsx tools/road-table/prove.ts http://127.0.0.1:5000 http://127.0.0.1:3000/ | tee proof.json
       # What the table and the sidecar hold in memory once they have answered: the size a service needs.
       - if: always()
@@ -125,9 +136,15 @@ jobs:
           name: road-table-images
       - run: gunzip --stdout images.tar.gz | docker load
       - run: |
-          docker run --detach --publish 127.0.0.1:5000:5000 handy-osrm
-          docker run --detach --init --publish 127.0.0.1:3000:3000 handy-vroom
-          for i in $(seq 60); do curl --silent --fail http://127.0.0.1:5000/table/v1/driving/-1.15,52.99\;-1.08,52.97 > /dev/null && curl --silent --fail http://127.0.0.1:3000/health > /dev/null && break; sleep 2; done
+          docker run --detach --name osrm --publish 127.0.0.1:5000:5000 handy-osrm
+          docker run --detach --name vroom --init --publish 127.0.0.1:3000:3000 handy-vroom
+          ready=
+          for i in $(seq 60); do
+            if curl --silent --fail http://127.0.0.1:5000/table/v1/driving/-1.15,52.99\;-1.08,52.97 > /dev/null &&
+              curl --silent --fail http://127.0.0.1:3000/health > /dev/null; then ready=1; break; fi
+            sleep 2
+          done
+          if [ -z "$ready" ]; then docker logs osrm; docker logs vroom; echo 'The road table or the sidecar never answered.'; exit 1; fi
       - run: >-
           pnpm bench:allocation tools/allocation-bench/scenarios/${{ matrix.scenario }}.json
           --seeds "$SEEDS" --first-seed $(( (${{ matrix.part }} - 1) * SEEDS + 1 ))

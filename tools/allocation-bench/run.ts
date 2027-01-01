@@ -36,8 +36,8 @@ export async function openBench(options: { roads?: string } = {}): Promise<Bench
       const clock = scenarioClock(new Date(`${scenario.start}T06:00:00Z`));
       let played: { result: Outcome; watch: TableWatch };
       try {
-        played = await withRoadTable(variant.roads ? options.roads : undefined, () =>
-          playMonth({ t, business, month, variant, clock, drives }),
+        played = await withRoadTable(variant.roads ? options.roads : undefined, (table) =>
+          playMonth({ t, business, month, variant, clock, drives, table }),
         );
       } finally {
         clock.restore();

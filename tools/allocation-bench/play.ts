@@ -55,7 +55,7 @@ import { clockWords, type ScenarioClock } from './clock';
 import { moneyReadout } from './readout';
 import { addDays, draws, weekdayOf, type Month, type PlayedJob } from './scenario';
 import { SLOT_HOURS, walkDay, type WalkVisit } from './day-walk';
-import type { Drives } from './road-table';
+import type { Drives, TableWatch } from './road-table';
 import { LATE_REPORT_MINUTES, noChanges, type Cause, type Outcome, type Visit } from './score';
 import type { Variant } from './variants';
 
@@ -90,8 +90,10 @@ export async function playMonth(input: {
   clock: ScenarioClock;
   /** What the diary believes a drive takes and what it really takes (`./road-table.ts`). */
   drives: Drives;
+  /** The app's road-table requests so far, counted as the month plays (`withRoadTable`). */
+  table: TableWatch;
 }): Promise<Outcome> {
-  const { t, business, month, variant, clock, drives } = input;
+  const { t, business, month, variant, clock, drives, table } = input;
   const { scenario, seed } = month;
   const scoped = <T>(work: (scope: BusinessScope) => Promise<T>) => withBusiness(t.db, business, work);
   /** Every message a customer or handyman was sent, with the moment, so who was told can be read back. */
@@ -120,6 +122,8 @@ export async function playMonth(input: {
     visits: [],
     homes: {},
     readouts: {},
+    vroomReads: 0,
+    roadReads: 0,
   };
   const { changes } = outcome;
   /** Jobs Ben cancelled, which are neither placed nor unplaced at the end. */
@@ -489,8 +493,15 @@ export async function playMonth(input: {
     );
     const minutes = job.lines.reduce((sum, line) => sum + line.minutes, 0);
     const flexDays: FlexDays = {};
-    for (const tier of FLEX_TIERS.filter((t) => t !== 'priority'))
-      flexDays[tier] = (await tools.suggest_slots(read.handyman ?? '', read.postcode, tier, minutes)).days;
+    for (const tier of FLEX_TIERS.filter((t) => t !== 'priority')) {
+      const before = { ...table };
+      const days = (await tools.suggest_slots(read.handyman ?? '', read.postcode, tier, minutes)).days;
+      flexDays[tier] = days;
+      if (!days.some((day) => day.source === 'vroom')) continue;
+      outcome.vroomReads += 1;
+      const asks = table.asks - before.asks;
+      if (asks > 0 && table.answered - before.answered === asks) outcome.roadReads += 1;
+    }
     return draftAgentQuote(
       t.db,
       business,

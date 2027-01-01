@@ -153,6 +153,10 @@ export interface Outcome {
   homes: Record<string, LatLng>;
   /** Each placed job's money at the end, by its index: what the customer settled and its live agreed pay. */
   readouts: Record<number, MoneyReadout>;
+  /** The quote tools' tier reads (`suggest_slots`) that offered a day VROOM placed. */
+  vroomReads: number;
+  /** Of those, the reads whose road-table requests were all answered, at least one: VROOM placed them on road times. */
+  roadReads: number;
 }
 
 /** The known route-band floor failure is a real worker outcome, not a playback refusal. */

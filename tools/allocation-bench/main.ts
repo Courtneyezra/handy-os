@@ -60,6 +60,8 @@ try {
           scoredOn: roads ? 'road table' : 'estimate',
           roadTableAsks: table.asks,
           roadTableFailed: table.failed,
+          vroomReads: outcome.vroomReads,
+          roadReads: outcome.roadReads,
           scores,
           problems: outcome.problems,
         }),
@@ -71,6 +73,13 @@ try {
       const strategy = variant.settings['allocation.strategy'] ?? 'as_built';
       if (variant.roads && strategy === 'as_built' && table.asks > 0)
         throw new Error(`${variant.name} asked the road table ${table.asks} times (seed ${seed})`);
+      // A variant that books with the table must have priced some quote on days VROOM placed on its
+      // road times; a quote that fell back to the estimate is allowed, a month of them is not.
+      if (variant.roads && strategy !== 'as_built' && outcome.roadReads === 0)
+        throw new Error(
+          `${variant.name} priced no quote on days VROOM placed on road times (seed ${seed}): ` +
+            `${outcome.vroomReads} reads had VROOM days; is HANDY_VROOM_URL set?`,
+        );
     }
     writeScorecard();
   }

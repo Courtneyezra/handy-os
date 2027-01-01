@@ -35,6 +35,8 @@ it('scores a Monday of two jobs worked by hand', () => {
     visits: [visit('am', 0, 12_000), visit('pm', 1, 9_000)],
     homes: { Ash: home },
     readouts: {},
+    vroomReads: 0,
+    roadReads: 0,
   };
   // Every leg is 10 minutes; at 1.3 only the 08:50 leg to the first job falls in the 07:30-09:30 peak.
   const scores = score(outcome, { start: '2027-03-01', weeks: 4 }, { planned: () => 10, real: () => 10 });
@@ -66,6 +68,8 @@ it('counts a gap fill unsafe when the day it joins runs on past the part told an
     visits: [{ ...visit('pm', 0, 12_000), minutes: 180, overrun: 2 }, visit('pm', 1, 9_000)],
     homes: { Ash: home },
     readouts: {},
+    vroomReads: 0,
+    roadReads: 0,
   };
   const scores = score(outcome, { start: '2027-03-01', weeks: 4 }, { planned: () => 10, real: () => 10 });
   expect(scores.unsafeGapFills).toBe(1);
@@ -95,6 +99,8 @@ it('drives a day believed at ten-minute legs on its forty-minute roads: both vis
     visits: [visit('am', 0, 12_000), visit('am', 1, 9_000)],
     homes: { Ash: home },
     readouts: {},
+    vroomReads: 0,
+    roadReads: 0,
   };
   // Believed: leave 08:50, at job 0 09:00 to 10:00, at job 1 10:10. Really: job 0 at 09:30 (30 late)
   // to 10:30, job 1 at 11:10 (60 late), home at 12:50: 120 minutes driven for two jobs.
