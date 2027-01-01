@@ -210,6 +210,45 @@ describe('the traffic check of a booked day', () => {
     expect(after.bandRank).toBeGreaterThanOrEqual(before.bandRank ?? 0);
   });
 
+  it('asks nothing for a day with no booked job on it: only a booked day is checked', async () => {
+    await outside('google_traffic');
+    const { calls, check } = slowRoads(60);
+    const places = await inBusiness(async (scope) => {
+      const fits = await packerFits(scope, newJob, [people.bea], NOW, {
+        onDay: '2026-11-13',
+        slot: 'pm',
+        accept: 'pm',
+        minutes: 60,
+        strategy: 'full_days',
+        traffic: check,
+        persist: false,
+      });
+      return fits.get(people.bea)?.places ?? [];
+    });
+    expect(calls).toEqual([]);
+    expect(places.map((place) => place.day)).toEqual(['2026-11-13']);
+    await outside('none');
+  });
+
+  it('asks Google about a day once in one booking operation, however many times it weighs the day', async () => {
+    await outside('google_traffic');
+    const { calls, check } = slowRoads(5);
+    await inBusiness(async (scope) => {
+      for (let round = 0; round < 3; round += 1)
+        await packerFits(scope, newJob, [people.bea], NOW, {
+          onDay: THURSDAY,
+          slot: 'pm',
+          accept: 'pm',
+          minutes: 60,
+          strategy: 'full_days',
+          traffic: check,
+          persist: false,
+        });
+    });
+    expect(calls).toHaveLength(1);
+    await outside('none');
+  });
+
   it('names only none or google_traffic as the outside provider, and reads any other stored value as none', async () => {
     await expect(outside('mapbox')).rejects.toThrow('none, google_traffic');
     await inBusiness((scope) =>
@@ -282,5 +321,20 @@ describe('our own road table', () => {
     const drive = await inBusiness((scope) => driveMinutes(scope, PLACES, { persist: false }));
     expect(asked).not.toHaveBeenCalled();
     expect(drive.minutes('a', 'b')).toBe(7);
+  });
+
+  it('leaves the drives it measured unread once allocation.strategy is back at as_built', async () => {
+    await strategy('full_days');
+    const asked = road();
+    const measured = await inBusiness((scope) => driveMinutes(scope, PLACES, { persist: true }));
+    expect(asked).toHaveBeenCalledTimes(1);
+    expect(measured.minutes('a', 'b')).toBe(21);
+    await strategy('as_built');
+    const back = await inBusiness((scope) => driveMinutes(scope, PLACES, { persist: false }));
+    expect(asked).toHaveBeenCalledTimes(1);
+    expect(back.minutes('a', 'b')).toBe(7);
+    await strategy('full_days');
+    const again = await inBusiness((scope) => driveMinutes(scope, PLACES, { persist: false }));
+    expect(again.minutes('a', 'b')).toBe(21);
   });
 });

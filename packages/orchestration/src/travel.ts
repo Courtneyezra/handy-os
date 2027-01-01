@@ -245,12 +245,10 @@ export async function driveMinutes(
   options: { provider?: TravelTimeProvider; persist?: boolean; deadline?: AbortSignal } = {},
 ): Promise<DriveTable> {
   // Road times are part of the booking engine: while `allocation.strategy` is `as_built`, a configured
-  // table is left unasked and every drive is the estimate it always was.
-  const provider =
-    options.provider ??
-    ((await readAllocationSettings(scope)).strategy === 'as_built'
-      ? estimateTravelTime()
-      : configuredTravelTime());
+  // table is left unasked and every drive is the estimate it always was, so the measured drives kept
+  // while the engine was on are left unread too.
+  const estimateOnly = !options.provider && (await readAllocationSettings(scope)).strategy === 'as_built';
+  const provider = options.provider ?? (estimateOnly ? estimateTravelTime() : configuredTravelTime());
   const cells = new Map<string, Cell>();
   for (const place of places) {
     const point = pointOf(place);
@@ -266,7 +264,7 @@ export async function driveMinutes(
   const keys = [
     ...new Set([...cells.values()].map((cell) => cell.key).filter((key): key is string => key !== null)),
   ];
-  if (keys.length) {
+  if (keys.length && !estimateOnly) {
     const rows = await scope.tx
       .select({
         fromKey: travelTimes.fromKey,

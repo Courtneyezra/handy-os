@@ -25,7 +25,8 @@ export const MAX_TRAFFIC_STOPS = 25;
 export const TRAFFIC_DEPARTURE = '08:00';
 /** Google answers a departure time only a little way ahead. */
 const MAX_DAYS_AHEAD = 90;
-const TRAFFIC_TIMEOUT_MS = 3000;
+/** One wait for every traffic call of one locked booking operation, however many days it weighs. */
+export const TRAFFIC_BUDGET_MS = 4000;
 
 export interface TrafficCheck {
   /** Row i to column j, in whole minutes. Null when Google has no route. Rejects when the check fails. */
@@ -75,7 +76,7 @@ export function googleTrafficCheck(apiKey: string, fetchImpl: RoutesFetch = glob
           routingPreference: 'TRAFFIC_AWARE',
           departureTime: departAt.toISOString(),
         }),
-        signal: deadline ?? AbortSignal.timeout(TRAFFIC_TIMEOUT_MS),
+        signal: deadline ?? AbortSignal.timeout(TRAFFIC_BUDGET_MS),
       });
       if (!response.ok) throw new Error(`the traffic check answered ${response.status}`);
       const body = (await response.json()) as unknown;
@@ -98,6 +99,28 @@ export function configuredTrafficCheck(): TrafficCheck | null {
   return key ? googleTrafficCheck(key) : null;
 }
 
+/**
+ * What one booking operation (one locked transaction) may spend on Google: one wait, shared by every
+ * day it weighs, and each distinct day asked once. The days are weighed one after another, so
+ * without it a slow answer costs a wait for every day in turn.
+ */
+export interface TrafficBudget {
+  signal: AbortSignal;
+  answers: Map<string, Promise<ReadonlyArray<ReadonlyArray<number | null>> | null>>;
+}
+
+const budgets = new WeakMap<object, TrafficBudget>();
+
+/** The operation's budget, started by its first traffic call. `operation` is its transaction scope. */
+export function trafficBudgetOf(operation: object): TrafficBudget {
+  let budget = budgets.get(operation);
+  if (!budget) {
+    budget = { signal: AbortSignal.timeout(TRAFFIC_BUDGET_MS), answers: new Map() };
+    budgets.set(operation, budget);
+  }
+  return budget;
+}
+
 const located = (place: TravelPlace): place is TravelPlace & { latitude: number; longitude: number } =>
   place.latitude != null &&
   place.longitude != null &&
@@ -114,9 +137,9 @@ export async function trafficCheckedDrive(
   day: string,
   now: Date,
   check: TrafficCheck | null,
-  deadline?: AbortSignal,
+  budget?: TrafficBudget,
 ): Promise<DriveTable> {
-  if (!check || deadline?.aborted) return own;
+  if (!check || budget?.signal.aborted) return own;
   const departAt = ukInstant(day, TRAFFIC_DEPARTURE);
   const ahead = (departAt.getTime() - now.getTime()) / 86_400_000;
   if (ahead <= 0 || ahead > MAX_DAYS_AHEAD) return own;
@@ -134,13 +157,21 @@ export async function trafficCheckedDrive(
   const keys = [...cells.keys()];
   if (keys.length < 2 || keys.length > MAX_TRAFFIC_STOPS) return own;
 
-  const grid = await check
-    .legs(
-      keys.map((key) => cells.get(key)!),
-      departAt,
-      deadline,
-    )
-    .catch(() => null);
+  const ask = () =>
+    check
+      .legs(
+        keys.map((key) => cells.get(key)!),
+        departAt,
+        budget?.signal,
+      )
+      .catch(() => null);
+  const answerKey = `${day}|${keys.join(';')}`;
+  let answer = budget?.answers.get(answerKey);
+  if (!answer) {
+    answer = ask();
+    budget?.answers.set(answerKey, answer);
+  }
+  const grid = await answer;
   if (!grid) return own;
   const at = new Map(keys.map((key, index) => [key, index]));
   return {

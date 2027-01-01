@@ -72,7 +72,7 @@ import {
 } from './matcher';
 import { readDayPlanSettings, readMatchingSettings, type RoutingSettings } from './settings';
 import { handymanBase } from './handyman-base';
-import { trafficCheckedDrive, configuredTrafficCheck, type TrafficCheck } from './traffic';
+import { trafficCheckedDrive, trafficBudgetOf, configuredTrafficCheck, type TrafficCheck } from './traffic';
 import { driveMinutes, routingDeadline, type TravelPlace, type TravelTimeProvider } from './travel';
 
 const { assignments, bookings, homeVisits, jobs, objectives, offers, payouts, properties } = schema;
@@ -871,16 +871,19 @@ async function bestFit(
         })
       : [];
     const existing = packedDay?.jobs.map(toStop) ?? [];
-    const dayDrive = trafficCheck
-      ? await trafficCheckedDrive(
-          drive,
-          [...placesOf([...order, candidate]), ...(base ? [base] : [])],
-          day.day,
-          now,
-          trafficCheck,
-          options.deadline,
-        )
-      : drive;
+    // Only a day that already holds a booked job is checked: on an empty day there is no booked route
+    // to check, and the matrix would carry only a customer who has not booked.
+    const dayDrive =
+      trafficCheck && order.length > 0
+        ? await trafficCheckedDrive(
+            drive,
+            [...placesOf([...order, candidate]), ...(base ? [base] : [])],
+            day.day,
+            now,
+            trafficCheck,
+            trafficBudgetOf(scope),
+          )
+        : drive;
     // An evening takes no part of the daytime route: the booking check alone says whether it fits.
     const placed = strategy
       ? insertOrdered(

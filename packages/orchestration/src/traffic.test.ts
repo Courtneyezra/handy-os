@@ -4,7 +4,13 @@
  */
 import type { DriveTable } from '@handy-os/domain';
 import { describe, expect, it } from 'vitest';
-import { googleTrafficCheck, ROUTES_MATRIX_URL, trafficCheckedDrive, type TrafficCheck } from './traffic';
+import {
+  googleTrafficCheck,
+  ROUTES_MATRIX_URL,
+  trafficBudgetOf,
+  trafficCheckedDrive,
+  type TrafficCheck,
+} from './traffic';
 
 const NOW = new Date('2026-11-09T09:00:00Z');
 const OWN: DriveTable = { minutes: (from, to) => (from === to ? 0 : 5) };
@@ -117,5 +123,20 @@ describe('trafficCheckedDrive', () => {
       },
     };
     expect((await trafficCheckedDrive(OWN, PLACES, '2026-11-12', NOW, broken)).minutes('base', 'a')).toBe(5);
+  });
+
+  it('shares one answer and one wait across the days of a booking operation', async () => {
+    const heavy = slow(17);
+    const operation = {};
+    const budget = trafficBudgetOf(operation);
+    expect(trafficBudgetOf(operation)).toBe(budget);
+    await trafficCheckedDrive(OWN, PLACES, '2026-11-12', NOW, heavy.check, budget);
+    await trafficCheckedDrive(OWN, PLACES, '2026-11-12', NOW, heavy.check, budget);
+    expect(heavy.calls).toBe(1);
+    await trafficCheckedDrive(OWN, PLACES, '2026-11-13', NOW, heavy.check, budget);
+    expect(heavy.calls).toBe(2);
+    const spent = { ...budget, signal: AbortSignal.abort() };
+    expect(await trafficCheckedDrive(OWN, PLACES, '2026-11-14', NOW, heavy.check, spent)).toBe(OWN);
+    expect(heavy.calls).toBe(2);
   });
 });
