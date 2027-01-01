@@ -73,7 +73,7 @@ describe('a landlord’s private link', () => {
     const { calls, path } = openLink(linked());
 
     expect(await screen.findByRole('navigation', { name: 'Your homes' })).toBeInTheDocument();
-    expect(await screen.findByRole('heading', { name: 'Hello Robin' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Nothing needs you right now.' })).toBeInTheDocument();
     expect(path()).toBe('/my-homes');
     expect(screen.getByText(/Do not forward your link/)).toBeInTheDocument();
     expect(posts(calls)).toEqual([
@@ -163,7 +163,7 @@ describe('a landlord’s private link', () => {
   it('goes straight to the page for a landlord who has homes', async () => {
     openLink(linked());
     // The greeting comes with their homes; the tabs are there before them.
-    expect(await screen.findByRole('heading', { name: 'Hello Robin' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Nothing needs you right now.' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Start' })).not.toBeInTheDocument();
   });
 
