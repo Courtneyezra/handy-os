@@ -44,6 +44,7 @@ import {
   loadQuoteForJob,
   loadQuoteVersion,
   renewQuoteFlexDays,
+  flexOptionsOf,
   payOf,
   dateRouteChosenOf,
   workPayOfVersion,
@@ -61,7 +62,12 @@ import {
   economicsLinesAtTotal,
 } from '@handy-os/quoting';
 import { loadJobBooking } from '@handy-os/scheduling';
-import { proposeExtraWork, recordEarlyStartRequest, reportProgress } from '@handy-os/orchestration';
+import {
+  dayOnOffer,
+  proposeExtraWork,
+  recordEarlyStartRequest,
+  reportProgress,
+} from '@handy-os/orchestration';
 import { customerSaidYes } from '@handy-os/orchestration/testing';
 import { jobPay } from './job-money';
 import { chargeFor, checkoutPriceOf, stepWhole, tiersOnPage, totalsOf } from './quote-choice';
@@ -1189,7 +1195,7 @@ describe("Pick a Day's route bands", () => {
     });
 
     /** An approved two-line quote offering one lone date (lifted to the floor) and one worked date. */
-    async function offered() {
+    async function offered(only: 'both' | 'lone' | 'two_lone' = 'both') {
       const handyman = await seedFixtureHandyman(t.db, business, 'Sam Sample', NOW);
       const fixture = await seedQuoteFixture(t.db, business, {
         handyman,
@@ -1204,7 +1210,16 @@ describe("Pick a Day's route bands", () => {
         {
           pick_a_day: [
             { date: open[1]!.day, routeReason: 'Free', jobsThatDay: 0, addedDriveMinutes: 14 },
-            { date: open[2]!.day, routeReason: 'Busy', jobsThatDay: 1, addedDriveMinutes: 10 },
+            ...(only === 'lone'
+              ? []
+              : [
+                  {
+                    date: open[2]!.day,
+                    routeReason: only === 'two_lone' ? 'Also free' : 'Busy',
+                    jobsThatDay: only === 'two_lone' ? 0 : 1,
+                    addedDriveMinutes: only === 'two_lone' ? 14 : 10,
+                  },
+                ]),
           ],
         },
         NOW,
@@ -1218,6 +1233,12 @@ describe("Pick a Day's route bands", () => {
         slot: day.slots[0],
         paymentOption: 'deposit_then_balance',
       });
+    const pickADayDates = async (versionId: string) =>
+      (await withBusiness(t.db, business, async (scope) =>
+        flexOptionsOf((await loadQuoteVersion(scope, versionId))!.flexOptions),
+      ))!.tiers
+        .find((tier) => tier.tier === 'pick_a_day')!
+        .days.map((day) => day.date);
     const calendarOf = async (token: string, day: string) =>
       (await price(token, { tier: 'pick_a_day', day })).dateTiers!.find((tier) => tier.tier === 'pick_a_day')!
         .days;
@@ -1259,14 +1280,132 @@ describe("Pick a Day's route bands", () => {
       expect(pays!.agreedPayPence).toBe(7_500);
     });
 
-    // Intent: HAO-2056 Part 2, acceptance 5: a date sold at a band different from the one an abandoned checkout was
-    // opened at sells at the band it is sold at, and his pay comes from the paid band alone.
-    it('sells at the band of the date paid after an abandoned checkout at another band, and pays from it alone', async () => {
+    // Intent: HAO-2056 Part 2, acceptance 1 and 3: a new sale applies the same two-option floor as the calendar and the
+    // exact price: a lifted date the deposit option now puts under the floor is refused whichever option is submitted.
+    it('refuses a lifted date at checkout under either payment option once one of them breaks the floor', async () => {
+      const { fixture, lone } = await offered('lone');
+      await costs(8_000);
+      const refused = await post(routes, path('checkout', fixture.token), {
+        tier: 'pick_a_day',
+        day: lone.day,
+        slot: lone.slots[0],
+        paymentOption: 'pay_in_full',
+      });
+      expect([refused.status, await refused.json()]).toEqual([200, { needsConfirmation: true }]);
+      expect(await bookingOf(fixture.jobId)).toBeNull();
+    });
+
+    // Intent: HAO-2056 Part 2, acceptance 4: only the date a checkout holds, at its saved price, survives a cost rise
+    // and the refresh that then withholds it; another lifted date at identical lines is judged live and refused.
+    it('keeps only the held date of a checkout in progress through a cost rise and a refresh', async () => {
+      const { fixture, handyman, lone, worked: other } = await offered('two_lone');
+      const started = QuoteCheckoutStarted.parse(await (await checkoutOf(fixture.token, lone)).json());
+      await costs(500_000);
+      const others = async () => {
+        const priced = await post(routes, path('price', fixture.token), {
+          tier: 'pick_a_day',
+          day: other.day,
+        });
+        const checkout = await checkoutOf(fixture.token, other);
+        return [await priced.json(), checkout.status, await checkout.json()];
+      };
+      // The price is judged live for any other date; a checkout for one is refused while this payment is open.
+      const refusedOther = [{ needsConfirmation: true }, 409, { error: 'payment_in_progress' }];
+      expect(await others()).toEqual(refusedOther);
+      const current = (await withBusiness(t.db, business, (scope) =>
+        loadQuoteVersion(scope, fixture.versionId),
+      ))!;
+      expect(
+        await renewQuoteFlexDays(
+          t.db,
+          business,
+          {
+            versionId: current.id,
+            pricedFor: current.pricedFor!,
+            minutes: current.lines.reduce((sum, line) => sum + line.minutes + line.allowanceMinutes, 0),
+            days: {
+              pick_a_day: [lone, other].map((d) => ({
+                date: d.day,
+                routeReason: 'Free',
+                jobsThatDay: 0,
+                addedDriveMinutes: 14,
+              })),
+            },
+          },
+          NOW,
+        ),
+      ).toBe(true);
+      expect(await pickADayDates(fixture.versionId)).toEqual([]);
+      const again = await checkoutOf(fixture.token, lone);
+      expect(again.status).toBe(200);
+      expect(QuoteCheckoutStarted.parse(await again.json()).payUrl).toBe(started.payUrl);
+      // Withheld by the refresh, the other date is no longer on offer at all.
+      expect(await others()).toEqual([{ error: 'slot_unavailable' }, 409, { error: 'slot_unavailable' }]);
+      await pay(started.payUrl);
+      expect(await bookingOf(fixture.jobId)).toMatchObject({ status: 'confirmed', firstDay: lone.day });
+      const pays = await withBusiness(t.db, business, (scope) => jobPay(scope, handyman, fixture.jobId));
+      expect(pays!.agreedPayPence).toBe(7_500);
+    });
+
+    // Intent: HAO-2056 Part 2, acceptance 3 for the availability notices: a lifted date the live floor withholds is
+    // not a day the page has, so a customer waiting for one is not told a day is open.
+    it('does not count a lifted date the live floor withholds as a day the page offers', async () => {
+      const { fixture } = await offered('lone');
+      // Only Pick a Day is sold, so no other tier's diary days can make the page look open.
+      await t.admin('SET session_replication_role = replica');
+      await t.admin(
+        `update quote_versions set flex_options = jsonb_set(flex_options, '{tiers}', (select jsonb_agg(x) from jsonb_array_elements(flex_options -> 'tiers') x where x ->> 'tier' = 'pick_a_day')) where id = $1`,
+        [fixture.versionId],
+      );
+      await t.admin('SET session_replication_role = origin');
+      const offers = () =>
+        withBusiness(t.db, business, (scope) => dayOnOffer(scope, fixture.jobId, fixture.versionId, NOW));
+      expect(await offers()).toBe(true);
+      await costs(500_000);
+      expect(await offers()).toBe(false);
+    });
+
+    // Intent: HAO-2056 Part 2, acceptance 5: a date renewed in at a band different from the one an abandoned checkout
+    // was opened at sells at its own band, and his pay comes from the paid band alone, with no route pay of the
+    // abandoned checkout in the renewal's contribution check.
+    it('sells a renewed date at its own band after an abandoned checkout at another, and pays from the paid band alone', async () => {
       const { fixture, handyman, lone, worked } = await offered();
       const abandoned = QuoteCheckoutStarted.parse(await (await checkoutOf(fixture.token, lone)).json());
       expect((await post(routes, path('cancel', fixture.token))).status).toBe(200);
-      const started = QuoteCheckoutStarted.parse(await (await checkoutOf(fixture.token, worked)).json());
-      expect(started.amountPence).toBeLessThan(abandoned.amountPence);
+      const third = past((await page(fixture.token)).dates)[3]!;
+      const routePayOf = () =>
+        withBusiness(t.db, business, async (scope) => {
+          const record = (await loadQuoteForJob(scope, fixture.jobId))!.current!;
+          return (await loadEconomicsContext(scope, record.pricing, 50, record.jobId, record.id))
+            .committedRoutePayPence;
+        });
+      // The band the abandoned checkout left on the price record commits none of his pay.
+      expect(await routePayOf()).toBe(0);
+      const current = (await withBusiness(t.db, business, (scope) =>
+        loadQuoteVersion(scope, fixture.versionId),
+      ))!;
+      expect(
+        await renewQuoteFlexDays(
+          t.db,
+          business,
+          {
+            versionId: current.id,
+            pricedFor: current.pricedFor!,
+            minutes: current.lines.reduce((sum, line) => sum + line.minutes + line.allowanceMinutes, 0),
+            days: {
+              pick_a_day: [lone, worked, third].map((d, i) => ({
+                date: d.day,
+                routeReason: 'Offered',
+                jobsThatDay: i === 0 ? 0 : 1,
+                addedDriveMinutes: i === 0 ? 14 : 18,
+              })),
+            },
+          },
+          NOW,
+        ),
+      ).toBe(true);
+      const started = QuoteCheckoutStarted.parse(await (await checkoutOf(fixture.token, third)).json());
+      expect([abandoned.amountPence, started.amountPence]).toEqual([11_300, 10_200]);
       await pay(started.payUrl);
       const version = await withBusiness(
         t.db,
@@ -1274,12 +1413,13 @@ describe("Pick a Day's route bands", () => {
         async (scope) => (await loadQuoteForJob(scope, fixture.jobId))!.current!,
       );
       const chosen = dateRouteChosenOf(version.pricing)!;
-      expect(chosen).toMatchObject({ day: worked.day, band: 'nearby', bandPence: 0 });
-      expect(chosen.lonePence).toBeUndefined();
+      expect(chosen).toEqual({ day: third.day, band: 'worked', bandPence: 1000, vatPence: 167 });
+      // Paid, the band commits his pay: £10 less its £1.67 VAT, and nothing of the lifted one.
+      expect(await routePayOf()).toBe(833);
       const work = workPayOfVersion(version)!;
       expect(work.labourPence).toBe(3300);
       const pays = await withBusiness(t.db, business, (scope) => jobPay(scope, handyman, fixture.jobId));
-      expect(pays!.agreedPayPence).toBe(3300);
+      expect(pays!.agreedPayPence).toBe(4133);
     });
   });
 });
@@ -2361,10 +2501,13 @@ it('checks newly selected gifts and loads agreed route pay at the shared boundar
       terms: paymentTermsOf(30, 0),
       paymentOption: 'deposit_then_balance' as const,
     };
+    // Intent: HAO-2056 Part 2, the unpaid-checkout rule: a route band on the price record is his pay only once its
+    // checkout is paid (the paid case is read in the lone-date tests below), so an unpaid record adds none.
+    expect(route.committedRoutePayPence).toBe(0);
     expect(
       contributionBasis(route, choice).agreedContractorPayPence -
         contributionBasis(base, choice).agreedContractorPayPence,
-    ).toBe(1667);
+    ).toBe(0);
   });
 });
 

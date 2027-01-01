@@ -101,7 +101,11 @@ export interface FlexOption {
   premium?: TierPremium;
   /** Pick a Day's published route bands; absent on every other tier, and on versions stored before them. */
   routeBands?: RouteBands;
-  /** Every band Pick a Day has priced on this version, by date: kept when a day leaves the offer, never dropped. */
+  /**
+   * Every band Pick a Day has priced on this version, by date: kept as the record when a day leaves the
+   * offer. A lifted lone date the customer was never shown and the floor now rejects is the exception:
+   * its band is deleted, and a shown one is withheld from the offer without deleting its record.
+   */
   pricedBands?: Record<string, RouteBand>;
   /** Set when a charged day was left off an offer: the tier stays banded with none of its bands kept. */
   routed?: true;

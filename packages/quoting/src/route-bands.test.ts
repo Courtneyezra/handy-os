@@ -499,23 +499,29 @@ describe('the lone-visit charge on a stored quote', () => {
     expect(routeBandFor(pick, DAYS[3]!)).toBe('unpriced');
   });
 
-  // Intent: HAO-2056 Part 2, acceptance 2: a lifted date left off that was never shown keeps no band, so the tier
-  // stays banded but the next refresh prices the date afresh.
-  it('keeps a never-shown lifted date that was left off without a band, and prices it afresh on the next refresh', async () => {
+  // Intent: HAO-2056 Part 2, acceptance 2: a lifted date left off that was never shown keeps no band and no handyman,
+  // the tier stays banded on the routed mark alone (it has no other band), and the next refresh prices the date afresh.
+  it('keeps a never-shown lifted date that was left off without a band or pin, and prices it afresh on the next refresh', async () => {
     await switchTo(true);
     await packerIs('full_days');
-    const { versionId } = await drafted({ pick_a_day: [day(DAYS[0]!, 2, 4)] });
+    const pinned = { ...day(DAYS[3]!, 0, 12), handyman: business.parties.contractor };
+    const { versionId } = await drafted({ pick_a_day: [] });
     await withFloor(50_000, async () => {
-      expect(await renew(versionId, [day(DAYS[3]!, 0, 12)])).toBe(true);
+      expect(await renew(versionId, [pinned])).toBe(true);
     });
     const left = await pickADay(versionId);
     expect(left.days).toEqual([]);
+    expect(left.pricedBands).toEqual({});
+    expect(left.pricedHandymen ?? {}).toEqual({});
+    expect(left.routed).toBe(true);
     expect(routeBanded(left)).toBe(true);
-    expect(left.pricedBands?.[DAYS[3]!]).toBeUndefined();
-    expect(left.pricedHandymen?.[DAYS[3]!]).toBeUndefined();
-    expect(await renew(versionId, [day(DAYS[3]!, 0, 12)])).toBe(true);
+    expect(await renew(versionId, [pinned])).toBe(true);
     const band = (await bandOf(versionId, DAYS[3]!))!;
+    const { versionId: control } = await drafted({ pick_a_day: [] });
+    expect(await renew(control, [pinned])).toBe(true);
+    expect(band).toEqual(await bandOf(control, DAYS[3]!));
     expect(band.lonePence).toBeGreaterThan(0);
+    expect((await pickADay(versionId)).pricedHandymen).toEqual({ [DAYS[3]!]: business.parties.contractor });
   });
 
   // Intent: HAO-2056 Part 2, acceptance 2 and 3: a shown lifted date that now breaks the floor keeps the band it was
@@ -546,20 +552,35 @@ describe('the lone-visit charge on a stored quote', () => {
   });
 
   // Intent: HAO-2056 Part 2, acceptance 6: an edit that writes a new version changes nothing in the earlier
-  // version's price record.
+  // version's price record, its figures and its dates' bands. Its status is left out: superseding it is expected.
   it("leaves the earlier version's price record as it was when an edit writes a new version", async () => {
     await switchTo(true);
     await packerIs('full_days');
     const { versionId } = await drafted({ pick_a_day: [day(DAYS[0]!, 2, 4)] });
     expect(await renew(versionId, [day(DAYS[0]!, 2, 4), day(DAYS[3]!, 0, 12)])).toBe(true);
-    const before = await load(versionId);
+    const record = async () => {
+      const v = await load(versionId);
+      return {
+        pricing: v.pricing,
+        flexOptions: v.flexOptions,
+        totalPence: v.totalPence,
+        depositPence: v.depositPence,
+        lines: v.lines.map((line) => [line.lineKey, line.linePence, line.minutes]),
+      };
+    };
+    const before = await record();
+    expect(
+      ((before.flexOptions as FlexOptions).tiers.find((o) => o.tier === 'pick_a_day')!.pricedBands ?? {})[
+        DAYS[3]!
+      ]?.lonePence,
+    ).toBeGreaterThan(0);
     const edited = await approveOrEditQuote(t.db, business, {
       versionId,
       byPartyId: business.parties.operator,
       edit: { lines: [{ lineKey: 'tap', minutes: 75, materials: [] }] },
     });
     expect(edited.versionId).not.toBe(versionId);
-    expect((await load(versionId)).flexOptions).toEqual(before.flexOptions);
+    expect(await record()).toEqual(before);
   });
 
   // Intent: HAO-2056 Part 1, acceptance 6: a commercially composed quote carries no lift and no lone mark until the

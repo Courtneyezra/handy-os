@@ -39,6 +39,7 @@ import { span } from '@handy-os/telemetry';
 import { and, eq, isNull } from 'drizzle-orm';
 import { loadPricingSettings } from './settings';
 import {
+  dateRouteChosenOf,
   dateRoutePayPence,
   giftPayOf,
   handymanPayOf,
@@ -48,7 +49,7 @@ import {
   payTiersOf,
 } from './pay';
 import type { PricedMaterial } from './engine-types';
-import type { FlexOptions } from './flex-options';
+import { flexOptionsOf, type FlexOptions } from './flex-options';
 import type { QuoteVersionView } from './quotes';
 
 export const UNPROFILED_HANDYMAN_VAT = ['not_registered', 'registered'] as const;
@@ -290,7 +291,9 @@ export async function loadEconomicsContext(
   const profile = partyId ? await getContractorTaxProfile(scope, partyId) : null;
   return {
     paidInvoice,
-    committedRoutePayPence: dateRoutePayPence(pricing),
+    // A route band on the price record is his pay only once its checkout is paid: a cancelled or abandoned checkout
+    // leaves the band there and commits nothing.
+    committedRoutePayPence: paid ? dateRoutePayPence(pricing) : 0,
     committedGiftPayPence: giftPayOf(
       paid?.welcomeGift,
       sharePercent,
@@ -575,6 +578,74 @@ export async function prepareEconomics(
   });
 }
 
+function contributionAt(
+  context: EconomicsContext,
+  lines: readonly EconomicsLine[],
+  terms: PaymentTerms,
+  total: number,
+  option: PaymentOption,
+  routePence: number,
+  basis: 'labour' | 'total',
+) {
+  return contributionBasis(context, {
+    costLines: lines,
+    chargedLines: chargedAtTotal(economicsLinesAtTotal(lines, total, basis), total + routePence),
+    terms,
+    paymentOption: option,
+    routePayPence: routePayForEconomics(lines, routePence),
+  });
+}
+
+/**
+ * Whether a lifted lone date's band clears the contribution floor under both payment options at the tier's price:
+ * the one decision the refresh, the availability read and a new sale share.
+ */
+export function liftedDayFits(
+  context: EconomicsContext,
+  lines: readonly EconomicsLine[],
+  terms: PaymentTerms,
+  tier: Pick<FlexOptions['tiers'][number], 'totalPence' | 'discountBasis'>,
+  bandPence: number,
+): boolean {
+  return (['deposit_then_balance', 'pay_in_full'] as const).every(
+    (option) =>
+      contributionAt(context, lines, terms, tier.totalPence, option, bandPence, tier.discountBasis ?? 'total')
+        .passed,
+  );
+}
+
+/**
+ * The lifted lone dates of a stored version that a new sale would refuse on today's costs, for the reads that say
+ * which days are open before the next refresh has withheld them.
+ */
+export async function withheldLiftedDates(
+  scope: BusinessScope,
+  version: QuoteVersionView,
+): Promise<Set<string>> {
+  const tier = flexOptionsOf(version.flexOptions)?.tiers.find((option) => option.tier === 'pick_a_day');
+  const lifted = tier?.days.filter((day) => day.band?.lonePence) ?? [];
+  if (!tier || !lifted.length) return new Set();
+  const { settings } = await loadPricingSettings(scope);
+  const share =
+    (version.pricing as { handymanLabourSharePercent?: number }).handymanLabourSharePercent ??
+    settings.handymanLabourSharePercent;
+  const context = await loadEconomicsContext(
+    scope,
+    version.pricing,
+    share,
+    version.jobId,
+    version.id,
+    version.pricedFor,
+  );
+  const lines = version.lines.filter((line) => line.status !== 'declined');
+  const terms = await quotePaymentTerms(scope, version.pricing);
+  return new Set(
+    lifted
+      .filter((day) => !liftedDayFits(context, lines, terms, tier, day.band!.pence))
+      .map((day) => day.date),
+  );
+}
+
 function preparedChecks(
   context: EconomicsContext,
   lines: readonly EconomicsLine[],
@@ -586,26 +657,9 @@ function preparedChecks(
 ): PreparedEconomics {
   let terms = { ...requestedTerms };
   const discountLimits: PreparedEconomics['discountLimits'] = [];
-  const at = (
-    total: number,
-    option: PaymentOption,
-    routePence = 0,
-    basis: 'labour' | 'total' = 'labour',
-    report = true,
-  ) => {
-    // Until a checkout is paid, a route band or gift left on the price record by a cancelled or abandoned one is
-    // no commitment: every check here, pruning and final alike, costs the offer on its own band.
-    const result = contributionBasis(
-      context.paidInvoice ? context : { ...context, committedRoutePayPence: 0, committedGiftPayPence: 0 },
-      {
-        costLines: lines,
-        chargedLines: chargedAtTotal(economicsLinesAtTotal(lines, total, basis), total + routePence),
-        terms,
-        paymentOption: option,
-        routePayPence: routePayForEconomics(lines, routePence),
-      },
-    );
-    if (report) onCheck(result);
+  const at = (total: number, option: PaymentOption, routePence = 0, basis: 'labour' | 'total' = 'labour') => {
+    const result = contributionAt(context, lines, terms, total, option, routePence, basis);
+    onCheck(result);
     return result;
   };
   const total = lines.reduce(
@@ -628,12 +682,7 @@ function preparedChecks(
     // A day the lone-visit charge lifted that would break the contribution floor is left off, never
     // offered without the charge, and a new checkout cannot book it. Other days fail the quote as before.
     const offered = tier.days.filter(
-      (day) =>
-        !day.band?.lonePence ||
-        (['deposit_then_balance', 'pay_in_full'] as const).every(
-          (option) =>
-            at(tier.totalPence, option, day.band!.pence, tier.discountBasis ?? 'total', false).passed,
-        ),
+      (day) => !day.band?.lonePence || liftedDayFits(context, lines, terms, tier, day.band.pence),
     );
     // A date left off that was never shown loses its lifted band, so a refresh prices it again under the settings of
     // the day; one already shown keeps the band it was shown at, as the record of that price. The tier stays banded,
@@ -693,10 +742,11 @@ export async function customerContribution(
     /** Judge the price as a fresh one: a failure throws, where a committed agreed price is grandfathered and logged. */
     strict?: boolean;
     /**
-     * The choice is a lone date lifted to the pay floor. A lifted date is judged on today's costs whatever the
-     * version's status, unless a checkout already in progress holds exactly this price: main keeps that one.
+     * The date of a choice lifted to the pay floor. A lifted date is judged on today's costs, under both payment
+     * options, whatever the version's status; only a checkout already in progress for this date at exactly this
+     * price is kept, as main keeps a committed price.
      */
-    lifted?: boolean;
+    liftedDay?: string;
     /** Ask whether checkout would take this choice, leaving no record of a committed price it would honour. */
     probe?: boolean;
   },
@@ -712,9 +762,22 @@ export async function customerContribution(
         (key) => (commitment.welcomeGift?.[key] ?? null) === (choice.gift?.[key] ?? null),
       )
     : !choice.gift;
+  const heldOnLiftedDay =
+    choice.liftedDay === undefined ||
+    (commitment?.quoteVersionId === version.id &&
+      dateRouteChosenOf(version.pricing)?.day === choice.liftedDay);
+  if (!heldOnLiftedDay)
+    for (const paymentOption of ['deposit_then_balance', 'pay_in_full'] as const)
+      if (paymentOption !== choice.paymentOption)
+        await customerContribution(scope, version, accepted, chargedLines, {
+          ...choice,
+          paymentOption,
+          liftedDay: undefined,
+          strict: true,
+        });
   const committed =
     !choice.strict &&
-    !(choice.lifted && !commitment) &&
+    heldOnLiftedDay &&
     (version.status === 'approved' || version.status === 'offered') &&
     !choice.extraLines?.length &&
     sameGift &&

@@ -823,7 +823,7 @@ async function checkStoredEconomics(
   options = flexOptionsOf(version.flexOptions),
   fresh = false,
   finalShare?: number,
-  /** Dates a customer may already have seen priced: the contribution check never leaves one of them off. */
+  /** Dates a customer may already have seen priced: a lifted lone date among them that breaks the floor is withheld from the offer, its band kept as the record; an unseen one is deleted. */
   shown?: ReadonlySet<string>,
 ) {
   const economics = await checkCountedEconomics(scope, version, options, fresh, finalShare, shown);

@@ -191,10 +191,7 @@ describe('final quote economics', () => {
     ).toBe(5500);
   });
 
-  // Intent: the engineering call on HAO-1911, "the final economics path must never count a cancelled or abandoned
-  // checkout's pay": route pay left on the price record counts in no outcome of an unpaid offer, and exactly once
-  // where a checkout was paid.
-  it('leaves a cancelled checkout’s route pay out of every outcome of an unpaid offer, and counts a paid one once', async () => {
+  it('carries committed route pay into every newly priced outcome exactly once', async () => {
     const result = await prepareEconomics(
       { ...context, committedRoutePayPence: 1667 },
       lines,
@@ -202,19 +199,7 @@ describe('final quote economics', () => {
       paymentTermsOf(30, 0),
       true,
     );
-    expect(result.outcomes.map((basis) => basis.agreedContractorPayPence)).toEqual([3000, 3000]);
-    const paid = await prepareEconomics(
-      {
-        ...context,
-        committedRoutePayPence: 1667,
-        paidInvoice: { paymentOption: 'deposit_then_balance', receiptsPence: [], feeLines: [] },
-      },
-      lines,
-      null,
-      paymentTermsOf(30, 0),
-      true,
-    );
-    expect(paid.base.agreedContractorPayPence).toBe(4667);
+    expect(result.outcomes.map((basis) => basis.agreedContractorPayPence)).toEqual([4667, 4667]);
     expect(
       contributionBasis(
         { ...context, committedRoutePayPence: 1667 },
@@ -408,6 +393,47 @@ describe('a lone-visit charge that breaks the contribution floor', () => {
     expect(tier.days).toEqual([]);
     expect(tier.pricedBands).toEqual({ '2027-03-02': { kind: 'new_day', pence: 60_000, lonePence: 58_000 } });
     expect(result.outcomes.every((basis) => basis.passed)).toBe(true);
+  });
+
+  // Intent: HAO-2056 Part 2, acceptance 1 ("under either payment option"): a lift that clears the floor paying by
+  // deposit but not paying in full is left off, so no sale ever takes the option that breaks it.
+  it('leaves off a lifted day that breaks the floor under pay in full alone', async () => {
+    const options = offered([
+      day('2027-03-01', { kind: 'new_day', pence: 3000, lonePence: 1000 }),
+      day('2027-03-02', { kind: 'new_day', pence: 20_000, lonePence: 18_000 }),
+    ]);
+    const tier = pickADay(options);
+    const terms = paymentTermsOf(30, 5);
+    const deposit = contributionBasis(context, {
+      costLines: lines,
+      chargedLines: economicsLinesAtTotal(lines, tier.totalPence + 20_000),
+      terms,
+      paymentOption: 'deposit_then_balance',
+      routePayPence: 20_000,
+    });
+    expect(deposit.passed, 'the lift alone clears the floor by deposit').toBe(true);
+    const result = await prepareEconomics(context, lines, options, terms, false);
+    expect(tier.days.map((d) => d.date)).toEqual(['2027-03-01']);
+    expect(result.outcomes.every((basis) => basis.passed)).toBe(true);
+  });
+
+  // Intent: HAO-2056 Part 2, acceptance 2: a lifted date left off that was never shown keeps no band and no handyman
+  // pin, and the tier stays banded; a shown one keeps both as the record of what was shown.
+  it.each([
+    ['never shown', new Set<string>(), undefined],
+    ['shown', new Set(['2027-03-02']), { kind: 'new_day', pence: 60_000, lonePence: 58_000 }],
+  ])('keeps the band and pin of a lifted date left off only once it was %s', async (_when, shown, kept) => {
+    const options = offered([day('2027-03-02', { kind: 'new_day', pence: 60_000, lonePence: 58_000 })]);
+    const tier = pickADay(options);
+    tier.pricedBands = { '2027-03-02': { kind: 'new_day', pence: 60_000, lonePence: 58_000 } };
+    tier.pricedHandymen = { '2027-03-02': 'party:cc7d1f0a-5a55-4e0e-9d57-4f0a6d2b1c11' };
+    await prepareEconomics(context, lines, options, paymentTermsOf(30, 5), false, shown);
+    expect(tier.days).toEqual([]);
+    expect(tier.routed).toBe(true);
+    expect(tier.pricedBands?.['2027-03-02']).toEqual(kept);
+    expect(tier.pricedHandymen?.['2027-03-02']).toBe(
+      kept ? 'party:cc7d1f0a-5a55-4e0e-9d57-4f0a6d2b1c11' : undefined,
+    );
   });
 
   it('still fails the quote for a band that breaks the floor with no charge in it', async () => {

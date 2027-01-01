@@ -96,6 +96,7 @@ import {
   type InstantPageStart,
   type QuoteVersionView,
   withdrawOwnPrice,
+  withheldLiftedDates,
 } from '@handy-os/quoting';
 import {
   addDays,
@@ -543,8 +544,11 @@ async function instantPageDiary(scope: BusinessScope, jobId: string, version: Qu
   // count only once the version has priced one. A landlord's page, for a tenant's repair or their
   // own job, sells none.
   const landlords = Boolean(job?.tenantPartyId) || (await landlordOwnJobOf(scope, jobId)) !== null;
+  // A lifted lone date the live floor now refuses is not open, whatever the stored offer still lists.
+  const withheld = await withheldLiftedDates(scope, version);
   const tiers = (landlords ? [] : (flexOptionsOf(version.flexOptions)?.tiers ?? [])).map(
-    ({ routeBands, days, ...option }) => {
+    ({ routeBands, days: stored, ...option }) => {
+      const days = option.tier === 'pick_a_day' ? stored.filter((day) => !withheld.has(day.date)) : stored;
       const banded = routeBanded({ routeBands, pricedBands: option.pricedBands, routed: option.routed });
       return {
         ...option,
