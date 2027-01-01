@@ -1,0 +1,40 @@
+{
+  "id": "quote-unlisted-doorbell",
+  "suite": "regression",
+  "source": "invented",
+  "added": "2027-01-01",
+  "category": "electrical_minor",
+  "notes": "The Ring video doorbell is absent from the catalogue; the recorded web price search returns no result.",
+  "brief": {
+    "category": "electrical_minor",
+    "job_type": "supply and install Ring video doorbell",
+    "wall_type": "brick",
+    "wiring": "battery powered",
+    "customer_supplies_part": false
+  },
+  "media_analysis": [],
+  "handyman": {
+    "rate_card_ref": "ratecard:invented-v1",
+    "markup": 0.15
+  },
+  "web_search": "no_results",
+  "expected_quote": {
+    "lines": [
+      {
+        "description": "Supply and install Ring video doorbell",
+        "hours": 1.5,
+        "materials": [],
+        "unlisted_materials": ["Ring video doorbell"],
+        "price_pence": 15950,
+        "price_tolerance": 0.2,
+        "unit": "hour",
+        "quantity": 1.5,
+        "category": "electrical_minor"
+      }
+    ],
+    "total_pence": 15950,
+    "total_tolerance": 0.2,
+    "open_questions_expected": [],
+    "catalogue_items_allowed": []
+  }
+}
