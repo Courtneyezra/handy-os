@@ -78,17 +78,16 @@ describe('production on Railway', () => {
     }
   });
 
-  it('builds and runs each service exactly as staging does', async () => {
+  it('builds and runs every production service like its staging counterpart', async () => {
     const all = await services();
     const staging = await stagingServices();
-    expect(Object.keys(staging).sort()).toEqual(Object.keys(all).sort());
-    for (const [name, config] of Object.entries(staging)) {
-      const node = all[name]!;
-      expect(config.build?.dockerfilePath, name).toBeTruthy();
-      expect(node.build, name).toEqual(config.build);
-      expect(node.deploy?.startCommand, name).toBe(config.deploy?.startCommand);
-      expect(node.deploy?.healthcheckPath, name).toBe(config.deploy?.healthcheckPath);
-      expect(node.deploy?.healthcheckTimeout, name).toBe(config.deploy?.healthcheckTimeout);
+    for (const [name, node] of Object.entries(all)) {
+      const config = staging[name];
+      expect(config?.build?.dockerfilePath, name).toBeTruthy();
+      expect(node.build, name).toEqual(config?.build);
+      expect(node.deploy?.startCommand, name).toBe(config?.deploy?.startCommand);
+      expect(node.deploy?.healthcheckPath, name).toBe(config?.deploy?.healthcheckPath);
+      expect(node.deploy?.healthcheckTimeout, name).toBe(config?.deploy?.healthcheckTimeout);
     }
     expect(all.api?.deploy?.startCommand).toBe('node --import ./dist/telemetry.js dist/api.js');
     expect(all.worker?.deploy?.startCommand).toBe('node --import ./dist/telemetry.js dist/worker.js');

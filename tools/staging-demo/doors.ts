@@ -17,7 +17,6 @@ import {
   QuotePicksView,
   QuoteWalletCheckoutStarted,
   STAGING_DEMO_CUSTOMER,
-  type ProductionConfig,
 } from '@handy-os/contracts';
 import { withBusiness, type Database } from '@handy-os/db';
 import { JOURNEY_MEDIA_DIR } from '@handy-os/evals';
@@ -25,7 +24,8 @@ import { sql } from 'drizzle-orm';
 import { Stuck, type DemoDoors } from './run';
 
 export interface LiveEnv {
-  config: ProductionConfig;
+  businessId: string;
+  webBaseUrl: string;
   db: Database;
   /** The demo handyman's Clerk user id (`STAGING_CLERK_CONTRACTOR_SUBJECT`). */
   handymanSubject: string;
@@ -44,8 +44,8 @@ const rowsOf = <T>(result: unknown): T[] => (result as { rows: T[] }).rows;
 
 export function liveDoors(env: LiveEnv): DemoDoors {
   const f = env.fetch ?? fetch;
-  const business = env.config.businessId;
-  const web = env.config.webBaseUrl.replace(/\/$/, '');
+  const business = env.businessId;
+  const web = env.webBaseUrl.replace(/\/$/, '');
   const timeoutMs = env.timeoutMs ?? 8 * 60_000;
   const everyMs = env.everyMs ?? 5_000;
   const read = async <T>(query: ReturnType<typeof sql>) =>
@@ -70,7 +70,9 @@ export function liveDoors(env: LiveEnv): DemoDoors {
     });
     const text = await res.text();
     if (!expected.includes(res.status))
-      throw new Stuck(`${path} answered ${res.status}: ${text.slice(0, 200)}`);
+      throw new Stuck(
+        `staging API answered ${res.status}${text.includes('"sender not allowlisted"') ? ': sender not allowlisted' : ''}`,
+      );
     return text ? (JSON.parse(text) as unknown) : null;
   }
 

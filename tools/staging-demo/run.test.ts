@@ -113,6 +113,20 @@ describe('a run on staging', () => {
     expect(seen).not.toContain('completed');
   });
 
+  it('accounts for model spend even when the stage that used it cannot pass', async () => {
+    let spent = 0;
+    const report = await play({
+      doors: doorsThat({
+        scoped: async () => {
+          spent = 21;
+          throw new Stuck('the desk did not open a job');
+        },
+      }),
+      spend: async () => spent,
+    });
+    expect(report).toMatchObject({ status: 'stopped', firstStuck: 'scoped', spentPence: 21 });
+  });
+
   it('stops when the run passes the £1 cap, and records why', async () => {
     let spent = 0;
     const seen: Stage[] = [];

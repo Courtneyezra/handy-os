@@ -92,6 +92,7 @@ const invented: Record<string, string> = {
   TWILIO_FROM_NUMBER: '+441632960001',
   RESEND_FROM_EMAIL: 'desk@staging.example.invalid',
   STRIPE_SECRET_KEY: 'sk_test_invented',
+  STRIPE_PUBLISHABLE_KEY: 'pk_test_invented',
   CLERK_PUBLISHABLE_KEY: 'pk_test_invented',
   OBJECT_STORAGE_ENDPOINT: 'https://storage.example.invalid',
   OBJECT_STORAGE_BUCKET: 'staging-handy',
@@ -100,10 +101,11 @@ const invented: Record<string, string> = {
 };
 
 describe('staging on Railway', () => {
-  it('declares the four services, each one replica, restarted when it fails, as the retired files did', async () => {
+  it('keeps the existing app services at one replica with restart on failure', async () => {
     const all = await services();
-    expect(Object.keys(all).sort()).toEqual([...SERVICE_NAMES].sort());
-    for (const [name, node] of Object.entries(all)) {
+    expect(Object.keys(all).sort()).toEqual([...SERVICE_NAMES, 'staging-demo'].sort());
+    for (const name of SERVICE_NAMES) {
+      const node = all[name]!;
       expect(node.deploy?.numReplicas, name).toBe(1);
       expect(node.deploy?.restartPolicyType, name).toBe('ON_FAILURE');
       expect(node.deploy?.restartPolicyMaxRetries, name).toBe(3);
@@ -126,6 +128,19 @@ describe('staging on Railway', () => {
         checkSuites: true,
       });
     }
+  });
+
+  it('schedules the staging demo once a morning without a public endpoint, retries or implicit opt-in (milestone 4)', async () => {
+    const all = await services();
+    const demo = all['staging-demo']!;
+    expect(demo.deploy).toEqual({ cronSchedule: '0 7 * * *', numReplicas: 1, restartPolicyType: 'NEVER' });
+    expect(demo.networking).toBeUndefined();
+    expect(demo.source).toEqual(all.api!.source);
+    expect(demo.build).toEqual({ builder: 'DOCKERFILE', dockerfilePath: 'deploy/staging-demo/Dockerfile' });
+    expect(demo.variables?.STAGING_DEMO_LOOP).toEqual({ type: 'preserve' });
+    expect(demo.variables?.CLERK_SECRET_KEY).toMatchObject({ type: 'reference', output: 'CLERK_SECRET_KEY' });
+    expect(demo.variables?.CLERK_SECRET_KEY).toMatchObject({ resource: 'service.api' });
+    expect(all.worker!.variables?.STRIPE_PUBLISHABLE_KEY).toEqual({ type: 'preserve' });
   });
 
   it('keeps both existing buckets in Amsterdam', async () => {
@@ -275,7 +290,7 @@ describe('staging on Railway', () => {
 
     // No value production fixes is written in staging's file, and staging's host kind is not production's.
     const stagingLiterals = Object.values(staging).flatMap((node) =>
-      Object.values(variables(node)).filter((value) => value !== 'kept'),
+      Object.values(node.variables ?? {}).flatMap((value) => (value.type === 'literal' ? [value.value] : [])),
     );
     for (const value of Object.values(PRODUCTION_FIXED)) expect(stagingLiterals).not.toContain(value);
     expect(JSON.stringify(await declared())).not.toContain(PRODUCTION_FIXED.SITE_ADDRESS);
