@@ -187,13 +187,24 @@ export const SKILLS = {
     tools: {},
     seat: 'sign_offs',
   },
+  /**
+   * The team skill keeps handymen's paperwork as a status and scores their quality from the record
+   * (HAO-1113 piece 6). The plan gives it no card kind from Ben's pile: availability's weekly question
+   * stays a rule of its own, and a paper that ends is a status and a fixed ask, never a card. It reads
+   * no chat stage; the clock wakes it.
+   */
   team: {
     piece: 6,
-    built: false,
+    built: true,
     stages: [],
     cardKinds: [],
     wakes: ['handyman_update', 'clock'],
-    tools: {},
+    tools: {
+      keep_paperwork_status: 'approve',
+      ask_for_paperwork: 'approve',
+      score_handyman: 'approve',
+      give_feedback: 'approve',
+    },
     seat: 'sign_offs',
   },
   watch: {
@@ -258,6 +269,10 @@ export const RULE_RUN_ACTIONS: readonly string[] = [
   'hand_over_call',
   'close_prospect',
   'offer_job_round',
+  'keep_paperwork_status',
+  'ask_for_paperwork',
+  'score_handyman',
+  'give_feedback',
 ];
 
 /**
@@ -439,6 +454,11 @@ export const CLOCK_EFFECTS = [
     reason: 'prospect_ready',
   },
   { type: 'outreach.closed', actor: 'system:outreach', skill: 'outreach_prep', reason: 'prospect_closed' },
+  // The team skill's own actor writes only these four: its reasons are the keys of TEAM_REASONS.
+  { type: 'team.paperwork_status', actor: 'system:team', skill: 'team', reason: 'paperwork_checked' },
+  { type: 'team.paperwork_asked', actor: 'system:team', skill: 'team', reason: 'paperwork_asked' },
+  { type: 'team.quality_scored', actor: 'system:team', skill: 'team', reason: 'quality_scored' },
+  { type: 'team.feedback_given', actor: 'system:team', skill: 'team', reason: 'feedback_given' },
 ] as const satisfies readonly {
   type: string;
   actor: string;

@@ -64,6 +64,7 @@ export * from './growth-drafts';
 export * from './growth-read';
 export * from './operate';
 export * from './outreach';
+export * from './team';
 export * from './search-console';
 export * from './website-pages';
 export * from './page-path';
