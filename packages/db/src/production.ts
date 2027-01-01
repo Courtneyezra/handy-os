@@ -11,4 +11,5 @@ export {
   openSystemPool,
   runMigrations,
   type ProductionHandle,
+  type WaitLimits,
 } from './postgres';
