@@ -433,3 +433,14 @@ A claim on finished work that does not say whether the fault has happened is ask
 - `close_prospect`: a job opened (won), seven days after the follow-up (no_reply), stopped, or no address (U4).
 
 Code decides each step (`nextOutreachStep` in `@handy-os/contracts`) and the words are fixed lines. Proved by `src/outreach.test.ts`. Not built: a WhatsApp or SMS first message (it needs an approved template), reading a referral out of a chat, and promoting these tools on Ben's reviews, which the autonomy ladder does for decisions on a case file and a prospect has none.
+
+## The team skill
+
+`src/team.ts` runs hourly beside the outreach skill (`production.ts`), as the one Handy agent's team skill (`SKILLS.team`). It has four tools, each starting at approve, recorded as a decision with its reason, and stopped by setting it to never. It asks for no card: a status and a score are for Oversee and the 8am brief.
+
+- `keep_paperwork_status`: each working handyman's insurance, Gas Safe card (if he holds one), tax profile and CIS check as one status, clear, expiring (ends within 30 days), missing or lapsed, recorded when it changes (V1).
+- `ask_for_paperwork`: insurance or a Gas Safe card that is not clear, in one fixed line, again only after 14 days, and only inside his open WhatsApp window. CIS and the tax profile are Ben's to verify and are never asked for (V2).
+- `score_handyman`: a score out of 100 from his jobs completed in the last 90 days once he has three: the customer's own sign-off, complaints passed to him and failed completion checks (V3).
+- `give_feedback`: one fixed line of those counts when a sign-off or complaint has come in since the last one and a week has passed, inside his open window (V4).
+
+Code decides each step (`nextPaperworkStep`, `nextQualityStep` in `@handy-os/contracts`) and the words are fixed lines. A score feeds no matcher and changes no pay; vetting reads the profile as before. Proved by `src/team.test.ts` and the signed journeys in `src/team-journeys.test.ts`. Not built: a template for the ask and the feedback (free text reaches only a handyman who wrote in the last day, so one who never writes is not reached), a view of the status and score on Oversee, and reading a photo he sends back as the new paper.

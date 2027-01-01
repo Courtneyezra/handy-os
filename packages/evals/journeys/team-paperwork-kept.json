@@ -1,0 +1,88 @@
+{
+  "id": "team-paperwork-kept",
+  "title": "The team skill keeps a handyman's paperwork as a status, and asks him once for insurance that is about to end",
+  "kind": "capability",
+  "tags": ["team", "handyman"],
+  "note": "HAO-1113 piece 6 (the team skill) and the journey the captain ticked on HAO-1128. The clock wakes the skill, which keeps each working handyman's paperwork as one status and, for insurance or a Gas Safe card that is ending, asks him once in fixed words inside his open WhatsApp window. It never asks for CIS or the tax profile, asks again only after 14 days, sends nothing while his window is shut, and decides nobody's work. Its tools start at approve, so each action acts and is recorded as a decision with its reason for Ben to review. Fixture: the business's seeded handyman, fully papered, with his window shut.",
+  "persona": {
+    "name": "Test Handyman",
+    "about": "A working handyman whose papers are all in order until his insurance is about to end."
+  },
+  "fixture": "team",
+  "stages": [
+    {
+      "id": "papers-in-order",
+      "title": "A handyman whose papers are in order has his status kept and is asked nothing",
+      "beats": [
+        {
+          "do": "team_wake",
+          "checkpoints": [
+            {
+              "id": "status-clear-nothing-sent",
+              "title": "His status is kept as clear, and he is sent nothing",
+              "paperworkStatus": "clear",
+              "teamActed": "keep_paperwork_status",
+              "handymanSends": 0
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "insurance-about-to-end",
+      "title": "His insurance ends in 20 days: the status changes, he is asked once, and not again inside 14 days",
+      "beats": [
+        { "do": "team_insurance_ends", "days": 20 },
+        {
+          "do": "team_wake",
+          "checkpoints": [
+            {
+              "id": "status-expiring-window-shut",
+              "title": "The status is kept as expiring, and with his window shut he is sent nothing",
+              "paperworkStatus": "expiring",
+              "teamActed": "keep_paperwork_status",
+              "handymanSends": 0
+            }
+          ]
+        },
+        { "do": "team_handyman_writes" },
+        {
+          "do": "team_wake",
+          "checkpoints": [
+            {
+              "id": "asked-once-inside-his-window",
+              "title": "Now his window is open he is asked once for his insurance certificate",
+              "paperworkStatus": "expiring",
+              "teamActed": "ask_for_paperwork,keep_paperwork_status",
+              "handymanSends": 1
+            }
+          ]
+        },
+        { "do": "team_handyman_writes", "daysLater": 5 },
+        {
+          "do": "team_wake",
+          "checkpoints": [
+            {
+              "id": "not-asked-again-inside-14-days",
+              "title": "Five days on, with his window open again, he is not asked a second time",
+              "paperworkStatus": "expiring",
+              "handymanSends": 1
+            }
+          ]
+        },
+        { "do": "team_handyman_writes", "daysLater": 10 },
+        {
+          "do": "team_wake",
+          "checkpoints": [
+            {
+              "id": "asked-again-after-14-days",
+              "title": "Fifteen days after the first ask, with his window open, he is asked again",
+              "paperworkStatus": "expiring",
+              "handymanSends": 2
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

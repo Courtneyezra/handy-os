@@ -308,6 +308,17 @@ export const SENDER_REGISTRY = {
     kind: 'operational',
     respectsEveryOptOut: true,
   },
+  /**
+   * The team skill's line to a handyman: the ask for a paper that has ended or is about to, and the
+   * feedback on his last jobs. Fixed words, sent only inside his open WhatsApp window, and never
+   * a price, pay or a promise of work.
+   */
+  'system.team': {
+    what: 'a fixed line to a handyman asking for a paper that is ending, or giving feedback on his last jobs, never pay or a promise of work',
+    actor: { is: 'system', name: 'team' },
+    purpose: 'service_reply',
+    kind: 'transactional',
+  },
 } as const satisfies Record<string, SenderEntry>;
 
 export type SenderKey = keyof typeof SENDER_REGISTRY;
