@@ -123,11 +123,14 @@ function comingUp(view: MyLandlordView): Coming[] {
   return rows.sort((a, b) => a.sort.localeCompare(b.sort));
 }
 
+const FIRST_DAY_WORDS = 'When a tenant reports a repair, its price lands here.';
+
 export function Home({ view }: { view: MyLandlordView }) {
   const book = usePost('myBookVisit', {}, ['myLandlord']);
   const todo = needsYou(view);
   const count = todo.repairs.length + todo.visits.length;
   const coming = comingUp(view);
+  const firstDay = count === 0 && coming.length === 0;
   return (
     <div className="hs-mine-sections">
       <LimitLine />
@@ -135,8 +138,15 @@ export function Home({ view }: { view: MyLandlordView }) {
         <h2>
           {count
             ? `${count} ${count === 1 ? 'thing needs' : 'things need'} you`
-            : 'Nothing needs you right now'}
+            : firstDay
+              ? FIRST_DAY_WORDS
+              : 'Nothing needs you right now'}
         </h2>
+        {firstDay && view.visits.length === 0 && (
+          <Link className="hs-btn hs-btn-hy hs-mine-action" href="/my-homes/plan">
+            Put your homes on the plan
+          </Link>
+        )}
         {count > 0 && (
           <ul className="hs-stack">
             {todo.repairs.map((repair, index) => (
@@ -152,28 +162,30 @@ export function Home({ view }: { view: MyLandlordView }) {
           </ul>
         )}
       </section>
-      <section aria-label="Coming up" className="hs-stack">
-        <h2>Coming up</h2>
-        {coming.length ? (
-          <Card>
-            <ul>
-              {coming.map((row) => (
-                <li key={row.key} className="hs-mine-row">
-                  <span className="hs-mine-when">{row.when}</span>
-                  <Link className="hs-mine-rowlink" href={row.href}>
-                    <b>{row.words}</b>
-                    <span className="hs-mine-sub">
-                      <Address address={row.address} />
-                    </span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </Card>
-        ) : (
-          <p className="hs-mine-sub">Nothing is booked yet.</p>
-        )}
-      </section>
+      {!firstDay && (
+        <section aria-label="Coming up" className="hs-stack">
+          <h2>Coming up</h2>
+          {coming.length ? (
+            <Card>
+              <ul>
+                {coming.map((row) => (
+                  <li key={row.key} className="hs-mine-row">
+                    <span className="hs-mine-when">{row.when}</span>
+                    <Link className="hs-mine-rowlink" href={row.href}>
+                      <b>{row.words}</b>
+                      <span className="hs-mine-sub">
+                        <Address address={row.address} />
+                      </span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </Card>
+          ) : (
+            <p className="hs-mine-sub">Nothing is booked yet.</p>
+          )}
+        </section>
+      )}
       {view.recap && <RecapStories view={view.recap} />}
       <SortedPanel view={view} />
     </div>

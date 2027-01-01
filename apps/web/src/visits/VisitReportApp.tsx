@@ -27,7 +27,12 @@ function Row({ line }: { line: Line }) {
       <Card className="hs-stack">
         <div className="hs-report-head">
           <h2>{line.name}</h2>
-          <Chip tone={STATE_TONE[line.state]}>{reportStateWords(line)}</Chip>
+          <Chip
+            tone={STATE_TONE[line.state]}
+            className={line.state === 'needs_work' ? 'hs-chip-warn' : undefined}
+          >
+            {reportStateWords(line)}
+          </Chip>
         </div>
         {line.note && <p>{line.note}</p>}
         {line.video && (
