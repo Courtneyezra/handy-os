@@ -187,7 +187,7 @@ describe('with the setting on', () => {
     );
     expect(bodies(calls, '/extra-work')[0]).not.toHaveProperty('videoId');
     expect(bodies(calls, '/files')[0]).toMatchObject({ kind: 'extra_work_voice', contentType: 'audio/mp4' });
-    await waitFor(() => expect(path()).toBe(`/jobs/${TAP.jobId}`));
+    await waitFor(() => expect(path()).toBe(`/jobs/${TAP.jobId}/handycam`));
   });
 
   it('offers Voice only when the camera is refused, and the note goes through', async () => {
