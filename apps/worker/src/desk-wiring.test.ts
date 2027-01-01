@@ -10,7 +10,7 @@ import { boundedScope } from '@handy-os/agents/testing';
  * addresses.
  */
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { DESK_APPROVER, type DeskDeps, type DraftInput, COMMUNICATION_SYSTEM } from '@handy-os/agents';
 import { FakeModelClient, composerWrites, routerReading, scopingReading } from '@handy-os/agents/testing';
 import {
@@ -51,6 +51,7 @@ import {
   type StoredCaseFile,
   type TurnWait,
 } from '@handy-os/desk';
+import { approveInsurance, GOLDEN_INSURANCE_POLICY } from '@handy-os/desk/testing';
 import { DESK_INTAKE, DESK_PASS_LEASE_MS } from './desk-intake';
 import { MAX_ATTEMPTS, RETRY_BASE_MS, runDeskQueue } from './desk-queue';
 import { deskFor, workDeskQueue, type DeskWorkerDeps } from './desk-worker';
@@ -1223,5 +1224,43 @@ describe('a "Book again" from a customer whose other work is going', () => {
       ),
     );
     expect(outcome).toMatchObject({ outcome: 'routed', contractorPartyId: business.parties.contractor });
+  });
+});
+
+// Golden scenarios 116 and 162 replay October 2026 under a policy that ended on 31 Dec 2026. With the
+// lead agent off, the scoping lane looks the question up and the composer's guards check the words it
+// cites, both through the desk's own knowledge-base reader, which must read on the desk's clock.
+describe("the desk's own knowledge base, with the lead agent off", () => {
+  it("says the insurance cover current on the desk's day when the computer's date is past the policy", async () => {
+    // The scoping lane keeps no fact with a £ figure from the knowledge base, so this policy names its
+    // covers without amounts.
+    const limits = ["public liability and employers' liability"];
+    await approveInsurance(t.db, business, { ...GOLDEN_INSURANCE_POLICY, limits }, now());
+    const insured =
+      "Yes, we're fully insured: public liability and employers' liability, underwritten by AXA, and everyone we send is DBS checked.";
+    vi.useFakeTimers({ toFake: ['Date'] });
+    onTestFinished(() => void vi.useRealTimers());
+    vi.setSystemTime(new Date('2027-01-04T09:00:00Z'));
+    const phone = mobile();
+    const reply = `Hi, thanks for getting in touch. ${insured} What's the postcode for the job?`;
+    const client = tapModels([reply], {
+      specialist: ({ system, user }) =>
+        system.includes('Scoping specialist')
+          ? scopingReading({
+              facts: [{ key: 'job_type', value: TAP }],
+              answeredSubjects: ['job'],
+              knowledgeQuestion: 'are you insured?',
+            })
+          : { id: user.includes('id insurance') ? 'insurance' : null },
+      composer: () => composerWrites(reply, { kbIds: ['insurance'] }),
+    });
+    await writesIn(phone, 'My kitchen tap is leaking. Are you insured?');
+    later(QUIET_MS);
+    only((await workDeskQueue(t.db, business, worker(client))).turns);
+    const composed = only(client.calls.filter((call) => call.role === 'composer'));
+    expect(composed.user).toContain('cite knowledge-base id insurance in kbIds');
+    expect(composed.user).toContain(insured);
+    // The guards passed the cited words against the same reader's row, so they reached the customer.
+    expect(wiresTo(phone)[0]?.body).toBe(`Hi, thanks for getting in touch. ${insured}`);
   });
 });

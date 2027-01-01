@@ -148,7 +148,7 @@ export async function draftQuoteForOperator(
     job,
     quoteAgentInput(job, {
       intakeLines,
-      knowledge: await withBusiness(db, context, approvedKnowledge),
+      knowledge: await withBusiness(db, context, (scope) => approvedKnowledge(scope, now)),
       presentation,
       answers: file ? reopenAnswers(file) : [],
     }),
@@ -199,7 +199,7 @@ export async function fillQuoteJobsForOperator(
       ...(job.mediaAnalysis.length ? { mediaAnalysis: job.mediaAnalysis } : {}),
       handyman: job.handyman ?? '',
       address: job.postcode,
-      knowledge: await withBusiness(db, context, approvedKnowledge),
+      knowledge: await withBusiness(db, context, (scope) => approvedKnowledge(scope, now)),
     },
     deps,
     now,

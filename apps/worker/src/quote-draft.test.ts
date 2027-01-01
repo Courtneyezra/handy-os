@@ -4,9 +4,10 @@
  */
 import { randomUUID } from 'node:crypto';
 import { and, eq } from 'drizzle-orm';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { systemActor } from '@handy-os/contracts';
 import { DEFAULT_SKU_AUTO_SEND_POLICY, setSkuAutoSendPolicy } from '@handy-os/desk';
+import { approveInsurance, GOLDEN_INSURANCE_POLICY, GOLDEN_INSURANCE_WORDS } from '@handy-os/desk/testing';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -15,7 +16,7 @@ import {
   type SeededBusinesses,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { FakeModelClient } from '@handy-os/agents';
+import { FakeModelClient, QUOTE_AGENT_SYSTEM } from '@handy-os/agents';
 import type { IntakeLine } from '@handy-os/quoting';
 import {
   loadManualStanding,
@@ -1226,5 +1227,45 @@ describe('the price-first record from a drafted quote', () => {
     expect(held.map((q) => q.asked)).toEqual([true, false, false]);
     const unheld = await draftWith(false)();
     expect(unheld.map((q) => q.asked)).toEqual([false, false, false]);
+  });
+});
+
+// A replay's quote agent reads the knowledge base its desk reads: golden scenarios 116 and 162 replay
+// 23 Oct 2026 under a policy that ended on 31 Dec 2026.
+describe('the knowledge base the quote agent is shown', () => {
+  it("is the one current on the lane's own day, not the computer's", async () => {
+    const replayed = new Date('2026-10-23T09:15:00Z');
+    await approveInsurance(t.db, seeded.first, GOLDEN_INSURANCE_POLICY, replayed);
+    vi.useFakeTimers({ toFake: ['Date'] });
+    onTestFinished(() => void vi.useRealTimers());
+    vi.setSystemTime(new Date('2027-01-04T09:00:00Z'));
+    const jobId = await newJob(seeded.first);
+    const client = new FakeModelClient({
+      specialist: () => ({
+        lines: [
+          {
+            line_key: 'line_1',
+            description: 'Fix the dripping kitchen tap',
+            hours: 1,
+            materials: [],
+            confidence: 0.9,
+            category: 'plumbing_minor',
+            not_included: [],
+            assumptions: [],
+          },
+        ],
+        open_questions: [],
+        no_catalogue_match: [],
+        explanation: 'Fix the dripping tap.',
+      }),
+    });
+    await draftWithQuoteAgent(
+      t.db,
+      seeded.first,
+      { jobId, intakeLines: [{ lineKey: 'line_1', title: intake[0]!.title, category: 'plumbing_minor' }] },
+      { client, now: () => replayed },
+    );
+    const drafting = client.calls.find((call) => call.system.startsWith(QUOTE_AGENT_SYSTEM));
+    expect(drafting?.system).toContain(`- Are you insured? ${GOLDEN_INSURANCE_WORDS}`);
   });
 });

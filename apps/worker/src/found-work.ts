@@ -137,7 +137,7 @@ export async function priceFoundWorkJob(
         address: place.postcode,
         // The extra stays with the visit or takes a day of its own when it is offered: no dates here.
         tiers: [],
-        knowledge: await withBusiness(db, context, approvedKnowledge),
+        knowledge: await withBusiness(db, context, (scope) => approvedKnowledge(scope, now)),
       },
       quoteAgentTools(db, context, { jobId: find.jobId, ...place }, { ...deps.quoteAgent, now }),
       deps.quoteAgent.client,

@@ -8,7 +8,7 @@
  * gate; everyone is invented, on Ofcom's drama numbers.
  */
 import { createHash, randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { FakeModelClient, type DescribeCall, type QuoteAgentOutput } from '@handy-os/agents';
 import { createFakeProviders, setTestSetting, type FakeProviders } from '@handy-os/comms/testing';
 import { systemActor } from '@handy-os/contracts';
@@ -20,6 +20,7 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import { SAFETY_LINES } from '@handy-os/desk';
+import { approveInsurance, GOLDEN_INSURANCE_POLICY, GOLDEN_INSURANCE_WORDS } from '@handy-os/desk/testing';
 import {
   answerFoundQuestions,
   chaseFoundWork,
@@ -669,5 +670,19 @@ describe('asbestos found on site', () => {
     const found = await find('2027-04-05', "There's a smell of gas at the flue, and the flue is asbestos.");
     expect(await card(found.extraWorkId)).toEqual([{ reason: 'gas' }]);
     expect(await reading(found.jobId)).toMatchObject({ gas: { safety: SAFETY_LINES.gas }, asbestos: true });
+  });
+});
+
+// A replay's quote agent reads the knowledge base its desk reads: golden scenarios 116 and 162 replay
+// October 2026 under a policy that ended on 31 Dec 2026.
+describe('the knowledge base Handy prices extra work with', () => {
+  it("is the one current on the day Handy prices it, not on the computer's date", async () => {
+    await approveInsurance(t.db, business, GOLDEN_INSURANCE_POLICY, NOW);
+    const found = await find('2027-05-24');
+    vi.setSystemTime(new Date('2027-01-04T09:00:00Z'));
+    onTestFinished(() => void vi.setSystemTime(NOW));
+    const client = answering(ANSWER);
+    expect(await price(found, client, VIDEO_READ)).toBe('priced');
+    expect(client.calls[0]?.system).toContain(`- Are you insured? ${GOLDEN_INSURANCE_WORDS}`);
   });
 });
