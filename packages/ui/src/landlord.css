@@ -899,7 +899,7 @@ a.hs-mine-rowlink:focus-visible {
   font-weight: 600;
 }
 /* A folded panel holds a card of its own: no second frame inside the first. */
-.hs-mine-fold > .hs-card {
+.hs-mine-shut > .hs-card {
   box-shadow: none;
   border: 0;
   padding: 0;

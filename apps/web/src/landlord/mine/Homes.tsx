@@ -179,7 +179,7 @@ export function HomePage({ view, propertyId }: { view: MyLandlordView; propertyI
       <section aria-label="Rental database" className="hs-stack">
         <h2>Rental database</h2>
         <Card>
-          <details className="hs-mine-fold">
+          <details className="hs-mine-shut">
             <summary>{home.rental ? 'Answers ready to copy' : 'Part of the landlord plan'}</summary>
             <RentalPanel home={home} />
           </details>
