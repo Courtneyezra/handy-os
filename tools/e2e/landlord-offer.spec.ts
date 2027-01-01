@@ -84,7 +84,10 @@ test('a landlord joins on the website, confirms on WhatsApp, adds a home and tak
 
   await his.getByRole('button', { name: "I'm done" }).tap();
   const tabs = his.getByRole('navigation', { name: 'Your homes' });
-  await expect(his.getByRole('heading', { name: 'Hello Jo' })).toBeVisible();
+  // Home opens with its Headline band: the pill greets the landlord by first name, and with no repair
+  // yet its headline says nothing waits for a yes.
+  await expect(his.getByText('Hello Jo', { exact: true })).toBeVisible();
+  await expect(his.getByRole('heading', { level: 1, name: 'Nothing needs you right now.' })).toBeVisible();
   await shot(his, info, 'landlord-offer-05-your-homes');
 
   // The session outlives a reload, which the token in the address no longer helps with.
