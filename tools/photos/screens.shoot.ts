@@ -61,6 +61,8 @@ async function lightColours(browser: Browser, info: TestInfo, person: Shot['pers
   }
 }
 
+const escapeRegExp = (words: string) => words.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
 async function shoot(browser: Browser, info: TestInfo, shot: Shot, fixture: Fixture, folder: string) {
   // The colours are chosen in a browser of their own, so the screen photographed is the first this
   // one opens, as for every other shot: opened after Settings in the same page, it never settled.
@@ -81,7 +83,9 @@ async function shoot(browser: Browser, info: TestInfo, shot: Shot, fixture: Fixt
     page.on('requestfinished', (request) => pending.delete(request));
     page.on('requestfailed', (request) => pending.delete(request));
     for (const [address, json] of Object.entries(shot.answers ?? {}))
-      await page.route(`**${address}`, (route) => route.fulfill({ json }));
+      await page.route(`**${address}`, (route) =>
+        route.fulfill({ json: typeof json === 'function' ? json() : json }),
+      );
     for (const [address, path] of Object.entries(shot.pictures ?? {}))
       await page.route(`**${address}`, (route) => route.fulfill({ path }));
     for (const [address, change] of Object.entries(shot.changes ?? {}))
@@ -95,12 +99,13 @@ async function shoot(browser: Browser, info: TestInfo, shot: Shot, fixture: Fixt
     await settle(page, pending);
     for (const words of BROKEN)
       if (await page.getByText(words).count()) throw new Error(`${shot.name}: the screen says "${words}"`);
-    for (const name of shot.press ?? [])
-      await page
-        .getByRole('button', { name, exact: true })
-        .or(page.getByRole('menuitem', { name, exact: true }))
-        .first()
-        .click();
+    for (const name of shot.press ?? []) {
+      // A name ending in an ellipsis is a start: a button that carries a price the shot cannot know.
+      const wanted = name.endsWith('…')
+        ? { name: new RegExp(`^${escapeRegExp(name.slice(0, -1))}`) }
+        : { name, exact: true };
+      await page.getByRole('button', wanted).or(page.getByRole('menuitem', wanted)).first().click();
+    }
     for (const words of shot.open ?? []) await page.locator('summary', { hasText: words }).first().click();
     // A press or a fold can ask for more (Oversee's Team record reads its own route once opened); the page
     // is measured for the picture only after that answer is drawn, or the picture is cut at the old height.

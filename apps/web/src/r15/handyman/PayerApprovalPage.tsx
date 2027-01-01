@@ -13,14 +13,22 @@ export function PayerApprovalPage({
   previousTotal,
   outcome,
   contact,
+  live,
 }: PayerApprovalProps) {
+  const Root = live ? 'section' : 'main';
   return (
-    <main className="r15p-page" data-screen="payer-approval" data-outcome={outcome}>
+    <Root
+      className="r15p-page"
+      data-screen="payer-approval"
+      data-outcome={outcome}
+      {...(live ? { 'aria-label': live.label } : {})}
+    >
       <header className="r15p-head">
         <span className="r15p-mark">Handy Services</span>
         <h1>{heading}</h1>
         <p>{intro}</p>
       </header>
+      {live?.media}
       <section className="r15p-card" aria-label="Lines">
         <ul>
           {lines.map((l) => (
@@ -28,7 +36,13 @@ export function PayerApprovalPage({
               <div>
                 <b>{l.title}</b>
                 {l.detail ? <span>{l.detail}</span> : null}
-                {l.kind === 'new' ? <em>New</em> : l.kind === 'removed' ? <em>Taken off</em> : null}
+                {l.kind === 'new' ? (
+                  <em>New</em>
+                ) : l.kind === 'changed' ? (
+                  <em>Changed</em>
+                ) : l.kind === 'removed' ? (
+                  <em>Taken off</em>
+                ) : null}
               </div>
               <span className="r15p-price">{l.kind === 'removed' ? `−${l.price}` : l.price}</span>
             </li>
@@ -42,13 +56,14 @@ export function PayerApprovalPage({
           <b>{newTotal}</b>
         </div>
       </section>
+      {live?.notes}
       {outcome === 'ask' ? (
         <div className="r15p-actions">
-          <button type="button" className="r15p-yes">
-            Approve the change
+          <button type="button" className="r15p-yes" disabled={live?.busy} onClick={live?.onApprove}>
+            {live?.approveLabel ?? 'Approve the change'}
           </button>
-          <button type="button" className="r15p-no">
-            Not now
+          <button type="button" className="r15p-no" disabled={live?.busy} onClick={live?.onDecline}>
+            {live?.declineLabel ?? 'Not now'}
           </button>
         </div>
       ) : (
@@ -58,7 +73,8 @@ export function PayerApprovalPage({
             : 'No problem. The extra work is left out and your total stays as it was.'}
         </p>
       )}
+      {live?.after}
       <footer className="r15p-foot">Questions? {contact} looks after your job.</footer>
-    </main>
+    </Root>
   );
 }

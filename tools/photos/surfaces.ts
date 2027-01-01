@@ -6,6 +6,8 @@ import {
   JobSheet,
   OpsMetricsView,
   PagePreviewLink,
+  QUOTE_PAGE_ROUTES,
+  QuotePageView,
   PageRecordsView,
   screenViewFixture,
   viewSpecFixture,
@@ -42,12 +44,12 @@ export interface Shot {
   /** A staff screen in the light colours, chosen in the desk's Settings; left out, it is dark. */
   light?: true;
   /** Reads the command answers itself, for a link no fixture makes: the API path asked, the JSON given. */
-  answers?: Record<string, unknown>;
+  answers?: Record<string, unknown | (() => unknown)>;
   /** Reads the fixture host answers and the command adds to: the API path asked, what becomes of its answer. */
   changes?: Record<string, (answer: unknown, fixture: Fixture) => unknown>;
   /** Pictures the command serves itself: the address asked, the repository file given. */
   pictures?: Record<string, string>;
-  /** Buttons pressed, by name and in order, before the picture is taken. */
+  /** Buttons pressed, by name and in order, before the picture is taken. A name ending in … is a start. */
   press?: string[];
   /** Folds opened, by the words on them and in order, before the picture is taken. */
   open?: string[];
@@ -93,6 +95,109 @@ function handycamFind(state: 'pricing' | 'asking' | 'read' | 'waiting' | 'approv
     },
   });
 }
+
+/**
+ * The quote link with the handyman on site and one change waiting, as the API answers while
+ * `handyman.handycam` is on: the fixture's own quote, paid a deposit, with a new line added and a
+ * kept one changed. `answered` gives the page after the customer's answer.
+ */
+function onSiteChange(answer: unknown, answered?: 'accepted' | 'declined'): QuotePageView {
+  const base = QuotePageView.parse(answer);
+  const quote = base.quote!;
+  const [first, ...rest] = quote.lines;
+  const added = {
+    ...first!,
+    key: 'board_over_the_hole',
+    description: 'Board over the hole',
+    pricePence: 12_000,
+  };
+  const changed = {
+    ...first!,
+    description: `${first!.description}, replaced`,
+    pricePence: first!.pricePence + 2_500,
+  };
+  const lines = [changed, ...rest, added];
+  const totalPence = lines.reduce((sum, line) => sum + line.pricePence, 0);
+  const changes = [
+    { change: 'changed' as const, title: changed.description, was: first!.description, pricePence: 2_500 },
+    { change: 'added' as const, title: added.description, pricePence: 12_000 },
+  ];
+  const waiting = {
+    extraWorkId: '7f0c1f7e-6c1f-4f5e-9a55-1c2d3e4f5a6b',
+    title: 'Board over the hole, and the first job replaced',
+    pricePence: totalPence - quote.totalPence,
+    videoUrl: null,
+    changes,
+    otherWorkChanged: false,
+    lines,
+    totalPence,
+    later: null,
+    noDay: false,
+    payerPage: true as const,
+  };
+  const booking = {
+    days: ['2099-01-07'],
+    slot: 'am' as const,
+    paidPence: 6_900,
+    balancePence: quote.totalPence - 6_900,
+    invoiceUrl: null,
+  };
+  const on = { ...base, state: 'accepted' as const, dates: [], checkout: null, booking };
+  if (!answered) return QuotePageView.parse({ ...on, extraWork: waiting });
+  const record = {
+    extraWorkId: waiting.extraWorkId,
+    outcome: answered,
+    at: '2099-01-07T09:30:00.000Z',
+    title: waiting.title,
+    pricePence: waiting.pricePence,
+    changes,
+    videoUrl: null,
+  };
+  return QuotePageView.parse({
+    ...on,
+    quote: answered === 'accepted' ? { ...quote, lines, totalPence } : quote,
+    booking: { ...booking, balancePence: (answered === 'accepted' ? totalPence : quote.totalPence) - 6_900 },
+    extraWork: null,
+    extraWorkRecord: [record],
+  });
+}
+
+/** Any quote link's address: the segment after `quotes/` is the token, so the extra-work routes are not caught. */
+const anyQuote = QUOTE_PAGE_ROUTES.view.replace(':token', '*');
+const anyAnswer = (route: 'acceptExtraWork' | 'declineExtraWork') =>
+  QUOTE_PAGE_ROUTES[route].replace(':token', '*');
+
+/** The page the fixture host answered, kept so each answer's page is drawn on the same quote. */
+let shownQuote: unknown;
+const asked = (answer: unknown) => {
+  shownQuote = answer;
+  return onSiteChange(answer);
+};
+
+const EXTRA_WORK_SHOTS: Shot[] = [
+  {
+    name: 'quote-extra-ask',
+    path: (f) => `/quote/${f.quote.token}`,
+    changes: { [anyQuote]: asked },
+    tall: true,
+  },
+  {
+    name: 'quote-extra-approved',
+    path: (f) => `/quote/${f.quote.token}`,
+    changes: { [anyQuote]: asked },
+    answers: { [anyAnswer('acceptExtraWork')]: () => onSiteChange(shownQuote, 'accepted') },
+    press: ['Yes, make the change ·…'],
+    tall: true,
+  },
+  {
+    name: 'quote-extra-declined',
+    path: (f) => `/quote/${f.quote.token}`,
+    changes: { [anyQuote]: asked },
+    answers: { [anyAnswer('declineExtraWork')]: () => onSiteChange(shownQuote, 'declined') },
+    press: ['No, keep the work as agreed'],
+    tall: true,
+  },
+];
 
 /** Amend job's list as the API would answer it: invented jobs and a street that does not exist. */
 const HANDYCAM_LIST = {
@@ -665,6 +770,8 @@ export const SURFACES: Record<string, Shot[]> = {
     { name: 'quote-three-lines', path: (f) => `/quote/${f.choice.token}` },
     { name: 'quote-pick-a-day', path: (f) => `/quote/${f.customerPage.instant.token}` },
     { name: 'quote-guide', path: (f) => `/quote/${f.customerPage.guide.token}` },
+    // The payer's approval page on the extra-work section, behind handyman.handycam: the ask, then each answer.
+    ...EXTRA_WORK_SHOTS,
     { name: 'enquire', path: (f) => `/enquire/${f.businessId}` },
     { name: 'privacy', path: () => '/privacy' },
   ],

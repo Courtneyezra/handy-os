@@ -92,6 +92,7 @@ import {
   sendFoundWork,
   setContractorProfile,
   vetHandyman,
+  setHandycamEnabled,
   dayOnOffer,
   approveGrowthDraft,
   growthOfferGift,
@@ -3779,6 +3780,87 @@ describe('extra work found on site, answered on the quote page', () => {
     expect(await invoiced()).toEqual(invoiceBefore);
     expect((await page(token)).extraWork?.extraWorkId).toBe(found.extraWorkId);
     expect(errors).toEqual([]);
+  });
+});
+
+describe('extra work on the payer approval page, behind handyman.handycam', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(NOW);
+  });
+  afterEach(() => vi.useRealTimers());
+
+  /** A job paid in full, the handyman on site, and one extra offered, as the customer's link shows it. */
+  async function offered() {
+    const { token, jobId, handyman } = await quoted();
+    const notices = { providers: texting, now: () => now };
+    const started = await checkout(token, { ...DEPOSIT, paymentOption: 'pay_in_full' });
+    const reference = referenceOf(started.payUrl);
+    payments.settlePayment(reference, minutesOn(4));
+    now = minutesOn(5);
+    await webhook(reference);
+    await customerSaidYes(t.db, seeded.first, jobId, new Date('2026-10-06T10:00:00Z'));
+    for (const step of ['on_my_way', 'arrived'] as const)
+      await reportProgress(t.db, seeded.first, { jobId, byPartyId: handyman, step }, notices);
+    const proposal = await proposeExtraWork(
+      t.db,
+      seeded.first,
+      {
+        jobId,
+        byPartyId: handyman,
+        line: { title: 'Tighten the hinge', category: 'general_fixing', minutes: 5 },
+      },
+      { ...notices, quoteLinkUrl: (linkToken: string) => `${API}${quoteLinkPath(linkToken)}` },
+    );
+    expect(proposal.status).toBe('proposed');
+    return { token, jobId, extraWorkId: proposal.extraWorkId };
+  }
+
+  /** The quote page's routes with notices configured, as the customer's answer needs. */
+  const answerRoute = (route: 'acceptExtraWork' | 'declineExtraWork', token: string, extraWorkId: string) =>
+    createQuotePageRoutes({
+      db: t.db,
+      payments,
+      notices: { providers: texting, now: () => now },
+      publicBaseUrl: API,
+      webBaseUrl: WEB,
+      documents,
+      paymentWebhookSecretFor: (businessId) => secrets.get(businessId) ?? null,
+      now: () => now,
+    })(
+      new Request(`${API}${path(route, token)}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ extraWorkId }),
+      }),
+    );
+
+  // The approved plan's payer-page part (HAO-2059, acceptance 1 and 2).
+  it('marks the offer for the payer page only while the setting is on, and Approve and Keep the original are today’s routes', async () => {
+    const first = await offered();
+    expect((await page(first.token)).extraWork?.payerPage).toBeUndefined();
+    await withBusiness(t.db, seeded.first, (scope) => setHandycamEnabled(scope, true, TEST));
+    expect((await page(first.token)).extraWork).toMatchObject({
+      extraWorkId: first.extraWorkId,
+      payerPage: true,
+    });
+    const declined = await answerRoute('declineExtraWork', first.token, first.extraWorkId);
+    expect(declined.status, JSON.stringify(await declined.clone().json())).toBe(200);
+    expect((await page(first.token)).extraWork).toBeNull();
+    expect(await one(`select status from extra_work where id = $1`, [first.extraWorkId])).toEqual({
+      status: 'declined',
+    });
+  });
+
+  it('accepts from the payer page through today’s accept route', async () => {
+    await withBusiness(t.db, seeded.first, (scope) => setHandycamEnabled(scope, true, TEST));
+    const { token, extraWorkId } = await offered();
+    const shown = await page(token);
+    expect(shown.extraWork?.payerPage).toBe(true);
+    const accepted = await answerRoute('acceptExtraWork', token, extraWorkId);
+    expect(accepted.status, JSON.stringify(await accepted.clone().json())).toBe(200);
+    const after = QuotePageView.parse(await accepted.json());
+    expect(after.quote!.totalPence).toBe(shown.extraWork!.totalPence);
   });
 });
 

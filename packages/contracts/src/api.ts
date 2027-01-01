@@ -3339,6 +3339,8 @@ export const QuotePageView = z.object({
       later: z.object({ day: z.iso.date(), slot: z.enum(DIARY_SLOTS) }).nullable(),
       /** No day ahead can take it, so it cannot be accepted as things stand. */
       noDay: z.boolean(),
+      /** Set when `handyman.handycam` is on: the page draws this as the payer's approval page. Absent otherwise. */
+      payerPage: z.literal(true).optional(),
     })
     .nullable(),
   /** The changes to the work the customer has already answered, oldest first. Absent when none. */

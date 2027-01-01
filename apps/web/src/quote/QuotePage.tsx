@@ -32,6 +32,8 @@ import { useQuoteView } from './express/useQuoteView';
 import { AgreedPrice, Lines, QuoteCard } from './QuoteCard';
 import { LandlordApproval } from './LandlordApproval';
 import { Reels } from './Reels';
+import { PayerApprovalPage } from '../r15/handyman/PayerApprovalPage';
+import type { PayerLine } from '../r15/handyman/types';
 import { QuoteIntro, type INTRO_PACE } from './QuoteIntro';
 import {
   BuyCheap,
@@ -1326,6 +1328,92 @@ function ExtraWork({
   // A change to agreed work, not only more of it, is worded as one.
   const altered = extra.changes.some((change) => change.change !== 'added');
   const lines = extra.lines.filter((line) => line.answer !== 'declined');
+  if (extra.payerPage) {
+    return (
+      <PayerApprovalPage
+        heading={`${view.customerFirstName ? `${view.customerFirstName}, ` : ''}${name} ${altered ? 'suggests a change to the work' : 'has found something extra'}`}
+        intro={`He is at yours now. Nothing ${altered ? 'changes' : 'extra is done'} until you say yes.`}
+        lines={[
+          ...lines.map((line): PayerLine => {
+            const change = extra.changes.find((c) => c.change !== 'removed' && c.title === line.description);
+            return {
+              id: line.key,
+              title: line.description,
+              ...(change?.was && change.was !== change.title ? { detail: `Instead of ${change.was}` } : {}),
+              price: pounds(line.pricePence),
+              kind: !change ? 'agreed' : change.change === 'added' ? 'new' : 'changed',
+            };
+          }),
+          ...extra.changes
+            .filter((c) => c.change === 'removed')
+            .map((c, index): PayerLine => ({
+              id: `removed-${index}`,
+              title: c.title,
+              price: pounds(Math.abs(c.pricePence)),
+              kind: 'removed',
+            })),
+        ]}
+        newTotal={pounds(extra.totalPence)}
+        previousTotal={pounds(quote.totalPence)}
+        outcome="ask"
+        contact={name}
+        live={{
+          label: 'Extra work',
+          busy: answer.isPending || extra.noDay,
+          onApprove: () => answer.mutate('accept'),
+          onDecline: () => answer.mutate('decline'),
+          approveLabel: `${altered ? 'Yes, make the change' : 'Yes, do the extra'} · ${pounds(extra.totalPence)} in all`,
+          declineLabel: altered ? 'No, keep the work as agreed' : 'No, just the original work',
+          media: extra.videoUrl ? (
+            <WorkVideo url={extra.videoUrl} label={`${name}’s video of the work`} />
+          ) : null,
+          notes: (
+            <div className="r15p-card">
+              <p>
+                <b>Fixed price, VAT included.</b> The new total is what you pay for the whole job.
+              </p>
+              <p>
+                {extra.later ? (
+                  <>
+                    It does not fit the visit already booked, which stays as it is. Only the extra work would
+                    be done on <b>{bookingLabel([extra.later.day], extra.later.slot)}</b>, by {name}.
+                  </>
+                ) : extra.noDay ? (
+                  `${name} has no free day for it in the next four weeks, so it cannot be added here yet.`
+                ) : (
+                  'It fits the visit already booked.'
+                )}
+              </p>
+              <p>
+                Your {pounds(paid)} deposit stands. If you say yes, the balance when the work is done becomes{' '}
+                {pounds(balanceIfYes)}.
+              </p>
+            </div>
+          ),
+          after: (
+            <>
+              {view.business.whatsapp && (
+                <a
+                  href={whatsappLink(
+                    view.business.whatsapp,
+                    `I have a question about the ${altered ? 'change to the' : 'extra'} work: ${extra.title}`,
+                  )}
+                >
+                  Ask a question
+                </a>
+              )}
+              {answer.isError && (
+                <p role="alert">
+                  {(answer.error instanceof QuoteFailure && ANSWER_REFUSALS[answer.error.code]) ||
+                    COULD_NOT_ANSWER}
+                </p>
+              )}
+            </>
+          ),
+        }}
+      />
+    );
+  }
   const tags = new Map(
     lines.flatMap((line) => {
       const change = extra.changes.find((c) => c.change !== 'removed' && c.title === line.description);

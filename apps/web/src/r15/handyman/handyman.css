@@ -306,6 +306,24 @@
   text-transform: uppercase;
   color: var(--quote-green-deep);
 }
+.r15p-card > p {
+  margin: 0;
+  padding: 12px 0;
+  font-size: 14px;
+  color: #475069;
+  border-bottom: 1px solid var(--slate-100);
+}
+.r15p-card > p:last-child {
+  border-bottom: 0;
+}
+.r15p-page a {
+  color: var(--navy);
+  text-align: center;
+  font-size: 14px;
+}
+.r15p-actions button:disabled {
+  opacity: 0.6;
+}
 .r15p-removed .r15p-price {
   color: var(--bad);
 }
