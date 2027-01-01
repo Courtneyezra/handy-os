@@ -12,6 +12,8 @@ import {
   handycamPayerFixture,
   payerProjection,
   screenViewFixture,
+  specCopyOf,
+  viewCopyOf,
   viewSpecFixture,
   type ScreenMoment,
   type ScreenObligation,
@@ -74,6 +76,8 @@ const STAGE: Record<string, CamStage> = {
   declined: 'declined',
   offline: 'no-signal',
   checked: 'checked',
+  pricing: 'pricing',
+  asking: 'asking',
 };
 
 /**
@@ -114,6 +118,35 @@ export function todayProps(moment: string): TodayScreenProps {
 
 export function handyCamProps(moment: string): HandyCamProps {
   const { view, spec } = checked({ screen: 'handycam', moment } as ScreenMoment);
+  return handyCamPropsOf(view, spec);
+}
+
+/**
+ * HandyCam's props from a live find. The server checked the view against its own projection before
+ * sending it; this is the phone's own lock, and it refuses a view that is not a handyman's or that
+ * carries any price fact or price block by name. Copy cannot be judged here: the approved list is the
+ * server's.
+ */
+export function liveHandyCamProps(input: { view: ScreenView; spec: ViewSpec }): HandyCamProps {
+  const { view, spec } = input;
+  const projection = {
+    business: view.business,
+    role: 'contractor' as const,
+    readable: view.subjects.map((s) => ({ business: s.business, id: s.id })),
+    approvedCopy: [...viewCopyOf(view), ...spec.blocks.flatMap(specCopyOf)],
+  };
+  const seen = checkScreenView(view, projection);
+  const laid = checkViewSpec(spec, projection);
+  if (!seen.ok || !laid.ok)
+    throw new Error(
+      `HandyCam is refused: ${[...(seen.ok ? [] : seen.issues), ...(laid.ok ? [] : laid.issues)]
+        .map((i) => i.code)
+        .join(', ')}`,
+    );
+  return handyCamPropsOf(seen.view, laid.spec);
+}
+
+function handyCamPropsOf(view: ScreenView, spec: ViewSpec): HandyCamProps {
   const scope = view.subjects.find((s) => s.kind === 'scope');
   const cam = scope?.facts.handycam;
   const o = view.obligations[0];
@@ -140,6 +173,7 @@ export function handyCamProps(moment: string): HandyCamProps {
     obligation: obligationOf(o, view, () => false),
     ...(cam.note ? { note: cam.note } : {}),
     actions: cam.actions ?? [],
+    ...(cam.questions?.length ? { questions: cam.questions } : {}),
   };
 }
 

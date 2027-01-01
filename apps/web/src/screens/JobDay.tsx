@@ -10,6 +10,7 @@ import { useState } from 'react';
 import { ApiFailure } from '../api/client';
 import { refusalOf, useJobFileUpload, usePost, useRoute } from '../api/hooks';
 import { dayTimeLabel, dayWords } from '../lib/format';
+import { Link } from 'wouter';
 import { FoundWork } from './FoundWork';
 import { ReceiptForm, ReceiptRefusal } from './ReceiptForm';
 import { RunningLate } from './RunningLate';
@@ -142,7 +143,22 @@ function DayReceipt({ jobId }: { jobId: string }) {
   );
 }
 
+/** With HandyCam on, a find is read and answered on its own screens; the job's page points to them. */
+function HandyCamPointer({ jobId, found }: { jobId: string; found: boolean }) {
+  return (
+    <div className="hs-stack">
+      <b>Extra or changed work</b>
+      {found ? (
+        <Link href={`/jobs/${jobId}/handycam`}>See where it stands in HandyCam</Link>
+      ) : (
+        <p className="hs-tiny hs-mut">Tap HandyCam in the bar and choose Amend job to report it.</p>
+      )}
+    </div>
+  );
+}
+
 export function JobDay({ jobId, sheet }: { jobId: string; sheet: Sheet }) {
+  const handycam = useRoute('handymanHandycam', undefined).data?.enabled === true;
   const progress = usePost('jobProgress', { jobId }, ['jobSheet', 'handymanHandycam']);
   const upload = useJobFileUpload(jobId);
   const complete = usePost('jobComplete', { jobId }, ['jobSheet', 'handymanWork', 'handymanHandycam']);
@@ -322,7 +338,11 @@ export function JobDay({ jobId, sheet }: { jobId: string; sheet: Sheet }) {
             <summary>Add a receipt</summary>
             <DayReceipt jobId={jobId} />
           </details>
-          <FoundWork jobId={jobId} extra={sheet.extraWork} />
+          {handycam ? (
+            <HandyCamPointer jobId={jobId} found={sheet.extraWork !== undefined} />
+          ) : (
+            <FoundWork jobId={jobId} extra={sheet.extraWork} />
+          )}
         </>
       )}
     </section>

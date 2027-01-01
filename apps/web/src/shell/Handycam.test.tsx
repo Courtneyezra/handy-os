@@ -139,7 +139,7 @@ describe('with the setting on', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Get the price' }));
     await waitFor(() => expect(bodies(calls, '/extra-work')).toEqual([{ videoId: DOC }]));
     expect(bodies(calls, '/files')[0]).toMatchObject({ kind: 'extra_work_video' });
-    await waitFor(() => expect(path()).toBe(`/jobs/${TAP.jobId}`));
+    await waitFor(() => expect(path()).toBe(`/jobs/${TAP.jobId}/handycam`));
   });
 
   it('skips the list when he is on site and goes straight to that job’s camera', async () => {

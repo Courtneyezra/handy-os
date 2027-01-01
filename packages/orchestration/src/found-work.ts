@@ -51,7 +51,7 @@ import {
   type QuoteLineView,
   type QuoteVersionView,
 } from '@handy-os/quoting';
-import { and, eq, inArray, isNull } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
 import {
   askCustomer,
   assignedJob,
@@ -1025,5 +1025,131 @@ export async function foundWorkForOperator(
         pricePence: line.linePence,
         parts: partsOf([line]).map(({ lineKey: _line, ...part }) => part),
       })),
+  };
+}
+
+/** Where a find stands as HandyCam draws it. Handy reading it is `pricing`; the handyman's own read to confirm is `read`. */
+export type HandycamStage = 'pricing' | 'asking' | 'read' | 'waiting' | 'approved' | 'declined';
+
+export interface HandycamScopeLine {
+  id: string;
+  title: string;
+  /** Said of a changed line: what it replaces or that it comes off. */
+  detail?: string;
+  minutes: number;
+  status: 'agreed' | 'proposed' | 'waiting' | 'approved' | 'declined';
+  /** False for agreed work that carries on, true for a line the find changed, added or took off. */
+  changed: boolean;
+}
+
+/**
+ * A job's latest find as its handyman reads it on HandyCam: the scope with agreed lines carrying on
+ * and only changed ones waiting, and Handy's read of what he said. It has no field for a price, a
+ * total or pay: a screen built from it cannot show one.
+ */
+export interface HandycamRead {
+  extraWorkId: string;
+  stage: HandycamStage;
+  /** Set for a find Handy never prices; its safety words stay on today's Found Work screen. */
+  neverPriced: NeverPriced | null;
+  withBen: boolean;
+  canCorrect: boolean;
+  questions: string[];
+  /** The scope version the find was made beside. */
+  version: number;
+  lines: HandycamScopeLine[];
+  /** What he said, as Handy took it down. */
+  heard?: string;
+}
+
+const HANDYCAM_STAGE: Record<string, HandycamStage> = {
+  pricing: 'pricing',
+  held: 'pricing',
+  asking: 'asking',
+  checking: 'read',
+  proposed: 'waiting',
+  accepted: 'approved',
+  declined: 'declined',
+};
+
+/**
+ * The find HandyCam shows for a job: the one open, else the newest the customer answered. Null when
+ * the job has had none, or only a withdrawn one.
+ */
+export async function handycamFindOf(scope: BusinessScope, jobId: string): Promise<HandycamRead | null> {
+  const open = await openExtra(scope, jobId);
+  const [answered] = open
+    ? []
+    : await scope.tx
+        .select()
+        .from(extraWork)
+        .where(
+          and(
+            eq(extraWork.businessId, scope.businessId),
+            eq(extraWork.jobId, jobId),
+            inArray(extraWork.status, ['accepted', 'declined']),
+          ),
+        )
+        .orderBy(desc(extraWork.createdAt))
+        .limit(1);
+  const row = open ?? answered;
+  if (!row) return null;
+  const stage = HANDYCAM_STAGE[row.status]!;
+  const version = row.quoteVersionId ? await loadQuoteVersion(scope, row.quoteVersionId) : null;
+  // The version the find was made beside keeps its lines whatever has happened since.
+  const base = version?.supersedesVersionId
+    ? await loadQuoteVersion(scope, version.supersedesVersionId)
+    : ((await loadQuoteForJob(scope, jobId))?.current ?? null);
+  const changes = version && base ? changesOf(version, base, row.replacedLines) : [];
+  const touched = new Set(changes.flatMap((c) => (c.change === 'added' ? [] : [(c.was ?? c.line).lineKey])));
+  const changedStatus = { read: 'proposed', waiting: 'waiting', approved: 'approved', declined: 'declined' }[
+    stage as 'read' | 'waiting' | 'approved' | 'declined'
+  ] as HandycamScopeLine['status'] | undefined;
+  const lines: HandycamScopeLine[] = [
+    ...(base ? agreedLines(base) : [])
+      .filter((line) => !touched.has(line.lineKey))
+      .map((line): HandycamScopeLine => ({
+        id: line.lineKey,
+        title: line.description,
+        minutes: line.minutes,
+        status: 'agreed',
+        changed: false,
+      })),
+    ...(changedStatus
+      ? changes.map((c): HandycamScopeLine => ({
+          id: c.line.lineKey,
+          title: c.line.description,
+          ...(c.change === 'removed'
+            ? { detail: 'Comes off' }
+            : c.was
+              ? { detail: `Instead of ${c.was.description}` }
+              : {}),
+          minutes: c.line.minutes,
+          status: changedStatus,
+          changed: true,
+        }))
+      : []),
+  ];
+  const said = row.videoWords
+    ?.split(/\bShown:/)[0]
+    ?.replace(/^\s*Said:\s*/, '')
+    .trim();
+  const heard = [row.description, said].filter(Boolean).join(' ').slice(0, 400);
+  const neverPriced =
+    row.status === 'held' && row.benReason === 'gas'
+      ? 'gas'
+      : row.status === 'held' && (row.benReason === 'asbestos' || asbestosIn(row))
+        ? 'asbestos'
+        : null;
+  return {
+    extraWorkId: row.id,
+    stage,
+    neverPriced,
+    withBen: row.benReason !== null,
+    canCorrect: row.status === 'checking' && row.corrections === 0,
+    questions: row.status === 'asking' ? row.questions.map(({ question }) => question) : [],
+    version: (version ?? base)?.versionNo ?? 1,
+    lines,
+    ...(heard ? { heard } : {}),
   };
 }
