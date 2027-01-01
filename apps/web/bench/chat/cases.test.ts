@@ -62,9 +62,13 @@ it('shows each saved case with its state, and says so when there are none', () =
   document.body.innerHTML = renderCases([
     { id: '201-hi', title: 'Marked bad: hi', state: 'saved', turns: 2 },
     { id: '202-x', title: '202-x', state: 'unreadable', turns: 0 },
+    { id: '203-y', title: 'Marked bad: y', state: 'fix_open', turns: 1 },
+    { id: '204-z', title: 'Marked bad: z', state: 'fixed', turns: 1 },
   ]);
   expect(Array.from(document.querySelectorAll('li'), (li) => li.textContent)).toEqual([
     '201-hi Marked bad: hi Saved, waiting for a fix 2 turns',
     '202-x 202-x Unreadable 0 turns',
+    '203-y Marked bad: y Fix open 1 turn',
+    '204-z Marked bad: z Fixed 1 turn',
   ]);
 });

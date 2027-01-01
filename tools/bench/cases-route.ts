@@ -32,6 +32,10 @@ export interface CasesDeps {
   /** A live customer sent a photo, video or voice note, which a saved case cannot replay. */
   hasMedia(phone: string): boolean;
   scenariosDir?: string;
+  /** Where each saved case stands in git; absent, every readable case is just saved. */
+  stateOf?: (id: string) => 'saved' | 'fix_open' | 'fixed';
+  /** Files the case's fix after a save, given its id and file path only. */
+  onSave?: (id: string, file: string) => Promise<void>;
 }
 
 /** The curated journey whose prefix keeps its silence by a rule Mark bad does not replay yet. */
@@ -52,7 +56,7 @@ export async function casesRoute(request: Request, deps: CasesDeps): Promise<Res
       ticks: TICKS,
       skills: SKILL_IDS,
       tools: PICKABLE_TOOLS,
-      cases: listCases(deps.casesDir),
+      cases: listCases(deps.casesDir, deps.stateOf),
     });
   if (request.method !== 'POST') return refuse(405, 'Only GET and POST.', 'method');
   // Only the page the bench itself serves may ask for a file: its origin exactly, which a browser always names on a POST.
@@ -115,7 +119,8 @@ export async function casesRoute(request: Request, deps: CasesDeps): Promise<Res
       },
       deps.casesDir,
     );
-    return Response.json({ id: saved.id, cases: listCases(deps.casesDir) });
+    await deps.onSave?.(saved.id, join(deps.casesDir, `${saved.id}.yaml`));
+    return Response.json({ id: saved.id, cases: listCases(deps.casesDir, deps.stateOf) });
   } catch (error) {
     if (error instanceof SaveRefused)
       return Response.json(

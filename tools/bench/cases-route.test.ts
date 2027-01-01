@@ -175,3 +175,18 @@ it('offers only lead tools and the listed cases, and one damaged file does not h
   expect(body.cases.map((c) => c.state)).toEqual(['saved', 'unreadable']);
   mkdirSync(join(d.casesDir, 'x'));
 });
+
+it('files the fix once per save with the id and file path, and lists the state git gives', async () => {
+  const calls: string[][] = [];
+  const d = deps({
+    onSave: async (id: string, file: string) => void calls.push([id, file]),
+    stateOf: () => 'fix_open' as const,
+  });
+  const res = await casesRoute(post(form), d);
+  const { id, cases } = (await res.json()) as { id: string; cases: { state: string }[] };
+  expect(calls).toEqual([[id, join(d.casesDir, `${id}.yaml`)]]);
+  expect(cases).toEqual([expect.objectContaining({ state: 'fix_open' })]);
+
+  await casesRoute(post({ ...form, note: '' }), d);
+  expect(calls).toHaveLength(1);
+});

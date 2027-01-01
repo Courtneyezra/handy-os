@@ -109,6 +109,51 @@ as a failing golden case. Cases are written to `BENCH_CASES_DIR` (default
 route accepts only a POST of JSON whose Origin is exactly the bench's own (`BENCH_ORIGIN`). A scripted journey is saved only at a turn that always runs: a turn that runs only when the desk asked, and the STOP journey, are refused. A chat with a photo, video or voice note
 cannot be saved from a live customer; a scripted journey replays its own photos and events.
 
+## Filing a fix for each saved case
+
+Saving a case runs one command, `BENCH_ON_SAVE_COMMAND`, once, with two arguments: the case id and the
+path of the saved file ([`case-fix.ts`](case-fix.ts) `runOnSave`). It is started without a shell and is
+never given the case's words; the fix task reads them from the file. The command is configuration, not
+code: Infinitary's inbox command is set there on the computer that runs the playground. A command that
+fails is logged and the case stays saved.
+
+The Saved cases list reads each case's state from git (`fixStateOf`), by the commit that adds
+`tools/conversations/scenarios/<id>.yaml`:
+
+- **Saved**: no commit carries the file yet.
+- **Fix open**: a branch other than main carries it.
+- **Fixed**: the file is on main.
+
+### The fix brief
+
+One crew task per saved case. Its job is to fix the desk, never to quiet the case.
+
+1. **Reproduce.** Through the load queue, run
+   `pnpm evals --tier live --only <id> --repeat 3` (the case file goes in
+   `tools/conversations/scenarios` first). Record the passes out of 3.
+2. **Did not reproduce.** A case that passes all 3 plays on main never fails there. Close the task as
+   did not reproduce, with those counts; change no code and keep no case file.
+3. **Fix at the root.** Change the code, prompt or skill that caused the bad reply. Never loosen the
+   case's checks or its note without the captain.
+4. **Rulebook.** A note that disagrees with [`docs/desk-rulebook.md`](../../docs/desk-rulebook.md) is
+   not a bug to fix: ask the captain the rulebook question on a card and make no change until they answer.
+5. **Join an open fix.** A case that matches a fix already open (same cause, same skill or tool) joins that
+   task's branch and adds its file there; it opens no second fix.
+6. **The case merges with its fix.** The fix's pull request adds the case file, so the case is `fixed`
+   when that merges and not before.
+
+### The merge bar
+
+A fix's merge card shows only when all of these hold:
+
+1. The case passes the captain's chosen live count (answer bar: 3 plays out of 3 by default) with
+   `pnpm evals --tier live --only <id> --repeat 3`.
+2. Every GitHub check passes.
+3. The small live proof (the default selection of
+   [`evals-harness-live.yml`](../../.github/workflows/evals-harness-live.yml), described in the
+   [harness README](../harness/README.md#two-tiers)) keeps every item that passed on main.
+4. The merge card shows the live counts, for the case and for the proof, and what the live runs cost.
+
 ## Source classification
 
 The initial bench source was imported read-only from the existing untracked test chat on 4 November
