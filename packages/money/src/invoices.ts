@@ -613,6 +613,12 @@ export async function removeInvoiceLine(
     );
   const lines = invoice.lines.filter((_, i) => i !== input.index);
   if (!lines.length) throw new InvalidLinesError('an invoice keeps at least one line');
+  // The same removal from the same lines is the same change; a different one has another key.
+  const change = `${invoice.id}:${invoice.lines.length}:${input.index}:${removed.grossPence}`;
+  if (await eventRecorded(scope, `invoice.line_removed:${change}`))
+    throw new MoneyRuleError(
+      `line ${input.index + 1} at ${removed.grossPence} pence was taken off once already, when the invoice had as many lines as now: it is not taken off twice`,
+    );
   const totals = lineTotals(lines, await loadVatAccounting(scope));
   const paidPence = await paidSoFar(scope, invoice.id);
   if (totals.grossPence < paidPence) throw new TotalBelowPaidError(invoice.id, totals.grossPence, paidPence);
@@ -629,8 +635,6 @@ export async function removeInvoiceLine(
       ...(nowPaid ? { status: 'paid' as const } : {}),
     })
     .where(and(eq(invoices.businessId, scope.businessId), eq(invoices.id, invoice.id)));
-  // The same removal from the same lines is the same change; a different one has another key.
-  const change = `${invoice.id}:${invoice.lines.length}:${input.index}:${removed.grossPence}`;
   await appendEvent(scope, {
     type: 'invoice.line_removed',
     actor: input.by,
@@ -742,6 +746,12 @@ export async function addInvoiceLine(scope: BusinessScope, input: AddInvoiceLine
     outsideQuote: true,
   };
   const lines = [...invoice.lines, added];
+  // The same line added to the same lines is the same change; another one has another key.
+  const change = `${invoice.id}:${invoice.lines.length}:${added.category}:${added.kind}:${grossPence}`;
+  if (await eventRecorded(scope, `invoice.extended:line_added:${change}`))
+    throw new MoneyRuleError(
+      'the same line was added once already, when the invoice had as many lines as now: it is not added twice',
+    );
   const totals = lineTotals(lines, await loadVatAccounting(scope));
   const outstandingPence = totals.grossPence - (await paidSoFar(scope, invoice.id));
   const cisInScope = jobWithinCis(lines);
@@ -755,8 +765,6 @@ export async function addInvoiceLine(scope: BusinessScope, input: AddInvoiceLine
       ...(invoice.status === 'paid' ? { status: 'open' as const } : {}),
     })
     .where(and(eq(invoices.businessId, scope.businessId), eq(invoices.id, invoice.id)));
-  // The same line added to the same lines is the same change; another one has another key.
-  const change = `${invoice.id}:${invoice.lines.length}:${added.category}:${added.kind}:${grossPence}`;
   await appendEvent(scope, {
     type: 'invoice.extended',
     actor: input.by,
@@ -952,6 +960,14 @@ export async function moveEveningOnInvoice(
  * lines staff added for work agreed outside the quote. The quote carries neither.
  */
 const keptBeyondQuote = (line: PricedLine): boolean => line.kind === 'fee' || line.outsideQuote === true;
+
+async function eventRecorded(scope: BusinessScope, idempotencyKey: string): Promise<boolean> {
+  const [found] = await scope.tx
+    .select({ id: events.id })
+    .from(events)
+    .where(and(eq(events.businessId, scope.businessId), eq(events.idempotencyKey, idempotencyKey)));
+  return found !== undefined;
+}
 
 /**
  * A quote's lines as money prices them (`quoted`), and as the job's invoice charges them (`charged`):

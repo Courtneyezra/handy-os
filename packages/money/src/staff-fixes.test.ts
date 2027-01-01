@@ -299,6 +299,40 @@ describe('taking a line off an invoice', () => {
     await expect(acceptExtraWork(job.jobId, onlyPole)).rejects.toThrow(InvalidLinesError);
     expect((await first((scope) => balanceInvoice(scope, job.invoiceId))).totalGrossPence).toBe(6500);
   });
+
+  it('refuses, changing nothing, a line taken off or added again as it was once already', async () => {
+    // Intent: a repeated fix is refused as a money rule, never stopped by a duplicate-event fault.
+    const job = await first((scope) => depositPaid(scope));
+    const pole = { jobId: job.jobId, index: 2, grossPence: 9300, by: admin(), at };
+    const putBack = {
+      jobId: job.jobId,
+      category: 'curtain_blind_fitting',
+      kind: 'labour',
+      grossPence: 9300,
+      by: admin(),
+      at,
+    } as const;
+    await first((scope) => removeInvoiceLine(scope, pole));
+    await first((scope) => addInvoiceLine(scope, putBack));
+    await expect(first((scope) => removeInvoiceLine(scope, pole))).rejects.toThrow(/taken off once already/);
+    expect((await first((scope) => balanceInvoice(scope, job.invoiceId))).totalGrossPence).toBe(15_800);
+
+    const other = await first((scope) => depositPaid(scope));
+    const secondVisit = {
+      jobId: other.jobId,
+      category: 'general_repairs',
+      kind: 'labour',
+      grossPence: 2500,
+      by: admin(),
+      at,
+    } as const;
+    await first((scope) => addInvoiceLine(scope, secondVisit));
+    await first((scope) =>
+      removeInvoiceLine(scope, { jobId: other.jobId, index: 3, grossPence: 2500, by: admin(), at }),
+    );
+    await expect(first((scope) => addInvoiceLine(scope, secondVisit))).rejects.toThrow(/added once already/);
+    expect((await first((scope) => balanceInvoice(scope, other.invoiceId))).totalGrossPence).toBe(15_800);
+  });
 });
 
 describe('adding a line to an invoice', () => {

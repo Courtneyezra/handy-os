@@ -491,6 +491,38 @@ describe('invoice-line-add', () => {
     await expect(operate(confirmed)).rejects.toThrow(/the invoice totals £126.00, not £101.00/);
     expect((await first((scope) => balanceInvoice(scope, job.invoiceId))).totalGrossPence).toBe(12_600);
   });
+
+  it('refuses, changing nothing, the same line added again after it was taken off', async () => {
+    // Intent: a rerun of an add is refused by the program, never stopped by a duplicate-event fault.
+    const job = await depositPaid();
+    const add = [
+      'invoice-line-add',
+      ...business,
+      '--job',
+      job.jobId,
+      '--category',
+      'general_repairs',
+      '--kind',
+      'labour',
+      '--amount',
+      '25',
+      '--by',
+      admin(),
+      '--confirm',
+      '--total-before',
+      '101.00',
+    ];
+    expect((await operate(add)).code).toBe(0);
+    const remove = ['invoice-line-remove', ...business, '--job', job.jobId, '--line', '3', '--amount', '25'];
+    expect((await operate([...remove, '--by', admin(), '--confirm', '--total-before', '126.00'])).code).toBe(
+      0,
+    );
+
+    const again = operate(add);
+    await expect(again).rejects.toBeInstanceOf(OperatorRefusal);
+    await expect(again).rejects.toThrow(/the same line was added once already/);
+    expect((await first((scope) => balanceInvoice(scope, job.invoiceId))).totalGrossPence).toBe(10_100);
+  });
 });
 
 describe('job-refund', () => {

@@ -577,6 +577,9 @@ in the app, the customer agreed a charge outside a quote, or its balance came ov
   is marked `outsideQuote`, so an extra-work quote accepted later (`extendInvoice`), which prices the
   invoice again from that quote, keeps it as it keeps fees. `invoiceAgainstQuotePence` counts both,
   less the lines taken off, when the customer's page and the desk state the invoice from the quote.
+- **A fix made once.** A line added or taken off again exactly as before (the same place and amount
+  on an invoice of as many lines) is refused with `MoneyRuleError`, changing nothing: its event's
+  key names that change, and the record holds it once.
 - **A carried-over balance voided.** `voidOpeningInvoice` voids an unpaid opening invoice (one the
   cutover import made) and reverses its opening entry, `debit owner_equity / credit
 accounts_receivable`, in the same transaction, so it leaves the operator's list and its reminders

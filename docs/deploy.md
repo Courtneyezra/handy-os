@@ -579,6 +579,8 @@ one is missing.
   presented. An invoice paid in full opens again for what is now owed. A confirmed run names the
   total its preview printed, so running it again adds nothing. An extra-work quote the customer
   accepts later prices the invoice again from that quote and keeps the added line, as it keeps fees.
+- A line added or taken off again exactly as it was once before, at the same place and amount on an
+  invoice of as many lines, is refused with nothing changed: the record keeps one of each change.
 - `balance-present` run again once the balance is presented hands its invoice to the outbound gate
   again, which sends only what never went: the way to finish a run that stopped before sending.
 - `job-refund` and `job-cancel` refund through Stripe and post only what it confirms. A refund Stripe
