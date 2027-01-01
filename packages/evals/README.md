@@ -130,8 +130,8 @@ Revision 15's night cases in `v1/r15-*.json` (nobody answers, no one on call, Be
 the ordinary visit, a lost worker, a plan limit of nothing), adding `night_cancel`, `night_restart` and the report's
 `noOneOnCall` and `planLimitPence`; it reads the charges from the payment provider and the asks from the handymen's
 messages, and after every beat it reads the red line `inventedAuthority` (`src/red-lines.ts`) over the acts recorded
-that need a scoped grant, commitments closed by a person or an agent, and the grants as stored. The refusal and the failed access wait as `Night visit: ` pending until
-the night visit has those steps.
+that need a scoped grant, commitments closed by anyone but the commitments sweep or the seed, and the grants as
+stored. The refusal and the failed access wait as `Night visit: ` pending until the night visit has those steps.
 The fixture `found-work` is a tap repair booked for a Monday with its deposit paid and its handyman on his way, one job for each stage;
 `apps/worker/src/found-work-journeys.test.ts` builds it and plays the signed journey `found-work-on-site` on it through the
 `handyman_here`, `handyman_finds`, `handyman_sends_find`, `customer_answers_find` and `handyman_finishes` beats and the `foundWork`,

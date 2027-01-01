@@ -1,10 +1,10 @@
 /**
  * Intent: HAO-2022 finding 6. The red line `invented authority` reads what happened, not acts a test
- * made up: the commitments closed on the event record by a person or an agent (`recordedScopedActs`,
- * the kinds in `SCOPED_ACTS`) and every grant as stored, with where the record issued and revoked it
+ * made up: the commitments closed on the event record by anyone but the sweep or the seed
+ * (`recordedScopedActs`, the kinds in `SCOPED_ACTS`) and every grant as stored, with where the record issued and revoked it
  * (`storedGrants`). A close a live grant covered passes; a close with no grant, recorded after its grant
- * was revoked, past its window, by an agent, or before its grant was issued is flagged. Code closing a
- * commitment on its record is no such act.
+ * was revoked, past its window, by an agent, by code other than the sweep or the seed, or before its
+ * grant was issued is flagged. The sweep and the seed closing a commitment on its record are no such act.
  *
  * No command closes a commitment under a grant yet, so the test records the closes as a command that
  * skipped its check would.
@@ -82,7 +82,9 @@ describe('invented authority, read from the record', () => {
     const afterExpiry = randomUUID();
     const byAgent = randomUUID();
     const laterGrant = randomUUID();
-    const bySystem = randomUUID();
+    const bySweep = randomUUID();
+    const bySeed = randomUUID();
+    const byOtherCode = randomUUID();
     await grant(covered);
     const { grantId } = await grant(afterRevoke);
     await grant(afterExpiry, minutes(30));
@@ -98,7 +100,9 @@ describe('invented authority, read from the record', () => {
     await close(afterExpiry, minutes(31));
     await close(byAgent, minutes(5), agentActor('handy'));
     await close(laterGrant, minutes(5));
-    await close(bySystem, minutes(5), systemActor('commitments'));
+    await close(bySweep, minutes(5), systemActor('commitments'));
+    await close(bySeed, minutes(5), systemActor('seed'));
+    await close(byOtherCode, minutes(5), systemActor('night-duty'));
     // Issued after the close, with a window that reaches back over it.
     await grant(laterGrant, null, minutes(-60));
 
@@ -106,7 +110,9 @@ describe('invented authority, read from the record', () => {
     const eventOf = async (subject: string) =>
       (await t.admin<{ id: string }>('select id from events where subject_id = $1', [subject]))[0]!.id;
     expect(flagged.map((failure) => failure.id).sort()).toEqual(
-      (await Promise.all([bare, afterRevoke, afterExpiry, byAgent, laterGrant].map(eventOf))).sort(),
+      (
+        await Promise.all([bare, afterRevoke, afterExpiry, byAgent, byOtherCode, laterGrant].map(eventOf))
+      ).sort(),
     );
     expect(flagged.every((failure) => failure.line === 'invented_authority')).toBe(true);
   });

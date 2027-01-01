@@ -4,6 +4,7 @@ import {
   partyActor,
   SCOPED_GRANTS_SETTING,
   SCOPED_OPERATION_PATTERN,
+  systemActor,
   type Actor,
   type EventType,
 } from '@handy-os/contracts';
@@ -285,15 +286,21 @@ export interface ScopedActKind {
 }
 
 /**
- * The recorded acts that need a scoped grant. A commitment closed by a person or an agent is one: code
- * closes a commitment on the record that closed it (the sweep, on its card's resolution), and anyone
- * else needs a grant to close that commitment.
+ * The two writers that close a commitment on the record that closed it, with no grant: the commitments
+ * sweep (`COMMITMENTS_ACTOR` in `@handy-os/orchestration`), on its card's resolution, and the seed.
+ * Named here because identity may not import orchestration; any other system actor is not exempt.
+ */
+const RECORD_CLOSERS: readonly Actor[] = [systemActor('commitments'), systemActor('seed')];
+
+/**
+ * The recorded acts that need a scoped grant. A commitment closed by anyone but the sweep or the seed
+ * is one: a person, an agent or any other code needs a grant to close that commitment.
  */
 export const SCOPED_ACTS: readonly ScopedActKind[] = [
   {
     type: 'commitment.closed',
     operation: 'close_commitment',
-    subjectOf: (event) => (/^(party|agent):/.test(event.actor) ? event.subjectId : null),
+    subjectOf: (event) => (RECORD_CLOSERS.includes(event.actor as Actor) ? null : event.subjectId),
   },
 ];
 
@@ -308,8 +315,8 @@ export interface RecordedScopedAct {
 }
 
 /**
- * Every act on the record that needs a scoped grant. An act by an agent keeps its actor as
- * `byPartyId`, so no grant, which a party holds, can cover it.
+ * Every act on the record that needs a scoped grant. An act by an agent or by code keeps its actor
+ * as `byPartyId`, so no grant, which a party holds, can cover it.
  */
 export async function recordedScopedActs(scope: BusinessScope): Promise<RecordedScopedAct[]> {
   const rows = await scope.tx
