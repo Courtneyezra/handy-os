@@ -453,22 +453,27 @@ describe("a landlord's own job on its price link", () => {
     const offered = (await picksOf(job.token)).instant!.days;
     const first = { day: offered[1]!.day, slot: offered[1]!.slots[0]! };
     const second = { day: offered[3]!.day, slot: offered[3]!.slots[0]! };
-    const cutShort: PaymentProvider = {
+    // The provider takes the charge and its answer is lost on the way back.
+    const lostReply: PaymentProvider = {
       ...payments,
       cards: {
         ...payments.cards!,
-        charge: async () => {
+        charge: async (request) => {
+          await payments.cards!.charge(request);
           throw new Error('the connection dropped before the card answered');
         },
       },
     };
-    await expect(
-      approveWithSavedCard(
-        { db: t.db, context: business, provider: cutShort },
+    // Intent: HAO-1774 part effect-keys, an unknown outcome is held and read back, never charged again:
+    // the first press books nothing, and the second finds the charge the provider already has.
+    expect(
+      await approveWithSavedCard(
+        { db: t.db, context: business, provider: lostReply },
         { jobId: job.jobId, versionId, place: first },
         new Date(),
       ),
-    ).rejects.toThrow('connection dropped');
+    ).toBe('waiting');
+    expect(await confirmedBookings(job.jobId)).toEqual([]);
 
     // They press again a minute later, on another day.
     vi.setSystemTime(new Date(NOW.getTime() + 60_000));

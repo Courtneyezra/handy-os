@@ -7,6 +7,7 @@ import {
   type SavedCards,
   type PaymentProvider,
   type ProviderPayment,
+  type ProviderRefund,
   type RefundRequest,
 } from './provider';
 
@@ -180,6 +181,22 @@ export function createStripePaymentProvider(options: {
     }
     return null;
   };
+  const providerRefund = (refund: Stripe.Refund): ProviderRefund => ({
+    reference: refund.id,
+    amountPence: refund.amount,
+    status: refund.status === 'succeeded' ? 'succeeded' : refund.status === 'pending' ? 'pending' : 'failed',
+    failure: refund.failure_reason ?? null,
+    succeededAt: refund.status === 'succeeded' ? new Date(refund.created * 1000) : null,
+  });
+  /** The refunds made under a request's key (its `attempt`), over these charges: a read, never a create. */
+  const refundsUnder = async (chargeIds: string[], attempt: string) => {
+    const found: Stripe.Refund[] = [];
+    for (const charge of chargeIds)
+      for await (const refund of stripe.refunds.list({ charge, limit: 100 }))
+        if (refund.metadata?.attempt === attempt) found.push(refund);
+    return found;
+  };
+  const gone = (refund: Stripe.Refund) => refund.status === 'failed' || refund.status === 'canceled';
   const chargeResult = (intent: Stripe.PaymentIntent): CardChargeResult =>
     intent.status === 'succeeded'
       ? { status: 'succeeded', reference: intent.id, at: succeededAt(intent) }
@@ -311,6 +328,21 @@ export function createStripePaymentProvider(options: {
         };
       }
     },
+    async findCharge(request) {
+      assertBusiness(request.businessId);
+      const metadata = { businessId: request.businessId, flow: SAVED_CARD_FLOW, ...request.about };
+      const taken = await takenAlready(request.card.customerRef, metadata);
+      return taken ? chargeResult(taken) : null;
+    },
+    async findRefund(request) {
+      assertBusiness(request.businessId);
+      const intent = await retrieveIntent(request.reference);
+      const charge = intent.latest_charge;
+      if (!charge || typeof charge !== 'object') return null;
+      const under = await refundsUnder([charge.id], request.idempotencyKey);
+      const made = under.find((refund) => !gone(refund)) ?? under[0];
+      return made ? providerRefund(made) : null;
+    },
     async refund(request) {
       assertBusiness(request.businessId);
       const intent = await retrieveIntent(request.reference);
@@ -330,15 +362,38 @@ export function createStripePaymentProvider(options: {
           },
           { idempotencyKey: `${request.businessId}:${request.idempotencyKey}` },
         ));
-      return {
-        reference: refund.id,
-        amountPence: refund.amount,
-        status:
-          refund.status === 'succeeded' ? 'succeeded' : refund.status === 'pending' ? 'pending' : 'failed',
-        failure: refund.failure_reason ?? null,
-        succeededAt: refund.status === 'succeeded' ? new Date(refund.created * 1000) : null,
-      };
+      return providerRefund(refund);
     },
+  };
+
+  /** The paid charges of this job that a refund request draws on: reads only. */
+  const refundCharges = async (request: RefundRequest) => {
+    if (!request.businessId || !request.ledgerKey || !request.paymentReferences?.length)
+      throw new Error('Stripe refund requires scoped payment references');
+    assertBusiness(request.businessId);
+    if (request.currency !== 'GBP') throw new Error('Stripe refunds require GBP');
+    const charges: Stripe.Charge[] = [];
+    for (const reference of [...new Set(request.paymentReferences)].sort()) {
+      let intent: Stripe.PaymentIntent | null;
+      let about: Stripe.Metadata | null;
+      if (isIntent(reference)) {
+        intent = await retrieveIntent(reference);
+        about = intent.metadata;
+      } else {
+        const session = reference.startsWith('plink_')
+          ? await paidLinkSession(reference)
+          : await retrieve(reference);
+        if (!session) continue;
+        intent = typeof session.payment_intent === 'object' ? session.payment_intent : null;
+        about = session.metadata;
+      }
+      if (about?.businessId !== request.businessId || about.jobId !== request.jobId)
+        throw new Error('refund payment belongs to another job');
+      const charge = intent && typeof intent.latest_charge === 'object' ? intent.latest_charge : null;
+      if (!charge || !charge.paid || charge.currency !== 'gbp') continue;
+      charges.push(charge);
+    }
+    return charges;
   };
 
   return {
@@ -738,34 +793,12 @@ export function createStripePaymentProvider(options: {
       });
       if (encoded.length > 500) throw new Error('refund metadata exceeds Stripe limit');
       let remaining = amount(request.amountPence);
-      const charges: Stripe.Charge[] = [];
-      const existing: Stripe.Refund[] = [];
-      for (const reference of [...new Set(request.paymentReferences)].sort()) {
-        let intent: Stripe.PaymentIntent | null;
-        let about: Stripe.Metadata | null;
-        if (isIntent(reference)) {
-          intent = await retrieveIntent(reference);
-          about = intent.metadata;
-        } else {
-          const session = reference.startsWith('plink_')
-            ? await paidLinkSession(reference)
-            : await retrieve(reference);
-          if (!session) continue;
-          intent = typeof session.payment_intent === 'object' ? session.payment_intent : null;
-          about = session.metadata;
-        }
-        if (about?.businessId !== request.businessId || about.jobId !== request.jobId)
-          throw new Error('refund payment belongs to another job');
-        const charge = intent && typeof intent.latest_charge === 'object' ? intent.latest_charge : null;
-        if (!charge || !charge.paid || charge.currency !== 'gbp') continue;
-        charges.push(charge);
-        for await (const refund of stripe.refunds.list({ charge: charge.id, limit: 100 })) {
-          if (refund.metadata?.attempt === request.idempotencyKey) existing.push(refund);
-        }
-      }
-      const successful = existing.filter(
-        (refund) => refund.status !== 'failed' && refund.status !== 'canceled',
+      const charges = await refundCharges(request);
+      const existing = await refundsUnder(
+        charges.map((charge) => charge.id),
+        request.idempotencyKey,
       );
+      const successful = existing.filter((refund) => !gone(refund));
       for (const refund of successful) remaining -= refund.amount;
       if (remaining < 0) throw new Error('refund retry amount changed');
       if (charges.reduce((sum, charge) => sum + charge.amount - charge.amount_refunded, 0) < remaining)
@@ -803,6 +836,26 @@ export function createStripePaymentProvider(options: {
               : 'pending',
         failure: failed?.failure_reason ?? null,
         succeededAt: succeeded ? new Date(Math.max(...results.map((refund) => refund.created)) * 1000) : null,
+      };
+    },
+    async findRefund(request) {
+      const charges = await refundCharges(request);
+      const under = await refundsUnder(
+        charges.map((charge) => charge.id),
+        request.idempotencyKey,
+      );
+      const made = under.filter((refund) => !gone(refund));
+      // Every part refused is a refusal: nothing went back, and a new try is a new key.
+      if (!made.length && under.length)
+        return { ...providerRefund(under.at(-1)!), amountPence: request.amountPence };
+      if (made.reduce((sum, refund) => sum + refund.amount, 0) !== amount(request.amountPence)) return null;
+      const succeeded = made.every((refund) => refund.status === 'succeeded');
+      return {
+        reference: made.map((refund) => refund.id).join(','),
+        amountPence: request.amountPence,
+        status: succeeded ? 'succeeded' : 'pending',
+        failure: null,
+        succeededAt: succeeded ? new Date(Math.max(...made.map((refund) => refund.created)) * 1000) : null,
       };
     },
     // Contractor payouts require a separate approved Connect onboarding lane.

@@ -2756,7 +2756,7 @@ describe('a night make-safe visit for a tenant’s emergency', () => {
           { visitJobId: visit.visit_job_id, partyId: handyman, arrivalAt: new Date(Date.now() + 45 * MIN) },
           now(),
         );
-      await expect(press(unreachable)).rejects.toThrow('could not be reached');
+      await expect(press(unreachable)).rejects.toThrow('held with its answer unknown');
       const unsent = (await visitOf(repair.jobId))!;
       expect(unsent.pending_by).toBe(handyman);
 
@@ -2793,7 +2793,7 @@ describe('a night make-safe visit for a tenant’s emergency', () => {
         { visitJobId: visit.visit_job_id, partyId: onCall[1]!, arrivalAt: inTwoHours() },
         now(),
       ),
-    ).rejects.toThrow('could not be reached');
+    ).rejects.toThrow('held with its answer unknown');
 
     await runUntil(new Date(Date.now() + 31 * MIN));
     expect(await visitOf(repair.jobId)).toMatchObject({ status: 'off', pending_by: null });

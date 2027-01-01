@@ -1,7 +1,8 @@
 /**
  * THE ONE EFFECT KEY. Every outside effect is recorded here, under one key, before the provider is asked,
- * and this is the only file that writes `effect_intents` (the lint refuses another). Messages, charges
- * and refunds join it in later changes; nothing sends under a key yet.
+ * and this is the only file that writes `effect_intents` (the lint refuses another). Charges and refunds
+ * send under it (`chargeOnce`, `refundOnce` and `cardRefundOnce` in @handy-os/money); messages join it in
+ * a later change.
  *
  *   `recordEffect`      the intent, once per key. The same key again answers the first, and a key reused
  *                       for a different effect is refused.
@@ -10,10 +11,13 @@
  *   `settleEffect`      the provider's answer. A lost or pending answer is held as `submitted_unknown`.
  *   `holdStaleEffect`   what a restart does with a claim whose answer was never recorded: hold it as
  *                       unknown. It is never sent again, even under the same key.
+ *   `dispatchEffect`    record, claim, call the provider with no transaction open, record what came back:
+ *                       each step commits on its own, so a crash between them leaves a state a later
+ *                       caller reads and never sends again.
  */
 import { systemActor, type Actor, type EffectKind, type EffectState } from '@handy-os/contracts';
-import { and, asc, eq, lte } from 'drizzle-orm';
-import { type BusinessScope } from './client';
+import { and, asc, eq, inArray, lte } from 'drizzle-orm';
+import { withBusiness, type BusinessContext, type BusinessScope, type Database } from './client';
 import { appendEvent } from './events';
 import { effectIntents } from './schema';
 
@@ -68,7 +72,9 @@ async function move(
   scope: BusinessScope,
   row: EffectIntent,
   to: EffectState,
-  set: Partial<Pick<EffectIntent, 'providerReference' | 'localReceipt' | 'submissions'>>,
+  set: Partial<
+    Pick<EffectIntent, 'providerReference' | 'localReceipt' | 'submissions' | 'providerSettledAt'>
+  >,
   by: Actor,
   at: Date,
 ): Promise<EffectIntent> {
@@ -146,6 +152,8 @@ export interface EffectOutcome {
   state: 'confirmed' | 'failed' | 'submitted_unknown';
   providerReference?: string | null;
   receipt?: string | null;
+  /** When the provider says it settled, so a later reader books the provider's time, not ours. */
+  providerAt?: Date | null;
 }
 
 /**
@@ -175,6 +183,8 @@ export async function settleEffect(
           : outcome.state === 'failed'
             ? (outcome.receipt ?? row.localReceipt)
             : row.localReceipt,
+      providerSettledAt:
+        outcome.state === 'submitted_unknown' ? row.providerSettledAt : (outcome.providerAt ?? at),
     },
     by,
     at,
@@ -226,4 +236,75 @@ export async function readEffect(scope: BusinessScope, effectKey: string): Promi
     .from(effectIntents)
     .where(and(eq(effectIntents.businessId, scope.businessId), eq(effectIntents.effectKey, effectKey)));
   return row ?? null;
+}
+
+/**
+ * Every effect of this operation the provider has not settled: never sent, out, or held. What a sweep
+ * reads to drive each one on (`dispatchEffect` again sends an unsent one once and only looks at the rest).
+ */
+export async function unsettledEffects(scope: BusinessScope, operation: string): Promise<EffectIntent[]> {
+  return scope.tx
+    .select()
+    .from(effectIntents)
+    .where(
+      and(
+        eq(effectIntents.businessId, scope.businessId),
+        eq(effectIntents.operation, operation),
+        inArray(effectIntents.state, ['intent', 'submitting', 'submitted_unknown']),
+      ),
+    )
+    .orderBy(asc(effectIntents.createdAt))
+    .limit(50);
+}
+
+/** What the provider answers: `pending` is an answer that is not final yet. */
+export interface EffectReply {
+  status: 'confirmed' | 'failed' | 'pending';
+  providerReference?: string | null;
+  receipt?: string | null;
+  providerAt?: Date | null;
+}
+
+export interface EffectResult<T extends EffectReply> {
+  /** True only for the caller that asked the provider; false when the effect was already claimed. */
+  sent: boolean;
+  reply: T | null;
+  intent: EffectIntent;
+}
+
+/**
+ * Record the intent, claim it, ask the provider once with no transaction open, and record what came
+ * back. A caller that does not win the claim gets the state the effect is in and asks nothing. A call
+ * that throws, or answers `pending`, is held as `submitted_unknown`.
+ */
+export async function dispatchEffect<T extends EffectReply>(
+  db: Database,
+  business: BusinessContext,
+  input: EffectInput & { send: () => Promise<T> },
+): Promise<EffectResult<T>> {
+  const by = input.by ?? DISPATCHER;
+  const claim = await withBusiness(db, business, async (scope) => {
+    await recordEffect(scope, input);
+    return claimEffect(scope, input.effectKey, input.at, by);
+  });
+  if (!claim.claimed) return { sent: false, reply: null, intent: claim.intent };
+  let reply: T | null = null;
+  try {
+    reply = await input.send();
+  } catch {
+    // The provider may have acted before the answer was lost: held below, never asked again.
+  }
+  const outcome: EffectOutcome =
+    reply && reply.status !== 'pending'
+      ? {
+          state: reply.status,
+          providerReference: reply.providerReference,
+          receipt: reply.receipt,
+          providerAt: reply.providerAt,
+        }
+      : { state: 'submitted_unknown', providerReference: reply?.providerReference };
+  const intent = await withBusiness(db, business, (scope) =>
+    settleEffect(scope, input.effectKey, outcome, input.at, by),
+  );
+  return { sent: true, reply, intent };
 }

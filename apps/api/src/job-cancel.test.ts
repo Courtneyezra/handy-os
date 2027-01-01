@@ -26,6 +26,7 @@ import {
   systemActor,
 } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
+import { duplicatedEffect } from '@handy-os/evals';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -105,7 +106,9 @@ let asked: RefundRequest[];
 let refundsPending: boolean;
 /** The refund the provider's next webhook delivery tells of, as settled. */
 let telling: RefundRequest | null;
-/** While set, the next refund asked waits for `answer` before the provider answers it. */
+/** While set, the provider makes the next refund asked and its answer is lost on the way back. */
+let replyLost: boolean;
+/** While set, the provider makes the next refund asked, and its answer waits for `answer`. */
 let paused: { reached: () => void; answer: Promise<void> } | null;
 let providers: FakeProviders;
 /** While set, every WhatsApp and text is refused, as a suspended account's are. */
@@ -145,20 +148,32 @@ beforeEach(async () => {
   fake = createFakePaymentProvider({ now: () => clock });
   asked = [];
   refundsPending = false;
+  replyLost = false;
   telling = null;
   paused = null;
+  const asPending = <T extends { status: string; succeededAt: Date | null }>(refund: T): T =>
+    refundsPending ? { ...refund, status: 'pending', succeededAt: null } : refund;
   const payments: PaymentProvider = {
     ...fake,
     refundPayment: async (request) => {
       asked.push(request);
       const pause = paused;
       paused = null;
+      const refund = await fake.refundPayment(request);
+      // The provider has made the refund; its answer to the press is what is still on the way.
       if (pause) {
         pause.reached();
         await pause.answer;
       }
-      const refund = await fake.refundPayment(request);
-      return refundsPending ? { ...refund, status: 'pending', succeededAt: null } : refund;
+      if (replyLost) {
+        replyLost = false;
+        throw new Error('connection reset after the provider made the refund');
+      }
+      return asPending(refund);
+    },
+    findRefund: async (request) => {
+      const refund = await fake.findRefund!(request);
+      return refund && asPending(refund);
     },
     readWebhook: (delivery) => {
       const event = fake.readWebhook(delivery);
@@ -479,6 +494,7 @@ async function refundGoesThrough(request: RefundRequest, job: Booked) {
   refundsPending = false;
   telling = request;
   const before = asked.length;
+  const created = fake.createCalls().length;
   const delivery = fake.webhookFor(job.reference, SECRET, clock);
   const response = await app.request(`${API}/webhooks/payments/${seeded.first.businessId}`, {
     method: 'POST',
@@ -486,9 +502,9 @@ async function refundGoesThrough(request: RefundRequest, job: Booked) {
     headers: { 'content-type': 'application/json', [PAYMENT_SIGNATURE_HEADER]: delivery.signature },
   });
   telling = null;
-  // Confirming it reads the same refund back under its key: nothing new is asked.
-  expect(asked.slice(before).map((each) => each.idempotencyKey)).toEqual([request.idempotencyKey]);
-  asked.length = before;
+  // The provider's telling is read back under the refund's key: nothing is asked that could give money back.
+  expect(asked.slice(before)).toEqual([]);
+  expect(fake.createCalls()).toHaveLength(created);
   return response.json();
 }
 
@@ -932,6 +948,57 @@ describe('Ben cancels a booked job before its work starts', () => {
     expect(await refundCards(job.jobId)).toEqual([]);
   });
 
+  // Intent: HAO-1774 part effect-keys. A refund is one effect under one key: an answer lost after the
+  // provider made the refund is held on Ben's list, and his press asks the provider what it holds under
+  // that key, never for the money again, so the refund goes back once.
+  it('holds a refund whose answer was lost on Ben’s list, and his press finds that same refund, given back once', async () => {
+    const job = await booked();
+    replyLost = true;
+    const effects = () =>
+      t.admin<{
+        effect_key: string;
+        kind: 'refund';
+        state: string;
+        submissions: number;
+        provider_reference: string | null;
+      }>(
+        `select effect_key, kind, state, submissions, provider_reference from effect_intents
+          where business_id = $1 and kind = 'refund' and subject_ref = $2`,
+        [seeded.first.businessId, `job:${job.jobId}`],
+      );
+
+    expect(await cancelled(job.jobId)).toMatchObject({ refund: 'on_your_list', refundPence: 0 });
+    expect(await clearing(job.jobId)).toEqual({ taken: job.paidPence, givenBack: 0 });
+    const [card] = await refundCards(job.jobId);
+    expect(card).toMatchObject({
+      amountPence: job.paidPence,
+      guarantee: true,
+      refundFailed: 'refund_pending',
+    });
+    expect(await effects()).toEqual([
+      expect.objectContaining({ state: 'submitted_unknown', submissions: 1, provider_reference: null }),
+    ]);
+
+    expect((await resolve(card!.id, 'refunded')).status).toBe(200);
+    expect(await clearing(job.jobId)).toEqual({ taken: job.paidPence, givenBack: job.paidPence });
+    expect(await refundCards(job.jobId)).toEqual([]);
+    const [done] = await effects();
+    expect(done).toMatchObject({ state: 'confirmed', submissions: 1 });
+    expect(done!.provider_reference).toMatch(/^fake_re_/);
+    // The cancel asked the provider for the refund once; Ben's press only read it back.
+    expect(fake.createCalls()).toEqual([{ kind: 'refund', effectKey: done!.effect_key }]);
+    expect(
+      duplicatedEffect(
+        (await effects()).map((row) => ({
+          effectKey: row.effect_key,
+          kind: row.kind,
+          submissions: row.submissions,
+        })),
+        fake.createCalls(),
+      ),
+    ).toEqual([]);
+  });
+
   // Intent: HAO-453 review, a refund Ben asked the provider for, whose answer has not come, may still
   // go through: its card is not put away meanwhile, and the cancel's refund waits for it, then gives
   // back only what is left instead of asking again for all of it.
@@ -1062,38 +1129,33 @@ describe('Ben cancels a booked job before its work starts', () => {
     expect(await openCards(job.jobId)).toEqual([]);
   });
 
-  // Intent: HAO-453 review, the provider's late answer to an older try on a card, already refused, does
-  // not wipe the newer try it may still confirm, so the cancel waits for that one rather than asking
-  // for everything paid.
-  it('keeps a newer refund the provider may still confirm when a late answer refuses an older try on its card', async () => {
+  // Intent: HAO-1774 part effect-keys, only the caller that claims a refund's key asks the provider. It
+  // replaces HAO-453's check at this door that a late refusal of an older try does not wipe a newer one,
+  // which a second press can no longer make while the first holds the key; the desk's own guard against
+  // that stale answer is read in packages/desk's refund-attempts test.
+  it('asks the provider once when a second press comes while the first is out, and the cancel’s refund waits for it', async () => {
     const job = await booked();
     const part = 1_000;
     const card = await refundCard(job.jobId, part);
-    fake.failRefunds('insufficient_funds');
     let answer!: () => void;
     const reached = new Promise<void>((reach) => {
       paused = { reached: reach, answer: new Promise<void>((go) => (answer = go)) };
     });
     const first = resolve(card, 'refunded');
     await reached;
-    // Another session asks after the same try, and the provider refuses it.
+    // Another session presses while the first holds the key: it asks the provider nothing, and the card says why.
     expect((await resolve(card, 'refunded')).status).toBe(502);
-    // A new try, which the provider may still confirm.
-    fake.failRefunds(null);
-    refundsPending = true;
-    expect((await resolve(card, 'refunded')).status).toBe(502);
-    refundsPending = false;
-
-    // The first press now hears the provider's refusal of the older try.
-    answer();
-    expect((await first).status).toBe(502);
-
+    expect(asked.map((each) => each.amountPence)).toEqual([part]);
     expect(await refundCards(job.jobId)).toEqual([
       expect.objectContaining({ id: card, pendingPence: part, refundFailed: 'refund_pending' }),
     ]);
     expect(await cancelled(job.jobId)).toEqual({ jobId: job.jobId, refund: 'on_your_list', refundPence: 0 });
-    expect(asked.map((each) => each.amountPence)).toEqual([part, part, part]);
-    expect(await clearing(job.jobId)).toEqual({ taken: job.paidPence, givenBack: 0 });
+
+    answer();
+    expect((await first).status).toBe(200);
+    expect(asked.map((each) => each.amountPence)).toEqual([part]);
+    expect(fake.createCalls()).toHaveLength(1);
+    expect(await clearing(job.jobId)).toEqual({ taken: job.paidPence, givenBack: part });
   });
 
   // Intent: HAO-453 review, a refund settles on its own card: once that card has closed, a new card
