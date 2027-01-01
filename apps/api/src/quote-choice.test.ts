@@ -23,7 +23,7 @@ import {
   QuoteMessageUsSent,
   QuotePageView,
 } from '@handy-os/contracts';
-import { withBusiness } from '@handy-os/db';
+import { withBusiness, writeSetting } from '@handy-os/db';
 import { setTestQuotePricing } from '@handy-os/quoting/testing';
 import {
   createTestDatabase,
@@ -43,8 +43,12 @@ import {
   draftAgentQuote,
   loadQuoteForJob,
   loadQuoteVersion,
+  renewQuoteFlexDays,
   payOf,
   dateRouteChosenOf,
+  workPayOfVersion,
+  dateRoutePayPence,
+  setLoneVisitSetting,
   payAtRateCard,
   payRateCardOf,
   DEFAULT_COST_ASSUMPTIONS,
@@ -64,6 +68,7 @@ import { chargeFor, checkoutPriceOf, stepWhole, tiersOnPage, totalsOf } from './
 import { recordedQuoteChoices } from './quote-choices';
 import {
   offerFlexDays,
+  seedFixtureCustomer,
   seedFixtureHandyman,
   seedQuoteFixture,
   useEachTaskMinimum,
@@ -857,6 +862,303 @@ describe("Pick a Day's route bands", () => {
     expect(payOf(version, share)).toBe(payAtRateCard(kept, card) + band);
     const paid = await withBusiness(t.db, business, (scope) => jobPay(scope, handyman, fixture.jobId));
     expect(paid!.approvedPayPence).toBe(payOf(version, share));
+  });
+
+  /**
+   * Books one Pick a Day date through the page, checkout and the payment webhook with the lone-visit charge on at
+   * `floorPence`, offering `days` (after offering the first once with the charge off, when `lockedFirst`), and
+   * picks day `pick`. Returns what the page showed and, once paid, the version, his pay page and the invoice.
+   */
+  async function bookedWithLoneCharge(opts: {
+    floorPence: number;
+    days: { jobsThatDay: number; addedDriveMinutes: number }[];
+    lockedFirst?: boolean;
+    /** A new customer who takes the welcome gift with the visit. */
+    gift?: boolean;
+    /** Publish a £0 band for a day he has no work on, so a lone date adds nothing to show. */
+    freeNewDay?: boolean;
+    /** Three lines, the default; false drafts the two-line quote. */
+    threeLines?: boolean;
+    pick: number;
+  }) {
+    const flexBefore = await withBusiness(t.db, business, (scope) => loadFlexConfig(scope));
+    await withBusiness(t.db, business, async (scope) => {
+      await writeSetting(scope, { key: 'allocation.strategy', value: 'full_days', by: systemActor('test') });
+      await setLoneVisitSetting(
+        scope,
+        'routing.lone_visit_floor_pence',
+        opts.floorPence,
+        systemActor('test'),
+      );
+    });
+    if (opts.freeNewDay)
+      await withBusiness(t.db, business, (scope) =>
+        setQuotingSetting(
+          scope,
+          'quoting.flex_tiers',
+          {
+            ...flexBefore,
+            tiers: flexBefore.tiers.map((rule) =>
+              rule.tier === 'pick_a_day'
+                ? { ...rule, routeBands: { ...rule.routeBands, newDayPence: 0 } }
+                : rule,
+            ),
+          } as typeof flexBefore,
+          systemActor('test'),
+        ),
+      );
+    try {
+      const handyman = await seedFixtureHandyman(t.db, business, 'Sam Sample', NOW);
+      const customer = opts.gift ? await seedFixtureCustomer(t.db, business) : undefined;
+      const fixture = await seedQuoteFixture(t.db, business, {
+        handyman,
+        threeLines: opts.threeLines ?? true,
+        ...(customer ? { customer } : {}),
+        choice: { explanation: 'Three small jobs', now: NOW },
+      });
+      const view = await page(fixture.token);
+      const giftId = opts.gift ? view.welcomeGift!.options[0]!.id : undefined;
+      const open = past(view.dates);
+      const offered = (count: number) =>
+        open.slice(1, 1 + count).map((date, index) => ({
+          date: date.day,
+          routeReason: 'Offered',
+          ...opts.days[index]!,
+        }));
+      const switchCharge = (on: boolean) =>
+        withBusiness(t.db, business, (scope) =>
+          setLoneVisitSetting(scope, 'routing.lone_visit_charge', on, systemActor('test')),
+        );
+      await switchCharge(false);
+      if (opts.lockedFirst) await offerFlexDays(t.db, business, fixture, { pick_a_day: offered(1) }, NOW);
+      await switchCharge(true);
+      if (opts.lockedFirst) {
+        const current = (await withBusiness(t.db, business, (scope) =>
+          loadQuoteVersion(scope, fixture.versionId),
+        ))!;
+        const renewed = await renewQuoteFlexDays(
+          t.db,
+          business,
+          {
+            versionId: current.id,
+            pricedFor: current.pricedFor!,
+            minutes: current.lines.reduce((sum, line) => sum + line.minutes + line.allowanceMinutes, 0),
+            days: { pick_a_day: offered(opts.days.length) },
+          },
+          NOW,
+        );
+        expect(renewed).toBe(true);
+      } else await offerFlexDays(t.db, business, fixture, { pick_a_day: offered(opts.days.length) }, NOW);
+      const day = open[1 + opts.pick]!;
+      if (giftId) {
+        const giftPart = giftId ? { gift: giftId } : {};
+        const body = (which: typeof day) => ({
+          tier: 'pick_a_day',
+          day: which.day,
+          slot: which.slots[0],
+          paymentOption: 'deposit_then_balance',
+          ...giftPart,
+        });
+        const other = opts.days.length > 1 ? open[1 + (opts.pick === 0 ? 1 : 0)] : undefined;
+        const priceBody = (which: typeof day) => ({ tier: 'pick_a_day', day: which.day, ...giftPart });
+        const priced = await post(routes, path('price', fixture.token), priceBody(day));
+        const checkout = await post(routes, path('checkout', fixture.token), body(day));
+        const otherPriced = other && (await post(routes, path('price', fixture.token), priceBody(other)));
+        const sibling = other && (await post(routes, path('checkout', fixture.token), body(other)));
+        if (sibling) {
+          expect(sibling.status).toBe(200);
+          await pay(QuoteCheckoutStarted.parse(await sibling.json()).payUrl);
+        }
+        const giftsBooked = sibling
+          ? (
+              await t.admin<{ sku: string }>(
+                "select welcome_gift ->> 'skuId' as sku from checkouts where job_id = $1 and status = 'paid' and paid_at is not null and welcome_gift is not null",
+                [fixture.jobId],
+              )
+            ).map((row) => row.sku)
+          : [];
+        return {
+          priced: [priced.status, await priced.json()],
+          checkout: [checkout.status, await checkout.json()],
+          calendar: otherPriced
+            ? QuoteChoicePrice.parse(await otherPriced.json()).dateTiers!.find(
+                (tier) => tier.tier === 'pick_a_day',
+              )!.days
+            : [],
+          lone: day.day,
+          other: other?.day,
+          giftId,
+          giftsBooked,
+        };
+      }
+      const shown = await price(fixture.token, { tier: 'pick_a_day', day: day.day });
+      const response = await post(routes, path('checkout', fixture.token), {
+        tier: 'pick_a_day',
+        day: day.day,
+        slot: day.slots[0],
+        paymentOption: 'deposit_then_balance',
+      });
+      expect(response.status).toBe(200);
+      await pay(QuoteCheckoutStarted.parse(await response.json()).payUrl);
+      const version = await withBusiness(
+        t.db,
+        business,
+        async (scope) => (await loadQuoteForJob(scope, fixture.jobId))!.current!,
+      );
+      const pays = await withBusiness(t.db, business, (scope) => jobPay(scope, handyman, fixture.jobId));
+      const [invoice] = await t.admin<{ total_gross_pence: number }>(
+        'select total_gross_pence from invoices where job_id = $1',
+        [fixture.jobId],
+      );
+      return { shown, version, pays: pays!, invoiceGross: invoice!.total_gross_pence };
+    } finally {
+      await withBusiness(t.db, business, async (scope) => {
+        await setLoneVisitSetting(scope, 'routing.lone_visit_charge', false, systemActor('test'));
+        await writeSetting(scope, { key: 'allocation.strategy', value: 'as_built', by: systemActor('test') });
+        await setQuotingSetting(scope, 'quoting.flex_tiers', flexBefore, systemActor('test'));
+      });
+    }
+  }
+
+  // Intent: HAO-1908 Part pick-a-day-charge (acceptance 1 and 5 at the quote page and checkout): the customer
+  // books the lifted day through checkout and pays what the page showed, the accepted-choice check passes against the
+  // neutral price, the settled choice records the lift, and his live agreed pay is the floor.
+  it('books a lone day with its lift through checkout, and pays him the floor', async () => {
+    const { shown, version, pays, invoiceGross } = (await bookedWithLoneCharge({
+      floorPence: 7_500,
+      threeLines: false,
+      days: [{ jobsThatDay: 0, addedDriveMinutes: 14 }],
+      pick: 0,
+    })) as Extract<Awaited<ReturnType<typeof bookedWithLoneCharge>>, { shown: unknown }>;
+    expect(invoiceGross).toBe(shown.totalPence);
+    // £33 of labour plus the £50.40 band, £8.40 of it VAT, is £75: the £20 day band lifted by £30.40.
+    expect(shown.dateTiers!.find((tier) => tier.tier === 'pick_a_day')!.routeBandPence).toBe(5040);
+    const chosen = dateRouteChosenOf(version.pricing)!;
+    expect(chosen).toMatchObject({ band: 'new_day', bandPence: 5040, vatPence: 840, lonePence: 3040 });
+    const work = workPayOfVersion(version)!;
+    expect(work.labourPence).toBe(3300);
+    expect(work.labourPence + dateRoutePayPence(version.pricing) + work.giftPence).toBe(7_500);
+    expect(pays.agreedPayPence).toBe(7_500);
+    const [recorded] = await t.admin<{ lone: number }>(
+      "select (payload ->> 'lonePence')::int as lone from events where type = 'quote.date_route_chosen' and subject_id = $1 and (payload ->> 'lonePence') is not null",
+      [version.id],
+    );
+    expect(recorded!.lone).toBe(3040);
+  });
+
+  // Intent: the captain's choice on HAO-1911, "No gift on lone dates": a lone Pick a Day date is neither offered nor
+  // accepted with a welcome gift, at the price answer and at checkout, while a date that carries work still is.
+  it.each([
+    ['lifted', 15_000, false],
+    ['unlifted', 1_000, false],
+    ['£0-band', 1_000, true],
+  ])(
+    'refuses the welcome gift on a %s lone date at price and checkout, and takes it on a worked date',
+    async (_kind, floorPence, freeNewDay) => {
+      const out = (await bookedWithLoneCharge({
+        floorPence,
+        days: [
+          { jobsThatDay: 0, addedDriveMinutes: 14 },
+          { jobsThatDay: 1, addedDriveMinutes: 10 },
+        ],
+        gift: true,
+        freeNewDay,
+        pick: 0,
+      })) as Exclude<Awaited<ReturnType<typeof bookedWithLoneCharge>>, { shown: unknown }>;
+      expect(out.priced).toEqual([409, { error: 'gift_unavailable' }]);
+      expect(out.checkout).toEqual([409, { error: 'gift_unavailable' }]);
+      expect(out.calendar.map((d) => d.day)).toEqual([out.other]);
+      // The worked sibling takes the gift through to a paid checkout that carries it.
+      expect(out.giftsBooked).toEqual([out.giftId]);
+    },
+  );
+
+  // Intent: the engineering call on HAO-1911, "remove the contractor's internal work-pay figure from the public quote
+  // price response, with a test that reads the raw JSON": neither the page nor the price answer carries his pay or the
+  // floor a lifted day was set from.
+  it('keeps the handyman’s work pay and the floor out of the page and price answers, read as raw JSON', async () => {
+    await withBusiness(t.db, business, async (scope) => {
+      await writeSetting(scope, { key: 'allocation.strategy', value: 'full_days', by: systemActor('test') });
+      await setLoneVisitSetting(scope, 'routing.lone_visit_floor_pence', 15_000, systemActor('test'));
+      await setLoneVisitSetting(scope, 'routing.lone_visit_charge', true, systemActor('test'));
+    });
+    try {
+      const handyman = await seedFixtureHandyman(t.db, business, 'Sam Sample', NOW);
+      const fixture = await seedQuoteFixture(t.db, business, {
+        handyman,
+        threeLines: true,
+        choice: { explanation: 'Three small jobs', now: NOW },
+      });
+      const day = past((await page(fixture.token)).dates)[1]!;
+      await offerFlexDays(
+        t.db,
+        business,
+        fixture,
+        { pick_a_day: [{ date: day.day, routeReason: 'Free', jobsThatDay: 0, addedDriveMinutes: 14 }] },
+        NOW,
+      );
+      const stored = await withBusiness(t.db, business, (scope) =>
+        loadQuoteVersion(scope, fixture.versionId),
+      );
+      const storedBand = (
+        stored!.flexOptions as { tiers: { days: { band?: Record<string, unknown> }[] }[] }
+      ).tiers
+        .flatMap((tier) => tier.days)
+        .find((d) => d.band)!.band!;
+      expect(storedBand.lonePence, 'the stored band does carry the lift').toBeGreaterThan(0);
+      const viewText = await (await routes(new Request(`${API}${path('view', fixture.token)}`))).text();
+      const priceText = await (
+        await post(routes, path('price', fixture.token), { tier: 'pick_a_day', day: day.day })
+      ).text();
+      const picksText = await (await routes(new Request(`${API}${path('picks', fixture.token)}`))).text();
+      for (const secret of ['lonePence', 'loneDate', 'loneVisit', 'payPence', 'floorPence', '"band"'])
+        expect(picksText, `picks ${secret}`).not.toContain(secret);
+      for (const text of [viewText, priceText]) {
+        for (const secret of ['lonePence', 'loneDate', 'loneVisit', 'payPence', 'floorPence'])
+          expect(text, secret).not.toContain(secret);
+        expect(text).toContain('"band":{"kind":"new_day","pence":');
+      }
+    } finally {
+      await withBusiness(t.db, business, async (scope) => {
+        await setLoneVisitSetting(scope, 'routing.lone_visit_charge', false, systemActor('test'));
+        await writeSetting(scope, { key: 'allocation.strategy', value: 'as_built', by: systemActor('test') });
+      });
+    }
+  });
+
+  // Intent: acceptance 4, the worked control: a day he already works is charged today's £10 band, no lift, and
+  // his live pay is his time plus that band net of its VAT.
+  it('charges a worked day its plain band, with no lift, through to his live pay', async () => {
+    const { version, pays } = (await bookedWithLoneCharge({
+      floorPence: 15_000,
+      days: [{ jobsThatDay: 1, addedDriveMinutes: 14 }],
+      pick: 0,
+    })) as Extract<Awaited<ReturnType<typeof bookedWithLoneCharge>>, { shown: unknown }>;
+    const chosen = dateRouteChosenOf(version.pricing)!;
+    expect(chosen).toMatchObject({ band: 'worked', bandPence: 1000 });
+    expect(chosen.lonePence).toBeUndefined();
+    const work = workPayOfVersion(version)!;
+    expect(pays.agreedPayPence).toBe(work.labourPence + work.giftPence + 1000 - chosen.vatPence);
+    expect(pays.agreedPayPence).toBeLessThan(15_000);
+  });
+
+  // Intent: acceptance 4, the price-locked control: a date the customer was shown before the charge went on keeps
+  // the price it was shown, so no lift reaches checkout or his pay.
+  it('keeps the price of a date shown before the charge went on, through to his live pay', async () => {
+    const { version, pays } = (await bookedWithLoneCharge({
+      floorPence: 15_000,
+      days: [
+        { jobsThatDay: 0, addedDriveMinutes: 14 },
+        { jobsThatDay: 0, addedDriveMinutes: 14 },
+      ],
+      lockedFirst: true,
+      pick: 0,
+    })) as Extract<Awaited<ReturnType<typeof bookedWithLoneCharge>>, { shown: unknown }>;
+    const chosen = dateRouteChosenOf(version.pricing)!;
+    expect(chosen).toMatchObject({ band: 'new_day', bandPence: 2000 });
+    expect(chosen.lonePence).toBeUndefined();
+    const work = workPayOfVersion(version)!;
+    expect(pays.agreedPayPence).toBe(work.labourPence + work.giftPence + 2000 - chosen.vatPence);
   });
 });
 
@@ -1985,6 +2287,7 @@ it('holds the reviewer partial-scope example: two £30 lines pass but one cannot
 
 it('refuses a retained small scope whose structural fees would inflate its date envelope', async () => {
   const fixture = await quoted();
+  const view = await page(fixture.token);
   await withBusiness(t.db, business, async (scope) => {
     const stored = (await loadQuoteVersion(scope, fixture.versionId))!;
     const [large, small] = stored.lines;
@@ -2088,6 +2391,30 @@ it('refuses a retained small scope whose structural fees would inflate its date 
         day: '2026-11-07',
       }),
     ).rejects.toThrow('combined envelope');
+    // Intent: HAO-1911 Part 1, no change to ordinary pricing: a calendar over a date that needs a requote still
+    // answers with the requote refusal, and only a gift refusal drops a date from it.
+    const offered = past(view.dates)[1]!;
+    const onCalendar = {
+      ...version,
+      flexOptions: {
+        ...version.flexOptions,
+        tiers: version.flexOptions.tiers.map((tier) => ({
+          ...tier,
+          days: tier.days.map((day) => ({ ...day, date: offered.day })),
+        })),
+      },
+    };
+    await expect(
+      tiersOnPage(
+        scope,
+        recordedQuoteChoices,
+        onCalendar,
+        [small!.lineKey],
+        past(view.dates),
+        '2026-10-07',
+        paymentTermsOf(30, 3),
+      ),
+    ).rejects.toMatchObject({ refusal: 'scope_requote_needed' });
     const base = await recordedQuoteChoices.charge(scope, version, {
       accepted: [small!.lineKey],
       tier: null,

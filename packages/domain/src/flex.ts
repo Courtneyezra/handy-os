@@ -107,6 +107,10 @@ export type RouteBandKind = 'nearby' | 'worked' | 'new_day' | 'new_day_far';
 export interface RouteBand {
   kind: RouteBandKind;
   pence: number;
+  /** What a visit alone on the day adds to reach the pay floor, already inside `pence`; absent when nothing was added. */
+  lonePence?: number;
+  /** On a date the lone-visit charge was priced for: what kind of date it is. Marks a lone date, lifted or not. */
+  loneDate?: { weekend: boolean; evening: boolean; visits: number };
 }
 
 /**
@@ -131,6 +135,15 @@ export function routeBandLabel(band: RouteBand): string {
   if (band.pence <= 0) return band.kind === 'nearby' ? 'We’re nearby' : '';
   const pounds = band.pence / 100;
   return `+£${Number.isInteger(pounds) ? pounds : pounds.toFixed(2)}`;
+}
+
+/**
+ * A day's band as the customer's page and the public price routes show it: its kind, its charge and its label.
+ * The stored band also holds the handyman's work pay and the floor the lone-visit charge was set from, which
+ * belong to the business and never leave it.
+ */
+export function publicRouteBand(band: RouteBand): { kind: RouteBand['kind']; pence: number; label: string } {
+  return { kind: band.kind, pence: band.pence, label: routeBandLabel(band) };
 }
 
 export interface FlexConfig {

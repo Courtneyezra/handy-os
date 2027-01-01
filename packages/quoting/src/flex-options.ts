@@ -31,6 +31,7 @@ import {
   tierCapacityDiscounts,
   tierDiscountLabel,
   tierPremiumLabel,
+  vatWithin,
   type FlexChooser,
   type FlexConfig,
   type RouteBand,
@@ -38,6 +39,30 @@ import {
   type RouteBands,
   type TierPremium,
 } from '@handy-os/domain';
+
+/**
+ * A visit alone on a day must pay the handyman at least `floorPence`: his `payPence` for the work the
+ * customer keeps, by the quote's pay rule, plus the day's band net of the VAT inside it at `vatRateBps`.
+ */
+export interface LoneVisit {
+  payPence: number;
+  floorPence: number;
+  vatRateBps: number;
+}
+
+/**
+ * What a visit alone on a day adds to `bandPence` (the band and its time extras, VAT included) so the
+ * handyman keeps the floor: agreed pay credits the band net of its VAT, so the shortfall is grossed up.
+ */
+export function loneFloorBandPence(lone: LoneVisit): number {
+  const shortfall = lone.floorPence - lone.payPence;
+  if (shortfall <= 0) return 0;
+  const netOf = (gross: number) => gross - vatWithin(gross, lone.vatRateBps);
+  let gross = Math.max(shortfall, Math.ceil((shortfall * (10_000 + lone.vatRateBps)) / 10_000) - 2);
+  // The VAT inside a gross figure is rounded, so the least gross whose net reaches the shortfall is found by stepping up from just under the estimate.
+  while (netOf(gross) < shortfall) gross++;
+  return gross;
+}
 
 export interface FlexDay {
   date: string;
@@ -54,6 +79,8 @@ export interface FlexDay {
   evening?: boolean;
   /** Where the day packer is on: the handyman whose route this day's band was read from (HAO-876). */
   handyman?: string;
+  /** Set by the price writer while the lone-visit charge is on: what a visit alone on this day must pay him. */
+  lone?: LoneVisit;
 }
 
 /** The days each tier offers, as `suggest_slots` gave them. */
@@ -174,6 +201,14 @@ export function flexDaysOf(stored: unknown): FlexDays | null {
  * when the version offered none, or what is stored is not that shape. What the customer's date
  * choice (WP7) reads.
  */
+/** Whether the price record is composed commercially: its date prices are checked against a neutral tariff. */
+export function isCommercialPricing(pricing: unknown): boolean {
+  const parsed = PricedWithBasis.safeParse(pricing);
+  if (!parsed.success) return false;
+  const { config, inputs } = parsed.data.factorBasis;
+  return commercialIsActive(config.commercial, inputs.commercial);
+}
+
 export function flexOptionsOf(stored: unknown): FlexOptions | null {
   if (!stored || typeof stored !== 'object') return null;
   const { baseTotalPence, tiers } = stored as { baseTotalPence?: unknown; tiers?: unknown };
@@ -259,9 +294,20 @@ const ROUTE_BAND_KINDS: readonly RouteBandKind[] = ['nearby', 'worked', 'new_day
 /** A stored day's band, when it is one. */
 function bandOf(stored: unknown): RouteBand | undefined {
   if (!stored || typeof stored !== 'object') return undefined;
-  const { kind, pence } = stored as Partial<RouteBand>;
+  const { kind, pence, lonePence, loneDate } = stored as Partial<RouteBand>;
   return ROUTE_BAND_KINDS.includes(kind as RouteBandKind) && wholeAtLeastZero(pence)
-    ? { kind: kind as RouteBandKind, pence }
+    ? {
+        kind: kind as RouteBandKind,
+        pence,
+        ...(wholeAtLeastZero(lonePence) && lonePence > 0 ? { lonePence } : {}),
+        ...(loneDate &&
+        typeof loneDate.weekend === 'boolean' &&
+        typeof loneDate.evening === 'boolean' &&
+        Number.isInteger(loneDate.visits) &&
+        loneDate.visits > 0
+          ? { loneDate: { weekend: loneDate.weekend, evening: loneDate.evening, visits: loneDate.visits } }
+          : {}),
+      }
     : undefined;
 }
 
@@ -315,8 +361,8 @@ export function bandedDays(
   priced: Readonly<Record<string, RouteBand>> = {},
   visits = 1,
 ): FlexDay[] {
-  if (!bands) return days.map((d) => ({ ...d }));
-  return days.map((d) => {
+  if (!bands) return days.map(({ lone: _lone, ...d }) => ({ ...d }));
+  return days.map(({ lone, ...d }) => {
     const kept = priced[d.date] ?? d.band;
     if (kept) return { ...d, band: { ...kept } };
     if (d.addedDriveMinutes === undefined || d.jobsThatDay === undefined) return { ...d };
@@ -331,10 +377,20 @@ export function bandedDays(
       jobsThatDay: d.jobsThatDay,
       addedDriveMinutes: d.addedDriveMinutes,
     });
+    const floorBand = lone && d.jobsThatDay === 0 ? loneFloorBandPence(lone) : 0;
+    const lift = Math.max(0, floorBand - (band.pence + extraPence));
     return {
       ...d,
       routeReason: reasons.join('. '),
-      band: { ...band, pence: band.pence + extraPence },
+      band: {
+        ...band,
+        pence: band.pence + extraPence + lift,
+        ...(lift > 0 ? { lonePence: lift } : {}),
+        // Stamped on every empty day, lifted or not: a gift is refused on a lone date whatever its band.
+        ...(lone && d.jobsThatDay === 0
+          ? { loneDate: { weekend, evening: Boolean(d.evening), visits } }
+          : {}),
+      },
     };
   });
 }

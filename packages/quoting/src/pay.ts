@@ -28,7 +28,7 @@ import {
   type PayTiersConfig,
 } from '@handy-os/domain';
 import { z } from 'zod';
-import type { WelcomeGiftGrant } from '@handy-os/contracts';
+import type { PayRule, WelcomeGiftGrant } from '@handy-os/contracts';
 import { PayTiersSchema } from './quote-agent-settings';
 import type { QuoteVersionView } from './quotes';
 
@@ -85,6 +85,8 @@ export interface DateRouteChosen {
   bandPence: number;
   /** The VAT inside the band, at the work's own rate: Handy's as the seller, never his pay. */
   vatPence: number;
+  /** What a visit alone on the day added to reach the lone-visit floor, inside `bandPence`; absent when nothing was. */
+  lonePence?: number;
 }
 
 const DateRouteChosenSchema = z
@@ -93,6 +95,7 @@ const DateRouteChosenSchema = z
     band: z.enum(['nearby', 'worked', 'new_day', 'new_day_far']),
     bandPence: z.number().int().min(0),
     vatPence: z.number().int().min(0),
+    lonePence: z.number().int().min(1).optional(),
   })
   .refine((c) => c.vatPence <= c.bandPence);
 
@@ -310,4 +313,64 @@ export function giftPayOf(
         10_000,
     );
   return welcomeGiftPayPence({ ...gift, sharePercent, payBps: gift.handymanPayBps });
+}
+
+/** A kept line as the work pay reads it: what the customer is charged and the time, never a receipt. */
+export type WorkPayLine = Omit<PayTierLine, 'materials'> & { lineKey: string };
+
+/**
+ * The labour part of his work pay, by the pricing record's own rule (hourly card, tiers, or a share of
+ * the labour): the lines the customer keeps, with no receipts (repaid at cost at sign-off) and no
+ * route band. The one reckoning behind agreed pay and the lone-visit floor.
+ */
+export function labourPayOf(pricing: unknown, sharePercent: number, lines: readonly WorkPayLine[]): number {
+  const kept = labourAsPriced(pricing, lines).map((line) => ({ ...line, materials: [] }));
+  const card = payRateCardOf(pricing);
+  if (card) return payAtRateCard(kept, card);
+  const tiers = payTiersOf(pricing);
+  if (tiers) return payAtTiers(kept, tiers);
+  return handymanPayOf(kept, sharePercent);
+}
+
+/** His work pay on a version: labour without receipts or the version's stored band, plus gift pay. */
+export interface WorkPay {
+  labourPence: number;
+  giftPence: number;
+  payRule: PayRule;
+  payRuleVersion: number;
+}
+
+/**
+ * Work pay on a version, or null when its price record names no pay rule. The route band is left out
+ * on purpose: it is a charge of its own, kept beside this (`dateRoutePayPence`).
+ */
+export function workPayOfVersion(
+  version: QuoteVersionView,
+  gift: Parameters<typeof giftPayOf>[0] = null,
+): WorkPay | null {
+  const card = payRateCardOf(version.pricing);
+  const tiers = payTiersOf(version.pricing);
+  const share = (version.pricing as { handymanLabourSharePercent?: unknown } | undefined)
+    ?.handymanLabourSharePercent;
+  if (!card && !tiers && typeof share !== 'number') return null;
+  const labourPence = labourPayOf(
+    version.pricing,
+    typeof share === 'number' ? share : 0,
+    version.lines.filter((line) => line.status !== 'declined'),
+  );
+  if (card)
+    return { labourPence, giftPence: giftPayOf(gift, 0, card), payRule: 'rate_card', payRuleVersion: 0 };
+  if (tiers)
+    return {
+      labourPence,
+      giftPence: giftPayOf(gift, 0, null, tiers),
+      payRule: 'tiers',
+      payRuleVersion: tiers.version,
+    };
+  return {
+    labourPence,
+    giftPence: giftPayOf(gift, share as number, null),
+    payRule: 'share',
+    payRuleVersion: 0,
+  };
 }
