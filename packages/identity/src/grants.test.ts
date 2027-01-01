@@ -18,14 +18,14 @@ import {
 } from '@handy-os/db/testing';
 import {
   grantScoped,
-  loadPrincipalWithGrants,
-  readGrants,
   requireGrant,
   revokeScoped,
   scopedGrantsOn,
   setScopedGrants,
+  storedGrants,
 } from './grants';
 import { can, PermissionDeniedError } from './permissions';
+import { loadPrincipal } from './roles';
 
 let t: TestDatabase;
 let seeded: SeededBusinesses;
@@ -61,8 +61,9 @@ const give = (over: Partial<Parameters<typeof grantScoped>[1]> & { subject: stri
 
 const asks = (partyId: string, subject: string, at: Date, operation = OP) =>
   withBusiness(t.db, seeded.first, async (scope) => {
-    const principal = await loadPrincipalWithGrants(scope, partyId);
-    return principal ? can(principal, { operation, subject, at }) : false;
+    const principal = await loadPrincipal(scope, partyId);
+    const grants = (await storedGrants(scope)).filter((g) => g.holderPartyId === partyId);
+    return principal ? can({ ...principal, grants }, { operation, subject, at }) : false;
   });
 
 /** What `requireGrant` answers with the clock at `at`. */
@@ -185,16 +186,6 @@ describe('the command that issues a grant', () => {
       [second.businessId, OP],
     );
     expect(stored).toEqual([{ n: 0 }]);
-  });
-
-  it('shows a holder their own grants and a manager anyone’s, and nobody else', async () => {
-    const subject = randomUUID();
-    await give({ subject, scope: 'the repair at the flat' });
-    const read = (reader: string) =>
-      withBusiness(t.db, seeded.first, (scope) => readGrants(scope, reader, seeded.first.parties.operator));
-    expect((await read(seeded.first.parties.operator)).some((g) => g.subjects.includes(subject))).toBe(true);
-    expect((await read(seeded.first.parties.owner)).some((g) => g.scope?.includes('the flat'))).toBe(true);
-    expect(await failure(read(seeded.first.parties.tenant))).toMatch(/may not roles.manage/);
   });
 });
 

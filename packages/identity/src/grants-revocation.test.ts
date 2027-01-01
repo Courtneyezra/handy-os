@@ -2,12 +2,14 @@
  * Intent: HAO-2022 finding 5, revoking races an act. A command that acts under a grant checks it with
  * `requireGrant` and writes its act in the same transaction. A revocation that arrives between the two,
  * on a separate session of a real PostgreSQL, waits until that transaction ends; one that committed
- * first refuses the check. PGlite has one connection and cannot make two sessions wait.
+ * first refuses the check. The record places the waiting revocation after the act, though it names an
+ * earlier time, so the red line, which reads that order, finds the act covered. PGlite has one
+ * connection and cannot make two sessions wait.
  */
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, expect, it } from 'vitest';
-import { systemActor } from '@handy-os/contracts';
-import { withBusiness } from '@handy-os/db';
+import { commitmentEvidence, partyActor, systemActor } from '@handy-os/contracts';
+import { appendEvent, withBusiness } from '@handy-os/db';
 import {
   failure,
   realPostgres,
@@ -15,9 +17,16 @@ import {
   type SeededBusiness,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { grantScoped, requireGrant, revokeScoped, setScopedGrants } from './grants';
+import {
+  grantScoped,
+  recordedScopedActs,
+  requireGrant,
+  revokeScoped,
+  setScopedGrants,
+  storedGrants,
+} from './grants';
 
-const OP = 'tell_tenant';
+const OP = 'close_commitment';
 let t: TestDatabase;
 let business: SeededBusiness;
 
@@ -47,8 +56,8 @@ async function aGrant() {
   return { subject, grantId };
 }
 
-const revoke = (grantId: string) =>
-  run((scope) => revokeScoped(scope, { grantorPartyId: business.parties.owner, grantId, at: new Date() }));
+const revoke = (grantId: string, at = new Date()) =>
+  run((scope) => revokeScoped(scope, { grantorPartyId: business.parties.owner, grantId, at }));
 
 const sessionsWaitingOnALock = async () =>
   (
@@ -65,15 +74,24 @@ it('a revocation that arrives while a command holds the grant waits until the co
   const grantChecked = new Promise<void>((resolve) => (checked = resolve));
 
   const acting = run(async (scope) => {
-    const { grant } = await requireGrant(scope, business.parties.operator, { operation: OP, subject });
+    const { grant, at } = await requireGrant(scope, business.parties.operator, { operation: OP, subject });
     checked();
     await released;
+    await appendEvent(scope, {
+      type: 'commitment.closed',
+      actor: partyActor(business.parties.operator),
+      subjectId: subject,
+      payload: { evidence: commitmentEvidence.card(randomUUID(), 'cleared') },
+      idempotencyKey: `grants-revocation-test:${subject}`,
+      occurredAt: at,
+    });
     return grant.id;
   });
   await grantChecked;
 
   let revoked = false;
-  const revoking = revoke(grantId).then((result) => {
+  // Dated when the revocation was asked for, before the act it waits behind.
+  const revoking = revoke(grantId, new Date(Date.now() - 1_000)).then((result) => {
     revoked = true;
     return result;
   });
@@ -90,11 +108,21 @@ it('a revocation that arrives while a command holds the grant waits until the co
   }
   expect(await acting).toBe(grantId);
   expect(await revoking).toEqual({ revoked: true, version: 2 });
+  const [act, grant] = await run(
+    async (scope) =>
+      [
+        (await recordedScopedActs(scope)).find((a) => a.subject === subject)!,
+        (await storedGrants(scope)).find((g) => g.id === grantId)!,
+      ] as const,
+  );
+  expect(grant.revokedAt!.getTime()).toBeLessThan(act.at.getTime());
+  expect(grant.issuedSeq!).toBeLessThan(act.seq);
+  expect(act.seq).toBeLessThan(grant.revokedSeq!);
 });
 
 it('a revocation that committed first refuses the check', async () => {
   const { subject, grantId } = await aGrant();
   await revoke(grantId);
   const check = run((scope) => requireGrant(scope, business.parties.operator, { operation: OP, subject }));
-  expect(await failure(check)).toMatch(/may not tell_tenant/);
+  expect(await failure(check)).toMatch(/may not close_commitment/);
 });

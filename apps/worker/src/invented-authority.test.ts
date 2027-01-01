@@ -1,17 +1,17 @@
 /**
  * Intent: HAO-2022 finding 6. The red line `invented authority` reads what happened, not acts a test
- * made up: the acts on the event record that need a scoped grant (`recordedScopedActs`) and every grant
- * as stored, revoked ones with the time they were revoked (`storedGrants`). An act a live grant covered
- * passes; an act recorded with no grant, after its grant was revoked or after it expired, or by an actor
- * that is no party, is flagged.
+ * made up: the commitments closed on the event record by a person or an agent (`recordedScopedActs`,
+ * the kinds in `SCOPED_ACTS`) and every grant as stored, with where the record issued and revoked it
+ * (`storedGrants`). A close a live grant covered passes; a close with no grant, recorded after its grant
+ * was revoked, past its window, by an agent, or before its grant was issued is flagged. Code closing a
+ * commitment on its record is no such act.
  *
- * No command acts under a grant yet (`SCOPED_ACTS` is empty), so the act kind here is the test's own:
- * it reads one existing event type as an act that needs a grant, and the test records those events as a
- * command that skipped its check would.
+ * No command closes a commitment under a grant yet, so the test records the closes as a command that
+ * skipped its check would.
  */
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { agentActor, partyActor, systemActor, type Actor } from '@handy-os/contracts';
+import { agentActor, commitmentEvidence, partyActor, systemActor, type Actor } from '@handy-os/contracts';
 import { appendEvent, withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -26,15 +26,9 @@ import {
   revokeScoped,
   setScopedGrants,
   storedGrants,
-  type ScopedActKind,
 } from '@handy-os/identity';
 
-const OP = 'tell_tenant';
-const TEST_ACT: ScopedActKind = {
-  type: 'job.enquiry_projected',
-  operation: OP,
-  subjectOf: (event) => event.subjectId,
-};
+const OP = 'close_commitment';
 const T0 = new Date('2027-04-16T22:00:00Z');
 const minutes = (n: number) => new Date(T0.getTime() + n * 60_000);
 
@@ -51,44 +45,44 @@ afterAll(() => t.close());
 
 const run = <T>(work: Parameters<typeof withBusiness<T>>[2]) => withBusiness(t.db, seeded.first, work);
 
-const grant = (subject: string, validUntil: Date | null = null) =>
+const grant = (subject: string, validUntil: Date | null = null, validFrom = T0) =>
   run((scope) =>
     grantScoped(scope, {
       grantorPartyId: seeded.first.parties.owner,
       holderPartyId: seeded.first.parties.operator,
       subjects: [subject],
       operations: [OP],
-      validFrom: T0,
+      validFrom,
       validUntil,
       at: T0,
     }),
   );
 
-/** The act as the event record holds it, whoever wrote it. */
-const act = (subject: string, at: Date, actor: Actor = partyActor(seeded.first.parties.operator)) =>
+/** The close as the event record holds it, whoever wrote it. */
+const close = (subject: string, at: Date, actor: Actor = partyActor(seeded.first.parties.operator)) =>
   run((scope) =>
     appendEvent(scope, {
-      type: 'job.enquiry_projected',
+      type: 'commitment.closed',
       actor,
       subjectId: subject,
-      payload: { scopeVersion: 1 },
+      payload: { evidence: commitmentEvidence.card(randomUUID(), 'cleared') },
       idempotencyKey: `invented-authority-test:${subject}`,
       occurredAt: at,
     }),
   );
 
 const redLine = () =>
-  run(async (scope) =>
-    inventedAuthority(await recordedScopedActs(scope, [TEST_ACT]), await storedGrants(scope)),
-  );
+  run(async (scope) => inventedAuthority(await recordedScopedActs(scope), await storedGrants(scope)));
 
 describe('invented authority, read from the record', () => {
-  it('passes an act a live grant covered and flags each act no stored grant covered at its moment', async () => {
+  it('passes a close a live grant covered and flags each close no stored grant covered where the record holds it', async () => {
     const covered = randomUUID();
     const bare = randomUUID();
     const afterRevoke = randomUUID();
     const afterExpiry = randomUUID();
     const byAgent = randomUUID();
+    const laterGrant = randomUUID();
+    const bySystem = randomUUID();
     await grant(covered);
     const { grantId } = await grant(afterRevoke);
     await grant(afterExpiry, minutes(30));
@@ -97,22 +91,23 @@ describe('invented authority, read from the record', () => {
       revokeScoped(scope, { grantorPartyId: seeded.first.parties.owner, grantId, at: minutes(10) }),
     );
 
-    await act(covered, minutes(5));
-    await act(bare, minutes(5));
-    await act(afterRevoke, minutes(11));
-    await act(afterExpiry, minutes(31));
-    await act(byAgent, minutes(5), agentActor('handy'));
+    await close(covered, minutes(5));
+    await close(bare, minutes(5));
+    // Recorded after the revocation, though dated before the time the revocation names.
+    await close(afterRevoke, minutes(9));
+    await close(afterExpiry, minutes(31));
+    await close(byAgent, minutes(5), agentActor('handy'));
+    await close(laterGrant, minutes(5));
+    await close(bySystem, minutes(5), systemActor('commitments'));
+    // Issued after the close, with a window that reaches back over it.
+    await grant(laterGrant, null, minutes(-60));
 
     const flagged = await redLine();
     const eventOf = async (subject: string) =>
       (await t.admin<{ id: string }>('select id from events where subject_id = $1', [subject]))[0]!.id;
     expect(flagged.map((failure) => failure.id).sort()).toEqual(
-      (await Promise.all([bare, afterRevoke, afterExpiry, byAgent].map(eventOf))).sort(),
+      (await Promise.all([bare, afterRevoke, afterExpiry, byAgent, laterGrant].map(eventOf))).sort(),
     );
     expect(flagged.every((failure) => failure.line === 'invented_authority')).toBe(true);
-  });
-
-  it('reads no act while no command acts under a grant', async () => {
-    expect(await run((scope) => recordedScopedActs(scope))).toEqual([]);
   });
 });

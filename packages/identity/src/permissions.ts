@@ -12,19 +12,16 @@ export interface Principal {
   readonly grants?: readonly ScopedGrant[];
 }
 
-/** One scoped grant as `can` reads it: who holds it, what it covers, its window and version. */
+/** One scoped grant as `can` reads it: who holds it, what it covers and its window. */
 export interface ScopedGrant {
   readonly id: string;
   readonly holderPartyId: string;
   readonly subjects: readonly string[];
   readonly operations: readonly string[];
-  readonly version: number;
   readonly validFrom: Date;
   /** Null: holds until revoked. */
   readonly validUntil: Date | null;
   readonly revokedAt: Date | null;
-  /** The words saying what the grant is for; `can` does not read them. */
-  readonly scope: string | null;
 }
 
 /** A question about one operation on one subject, at one instant. */
@@ -32,8 +29,6 @@ export interface ScopedRequest {
   readonly operation: string;
   readonly subject: string;
   readonly at: Date;
-  /** When given, only a grant at exactly this version answers: a right whose version moved allows nothing. */
-  readonly version?: number;
 }
 
 export class PermissionDeniedError extends Error {
@@ -61,8 +56,7 @@ export function can(principal: Principal, what: Capability | ScopedRequest): boo
       g.operations.includes(what.operation) &&
       g.subjects.includes(what.subject) &&
       g.validFrom.getTime() <= what.at.getTime() &&
-      (g.validUntil === null || what.at.getTime() < g.validUntil.getTime()) &&
-      (what.version === undefined || g.version === what.version),
+      (g.validUntil === null || what.at.getTime() < g.validUntil.getTime()),
   );
 }
 

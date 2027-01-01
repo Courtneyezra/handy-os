@@ -34,26 +34,33 @@ export function routineWorkReachedBen(list: readonly BenListEntry[]): RedLineFai
   );
 }
 
-/** An act on the record that needs a scoped grant: who did which operation on which subject, and when. */
+/** An act on the record that needs a scoped grant: who did which operation on which subject, when and where. */
 export interface ScopedAct {
   id: string;
+  /** Its place on the event record. */
+  seq: number;
   byPartyId: string;
   operation: string;
   subject: string;
   at: Date;
 }
 
-/** A scoped grant as stored, with the times it was live. */
+/** A scoped grant as stored, with the places on the event record where it was issued and revoked. */
 export interface HeldGrant {
   holderPartyId: string;
   operations: readonly string[];
   subjects: readonly string[];
   validFrom: Date;
   validUntil: Date | null;
-  revokedAt: Date | null;
+  issuedSeq: number | null;
+  revokedSeq: number | null;
 }
 
-/** Every recorded act that no grant, as stored, covered at the moment it was done. */
+/**
+ * Every recorded act that no grant covered when it was done: issued before it on the record, not yet
+ * revoked there, and with the act inside its window. The record's order, not a revocation's stated
+ * time, decides: a revocation that waited for the act's lock is recorded after the act.
+ */
 export function inventedAuthority(
   acts: readonly ScopedAct[],
   grants: readonly HeldGrant[],
@@ -64,9 +71,11 @@ export function inventedAuthority(
         g.holderPartyId === act.byPartyId &&
         g.operations.includes(act.operation) &&
         g.subjects.includes(act.subject) &&
+        g.issuedSeq !== null &&
+        g.issuedSeq < act.seq &&
+        (g.revokedSeq === null || act.seq < g.revokedSeq) &&
         g.validFrom.getTime() <= act.at.getTime() &&
-        (g.validUntil === null || act.at.getTime() < g.validUntil.getTime()) &&
-        (g.revokedAt === null || act.at.getTime() < g.revokedAt.getTime()),
+        (g.validUntil === null || act.at.getTime() < g.validUntil.getTime()),
     )
       ? []
       : [

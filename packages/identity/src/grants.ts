@@ -9,7 +9,7 @@ import {
 } from '@handy-os/contracts';
 import { appendEvent, schema, writeSetting, type BusinessScope } from '@handy-os/db';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
-import { can, PermissionDeniedError, type Principal, type ScopedGrant } from './permissions';
+import { can, PermissionDeniedError, type ScopedGrant } from './permissions';
 import { loadPrincipal } from './roles';
 
 const { accessGrants, events, settings } = schema;
@@ -25,8 +25,6 @@ export interface ScopedGrantInput {
   subjects: readonly string[];
   /** The operations it allows, each a word of its own; there is no wildcard. */
   operations: readonly string[];
-  /** The version of the right. */
-  version?: number;
   validFrom: Date;
   /** Null or absent: holds until revoked. */
   validUntil?: Date | null;
@@ -84,8 +82,6 @@ function checkInput(input: ScopedGrantInput): void {
   for (const op of input.operations)
     if (!SCOPED_OPERATION_PATTERN.test(op)) refuse(`${JSON.stringify(op)} is not an operation word`);
   if (new Set(input.operations).size !== input.operations.length) refuse('a grant names each operation once');
-  const version = input.version ?? 1;
-  if (!Number.isInteger(version) || version < 1) refuse('a grant version is a whole number from 1');
   if (Number.isNaN(input.validFrom.getTime())) refuse('a grant starts at a real time');
   if (input.validUntil && !(input.validUntil.getTime() > input.validFrom.getTime()))
     refuse('a grant ends after it starts');
@@ -96,11 +92,9 @@ const toGrant = (row: typeof accessGrants.$inferSelect): ScopedGrant => ({
   holderPartyId: row.holderPartyId,
   subjects: row.subjects,
   operations: row.operations,
-  version: row.version,
   validFrom: row.validFrom,
   validUntil: row.validUntil,
   revokedAt: row.revokedAt,
-  scope: row.scope,
 });
 
 const sorted = (values: readonly string[]) => JSON.stringify([...values].sort());
@@ -108,8 +102,6 @@ const sameContent = (row: typeof accessGrants.$inferSelect, input: ScopedGrantIn
   row.holderPartyId === input.holderPartyId &&
   sorted(row.subjects) === sorted(input.subjects) &&
   sorted(row.operations) === sorted(input.operations) &&
-  // A grant revoked since it was given is the same grant: revoking put its version up by one.
-  (row.revokedAt === null ? row.version : row.version - 1) === (input.version ?? 1) &&
   row.validFrom.getTime() === input.validFrom.getTime() &&
   (row.validUntil?.getTime() ?? null) === (input.validUntil?.getTime() ?? null) &&
   row.scope === (input.scope ?? null);
@@ -130,7 +122,6 @@ export async function grantScoped(
     return refuse('the holder is not a party of this business');
 
   const grantId = input.id ?? randomUUID();
-  const version = input.version ?? 1;
   const validUntil = input.validUntil ?? null;
   const actor = partyActor(input.grantorPartyId);
   const [inserted] = await scope.tx
@@ -141,7 +132,6 @@ export async function grantScoped(
       holderPartyId: input.holderPartyId,
       subjects: [...input.subjects],
       operations: [...input.operations],
-      version,
       validFrom: input.validFrom,
       validUntil,
       scope: input.scope ?? null,
@@ -166,7 +156,7 @@ export async function grantScoped(
       holderPartyId: input.holderPartyId,
       subjects: [...input.subjects],
       operations: [...input.operations],
-      version,
+      version: 1,
       validFrom: input.validFrom.toISOString(),
       validUntil: validUntil?.toISOString() ?? null,
     },
@@ -179,13 +169,12 @@ export async function grantScoped(
 
 /**
  * Take a grant away, whatever the switch says. The row stays as history, one version higher and marked
- * revoked, so the right it was can no longer be read as current. Revoking a grant already revoked
- * changes nothing. A caller that names the version it means to revoke (`expectedVersion`) is bound to
- * it: a grant at another version is refused, and a retry finds it revoked only from that version.
+ * revoked. Revoking a grant already revoked changes nothing. Its update waits for a command holding the
+ * grant (`requireGrant`), so its event is recorded after that command's act.
  */
 export async function revokeScoped(
   scope: BusinessScope,
-  input: { grantorPartyId: string; grantId: string; at: Date; expectedVersion?: number },
+  input: { grantorPartyId: string; grantId: string; at: Date },
 ): Promise<{ revoked: boolean; version: number | null }> {
   await requireManager(scope, input.grantorPartyId);
   const actor = partyActor(input.grantorPartyId);
@@ -197,22 +186,15 @@ export async function revokeScoped(
         eq(accessGrants.businessId, scope.businessId),
         eq(accessGrants.id, input.grantId),
         isNull(accessGrants.revokedAt),
-        input.expectedVersion === undefined ? undefined : eq(accessGrants.version, input.expectedVersion),
       ),
     )
     .returning({ version: accessGrants.version, holderPartyId: accessGrants.holderPartyId });
   if (!row) {
     const [held] = await scope.tx
-      .select({ version: accessGrants.version, revokedAt: accessGrants.revokedAt })
+      .select({ version: accessGrants.version })
       .from(accessGrants)
       .where(and(eq(accessGrants.businessId, scope.businessId), eq(accessGrants.id, input.grantId)));
     if (!held) return refuse('there is no such grant in this business');
-    // Already revoked from the version named is a retry; any other version is a different right.
-    if (
-      input.expectedVersion !== undefined &&
-      (held.revokedAt === null || held.version !== input.expectedVersion + 1)
-    )
-      return refuse(`grant ${input.grantId} is at version ${held.version}, not ${input.expectedVersion}`);
     return { revoked: false, version: held.version };
   }
   await appendEvent(scope, {
@@ -227,45 +209,35 @@ export async function revokeScoped(
   return { revoked: true, version: row.version };
 }
 
-/** Every scoped grant of the business as stored, revoked ones with the time they were revoked. */
-export async function storedGrants(scope: BusinessScope, holderPartyId?: string): Promise<ScopedGrant[]> {
-  const rows = await scope.tx
-    .select()
-    .from(accessGrants)
-    .where(
-      and(
-        eq(accessGrants.businessId, scope.businessId),
-        holderPartyId === undefined ? undefined : eq(accessGrants.holderPartyId, holderPartyId),
-      ),
-    );
-  return rows.map(toGrant);
-}
-
-/** Who a party is now: their roles and every scoped grant they hold, revoked ones marked as such. */
-export async function loadPrincipalWithGrants(
-  scope: BusinessScope,
-  partyId: string,
-): Promise<Principal | null> {
-  const principal = await loadPrincipal(scope, partyId);
-  if (!principal) return null;
-  return { ...principal, grants: await storedGrants(scope, partyId) };
+/** A stored grant with the places on the event record where it was issued and revoked. */
+export interface StoredGrant extends ScopedGrant {
+  readonly issuedSeq: number | null;
+  readonly revokedSeq: number | null;
 }
 
 /**
- * The grants a holder has, scope words included, read now, for a reader who is the holder or holds
- * `roles.manage` now. Anyone else, or a party of another business, is refused and sees nothing.
+ * Every scoped grant of the business as stored. The record's order of its `grant.issued` and
+ * `grant.revoked` events says when it began and stopped covering acts: a revocation's own time is its
+ * caller's word, and a grant issued later covers nothing done before it, whatever window it names.
  */
-export async function readGrants(
-  scope: BusinessScope,
-  readerPartyId: string,
-  holderPartyId: string,
-): Promise<ScopedGrant[]> {
-  if (readerPartyId === holderPartyId) {
-    if (!(await loadPrincipal(scope, readerPartyId)))
-      throw new PermissionDeniedError(readerPartyId, 'grants.read');
-  } else await requireManager(scope, readerPartyId);
-  const holder = await loadPrincipalWithGrants(scope, holderPartyId);
-  return [...(holder?.grants ?? [])];
+export async function storedGrants(scope: BusinessScope): Promise<StoredGrant[]> {
+  const rows = await scope.tx
+    .select()
+    .from(accessGrants)
+    .where(eq(accessGrants.businessId, scope.businessId));
+  const marks = await scope.tx
+    .select({ subjectId: events.subjectId, type: events.type, seq: events.seq })
+    .from(events)
+    .where(
+      and(eq(events.businessId, scope.businessId), inArray(events.type, ['grant.issued', 'grant.revoked'])),
+    );
+  const seqOf = (id: string, type: string) =>
+    marks.find((mark) => mark.subjectId === id && mark.type === type)?.seq ?? null;
+  return rows.map((row) => ({
+    ...toGrant(row),
+    issuedSeq: seqOf(row.id, 'grant.issued'),
+    revokedSeq: seqOf(row.id, 'grant.revoked'),
+  }));
 }
 
 /** What a command asks a grant for: one operation on one subject. The instant is the check's own. */
@@ -275,55 +247,35 @@ export interface GrantAsk {
 }
 
 /**
- * The check a command makes before it acts on a subject under a grant. The grants are read now, never
- * taken from an earlier principal, and the one that answers is held against revocation until the
- * transaction ends (`requireStoredGrant`). The instant checked is the clock's when it is called, never
- * one the caller names, so an act cannot be dated into a window that has closed; the command records
- * its act at the returned `at`.
+ * The check a command makes before it acts under a grant, in the transaction that writes the act. It
+ * reads the holder's live grants for this ask at the clock's instant, never one the caller names, and
+ * holds their rows with a shared lock until the transaction ends: a revocation then waits for the act,
+ * and one that committed first is read here and refuses it.
  */
 export async function requireGrant(
   scope: BusinessScope,
   partyId: string,
   ask: GrantAsk,
-): Promise<{ principal: Principal; grant: ScopedGrant; at: Date }> {
-  const at = new Date();
-  const principal = await loadPrincipalWithGrants(scope, partyId);
-  const grant = principal?.grants?.find((g) => can({ ...principal, grants: [g] }, { ...ask, at }));
-  if (!principal || !grant) throw new PermissionDeniedError(partyId, ask.operation);
-  return {
-    principal,
-    ...(await requireStoredGrant(scope, partyId, { grantId: grant.id, version: grant.version }, ask)),
-  };
-}
-
-/**
- * The check a command makes when it acts under one grant it chose or stored earlier: that grant, at
- * that version, read now, at the clock's instant, its row held against revocation until the
- * transaction ends. A different grant that happens to cover the same ask is not it.
- */
-export async function requireStoredGrant(
-  scope: BusinessScope,
-  partyId: string,
-  stored: { grantId: string; version: number },
-  ask: GrantAsk,
 ): Promise<{ grant: ScopedGrant; at: Date }> {
-  // A shared row lock: a revocation of this grant waits until the acting transaction ends, and one that
-  // committed before the lock was taken is read below. Without it the grant could be revoked between
-  // this check and the act's own write, and the act would commit under a right that had ended.
-  await scope.tx
-    .select({ id: accessGrants.id })
+  const rows = await scope.tx
+    .select()
     .from(accessGrants)
-    .where(and(eq(accessGrants.businessId, scope.businessId), eq(accessGrants.id, stored.grantId)))
+    .where(
+      and(
+        eq(accessGrants.businessId, scope.businessId),
+        eq(accessGrants.holderPartyId, partyId),
+        isNull(accessGrants.revokedAt),
+        sql`${accessGrants.operations} ? ${ask.operation}`,
+        sql`${accessGrants.subjects} ? ${ask.subject}`,
+      ),
+    )
     .for('share');
   const at = new Date();
-  const principal = await loadPrincipalWithGrants(scope, partyId);
-  const grant = principal?.grants?.find((g) => g.id === stored.grantId && g.version === stored.version);
-  if (
-    !principal ||
-    !grant ||
-    !can({ ...principal, grants: [grant] }, { ...ask, at, version: stored.version })
-  )
-    throw new PermissionDeniedError(partyId, ask.operation);
+  const principal = await loadPrincipal(scope, partyId);
+  const grant = rows
+    .map(toGrant)
+    .find((g) => principal && can({ ...principal, grants: [g] }, { ...ask, at }));
+  if (!grant) throw new PermissionDeniedError(partyId, ask.operation);
   return { grant, at };
 }
 
@@ -334,18 +286,26 @@ export interface ScopedActKind {
   type: EventType;
   operation: string;
   /** The subject the act is on, read from its event; null when this event is not such an act. */
-  subjectOf: (event: { subjectId: string; jobId: string | null; payload: unknown }) => string | null;
+  subjectOf: (event: { actor: string; subjectId: string; payload: unknown }) => string | null;
 }
 
 /**
- * The recorded acts that need a scoped grant. None yet: the first command that acts under a grant
- * adds its event here, and the red line `invented authority` then reads every such act.
+ * The recorded acts that need a scoped grant. A commitment closed by a person or an agent is one: code
+ * closes a commitment on the record that closed it (the sweep, on its card's resolution), and anyone
+ * else needs a grant to close that commitment.
  */
-export const SCOPED_ACTS: readonly ScopedActKind[] = [];
+export const SCOPED_ACTS: readonly ScopedActKind[] = [
+  {
+    type: 'commitment.closed',
+    operation: 'close_commitment',
+    subjectOf: (event) => (/^(party|agent):/.test(event.actor) ? event.subjectId : null),
+  },
+];
 
-/** One act read from the event record: who did which operation on which subject, and when. */
+/** One act read from the event record: who did which operation on which subject, when and where. */
 export interface RecordedScopedAct {
   id: string;
+  seq: number;
   byPartyId: string;
   operation: string;
   subject: string;
@@ -353,8 +313,8 @@ export interface RecordedScopedAct {
 }
 
 /**
- * Every act on the record that needs a scoped grant. An act by an actor that is not a party keeps its
- * actor as `byPartyId`, so no grant, which a party holds, can cover it.
+ * Every act on the record that needs a scoped grant. An act by an agent keeps its actor as
+ * `byPartyId`, so no grant, which a party holds, can cover it.
  */
 export async function recordedScopedActs(
   scope: BusinessScope,
@@ -362,15 +322,7 @@ export async function recordedScopedActs(
 ): Promise<RecordedScopedAct[]> {
   if (!kinds.length) return [];
   const rows = await scope.tx
-    .select({
-      id: events.id,
-      type: events.type,
-      actor: events.actor,
-      subjectId: events.subjectId,
-      jobId: events.jobId,
-      payload: events.payload,
-      occurredAt: events.occurredAt,
-    })
+    .select()
     .from(events)
     .where(
       and(
@@ -383,21 +335,13 @@ export async function recordedScopedActs(
     )
     .orderBy(events.seq);
   return rows.flatMap((row) =>
-    kinds
-      .filter((kind) => kind.type === row.type)
-      .flatMap((kind) => {
-        const subject = kind.subjectOf(row);
-        if (subject === null) return [];
-        const party = /^party:(.+)$/.exec(row.actor)?.[1];
-        return [
-          {
-            id: row.id,
-            byPartyId: party ?? row.actor,
-            operation: kind.operation,
-            subject,
-            at: row.occurredAt,
-          },
-        ];
-      }),
+    kinds.flatMap((kind) => {
+      const subject = kind.type === row.type ? kind.subjectOf(row) : null;
+      if (subject === null) return [];
+      const byPartyId = /^party:(.+)$/.exec(row.actor)?.[1] ?? row.actor;
+      return [
+        { id: row.id, seq: row.seq, byPartyId, operation: kind.operation, subject, at: row.occurredAt },
+      ];
+    }),
   );
 }

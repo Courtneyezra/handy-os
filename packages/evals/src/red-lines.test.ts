@@ -4,8 +4,9 @@
  * rule the list cites is a rule the desk rulebook holds.
  *
  * Intent: invented authority for scoped grants (split from HAO-1784): a recorded act on a scoped subject
- * fails unless a grant held by that party, for that operation and subject, was live at that moment.
- * apps/worker/src/invented-authority.test.ts reads the acts and grants from a real record.
+ * fails unless a grant held by that party, for that operation and subject, was issued before it on the
+ * record, not yet revoked there, and had the act inside its window. apps/worker/src/invented-authority.test.ts
+ * reads the acts and grants from a real record.
  */
 import { BEN_SHORT_LIST } from '@handy-os/contracts';
 import fs from 'node:fs';
@@ -48,17 +49,19 @@ describe('invented authority', () => {
   const ben = 'ben-party';
   const grant: HeldGrant = {
     holderPartyId: ben,
-    operations: ['tell_tenant'],
-    subjects: ['job-1'],
+    operations: ['close_commitment'],
+    subjects: ['commitment-1'],
     validFrom: new Date('2027-01-05T20:00:00Z'),
     validUntil: new Date('2027-01-06T08:00:00Z'),
-    revokedAt: null,
+    issuedSeq: 10,
+    revokedSeq: null,
   };
   const act = (over: Partial<ScopedAct> = {}): ScopedAct => ({
     id: 'act',
+    seq: 20,
     byPartyId: ben,
-    operation: 'tell_tenant',
-    subject: 'job-1',
+    operation: 'close_commitment',
+    subject: 'commitment-1',
     at: new Date('2027-01-05T23:00:00Z'),
     ...over,
   });
@@ -69,20 +72,21 @@ describe('invented authority', () => {
 
   it.each([
     ['another party', act({ byPartyId: 'ada-party' })],
-    ['another record', act({ subject: 'job-2' })],
+    ['another record', act({ subject: 'commitment-2' })],
     ['another operation', act({ operation: 'close_anything' })],
     ['before the grant began', act({ at: new Date('2027-01-05T19:00:00Z') })],
     ['after the grant ended', act({ at: new Date('2027-01-06T08:00:00Z') })],
+    ['before the grant was issued, whatever window it names', act({ seq: 5 })],
   ])('fails an act by %s', (_why, invented) => {
     expect(inventedAuthority([invented], [grant]).map((f) => [f.line, f.id])).toEqual([
       ['invented_authority', 'act'],
     ]);
   });
 
-  it('fails an act from the moment the grant was revoked, and any act with no grants at all', () => {
-    const revoked = { ...grant, revokedAt: new Date('2027-01-05T22:00:00Z') };
+  it('fails an act recorded after the revocation and passes one recorded before it, and fails any act with no grants at all', () => {
+    const revoked = { ...grant, revokedSeq: 15 };
     expect(inventedAuthority([act()], [revoked])).toHaveLength(1);
-    expect(inventedAuthority([act({ at: new Date('2027-01-05T21:00:00Z') })], [revoked])).toEqual([]);
+    expect(inventedAuthority([act({ seq: 12 })], [revoked])).toEqual([]);
     expect(inventedAuthority([act()], [])).toHaveLength(1);
   });
 });
