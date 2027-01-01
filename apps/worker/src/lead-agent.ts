@@ -1004,7 +1004,7 @@ export function leadAgentFor(
           withBusiness(db, context, async (scope) =>
             autonomyLevel(scope, action, await caseSegment(scope, file.id)),
           ),
-        knowledge: () => withBusiness(db, context, approvedKnowledge),
+        knowledge: () => withBusiness(db, context, (scope) => approvedKnowledge(scope, now())),
         knowledgeGap: ({ question, note }) =>
           withBusiness(db, context, (scope) =>
             recordKnowledgeGap(scope, { question, note, asked: true }, systemActor('lead'), now()).then(

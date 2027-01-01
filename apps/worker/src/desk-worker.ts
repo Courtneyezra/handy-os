@@ -161,8 +161,9 @@ export function deskFor(db: Database, context: BusinessContext, deps: DeskWorker
   // per medium per pass also bounds failure latency; the next inbound pass may retry a failed one.
   const descriptions = new Map<string, ReturnType<ModelLayer['describe']>>();
   return new Desk({
-    // The knowledge base's approved entries, the same ones the lead agent reads.
-    kb: kbReaderOf(() => withBusiness(db, context, approvedKnowledge)),
+    // The knowledge base's approved entries, the same ones the lead agent reads, on the desk's own
+    // clock, so a replayed day says the policy and offer current on that day.
+    kb: kbReaderOf(() => withBusiness(db, context, (scope) => approvedKnowledge(scope, deps.now?.()))),
     ...deps.desk,
     ...(deps.now ? { now: deps.now } : {}),
     client,
