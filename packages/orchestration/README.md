@@ -86,10 +86,17 @@ freeing his held day and withdrawing his price (`lapseOffer`).
   `booking.paid_day_fallback` job, run or discarded by an older worker, sends nothing. It raises Ben's
   `paid_without_date` card while the job is still paid (accepted, not ended), unclaimed, with no
   confirmed booking and on the same lost day (`visitOf`), and does nothing otherwise. Proved by
-  `apps/worker/src/paid-day-work.test.ts`.
+  `apps/worker/src/paid-day-work.test.ts`. A lost day's ask that may have reached her, or still may,
+  also opens her picker and keeps it free (below), so a rollback from a release that asks never charges
+  for that day.
 - **A paid customer with no date picks one** (`src/paid-day.ts`): while the `paid_without_date` card is
   open and no claim or confirmed booking stands, `pickPaidDay` books a day from the lead's diary, or from
   every eligible handyman's where nobody leads the job, at the price already paid, and clears the card. An evening she did not pay for adds its fee once she has agreed to the figure; a daytime day gives back an evening she did pay for. An evening that ends a paid two-hour window also needs her agreeing to the window's credit, kept apart from the evening fee.
+  Once the booking skill's ask for the day she lost may have reached her, or still may (`paidDayAsked`:
+  an ask still waiting to run, whether not yet tried, due again after a failed try or handed to the next
+  contact hours, or a try of it under `paidDayAskKey` the provider took or has not answered), the picker is open with or without the card and stays free: no evening that would add its
+  fee or end a paid window, whatever its credit, is offered or booked. An ask whose every try was refused
+  leaves the ordinary picker. Proved by `apps/api/src/quote-evening.test.ts`.
   A tenant's repair keeps to the days the tenant gave, in either diary; an emergency the landlord's plan
   booked with no tenant day is open to any day, as its first booking was.
   The day is booked as an ordinary one: it gets a claim without Let us pick or Priority terms, and the
