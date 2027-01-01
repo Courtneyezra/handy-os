@@ -13,8 +13,11 @@ import { EXCEPTION_RESOLUTIONS, type EXCEPTION_KINDS } from './exceptions';
 import { JOB_OWNERS } from './skills';
 import { OBLIGATION_STATES } from './screen-view';
 
-/** What a commitment is: a card of Ben's queue that asks something of a person, or a call the business agreed to make. */
-export const COMMITMENT_KINDS = ['card', 'callback'] as const;
+/**
+ * What a commitment is: a card of Ben's queue that asks something of a person, a call the business
+ * agreed to make, or an urgent night report that somebody must answer (`night_report`).
+ */
+export const COMMITMENT_KINDS = ['card', 'callback', 'night_report'] as const;
 export type CommitmentKind = (typeof COMMITMENT_KINDS)[number];
 
 /**
@@ -38,6 +41,7 @@ export const COMMITMENT_NEXT_ACTIONS = {
   decide_refund: 'Decide the refund',
   check_payment: 'Check the payment',
   resolve_card: 'Resolve the card',
+  make_safe: 'Make the home safe',
 } as const;
 export type CommitmentNextAction = keyof typeof COMMITMENT_NEXT_ACTIONS;
 export const COMMITMENT_NEXT_ACTION_IDS = Object.keys(COMMITMENT_NEXT_ACTIONS) as [
@@ -64,22 +68,44 @@ export function commitmentNextAction(
 /** The source key of the commitment folded in from a card: stable, so the same card is the same commitment. */
 export const commitmentSource = {
   card: (exceptionId: string) => `card:${exceptionId}`,
+  /** The repair an urgent night report opened: one duty for each. */
+  job: (jobId: string) => `job:${jobId}`,
 } as const;
+
+/**
+ * How soon an urgent night report gets its first response: a named person has taken it. Desk rulebook
+ * E4, signed by the captain.
+ */
+export const NIGHT_FIRST_RESPONSE_MINUTES = 10;
+
+/**
+ * Why a night report may close with no visit, a closed list so the event record holds no words
+ * (desk rulebook E5: Ben records it after he has spoken to the tenant).
+ */
+export const NIGHT_NO_VISIT_REASONS = [
+  'tenant_confirms_safe',
+  'problem_stopped',
+  'tenant_sorted_it',
+] as const;
+export type NightNoVisitReason = (typeof NIGHT_NO_VISIT_REASONS)[number];
 
 const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
 const id = z.string().min(1);
 
 /** What a commitment is opened from: a record of the system, named by kind and id, never words. */
-export const COMMITMENT_SOURCE_PATTERN = new RegExp(`^card:${UUID}$`);
+export const COMMITMENT_SOURCE_PATTERN = new RegExp(`^(?:card|job):${UUID}$`);
 /**
- * What closed a commitment: the card's resolution. A record reference, so
+ * What closed a commitment: the card's resolution, the night visit that made the home safe, or Ben's
+ * close of a night report with no visit and his reason. A record reference, so
  * the append-only event record never holds free text. The database holds the same shape.
  */
 export const COMMITMENT_EVIDENCE_PATTERN = new RegExp(
-  `^card:${UUID}:resolved:(?:${EXCEPTION_RESOLUTIONS.join('|')})$`,
+  `^(?:card:${UUID}:resolved:(?:${EXCEPTION_RESOLUTIONS.join('|')})|night_visit:${UUID}:made_safe|job:${UUID}:closed_no_visit:(?:${NIGHT_NO_VISIT_REASONS.join('|')}))$`,
 );
 export const commitmentEvidence = {
   card: (exceptionId: string, resolution: string) => `card:${exceptionId}:resolved:${resolution}`,
+  madeSafe: (visitId: string) => `night_visit:${visitId}:made_safe`,
+  closedNoVisit: (jobId: string, reason: NightNoVisitReason) => `job:${jobId}:closed_no_visit:${reason}`,
 } as const;
 
 const source = z.string().regex(COMMITMENT_SOURCE_PATTERN);

@@ -588,6 +588,14 @@ export {
   type CommitmentInput,
 } from './commitments';
 export {
+  closeNightDutyWithoutVisit,
+  NIGHT_DUTY_ACTOR,
+  NIGHT_DUTY_SEAT,
+  nightDutyOf,
+  openNightDuty,
+  type NoVisitClose,
+} from './night-duty';
+export {
   CARD_DUE_MINUTES,
   COMMITMENTS_ACTIVE_FROM,
   cardDue,

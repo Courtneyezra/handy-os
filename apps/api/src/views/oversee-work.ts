@@ -53,6 +53,7 @@ const WHEN = new Intl.DateTimeFormat('en-GB', {
 const SEAT_WORD: Record<string, string> = {
   'seat:calls': 'The calls seat',
   'seat:complaints': 'The complaints seat',
+  'seat:night_duty': 'The night duty seat',
   'seat:outreach': 'The outreach seat',
   'seat:sign_offs': 'The sign-offs seat',
   rules: 'The rules',
@@ -67,6 +68,8 @@ function holderWord(row: Commitment): string {
 
 /** The record that closed a commitment, in words. */
 function evidenceWord(evidence: string | null): string {
+  if (/^night_visit:[0-9a-f-]+:made_safe$/.test(evidence ?? '')) return 'The visit made the home safe';
+  if (/^job:[0-9a-f-]+:closed_no_visit:\w+$/.test(evidence ?? '')) return 'Ben closed it with no visit';
   const resolved = /^card:[0-9a-f-]+:resolved:(\w+)$/.exec(evidence ?? '');
   return resolved ? `The card was resolved: ${resolved[1]!.replace(/_/g, ' ')}` : 'The record that closed it';
 }

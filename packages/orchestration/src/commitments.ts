@@ -27,7 +27,7 @@ import {
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { and, desc, eq, inArray } from 'drizzle-orm';
 
-const { commitments, events, exceptions } = schema;
+const { commitments, events, exceptions, nightVisits } = schema;
 
 export const COMMITMENTS_ACTOR = systemActor('commitments');
 
@@ -315,7 +315,8 @@ export async function reviseCommitment(
 
 /**
  * The evidence is a record of this business that really closed this commitment: its own card with the
- * resolution it was closed with.
+ * resolution it was closed with, or the night visit of its own report that is recorded safe. Ben's
+ * close with no visit is checked by its only caller (`closeNightDutyWithoutVisit`), which reads the grant.
  */
 async function requireEvidenceOf(scope: BusinessScope, row: Commitment, evidence: string): Promise<void> {
   const card = /^card:([^:]+):resolved:(.+)$/.exec(evidence);
@@ -334,6 +335,19 @@ async function requireEvidenceOf(scope: BusinessScope, row: Commitment, evidence
       throw new CommitmentRuleError(`${evidence} is not the resolution of this commitment's card`);
     return;
   }
+  const safe = /^night_visit:([^:]+):made_safe$/.exec(evidence);
+  if (safe) {
+    const [visit] = await scope.tx
+      .select({ jobId: nightVisits.jobId, status: nightVisits.status })
+      .from(nightVisits)
+      .where(and(eq(nightVisits.businessId, scope.businessId), eq(nightVisits.id, safe[1]!)));
+    if (!visit || visit.status !== 'safe' || row.sourceKey !== `job:${visit.jobId}`)
+      throw new CommitmentRuleError(`${evidence} is not a visit that made this report's home safe`);
+    return;
+  }
+  const none = /^job:([^:]+):closed_no_visit:/.exec(evidence);
+  if (none && row.sourceKey !== `job:${none[1]}`)
+    throw new CommitmentRuleError(`${evidence} does not close this commitment's report`);
 }
 
 /** Close the commitment with the record that closed it. A closing with no evidence is refused. */
@@ -342,7 +356,9 @@ export async function closeCommitment(
   input: { commitmentId: string; evidence: string; by?: Actor; at: Date },
 ): Promise<{ closed: boolean }> {
   if (!COMMITMENT_EVIDENCE_PATTERN.test(input.evidence))
-    throw new CommitmentRuleError('a commitment closes on a record: a card resolution');
+    throw new CommitmentRuleError(
+      "a commitment closes on a record: a card resolution, a visit that made the home safe, or Ben's close with no visit",
+    );
   const row = await lock(scope, input.commitmentId);
   if (row.state === 'closed') return { closed: false };
   await requireEvidenceOf(scope, row, input.evidence);

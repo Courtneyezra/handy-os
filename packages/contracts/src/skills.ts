@@ -352,6 +352,7 @@ export const JOB_OWNERS = [
   'rules',
   'seat:calls',
   'seat:complaints',
+  'seat:night_duty',
   'seat:outreach',
   'seat:sign_offs',
 ] as const;

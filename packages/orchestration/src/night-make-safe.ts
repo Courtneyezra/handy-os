@@ -78,6 +78,7 @@ import { and, asc, desc, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { assignLead, lockJobRow } from './assignments';
 import type { PhotoSigner } from './home-file';
 import { cardPlanOf, emergencyReadingOf } from './landlord-booking';
+import { closeNightDutyMadeSafe, openNightDuty, returnNightDuty, takeNightDuty } from './night-duty';
 
 const { checkouts, documents, jobs, nightVisits, objectives, parties } = schema;
 
@@ -220,6 +221,8 @@ export async function openNightMakeSafe(
     const cover: { partyId: string }[] = [];
     for (const handyman of await onCallCoverAt(scope, now))
       if (await canBePaid(scope, handyman.partyId, now)) cover.push(handyman);
+    // An urgent night report the chain could cover or not: a person must still take it (rulebook E4).
+    await openNightDuty(scope, { jobId: repair.id, at: now });
     if (!cover.length) return 'not_night';
     const chain = cover.slice(0, CHAIN_LENGTH).map((handyman) => handyman.partyId);
     const minutes = await readNightMakeSafeMinutes(scope);
@@ -586,6 +589,7 @@ async function turnVisitOff(scope: BusinessScope, visit: NightVisitRow, by: Acto
     .update(nightVisits)
     .set({ status: 'off', offeredTo: null, offerExpiresAt: null })
     .where(and(eq(nightVisits.businessId, scope.businessId), eq(nightVisits.id, visit.id)));
+  await returnNightDuty(scope, { jobId: visit.jobId, at: now });
   await appendEvent(scope, {
     type: 'night_visit.ended',
     actor: by,
@@ -1068,6 +1072,7 @@ async function takenAfterPayment(scope: BusinessScope, visitId: string, now: Dat
       offerExpiresAt: null,
     })
     .where(and(eq(nightVisits.businessId, scope.businessId), eq(nightVisits.id, visit.id)));
+  await takeNightDuty(scope, { jobId: visit.jobId, partyId, at: now });
   await appendEvent(scope, {
     type: 'night_visit.accepted',
     actor: partyActor(partyId),
@@ -1199,6 +1204,12 @@ export async function makeNightVisitSafe(
     to: 'done',
     by: partyActor(input.partyId),
     evidence: `night_visit:${visit.id}`,
+    at: now,
+  });
+  await closeNightDutyMadeSafe(scope, {
+    jobId: visit.jobId,
+    visitId: visit.id,
+    partyId: input.partyId,
     at: now,
   });
   await appendEvent(scope, {

@@ -897,6 +897,34 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       { jobId },
     );
 
+    // A scoped grant the operator holds on the seed's job, for a window that has ended, so no live right stands in the seed.
+    const grantId = randomUUID();
+    await tx.insert(s.accessGrants).values({
+      id: grantId,
+      businessId,
+      holderPartyId: parties.operator,
+      subjects: [jobId],
+      operations: ['close_night_report_no_visit'],
+      validFrom: new Date('2026-10-05T12:00:00Z'),
+      validUntil: new Date('2026-10-06T12:00:00Z'),
+      scope: 'seed: a closed night report',
+      grantedBy: SEED,
+    });
+    await record(
+      'grant.issued',
+      grantId,
+      {
+        holderPartyId: parties.operator,
+        subjects: [jobId],
+        operations: ['close_night_report_no_visit'],
+        version: 1,
+        validFrom: '2026-10-05T12:00:00.000Z',
+        validUntil: '2026-10-06T12:00:00.000Z',
+        scoped: true,
+      },
+      { partyId: parties.operator },
+    );
+
     // A message the provider confirmed, under the key it was recorded with before it was asked.
     const effectId = randomUUID();
     await tx.insert(s.effectIntents).values({
