@@ -281,6 +281,51 @@ describe('the founder’s settings', () => {
     ).toMatchObject({ edit: { enabled: true }, previewKey: 'key-growth' });
   });
 
+  // HAO-1940 milestone 7: the founder sets the review link, and sees the message it goes in, before it is live.
+  it('previews the Review link with the message it goes in, and saves only what was previewed', async () => {
+    const link = 'https://g.page/r/CaTBbeu5MahxEBM/review';
+    const entry = (url: string) => ({
+      id: 'review_link',
+      label: 'Review link',
+      source: 'default' as const,
+      signer: 'founder' as const,
+      summary: 'No link set: the agent asks for no review',
+      facts: [],
+      edit: { url },
+      lastChange: null,
+    });
+    const view = settings();
+    view.groups[0]!.settings.push(entry(''));
+    const preview = {
+      previewKey: 'key-review',
+      changes: [{ label: 'Review link', before: 'None', after: link }],
+      quotes: [],
+      notes: [
+        `Thanks for letting us know, Sam. If you have a minute, a short review helps other people find us: ${link}`,
+      ],
+    };
+    const { calls } = renderApp({
+      at: '/founder/settings',
+      answers: {
+        ...owner,
+        ...answer('founderSettings', view),
+        ...answer('founderSettingPreview', preview, { settingId: 'review_link' }),
+        ...answer('founderSettingSave', entry(link), { settingId: 'review_link' }),
+      },
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Show review link' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Change review link' }));
+    const form = screen.getByRole('form', { name: 'Change review link' });
+    await userEvent.type(within(form).getByRole('textbox'), link);
+    await userEvent.click(within(form).getByRole('button', { name: 'Preview the change' }));
+    expect(await within(form).findByText(/a short review helps other people find us/)).toBeInTheDocument();
+    await userEvent.click(within(form).getByRole('button', { name: 'Make it live' }));
+    expect(
+      calls.find((call) => call.method === 'POST' && call.path.endsWith('/v1/founder/settings/review_link'))
+        ?.body,
+    ).toMatchObject({ edit: { url: link }, previewKey: 'key-review' });
+  });
+
   it('shows Growth drafts with no change button when the viewer may not turn it on', async () => {
     const view = settings();
     view.groups[0]!.settings.push({

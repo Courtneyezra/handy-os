@@ -492,6 +492,8 @@ export const SURFACES: Record<string, Shot[]> = {
       operate: '/desk/operate',
     }),
     teamDetails,
+    // Oversee's third view: the growth loop in its eight stages.
+    { name: 'oversee-loop', person: 'operator', path: () => '/desk/oversee', press: ['Loop'] },
     // A home's record on the stage of Today: its people, jobs, photos, notes and file.
     { name: 'home-record', person: 'operator', path: (f) => `/desk/homes/${f.landlord.elm}` },
     // His working days, in the place of his record.
@@ -627,6 +629,13 @@ export const SURFACES: Record<string, Shot[]> = {
       person: 'owner',
       path: () => '/founder/bookings',
       changes: WHO_BOOKS_TESTED,
+      tall: true,
+    },
+    {
+      name: 'settings-review-link',
+      person: 'owner',
+      path: () => '/founder/settings',
+      press: ['Show review link', 'Change review link'],
       tall: true,
     },
     ...as('owner', FOUNDER_OTHER),

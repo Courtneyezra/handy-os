@@ -289,6 +289,7 @@ import { overseeView } from './views/oversee';
 import { overseeWork } from './views/oversee-work';
 import { operateView } from './views/operate';
 import { acceptOperate, decideOperate, handOnOperate, type OperateDeps } from './actions/operate';
+import { overseeLoop } from './views/oversee-loop';
 import { servicesReader, type ServiceReaders } from './views/services';
 import { liveStream, type LiveNotices } from './live';
 import { askTheDesk } from './actions/ask-desk';
@@ -1142,6 +1143,7 @@ export function createApp(options: AppOptions): Hono<Env> {
   serve('deskOversee', ({ scope, principal }) => overseeView(scope, principal));
   serve('deskOverseeWork', ({ scope }) => overseeWork(scope));
   serve('deskOperate', ({ scope, principal, now }) => operateView(scope, principal, now));
+  serve('deskOverseeLoop', ({ scope, principal, now }) => overseeLoop(scope, principal, now));
   serve('deskEmail', ({ scope }) => emailLogList(scope));
   serve('deskEmailOne', ({ scope, params, requestUrl }) =>
     isUuid(params.emailId) ? emailLogOne(scope, params.emailId, photos, requestUrl) : Promise.resolve(null),

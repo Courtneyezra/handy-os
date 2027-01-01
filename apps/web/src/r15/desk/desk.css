@@ -351,3 +351,35 @@
   border-radius: 12px;
   border: 1px solid var(--bk-line, #d7dbe3);
 }
+.r15d-loop,
+.r15d-loop-stages,
+.r15d-loop-jobs {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.r15d-loop-stages {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.r15d-loop-job {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+  text-align: left;
+}
+.r15d-loop-off {
+  background: #fdecc8;
+  color: #6b4500;
+}
+@container (max-width: 760px) {
+  .r15d-loop-stages {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

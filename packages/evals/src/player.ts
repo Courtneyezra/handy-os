@@ -184,6 +184,8 @@ export interface BeatObservation {
   watchCleared?: number;
   /** The aftercare skill's recorded actions, sorted and comma-joined, or none; when the door looks. */
   aftercareActed?: string;
+  /** The booking skill's recorded tools, sorted and comma-joined, or none; when the door looks. */
+  bookingActed?: string;
   /** Messages the provider has sent the handyman who did the work, in all so far; when the door looks. */
   handymanSends?: number;
   /** The fixed guarantee questions on record as sent on the finished job, each tied to a message of hers; when the door looks. */
@@ -759,6 +761,7 @@ export function scoreCheckpoint(
     'openHold',
     'watchCleared',
     'aftercareActed',
+    'bookingActed',
     'handymanSends',
     'guaranteeQuestions',
     'guaranteeQuestionSends',

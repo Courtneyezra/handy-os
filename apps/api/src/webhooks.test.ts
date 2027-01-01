@@ -7,7 +7,7 @@ import { customerInputSequence } from '@handy-os/comms';
 import net from 'node:net';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { sendStatuses, sendMessage, type ReceivedEmail } from '@handy-os/comms';
+import { sendStatuses, sendMessage, stagingPhoneAllowed, type ReceivedEmail } from '@handy-os/comms';
 import {
   createFakeProviders,
   createFakeVoiceProvider,
@@ -16,7 +16,7 @@ import {
   signTwilio,
   type FakeProviders,
 } from '@handy-os/comms/testing';
-import { partyActor, systemActor } from '@handy-os/contracts';
+import { partyActor, STAGING_DEMO_CUSTOMER, systemActor } from '@handy-os/contracts';
 import { withBusiness, type Database } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -1729,6 +1729,48 @@ describe('staging inbound allowlists', () => {
       const accepted = await twilio('messages', whatsappFields('+447700900997'));
       expect(accepted.status).toBe(200);
       expect(await turnsFrom('+447700900997')).toHaveLength(1);
+    } finally {
+      routes = original;
+    }
+  });
+
+  // Source: the staging demo loop's acceptance 3 (HAO-1940 plan, milestone 4).
+  it("admits the demo loop's own pair at the form and still sends it nothing; a stranger is refused", async () => {
+    const original = routes;
+    const allow = { phones: ['+447700900997'], emails: ['tester@example.invalid'] };
+    routes = createChannelRoutes({
+      db: t.db,
+      publicBaseUrl: BASE,
+      secretsFor: (businessId) => secrets.get(businessId) ?? null,
+      providersFor: () => providers,
+      now: () => NOW,
+      stagingAllowlist: allow,
+    });
+    const form = async (contact: { phone?: string; email?: string }) =>
+      (
+        await routes(
+          new Request(`${BASE}/v1/forms/${seeded.first.businessId}/enquiry`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({
+              submissionId: randomUUID(),
+              name: 'Demo loop 31 Dec 2026',
+              message: 'A dripping kitchen tap needs fixing',
+              ...contact,
+            }),
+          }),
+        )
+      ).status;
+    try {
+      expect(await form({ phone: '+447700900432', email: STAGING_DEMO_CUSTOMER.email })).toBe(403);
+      expect(await form({ phone: STAGING_DEMO_CUSTOMER.phone, email: 'someone@example.invalid' })).toBe(403);
+      expect(await form({ phone: STAGING_DEMO_CUSTOMER.phone })).toBe(403);
+      expect(await form({ phone: STAGING_DEMO_CUSTOMER.phone, email: STAGING_DEMO_CUSTOMER.email })).toBe(
+        201,
+      );
+      // Staging's providers send through this predicate, so the admitted pair is still sent nothing.
+      expect(stagingPhoneAllowed(allow)(STAGING_DEMO_CUSTOMER.phone)).toBe(false);
+      expect(stagingPhoneAllowed(allow)('+447700900997')).toBe(true);
     } finally {
       routes = original;
     }

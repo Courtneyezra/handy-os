@@ -71,6 +71,7 @@ import {
 import { CAPABILITIES, ROLES, type Capability } from './roles';
 import { ScreenView } from './screen-view';
 import { OverseeWork } from './oversee-work';
+import { OverseeLoop } from './oversee-loop';
 import { EvalScoreboardView } from './api-eval-scoreboard';
 import { OPS_INSIGHT_ROUTES } from './api-ops-insight';
 import { OPS_LADDER_ROUTES } from './api-ops-ladder';
@@ -2444,6 +2445,8 @@ export const FOUNDER_SETTING_EDITS = {
   /** Whether the weekly run drafts pages and offers for the founder's yes. */
   growth_drafts: z.strictObject({ enabled: z.boolean() }),
   ring_line: z.strictObject({ pence: HOUSE_RULE_SETTINGS['calls.ring_line_pence'] }),
+  /** Where the aftercare skill sends a happy customer to review the business; empty stands the ask down. */
+  review_link: z.strictObject({ url: z.string().max(300) }),
 } as const;
 export type FounderSettingEditId = keyof typeof FOUNDER_SETTING_EDITS;
 export type FounderSettingEdit<K extends FounderSettingEditId = FounderSettingEditId> = z.infer<
@@ -5287,6 +5290,8 @@ export const API_ROUTES = {
   deskOversee: { path: '/v1/desk/oversee', anyOf: ['desk.view_all'], response: ScreenView },
   /** Oversee's work by skill: the same commitments grouped by job, conversation or visit, with each skill's last and next step. */
   deskOverseeWork: { path: '/v1/desk/oversee/work', anyOf: ['desk.view_all'], response: OverseeWork },
+  /** Oversee's Loop: the eight stages of the growth loop, who runs each, this week's counts and the cards open on each. */
+  deskOverseeLoop: { path: '/v1/desk/oversee/loop', anyOf: ['desk.view_all'], response: OverseeLoop },
   deskJobMoney: {
     path: '/v1/desk/jobs/:jobId/money',
     anyOf: ['desk.view_all'],

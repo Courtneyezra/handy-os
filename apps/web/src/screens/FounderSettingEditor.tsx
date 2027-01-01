@@ -142,6 +142,8 @@ function initialForm(id: FounderSettingEditId, edit: unknown): Form {
     flags.enabled = (edit as FounderSettingEdit<'quote_call'>).enabled;
   } else if (id === 'growth_drafts') {
     flags.enabled = (edit as FounderSettingEdit<'growth_drafts'>).enabled;
+  } else if (id === 'review_link') {
+    fields.url = (edit as FounderSettingEdit<'review_link'>).url;
   } else if (id === 'ring_line') {
     fields.line = asPounds((edit as FounderSettingEdit<'ring_line'>).pence);
   } else if (id === 'spam_floor') {
@@ -287,6 +289,7 @@ function valueOf(id: FounderSettingEditId, edit: unknown, { fields, flags }: For
   }
   if (id === 'quote_call') return { enabled: flags.enabled ?? false };
   if (id === 'growth_drafts') return { enabled: flags.enabled ?? false };
+  if (id === 'review_link') return { url: fields.url!.trim() };
   if (id === 'ring_line') {
     const line = toPence(fields.line!);
     return all({ pence: line }, [line]);
@@ -779,6 +782,18 @@ function Fields({
         />
         <span>Draft a page and an offer each week for my yes</span>
       </label>
+    );
+  if (id === 'review_link')
+    return (
+      <Field label="Where happy customers are sent to review you (an https address; empty for none)">
+        <input
+          className="hs-field"
+          type="url"
+          inputMode="url"
+          value={form.fields.url!}
+          onChange={(e) => field('url')(e.target.value)}
+        />
+      </Field>
     );
   if (id === 'ring_line')
     return (

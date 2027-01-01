@@ -34,7 +34,14 @@ import {
 } from '@handy-os/contracts';
 import { lowestSpamTagFloorOf, setSpamTagFloor, spamTagFloorOf } from '@handy-os/comms';
 import { schema, type BusinessScope } from '@handy-os/db';
-import { growthDraftingOn, setGrowthDrafting } from '@handy-os/orchestration';
+import {
+  growthDraftingOn,
+  isOpenableReviewUrl,
+  readReviewUrl,
+  reviewWords,
+  setGrowthDrafting,
+  setReviewUrl,
+} from '@handy-os/orchestration';
 import {
   closeProposal,
   lockProposal,
@@ -1076,6 +1083,29 @@ const growthDrafts: Editable<'growth_drafts'> = {
   },
 };
 
+const reviewLink: Editable<'review_link'> = {
+  async current(scope) {
+    return { url: (await readReviewUrl(scope)) ?? '' };
+  },
+  check: (edit) =>
+    edit.url === '' || isOpenableReviewUrl(edit.url) ? [] : ['The review link is an https address.'],
+  changes: (before, after) => changed('Review link', before.url || 'None', after.url || 'None'),
+  async effects(_scope, edit) {
+    return {
+      quotes: [],
+      notes: edit.url
+        ? [
+            `Once a customer whose job went well has answered the check after it, the agent sends one message: “${reviewWords('Sam', edit.url)}”`,
+            'It goes once per job, and only while the customer’s answer still holds the conversation open.',
+          ]
+        : ['No review is asked for: the agent still checks in after a job, then stops.'],
+    };
+  },
+  async apply(scope, edit, by) {
+    await setReviewUrl(scope, edit.url, by);
+  },
+};
+
 const EDITABLE: { [K in FounderSettingEditId]: Editable<K> } = {
   price_card: priceCard,
   date_options: dateOptions,
@@ -1097,6 +1127,7 @@ const EDITABLE: { [K in FounderSettingEditId]: Editable<K> } = {
   quote_call: quoteCall,
   growth_drafts: growthDrafts,
   ring_line: ringLine,
+  review_link: reviewLink,
 };
 
 /** Who co-signs a change to the setting, or null when the founder decides alone. */
