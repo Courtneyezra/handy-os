@@ -286,6 +286,7 @@ import {
 } from './views/team';
 import { deskHome } from './views/home';
 import { overseeView } from './views/oversee';
+import { overseeOutreach } from './views/oversee-outreach';
 import { overseeWork } from './views/oversee-work';
 import { operateView } from './views/operate';
 import { acceptOperate, decideOperate, handOnOperate, type OperateDeps } from './actions/operate';
@@ -1142,6 +1143,7 @@ export function createApp(options: AppOptions): Hono<Env> {
   serve('deskDeadLetters', ({ scope }) => deadLetters(scope));
   serve('deskOversee', ({ scope, principal }) => overseeView(scope, principal));
   serve('deskOverseeWork', ({ scope }) => overseeWork(scope));
+  serve('deskOverseeOutreach', ({ scope, principal }) => overseeOutreach(scope, principal));
   serve('deskOperate', ({ scope, principal, now }) => operateView(scope, principal, now));
   serve('deskOverseeLoop', ({ scope, principal, now }) => overseeLoop(scope, principal, now));
   serve('deskEmail', ({ scope }) => emailLogList(scope));

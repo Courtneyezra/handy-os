@@ -70,6 +70,7 @@ import {
 } from './settings';
 import { CAPABILITIES, ROLES, type Capability } from './roles';
 import { ScreenView } from './screen-view';
+import { OverseeOutreach } from './oversee-outreach';
 import { OverseeWork } from './oversee-work';
 import { OverseeLoop } from './oversee-loop';
 import { EvalScoreboardView } from './api-eval-scoreboard';
@@ -5292,6 +5293,11 @@ export const API_ROUTES = {
   deskOverseeWork: { path: '/v1/desk/oversee/work', anyOf: ['desk.view_all'], response: OverseeWork },
   /** Oversee's Loop: the eight stages of the growth loop, who runs each, this week's counts and the cards open on each. */
   deskOverseeLoop: { path: '/v1/desk/oversee/loop', anyOf: ['desk.view_all'], response: OverseeLoop },
+  deskOverseeOutreach: {
+    path: '/v1/desk/oversee/outreach',
+    anyOf: ['desk.view_all'],
+    response: OverseeOutreach,
+  },
   deskJobMoney: {
     path: '/v1/desk/jobs/:jobId/money',
     anyOf: ['desk.view_all'],
