@@ -154,7 +154,8 @@ export async function grantScoped(
       .select()
       .from(accessGrants)
       .where(and(eq(accessGrants.businessId, scope.businessId), eq(accessGrants.id, grantId)));
-    if (!held || !sameContent(held, input)) return refuse('that grant id is already used for a different grant');
+    if (!held || !sameContent(held, input))
+      return refuse('that grant id is already used for a different grant');
     return { grantId, granted: false };
   }
   await appendEvent(scope, {
@@ -317,7 +318,11 @@ export async function requireStoredGrant(
   const at = new Date();
   const principal = await loadPrincipalWithGrants(scope, partyId);
   const grant = principal?.grants?.find((g) => g.id === stored.grantId && g.version === stored.version);
-  if (!principal || !grant || !can({ ...principal, grants: [grant] }, { ...ask, at, version: stored.version }))
+  if (
+    !principal ||
+    !grant ||
+    !can({ ...principal, grants: [grant] }, { ...ask, at, version: stored.version })
+  )
     throw new PermissionDeniedError(partyId, ask.operation);
   return { grant, at };
 }
@@ -385,7 +390,13 @@ export async function recordedScopedActs(
         if (subject === null) return [];
         const party = /^party:(.+)$/.exec(row.actor)?.[1];
         return [
-          { id: row.id, byPartyId: party ?? row.actor, operation: kind.operation, subject, at: row.occurredAt },
+          {
+            id: row.id,
+            byPartyId: party ?? row.actor,
+            operation: kind.operation,
+            subject,
+            at: row.occurredAt,
+          },
         ];
       }),
   );

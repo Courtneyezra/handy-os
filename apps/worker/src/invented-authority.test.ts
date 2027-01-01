@@ -78,7 +78,9 @@ const act = (subject: string, at: Date, actor: Actor = partyActor(seeded.first.p
   );
 
 const redLine = () =>
-  run(async (scope) => inventedAuthority(await recordedScopedActs(scope, [TEST_ACT]), await storedGrants(scope)));
+  run(async (scope) =>
+    inventedAuthority(await recordedScopedActs(scope, [TEST_ACT]), await storedGrants(scope)),
+  );
 
 describe('invented authority, read from the record', () => {
   it('passes an act a live grant covered and flags each act no stored grant covered at its moment', async () => {

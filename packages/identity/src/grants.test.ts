@@ -33,7 +33,9 @@ const BY = systemActor('grants-test');
 beforeAll(async () => {
   t = await createTestDatabase();
   seeded = await seedTestBusinesses(t.db);
-  await withBusiness(t.db, seeded.first, (scope) => setScopedGrants(scope, { on: true, by: BY, at: new Date() }));
+  await withBusiness(t.db, seeded.first, (scope) =>
+    setScopedGrants(scope, { on: true, by: BY, at: new Date() }),
+  );
 });
 afterAll(() => t.close());
 afterEach(() => vi.useRealTimers());
