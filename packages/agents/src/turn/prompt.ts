@@ -278,6 +278,21 @@ function afterPostcodeFacts(c: LeadCase, trigger: LeadTrigger): string[] {
     : [];
 }
 
+/** A complaint already on Ben's desk: how the reply takes it. */
+export function complaintLines(c: LeadCase): string[] {
+  return [
+    ...(c.complaintCarded && c.complaintWithHandyman
+      ? [
+          `complaint: their latest message is a complaint about work done, and it has been passed to ${c.complaintWithHandyman.firstName ? `${c.complaintWithHandyman.firstName}, the handyman who did the job` : 'the handyman who did the job'}, who will deal with it. Reply warmly in your own words: sorry it has not been right, and that ${c.complaintWithHandyman.firstName ? `${c.complaintWithHandyman.firstName}, who did the job,` : 'the handyman who did the job'} has it and will be in touch. Ask nothing about the job, promise no time, refund, redo, discount or price, and do not escalate it`,
+        ]
+      : c.complaintCarded
+        ? [
+            'complaint: their latest message is a complaint and it is on Ben\'s desk already. Reply warmly in your own words: sorry it has not been right, and we are looking into it properly. Ask nothing about the job, promise no time or outcome, never the cold "We\'re looking at it" alone, and do not escalate it again',
+          ]
+        : []),
+  ];
+}
+
 /**
  * The case facts of the founder's review of 26 Nov 2026: a complaint already on Ben's desk, the
  * customer's name said in the last reply, and a customer unsure what to film after the video ask.
@@ -289,15 +304,7 @@ function voiceFacts(c: LeadCase, trigger: LeadTrigger): string[] {
     return last ? namesAddressed(last.text) : [];
   })();
   return [
-    ...(c.complaintCarded && c.complaintWithHandyman
-      ? [
-          `complaint: their latest message is a complaint about work done, and it has been passed to ${c.complaintWithHandyman.firstName ? `${c.complaintWithHandyman.firstName}, the handyman who did the job` : 'the handyman who did the job'}, who will deal with it. Reply warmly in your own words: sorry it has not been right, and that ${c.complaintWithHandyman.firstName ? `${c.complaintWithHandyman.firstName}, who did the job,` : 'the handyman who did the job'} has it and will be in touch. Ask nothing about the job, promise no time, refund, redo, discount or price, and do not escalate it`,
-        ]
-      : c.complaintCarded
-        ? [
-            'complaint: their latest message is a complaint and it is on Ben\'s desk already. Reply warmly in your own words: sorry it has not been right, and we are looking into it properly. Ask nothing about the job, promise no time or outcome, never the cold "We\'re looking at it" alone, and do not escalate it again',
-          ]
-        : []),
+    ...complaintLines(c),
     ...(named.length
       ? [
           `first name: your last reply called them ${named.join(' and ')}, so leave their name out of this reply`,
@@ -552,6 +559,17 @@ const replyDirectives = (presentation: unknown): string =>
       : value,
   );
 
+/** The offer they came from, said once. */
+export function offerLines(c: LeadCase): string[] {
+  return [
+    ...(c.offer?.contact && !told(c)
+      ? [
+          `offer: they came from our ${c.offer.name}, which applies to their booking. Say so once, in one short line beside your reply, naming the offer and no figure, date or terms of your own; its terms are said only as the whole sentences of an approved knowledge-base entry with its key, when one is listed, and nothing more of it unless they ask`,
+        ]
+      : []),
+  ];
+}
+
 /** The case's opening lines: what this turn is, the channel, who is in the case and whether the window is open. */
 export function openingLines(c: LeadCase, trigger: LeadTrigger): string[] {
   return [
@@ -652,11 +670,7 @@ export function renderCase(
             : 'name: not given yet; the postcode ask carries it once, or the reply that says the price is on its way when the postcode is already in (see the next step); the quote never waits for it. When they give it, record it with update_brief customer_name exactly as they typed it, citing their message (customer_name and customer_name_message stay empty unless that message gives a new name)',
         ]
       : []),
-    ...(c.offer?.contact && !told(c)
-      ? [
-          `offer: they came from our ${c.offer.name}, which applies to their booking. Say so once, in one short line beside your reply, naming the offer and no figure, date or terms of your own; its terms are said only as the whole sentences of an approved knowledge-base entry with its key, when one is listed, and nothing more of it unless they ask`,
-        ]
-      : []),
+    ...offerLines(c),
     `identity: ${c.identity.proven ? "proven (the case's own number)" : 'not proven on this channel'}`,
     `working hours now: ${c.workingHours ? 'yes' : 'no'}`,
     `call: ${c.prefersText ? 'customer asked for text only' : c.callDeclined ? 'offered and declined; offer it again only if they ask for a call' : c.callOffered ? 'already offered' : callDue(c) ? "not offered yet, and due on this turn: the chat cannot get what the price needs, so offer it now with offer_call as the reply's last bubble, with no question about the job beside it. A question still unanswered waits for the call or your next turn; it is never a reason to hold the offer back" : c.callFirst && !c.spokeToPerson && rulesOf(c).callOffer === 'on_request' ? 'not offered: the house rules offer a call only when they ask for one' : c.callFirst && !c.spokeToPerson && rulesOf(c).callOffer === 'selective' && !callWantedFirst(c) ? 'not offered, and not due: the chat can still get the price, so offer no call unless they ask; go on to the video ask or your next question' : 'not offered yet'}${c.spokeToPerson ? '; they have spoken to a person' : ''}${c.callSituation ? `; where the call stands: ${c.callSituation}` : ''}`,
@@ -753,8 +767,8 @@ export function renderCase(
   ].join('\n\n');
 }
 
-/** Notes that keep what staff promised the customer; the quoted view pins them. */
-const PROMISE_NOTE = /^staff_promise/;
+/** The one note key `update_brief` reserves for what staff promised the customer; the quoted view pins only it. */
+const PROMISE_NOTE_KEY = 'staff_promise';
 
 /**
  * The replay-only quoted stage's case view (`composeQuotedSplit`): what answering a customer who has
@@ -765,7 +779,7 @@ const PROMISE_NOTE = /^staff_promise/;
  */
 export function renderQuotedCase(c: LeadCase, trigger: LeadTrigger, config: StateConfigEntry): string {
   const promises = Object.entries(c.brief.notes ?? {})
-    .filter(([key]) => PROMISE_NOTE.test(key))
+    .filter(([key]) => key === PROMISE_NOTE_KEY)
     .map(([key, f]) => `- ${key}: ${JSON.stringify(f.value)} (from message ${f.evidence ?? '?'})`);
   const media = c.thread.flatMap((m) => m.media.map((x) => x.id));
   const evidence = [
@@ -785,6 +799,7 @@ export function renderQuotedCase(c: LeadCase, trigger: LeadTrigger, config: Stat
     ...(c.customerName
       ? [`name: ${c.customerName}, spelled as they gave it; greet by the first name only`]
       : []),
+    ...offerLines(c),
     `identity: ${c.identity.proven ? "proven (the case's own number)" : 'not proven on this channel'}`,
     `working hours now: ${c.workingHours ? 'yes' : 'no'}`,
     `call: ${c.prefersText ? 'customer asked for text only' : c.callDeclined ? 'offered and declined; offer it again only if they ask for a call' : c.callOffered ? 'already offered' : 'not offered yet; offer it only if they ask for one'}${c.spokeToPerson ? '; they have spoken to a person' : ''}`,
@@ -793,6 +808,7 @@ export function renderQuotedCase(c: LeadCase, trigger: LeadTrigger, config: Stat
     `questions the customer has not answered yet: ${unanswered || 'none'}`,
     `quote: ${c.quote ? `${c.quote.status} (${c.quote.ref})` : 'none'}`,
     ...quoteLinkLines(c),
+    ...(trigger === 'inbound' ? complaintLines(c) : []),
     `handyman: ${
       c.handyman?.accepted
         ? `${c.handyman.accepted} has accepted this job and is the one doing it; you may name him`

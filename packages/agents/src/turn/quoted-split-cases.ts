@@ -55,6 +55,36 @@ export const quotedCases = (): Record<string, LeadCase> => ({
     ),
     quote: { ref: 'Q-1004', status: 'sent', link: 'repricing', change: 'confirm', updatePending: true },
   }),
+  lookalike_notes: leadCase({
+    state: 'quoted',
+    thread: thread(['customer', 'Is the valve included?']),
+    brief: {
+      category: 'heating',
+      fields: {},
+      notes: {
+        staff_promise: { value: 'valve brought at no charge', confidence: 0.9, evidence: 1 },
+        staff_promise_extra: { value: 'lookalike key', confidence: 0.9, evidence: 1 },
+        not_staff_promise: { value: 'customer wish', confidence: 0.9, evidence: 1 },
+      },
+      questions: [],
+    },
+    quote: { ref: 'Q-1006', status: 'sent', link: 'open' },
+  }),
+  photo_offer_complaint: leadCase({
+    state: 'quoted',
+    thread: [
+      {
+        n: 1,
+        from: 'customer',
+        text: 'The tap you fitted still drips',
+        at: null,
+        media: [{ id: 'img-77', kind: 'image', description: 'a dripping tap' }],
+      },
+    ],
+    offer: { name: 'Christmas offer', contact: true },
+    complaintCarded: true,
+    quote: { ref: 'Q-1007', status: 'sent', link: 'open' },
+  }),
   booked: leadCase({
     state: 'booked',
     thread: thread(['customer', 'What time is the handyman coming tomorrow?']),

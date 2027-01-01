@@ -5984,3 +5984,35 @@ describe('a reply naming a handyman who has not accepted the job', () => {
     expect(received).toEqual([PRODUCTION]);
   });
 });
+
+// HAO-1271: the replay-only quoted split goes through the Desk and the outbound gate like any lead
+// turn, so staff who hold the thread are never answered over, and the Desk answers once they release it.
+describe('the quoted split on the desk', () => {
+  it('sends nothing while staff hold the thread, and answers from the split once they release it', async () => {
+    const reply = 'Your quote link is the one we sent you, it is still open.';
+    const send = { name: 'send_message', input: { text: reply, template: null } };
+    let held = true;
+    const { door } = leadDoor([{ tools: [send] }, final()], { replay: { quotedSplit: true } }, () => held);
+    const { file } = openConversation({
+      text: 'Please fix my tap',
+      personId: door.personOf(DRAMA_PHONE),
+      at: '2026-10-20T09:30:00Z',
+    });
+    file.stage = 'quoted';
+    file.job.quoteRef = 'quote-held';
+    door.store.put(file);
+
+    const whileHeld = await door.message({ from: DRAMA_PHONE, text: 'Is my quote link still open?' });
+    expect(whileHeld.received).toEqual([]);
+    expect(door.gate.sent).toHaveLength(0);
+    expect(agentCalls(door).filter((c) => c.role === 'lead')).toEqual([]);
+
+    held = false;
+    const released = await door.message({ from: DRAMA_PHONE, text: 'Is my quote link still open?' });
+    expect(released.received.join(' ')).toContain(reply);
+    const lead = agentCalls(door).find((c) => c.role === 'lead')!;
+    expect(lead.system).toContain('State: quoted');
+    expect(lead.system).not.toContain('Scoping. Record what the customer');
+    expect(lead.system).toContain('The desk’s skills.');
+  });
+});

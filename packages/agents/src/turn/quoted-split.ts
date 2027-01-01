@@ -71,15 +71,22 @@ function standingForQuoted(): string {
     .join('\n\n');
 }
 
-/** The shared standing text the quoted turn reads. */
-export const QUOTED_STANDING = standingForQuoted();
+let standing: string | undefined;
+
+/**
+ * The shared standing text the quoted turn reads. Built on the first replay turn, never at import:
+ * a routine edit to the standing text must not throw inside production's own start-up.
+ */
+export const quotedStanding = (): string => (standing ??= standingForQuoted());
 
 /** The skills the desk has, listed for every quoted turn (the captain's pick: keep the list HAO-1113 approved). */
 export function skillList(): string {
-  const built = SKILL_IDS.filter((id) => SKILLS[id].built);
   return [
-    'The desk’s skills. Code picks the one that reads this case from its state; you are reading the quoted skill, so act only through its tools.',
-    ...built.map((id) => `- ${id}: ${SKILLS[id].stages.join(', ') || 'woken by the clock'}`),
+    'The desk’s skills. Code picks the one that reads this case from its state; you are reading the quoted skill, so act only through its tools. A skill marked not built yet has no stage and no tool.',
+    ...SKILL_IDS.map(
+      (id) =>
+        `- ${id}: ${!SKILLS[id].built ? 'not built yet' : SKILLS[id].stages.join(', ') || 'woken by the clock'}`,
+    ),
   ].join('\n');
 }
 
@@ -89,7 +96,7 @@ export function quotedSplitSystem(parts: {
   knowledge: string;
   config: StateConfigEntry;
 }): string {
-  return `${QUOTED_STANDING}\n\n${parts.houseRules}\n\n${parts.knowledge}\n\n${skillList()}\n\n${stateBlock(parts.config)}`;
+  return `${quotedStanding()}\n\n${parts.houseRules}\n\n${parts.knowledge}\n\n${skillList()}\n\n${stateBlock(parts.config)}`;
 }
 
 export { renderQuotedCase };
