@@ -133,6 +133,7 @@ import {
   CommitmentOpenedPayload,
 } from './commitments';
 import { EffectIntentMovedPayload, EffectIntentRecordedPayload } from './effects';
+import { SCOPED_OPERATION_PATTERN } from './scoped-grants';
 import { GROWTH_DRAFT_KINDS } from './growth-drafts';
 import { OUTREACH_CLOSE_REASONS, OUTREACH_DECISIONS, OUTREACH_KINDS } from './outreach';
 import { SEARCH_CONSOLE_STATES } from './search-console';
@@ -258,6 +259,7 @@ export const DOMAIN_TABLES = [
   'handyman_abilities',
   'commitments',
   'effect_intents',
+  'access_grants',
 ] as const;
 export type DomainTable = (typeof DOMAIN_TABLES)[number];
 
@@ -1011,6 +1013,28 @@ export const EVENT_REGISTRY = {
    */
   'effect_intent.recorded': { subject: 'effect_intents', version: 1, payload: EffectIntentRecordedPayload },
   'effect_intent.moved': { subject: 'effect_intents', version: 1, payload: EffectIntentMovedPayload },
+  /**
+   * A scoped grant (`access_grants`, @handy-os/identity `grantScoped`): one holder may do named
+   * operations on named records for a window. Never a role. Its scope words stay on the row.
+   */
+  'grant.issued': {
+    subject: 'access_grants',
+    version: 1,
+    payload: z.strictObject({
+      holderPartyId: z.uuid(),
+      subjects: z.array(z.uuid()).min(1),
+      operations: z.array(z.string().regex(SCOPED_OPERATION_PATTERN)).min(1),
+      version: z.number().int().min(1),
+      validFrom: z.string(),
+      validUntil: z.string().nullable(),
+    }),
+  },
+  /** A grant was revoked: its version goes up by one and it allows nothing from then on. */
+  'grant.revoked': {
+    subject: 'access_grants',
+    version: 1,
+    payload: z.strictObject({ holderPartyId: z.uuid(), version: z.number().int().min(2) }),
+  },
   'contractor.profile_set': {
     subject: 'contractor_profiles',
     version: 1,

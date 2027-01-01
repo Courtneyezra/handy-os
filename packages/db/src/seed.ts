@@ -919,6 +919,33 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       { jobId },
     );
 
+    // A scoped grant the operator held on the seed's job, for a window that has ended, so no live right stands in the seed.
+    const grantId = randomUUID();
+    await tx.insert(s.accessGrants).values({
+      id: grantId,
+      businessId,
+      holderPartyId: parties.operator,
+      subjects: [jobId],
+      operations: ['seed_operation'],
+      validFrom: new Date('2026-10-05T12:00:00Z'),
+      validUntil: new Date('2026-10-06T12:00:00Z'),
+      scope: 'seed: a grant whose window has ended',
+      grantedBy: SEED,
+    });
+    await record(
+      'grant.issued',
+      grantId,
+      {
+        holderPartyId: parties.operator,
+        subjects: [jobId],
+        operations: ['seed_operation'],
+        version: 1,
+        validFrom: '2026-10-05T12:00:00.000Z',
+        validUntil: '2026-10-06T12:00:00.000Z',
+      },
+      { partyId: parties.operator },
+    );
+
     // An erasure carried out for someone who wrote once and asked to be forgotten. Their party row
     // stays (nothing is deleted) with the name gone; the request is the record that it was done.
     const erasedPartyId = randomUUID();
