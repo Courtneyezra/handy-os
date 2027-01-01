@@ -23,7 +23,7 @@ import {
   QuoteMessageUsSent,
   QuotePageView,
 } from '@handy-os/contracts';
-import { withBusiness } from '@handy-os/db';
+import { withBusiness, writeSetting } from '@handy-os/db';
 import { setTestQuotePricing } from '@handy-os/quoting/testing';
 import {
   createTestDatabase,
@@ -45,6 +45,9 @@ import {
   loadQuoteVersion,
   payOf,
   dateRouteChosenOf,
+  workPayOfVersion,
+  dateRoutePayPence,
+  setLoneVisitSetting,
   payAtRateCard,
   payRateCardOf,
   DEFAULT_COST_ASSUMPTIONS,
@@ -857,6 +860,66 @@ describe("Pick a Day's route bands", () => {
     expect(payOf(version, share)).toBe(payAtRateCard(kept, card) + band);
     const paid = await withBusiness(t.db, business, (scope) => jobPay(scope, handyman, fixture.jobId));
     expect(paid!.approvedPayPence).toBe(payOf(version, share));
+  });
+
+  // Intent: HAO-1908 Part pick-a-day-charge (acceptance 1 and 5 at the quote page and checkout): the customer
+  // books the lifted day through checkout and pays it, the accepted-choice check passes against the neutral
+  // price, the settled choice records the lift, and his work pay with the band net of VAT is the floor.
+  it('books a lone day with its lift through checkout, and pays him the floor', async () => {
+    await withBusiness(t.db, business, async (scope) => {
+      await writeSetting(scope, { key: 'allocation.strategy', value: 'full_days', by: systemActor('test') });
+      await setLoneVisitSetting(scope, 'routing.lone_visit_charge', true, systemActor('test'));
+      await setLoneVisitSetting(scope, 'routing.lone_visit_floor_pence', 15_000, systemActor('test'));
+    });
+    try {
+      const handyman = await seedFixtureHandyman(t.db, business, 'Sam Sample', NOW);
+      const fixture = await seedQuoteFixture(t.db, business, {
+        handyman,
+        threeLines: true,
+        choice: { explanation: 'Three small jobs', now: NOW },
+      });
+      const [, opens] = past((await page(fixture.token)).dates);
+      await offerFlexDays(
+        t.db,
+        business,
+        fixture,
+        {
+          pick_a_day: [
+            { date: opens!.day, routeReason: 'A free day', jobsThatDay: 0, addedDriveMinutes: 14 },
+          ],
+        },
+        NOW,
+      );
+      const opening = await price(fixture.token, { tier: 'pick_a_day', day: opens!.day });
+      expect(opening.routeBandPence).toBeGreaterThan(2000);
+      const response = await post(routes, path('checkout', fixture.token), {
+        tier: 'pick_a_day',
+        day: opens!.day,
+        slot: opens!.slots[0],
+        paymentOption: 'deposit_then_balance',
+      });
+      expect(response.status).toBe(200);
+      await pay(QuoteCheckoutStarted.parse(await response.json()).payUrl);
+      const version = await withBusiness(
+        t.db,
+        business,
+        async (scope) => (await loadQuoteForJob(scope, fixture.jobId))!.current!,
+      );
+      const chosen = dateRouteChosenOf(version.pricing)!;
+      expect(chosen.lonePence).toBeGreaterThan(0);
+      const work = workPayOfVersion(version)!;
+      expect(work.labourPence + dateRoutePayPence(version.pricing) + work.giftPence).toBe(15_000);
+      const [recorded] = await t.admin<{ lone: number }>(
+        "select (payload ->> 'lonePence')::int as lone from events where type = 'quote.date_route_chosen' and subject_id = $1 and (payload ->> 'lonePence') is not null",
+        [version.id],
+      );
+      expect(recorded!.lone).toBe(chosen.lonePence);
+    } finally {
+      await withBusiness(t.db, business, async (scope) => {
+        await setLoneVisitSetting(scope, 'routing.lone_visit_charge', false, systemActor('test'));
+        await writeSetting(scope, { key: 'allocation.strategy', value: 'as_built', by: systemActor('test') });
+      });
+    }
   });
 });
 

@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_PAY_TIERS } from '@handy-os/domain';
-import type { QuoteVersionView } from '@handy-os/quoting';
+import { workPayOfVersion, type QuoteVersionView } from '@handy-os/quoting';
 import { totalOf, workOutPay } from './agreed-pay';
 
 /** An invented plumbing line: £120 of labour with its VAT inside, an hour on site, and a £15 receipted part. */
@@ -74,5 +74,32 @@ describe('what a version works out for a handyman', () => {
   it('works out nothing for a version not yet approved, or one with no pay rule', () => {
     expect(workOutPay(version({ payTiers: DEFAULT_PAY_TIERS }, 'draft'))).toBeNull();
     expect(workOutPay(version({}))).toBeNull();
+  });
+
+  // Intent (HAO-1908 Part pick-a-day-charge): one reckoning of work pay, quoting's, serves agreed pay and
+  // the lone-visit floor alike, so the floor never counts a receipt or the version's stored band.
+  it('takes labour and gift from quoting’s work pay, which leaves out the stored band and the receipt', () => {
+    const gift = {
+      skuId: crypto.randomUUID(),
+      label: 'Reseal a basin',
+      category: 'silicone_sealant',
+      listPricePence: 4_000,
+      vatPence: 0,
+      minutes: 30,
+      handymanPayBps: 10_000,
+    };
+    const banded = version({
+      payTiers: DEFAULT_PAY_TIERS,
+      dateRouteChosen: { day: '2026-11-25', band: 'new_day', bandPence: 1_200, vatPence: 200 },
+    });
+    expect(workPayOfVersion(banded, gift)).toEqual({
+      labourPence: 6_600,
+      giftPence: 1_800,
+      payRule: 'tiers',
+      payRuleVersion: 1,
+    });
+    const { routeBandPence, ...work } = workOutPay(banded, gift)!;
+    expect(work).toEqual(workPayOfVersion(banded, gift));
+    expect(routeBandPence).toBe(1_000);
   });
 });

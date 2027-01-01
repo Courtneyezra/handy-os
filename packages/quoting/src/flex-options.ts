@@ -31,6 +31,7 @@ import {
   tierCapacityDiscounts,
   tierDiscountLabel,
   tierPremiumLabel,
+  vatWithin,
   type FlexChooser,
   type FlexConfig,
   type RouteBand,
@@ -38,6 +39,35 @@ import {
   type RouteBands,
   type TierPremium,
 } from '@handy-os/domain';
+
+/**
+ * A visit alone on a day must pay the handyman at least `floorPence`: his `payPence` for the work the
+ * customer keeps, by the quote's pay rule, plus the day's band net of the VAT inside it at `vatRateBps`.
+ */
+export interface LoneVisit {
+  payPence: number;
+  floorPence: number;
+  vatRateBps: number;
+}
+
+/**
+ * What a visit alone on a day adds to `bandPence` (the band and its time extras, VAT included) so the
+ * handyman keeps the floor: agreed pay credits the band net of its VAT, so the shortfall is grossed up.
+ */
+export function loneFloorBandPence(lone: LoneVisit): number {
+  const shortfall = lone.floorPence - lone.payPence;
+  if (shortfall <= 0) return 0;
+  const netOf = (gross: number) => gross - vatWithin(gross, lone.vatRateBps);
+  let gross = Math.max(shortfall, Math.ceil((shortfall * (10_000 + lone.vatRateBps)) / 10_000) - 2);
+  // The VAT inside a gross figure is rounded, so the least gross whose net reaches the shortfall is found by stepping up from just under the estimate.
+  while (netOf(gross) < shortfall) gross++;
+  return gross;
+}
+
+/** What a visit alone adds to `bandPence`: the floor's band less the band the day already has. */
+export function loneLiftPence(lone: LoneVisit, bandPence: number): number {
+  return Math.max(0, loneFloorBandPence(lone) - bandPence);
+}
 
 export interface FlexDay {
   date: string;
@@ -54,6 +84,8 @@ export interface FlexDay {
   evening?: boolean;
   /** Where the day packer is on: the handyman whose route this day's band was read from (HAO-876). */
   handyman?: string;
+  /** Set by the price writer while the lone-visit charge is on: what a visit alone on this day must pay him. */
+  lone?: LoneVisit;
 }
 
 /** The days each tier offers, as `suggest_slots` gave them. */
@@ -259,9 +291,21 @@ const ROUTE_BAND_KINDS: readonly RouteBandKind[] = ['nearby', 'worked', 'new_day
 /** A stored day's band, when it is one. */
 function bandOf(stored: unknown): RouteBand | undefined {
   if (!stored || typeof stored !== 'object') return undefined;
-  const { kind, pence } = stored as Partial<RouteBand>;
+  const { kind, pence, lonePence, loneFloorPence, loneDate } = stored as Partial<RouteBand>;
   return ROUTE_BAND_KINDS.includes(kind as RouteBandKind) && wholeAtLeastZero(pence)
-    ? { kind: kind as RouteBandKind, pence }
+    ? {
+        kind: kind as RouteBandKind,
+        pence,
+        ...(wholeAtLeastZero(lonePence) && lonePence > 0 ? { lonePence } : {}),
+        ...(wholeAtLeastZero(loneFloorPence) && loneFloorPence > 0 ? { loneFloorPence } : {}),
+        ...(loneDate &&
+        typeof loneDate.weekend === 'boolean' &&
+        typeof loneDate.evening === 'boolean' &&
+        Number.isInteger(loneDate.visits) &&
+        loneDate.visits > 0
+          ? { loneDate: { weekend: loneDate.weekend, evening: loneDate.evening, visits: loneDate.visits } }
+          : {}),
+      }
     : undefined;
 }
 
@@ -315,8 +359,8 @@ export function bandedDays(
   priced: Readonly<Record<string, RouteBand>> = {},
   visits = 1,
 ): FlexDay[] {
-  if (!bands) return days.map((d) => ({ ...d }));
-  return days.map((d) => {
+  if (!bands) return days.map(({ lone: _lone, ...d }) => ({ ...d }));
+  return days.map(({ lone, ...d }) => {
     const kept = priced[d.date] ?? d.band;
     if (kept) return { ...d, band: { ...kept } };
     if (d.addedDriveMinutes === undefined || d.jobsThatDay === undefined) return { ...d };
@@ -331,10 +375,18 @@ export function bandedDays(
       jobsThatDay: d.jobsThatDay,
       addedDriveMinutes: d.addedDriveMinutes,
     });
+    const floorBand = lone && d.jobsThatDay === 0 ? loneFloorBandPence(lone) : 0;
+    const lift = Math.max(0, floorBand - (band.pence + extraPence));
     return {
       ...d,
       routeReason: reasons.join('. '),
-      band: { ...band, pence: band.pence + extraPence },
+      band: {
+        ...band,
+        pence: band.pence + extraPence + lift,
+        ...(lift > 0 ? { lonePence: lift } : {}),
+        ...(floorBand > 0 ? { loneFloorPence: floorBand } : {}),
+        ...(floorBand > 0 ? { loneDate: { weekend, evening: Boolean(d.evening), visits } } : {}),
+      },
     };
   });
 }
@@ -657,12 +709,27 @@ export function assertCommercialEnvelope(
   }
 }
 
+/** What the accepted-choice check needs of a day the lone-visit floor was applied to; undefined on any other day. */
+export function loneEnvelopeOf(band: RouteBand | 'unpriced' | null | undefined) {
+  if (!band || band === 'unpriced' || !band.loneFloorPence) return undefined;
+  return {
+    floorBandPence: band.loneFloorPence,
+    ...(band.loneDate ?? { weekend: false, evening: false, visits: 1 }),
+  };
+}
+
 export function assertAcceptedCommercialEnvelope(
   pricing: unknown,
   accepted: readonly string[],
   proposedWorkPence: number,
   tier: FlexTier | null = null,
   bandKind?: RouteBandKind,
+  /**
+   * A day the lone-visit floor was applied to: the neutral price carries the floor too, as at draft time,
+   * so its band is the larger of its own (its own time extras for the date included, never the treatment's)
+   * and the floor's, and only experimental movement uses the caps.
+   */
+  lone?: { floorBandPence: number; weekend: boolean; evening: boolean; visits: number },
 ): void {
   const parsed = PricedWithBasis.safeParse(pricing);
   if (!parsed.success) return;
@@ -703,7 +770,11 @@ export function assertAcceptedCommercialEnvelope(
         new_day: 'newDayPence',
         new_day_far: 'farNewDayPence',
       } as const;
-      control += option.routeBands[key[bandKind]];
+      const neutralBand = option.routeBands[key[bandKind]];
+      const neutralExtra = lone
+        ? visitExtraPence(option.routeBands, { weekend: lone.weekend, evening: lone.evening }) * lone.visits
+        : 0;
+      control += lone ? Math.max(neutralBand + neutralExtra, lone.floorBandPence) : neutralBand;
     }
   }
   const bounds = commercialBounds(Math.max(0, baselineLabour), inputs.commercial!.profile);

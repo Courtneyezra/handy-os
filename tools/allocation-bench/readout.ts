@@ -17,7 +17,7 @@ export interface SettledReadout {
   /** The route band the checkout charged, as its own price record kept it (VAT inside). */
   routeBandPence: number;
   /** The customer's recorded choice of day, or null when the checkout kept none. */
-  choice: { day: string | null; band: string | null; bandPence: number } | null;
+  choice: { day: string | null; band: string | null; bandPence: number; lonePence: number } | null;
 }
 
 export interface AgreedReadout {
@@ -70,8 +70,18 @@ async function settledOf(
     );
   const choice = recorded
     ? (() => {
-        const payload = recorded.payload as { day: string | null; band: string | null; bandPence: number };
-        return { day: payload.day, band: payload.band, bandPence: payload.bandPence };
+        const payload = recorded.payload as {
+          day: string | null;
+          band: string | null;
+          bandPence: number;
+          lonePence?: number;
+        };
+        return {
+          day: payload.day,
+          band: payload.band,
+          bandPence: payload.bandPence,
+          lonePence: payload.lonePence ?? 0,
+        };
       })()
     : null;
   return {

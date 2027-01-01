@@ -566,7 +566,13 @@ function preparedChecks(
 ): PreparedEconomics {
   let terms = { ...requestedTerms };
   const discountLimits: PreparedEconomics['discountLimits'] = [];
-  const at = (total: number, option: PaymentOption, routePence = 0, basis: 'labour' | 'total' = 'labour') => {
+  const at = (
+    total: number,
+    option: PaymentOption,
+    routePence = 0,
+    basis: 'labour' | 'total' = 'labour',
+    report = true,
+  ) => {
     const result = contributionBasis(context, {
       costLines: lines,
       chargedLines: chargedAtTotal(economicsLinesAtTotal(lines, total, basis), total + routePence),
@@ -574,7 +580,7 @@ function preparedChecks(
       paymentOption: option,
       routePayPence: routePayForEconomics(lines, routePence),
     });
-    onCheck(result);
+    if (report) onCheck(result);
     return result;
   };
   const total = lines.reduce(
@@ -594,6 +600,25 @@ function preparedChecks(
   }
   const outcomes: ContributionBasis[] = [base, at(total, 'pay_in_full')];
   for (const tier of options?.tiers ?? []) {
+    // A day the lone-visit charge lifted that would break the contribution floor is left off, never
+    // offered without the charge: its price is the one the floor was set on. Other days fail the quote as before.
+    const offered = tier.days.filter(
+      (day) =>
+        !day.band?.lonePence ||
+        (['deposit_then_balance', 'pay_in_full'] as const).every(
+          (option) =>
+            at(tier.totalPence, option, day.band!.pence, tier.discountBasis ?? 'total', false).passed,
+        ),
+    );
+    if (offered.length < tier.days.length) {
+      const kept = new Set(offered);
+      for (const day of tier.days)
+        if (!kept.has(day)) {
+          delete tier.pricedBands?.[day.date];
+          delete tier.pricedHandymen?.[day.date];
+        }
+      tier.days = offered;
+    }
     const bands = tier.routeBands
       ? [...new Set([0, ...tier.days.flatMap((day) => (day.band ? [day.band.pence] : []))])]
       : [0];

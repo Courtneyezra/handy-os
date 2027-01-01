@@ -278,6 +278,47 @@ describe('commercial composition with the neutral date and extras comparator', (
     expect(() =>
       assertAcceptedCommercialEnvelope(pricing, ['small'], 10200, 'pick_a_day', 'new_day_far'),
     ).not.toThrow();
+    // A lone-visit charge is a fixed charge the neutral price carries too: a £60 empty-day band on the
+    // £72 job is not experimental movement, though it is £30 over the standard £30 band. Only movement
+    // beyond it uses the caps.
+    expect(() =>
+      assertAcceptedCommercialEnvelope(pricing, ['small'], 13200, 'pick_a_day', 'new_day_far'),
+    ).toThrow('combined envelope');
+    expect(() =>
+      assertAcceptedCommercialEnvelope(pricing, ['small'], 13200, 'pick_a_day', 'new_day_far', {
+        floorBandPence: 6000,
+        weekend: false,
+        evening: false,
+        visits: 1,
+      }),
+    ).not.toThrow();
+    expect(() =>
+      assertAcceptedCommercialEnvelope(pricing, ['small'], 14200, 'pick_a_day', 'new_day_far', {
+        floorBandPence: 6000,
+        weekend: false,
+        evening: false,
+        visits: 1,
+      }),
+    ).toThrow('combined envelope');
+    // The floor lifts the treatment's band, never the neutral price's time extras: a weekend's £20 inside
+    // a £35 floor band still counts in full, so a £50 weekend date priced at the neutral figure moves
+    // nothing, and the same £50 over a floor band with no extras is £15 of movement.
+    expect(() =>
+      assertAcceptedCommercialEnvelope(pricing, ['small'], 12200, 'pick_a_day', 'new_day_far', {
+        floorBandPence: 3500,
+        weekend: true,
+        evening: false,
+        visits: 1,
+      }),
+    ).not.toThrow();
+    expect(() =>
+      assertAcceptedCommercialEnvelope(pricing, ['small'], 12200, 'pick_a_day', 'new_day_far', {
+        floorBandPence: 3500,
+        weekend: false,
+        evening: false,
+        visits: 1,
+      }),
+    ).toThrow('combined envelope');
     const extras = {
       factorBasis: { ...basis, inputs: { ...basis.inputs, commercial: { ...snap, demand: null } } },
     };

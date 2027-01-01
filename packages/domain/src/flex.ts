@@ -107,6 +107,12 @@ export type RouteBandKind = 'nearby' | 'worked' | 'new_day' | 'new_day_far';
 export interface RouteBand {
   kind: RouteBandKind;
   pence: number;
+  /** What a visit alone on the day adds to reach the pay floor, already inside `pence`; absent when nothing was added. */
+  lonePence?: number;
+  /** On a day the lone-visit floor was applied to: the least gross band, time extras included, that reaches it, whether or not anything was added. */
+  loneFloorPence?: number;
+  /** On the same days: what kind of date it is, so a neutral price adds its own time extras for it, never this price's. */
+  loneDate?: { weekend: boolean; evening: boolean; visits: number };
 }
 
 /**

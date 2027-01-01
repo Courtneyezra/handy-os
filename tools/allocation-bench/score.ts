@@ -59,6 +59,8 @@ export interface DayChanges {
   extraWindowsBroken: number;
   extraRetimed: number;
   routeBandsPence: number;
+  /** The lone-visit charge inside the bands customers paid, read from each paid checkout's own date choice. */
+  loneChargesPence: number;
   flexibleSavingsPence: number;
   /** Visits that ended well before the diary said, in the world; whether or not anyone used the time. */
   earlyFinishes: number;
@@ -109,6 +111,7 @@ export const noChanges = (): DayChanges => ({
   extraWindowsBroken: 0,
   extraRetimed: 0,
   routeBandsPence: 0,
+  loneChargesPence: 0,
   flexibleSavingsPence: 0,
   earlyFinishes: 0,
   gapsOffered: 0,
@@ -172,6 +175,7 @@ export interface Scores {
   daysUnderAim: number;
   loneVisits: number;
   loneVisitPremiumPounds: number;
+  loneChargesPounds: number;
   movedAfterSickness: number;
   movedByCustomer: number;
   handedBackLate: number;
@@ -330,6 +334,7 @@ export function score(outcome: Outcome, period: { start: string; weeks: number }
     daysToExtraVisit: round(mean(changes.extraWaitDays)),
     extraLaterRetimed: changes.extraRetimed,
     routeBandsPounds: round(changes.routeBandsPence / 100)!,
+    loneChargesPounds: round(changes.loneChargesPence / 100)!,
     flexibleSavingsPounds: round(changes.flexibleSavingsPence / 100)!,
     jobsOnQuietDaysShare: jobsDriven
       ? Math.round((10_000 * new Set(lone.flat().map((visit) => visit.jobIndex)).size) / jobsDriven) / 10_000

@@ -1363,6 +1363,7 @@ export async function playMonth(input: {
       extras: await extraVisitsOfJob(scope, jobId),
     }));
     outcome.readouts[job.index] = money;
+    changes.loneChargesPence += money.settled?.choice?.lonePence ?? 0;
     // The live agreed pay holds the route band the booking charged, net of its VAT, and the gift.
     const agreed = money.agreed;
     if (!agreed) {

@@ -313,3 +313,42 @@ describe('final quote economics', () => {
     );
   });
 });
+
+// Intent: HAO-1908 Part pick-a-day-charge, acceptance 6: a day the lone-visit charge lifted that would break
+// the contribution floor is left off, never offered without the charge; a day with no charge still fails the quote.
+describe('a lone-visit charge that breaks the contribution floor', () => {
+  const day = (date: string, band: { kind: 'new_day'; pence: number; lonePence?: number }) => ({
+    date,
+    routeReason: 'Empty',
+    jobsThatDay: 0,
+    addedDriveMinutes: 20,
+    band,
+  });
+  const offered = (days: ReturnType<typeof day>[]) =>
+    flexOptionsFor(
+      DEFAULT_FLEX_CONFIG,
+      { finalPricePence: 10_000, totalMaterialsWithMarginPence: 0 },
+      30,
+      { pick_a_day: days },
+      'labour',
+    );
+  const pickADay = (options: ReturnType<typeof offered> | null) =>
+    options!.tiers.find((tier) => tier.tier === 'pick_a_day')!;
+
+  it('drops the charged day that fails and keeps the one that passes', async () => {
+    const options = offered([
+      day('2027-03-01', { kind: 'new_day', pence: 3000, lonePence: 1000 }),
+      day('2027-03-02', { kind: 'new_day', pence: 60_000, lonePence: 58_000 }),
+    ]);
+    const result = await prepareEconomics(context, lines, options, paymentTermsOf(30, 5), false);
+    expect(result.outcomes.every((basis) => basis.passed)).toBe(true);
+    expect(pickADay(options).days.map((d) => d.date)).toEqual(['2027-03-01']);
+  });
+
+  it('still fails the quote for a band that breaks the floor with no charge in it', async () => {
+    const options = offered([day('2027-03-01', { kind: 'new_day', pence: 60_000 })]);
+    const result = await prepareEconomics(context, lines, options, paymentTermsOf(30, 5), false);
+    expect(result.outcomes.some((basis) => !basis.passed)).toBe(true);
+    expect(pickADay(options).days).toHaveLength(1);
+  });
+});

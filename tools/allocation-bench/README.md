@@ -106,3 +106,5 @@ A redrafted short job can hit the existing route-band contribution-floor failure
 flexible-day refresh; HAO-1282 owns the fix. The bench records the failure in `flexRefreshFailures` and prints
 the problem rather than hiding it or changing the price. Other unexpected playback problems stop
 the run without writing a scorecard. Treat an increase in this failure as a regression.
+
+The `full_days_lone_charge` variant is `full_days` with `routing.lone_visit_charge` on, so the two differ in that switch alone. `loneChargesPounds` counts the charge from each paid checkout's own `quote.date_route_chosen` event (`lonePence`), read through the money readout; `lone-charge-cases.test.ts` plays the listed cases.

@@ -230,6 +230,7 @@ import {
   type FlexDays,
   type FlexOptions,
 } from './flex-options';
+import { loneVisitForDraft, loneVisitForVersion, withLoneVisit } from './lone-visit';
 import {
   loadEmergencyRate,
   loadEveningFeePence,
@@ -600,15 +601,19 @@ async function writeQuoteFlexDays(
         was?.[day.date] ? { ...day, handyman: was[day.date] } : day,
       );
     }
-    const days = retainInherited
-      ? filtered
-      : await fittingFlexDays(
-          scope,
-          pinned,
-          input.pricedFor,
-          await diaryMinutes(scope, input.minutes, [...version.lines, ...version.alternatives]),
-          now,
-        );
+    const lone = await loneVisitForVersion(scope, version);
+    const days = withLoneVisit(
+      retainInherited
+        ? filtered
+        : await fittingFlexDays(
+            scope,
+            pinned,
+            input.pricedFor,
+            await diaryMinutes(scope, input.minutes, [...version.lines, ...version.alternatives]),
+            now,
+          ),
+      lone,
+    );
     const tiers = flexConfigForPricing(await loadFlexConfig(scope), version.pricing);
     const stored = flexOptionsOf(version.flexOptions) ? (version.flexOptions as FlexOptions) : null;
     const held = flexOptionsOf(stored);
@@ -1060,13 +1065,44 @@ async function writeVersion(scope: BusinessScope, v: VersionToWrite): Promise<vo
       payload: { versionId: v.id },
       dedupeKey: `quote.refresh_flex:${v.id}`,
     });
+  const keptLines = v.lines.filter(
+    ({ facts }) =>
+      !v.preservedLines?.some((old) => old.lineKey === facts.lineKey && old.status === 'declined'),
+  );
+  const vatRateOf = (lineKey: string) =>
+    v.preservedLines?.find((line) => line.lineKey === lineKey)?.vatRateBps ?? v.vatRateBps;
+  const economicLines = keptLines.map(({ priced, facts }): EconomicsLine => ({
+    category: priced.category,
+    minutes: facts.minutes,
+    allowanceMinutes: facts.allowanceMinutes,
+    labourPence: priced.guardedPricePence,
+    materialsPence: priced.materialsWithMarginPence,
+    adjustmentPence: priced.adjustmentPence,
+    materials: priced.materials,
+    flags: facts.flags,
+    vatRateBps: vatRateOf(facts.lineKey),
+  }));
+  const lone = await loneVisitForDraft(
+    scope,
+    v.pricing,
+    v.handymanLabourSharePercent ?? settings.handymanLabourSharePercent,
+    keptLines.map(({ priced, facts }) => ({
+      lineKey: facts.lineKey,
+      category: priced.category,
+      labourPence: priced.guardedPricePence,
+      vatRateBps: vatRateOf(facts.lineKey),
+      minutes: facts.minutes,
+      allowanceMinutes: facts.allowanceMinutes,
+    })),
+  );
+  const loneDays = flexDays ? withLoneVisit(flexDays, lone) : flexDays;
   const tiers = flexConfigForPricing(await loadFlexConfig(scope), v.pricing);
   let flexOptions = flexDays
     ? flexOptionsFor(
         tiers.config,
         totals,
         settings.depositPercent,
-        flexDays,
+        loneDays!,
         flexDiscountBasisOf(base?.flexOptions),
       )
     : null;
@@ -1087,7 +1123,7 @@ async function writeVersion(scope: BusinessScope, v: VersionToWrite): Promise<vo
       flexOptions,
       await loadFlexConfig(scope),
       settings.depositPercent,
-      flexDays ?? {},
+      loneDays ?? {},
     );
   const basis = PricingRecord.parse(v.pricing).factorBasis as PriceFactorBasis | undefined;
   const orderedPricing = basis
@@ -1096,25 +1132,6 @@ async function writeVersion(scope: BusinessScope, v: VersionToWrite): Promise<vo
         lineOrder: v.lines.map((line) => line.facts.lineKey),
       })
     : v.pricing;
-  const economicLines = v.lines
-    .map(({ priced, facts }): EconomicsLine => ({
-      category: priced.category,
-      minutes: facts.minutes,
-      allowanceMinutes: facts.allowanceMinutes,
-      labourPence: priced.guardedPricePence,
-      materialsPence: priced.materialsWithMarginPence,
-      adjustmentPence: priced.adjustmentPence,
-      materials: priced.materials,
-      flags: facts.flags,
-      vatRateBps:
-        v.preservedLines?.find((line) => line.lineKey === facts.lineKey)?.vatRateBps ?? v.vatRateBps,
-    }))
-    .filter(
-      (_, i) =>
-        !v.preservedLines?.some(
-          (old) => old.lineKey === v.lines[i]!.facts.lineKey && old.status === 'declined',
-        ),
-    );
   let economics: PreparedEconomics | null = null;
   try {
     const context = await loadEconomicsContext(
@@ -6637,6 +6654,7 @@ export async function recordDateRouteChoice(
         band: band.kind,
         bandPence: band.pence,
         vatPence: vatWithin(band.pence, vatRateBps),
+        ...(band.lonePence ? { lonePence: band.lonePence } : {}),
       };
     }
   }
@@ -6684,6 +6702,7 @@ export async function recordDateRouteChoice(
         band: chosen?.band ?? null,
         bandPence: chosen?.bandPence ?? 0,
         vatPence: chosen?.vatPence ?? 0,
+        ...(chosen?.lonePence ? { lonePence: chosen.lonePence } : {}),
         ...(evening ? { eveningPence: evening.feePence } : {}),
       },
       idempotencyKey: `quote.date_route_chosen:${version.id}:${input.checkoutKey}`,

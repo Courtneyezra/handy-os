@@ -7,7 +7,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { partyActor, systemActor } from '@handy-os/contracts';
-import { appendEvent, schema, withBusiness } from '@handy-os/db';
+import { appendEvent, schema, withBusiness, writeSetting } from '@handy-os/db';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -26,7 +26,7 @@ import {
   type FlexDays,
   type FlexOptions,
 } from './flex-options';
-import { dateRouteChosenOf, payOf } from './pay';
+import { dateRouteChosenOf, dateRoutePayPence, payOf, workPayOfVersion } from './pay';
 import {
   decideQuoteLines,
   draftAgentQuote,
@@ -34,6 +34,12 @@ import {
   recordDateRouteChoice,
   renewQuoteFlexDays,
 } from './price-writer';
+import {
+  DEFAULT_LONE_VISIT_FLOOR_PENCE,
+  LONE_VISIT_SETTING_KEYS,
+  LoneVisitSettingError,
+  setLoneVisitSetting,
+} from './lone-visit';
 import { DEFAULT_FLEX_CONFIG } from './quote-agent-settings';
 import { loadQuoteVersion } from './quotes';
 
@@ -364,5 +370,111 @@ describe("the price writer and Pick a Day's route bands", () => {
         ),
     );
     expect(events.map((e) => (e.payload as { bandPence: number }).bandPence)).toEqual([2000, 0, 0, 0]);
+  });
+});
+
+// Intent: HAO-876 Part 2 (the captain's answer: charge), switched off by default: with the charge on and the
+// packer on, a Pick a Day date he has no other work on is priced so his work pay (labour and gift, never a
+// receipt or the band) plus the band, net of its VAT, reaches £75; with either off nothing moves.
+describe('the lone-visit charge on a stored quote', () => {
+  const switchTo = (on: boolean) =>
+    withBusiness(t.db, business, (scope) =>
+      setLoneVisitSetting(scope, LONE_VISIT_SETTING_KEYS.charge, on, TEST),
+    );
+  const packerIs = (strategy: string) =>
+    withBusiness(t.db, business, (scope) =>
+      writeSetting(scope, { key: 'allocation.strategy', value: strategy, by: TEST }),
+    );
+  const bandOf = async (versionId: string, date: string) =>
+    (await pickADay(versionId)).days.find((d) => d.date === date)?.band;
+  const book = async (versionId: string, date: string, chargedPence: number) => {
+    const customer = partyActor(business.parties.customer);
+    await withBusiness(t.db, business, async (scope) => {
+      await decideQuoteLines(scope, { versionId, declined: [], by: customer });
+      await recordDateRouteChoice(scope, {
+        versionId,
+        day: date,
+        chargedPence,
+        checkoutKey: `lone:${versionId}`,
+        by: customer,
+      });
+    });
+    return load(versionId);
+  };
+  afterAll(async () => {
+    await switchTo(false);
+    await packerIs('as_built');
+  });
+
+  it('refuses a floor that is not a whole number of pence in range, and a switch that is not a boolean', async () => {
+    const set = (key: Parameters<typeof setLoneVisitSetting>[1], value: unknown) =>
+      withBusiness(t.db, business, (scope) => setLoneVisitSetting(scope, key, value, TEST));
+    for (const bad of [7500.5, -1, 50_001, '7500'])
+      await expect(set(LONE_VISIT_SETTING_KEYS.floorPence, bad)).rejects.toThrow(LoneVisitSettingError);
+    await expect(set(LONE_VISIT_SETTING_KEYS.charge, 'yes')).rejects.toThrow(LoneVisitSettingError);
+    await expect(set(LONE_VISIT_SETTING_KEYS.floorPence, 5000)).resolves.toEqual({ changed: true });
+    await set(LONE_VISIT_SETTING_KEYS.floorPence, DEFAULT_LONE_VISIT_FLOOR_PENCE);
+  });
+
+  it('charges nothing extra while it is off', async () => {
+    await switchTo(false);
+    const { versionId } = await drafted({ pick_a_day: [day(DAYS[2]!, 0, 12)] });
+    expect(await bandOf(versionId, DAYS[2]!)).toEqual({ kind: 'new_day', pence: 2000 });
+  });
+
+  it('charges nothing while the packer is off, whatever the switch says', async () => {
+    await switchTo(true);
+    await packerIs('as_built');
+    const { versionId } = await drafted({ pick_a_day: [day(DAYS[2]!, 0, 12)] });
+    expect(await bandOf(versionId, DAYS[2]!)).toEqual({ kind: 'new_day', pence: 2000 });
+  });
+
+  it('lifts an empty day so his pay for the work and the band net of VAT reach £75, and leaves worked days alone', async () => {
+    await switchTo(true);
+    await packerIs('full_days');
+    const { versionId } = await drafted({
+      pick_a_day: [day(DAYS[0]!, 2, 4), day(DAYS[1]!, 1, 18), day(DAYS[2]!, 0, 12)],
+    });
+    expect(await bandOf(versionId, DAYS[0]!)).toEqual({ kind: 'nearby', pence: 0 });
+    expect(await bandOf(versionId, DAYS[1]!)).toEqual({ kind: 'worked', pence: 1000 });
+    const lone = (await bandOf(versionId, DAYS[2]!))!;
+    expect(lone.kind).toBe('new_day');
+    expect(lone.lonePence).toBeGreaterThan(0);
+    // What he is owed once the customer books that day: the pay sign-off reads.
+    const booked = await book(versionId, DAYS[2]!, lone.pence);
+    const work = workPayOfVersion(booked)!;
+    expect(work.labourPence + dateRoutePayPence(booked.pricing) + work.giftPence).toBe(7500);
+  });
+
+  it('keeps the price of a date shown before the switch went on', async () => {
+    await switchTo(false);
+    await packerIs('full_days');
+    const { versionId } = await drafted({ pick_a_day: [day(DAYS[2]!, 0, 12)] });
+    await switchTo(true);
+    expect(await renew(versionId, [day(DAYS[2]!, 0, 12), day(DAYS[3]!, 0, 12)])).toBe(true);
+    expect(await bandOf(versionId, DAYS[2]!)).toEqual({ kind: 'new_day', pence: 2000 });
+    expect((await bandOf(versionId, DAYS[3]!))?.lonePence).toBeGreaterThan(0);
+  });
+
+  // Intent: HAO-1908 Part pick-a-day-charge, acceptance 6: a charged day under the contribution floor is
+  // left off and the refresh still writes the others.
+  it('leaves off an empty day whose charge breaks the contribution floor, and the refresh does not fail', async () => {
+    await switchTo(false);
+    await packerIs('full_days');
+    const { versionId } = await drafted({ pick_a_day: [day(DAYS[0]!, 2, 4)] });
+    await switchTo(true);
+    await withBusiness(t.db, business, (scope) =>
+      setLoneVisitSetting(scope, LONE_VISIT_SETTING_KEYS.floorPence, 50_000, TEST),
+    );
+    try {
+      expect(await renew(versionId, [day(DAYS[0]!, 2, 4), day(DAYS[3]!, 0, 12)])).toBe(true);
+      const offered = (await pickADay(versionId)).days.map((d) => d.date);
+      expect(offered).toContain(DAYS[0]!);
+      expect(offered).not.toContain(DAYS[3]!);
+    } finally {
+      await withBusiness(t.db, business, (scope) =>
+        setLoneVisitSetting(scope, LONE_VISIT_SETTING_KEYS.floorPence, DEFAULT_LONE_VISIT_FLOOR_PENCE, TEST),
+      );
+    }
   });
 });
