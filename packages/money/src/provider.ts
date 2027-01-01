@@ -280,8 +280,8 @@ export interface FakePaymentProvider extends PaymentProvider {
   cardPageWebhookFor(reference: string, secret: string, at?: Date): { rawBody: string; signature: string };
   /** Decline every later charge of saved cards with this reason, or take them again with null. */
   declineCards(reason: CardDeclineReason | null): void;
-  /** Every charge of a saved card that took money, in order. */
-  cardCharges(): { reference: string; about: SavedCardAbout; amountPence: number }[];
+  /** Every charge of a saved card that took money, in order, with the card's customer. */
+  cardCharges(): { reference: string; about: SavedCardAbout; amountPence: number; customerRef: string }[];
   /** Every refund of a saved card's charge, or of a card page's payment, that went back, in order. */
   cardRefunds(): { reference: string; amountPence: number }[];
   /** The customer pays. Refused after the payment's expiry, as a real provider refuses it. */
@@ -423,7 +423,13 @@ export function createFakePaymentProvider(
     string,
     CardPageOutcome & { amountPence: number; customerRef: string | null; expiresAt: Date }
   >();
-  const charges: { reference: string; about: SavedCardAbout; amountPence: number; at: Date }[] = [];
+  const charges: {
+    reference: string;
+    about: SavedCardAbout;
+    amountPence: number;
+    customerRef: string;
+    at: Date;
+  }[] = [];
   /** What `cards.refund` gave back: the charge's reference, not the refund's own. */
   const cardRefunds: { reference: string; amountPence: number }[] = [];
   let cardsDecline: CardDeclineReason | null = null;
@@ -490,7 +496,13 @@ export function createFakePaymentProvider(
       if (cardsDecline) return { status: 'declined', reference: null, reason: cardsDecline };
       const reference = `fake_card_pay_${++sequence}`;
       const at = now();
-      charges.push({ reference, about: request.about, amountPence: amount(request.amountPence), at });
+      charges.push({
+        reference,
+        about: request.about,
+        amountPence: amount(request.amountPence),
+        customerRef: request.card.customerRef,
+        at,
+      });
       payments.set(reference, {
         reference,
         status: 'succeeded',
@@ -545,6 +557,7 @@ export function createFakePaymentProvider(
           reference: paid,
           about: { planId: page.planId, chargeId: page.chargeId! },
           amountPence: page.amountPence,
+          customerRef: page.card.customerRef,
           at,
         });
       }
@@ -565,7 +578,12 @@ export function createFakePaymentProvider(
       cardsDecline = reason;
     },
     cardCharges: () =>
-      charges.map(({ reference, about, amountPence }) => ({ reference, about, amountPence })),
+      charges.map(({ reference, about, amountPence, customerRef }) => ({
+        reference,
+        about,
+        amountPence,
+        customerRef,
+      })),
     cardRefunds: () => cardRefunds.map((refund) => ({ ...refund })),
     ...(options.walletPublishableKey
       ? {

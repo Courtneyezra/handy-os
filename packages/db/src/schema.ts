@@ -338,6 +338,10 @@ export const roleAssignments = pgTable(
     partyId: uuid('party_id').notNull(),
     /** Never defaulted: a row exists only because someone granted the role. */
     role: text('role', { enum: ROLES }).notNull(),
+    /**
+     * Read by nothing: scoped rights live in `access_grants`. Kept while a build that still writes it can
+     * run beside this one, in a deploy or after a rollback; a later migration drops it.
+     */
     scopes: jsonb('scopes').notNull().default({}),
     grantedBy: text('granted_by').notNull(),
     grantedAt: at('granted_at').notNull().defaultNow(),
@@ -4974,6 +4978,48 @@ export const effectIntents = pgTable(
       sql`(${t.kind} = 'message') = (${t.amountPence} is null) and (${t.amountPence} is null or ${t.amountPence} > 0)`,
     ),
     check('effect_intents_state_submissions_check', sql`(${t.state} = 'intent') = (${t.submissions} = 0)`),
+  ],
+);
+
+/**
+ * A scoped grant: one holder may do named operations on named records for a window (`grantScoped`,
+ * packages/identity/src/grants.ts, its only writer). Never a role: `can` reads a scoped request from
+ * these rows alone. A revoked grant stays as history, one version higher.
+ */
+export const accessGrants = pgTable(
+  'access_grants',
+  {
+    id: id(),
+    businessId: businessId(),
+    holderPartyId: uuid('holder_party_id').notNull(),
+    /** The ids of the records it covers; never empty, never a wildcard. */
+    subjects: jsonb('subjects').$type<string[]>().notNull(),
+    operations: jsonb('operations').$type<string[]>().notNull(),
+    version: integer('version').notNull().default(1),
+    validFrom: at('valid_from').notNull(),
+    /** Null for a grant that holds until it is revoked. */
+    validUntil: at('valid_until'),
+    /** Words that say what the grant is for. Read by people; `can` does not interpret them. */
+    scope: text('scope'),
+    grantedBy: text('granted_by').notNull(),
+    revokedAt: at('revoked_at'),
+    revokedBy: text('revoked_by'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within('access_grants_holder_fk', [t.businessId, t.holderPartyId], [parties.businessId, parties.id]),
+    index('access_grants_holder_idx').on(t.businessId, t.holderPartyId),
+    isActor('access_grants_granted_by_check', t.grantedBy),
+    isActor('access_grants_revoked_by_check', t.revokedBy),
+    check(
+      'access_grants_shape_check',
+      sql`jsonb_typeof(${t.subjects}) = 'array' and jsonb_array_length(${t.subjects}) >= 1 and jsonb_typeof(${t.operations}) = 'array' and jsonb_array_length(${t.operations}) >= 1 and ${t.version} >= 1`,
+    ),
+    check(
+      'access_grants_window_check',
+      sql`(${t.validUntil} is null or ${t.validUntil} > ${t.validFrom}) and (${t.revokedAt} is null) = (${t.revokedBy} is null)`,
+    ),
   ],
 );
 
