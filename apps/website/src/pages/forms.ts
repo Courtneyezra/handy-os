@@ -23,7 +23,7 @@ export function enquiryForm(): string {
   return `<form class="enquiry" id="quote" data-handy-form data-kind="enquiry" aria-label="Tell us about the job" novalidate>
 <h2>Tell us about the job</h2>
 ${field('What needs doing?', '<textarea name="message" rows="4" maxlength="4000" required></textarea>')}
-<div class="form-grid">
+<div class="form-grid" style="align-items:start">
 ${field('Postcode', '<input name="postcode" autocomplete="postal-code" maxlength="12">')}
 ${field('Your name', '<input name="name" autocomplete="name" maxlength="120">')}
 <div>
