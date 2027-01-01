@@ -590,6 +590,17 @@ it('keeps a stop that comes with the refusal of reminders, which the stop alread
   expect((await consents(source.partyId)).map((row) => row.scope).sort()).toEqual(['all']);
 });
 
+// HAO-1956 review: one sentence with a refusal and an erasure request is read, never taken for the refusal alone.
+it('reads a refusal and an erasure request in one sentence by the model', async () => {
+  const source = await inbound('whatsapp', 'Please stop sending reminders and delete my data');
+  const client = clientFor('none', 1);
+  await run(client, { caseRouter: true });
+  expect(
+    client.calls.some((call) => call.system === COMMUNICATION_SYSTEM && call.user.includes('delete my data')),
+  ).toBe(true);
+  expect((await consents(source.partyId)).map((row) => row.scope)).toEqual(['marketing']);
+});
+
 it('reads a refusal that sits inside other words by the model as ever, and still keeps the refusal', async () => {
   const source = await inbound('whatsapp', 'Thanks for the quote. No reminders please. Can you do Friday?');
   const client = clientFor('none', 1);

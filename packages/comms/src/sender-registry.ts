@@ -229,6 +229,8 @@ export const SENDER_REGISTRY = {
     purpose: 'service_reply',
     kind: 'operational',
     respectsEveryOptOut: true,
+    // Money owed is a service message: a refusal of quote reminders never bars it, a broader stop does.
+    passesReminderRefusal: true,
   },
   'system.lead_followup': {
     what: 'follow-ups the business chooses to start on an enquiry that went quiet',

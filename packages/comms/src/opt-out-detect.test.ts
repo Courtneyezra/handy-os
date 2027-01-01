@@ -287,6 +287,10 @@ describe('a refusal of reminders', () => {
     ],
     [{ subject: 'Re: Your quote', body: 'No reminders please.\n\nSam Jones' }, 'mixed'],
     [{ subject: 'Re: Your quote', body: 'Thanks, I will book on Friday' }, null],
+    // HAO-1956 review: another instruction in the same sentence is still read.
+    [{ body: 'Please stop sending reminders and delete my data' }, 'mixed'],
+    [{ body: 'Stop the reminders and never call me' }, 'mixed'],
+    [{ body: 'Stop the reminders, please' }, 'standalone'],
   ] as const)('reads %j as %s', (message, expected) => {
     expect(reminderRefusalIn(message)).toBe(expected);
   });
