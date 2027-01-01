@@ -240,6 +240,10 @@ test('customer and handyman: quote, deposit, visit, extra work, photos, receipt,
   await bookedScreen.getByRole('button', { name: 'See my booking' }).tap();
   await expect(page.getByRole('region', { name: 'Your booking' })).toBeVisible();
   await person(page, 'visit');
+  // The visit falls today, so HandyCam treats it as today's job.
+  expect(await request.post('/__e2e/book-today').then((response) => response.json())).toEqual({
+    day: '2026-10-07',
+  });
   await page.goto('/day');
   await expect(page.getByRole('heading', { name: /^(Today|Your next day)$/ }).first()).toBeVisible();
   await shot(page, info, '04-handyman-day');
@@ -266,11 +270,17 @@ test('customer and handyman: quote, deposit, visit, extra work, photos, receipt,
   await page.getByRole('button', { name: "I'm here" }).tap();
   await shot(page, info, '06-handyman-arrived');
   await page.evaluate(STAND_IN_CAMERA);
-  await page.getByText('Extra or changed work', { exact: true }).tap();
-  await page.getByRole('button', { name: 'Record video' }).tap();
+  // HandyCam's button is on every handyman screen. He is on site at this job, so Amend job skips the
+  // list and opens the camera at once, already recording; his find goes to the job's page.
+  await page.getByRole('button', { name: 'HandyCam' }).tap();
+  await shot(page, info, '06b-handycam-menu');
+  await page.getByRole('menuitem', { name: 'Amend job' }).tap();
+  await expect(page.getByLabel('Camera preview')).toBeVisible();
+  await shot(page, info, '06c-handycam-camera');
   await page.getByRole('button', { name: 'Stop recording' }).tap();
   await expect(page.getByText('Video added', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Get the price' }).tap();
+  await expect(page).toHaveURL(`/jobs/${fixture.quote.jobId}`);
   await expect(page.getByText('Handy is pricing it', { exact: true })).toBeVisible();
   const door = () => request.post('/__e2e/extra/price').then((response) => response.json());
   expect(await door()).toEqual({ standings: ['asking'] });

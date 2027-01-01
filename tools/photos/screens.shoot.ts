@@ -96,7 +96,11 @@ async function shoot(browser: Browser, info: TestInfo, shot: Shot, fixture: Fixt
     for (const words of BROKEN)
       if (await page.getByText(words).count()) throw new Error(`${shot.name}: the screen says "${words}"`);
     for (const name of shot.press ?? [])
-      await page.getByRole('button', { name, exact: true }).first().click();
+      await page
+        .getByRole('button', { name, exact: true })
+        .or(page.getByRole('menuitem', { name, exact: true }))
+        .first()
+        .click();
     for (const words of shot.open ?? []) await page.locator('summary', { hasText: words }).first().click();
     if (shot.tall) {
       const { width, height } = page.viewportSize()!;

@@ -23,7 +23,8 @@ const CAMERA: MediaStreamConstraints = {
 };
 
 const PROBLEMS = {
-  refused: 'The camera or microphone is blocked. Allow both for this site, then record again.',
+  refused:
+    'The camera or microphone is blocked. Open your phone\u2019s Settings and allow both for this site: on an iPhone, Settings, Safari, Camera and Microphone, or Settings, Handy if it is on your Home Screen; on Android, the lock beside the address, Permissions. Then record again.',
   unsupported: 'This browser cannot record video. Open this page in Safari or Chrome.',
   failed: 'The video could not be recorded. Try again.',
 } as const;
@@ -35,6 +36,7 @@ export function VideoRecorder({
   describedBy,
   busy,
   maxSeconds = FOUND_WORK_VIDEO_MAX_SECONDS,
+  autoStart = false,
   onStart,
   onEnd,
 }: {
@@ -44,6 +46,8 @@ export function VideoRecorder({
   busy: boolean;
   /** The longest clip; the recording stops itself there. */
   maxSeconds?: number;
+  /** Opens the camera and records as the page opens: HandyCam is the tap that asked for it. */
+  autoStart?: boolean;
   onStart: () => void;
   /** The clip, or null when nothing was recorded. */
   onEnd: (video: File | null) => void;
@@ -72,6 +76,15 @@ export function VideoRecorder({
       stop();
       release(held.stream);
     };
+  }, []);
+
+  const autoStarted = useRef(false);
+  useEffect(() => {
+    // A ref, not the effect's run: development mounts an effect twice and would open two cameras.
+    if (autoStart && !autoStarted.current) {
+      autoStarted.current = true;
+      void record();
+    }
   }, []);
 
   useEffect(() => () => void (clip && URL.revokeObjectURL(clip)), [clip]);
