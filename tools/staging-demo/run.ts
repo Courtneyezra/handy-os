@@ -61,10 +61,9 @@ const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', '
 export const demoLoopName = (now: Date): string =>
   `Demo loop ${now.getUTCDate()} ${MONTHS[now.getUTCMonth()]} ${now.getUTCFullYear()}`;
 
-/**
- * Why this run must not start, or null. It starts only on staging with Stripe in test mode, and
- * only while the switch is on.
- */
+export const demoEnabled = (env: Record<string, string | undefined>): boolean =>
+  env.STAGING_DEMO_LOOP?.trim() === 'on';
+
 export function refusalFor(env: Record<string, string | undefined>): string | null {
   const host = env.HANDY_HOST?.trim();
   if (host !== 'staging')
@@ -77,8 +76,7 @@ export function refusalFor(env: Record<string, string | undefined>): string | nu
   const key = env.STRIPE_SECRET_KEY?.trim() ?? '';
   if (!key.startsWith('sk_test_'))
     return 'refused: STRIPE_SECRET_KEY is not a Stripe test-mode key, and the demo loop pays only in test mode';
-  if (env.STAGING_DEMO_LOOP?.trim() !== 'on')
-    return 'refused: STAGING_DEMO_LOOP is not "on", so the loop is switched off';
+  if (!demoEnabled(env)) return 'refused: STAGING_DEMO_LOOP is not "on", so the loop is switched off';
   return null;
 }
 
@@ -131,23 +129,35 @@ export async function playDemoLoop(o: PlayOptions): Promise<DemoReport> {
   if (!guard) return end('capped', refused[0] ?? 'the spend guard refused the run');
 
   try {
-    let before = await o.spendNowPence();
+    let before: number;
+    try {
+      before = await o.spendNowPence();
+    } catch (error) {
+      return end('capped', error instanceof Error ? error.message : 'could not read model spend');
+    }
     for (const stage of STAGES) {
       try {
         const detail = await o.doors[stage](context);
         report.stages.push({ stage, passed: true, detail });
         log(`${stage}: passed (${detail})`);
       } catch (error) {
-        const why = error instanceof Error ? error.message : String(error);
+        // A database, browser or HTTP exception can include a private URL or credential.
+        const why = error instanceof Stuck ? error.message : 'the stage failed without a safe diagnostic';
         report.stages.push({ stage, passed: false, detail: why });
         report.firstStuck = stage;
         log(`${stage}: could not pass (${why})`);
-        return end('stopped', `${stage}: ${why}`);
       }
-      const after = await o.spendNowPence();
+      let after: number;
+      try {
+        after = await o.spendNowPence();
+      } catch (error) {
+        return end('capped', error instanceof Error ? error.message : 'could not read model spend');
+      }
       const verdict = guard.add(after - before);
       before = after;
       report.spentPence = verdict.spentPence;
+      const attempted = report.stages.at(-1)!;
+      if (!attempted.passed) return end('stopped', `${stage}: ${attempted.detail}`);
       if (verdict.stop) {
         log(`stopped after ${stage}: ${verdict.stop} (${gbp(verdict.spentPence)} this run)`);
         return end('capped', verdict.stop);

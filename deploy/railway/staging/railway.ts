@@ -8,8 +8,7 @@
  *   railway config apply --file deploy/railway/staging/railway.ts --environment staging   # asks before it changes anything
  *
  * It replaces staging's retired per-service files (see docs/staging.md for the cutover),
- * and declares what they did: the four services, and how each is built, started, checked,
- * restarted and stopped.
+ * and declares how the staging services are built, started, checked, restarted and stopped.
  *
  * Staging's variables were set in Railway by hand, and they stay there. This file holds no value
  * of them and no secret: it names each one a service must keep (`preserve()`: the value Railway
@@ -25,7 +24,16 @@
  * The Railway CLI evaluates this file with Node alone: it imports `railway/iac` and that one
  * sibling, by its full name.
  */
-import { bucket, defineRailway, github, preserve, project, service, type VariableValue } from 'railway/iac';
+import {
+  bucket,
+  defineRailway,
+  github,
+  preserve,
+  project,
+  ref,
+  service,
+  type VariableValue,
+} from 'railway/iac';
 import { PORTS, RUN, privateUrl, type ServiceName } from '../services.ts';
 
 export const STAGING_ENVIRONMENT = 'staging';
@@ -84,14 +92,22 @@ export const STAGING_REQUIRED = [
 export const KEPT_OPTIONAL: Record<ServiceName, readonly string[]> = {
   api: [
     'ANTHROPIC_API_KEY',
+    'CLERK_SECRET_KEY',
     'COMMS_MODEL_GATEWAY',
     'GOOGLE_MAPS_API_KEY',
     'NODE_ENV',
     'STAGING_CLERK_CONTRACTOR_SUBJECT',
     'STAGING_CLERK_OPERATOR_SUBJECT',
     'STAGING_CLERK_OWNER_SUBJECT',
+    'STRIPE_PUBLISHABLE_KEY',
   ],
-  worker: ['ANTHROPIC_API_KEY', 'COMMS_MODEL_GATEWAY', 'NODE_ENV', 'PUSHOVER_APP_TOKEN'],
+  worker: [
+    'ANTHROPIC_API_KEY',
+    'COMMS_MODEL_GATEWAY',
+    'NODE_ENV',
+    'PUSHOVER_APP_TOKEN',
+    'STRIPE_PUBLISHABLE_KEY',
+  ],
   web: [],
   vroom: [],
 };
@@ -181,6 +197,27 @@ export default defineRailway((ctx) => {
     env: { ...kept(KEPT_OPTIONAL.vroom) },
   });
 
+  const demo = service('staging-demo', {
+    source: github('Courtneyezra/handy-os', { branch: 'main', checkSuites: true }),
+    build: { builder: 'DOCKERFILE', dockerfilePath: 'deploy/staging-demo/Dockerfile' },
+    deploy: { cronSchedule: '0 7 * * *', numReplicas: 1, restartPolicyType: 'NEVER' },
+    env: {
+      ...FIXED,
+      DATABASE_URL: ref(api, 'DATABASE_URL'),
+      HANDY_PRODUCTION_HOST_MARKER: ref(api, 'HANDY_PRODUCTION_HOST_MARKER'),
+      HANDY_STAGING_DATABASE_HOST: ref(api, 'HANDY_STAGING_DATABASE_HOST'),
+      HANDY_BUSINESS_ID: ref(api, 'HANDY_BUSINESS_ID'),
+      SITE_ADDRESS: ref(api, 'SITE_ADDRESS'),
+      STAGING_DEMO_WEB_HOST: web.env.RAILWAY_PUBLIC_DOMAIN,
+      STRIPE_SECRET_KEY: ref(api, 'STRIPE_SECRET_KEY'),
+      CLERK_SECRET_KEY: ref(api, 'CLERK_SECRET_KEY'),
+      STAGING_CLERK_CONTRACTOR_SUBJECT: ref(api, 'STAGING_CLERK_CONTRACTOR_SUBJECT'),
+      OPENROUTER_API_KEY: ref(worker, 'OPENROUTER_API_KEY'),
+      STAGING_DEMO_API_MODEL_KEY: ref(api, 'OPENROUTER_API_KEY'),
+      STAGING_DEMO_LOOP: preserve(),
+    },
+  });
+
   // The project keeps whatever name it was created with.
   return project(ctx.projectName ?? 'handy-os-staging', {
     resources: [
@@ -188,6 +225,7 @@ export default defineRailway((ctx) => {
       worker,
       web,
       vroom,
+      demo,
       bucket('staging', { region: 'ams' }),
       bucket('files', { region: 'ams' }),
     ],
