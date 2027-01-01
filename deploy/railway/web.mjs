@@ -512,7 +512,7 @@ export function startWeb({
     const forwarded = redirects.find((r) => (r.prefix ? under(bare, r.from) : bare === r.from));
     if (forwarded) {
       req.resume();
-      redirect(res, 301, forwarded.to);
+      redirect(res, 301, forwarded.keepQuery ? forwarded.to + search : forwarded.to);
       return;
     }
     if (!['GET', 'HEAD'].includes(req.method)) {

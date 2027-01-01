@@ -62,10 +62,7 @@ export async function buildSite(): Promise<Map<string, string | Uint8Array>> {
   }
   page('privacy', renderPrivacy());
   for (const landing of [businesses, cleaning, seasonalGuide]) page(landing.path, renderLanding(landing));
-  // The offer page is at its own address for referrals, and the old address serves the same page.
-  const offer = await renderLandlordOffer();
-  page(landlordOffer.path, offer);
-  page('property-managers', offer);
+  page(landlordOffer.path, await renderLandlordOffer());
   const cancelText = 'Hi, I need to move or cancel my booking';
   page(
     cancellationPolicy.path,
