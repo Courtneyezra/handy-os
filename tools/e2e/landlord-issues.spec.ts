@@ -8,11 +8,16 @@ import { expect, test } from '@playwright/test';
 
 test('a landlord sees what was sorted without a call-out and the wishes on a home', async ({
   page,
+  request,
 }, info) => {
+  const fixture = (await request.get('/__e2e/fixture').then((r) => r.json())) as {
+    landlord: { seededAt: string };
+  };
+  await page.clock.setFixedTime(fixture.landlord.seededAt);
   await page.goto('/');
   await page.evaluate(() => localStorage.setItem('iphone-person', 'landlord'));
   await page.goto('/my-homes');
-  const sorted = page.getByText(/2 sorted without a call-out this year/);
+  const sorted = page.getByRole('heading', { name: /^2 sorted without a call-out this year/ });
   await expect(sorted).toBeVisible();
   await expect(page.getByText('Dripping tap under the kitchen sink')).toBeVisible();
   await expect(page.locator('body')).not.toContainText(/\bAI\b/);
