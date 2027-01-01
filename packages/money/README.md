@@ -237,7 +237,9 @@ A saved-card charge and every refund asked of the provider go through `chargeOnc
 provider is called, and for a charge or a refund only the caller that claims the key calls. The provider
 keeps its own idempotency key; the effect key is the durable record that the call was made.
 
-- A confirmed or refused effect answers a repeat from the record, with no call.
+- A confirmed or refused effect answers a repeat from the record, with no call. A refund the provider
+  refuses before making anything, such as one the named payments cannot cover, is refused though it
+  carries no reference; a refund answered without one is otherwise held.
 - A call that threw or answered `pending` is held as unknown. A later caller only looks: the provider's
   read-only `findCharge` and `findRefund` say what it already holds under the key, and that answer is
   recorded. A provider that holds nothing, cannot say, holds only part of a refund or answers another

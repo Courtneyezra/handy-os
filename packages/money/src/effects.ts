@@ -189,11 +189,15 @@ const rebuiltRefund = (intent: EffectIntent): ProviderRefund => {
 };
 
 /**
- * A refund that carries a reference and the pence asked for; anything else is held. One made only in
- * part is held too: only `settlePartialRefund` settles it, once its ask cannot still be sending parts.
+ * A refund of the pence asked for that carries a reference, or a refusal of them with none: the
+ * provider refused before making anything (a refund the named payments cannot cover), so nothing can
+ * still go back under the key. Anything else is held, one made only in part too: only
+ * `settlePartialRefund` settles it, once its ask cannot still be sending parts.
  */
 const refundIsAsked = (refund: ProviderRefund, amountPence: number) =>
-  refund.reference !== '' && refund.amountPence === amountPence && refund.madePence === undefined;
+  (refund.reference !== '' || refund.status === 'failed') &&
+  refund.amountPence === amountPence &&
+  refund.madePence === undefined;
 
 /** The refund request's own key is the effect's, so a press, a retry and a webhook find one row. */
 export const refundEffectKey = (request: Pick<RefundRequest, 'idempotencyKey'>) =>

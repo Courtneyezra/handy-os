@@ -78,6 +78,8 @@ let seeded: SeededBusinesses;
 let fake: FakePaymentProvider;
 /** Every refund the API asked of the payment provider, in order. */
 let asked: RefundRequest[];
+/** Every refund the API read back from the provider under its key, asking for nothing, in order. */
+let looked: RefundRequest[];
 /** While set, the provider answers every refund as pending, as one it has not settled yet. */
 let refundsPending: boolean;
 /** The refund the provider's next webhook delivery tells of, as settled. */
@@ -116,8 +118,11 @@ beforeEach(async () => {
   clock = NOW;
   fake = createFakePaymentProvider({ now: () => clock });
   asked = [];
+  looked = [];
   refundsPending = false;
   telling = null;
+  const asPending = <T extends { status: string; succeededAt: Date | null }>(refund: T): T =>
+    refundsPending ? { ...refund, status: 'pending', succeededAt: null } : refund;
   const payments: PaymentProvider = {
     ...fake,
     refundPayment: async (request) => {
@@ -134,8 +139,12 @@ beforeEach(async () => {
           failure: 'exceeds_payments',
           succeededAt: null,
         };
-      const refund = await fake.refundPayment(request);
-      return refundsPending ? { ...refund, status: 'pending', succeededAt: null } : refund;
+      return asPending(await fake.refundPayment(request));
+    },
+    findRefund: async (request) => {
+      looked.push(request);
+      const refund = await fake.findRefund!(request);
+      return refund && asPending(refund);
     },
     readWebhook: (delivery) => {
       const event = fake.readWebhook(delivery);
@@ -350,10 +359,11 @@ describe('a refund of one held payment, which Ben signs', () => {
       refundsPending = false;
       telling = request;
       expect(await tell(first)).toEqual({ ok: true, outcome: 'refunded' });
-      // The provider tells of it again, as providers do: each delivery reads the same refund back, and
-      // the second posts nothing.
+      // The provider tells of it again, as providers do: the first delivery reads the refund back under
+      // its key, asking for nothing, and the second posts nothing.
       expect(await tell(first)).toEqual({ ok: true, outcome: 'already_refunded' });
-      expect(asked).toEqual([request, request, request]);
+      expect(asked).toEqual([request]);
+      expect(looked).toEqual([request]);
     }
 
     const [posted] = await t.admin<{ n: number }>(
@@ -468,7 +478,8 @@ describe('a refund of one held payment, which Ben signs', () => {
   });
 
   // The review of HAO-1848: a retry of a refund left pending reads the job's payments afresh and records
-  // no new request, so once the card holding the held payment back has closed, the retry may spend it.
+  // no new request, so once the card holding the held payment back has closed, nothing recorded rules
+  // out that the refund drew on it.
   it.each([
     ['Refund', 'refunded'],
     ['Keep it held', 'declined'],
@@ -483,17 +494,16 @@ describe('a refund of one held payment, which Ben signs', () => {
       expect(await (await resolve(card.id, 'declined')).json()).toMatchObject({ heldPayment: 'held' });
       refundsPending = false;
       expect((await resolve('refund:asked', 'refunded')).status).toBe(200);
-      // The same attempt asked again, this time free to use the held payment.
-      expect(asked).toEqual([
-        expect.objectContaining({ amountPence: 1500, paymentReferences: [second] }),
-        { ...asked[0], paymentReferences: [second, first] },
-      ]);
+      // The same attempt read back under its key, this time naming the held payment too.
+      expect(asked).toEqual([expect.objectContaining({ amountPence: 1500, paymentReferences: [second] })]);
+      expect(looked).toEqual([{ ...asked[0], paymentReferences: [second, first] }]);
       const later = await matched(jobId, first, 'later');
 
       const pressed = await resolve(later.id, resolution);
 
       expect(await pressed.json()).toMatchObject({ outcome: 'resolved', heldPayment: 'gone' });
-      expect(asked).toHaveLength(2);
+      expect(asked).toHaveLength(1);
+      expect(looked).toHaveLength(1);
       expect(await refunds(jobId)).toEqual([]);
       expect(await placing(jobId)).toEqual([]);
     },
