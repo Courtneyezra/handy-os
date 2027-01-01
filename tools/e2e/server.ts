@@ -834,6 +834,36 @@ const server = serve({
         );
       return Response.json({ standings });
     }
+    // Test-only door: the journey's paid visit falls today. A quote page offers no same-day change, so
+    // the confirmed booking is moved to the fixed clock's day, as a moved booking is recorded.
+    if (url.pathname === '/__e2e/book-today' && request.method === 'POST') {
+      const today = now().toISOString().slice(0, 10);
+      const moved = await withBusiness(database.db, business, async (scope) => {
+        const [booking] = await scope.tx
+          .update(schema.bookings)
+          .set({ days: [today], firstDay: today, lastDay: today })
+          .where(
+            and(
+              eq(schema.bookings.businessId, scope.businessId),
+              eq(schema.bookings.jobId, quote.jobId),
+              eq(schema.bookings.status, 'confirmed'),
+            ),
+          )
+          .returning();
+        if (!booking) return null;
+        await appendEvent(scope, {
+          type: 'booking.moved',
+          actor: systemActor('iphone-fixture'),
+          subjectId: booking.id,
+          payload: { day: today, slot: booking.slot, days: 1, minutes: booking.minutes },
+          idempotencyKey: `iphone-fixture:book-today:${booking.id}`,
+          jobId: booking.jobId,
+          partyId: booking.contractorPartyId,
+        });
+        return { day: today };
+      });
+      return Response.json(moved);
+    }
     // Test-only door for the customer's early-start yes, which no checkout step takes now; it calls the
     // real writer the confirmation's button uses.
     if (url.pathname === '/__e2e/early-start-yes' && request.method === 'POST') {

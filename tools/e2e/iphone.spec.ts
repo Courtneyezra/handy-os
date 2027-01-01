@@ -240,6 +240,10 @@ test('customer and handyman: quote, deposit, visit, extra work, photos, receipt,
   await bookedScreen.getByRole('button', { name: 'See my booking' }).tap();
   await expect(page.getByRole('region', { name: 'Your booking' })).toBeVisible();
   await person(page, 'visit');
+  // The visit falls today, so HandyCam treats it as today's job.
+  expect(await request.post('/__e2e/book-today').then((response) => response.json())).toEqual({
+    day: '2026-10-07',
+  });
   await page.goto('/day');
   await expect(page.getByRole('heading', { name: /^(Today|Your next day)$/ }).first()).toBeVisible();
   await shot(page, info, '04-handyman-day');

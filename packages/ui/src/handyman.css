@@ -2849,7 +2849,9 @@
   background: var(--desk-bg-3);
 }
 .hs-handyman-top .hs-handyman-me {
-  margin-left: auto;
+  /* Its 44px height would grow the header when it arrives after the page was measured: the negative
+     margins keep the header the height it has without it. */
+  margin: -6px 0 -6px auto;
   border-radius: 50%;
 }
 .hs-handyman-top .hs-handyman-me[aria-current='page'] {
