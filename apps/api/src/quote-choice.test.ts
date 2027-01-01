@@ -1323,6 +1323,33 @@ describe("Pick a Day's route bands", () => {
       expect([refused.status, await refused.json()]).toEqual([409, { error: 'slot_unavailable' }]);
     });
 
+    // Intent: HAO-2056 Part 2 cut, main's behaviour kept: a payment opened on an ordinary date whose date a renewal
+    // then removes is answered as main answers it; no fallback revives the removed date for the held payment.
+    it('answers a held ordinary date a renewal removed as main does, with no fallback', async () => {
+      const { fixture, lone, worked } = await offered();
+      QuoteCheckoutStarted.parse(await (await checkoutOf(fixture.token, worked)).json());
+      const current = (await withBusiness(t.db, business, (scope) =>
+        loadQuoteVersion(scope, fixture.versionId),
+      ))!;
+      expect(
+        await renewQuoteFlexDays(
+          t.db,
+          business,
+          {
+            versionId: current.id,
+            pricedFor: current.pricedFor!,
+            minutes: current.lines.reduce((sum, line) => sum + line.minutes + line.allowanceMinutes, 0),
+            days: {
+              pick_a_day: [{ date: lone.day, routeReason: 'Offered', jobsThatDay: 0, addedDriveMinutes: 14 }],
+            },
+          },
+          NOW,
+        ),
+      ).toBe(true);
+      const retry = await checkoutOf(fixture.token, worked);
+      expect([retry.status, await retry.json()]).toEqual([409, { error: 'slot_unavailable' }]);
+    });
+
     // Intent: HAO-2056 Part 2 cut, main's behaviour kept: an ordinary date (no lift) is not judged by the lone
     // rule, so when costs rise it is priced and sold as before, grandfathered by the approved version.
     it('keeps an ordinary date priced and sold as main does when costs rise', async () => {
