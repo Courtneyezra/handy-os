@@ -27,6 +27,7 @@ once the postcode is in; 188 is new work from a customer whose job is done, a ne
 `--only` takes ids or their number prefixes, comma separated.
 277 is the bench baseline, "the easy job": two clear jobs, a photo and a postcode, the quote within three desk turns and no reply refused. The audit's other five scenarios ship with the changes that make them pass.
 278 is part 7's: a call nobody took, then a plain yes, answered as a callback owed, and the times line only to a customer who names a time.
+285 to 287 are senders who are no customer (a wrong number, a tradesperson asking for work, a supplier's price list): nothing is sent and no case is opened (answer 147). `--fake` reads them as the live router's fixtures expect, so they test the desk's handling, not the model's reading. 288 is a tenant who asks what the repair costs them: their landlord is sent the price and the tenant none.
 
 The shapes the bench's checks read off a sent message (a quote in its fixed backup words, a day notice, a holding line) live in `packages/orchestration/src/chat-shapes.ts`, and the nightly count over real chats (`desk-score.ts`, shown on the founder's scoreboard) reads them too, so a fact about a message has one owner.
 
