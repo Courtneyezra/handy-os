@@ -69,19 +69,15 @@ foreground, on `http://127.0.0.1:<port>/chat/` and nowhere else. The page names 
 runs, and says when the checkout has local changes. It runs the checkout it is started from, as it stands: nothing is checked out, reset or cleaned, so a
 saved case is never touched. Reaching it from another device is not built.
 
-It plays scripted and stub providers only (the scripted journey inspector is not part of it). No model key reaches it, and the server refuses to start while any live
+It plays scripted and stub providers only. No model key reaches it, and the server refuses to start while any live
 provider is configured, naming it ([`playground.ts`](playground.ts) `liveProviderIn`). Live paid turns are a
 separate, later change.
 
 It is one process: the launcher builds the page once from the checkout (`vite build`) into its own folder,
 then becomes the bench server, which serves the page on the same port. The folder, `eval-results/playground`
-by default, holds the built page and run output. The playground starts no database process. It needs `BENCH_POSTGRES_URL`, the address of the bench
-PostgreSQL server on this computer: it refuses unless the driver's own resolved host and the address the
-connection reached are loopback and the host the URL names. It clones one database with a random name
-(`playground_<id>`) from the server's migrated `handy_template` (so it runs no migration and touches no
-cluster role), writes a marker row naming this run, and drops only a database whose marker is this run's,
-on every exit: Ctrl-C, a failed start, and a stop before the marker is written included. Its stop handlers
-are installed before the database is created. Nothing is kept between runs.
+by default, holds the built page and run output. It keeps no database: the server runs on an in-memory one in its own process, so no database process or
+connection is opened and nothing is kept between runs. The scripted journeys run from the page with their
+inspection. Mark bad saves a case as a plain file in `<folder>/cases`, which a restart on the same folder lists.
 
 - **One playground per computer** comes from an operating-system file lock (`flock`, so Linux) on one fixed
   per-user file, `~/.handy-playground.lock`. `playground.sh` takes it before anything else exists, so a

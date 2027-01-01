@@ -1,21 +1,14 @@
 /** The scripted playground's guarantees, played against the real server process: one instance by the port bind, loopback only, synthetic data only, private reach, a shutdown that always ends. */
-import { spawn, type ChildProcess } from 'node:child_process';
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { request as httpRequest } from 'node:http';
 import { createServer, connect } from 'node:net';
 import { tmpdir } from 'node:os';
-import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
 import { signTwilio } from '@handy-os/comms/testing';
-import pg from 'pg';
 import { formEnquiryPath } from '@handy-os/contracts';
-import { RUN_POSTGRES } from '@handy-os/db/testing';
-import { connectToBenchServer, dropPlaygroundDatabase } from './playground-database';
 
-// The test run's one PostgreSQL server: the playground makes its database there and drops it on exit.
-const serverUrl = ((await (await fetch(process.env[RUN_POSTGRES]!)).json()) as { url: string }).url;
 const root = resolve(import.meta.dirname, '..', '..');
 const freePort = () =>
   new Promise<number>((done) => {
@@ -54,7 +47,6 @@ function start(port: number, name: string, extra: Record<string, string> = {}, n
       HOME: process.env.HOME,
       EVAL_SPEND_DIR: join(dir, `spend-${name}`),
       BENCH_PLAYGROUND: '1',
-      BENCH_POSTGRES_URL: serverUrl,
       BENCH_OUT_DIR: join(dir, `out-${name}`),
       BENCH_WEB_DIR: join(dir, 'web'),
       BENCH_COMMIT: 'a'.repeat(40),
@@ -105,34 +97,6 @@ const addCustomer = async (port: number) =>
       ).text,
     ) as { phone: string }
   ).phone;
-
-/** The playground database a running server made, named in its own output. */
-const databaseOf = (run: { output: () => string }) =>
-  /playground database: (playground_\w+)/.exec(run.output())?.[1] ?? '';
-
-const onServer = async <T>(database: string, work: (client: pg.Client) => Promise<T>) => {
-  const url = new URL(serverUrl);
-  url.pathname = `/${database}`;
-  const client = new pg.Client({ connectionString: url.href });
-  await client.connect();
-  try {
-    return await work(client);
-  } finally {
-    await client.end();
-  }
-};
-const databaseExists = (name: string) =>
-  onServer('postgres', async (client) =>
-    Boolean((await client.query('select 1 from pg_database where datname = $1', [name])).rowCount),
-  );
-
-/** How many contact rows a playground database holds for a number. */
-const rowsFor = (database: string, phone: string) =>
-  onServer(database, async (client) =>
-    Number(
-      (await client.query('select count(*) from party_identifiers where value = $1', [phone])).rows[0].count,
-    ),
-  );
 
 /** An inbound customer message on the provider's webhook, signed as the provider signs it. */
 const inbound = (port: number, businessId: string, businessPhone: string, from: string) => {
@@ -232,8 +196,6 @@ describe('one running playground', () => {
       };
       expect((await twilio('+447700900500')).status).toBe(403);
       expect((await twilio('+447700900702')).status).toBe(200);
-      expect(await rowsFor(databaseOf(first), '+447700900500')).toBe(0);
-      expect(await rowsFor(databaseOf(first), '+447700900702')).toBe(1);
       const form = (phone: string, id: string) =>
         send(
           port,
@@ -243,9 +205,7 @@ describe('one running playground', () => {
           JSON.stringify({ submissionId: id, message: 'hello', phone }),
         );
       expect((await form('+447700900500', '11111111-1111-4111-8111-111111111111')).status).toBe(403);
-      expect(await rowsFor(databaseOf(first), '+447700900500')).toBe(0);
       expect((await form('+447700900703', '22222222-2222-4222-8222-222222222222')).status).toBe(201);
-      expect(await rowsFor(databaseOf(first), '+447700900703')).toBe(1);
 
       // The voice webhook hangs up on a non-fixture caller.
       const voice = (from: string) => {
@@ -268,7 +228,6 @@ describe('one running playground', () => {
         );
       };
       expect((await voice('+447700900500')).text).toContain('<Hangup');
-      expect(await rowsFor(databaseOf(first), '+447700900500')).toBe(0);
 
       // Private reach: another host name (a rebound DNS name), or a change from another site's page, is refused.
       expect((await send(port, 'GET', '/__bench/fixture', { host: 'evil.example' })).status).toBe(421);
@@ -361,18 +320,15 @@ describe('one running playground', () => {
 
 describe('one way to stop', () => {
   it.each(['SIGINT', 'SIGTERM'] as const)(
-    'a %s goes only through the bench drain, which ends with the playground database dropped',
+    'a %s goes only through the bench drain',
     async (signal) => {
       const port = await freePort();
       const run = start(port, `sig-${signal}`);
       try {
         expect(await waitUp(port), run.output()).toBe(true);
-        const database = databaseOf(run);
-        expect(await databaseExists(database), run.output()).toBe(true);
         run.child.kill(signal);
         expect(await run.exit).toBe(0);
         expect(run.output()).toContain(`stopped on ${signal}`);
-        expect(await databaseExists(database)).toBe(false);
       } finally {
         killGroup(run.child);
       }
@@ -380,12 +336,11 @@ describe('one way to stop', () => {
     240_000,
   );
 
-  it('a Ctrl-C to the whole process group answers the request in flight, then drops its database', async () => {
+  it('a Ctrl-C to the whole process group answers the request in flight, then exits clean', async () => {
     const port = await freePort();
     const run = start(port, 'group');
     try {
       expect(await waitUp(port), run.output()).toBe(true);
-      const database = databaseOf(run);
       const { businessId, businessPhone } = await fixtureOf(port);
       const playing = inbound(port, businessId, businessPhone, '+447700900705');
       await new Promise((r) => setTimeout(r, 300));
@@ -395,85 +350,85 @@ describe('one way to stop', () => {
       expect(answered.status).toBe(200);
       expect(await run.exit).toBe(0);
       expect(run.output()).toContain('stopped on SIGINT');
-      expect(await databaseExists(database)).toBe(false);
     } finally {
       killGroup(run.child);
     }
   }, 600_000);
 });
 
-describe('the database a run owns', () => {
-  const marked = async (name: string, runId: string | null) => {
-    await onServer('postgres', (client) => client.query(`create database "${name}"`));
-    if (runId !== null)
-      await onServer(name, async (client) => {
-        await client.query('create table playground_owner (run_id text primary key)');
-        await client.query('insert into playground_owner (run_id) values ($1)', [runId]);
-      });
-  };
-  const drop = (name: string) =>
-    onServer('postgres', (client) => client.query(`drop database if exists "${name}" with (force)`));
+const ticks = [{ id: 'questions' }];
+const sessions = (port: number, origin: string, host: string) => ({
+  post: (path: string, body: unknown) =>
+    send(port, 'POST', path, { host, origin, 'content-type': 'application/json' }, JSON.stringify(body)),
+  get: (path: string) => send(port, 'GET', path, { host }),
+});
 
-  it('is dropped only when its marker is this run or this run began to make it; a foreign one survives', async () => {
-    const names = [
-      'playground_foreign_marked',
-      'playground_foreign_bare',
-      'playground_own_marked',
-      'playground_own_bare',
-    ];
-    try {
-      await marked(names[0]!, 'another-run');
-      await marked(names[1]!, null);
-      await marked(names[2]!, 'this-run');
-      await marked(names[3]!, null);
-      expect(await dropPlaygroundDatabase(serverUrl, names[0]!, 'this-run', true)).toBe('left');
-      expect(await dropPlaygroundDatabase(serverUrl, names[1]!, 'this-run', false)).toBe('left');
-      expect(await dropPlaygroundDatabase(serverUrl, names[2]!, 'this-run', false)).toBe('dropped');
-      expect(await dropPlaygroundDatabase(serverUrl, names[3]!, 'this-run', true)).toBe('dropped');
-      expect(await Promise.all(names.map(databaseExists))).toEqual([true, true, false, false]);
-    } finally {
-      for (const name of names) await drop(name);
-    }
-  }, 120_000);
-
-  it('is refused on a server the driver does not resolve to this computer', async () => {
-    const elsewhere = new URL(serverUrl);
-    elsewhere.hostname = 'db.example.invalid';
-    await expect(connectToBenchServer(elsewhere.href)).rejects.toThrow('this computer only');
-    const overridden = new URL(serverUrl);
-    overridden.searchParams.set('host', '/var/run/postgresql');
-    await expect(connectToBenchServer(overridden.href)).rejects.toThrow('this computer only');
-  });
-
-  it('a stop between CREATE DATABASE and the marker still drops it, and exits on the signal', async () => {
-    // The first process to finish CREATE DATABASE is interrupted at once, before its marker row is written.
-    const preload = join(dir, 'interrupt-after-create.mjs');
-    writeFileSync(
-      preload,
-      [
-        `import pg from ${JSON.stringify(pathToFileURL(createRequire(join(root, 'tools', 'bench', 'x.ts')).resolve('pg')).href)};`,
-        'const query = pg.Client.prototype.query;',
-        'pg.Client.prototype.query = async function (...args) {',
-        "  const text = typeof args[0] === 'string' ? args[0] : args[0]?.text;",
-        '  const result = await query.apply(this, args);',
-        "  if (/^CREATE DATABASE/.test(text ?? '')) {",
-        '    console.log(\'created \' + /"(playground_\\w+)"/.exec(text)[1]);',
-        "    process.kill(process.pid, 'SIGINT');",
-        '  }',
-        '  return result;',
-        '};',
-      ].join('\n'),
-    );
+describe('the scripted case', () => {
+  it('completes from the page, saves Mark bad as a file in its own folder that a restart lists, and opens no database', async () => {
+    const casesDir = join(dir, 'cases-restart');
     const port = await freePort();
-    const run = start(port, 'interrupted', {}, ['--import', pathToFileURL(preload).href]);
+    const host = `127.0.0.1:${port}`;
+    const saved: string[] = [];
+    const run = start(port, 'case', { BENCH_CASES_DIR: casesDir });
     try {
-      expect(await run.exit, run.output()).toBe(130);
-      const name = /created (playground_\w+)/.exec(run.output())?.[1];
-      expect(name, run.output()).toBeDefined();
-      expect(await databaseExists(name!)).toBe(false);
+      expect(await waitUp(port), run.output()).toBe(true);
+      const page = sessions(port, `http://${host}`, host);
+      const { scenarios } = JSON.parse((await page.get('/__bench/journeys')).text) as {
+        scenarios: { id: string }[];
+      };
+      const played = await page.post('/__bench/journeys/run', { id: scenarios[0]!.id });
+      const result = JSON.parse(played.text) as {
+        id: string;
+        status: string;
+        checks: { passed: number; total: number };
+        paths: { turns: unknown[]; inspection: unknown }[];
+      };
+      // The scenario's own verdict, not the request's status.
+      expect(result.id).toBe(scenarios[0]!.id);
+      expect(result.status, played.text.slice(0, 400)).toBe('passed');
+      expect(result.checks.total).toBeGreaterThan(0);
+      expect(result.checks.passed).toBe(result.checks.total);
+      expect(result.paths[0]!.turns.length).toBeGreaterThan(0);
+      expect(result.paths[0]!.inspection).toBeTruthy();
+
+      const marked = await page.post('/__bench/cases', {
+        journey: result.id,
+        path: 0,
+        turn: 1,
+        note: 'It asked two questions at once.',
+        ticks,
+        confirmedInvented: true,
+      });
+      expect(marked.status, marked.text).toBe(200);
+      const markedId = (JSON.parse(marked.text) as { id: string }).id;
+      saved.push(markedId);
+      expect(existsSync(join(casesDir, `${markedId}.yaml`))).toBe(true);
+
+      // No database process, and no connection out of the server: only its own port is served.
+      expect(() => execFileSync('pgrep', ['-P', String(run.child.pid), '-af', 'postgres'])).toThrow();
+      const open = execFileSync('ss', ['-tnpH', 'state', 'established'], { encoding: 'utf8' })
+        .split('\n')
+        .filter((line) => line.includes(`pid=${run.child.pid},`))
+        .filter((line) => !line.trim().split(/\s+/)[2]!.endsWith(`:${port}`));
+      expect(open).toEqual([]);
+
+      run.child.kill('SIGTERM');
+      expect(await run.exit).toBe(0);
     } finally {
       killGroup(run.child);
-      await drop(/created (playground_\w+)/.exec(run.output())?.[1] ?? 'playground_none');
     }
-  }, 300_000);
+
+    // Started again on the same folder, the page lists the case it saved.
+    const again = await freePort();
+    const second = start(again, 'case-again', { BENCH_CASES_DIR: casesDir });
+    try {
+      expect(await waitUp(again), second.output()).toBe(true);
+      const listed = JSON.parse(
+        (await sessions(again, `http://127.0.0.1:${again}`, `127.0.0.1:${again}`).get('/__bench/cases')).text,
+      ) as { cases: { id: string; state: string }[] };
+      expect(listed.cases).toEqual([expect.objectContaining({ id: saved[0], state: 'saved' })]);
+    } finally {
+      killGroup(second.child);
+    }
+  }, 600_000);
 });

@@ -31,7 +31,7 @@ import {
   signTwilio,
 } from '@handy-os/comms/testing';
 import { type ProductionConfig } from '@handy-os/contracts';
-import { realPostgres, seedTestBusinesses } from '@handy-os/db/testing';
+import { createTestDatabase, realPostgres, seedTestBusinesses } from '@handy-os/db/testing';
 import { TraceCollector, span, withTrace, type TraceSpan } from '@handy-os/telemetry';
 import {
   captureInspection,
@@ -42,7 +42,6 @@ import {
 } from '../conversations/inspection';
 import { benchClient, guardedDescribe, guardedTranscribe, type BenchAccounting } from './model-client';
 import { drainBench, startBenchDatabase } from './shutdown';
-import { playgroundPostgres } from './playground-database';
 import { tracedDeskPass, tracedQueue } from './traced-queue';
 import { journeyScenarios, playScriptedJourney } from './journeys';
 import { casesRoute } from './cases-route';
@@ -236,9 +235,9 @@ function saveChat(now = false) {
     now,
   );
 }
-// The playground's database installs its own stop handlers first, which startBenchDatabase would remove.
+// The playground keeps no database: it runs on an in-memory one in this process, so nothing outlives it and no database process or connection is opened.
 const database = PLAYGROUND
-  ? await playgroundPostgres(process.env.BENCH_POSTGRES_URL)
+  ? await createTestDatabase()
   : await startBenchDatabase(async () =>
       PERSIST ? benchPostgres('handy_bench') : realPostgres('handy_bench'),
     );
@@ -618,9 +617,6 @@ const handleBench = async (request: Request): Promise<Response> => {
         // The launcher is ready only when it hears its own launch id, never another process's answer.
         launch: process.env.BENCH_LAUNCH_ID ?? null,
       });
-    // Scripted journeys are not part of the playground: the routes that play, list and export them answer 404.
-    if (PLAYGROUND && p.startsWith('/__bench/journeys'))
-      return Response.json({ error: 'scripted journeys are not in the playground' }, { status: 404 });
     if (p === '/__bench/journeys/export') {
       const journey = journeys.get(url.searchParams.get('id') ?? '');
       const inspection = journey?.paths[Number(url.searchParams.get('path') ?? 0)]?.inspection;

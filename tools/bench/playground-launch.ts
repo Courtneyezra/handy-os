@@ -11,7 +11,6 @@ import { randomUUID } from 'node:crypto';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { claimFolder, playgroundEnv } from './playground';
-import { cleanupPlayground } from './playground-database';
 
 const { values } = parseArgs({
   options: { port: { type: 'string', default: '4396' }, folder: { type: 'string' } },
@@ -35,6 +34,8 @@ const launchId = randomUUID();
 const settings = {
   BENCH_PLAYGROUND: '1',
   BENCH_OUT_DIR: join(folder, 'out'),
+  // Marked-bad cases are plain files in the playground's own folder, so they survive a restart and the checkout is never written.
+  BENCH_CASES_DIR: join(folder, 'cases'),
   BENCH_WEB_DIR: join(folder, 'web'),
   BENCH_COMMIT: commit,
   BENCH_REF: ref,
@@ -54,11 +55,7 @@ execFileSync(
 // The server reads its settings, and parses the command line, when it loads, so this process takes exactly
 // the clean environment.
 // Captured first: once the variables are unset there is nothing left to copy.
-const serverEnv = cleanEnv({
-  ...settings,
-  // The address of the PostgreSQL server the playground makes its database on; the page build never sees it.
-  ...(process.env.BENCH_POSTGRES_URL ? { BENCH_POSTGRES_URL: process.env.BENCH_POSTGRES_URL } : {}),
-});
+const serverEnv = cleanEnv(settings);
 for (const key of Object.keys(process.env)) delete process.env[key];
 Object.assign(process.env, serverEnv);
 process.argv.splice(2);
@@ -74,13 +71,10 @@ try {
     `playground: ${ref} at ${commit.slice(0, 9)}${modified ? ' with local changes' : ''} on http://${host}:${port}/chat/`,
   );
 } catch (error) {
-  // The database's own start handler is the one SIGTERM listener before the server has its stop handler: nothing else will drop the database then, so the one cleanup runs here; after it, the server's drain does.
+  // A failed start takes the one stop path: the server's own handler drains before the process exits 1. Before it has a handler there is nothing to stop.
   console.error(`playground: ${error instanceof Error ? error.message : String(error)}`);
   process.exitCode = 1;
-  if (process.listenerCount('SIGTERM') <= 1) {
-    await cleanupPlayground().catch(() => undefined);
-    process.exit(1);
-  }
+  if (process.listenerCount('SIGTERM') === 0) process.exit(1);
   process.kill(process.pid, 'SIGTERM');
   await new Promise(() => undefined);
 }

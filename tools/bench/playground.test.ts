@@ -11,15 +11,11 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { createServer as createHttpServer } from 'node:http';
 import { createServer } from 'node:net';
 import { dirname, join, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { afterAll, describe, expect, it, vi } from 'vitest';
-import pg from 'pg';
-import { RUN_POSTGRES } from '@handy-os/db/testing';
 import {
   IDLE_STOP_MS,
   IdleWatch,
@@ -35,8 +31,6 @@ import {
   OWNER_MARK,
 } from './playground';
 
-// The test run's one PostgreSQL server: the playground makes its database there and drops it on exit.
-const serverUrl = ((await (await fetch(process.env[RUN_POSTGRES]!)).json()) as { url: string }).url;
 const git = (cwd: string, ...args: string[]) =>
   execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args], {
     cwd,
@@ -204,7 +198,7 @@ describe('the real launcher, started and stopped', () => {
         probe.close(() => resolve(port));
       });
     });
-    const env: NodeJS.ProcessEnv = { ...process.env, HOME: dir, BENCH_POSTGRES_URL: serverUrl };
+    const env: NodeJS.ProcessEnv = { ...process.env, HOME: dir };
     for (const name of LIVE_PROVIDER_VARIABLES) delete env[name];
     const launch = (onPort = port, folder = join(dir, 'pg with space'), more: NodeJS.ProcessEnv = {}) =>
       spawn('sh', ['tools/bench/playground.sh', '--port', String(onPort), '--folder', folder], {
@@ -233,8 +227,6 @@ describe('the real launcher, started and stopped', () => {
         playground: { commit: string; ref: string };
       };
       expect(state.playground).toEqual(expect.objectContaining({ commit, ref: branch, modified }));
-      // Scripted journeys are not in the playground.
-      expect((await fetch(`${origin}/__bench/journeys`)).status).toBe(404);
       const added = await fetch(`${origin}/__bench/new-customer`, { method: 'POST', headers: { origin } });
       const { phone } = (await added.json()) as { phone: string };
       expect(phone).toMatch(/^\+447700900\d{3}$/);
@@ -484,74 +476,4 @@ describe('the launcher before anything exists', () => {
       killGroup(child);
     }
   }, 600_000);
-
-  const freePort = () =>
-    new Promise<number>((done) => {
-      const probe = createServer().listen(0, '127.0.0.1', () => {
-        const { port } = probe.address() as { port: number };
-        probe.close(() => done(port));
-      });
-    });
-
-  it('a start that fails after the database opens drops the database it made', async () => {
-    const root = resolve(import.meta.dirname, '..', '..');
-    const home = tmp();
-    const folder = join(home, 'pg');
-    // The first write of the seed fails, which happens after the database is up and migrated.
-    const failing = join(home, 'fail-seed.mjs');
-    const pgPath = createRequire(join(root, 'tools', 'bench', 'x.ts')).resolve('pg');
-    writeFileSync(
-      failing,
-      [
-        `import pg from ${JSON.stringify(pathToFileURL(pgPath).href)};`,
-        'for (const target of [pg.Pool.prototype, pg.Client.prototype]) {',
-        '  const query = target.query;',
-        '  target.query = function (...args) {',
-        "    const text = typeof args[0] === 'string' ? args[0] : args[0]?.text;",
-        "    if (/insert into \"?businesses\"?/i.test(text ?? '')) throw new Error('forced startup failure');",
-        '    return query.apply(this, args);',
-        '  };',
-        '}',
-      ].join('\n'),
-    );
-    const port = await freePort();
-    const output: string[] = [];
-    const child = spawn(
-      process.execPath,
-      [
-        '--import',
-        'tsx',
-        '--import',
-        pathToFileURL(failing).href,
-        'tools/bench/playground-launch.ts',
-        '--port',
-        String(port),
-        '--folder',
-        folder,
-      ],
-      {
-        cwd: root,
-        env: { PATH: process.env.PATH, HOME: home, BENCH_POSTGRES_URL: serverUrl },
-        detached: true,
-      },
-    );
-    child.stdout!.on('data', (chunk) => output.push(String(chunk)));
-    child.stderr!.on('data', (chunk) => output.push(String(chunk)));
-    try {
-      expect(await new Promise((done) => child.on('exit', done)), output.join('')).toBe(1);
-      // The seed's query fails, and the database layer reports it by its statement.
-      expect(output.join('')).toContain('Failed query: insert into "businesses"');
-      const name = /playground database: (playground_\w+)/.exec(output.join(''))?.[1];
-      expect(name, output.join('')).toBeDefined();
-      const client = new pg.Client({ connectionString: serverUrl });
-      await client.connect();
-      try {
-        expect((await client.query('select 1 from pg_database where datname = $1', [name])).rowCount).toBe(0);
-      } finally {
-        await client.end();
-      }
-    } finally {
-      killGroup(child);
-    }
-  }, 900_000);
 });
