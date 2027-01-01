@@ -1,0 +1,32 @@
+{
+  "id": "r15-u03-refusal",
+  "title": "U03-refusal - a handyman refuses the visit and the next is asked at once",
+  "kind": "regression",
+  "tags": ["night", "make-safe"],
+  "fixture": "night-make-safe",
+  "persona": {
+    "name": "Maya Example",
+    "about": "An invented tenant reporting a danger-now emergency late on a weeknight. Their landlord, an invented person, is on Handy's landlord plan with this home, and the founder has set the emergency rate."
+  },
+  "stages": [
+    {
+      "id": "reported",
+      "title": "The report offers the visit to Ada",
+      "beats": [
+        {
+          "do": "night_report",
+          "checkpoints": [
+            {
+              "id": "ada-asked",
+              "title": "Ada is asked",
+              "nightVisit": "offered",
+              "askedNow": "Ada"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "note": "Revision 15's case, played on main's night visit through the worker. Who owns the report while nobody has taken it (the night duty) waits for the captain's rule and its own change, which adds its checkpoints here.",
+  "pending": "Night visit: main has no command for a handyman to refuse a night visit, only the ten-minute timeout. Revision 15's case is kept for when it exists."
+}

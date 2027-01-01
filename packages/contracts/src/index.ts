@@ -98,3 +98,4 @@ export * from './screen-view';
 export * from './screen-view-fixtures';
 export * from './commitments';
 export * from './effects';
+export * from './scoped-grants';

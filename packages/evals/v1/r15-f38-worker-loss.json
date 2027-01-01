@@ -1,0 +1,65 @@
+{
+  "id": "r15-f38-worker-loss",
+  "title": "F38-worker-loss - the worker that opened the visit is lost and a fresh one runs the repair's booking step again: one visit, no second ask, the same ten minutes",
+  "kind": "regression",
+  "tags": ["night", "make-safe", "failure"],
+  "fixture": "night-make-safe",
+  "persona": {
+    "name": "Maya Example",
+    "about": "An invented tenant reporting a danger-now emergency late on a weeknight. Their landlord, an invented person, is on Handy's landlord plan with this home, and the founder has set the emergency rate."
+  },
+  "stages": [
+    {
+      "id": "reported",
+      "title": "The report offers the visit to Ada",
+      "beats": [
+        {
+          "do": "night_report",
+          "checkpoints": [
+            {
+              "id": "ada-asked",
+              "title": "Ada is asked once",
+              "nightVisit": "offered",
+              "askedNow": "Ada",
+              "alerted": ["Ada"]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "restarted",
+      "title": "Five minutes later a fresh worker claims the booking step again",
+      "beats": [
+        {
+          "do": "night_restart",
+          "afterMinutes": 5,
+          "checkpoints": [
+            {
+              "id": "same-visit",
+              "title": "The visit is still Ada's, no one else is asked and nothing is charged",
+              "nightVisit": "offered",
+              "askedNow": "Ada",
+              "notAlerted": ["Bo"],
+              "chargedPence": 0
+            }
+          ]
+        },
+        {
+          "do": "night_wait",
+          "minutes": 6,
+          "checkpoints": [
+            {
+              "id": "bo-on-time",
+              "title": "Ten minutes after Ada was first asked, not after the rerun, Bo is asked",
+              "nightVisit": "offered",
+              "askedNow": "Bo",
+              "alerted": ["Bo"]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "note": "Revision 15's case, played on main's night visit through the worker. Who owns the report while nobody has taken it (the night duty) waits for the captain's rule and its own change, which adds its checkpoints here."
+}
