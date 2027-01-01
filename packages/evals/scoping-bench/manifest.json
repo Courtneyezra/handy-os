@@ -2306,6 +2306,18 @@
         "why": "the catalogue marks it pending, so it is reported and not played"
       },
       {
+        "id": "r15-u03-refusal",
+        "file": "packages/evals/v1/r15-u03-refusal.json",
+        "pending": true,
+        "why": "the catalogue marks it pending, so it is reported and not played"
+      },
+      {
+        "id": "r15-u04-access-failed",
+        "file": "packages/evals/v1/r15-u04-access-failed.json",
+        "pending": true,
+        "why": "the catalogue marks it pending, so it is reported and not played"
+      },
+      {
         "id": "returning-customer",
         "file": "packages/evals/journeys/returning-customer.json",
         "pending": true,
