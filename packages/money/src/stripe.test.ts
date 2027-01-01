@@ -520,13 +520,14 @@ describe('Stripe provider (no network)', () => {
         ...session,
         payment_intent: { latest_charge: charges[id === 'cs_a' ? 0 : 1] },
       }));
+      const metadata: Stripe.Metadata = { attempt: 'attempt-read' };
       const refunds = made.map(
         (refund, index) =>
           ({
             ...refund,
             id: `re_${index}`,
             created: now.getTime() / 1000 + index,
-            metadata: { attempt: 'attempt-read' },
+            metadata,
             failure_reason: refund.status === 'failed' ? 'insufficient_funds' : null,
           }) as Stripe.Refund,
       );
