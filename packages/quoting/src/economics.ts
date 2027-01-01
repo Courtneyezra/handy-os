@@ -53,6 +53,7 @@ import {
 } from './pay';
 import type { PricedMaterial } from './engine-types';
 import type { FlexOptions } from './flex-options';
+import type { LetUsPickCost } from './lone-visit';
 import type { QuoteVersionView } from './quotes';
 
 export const UNPROFILED_HANDYMAN_VAT = ['not_registered', 'registered'] as const;
@@ -695,6 +696,11 @@ export async function customerContribution(
     settledLabourPence?: number;
     /** Cost the visit as this handyman's, over the one the version was priced for: whose day was confirmed, with his own tax position. */
     contractorPartyId?: string;
+    /**
+     * A Let us pick's cost (`letUsPickCost`): its work lines are the pay basis and its top-up is pay, and the
+     * price is judged as a fresh one. A payment in progress keeps its price, so it names none.
+     */
+    letUsPick?: LetUsPickCost;
     commitment?: EconomicsCommitment | null;
     /** Judge the price as a fresh one: a failure throws, where a committed agreed price is grandfathered and logged. */
     strict?: boolean;
@@ -707,6 +713,7 @@ export async function customerContribution(
   const share = pricing.handymanLabourSharePercent ?? settings.handymanLabourSharePercent;
   const standingLines = version.lines.filter((line) => line.status !== 'declined');
   const commitment = choice.commitment;
+  const letUsPick = commitment ? undefined : choice.letUsPick;
   const sameGift = commitment
     ? (commitment.welcomeGift?.skuId ?? null) === (choice.gift?.skuId ?? null) &&
       (['minutes', 'listPricePence', 'vatPence', 'handymanPayBps'] as const).every(
@@ -715,6 +722,7 @@ export async function customerContribution(
     : !choice.gift;
   const committed =
     !choice.strict &&
+    !letUsPick &&
     (version.status === 'approved' || version.status === 'offered') &&
     !choice.extraLines?.length &&
     sameGift &&
@@ -743,10 +751,10 @@ export async function customerContribution(
     choice.contractorPartyId ? `party:${choice.contractorPartyId}` : version.pricedFor,
     committed,
   );
-  const costLines = [
-    ...version.lines.filter((line) => accepted.includes(line.lineKey)),
-    ...(choice.extraLines ?? []),
-  ];
+  // A costed Let us pick already carries each chosen option as one line of its work, so none is added again.
+  const costLines = letUsPick
+    ? letUsPick.workLines
+    : [...version.lines.filter((line) => accepted.includes(line.lineKey)), ...(choice.extraLines ?? [])];
   const terms = await quotePaymentTerms(scope, version.pricing);
   const basis = await checkQuoteEconomics(
     { ...context, committedRoutePayPence: 0, committedGiftPayPence: 0 },
@@ -764,7 +772,8 @@ export async function customerContribution(
             : routePayForEconomics(costLines, choice.routeBandPence),
       extraPayPence:
         giftPayOf(choice.gift, share, context.payRateCard, context.payTiers ?? null) +
-        (choice.topUpPence ?? 0),
+        (choice.topUpPence ?? 0) +
+        (letUsPick?.topUpPence ?? 0),
     },
   );
   if (!basis.passed) {
