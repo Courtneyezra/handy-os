@@ -1,7 +1,6 @@
 import type { OperateActionId } from '@handy-os/contracts';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
-import { useSearch } from 'wouter';
 import { LIVE_REFRESH_MS, reasonOf, refusalOf, useApiClient, useRoute } from '../api/hooks';
 import { operateProps } from '../r15/desk/operate-live';
 import { OperateScreen } from '../r15/desk/OperateScreen';
@@ -17,7 +16,6 @@ const REFUSALS: Record<string, string> = {
 export function DeskOperate() {
   const operate = useRoute('deskOperate', {}, { refetchInterval: LIVE_REFRESH_MS });
   const client = useApiClient();
-  const openId = new URLSearchParams(useSearch()).get('open');
   const queries = useQueryClient();
   const [deciding, setDeciding] = useState<string | null>(null);
   const step = useMutation({
@@ -42,7 +40,7 @@ export function DeskOperate() {
     : undefined;
   return (
     <OperateScreen
-      {...operateProps(operate.data, openId)}
+      {...operateProps(operate.data)}
       {...(failure ? { failure } : {})}
       onAction={(id, action) => {
         if (action === 'decide') setDeciding(id);

@@ -1,8 +1,7 @@
 /**
- * Intent: HAO-1815 part outreach-records. Oversee's skill list shows the outreach run and its linked
- * call from the records outreach already keeps; only a prospect who asked to be rung opens one Operate
- * item; a prospect's details stay with authorised staff; taking the call does not dial and a logged
- * call is not a booking. Every person is invented; every address is under `.invalid`.
+ * Intent: HAO-1815 part outreach-records, cut to the Oversee trace. Oversee's skill list shows the
+ * outreach run and the call it handed over from the records outreach already keeps; a prospect's
+ * details stay with authorised staff; handing a call over sends nothing and books nothing. Every person is invented; every address is under `.invalid`.
  *
  * Four prospects: Mara Elm (asks to be rung), Mill Yard (wants examples by email), Otto Stopp (opted out)
  * and Dee Merged (a party merged into another). The embedded Postgres holds two businesses.
@@ -12,7 +11,6 @@ import { ensureConversation } from '@handy-os/comms';
 import {
   API_ROUTES,
   BUSINESS_HEADER,
-  OperateView,
   OverseeOutreach,
   OverseeWork,
   partyActor,
@@ -25,7 +23,6 @@ import {
   type SeededBusinesses,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { raiseException } from '@handy-os/desk';
 import { createStubAuthProvider, linkLogin } from '@handy-os/identity';
 import { memoryObjectStore } from '@handy-os/money';
 import {
@@ -39,7 +36,7 @@ import {
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from './app';
-import { outreachRecord, overseeOutreach } from './views/oversee-outreach';
+import { overseeOutreach } from './views/oversee-outreach';
 
 const NOW = new Date('2026-12-30T10:00:00Z');
 const ORIGIN = 'https://api.handy-os.example.invalid';
@@ -85,7 +82,6 @@ const outreach = async () => {
   expect(response.status).toBe(200);
   return OverseeOutreach.parse(await response.json());
 };
-const operate = async () => OperateView.parse(await (await call('ben', API_ROUTES.deskOperate.path)).json());
 const runItem = async () =>
   OverseeWork.parse(await (await call('ben', API_ROUTES.deskOverseeWork.path)).json()).items.find(
     (i) => i.kind === 'outreach',
@@ -301,7 +297,6 @@ describe('before anyone replies', () => {
     expect(funnel(view, 'asked_for_call').count).toBe(0);
     expect(funnel(view, 'calls').count).toBe(0);
     expect(funnel(view, 'bookings').count).toBe(0);
-    expect((await operate()).items).toEqual([]);
     expect(await runItem()).toMatchObject({
       skill: 'outreach_prep',
       state: 'running',
@@ -338,7 +333,11 @@ describe('what a reply asks for', () => {
 });
 
 describe('a prospect asks to be rung', () => {
-  it('opens exactly one Operate item for the one who asked, and none for the email-only reply', async () => {
+  it('counts exactly one handed-over call for the one who asked, retried once more, and none for the email-only reply', async () => {
+    const sendsBefore = (
+      await t.admin<{ n: number }>(`select count(*)::int as n from turns where direction = 'outbound'`)
+    )[0]!.n;
+    const bookingsBefore = await bookingsCount();
     await replied(prospect.mara, 'Yes please, give me a call tomorrow morning.');
     const first = await handOver(prospect.mara);
     const retry = await handOver(prospect.mara);
@@ -347,52 +346,21 @@ describe('a prospect asks to be rung', () => {
     const view = await outreach();
     expect(funnel(view, 'replied').count).toBe(2);
     expect(funnel(view, 'asked_for_call').records).toHaveLength(1);
-    expect(view.calls).toHaveLength(1);
-    const items = (await operate()).items;
-    expect(items).toHaveLength(1);
-    expect(items[0]).toMatchObject({ kind: 'held', reason: 'outreach_call_ready', rule: 'U3' });
-    expect(items[0]!.obligation.holder).toMatchObject({ kind: 'system', id: 'seat:outreach' });
-    expect(items[0]!.callGuidance).toContain('does not dial');
-    expect(items[0]!.obligation.dueLabel).toBeTruthy();
-    const run = await runItem();
-    expect(run).toMatchObject({ state: 'needs_person', callCommitmentId: items[0]!.commitmentId });
-    expect(view.calls[0]).toMatchObject({
-      commitmentId: items[0]!.commitmentId,
-      state: 'waiting',
-      actionable: true,
-      holder: 'The outreach seat',
-    });
-    // The call is one piece of work in the list, inside the run, not also a conversation.
-    const work = OverseeWork.parse(await (await call('ben', API_ROUTES.deskOverseeWork.path)).json());
-    expect(work.needsPerson).toBe(1);
-    expect(work.items.filter((i) => i.state === 'needs_person')).toHaveLength(1);
-  });
-
-  it('leaves a card raised under the old any-reply rule out of Operate and refuses its commands', async () => {
-    const legacy = await withBusiness(t.db, seeded.first, async (scope) => {
-      const conversation = await ensureConversation(scope, prospect.otto, OUTREACH_ACTOR);
-      const card = await raiseException(scope, {
-        kind: 'held',
-        reason: 'outreach_call_ready',
-        key: `outreach_call:${prospect.otto}`,
-        context: { prospectPartyId: prospect.otto },
-        conversationId: conversation.conversationId,
-        by: OUTREACH_ACTOR,
-        at: at(3),
-      });
-      await syncCommitments(scope, at(3));
-      return card.id;
-    });
-    expect((await operate()).items).toHaveLength(1);
-    const row = await t.admin<{ id: string }>(`select id from commitments where source_key = $1`, [
-      `card:${legacy}`,
+    expect(funnel(view, 'calls').count).toBe(1);
+    expect(view.calls).toEqual([
+      { partyId: prospect.mara, commitmentId: expect.any(String), state: 'waiting' },
     ]);
-    const path = API_ROUTES.deskOperateAccept.path.replace(':commitmentId', row[0]!.id);
-    expect((await call('ben', path, {})).status).toBe(409);
+    expect(await runItem()).toMatchObject({ state: 'needs_person' });
+    // Handing a call over sends nothing and books nothing.
+    expect(
+      (await t.admin<{ n: number }>(`select count(*)::int as n from turns where direction = 'outbound'`))[0]!
+        .n,
+    ).toBe(sendsBefore);
+    expect(await bookingsCount()).toBe(bookingsBefore);
+    expect(funnel(view, 'bookings').count).toBe(0);
   });
 
-  it('keeps prospect names and their words out of Operate and from a role without contact access', async () => {
-    expect(JSON.stringify(await operate())).not.toMatch(/Mara|Mill Yard|give me a call/);
+  it('keeps prospect names and their words from a role without contact access', async () => {
     const handyman = { partyId: seeded.first.parties.contractor, roles: ['contractor' as const] };
     const ben = { partyId: seeded.first.parties.operator, roles: ['operator' as const] };
     const own = await withBusiness(t.db, seeded.first, (scope) => overseeOutreach(scope, handyman));
@@ -404,63 +372,9 @@ describe('a prospect asks to be rung', () => {
       stage: 'handed_over',
       reply: 'Yes please, give me a call tomorrow morning.',
     });
-    const record = await call('ben', `/v1/desk/oversee/outreach/records/turn/${turnOf[prospect.mara]}`);
-    expect(await record.json()).toMatchObject({ title: 'A message Handy sent' });
-    const blind = await withBusiness(t.db, seeded.first, (scope) =>
-      outreachRecord(scope, handyman, 'turn', turnOf[prospect.mara]!),
-    );
-    expect(JSON.stringify(blind)).not.toMatch(/Handy Services/);
   });
 
-  it('refuses a handyman both the outreach read and the Operate commands', async () => {
+  it('refuses a handyman the outreach read', async () => {
     expect((await call('handyman', API_ROUTES.deskOverseeOutreach.path)).status).toBe(403);
-    expect(
-      (await call('handyman', `/v1/desk/oversee/outreach/records/turn/${turnOf[prospect.mara]}`)).status,
-    ).toBe(403);
-    const [item] = (await operate()).items;
-    const path = API_ROUTES.deskOperateAccept.path.replace(':commitmentId', item!.commitmentId);
-    expect((await call('handyman', path, {})).status).toBe(403);
-  });
-});
-
-describe('Ben takes the call and logs it', () => {
-  it('taking it assigns a person and dials nothing; logging it closes the item and books nothing', async () => {
-    const [item] = (await operate()).items;
-    const sendsBefore = await t.admin<{ n: number }>(
-      `select count(*)::int as n from turns where direction = 'outbound'`,
-    );
-    const bookingsBefore = await bookingsCount();
-    const accepted = await call(
-      'ben',
-      API_ROUTES.deskOperateAccept.path.replace(':commitmentId', item!.commitmentId),
-      {},
-    );
-    expect(accepted.status).toBe(200);
-    expect((await operate()).items[0]!.obligation?.holder?.kind).toBe('party');
-    expect((await outreach()).calls[0]).toMatchObject({ state: 'taken', holder: 'A person at the desk' });
-
-    const decided = await call(
-      'ben',
-      API_ROUTES.deskOperateDecide.path.replace(':commitmentId', item!.commitmentId),
-      { note: 'Rang Mara Elm; she wants a site visit but nothing was agreed.' },
-    );
-    expect(decided.status).toBe(200);
-    expect((await operate()).items).toEqual([]);
-    const view = await outreach();
-    expect(view.calls[0]).toMatchObject({ state: 'closed', actionable: false });
-    expect(funnel(view, 'bookings').count).toBe(0);
-    expect(funnel(view, 'calls').count).toBe(1);
-    const run = await runItem();
-    expect(run?.callCommitmentId).toBeUndefined();
-    expect(run?.state).toBe('running');
-    const sendsAfter = await t.admin<{ n: number }>(
-      `select count(*)::int as n from turns where direction = 'outbound'`,
-    );
-    expect(sendsAfter[0]!.n).toBe(sendsBefore[0]!.n);
-    expect(await bookingsCount()).toBe(bookingsBefore);
-    // The closed call opens to the outcome Ben recorded, for staff who may read it.
-    const outcome = await call('ben', `/v1/desk/oversee/outreach/records/commitment/${item!.commitmentId}`);
-    expect(JSON.stringify(await outcome.json())).toContain('wants a site visit');
-    expect(JSON.stringify(view.funnel)).not.toMatch(/site visit/);
   });
 });

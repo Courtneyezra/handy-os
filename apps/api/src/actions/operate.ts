@@ -6,7 +6,7 @@
  * holds, and the record then follows the card in the same request.
  */
 import {
-  isOperateCard,
+  isOperateKind,
   partyActor,
   type ExceptionActionResult,
   type OperateAccepted,
@@ -15,7 +15,6 @@ import { schema, withBusiness, type BusinessScope, type Database } from '@handy-
 import { can, type Principal } from '@handy-os/identity';
 import { acknowledgeCommitment, syncCommitments } from '@handy-os/orchestration';
 import { and, eq } from 'drizzle-orm';
-import { callStillRequested } from '../views/operate';
 import { DeskActionError } from './exceptions';
 
 const { commitments, exceptions } = schema;
@@ -44,8 +43,7 @@ async function openCard(scope: BusinessScope, principal: Principal, commitmentId
       ),
     );
   if (!card || card.resolvedAt || row.state === 'closed') throw new DeskActionError(409, 'stale');
-  if (!isOperateCard(card)) throw new DeskActionError(400, 'bad_request');
-  if (!(await callStillRequested(scope, card))) throw new DeskActionError(409, 'stale');
+  if (!isOperateKind(card.kind)) throw new DeskActionError(400, 'bad_request');
   if (card.assignee === 'founder' && !can(principal, 'business.manage'))
     throw new DeskActionError(403, 'forbidden');
   return { row, card };

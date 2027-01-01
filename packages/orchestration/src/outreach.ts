@@ -379,7 +379,7 @@ export async function readOutreachFacts(
   return (await readOutreachReads(scope, [partyId])).get(partyId)?.facts ?? null;
 }
 
-/** The reply that asks this prospect's call now, or null: what an Operate call item must rest on. */
+/** The reply that asks this prospect's call now, or null: what a call hand-over rests on. */
 export async function callRequestOf(
   scope: BusinessScope,
   partyId: string,

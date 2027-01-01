@@ -10,7 +10,6 @@
  */
 import {
   outreachStage,
-  type OutreachRecordDetail,
   type OutreachRecordRef,
   type OverseeOutreach,
   type OverseeWorkItem,
@@ -24,13 +23,10 @@ import {
   readCommitments,
   readOutreachEnabled,
   readOutreachReads,
-  type Commitment,
 } from '@handy-os/orchestration';
 import { and, asc, desc, eq, inArray, or, sql } from 'drizzle-orm';
-import { holderWord } from './holder-word';
-import { callStillRequested } from './operate';
 
-const { events, parties, turns, conversations, jobs, bookings, exceptions } = schema;
+const { events, parties, turns, conversations, jobs, bookings } = schema;
 
 const WHEN = new Intl.DateTimeFormat('en-GB', {
   timeZone: 'Europe/London',
@@ -54,9 +50,6 @@ export interface OutreachCall {
   commitmentId: string;
   cardId: string;
   state: 'waiting' | 'taken' | 'closed';
-  holder: string;
-  /** The commitment as the record holds it. */
-  row: Commitment;
 }
 
 /** The calls the skill handed over: each `outreach.call_handed` event, linked to its card's commitment. */
@@ -86,25 +79,8 @@ export async function outreachCalls(
         commitmentId: row.id,
         cardId: exceptionId,
         state: row.state === 'closed' ? ('closed' as const) : row.holderPartyId ? 'taken' : 'waiting',
-        holder: row.accountableRole === 'owner' ? 'The founder' : holderWord(row),
-        row,
       },
     ];
-  });
-}
-
-/** The commitments of every call outreach handed over: Work by skill draws them inside the run, not beside it. */
-export async function outreachCallCommitmentIds(scope: BusinessScope): Promise<Set<string>> {
-  return new Set((await outreachCalls(scope)).map((c) => c.commitmentId));
-}
-
-/** Whether Operate shows this call to Ben now: open, in his queue, and the prospect's own reply still asks for it. */
-async function actionable(scope: BusinessScope, call: OutreachCall): Promise<boolean> {
-  if (call.state === 'closed' || call.row.accountableRole !== 'operator') return false;
-  return callStillRequested(scope, {
-    kind: 'held',
-    reason: 'outreach_call_ready',
-    context: { prospectPartyId: call.partyId },
   });
 }
 
@@ -263,15 +239,7 @@ export async function overseeOutreach(
       })
     : [];
 
-  const callRows = [];
-  for (const c of calls)
-    callRows.push({
-      partyId: c.partyId,
-      commitmentId: c.commitmentId,
-      state: c.state,
-      holder: c.holder,
-      actionable: await actionable(scope, c),
-    });
+  const callRows = calls.map((c) => ({ partyId: c.partyId, commitmentId: c.commitmentId, state: c.state }));
 
   return {
     business: scope.businessId,
@@ -357,151 +325,6 @@ export async function overseeOutreach(
   };
 }
 
-/**
- * One record behind a count, drawn for a reader. The kind and the record must belong to an outreach
- * prospect, or there is nothing to show. Names and words need `customers.see_contact`; a call's outcome
- * is the note Ben recorded on its card.
- */
-export async function outreachRecord(
-  scope: BusinessScope,
-  principal: Pick<Principal, 'roles' | 'partyId'>,
-  kind: string,
-  id: string,
-): Promise<OutreachRecordDetail | null> {
-  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return null;
-  const canSee = can(principal as Principal, 'customers.see_contact');
-  const prospectIds = (
-    await scope.tx
-      .select({ id: events.subjectId })
-      .from(events)
-      .where(and(eq(events.businessId, scope.businessId), eq(events.type, 'outreach.prospect_added')))
-  ).map((r) => r.id);
-  if (!prospectIds.length) return null;
-  const words = (text: string) => (text.length > 400 ? `${text.slice(0, 399)}…` : text);
-
-  if (kind === 'turn') {
-    const [turn] = await scope.tx
-      .select({
-        direction: turns.direction,
-        channel: turns.channel,
-        status: turns.status,
-        at: turns.occurredAt,
-        body: turns.body,
-        redactedAt: turns.redactedAt,
-        receipts: turns.deliveryReceipts,
-      })
-      .from(turns)
-      .innerJoin(
-        conversations,
-        and(eq(conversations.businessId, turns.businessId), eq(conversations.id, turns.conversationId)),
-      )
-      .where(
-        and(
-          eq(turns.businessId, scope.businessId),
-          eq(turns.id, id),
-          inArray(conversations.partyId, prospectIds),
-        ),
-      );
-    if (!turn) return null;
-    return {
-      title: turn.direction === 'outbound' ? 'A message Handy sent' : 'A reply from a prospect',
-      lines: [
-        `${turn.channel}, ${turn.status}, ${WHEN.format(turn.at)}`,
-        ...turn.receipts.map((r) => `Provider receipt: ${r.status}`),
-        ...(canSee && !turn.redactedAt ? [`Words: “${words(turn.body)}”`] : []),
-      ],
-    };
-  }
-  if (kind === 'event') {
-    const [event] = await scope.tx
-      .select({ type: events.type, at: events.occurredAt, payload: events.payload })
-      .from(events)
-      .where(
-        and(
-          eq(events.businessId, scope.businessId),
-          eq(events.id, id),
-          or(inArray(events.subjectId, prospectIds), eq(events.type, 'outreach.decided')),
-          sql`(${events.type} = 'send.refused' or ${events.type} like 'outreach.%')`,
-        ),
-      );
-    if (!event) return null;
-    const { reason, decision } = event.payload as { reason?: string; decision?: string };
-    return {
-      title: event.type === 'send.refused' ? 'A send the gate refused' : 'An outreach step',
-      lines: [
-        event.type,
-        ...(decision ? [`Decision: ${decision.replace(/_/g, ' ')}`] : []),
-        ...(reason ? [`Reason: ${reason.replace(/_/g, ' ')}`] : []),
-        WHEN.format(event.at),
-      ],
-    };
-  }
-  if (kind === 'party') {
-    if (!prospectIds.includes(id)) return null;
-    const read = (await readOutreachReads(scope, [id])).get(id);
-    const [party] = await scope.tx
-      .select({ name: parties.displayName })
-      .from(parties)
-      .where(and(eq(parties.businessId, scope.businessId), eq(parties.id, id)));
-    return {
-      title: canSee && party ? party.name : 'A prospect',
-      lines: read
-        ? [
-            `Kind: ${read.facts.kind.replace(/_/g, ' ')}`,
-            `Stage: ${outreachStage(read.facts).replace(/_/g, ' ')}`,
-          ]
-        : ['No outreach record'],
-    };
-  }
-  if (kind === 'commitment') {
-    const call = (await outreachCalls(scope)).find((c) => c.commitmentId === id);
-    if (!call) return null;
-    const [card] = await scope.tx
-      .select({ note: exceptions.resolutionNote, resolvedAt: exceptions.resolvedAt })
-      .from(exceptions)
-      .where(and(eq(exceptions.businessId, scope.businessId), eq(exceptions.id, call.cardId)));
-    return {
-      title: 'A call handed to a person',
-      lines: [
-        `State: ${call.state}`,
-        `Holder: ${call.holder}`,
-        `Due: ${WHEN.format(call.row.dueAt)}`,
-        ...(card?.resolvedAt
-          ? [
-              canSee && card.note
-                ? `Outcome recorded ${WHEN.format(card.resolvedAt)}: “${words(card.note)}”`
-                : `Outcome recorded ${WHEN.format(card.resolvedAt)}`,
-            ]
-          : ['No outcome recorded yet']),
-      ],
-    };
-  }
-  if (kind === 'booking') {
-    const [row] = await scope.tx
-      .select({
-        status: bookings.status,
-        first: bookings.firstDay,
-        last: bookings.lastDay,
-        slot: bookings.slot,
-      })
-      .from(bookings)
-      .innerJoin(jobs, and(eq(jobs.businessId, bookings.businessId), eq(jobs.id, bookings.jobId)))
-      .where(
-        and(
-          eq(bookings.businessId, scope.businessId),
-          eq(bookings.id, id),
-          inArray(jobs.customerPartyId, prospectIds),
-        ),
-      );
-    if (!row) return null;
-    return {
-      title: 'A booking in the diary',
-      lines: [`${row.status}, ${row.slot}`, `${row.first} to ${row.last}`],
-    };
-  }
-  return null;
-}
-
 /** The outreach run as one piece of work in Oversee's skill list, or null before any prospect was taken up. */
 export async function outreachRunItem(scope: BusinessScope): Promise<OverseeWorkItem | null> {
   const [seen] = await scope.tx
@@ -547,16 +370,15 @@ export async function outreachRunItem(scope: BusinessScope): Promise<OverseeWork
     dueLabel: null,
     closes: 'Every prospect is won, silent, stopped or handed to a call',
     doneBy: `Handy recorded its latest outreach step, ${WHEN.format(last)}`,
-    nextHolder: live ? live.holder : open ? 'Handy · outreach prep' : null,
+    nextHolder: live ? 'A person at the desk' : open ? 'Handy · outreach prep' : null,
     steps: calls.map((c) => ({
       label: 'Call the prospect',
-      holder: c.holder,
+      holder: c.state === 'taken' ? 'A person at the desk' : 'The outreach seat',
       state: c.state === 'closed' ? 'Closed' : c.state === 'taken' ? 'Taken' : 'Open',
       dueLabel: null,
       closedBy: c.state === 'closed' ? 'The call was recorded on the card' : null,
     })),
     lead: null,
     receipt: null,
-    ...(live && (await actionable(scope, live)) ? { callCommitmentId: live.commitmentId } : {}),
   };
 }

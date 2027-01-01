@@ -53,8 +53,7 @@ export function commitmentNextAction(
   kind: (typeof EXCEPTION_KINDS)[number],
   reason: string,
 ): CommitmentNextAction {
-  if ((CALLBACK_REASONS as readonly string[]).includes(reason) || reason === 'outreach_call_ready')
-    return 'call_back';
+  if ((CALLBACK_REASONS as readonly string[]).includes(reason)) return 'call_back';
   if (reason === 'quote_review' || reason === 'quote_not_sent') return 'review_quote';
   if (kind === 'refund' || kind === 'below_paid') return 'decide_refund';
   if (kind === 'unallocated_payment' || kind === 'paid_without_date' || kind === 'receipt_to_check')

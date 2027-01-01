@@ -59,8 +59,6 @@ export const OverseeWorkItem = z.strictObject({
     .nullable(),
   /** The last message Handy sent, as its provider reports it. A send the provider accepted is not a delivery. */
   receipt: z.strictObject({ label: text, delivered: z.boolean() }).nullable(),
-  /** Only the outreach run: the Operate item of the call it handed over, when there is one. */
-  callCommitmentId: z.uuid().optional(),
 });
 export type OverseeWorkItem = z.infer<typeof OverseeWorkItem>;
 

@@ -1,28 +1,9 @@
 import type { OutreachRecordRef, OverseeOutreach } from '@handy-os/contracts';
-import { useState } from 'react';
-import { Link } from 'wouter';
 import { LIVE_REFRESH_MS, useRoute } from '../../api/hooks';
 
 const STATE_WORD = { waiting: 'Waiting for a person', taken: 'Taken by a person', closed: 'Logged' } as const;
 
-/** One record behind a count, read only when the reader opens it. */
-function RecordDetail({ record }: { record: OutreachRecordRef }) {
-  const detail = useRoute('deskOverseeOutreachRecord', { kind: record.kind, id: record.id });
-  if (detail.isPending) return <p className="r15d-meta">Loading the record</p>;
-  if (detail.isError) return <p className="r15d-meta">That record is not available to you.</p>;
-  return (
-    <div className="r15d-note" role="group" aria-label={detail.data.title}>
-      <b>{detail.data.title}</b>
-      <ul>
-        {detail.data.lines.map((line) => (
-          <li key={line}>{line}</li>
-        ))}
-      </ul>
-    </div>
-  );
-}
-
-/** A count with the records behind it: each opens to what the record says. */
+/** A count with the number of records behind it. */
 function Counted({
   label,
   summary,
@@ -32,27 +13,10 @@ function Counted({
   summary: string;
   records: OutreachRecordRef[];
 }) {
-  const [open, setOpen] = useState<string | null>(null);
   return (
     <li>
       <b>{label}</b> · {summary}
-      {records.length ? (
-        <ul aria-label={`Records for ${label}`}>
-          {records.map((record, n) => (
-            <li key={record.id}>
-              <button
-                type="button"
-                className="r15d-ow-back"
-                aria-expanded={open === record.id}
-                onClick={() => setOpen(open === record.id ? null : record.id)}
-              >
-                {`Record ${n + 1}`}
-              </button>
-              {open === record.id ? <RecordDetail record={record} /> : null}
-            </li>
-          ))}
-        </ul>
-      ) : null}
+      {records.length ? ` · ${records.length} ${records.length === 1 ? 'record' : 'records'}` : ''}
     </li>
   );
 }
@@ -60,7 +24,6 @@ function Counted({
 /** The outreach run's checks, what became of each message, and the call it handed over, from the record. */
 export function OutreachRecord() {
   const outreach = useRoute('deskOverseeOutreach', {}, { refetchInterval: LIVE_REFRESH_MS });
-  const [call, setCall] = useState<string | null>(null);
   if (outreach.isPending) return <p className="r15d-meta">Loading the outreach record</p>;
   if (outreach.isError) return <p className="r15d-meta">The outreach record could not be read.</p>;
   const view: OverseeOutreach = outreach.data;
@@ -90,24 +53,7 @@ export function OutreachRecord() {
         <ul className="r15d-ow-steps" aria-label="Calls handed to a person">
           {view.calls.map((c) => (
             <li key={c.commitmentId}>
-              <b>Call a prospect</b> · {STATE_WORD[c.state]} · {c.holder}
-              {c.actionable ? (
-                <>
-                  {' · '}
-                  <Link href={`/desk/operate?open=${c.commitmentId}`}>Open this call in Operate</Link>
-                </>
-              ) : null}{' '}
-              <button
-                type="button"
-                className="r15d-ow-back"
-                aria-expanded={call === c.commitmentId}
-                onClick={() => setCall(call === c.commitmentId ? null : c.commitmentId)}
-              >
-                {c.state === 'closed' ? 'Open the outcome' : 'Open the call record'}
-              </button>
-              {call === c.commitmentId ? (
-                <RecordDetail record={{ kind: 'commitment', id: c.commitmentId }} />
-              ) : null}
+              <b>Call a prospect</b> · {STATE_WORD[c.state]}
             </li>
           ))}
         </ul>

@@ -17,8 +17,7 @@ import {
 import { schema, type BusinessScope } from '@handy-os/db';
 import { readCommitments, type Commitment } from '@handy-os/orchestration';
 import { and, desc, eq, inArray } from 'drizzle-orm';
-import { holderWord } from './holder-word';
-import { outreachCallCommitmentIds, outreachRunItem } from './oversee-outreach';
+import { outreachRunItem } from './oversee-outreach';
 
 const { jobs, objectives, parties, properties, conversations, turns } = schema;
 
@@ -52,7 +51,20 @@ const WHEN = new Intl.DateTimeFormat('en-GB', {
   minute: '2-digit',
   hourCycle: 'h23',
 });
+const SEAT_WORD: Record<string, string> = {
+  'seat:calls': 'The calls seat',
+  'seat:complaints': 'The complaints seat',
+  'seat:outreach': 'The outreach seat',
+  'seat:sign_offs': 'The sign-offs seat',
+  rules: 'The rules',
+};
+
 const quote = (words: string) => `“${words.length > 110 ? `${words.slice(0, 107).trimEnd()}…` : words}”`;
+
+function holderWord(row: Commitment): string {
+  if (row.holderPartyId) return 'A person at the desk';
+  return SEAT_WORD[row.holder] ?? `Handy · ${row.holder.replace(/_/g, ' ')}`;
+}
 
 /** The record that closed a commitment, in words. */
 function evidenceWord(evidence: string | null): string {
@@ -105,11 +117,7 @@ export async function overseeWork(scope: BusinessScope): Promise<OverseeWork> {
     .filter((row) => row.state === 'closed')
     .sort((a, b) => b.closedAt!.getTime() - a.closedAt!.getTime())
     .slice(0, CLOSED_COMMITMENT_LIMIT);
-  // The run's own item carries an outreach call, so the call is one piece of work, not also a conversation.
-  const callIds = await outreachCallCommitmentIds(scope);
-  const rows = [...all.filter((row) => row.state !== 'closed'), ...closed].filter(
-    (row) => !callIds.has(row.id),
-  );
+  const rows = [...all.filter((row) => row.state !== 'closed'), ...closed];
   const base = { business: scope.businessId };
   const jobRows = await scope.tx
     .select({

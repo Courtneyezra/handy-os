@@ -11,7 +11,7 @@ import {
   benReasonOf,
   checkScreenView,
   COMMITMENT_NEXT_ACTIONS,
-  isOperateCard,
+  isOperateKind,
   OPERATE_ACTIONS,
   type OperateItem,
   type OperateView,
@@ -19,7 +19,6 @@ import {
 } from '@handy-os/contracts';
 import type { BusinessScope } from '@handy-os/db';
 import { routineWorkReachedBen } from '@handy-os/evals';
-import { callRequestOf } from '@handy-os/orchestration';
 import type { Principal } from '@handy-os/identity';
 import {
   benEntries,
@@ -31,22 +30,6 @@ import {
 import { ACCOUNTABLE_WORD, dueLabelOf, jobTitles, roleOf, SUBJECT_WORD, subjectOf } from './oversee';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-/** What a prospect's call is called on Operate, where its chat is not a customer's conversation. */
-const PROSPECT_CALL = 'Prospect call';
-
-/**
- * Whether this card is Operate's to show and act on. A prospect's call needs the prospect's own latest
- * reply to still ask for it: a quoted, withdrawn or email-only reply, or a card raised under an earlier
- * rule, is not a call for a person.
- */
-export async function callStillRequested(
-  scope: BusinessScope,
-  card: { kind: string; reason: string; context: unknown },
-): Promise<boolean> {
-  if (card.kind !== 'held') return true;
-  const partyId = (card.context as { prospectPartyId?: unknown }).prospectPartyId;
-  return typeof partyId === 'string' && (await callRequestOf(scope, partyId)) !== null;
-}
 
 export async function operateView(
   scope: BusinessScope,
@@ -63,10 +46,9 @@ export async function operateView(
       now.getTime() - row.closedAt.getTime() < DAY_MS,
   ).length;
   const routineReachedBen = routineWorkReachedBen(entries.map((e) => ({ id: e.card.id, ...e.asked }))).length;
-  const decided = [];
-  for (const e of entries)
-    if (isOperateCard(e.card) && (await callStillRequested(scope, e.card))) decided.push(e);
-  const mine = decided.sort((a, b) => a.commitment.dueAt.getTime() - b.commitment.dueAt.getTime());
+  const mine = entries
+    .filter((e) => isOperateKind(e.card.kind))
+    .sort((a, b) => a.commitment.dueAt.getTime() - b.commitment.dueAt.getTime());
   const onTodaysDesk = entries.length - mine.length;
 
   const chatsOnHold = await openComplaintChats(scope);
@@ -76,14 +58,13 @@ export async function operateView(
   const subjects = new Map<string, ScreenSubject>();
   const items: OperateItem[] = [];
   for (const { commitment: row, card, asked } of mine) {
-    if (!isOperateCard(card)) continue;
+    if (!isOperateKind(card.kind)) continue;
     const { ref, kind, word } = subjectOf(row);
     if (!subjects.has(ref.id))
       subjects.set(ref.id, {
         ...ref,
         kind,
-        label:
-          card.kind === 'held' ? PROSPECT_CALL : (kind === 'job' && titles.get(ref.id)) || SUBJECT_WORD[word],
+        label: (kind === 'job' && titles.get(ref.id)) || SUBJECT_WORD[word],
         facts: {},
       });
     const chat = card.kind === 'complaint' ? await chatOf(scope, card) : null;
@@ -102,12 +83,6 @@ export async function operateView(
       },
       handyPaused: quiet,
       suggestionHidden: quiet,
-      ...(card.kind === 'held'
-        ? {
-            callGuidance:
-              'Ring the prospect from your own phone: taking the call does not dial, and a logged call is not a booking',
-          }
-        : {}),
       actions: [
         ...(row.acknowledgement === 'acknowledged'
           ? []
@@ -130,11 +105,7 @@ export async function operateView(
       business: scope.businessId,
       role,
       readable: [...subjects.values()].map(({ business, id }) => ({ business, id })),
-      approvedCopy: [
-        PROSPECT_CALL,
-        ...Object.values(SUBJECT_WORD),
-        ...Object.values(COMMITMENT_NEXT_ACTIONS),
-      ],
+      approvedCopy: [...Object.values(SUBJECT_WORD), ...Object.values(COMMITMENT_NEXT_ACTIONS)],
     },
   );
   if (!checked.ok)

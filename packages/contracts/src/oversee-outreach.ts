@@ -62,16 +62,12 @@ export const OverseeOutreach = z.strictObject({
       records: z.array(OutreachRecordRef),
     }),
   ),
-  /** The calls the skill handed over, each linked to the one Operate item for it. */
+  /** The calls the skill handed over, each with the commitment that backs it. */
   calls: z.array(
     z.strictObject({
       partyId: z.uuid(),
       commitmentId: z.uuid(),
       state: z.enum(['waiting', 'taken', 'closed']),
-      /** Who holds it now, in the desk's words. */
-      holder: text,
-      /** Whether Operate shows it to the reader now: open, with Ben, and the prospect's own reply still asks for it. */
-      actionable: z.boolean(),
     }),
   ),
   /** Names and what each prospect wrote: null unless the reader may see contact details. */
@@ -88,7 +84,3 @@ export const OverseeOutreach = z.strictObject({
     .nullable(),
 });
 export type OverseeOutreach = z.infer<typeof OverseeOutreach>;
-
-/** One record behind a count, opened by the reader. Words and names come only with `customers.see_contact`. */
-export const OutreachRecordDetail = z.strictObject({ title: text, lines: z.array(text) });
-export type OutreachRecordDetail = z.infer<typeof OutreachRecordDetail>;

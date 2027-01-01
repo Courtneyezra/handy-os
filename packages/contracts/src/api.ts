@@ -70,7 +70,7 @@ import {
 } from './settings';
 import { CAPABILITIES, ROLES, type Capability } from './roles';
 import { ScreenView } from './screen-view';
-import { OutreachRecordDetail, OverseeOutreach } from './oversee-outreach';
+import { OverseeOutreach } from './oversee-outreach';
 import { OverseeWork } from './oversee-work';
 import { OverseeLoop } from './oversee-loop';
 import { EvalScoreboardView } from './api-eval-scoreboard';
@@ -5297,12 +5297,6 @@ export const API_ROUTES = {
     path: '/v1/desk/oversee/outreach',
     anyOf: ['desk.view_all'],
     response: OverseeOutreach,
-  },
-  /** One record behind an outreach count: a send, a reply, a decision, the call or a booking. */
-  deskOverseeOutreachRecord: {
-    path: '/v1/desk/oversee/outreach/records/:kind/:id',
-    anyOf: ['desk.view_all'],
-    response: OutreachRecordDetail,
   },
   deskJobMoney: {
     path: '/v1/desk/jobs/:jobId/money',
