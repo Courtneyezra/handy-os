@@ -133,7 +133,6 @@ import { carriesSomeoneElsesContact } from './personal-contact';
 import { maskedSessionForJob } from './masked-sessions';
 import { handymanOnLine, maskedNumberOf } from './masked-numbers';
 import { senderIdentityFor } from './sender-identities';
-import { claimSend, followTurnEffects, sendUnderKey, settleSend } from './message-effect';
 import {
   isSwitchable,
   senderEntry,
@@ -1607,68 +1606,23 @@ async function guardedDelivery(
   completed: SendAttempt[] = [],
   log?: GateDeps['log'],
 ): Promise<Delivery> {
-  const factsFor = (channel: MessageChannel) => ({
-    turnId: plan.turnId,
-    channel,
-    slot: completed.filter((done) => done.channel === channel).length,
-    sender: plan.sender,
-    toPartyId: plan.partyId,
-    by: plan.approver,
-    at: now(),
-  });
-  // Another caller holds this send: it is asked no more, and its outcome is not known here.
-  const heldElsewhere = (channel: MessageChannel) =>
-    ({
-      channel,
-      ok: false,
-      unknown: true,
-      code: null,
-      error: 'this send is already claimed under its effect key',
-    }) satisfies SendAttempt;
-  const note = async (tried: SendAttempt, scope?: BusinessScope) => {
+  const track = async (send: () => Promise<SendAttempt>, scope?: BusinessScope) => {
+    const tried = await send();
     completed.push(tried);
     if (plan.bursts && scope && tried.channel === 'whatsapp' && tried.ok && tried.deliveryId) {
-      await noteReport(
-        scope,
-        {
-          deliveryId: tried.deliveryId,
-          status: 'accepted',
-          correlation: { turnId: plan.turnId, channel: tried.channel },
-        },
-        now(),
-      );
+      const record = (scope: BusinessScope) =>
+        noteReport(
+          scope,
+          {
+            deliveryId: tried.deliveryId!,
+            status: 'accepted',
+            correlation: { turnId: plan.turnId, channel: tried.channel },
+          },
+          now(),
+        );
+      await record(scope);
     }
     return tried;
-  };
-  const track = async (send: () => Promise<SendAttempt>, channel: MessageChannel) => {
-    const tried = (await sendUnderKey(db, context, factsFor(channel), send)) ?? heldElsewhere(channel);
-    return note(tried);
-  };
-  // The contact check and the send share one transaction, but the claim is committed before it opens.
-  const trackInside = async (
-    send: () => Promise<SendAttempt>,
-    channel: MessageChannel,
-    mayDeliver: (scope: BusinessScope) => Promise<boolean>,
-  ): Promise<SendAttempt | null> => {
-    const facts = factsFor(channel);
-    if (!(await claimSend(db, context, facts))) return note(heldElsewhere(channel));
-    let asked = false;
-    try {
-      return await withBusiness(db, context, async (scope) => {
-        if (!(await mayDeliver(scope))) {
-          await settleSend(scope, facts, null);
-          return null;
-        }
-        asked = true;
-        const tried = await send();
-        await settleSend(scope, facts, tried);
-        return note(tried, scope);
-      });
-    } catch (error) {
-      // A refusal thrown before the provider was asked rolls the transaction back: the claim is settled apart.
-      if (!asked) await withBusiness(db, context, (scope) => settleSend(scope, facts, null));
-      throw error;
-    }
   };
   if (
     plan.sender === 'system.masked_relay' ||
@@ -1684,14 +1638,15 @@ async function guardedDelivery(
       plan,
       providers,
       (send, channel) =>
-        trackInside(send, channel, (scope) => contactMayDeliver(scope, plan, now, channel, assertCurrent)),
+        withBusiness(db, context, async (scope) =>
+          (await contactMayDeliver(scope, plan, now, channel, assertCurrent)) ? track(send, scope) : null,
+        ),
       log,
     );
   return deliver(
     plan,
     providers,
-    async (send, channel) =>
-      (await mayDeliver(db, context, plan, now, channel)) ? track(send, channel) : null,
+    async (send, channel) => ((await mayDeliver(db, context, plan, now, channel)) ? track(send) : null),
     log,
   );
 }
@@ -2121,7 +2076,6 @@ async function unknownSend(
     channel,
     ...(turn.jobId ? { jobId: turn.jobId } : {}),
   });
-  await followTurnEffects(scope, turn.id, by, at);
   // The receipt usually follows: Ben's card waits for it, and is raised only if the outcome is still
   // unknown then (the founder's decision of 18 Nov 2026, revisiting ruling 170).
   await enqueueJob(
@@ -2212,17 +2166,6 @@ async function settle(
   plan: Plan,
   delivery: Delivery,
   now = new Date(),
-): Promise<SendResult> {
-  const result = await settleTurn(scope, plan, delivery, now);
-  await followTurnEffects(scope, plan.turnId, plan.approver, now);
-  return result;
-}
-
-async function settleTurn(
-  scope: BusinessScope,
-  plan: Plan,
-  delivery: Delivery,
-  now: Date,
 ): Promise<SendResult> {
   const about = {
     partyId: plan.partyId,
@@ -2561,17 +2504,6 @@ async function recordedSend(scope: BusinessScope, turnId: string): Promise<Recor
 }
 
 async function noteReport(
-  scope: BusinessScope,
-  report: DeliveryReport,
-  now: Date,
-): Promise<DeliveryOutcome | { plan: Plan; whatsappFailure: WhatsAppFailure; recorded: RecordedSend }> {
-  const step = await noteReportOf(scope, report, now);
-  const turnId = 'plan' in step ? step.plan.turnId : 'turnId' in step ? step.turnId : undefined;
-  if (turnId) await followTurnEffects(scope, turnId, systemGate, now);
-  return step;
-}
-
-async function noteReportOf(
   scope: BusinessScope,
   report: DeliveryReport,
   now: Date,

@@ -36,12 +36,12 @@ const message = (key: string, provider = 'whatsapp') => ({
 const stateOf = async (key: string) => (await withBusiness(t.db, business, (s) => readEffect(s, key)))!.state;
 
 describe('the effect key', () => {
-  it('records an intent once and refuses the same key for a different effect', async () => {
+  it('records an intent once and refuses the same key for a different effect or provider', async () => {
     const first = await withBusiness(t.db, business, (scope) => recordEffect(scope, message('k-record')));
     const again = await withBusiness(t.db, business, (scope) => recordEffect(scope, message('k-record')));
     expect([first.recorded, again.recorded, again.intent.id]).toEqual([true, false, first.intent.id]);
     await expect(
-      withBusiness(t.db, business, (scope) => recordEffect(scope, { ...message('k-record'), subjectRef: 'turn:0002' })),
+      withBusiness(t.db, business, (scope) => recordEffect(scope, message('k-record', 'sms'))),
     ).rejects.toThrow(EffectKeyError);
   });
 

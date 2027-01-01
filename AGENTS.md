@@ -67,7 +67,7 @@ Each of these happens in exactly one place. Do not add a second.
 - **One placer**: `placesFor` in `packages/orchestration` (`places.ts`) chooses every handyman and day at booking, over the resolver and the day timeline (`insertOrdered` in `packages/domain`); callers commit through today's writers. Built, switched off: it answers null while `allocation.strategy` is `as_built`.
 - **One agreed pay**: `agreePay` in `packages/money` writes a handyman's pay, and `liveAgreedPay` reads it. Built.
 - **One ledger**: `postEntry` in `packages/money`. Money moves only as postings. Enforced by the database.
-- **One effect key**: `recordEffect` and the functions beside it in `packages/db/src/effect-intents.ts`. An outside effect is recorded under one durable key in `effect_intents` before the provider is asked, and only the caller that claims the key asks. Today the gate (`sendMessage`, one key per provider send) is its only sender; charges and refunds join it in later changes. An unknown outcome is held, never sent as a new effect. Enforced by the lint and the database.
+- **One effect key**: `recordEffect` and the functions beside it in `packages/db/src/effect-intents.ts`. An outside effect is recorded under one durable key in `effect_intents` before the provider is asked, and only the caller that claims the key asks. Nothing sends under a key yet: the gate's sends stay on the turn reservation, and messages, charges and refunds join the ledger in later changes. An unknown outcome is held, never sent as a new effect. Enforced by the lint and the database.
 - **One settings writer**: `writeSetting` in `packages/db`, for a key in `SETTINGS_REGISTRY`, with its history in `setting_versions`. Enforced by the lint and the database.
 
 ### How the event path is enforced
@@ -83,7 +83,7 @@ Each of these happens in exactly one place. Do not add a second.
 
 - `effect_intents` has one row per `(business, effect_key)`. The database holds `submissions` to 0 or 1, and to 0 exactly while the state is `intent`, so a second submission of one key cannot be written.
 - `claimEffect` locks the row and moves `intent` to `submitting` in its own transaction, committed before the provider is called. A second worker, or a retry after a restart, reads that state and sends nothing.
-- A claim whose answer was lost is `submitted_unknown`. The worker pass holds claims older than five minutes (`holdStaleEffects`); the turn's own delivery report settles a held message send.
+- A claim whose answer was lost is `submitted_unknown`. The worker pass holds claims older than five minutes (`holdStaleEffects`).
 - The lint refuses an insert or update of `effect_intents` outside `effect-intents.ts`.
 
 ### How business separation is enforced

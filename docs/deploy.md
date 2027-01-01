@@ -860,12 +860,7 @@ most two test workers. The local fencing seam tests do not establish integrated 
 
 ## Effect keys, overlap and rollback
 
-The effect-key release adds the `effect_intents` table and nothing an older build reads. While both builds run, an older API or worker ignores the table: it records no key and sends a message as it always did, so two things keep a message from going twice.
-
-- The turn is the policy record and stays the first gate. Both builds reserve a turn under the same delivery key before the wire, so a turn an older build already sent reads as sent to the newer build, which sends nothing and records no new key for it.
-- A send the newer build claimed and lost the answer to is held as unknown under its `message:<turn>:<channel>:<n>` key. An older build that retries the same turn finds the turn reserved or unknown and holds it too (`reconcilePendingSends`).
-
-On a rollback the table and its held rows stay as they are and the older build ignores them. Nothing is backfilled: a send with no row is recorded when the newer build next makes it, and a held row is settled by the delivery receipt that names its provider message id, including a receipt the older build recorded on the turn, so a held row has no effect on a message the older build sends.
+The effect-key release adds the `effect_intents` table and the code that writes it, and nothing sends under a key yet: the gate's messages stay on the turn reservation and every other effect is sent as before. An older build never reads the table, so running both builds at once, or rolling back, changes no send. The table and its rows stay as they are on a rollback; migrations do not run backwards.
 
 ## Rollback
 

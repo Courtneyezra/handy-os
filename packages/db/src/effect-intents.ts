@@ -1,8 +1,7 @@
 /**
  * THE ONE EFFECT KEY. Every outside effect is recorded here, under one key, before the provider is asked,
- * and this is the only file that writes `effect_intents` (the lint refuses another). The gate
- * (`sendMessage`, @handy-os/comms) keeps one key per provider send; charges and refunds join it in later
- * changes.
+ * and this is the only file that writes `effect_intents` (the lint refuses another). Messages, charges
+ * and refunds join it in later changes; nothing sends under a key yet.
  *
  *   `recordEffect`      the intent, once per key. The same key again answers the first, and a key reused
  *                       for a different effect is refused.
@@ -44,6 +43,7 @@ export interface EffectInput {
 
 const same = (row: EffectIntent, input: EffectInput) =>
   row.kind === input.kind &&
+  row.provider === input.provider &&
   row.operation === input.operation &&
   row.subjectRef === input.subjectRef &&
   row.amountPence === (input.amountPence ?? null) &&
