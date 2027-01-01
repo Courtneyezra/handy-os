@@ -10,7 +10,8 @@
     "list": "tsx src/cli.ts --list",
     "gate": "tsx src/gate.ts",
     "nightly": "tsx src/nightly.ts",
-    "baseline": "tsx src/baseline-cli.ts"
+    "baseline": "tsx src/baseline-cli.ts",
+    "scoping-bench": "tsx src/scoping-bench.ts"
   },
   "dependencies": {
     "@handy-os/contracts": "workspace:*",
