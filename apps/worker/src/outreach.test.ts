@@ -156,7 +156,9 @@ describe('winning back a past customer', () => {
     expect(mails()).toHaveLength(2);
     expect((await outreachEvents(business.parties.customer)).map((e) => [e.type, e.payload])).toEqual([
       ['outreach.prospect_added', { kind: 'win_back' }],
+      ['outreach.decided', { decision: 'message_approved', step: 1 }],
       ['outreach.messaged', { step: 1 }],
+      ['outreach.decided', { decision: 'message_approved', step: 2 }],
       ['outreach.messaged', { step: 2 }],
       ['outreach.closed', { reason: 'no_reply' }],
     ]);
@@ -262,6 +264,12 @@ describe('winning back a past customer', () => {
     );
     expect(await run(NOW)).toEqual({ ...nothing, taken: 1 });
     expect(mails()).toEqual([]);
+    // Each later visit finds the same message withheld and records it once.
+    await run(day(1));
+    expect((await outreachEvents(business.parties.customer)).map((e) => [e.type, e.payload])).toEqual([
+      ['outreach.prospect_added', { kind: 'win_back' }],
+      ['outreach.decided', { decision: 'message_withheld', step: 1 }],
+    ]);
   });
 });
 
@@ -347,6 +355,9 @@ describe('a partner such as a letting agent', () => {
       ok: false,
       refusal: 'already_known',
     });
+    expect((await outreachEvents(business.parties.customer)).map((e) => [e.type, e.payload])).toEqual([
+      ['outreach.decided', { decision: 'duplicate_refused' }],
+    ]);
     expect(await add({ kind: 'partner', name: 'Priya', email: 'not an address' })).toEqual({
       ok: false,
       refusal: 'bad_email',

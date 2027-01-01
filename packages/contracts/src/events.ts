@@ -133,7 +133,7 @@ import {
   CommitmentOpenedPayload,
 } from './commitments';
 import { GROWTH_DRAFT_KINDS } from './growth-drafts';
-import { OUTREACH_CLOSE_REASONS, OUTREACH_KINDS } from './outreach';
+import { OUTREACH_CLOSE_REASONS, OUTREACH_DECISIONS, OUTREACH_KINDS } from './outreach';
 import { SEARCH_CONSOLE_STATES } from './search-console';
 import type { Actor } from './actors';
 
@@ -386,6 +386,15 @@ export const EVENT_REGISTRY = {
     subject: 'parties',
     version: 1,
     payload: z.strictObject({ reason: z.enum(OUTREACH_CLOSE_REASONS) }),
+  },
+  /** A decision outreach made that no row shows: a refused duplicate add, a message withheld or approved. */
+  'outreach.decided': {
+    subject: 'parties',
+    version: 1,
+    payload: z.strictObject({
+      decision: z.enum(OUTREACH_DECISIONS),
+      step: z.union([z.literal(1), z.literal(2)]).optional(),
+    }),
   },
   'party.identifier_added': {
     subject: 'party_identifiers',

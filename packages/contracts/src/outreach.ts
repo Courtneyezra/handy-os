@@ -25,6 +25,14 @@ export const OUTREACH_CLOSE_REASONS = ['won', 'no_reply', 'stopped', 'not_contac
 export type OutreachCloseReason = (typeof OUTREACH_CLOSE_REASONS)[number];
 
 /**
+ * A decision outreach made that leaves no other record: a person's add refused because the address is
+ * already held (the event's subject is the party that holds it), and a message withheld or approved
+ * to go through the gate.
+ */
+export const OUTREACH_DECISIONS = ['duplicate_refused', 'message_withheld', 'message_approved'] as const;
+export type OutreachDecision = (typeof OUTREACH_DECISIONS)[number];
+
+/**
  * Where a prospect stands, read from the record. `ready` is the stage a person's call is for: the
  * prospect answered and the kind is one a conversation helps. A past customer's reply is an
  * ordinary enquiry the desk answers itself, so it never reaches a person's seat.

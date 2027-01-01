@@ -469,9 +469,9 @@ what last and who is next, and for a lead a short chat overview and its stage. A
 provider said so. Search, skill and state filters and paging run in the screen; the chosen record is kept in the tab's
 session storage. Proved by `apps/api/src/oversee-work.test.ts`.
 The list also holds one **Outreach run** record (`GET /v1/desk/oversee/outreach`, `apps/api/src/views/oversee-outreach.ts`):
-the eligibility, consent, opt-out and duplicate checks, and what became of the messages (withheld, sent, delivered on a
-provider's receipt, replied, asked for a call, handed to a call, booked), each count naming its backing records, and
-the one Operate item of the call it handed over. Prospect names and replies come only with `customers.see_contact`.
+the eligibility, consent, opt-out and duplicate checks, and what became of the messages (withheld and approved, as recorded from the `outreach.decided` event onward, then sent, delivered on a
+provider's receipt, replied, asked for a call, handed to a call, booked), each count naming its backing records, which open to what they say (`GET /v1/desk/oversee/outreach/records/:kind/:id`), and
+the one Operate item of the call it handed over, linked by its own commitment. Counts read the newest 300 prospects and say so. Prospect names and replies come only with `customers.see_contact`.
 Proved by `apps/api/src/oversee-outreach.test.ts`.
 Its third view is **Loop** (`GET /v1/desk/oversee/loop`, `apps/api/src/views/oversee-loop.ts`): the growth loop's eight
 stages (outreach, enquiry, quote, booking, job, payment, review, repeat), each saying who runs it (a skill, the rules, a
@@ -488,8 +488,9 @@ desk, from the commitment record (`GET /v1/desk/operate`, `apps/api/src/views/op
 `src/r15/desk/operate-live.ts`): the first card open, the rest one line, and the three steps Ben has on each, take
 it, hand it to the founder, or record his decision in his own words. A chat held for a complaint says Handy is paused
 and its suggested reply stays out of the view. It covers the card kinds `complaint` and `escalation`, and the one
-`held` card of a prospect who asked to be called (`outreach_call_ready`, rule U3): its assignee, due time and next step
-are on the item, taking it dials nothing and a logged call is not a booking. Every other kind stays on today's desk, counted on the screen, until Operate covers it. The tile "Routine, not on your list" counts
+`held` card of a prospect whose latest reply still asks to be called (`outreach_call_ready`, rule U3; an older card without
+that request stays out and its commands refuse): its holder, due time and call guidance are on the item, `?open=<id>` opens
+it first, taking it dials nothing and a logged call is not a booking. Every other kind stays on today's desk, counted on the screen, until Operate covers it. The tile "Routine, not on your list" counts
 cards outside the rulebook's short list for Ben (rules H12 and H13). Proved by
 [the screen regression](src/screens/DeskOperate.test.tsx), `apps/api/src/operate.test.ts` and
 `tools/e2e/operate.spec.ts`.

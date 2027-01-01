@@ -105,7 +105,7 @@ function Detail({ item, onBack }: { item: OverseeWorkItem; onBack: () => void })
           </div>
         ))}
       </dl>
-      {item.kind === 'outreach' ? <OutreachRecord callCommitmentId={item.callCommitmentId} /> : null}
+      {item.kind === 'outreach' ? <OutreachRecord /> : null}
       {item.lead ? (
         <div aria-label="Lead overview">
           <ol className="r15d-ow-stages" aria-label="Stage overview">

@@ -35,7 +35,7 @@ function obligationOf(item: OperateItem, view: OperateView): DeskObligation {
     holder: holderOf(o),
     state: stateOf(o.state),
     dueAt: o.dueLabel ?? (o.dueAt ? WHEN.format(new Date(o.dueAt)) : 'No time set'),
-    nextAction: item.kind === 'held' ? item.nextStep : (o.nextAction?.label ?? 'Nothing next'),
+    nextAction: item.callGuidance ?? o.nextAction?.label ?? 'Nothing next',
     closureEvidence: 'The card is resolved with your decision',
     acknowledgement: acknowledgementOf(o),
     handyPaused: item.handyPaused,
@@ -45,12 +45,16 @@ function obligationOf(item: OperateItem, view: OperateView): DeskObligation {
   };
 }
 
+/** `open` names the item the reader was sent to: it comes first, so it opens even behind a complaint. */
 export function operateProps(
   view: OperateView,
+  open?: string | null,
 ): Pick<OperateScreenProps, 'band' | 'obligations' | 'tiles' | 'elsewhere' | 'emptyTitle'> {
   return {
     band: OPERATE_BAND,
-    obligations: view.items.map((item) => obligationOf(item, view)),
+    obligations: [...view.items]
+      .sort((a, b) => Number(b.commitmentId === open) - Number(a.commitmentId === open))
+      .map((item) => obligationOf(item, view)),
     tiles: [
       { label: 'Needs you', count: view.items.length, lit: true },
       { label: 'On today’s desk', count: view.onTodaysDesk },

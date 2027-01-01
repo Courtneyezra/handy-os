@@ -15,8 +15,10 @@ const text = z.string().min(1);
 export const OUTREACH_CHECKS = ['eligibility', 'consent', 'opt_out', 'duplicate'] as const;
 export const OUTREACH_FUNNEL = [
   'withheld',
+  'approved',
   'sent',
   'delivered',
+  'failed_after_send',
   'replied',
   'asked_for_call',
   'calls',
@@ -34,14 +36,20 @@ export const OverseeOutreach = z.strictObject({
   business: z.uuid(),
   /** The business's own switch for the outreach clock. */
   enabled: z.boolean(),
+  /** Every count below reads the newest `shown` of `total` prospects, so a count never mixes two windows. */
+  window: z.strictObject({ shown: z.number().int().min(0), total: z.number().int().min(0) }),
   /** Each tool's standing: `approve` and `auto` act with Ben reviewing afterwards, `never` stands down. */
   tools: z.array(z.strictObject({ tool: text, level: text })),
   checks: z.array(
     z.strictObject({
       id: z.enum(OUTREACH_CHECKS),
       label: text,
-      passed: z.number().int().min(0),
+      /** Prospects a message reached without this check stopping them: a recorded send is the evidence. */
+      cleared: z.number().int().min(0),
+      /** Prospects this check stopped, each with the recorded decision behind it. */
       stopped: z.number().int().min(0),
+      /** Prospects no message has reached and no check has stopped: nothing was decided. */
+      notChecked: z.number().int().min(0),
       /** The records of what the check stopped. */
       records: z.array(OutreachRecordRef),
     }),
@@ -60,6 +68,10 @@ export const OverseeOutreach = z.strictObject({
       partyId: z.uuid(),
       commitmentId: z.uuid(),
       state: z.enum(['waiting', 'taken', 'closed']),
+      /** Who holds it now, in the desk's words. */
+      holder: text,
+      /** Whether Operate shows it to the reader now: open, with Ben, and the prospect's own reply still asks for it. */
+      actionable: z.boolean(),
     }),
   ),
   /** Names and what each prospect wrote: null unless the reader may see contact details. */
@@ -76,3 +88,7 @@ export const OverseeOutreach = z.strictObject({
     .nullable(),
 });
 export type OverseeOutreach = z.infer<typeof OverseeOutreach>;
+
+/** One record behind a count, opened by the reader. Words and names come only with `customers.see_contact`. */
+export const OutreachRecordDetail = z.strictObject({ title: text, lines: z.array(text) });
+export type OutreachRecordDetail = z.infer<typeof OutreachRecordDetail>;

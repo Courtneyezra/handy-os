@@ -184,11 +184,9 @@ describe('Operate, read through the API', () => {
     expect(Object.keys(complaint).sort()).toEqual(
       [
         'actions',
-        'assignee',
         'commitmentId',
         'handyPaused',
         'kind',
-        'nextStep',
         'obligation',
         'reason',
         'rule',
