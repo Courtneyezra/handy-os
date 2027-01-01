@@ -289,7 +289,7 @@ export const OPERATOR_SETTINGS: readonly SettingRule[] = [
     key: 'handyman.handycam',
     kind: 'switch',
     about:
-      "HandyCam's centre button in the handyman app on (true) or off (false): Amend job films extra work on a booked job",
+      "HandyCam on (true) or off (false): the centre button in the handyman app, where Amend job films extra work on a booked job, and, for customers, the extra-work section of an open quote link drawn as the payer's approval page",
     write: (scope, value, by) => setHandycamEnabled(scope, value, by),
   },
   {

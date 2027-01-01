@@ -166,7 +166,10 @@ export interface PayerApprovalProps {
     label: string;
     onApprove: () => void;
     onDecline: () => void;
+    /** An answer is being sent: both buttons wait. */
     busy: boolean;
+    /** Approving cannot be done as things stand; declining still can. */
+    approveBlocked?: boolean;
     approveLabel: string;
     declineLabel: string;
     /** The handyman's video of the work, drawn under the greeting. */

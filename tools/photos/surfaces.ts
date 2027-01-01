@@ -49,8 +49,10 @@ export interface Shot {
   changes?: Record<string, (answer: unknown, fixture: Fixture) => unknown>;
   /** Pictures the command serves itself: the address asked, the repository file given. */
   pictures?: Record<string, string>;
-  /** Buttons pressed, by name and in order, before the picture is taken. A name ending in … is a start. */
+  /** Buttons pressed, by name and in order, before the picture is taken. */
   press?: string[];
+  /** Words that must be on the screen before the picture, so it is not taken of the wrong state. */
+  expect?: string;
   /** Folds opened, by the words on them and in order, before the picture is taken. */
   open?: string[];
   /**
@@ -59,6 +61,17 @@ export interface Shot {
    */
   tall?: boolean;
 }
+
+const ON_SITE_LINES = [
+  { key: 'fix_the_dripping_kitchen_tap', description: 'Fix the dripping kitchen tap', pricePence: 9_300 },
+  { key: 'put_up_three_shelves', description: 'Put up three shelves', pricePence: 11_100 },
+];
+const asLine = (line: { key: string; description: string; pricePence: number }) => ({
+  ...line,
+  answer: null,
+  includesMaterials: false,
+  notIncluded: [],
+});
 
 /**
  * A HandyCam find as the API answers it for one state, from the screen contract's own fixture views
@@ -97,68 +110,103 @@ function handycamFind(state: 'pricing' | 'asking' | 'read' | 'waiting' | 'approv
 }
 
 /**
- * The quote link with the handyman on site and one change waiting, as the API answers while
- * `handyman.handycam` is on: the fixture's own quote, paid a deposit, with a new line added and a
- * kept one changed. `answered` gives the page after the customer's answer.
+ * An invented quote link with the handyman on site and one change waiting, as the API answers while
+ * `handyman.handycam` is on: the tap is replaced by a bigger job, the shelves are taken off and a
+ * hole is boarded over. `answered` is the page after the customer's answer. It is checked against the
+ * contract, and needs no fixture quote, so the three shots draw the same job.
  */
-function onSiteChange(answer: unknown, answered?: 'accepted' | 'declined'): QuotePageView {
-  const base = QuotePageView.parse(answer);
-  const quote = base.quote!;
-  const [first, ...rest] = quote.lines;
-  const added = {
-    ...first!,
-    key: 'board_over_the_hole',
-    description: 'Board over the hole',
-    pricePence: 12_000,
-  };
-  const changed = {
-    ...first!,
-    description: `${first!.description}, replaced`,
-    pricePence: first!.pricePence + 2_500,
-  };
-  const lines = [changed, ...rest, added];
-  const totalPence = lines.reduce((sum, line) => sum + line.pricePence, 0);
-  const changes = [
-    { change: 'changed' as const, title: changed.description, was: first!.description, pricePence: 2_500 },
-    { change: 'added' as const, title: added.description, pricePence: 12_000 },
+function onSiteChange(answered?: 'accepted' | 'declined', payerPage = true) {
+  const quoteTotal = 20_400;
+  const lines = [
+    { key: 'replace_the_kitchen_tap', description: 'Replace the kitchen tap', pricePence: 17_900 },
+    { key: 'board_over_the_hole', description: 'Board over the hole', pricePence: 12_000 },
   ];
-  const waiting = {
-    extraWorkId: '7f0c1f7e-6c1f-4f5e-9a55-1c2d3e4f5a6b',
-    title: 'Board over the hole, and the first job replaced',
-    pricePence: totalPence - quote.totalPence,
-    videoUrl: null,
-    changes,
-    otherWorkChanged: false,
-    lines,
-    totalPence,
-    later: null,
-    noDay: false,
-    payerPage: true as const,
-  };
-  const booking = {
-    days: ['2099-01-07'],
-    slot: 'am' as const,
-    paidPence: 6_900,
-    balancePence: quote.totalPence - 6_900,
-    invoiceUrl: null,
-  };
-  const on = { ...base, state: 'accepted' as const, dates: [], checkout: null, booking };
-  if (!answered) return QuotePageView.parse({ ...on, extraWork: waiting });
-  const record = {
-    extraWorkId: waiting.extraWorkId,
-    outcome: answered,
-    at: '2099-01-07T09:30:00.000Z',
-    title: waiting.title,
-    pricePence: waiting.pricePence,
-    changes,
-    videoUrl: null,
-  };
+  const totalPence = 29_900;
+  const changes = [
+    {
+      change: 'changed' as const,
+      title: 'Replace the kitchen tap',
+      was: 'Fix the dripping kitchen tap',
+      pricePence: 8_600,
+      lineKey: 'replace_the_kitchen_tap',
+    },
+    {
+      change: 'added' as const,
+      title: 'Board over the hole',
+      pricePence: 12_000,
+      lineKey: 'board_over_the_hole',
+    },
+    {
+      change: 'removed' as const,
+      title: 'Put up three shelves',
+      pricePence: -11_100,
+      lineKey: 'put_up_three_shelves',
+    },
+  ];
+  const standing = answered === 'accepted' ? lines : ON_SITE_LINES;
+  const standingTotal = answered === 'accepted' ? totalPence : quoteTotal;
+  const extraWorkId = '7f0c1f7e-6c1f-4f5e-9a55-1c2d3e4f5a6b';
   return QuotePageView.parse({
-    ...on,
-    quote: answered === 'accepted' ? { ...quote, lines, totalPence } : quote,
-    booking: { ...booking, balancePence: (answered === 'accepted' ? totalPence : quote.totalPence) - 6_900 },
-    extraWork: null,
-    extraWorkRecord: [record],
+    state: 'accepted',
+    business: { name: 'Handy Services', vatNumber: 'GB000000009', whatsapp: '+447700900123' },
+    customerFirstName: 'Test',
+    handymanName: 'Sam',
+    jobTitle: 'Fix the tap and put up shelves',
+    quote: {
+      headline: 'Taps Fixed, Shelves Up',
+      message: 'We will sort the tap and put the shelves up.',
+      bullets: ['Fixed price — no surprises'],
+      lines: standing.map(asLine),
+      totalPence: standingTotal,
+      vatPence: Math.round(standingTotal / 6),
+      deposit: { duePence: 6_900, balancePence: standingTotal - 6_900 },
+      payInFull: { duePence: standingTotal, discountPence: 0 },
+      estimatedMinutes: 180,
+      explanation: null,
+      answerable: false,
+      dateTiers: [],
+    },
+    priceLockedUntil: '2099-01-08T10:00:00.000Z',
+    canRefresh: false,
+    dates: [],
+    checkout: null,
+    booking: {
+      days: ['2099-01-07'],
+      slot: 'am',
+      paidPence: 6_900,
+      balancePence: standingTotal - 6_900,
+      invoiceUrl: null,
+    },
+    extraWork: answered
+      ? null
+      : {
+          extraWorkId,
+          title: 'Replace the kitchen tap, board over the hole, taking off Put up three shelves',
+          pricePence: totalPence - quoteTotal,
+          videoUrl: null,
+          changes,
+          otherWorkChanged: false,
+          lines: lines.map(asLine),
+          totalPence,
+          later: null,
+          noDay: false,
+          ...(payerPage ? { payerPage } : {}),
+        },
+    ...(answered
+      ? {
+          extraWorkRecord: [
+            {
+              extraWorkId,
+              outcome: answered,
+              at: '2099-01-07T09:30:00.000Z',
+              title: 'Replace the kitchen tap, board over the hole, taking off Put up three shelves',
+              pricePence: totalPence - quoteTotal,
+              changes,
+              videoUrl: null,
+            },
+          ],
+        }
+      : {}),
   });
 }
 
@@ -167,34 +215,42 @@ const anyQuote = QUOTE_PAGE_ROUTES.view.replace(':token', '*');
 const anyAnswer = (route: 'acceptExtraWork' | 'declineExtraWork') =>
   QUOTE_PAGE_ROUTES[route].replace(':token', '*');
 
-/** The page the fixture host answered, kept so each answer's page is drawn on the same quote. */
-let shownQuote: unknown;
-const asked = (answer: unknown) => {
-  shownQuote = answer;
-  return onSiteChange(answer);
-};
-
 const EXTRA_WORK_SHOTS: Shot[] = [
+  // The same change with the setting off: today's section, the Before for the three below.
+  {
+    name: 'quote-extra-today',
+    path: (f) => `/quote/${f.quote.token}`,
+    answers: { [anyQuote]: () => onSiteChange(undefined, false) },
+    expect: 'New job total',
+    tall: true,
+  },
   {
     name: 'quote-extra-ask',
     path: (f) => `/quote/${f.quote.token}`,
-    changes: { [anyQuote]: asked },
+    answers: { [anyQuote]: () => onSiteChange() },
+    expect: 'New total',
     tall: true,
   },
   {
     name: 'quote-extra-approved',
     path: (f) => `/quote/${f.quote.token}`,
-    changes: { [anyQuote]: asked },
-    answers: { [anyAnswer('acceptExtraWork')]: () => onSiteChange(shownQuote, 'accepted') },
-    press: ['Yes, make the change ·…'],
+    answers: {
+      [anyQuote]: () => onSiteChange(),
+      [anyAnswer('acceptExtraWork')]: () => onSiteChange('accepted'),
+    },
+    press: ['Yes, make the change · £299 in all'],
+    expect: 'You said yes',
     tall: true,
   },
   {
     name: 'quote-extra-declined',
     path: (f) => `/quote/${f.quote.token}`,
-    changes: { [anyQuote]: asked },
-    answers: { [anyAnswer('declineExtraWork')]: () => onSiteChange(shownQuote, 'declined') },
+    answers: {
+      [anyQuote]: () => onSiteChange(),
+      [anyAnswer('declineExtraWork')]: () => onSiteChange('declined'),
+    },
     press: ['No, keep the work as agreed'],
+    expect: 'You said no',
     tall: true,
   },
 ];

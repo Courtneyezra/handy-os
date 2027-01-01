@@ -3330,7 +3330,13 @@ export const QuotePageView = z.object({
       /** The handyman's video of the work, when he made one and the store holds it. */
       videoUrl: z.string().nullable(),
       /** Each line added, changed or taken off, and what it changes the price by. */
-      changes: z.array(ExtraWorkChange.extend({ pricePence: z.number().int() })),
+      changes: z.array(
+        ExtraWorkChange.extend({
+          pricePence: z.number().int(),
+          /** The quote line this is about: the page matches it to a `lines` key, not by title. */
+          lineKey: z.string().optional(),
+        }),
+      ),
       otherWorkChanged: z.boolean(),
       lines: z.array(QuotePageLine),
 

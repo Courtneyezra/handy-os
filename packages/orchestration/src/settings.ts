@@ -251,7 +251,10 @@ export async function setOutreachEnabled(
   return { changed };
 }
 
-/** Whether the handyman app shows HandyCam's centre button. Off until the business switches it on. */
+/**
+ * Whether the handyman app shows HandyCam's centre button, and whether a customer's quote link draws
+ * waiting extra work as the payer's approval page. Off until the business switches it on.
+ */
 export const HANDYCAM_SETTING = 'handyman.handycam';
 
 /** The stored value: undefined while nobody has ever set it, so a seed can tell a choice from a blank. */

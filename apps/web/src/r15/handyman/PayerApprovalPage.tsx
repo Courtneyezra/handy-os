@@ -15,6 +15,7 @@ export function PayerApprovalPage({
   contact,
   live,
 }: PayerApprovalProps) {
+  const removed = lines.filter((l) => l.kind === 'removed');
   const Root = live ? 'section' : 'main';
   return (
     <Root
@@ -31,22 +32,18 @@ export function PayerApprovalPage({
       {live?.media}
       <section className="r15p-card" aria-label="Lines">
         <ul>
-          {lines.map((l) => (
-            <li key={l.id} className={`r15p-${l.kind}`}>
-              <div>
-                <b>{l.title}</b>
-                {l.detail ? <span>{l.detail}</span> : null}
-                {l.kind === 'new' ? (
-                  <em>New</em>
-                ) : l.kind === 'changed' ? (
-                  <em>Changed</em>
-                ) : l.kind === 'removed' ? (
-                  <em>Taken off</em>
-                ) : null}
-              </div>
-              <span className="r15p-price">{l.kind === 'removed' ? `−${l.price}` : l.price}</span>
-            </li>
-          ))}
+          {lines
+            .filter((l) => l.kind !== 'removed')
+            .map((l) => (
+              <li key={l.id} className={`r15p-${l.kind}`}>
+                <div>
+                  <b>{l.title}</b>
+                  {l.detail ? <span>{l.detail}</span> : null}
+                  {l.kind === 'new' ? <em>New</em> : l.kind === 'changed' ? <em>Changed</em> : null}
+                </div>
+                <span className="r15p-price">{l.price}</span>
+              </li>
+            ))}
         </ul>
         <div className="r15p-total">
           <span>
@@ -55,11 +52,31 @@ export function PayerApprovalPage({
           </span>
           <b>{newTotal}</b>
         </div>
+        {removed.length > 0 ? (
+          <div className="r15p-off">
+            <p>Taken off your original quote, already out of the new total</p>
+            <ul>
+              {removed.map((l) => (
+                <li key={l.id} className="r15p-removed">
+                  <div>
+                    <b>{l.title}</b>
+                  </div>
+                  <span className="r15p-price">−{l.price}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
       </section>
       {live?.notes}
       {outcome === 'ask' ? (
         <div className="r15p-actions">
-          <button type="button" className="r15p-yes" disabled={live?.busy} onClick={live?.onApprove}>
+          <button
+            type="button"
+            className="r15p-yes"
+            disabled={live?.busy || live?.approveBlocked}
+            onClick={live?.onApprove}
+          >
             {live?.approveLabel ?? 'Approve the change'}
           </button>
           <button type="button" className="r15p-no" disabled={live?.busy} onClick={live?.onDecline}>

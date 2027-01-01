@@ -3790,10 +3790,12 @@ describe('extra work on the payer approval page, behind handyman.handycam', () =
   });
   afterEach(() => vi.useRealTimers());
 
-  /** A job paid in full, the handyman on site, and one extra offered, as the customer's link shows it. */
-  async function offered() {
+  const noticesNow = () => ({ providers: texting, now: () => now });
+  const quoteLinks = { quoteLinkUrl: (linkToken: string) => `${API}${quoteLinkPath(linkToken)}` };
+
+  /** A job paid in full with the handyman on site. */
+  async function onSite() {
     const { token, jobId, handyman } = await quoted();
-    const notices = { providers: texting, now: () => now };
     const started = await checkout(token, { ...DEPOSIT, paymentOption: 'pay_in_full' });
     const reference = referenceOf(started.payUrl);
     payments.settlePayment(reference, minutesOn(4));
@@ -3801,27 +3803,32 @@ describe('extra work on the payer approval page, behind handyman.handycam', () =
     await webhook(reference);
     await customerSaidYes(t.db, seeded.first, jobId, new Date('2026-10-06T10:00:00Z'));
     for (const step of ['on_my_way', 'arrived'] as const)
-      await reportProgress(t.db, seeded.first, { jobId, byPartyId: handyman, step }, notices);
+      await reportProgress(t.db, seeded.first, { jobId, byPartyId: handyman, step }, noticesNow());
+    return { token, jobId, handyman };
+  }
+
+  /** One extra line offered, as the customer's link shows it. */
+  async function offered() {
+    const job = await onSite();
     const proposal = await proposeExtraWork(
       t.db,
       seeded.first,
       {
-        jobId,
-        byPartyId: handyman,
+        jobId: job.jobId,
+        byPartyId: job.handyman,
         line: { title: 'Tighten the hinge', category: 'general_fixing', minutes: 5 },
       },
-      { ...notices, quoteLinkUrl: (linkToken: string) => `${API}${quoteLinkPath(linkToken)}` },
+      { ...noticesNow(), ...quoteLinks },
     );
     expect(proposal.status).toBe('proposed');
-    return { token, jobId, extraWorkId: proposal.extraWorkId };
+    return { ...job, extraWorkId: proposal.extraWorkId };
   }
 
-  /** The quote page's routes with notices configured, as the customer's answer needs. */
   const answerRoute = (route: 'acceptExtraWork' | 'declineExtraWork', token: string, extraWorkId: string) =>
     createQuotePageRoutes({
       db: t.db,
       payments,
-      notices: { providers: texting, now: () => now },
+      notices: noticesNow(),
       publicBaseUrl: API,
       webBaseUrl: WEB,
       documents,
@@ -3834,33 +3841,49 @@ describe('extra work on the payer approval page, behind handyman.handycam', () =
         body: JSON.stringify({ extraWorkId }),
       }),
     );
+  const invoiceTotal = (jobId: string) =>
+    one<{ total: number }>(
+      `select total_gross_pence::int as total from invoices where job_id = $1 and status <> 'void'`,
+      [jobId],
+    );
 
-  // The approved plan's payer-page part (HAO-2059, acceptance 1 and 2).
-  it('marks the offer for the payer page only while the setting is on, and Approve and Keep the original are today’s routes', async () => {
-    const first = await offered();
-    expect((await page(first.token)).extraWork?.payerPage).toBeUndefined();
+  // HAO-2059's approved payer-page part, acceptance 1 and 2.
+  it('marks the same waiting offer for the payer page only while the setting is on', async () => {
+    const { token, extraWorkId } = await offered();
+    const off = await page(token);
+    expect(off.extraWork).toMatchObject({ extraWorkId });
+    expect(off.extraWork?.payerPage).toBeUndefined();
     await withBusiness(t.db, seeded.first, (scope) => setHandycamEnabled(scope, true, TEST));
-    expect((await page(first.token)).extraWork).toMatchObject({
-      extraWorkId: first.extraWorkId,
-      payerPage: true,
-    });
-    const declined = await answerRoute('declineExtraWork', first.token, first.extraWorkId);
-    expect(declined.status, JSON.stringify(await declined.clone().json())).toBe(200);
-    expect((await page(first.token)).extraWork).toBeNull();
-    expect(await one(`select status from extra_work where id = $1`, [first.extraWorkId])).toEqual({
-      status: 'declined',
-    });
+    expect((await page(token)).extraWork).toMatchObject({ extraWorkId, payerPage: true });
   });
 
-  it('accepts from the payer page through today’s accept route', async () => {
+  it('keeps the original work through today’s decline route with the setting on', async () => {
     await withBusiness(t.db, seeded.first, (scope) => setHandycamEnabled(scope, true, TEST));
-    const { token, extraWorkId } = await offered();
+    const { token, jobId, extraWorkId } = await offered();
+    const before = await invoiceTotal(jobId);
+    const declined = await answerRoute('declineExtraWork', token, extraWorkId);
+    expect(declined.status, JSON.stringify(await declined.clone().json())).toBe(200);
+    expect((await page(token)).extraWork).toBeNull();
+    expect(await one(`select status from extra_work where id = $1`, [extraWorkId])).toEqual({
+      status: 'declined',
+    });
+    expect(await invoiceTotal(jobId)).toEqual(before);
+  });
+
+  it('approves through today’s accept route with the setting on, and the invoice grows to the shown total', async () => {
+    await withBusiness(t.db, seeded.first, (scope) => setHandycamEnabled(scope, true, TEST));
+    const { token, jobId, extraWorkId } = await offered();
     const shown = await page(token);
     expect(shown.extraWork?.payerPage).toBe(true);
     const accepted = await answerRoute('acceptExtraWork', token, extraWorkId);
     expect(accepted.status, JSON.stringify(await accepted.clone().json())).toBe(200);
     const after = QuotePageView.parse(await accepted.json());
+    expect(after.extraWork).toBeNull();
     expect(after.quote!.totalPence).toBe(shown.extraWork!.totalPence);
+    expect(await invoiceTotal(jobId)).toEqual({ total: shown.extraWork!.totalPence });
+    expect(await one(`select status from extra_work where id = $1`, [extraWorkId])).toEqual({
+      status: 'accepted',
+    });
   });
 });
 
