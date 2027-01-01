@@ -145,8 +145,7 @@ export async function playMonth(input: {
     readouts: {},
     itineraries: {},
     vroomReads: 0,
-    roadReads: 0,
-    roadQuotes: [],
+    unverifiedRoadTraces: [],
   };
   const { changes } = outcome;
   /** Jobs Ben cancelled, which are neither placed nor unplaced at the end. */
@@ -530,9 +529,7 @@ export async function playMonth(input: {
       outcome.vroomReads += 1;
       if (read.latitude === null || read.longitude === null) continue;
       const backed = roadBackedRead(calls, tableCell({ latitude: read.latitude, longitude: read.longitude }));
-      if (!backed) continue;
-      outcome.roadReads += 1;
-      outcome.roadQuotes.push({ job: job.index, tier, calls: backed });
+      if (backed) outcome.unverifiedRoadTraces.push({ job: job.index, tier, calls: backed });
     }
     return draftAgentQuote(
       t.db,

@@ -51,9 +51,8 @@ sidecar's, then:
   keeps nothing; back at as_built, the first answers again;
 - plays the allocation bench on the table's road times (`--roads`; see
   `tools/allocation-bench/README.md`), each variant in jobs of its own, and fails unless every month
-  was played on every seed by every variant once, the switched-off variant scored exactly as as_built
-  and never asked the table, and the road-times variant priced quotes on days the sidecar placed on
-  the table's road times.
+  was played on every seed by every variant once, and the switched-off variant scored exactly as
+  as_built and never asked the table.
 
 It runs by itself on a push to `main` or an `inf/` branch, and on a pull request, that changes
 `deploy/osrm`, `deploy/vroom`, `tools/road-table`, the two clients (`packages/orchestration/src/travel.ts`

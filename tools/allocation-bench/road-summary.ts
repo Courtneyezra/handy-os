@@ -70,7 +70,6 @@ for (const scenario of failures.length ? [] : scenarios) {
     `### ${scenario}: seeds 1 to ${seeds}, every variant driven on the road table`,
     '',
     `Road-table requests: ${SHOWN.map((v) => `${v} ${of(v).reduce((sum, p) => sum + p.roadTableAsks, 0)}`).join(', ')}.`,
-    `Quotes priced on days VROOM placed on road times: ${SHOWN.map((v) => `${v} ${of(v).reduce((sum, p) => sum + p.roadReads, 0)}`).join(', ')}.`,
     '',
     `| Score | ${SHOWN.join(' | ')} | road_times against full_days |`,
     `| --- | ${SHOWN.map(() => '---:').join(' | ')} | --- |`,
@@ -90,7 +89,7 @@ if (failures.length) lines.push('### Failed', '', ...failures.map((failure) => `
 else
   lines.push(
     'Every month was played on every seed by every variant once; as_built_roads scored exactly as as_built ' +
-      'and never asked the road table; road_times priced quotes on days VROOM placed on road times on every seed.',
+      'and never asked the road table.',
     '',
   );
 const text = lines.join('\n');

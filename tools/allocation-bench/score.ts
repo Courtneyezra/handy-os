@@ -180,12 +180,11 @@ export interface Outcome {
   /** The quote tools' tier reads (`suggest_slots`) that offered a day VROOM placed. */
   vroomReads: number;
   /**
-   * Of those, the reads whose every VROOM call was sent the road times its own table request
-   * answered (`roadBackedRead`): VROOM placed them on road times.
+   * A diagnostic, unverified: of those reads, the ones whose every VROOM call looks fed by its own
+   * table request (`roadBackedRead`), by job index and tier with each call's drives and answer. It
+   * claims nothing about the prices and stops nothing.
    */
-  roadReads: number;
-  /** Each of those reads by job index and tier, with its VROOM calls' evidence. */
-  roadQuotes: Array<{ job: number; tier: string; calls: RoadBackedCall[] }>;
+  unverifiedRoadTraces: Array<{ job: number; tier: string; calls: RoadBackedCall[] }>;
 }
 
 /** The known route-band floor failure is a real worker outcome, not a playback refusal. */

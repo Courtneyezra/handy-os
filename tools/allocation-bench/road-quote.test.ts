@@ -1,9 +1,10 @@
 /**
- * Intent (the road-times step, STRATEGY.md booking engine step 6): a quote read counts as priced on
- * road times only when each VROOM call it made was sent the road times of the table request made for
- * that call, and the call's answer is kept as the evidence. Other answered requests in the same read,
- * a day's own work before it or the placer's after it, never count. Requests go through the app's own
- * table client; the table and VROOM answer as stand-ins, in their real shapes, with no network.
+ * Intent (the road-times step, STRATEGY.md booking engine step 6): the bench's unverified road trace,
+ * a diagnostic, follows a quote read only when each VROOM call it made was sent the road times of the
+ * table request made for that call, and keeps the call's answer. Other answered requests in the same
+ * read, a day's own work before it or the placer's after it, never count. Requests go through the
+ * app's own table client; the table and VROOM answer as stand-ins, in their real shapes, with no
+ * network.
  */
 import { afterEach, expect, it, vi } from 'vitest';
 import { osrmTravelTime, vroomIds, type VroomProblem, type VroomSolution } from '@handy-os/orchestration';
@@ -98,7 +99,7 @@ const vroom = (watch: TableWatch) => watchedVroom({ solve: async () => SOLVED },
 const sent = (legs: Awaited<ReturnType<ReturnType<typeof osrmTravelTime>['legs']>>) =>
   legs.map((row) => row.map((leg) => (leg ? leg.minutes * 60 : 0)));
 
-it("credits a read whose VROOM call was sent its own table request's road times, and keeps the answer", async () => {
+it("traces a read whose VROOM call was sent its own table request's road times, and keeps the answer", async () => {
   const { calls } = await watchRead(async (table, watch) => {
     await table.legs([other, another]);
     const own = await table.legs([base, job, other]);
@@ -121,7 +122,7 @@ it("credits a read whose VROOM call was sent its own table request's road times,
   ]);
 });
 
-it('does not credit a read whose VROOM call had no table request of its own, however many others were answered', async () => {
+it('does not trace a read whose VROOM call had no table request of its own, however many others were answered', async () => {
   const { calls, watch } = await watchRead(async (table, watch) => {
     await table.legs([other, another]);
     // The quote's own drives came from the drive cache: no request, and the minutes it held.
@@ -136,12 +137,12 @@ it('does not credit a read whose VROOM call had no table request of its own, how
     // drives (1502 s and 1475 s, both 25 minutes) are even the ones VROOM was sent: still not its own.
     await table.legs([other, job, base]);
   });
-  // Every request the read sent was answered: counting answers alone would have credited it.
+  // Every request the read sent was answered: counting answers alone would have traced it.
   expect(watch).toMatchObject({ asks: 2, answered: 2, failed: 0 });
   expect(roadBackedRead(calls, tableCell(job))).toBeNull();
 });
 
-it("does not credit a read when a second handyman's VROOM call was not on road times", async () => {
+it("does not trace a read when a second handyman's VROOM call was not on road times", async () => {
   const { calls } = await watchRead(async (table, watch) => {
     const own = await table.legs([base, job, other]);
     await vroom(watch).solve(problem(sent(own)));

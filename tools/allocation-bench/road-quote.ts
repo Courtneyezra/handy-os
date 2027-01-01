@@ -1,6 +1,9 @@
 /**
- * Whether a quote's tier read was priced on road times: read from the routing calls the read made, in
- * the order it made them. Nothing here reads a database, a clock or the network.
+ * An unverified diagnostic: whether a quote's tier read looks priced on road times, read from the
+ * routing calls the read made, in the order it made them. It claims nothing about the quote's prices:
+ * it does not follow the candidate the quote returned from its own measured drives to the VROOM
+ * answer that was accepted, so the bench prints it as `unverifiedRoadTrace` and stops on nothing it
+ * says. Nothing here reads a database, a clock or the network.
  *
  * The quote's days come from VROOM (`suggestSlots` in packages/orchestration), which is sent a
  * matrix the app builds from one drive read over the handyman's base, the quote's job and the
@@ -8,7 +11,7 @@
  * before it read each day's own work, and those after it (the placer's) feed no matrix. So a VROOM
  * call is on road times only when that request was answered for the quote's own job and its matrix
  * holds the minutes the table answered; a read of its days from the drive cache, or any other
- * request in the same read, is not credited.
+ * request in the same read, is not traced.
  */
 import type { VroomSolution, VroomSolver } from '@handy-os/orchestration';
 import type { LatLng } from '@handy-os/scheduling';

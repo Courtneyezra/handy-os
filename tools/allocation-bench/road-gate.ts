@@ -1,8 +1,8 @@
 /**
  * What the road-times comparison requires of the lines `pnpm bench:allocation --roads` printed
  * before any score is compared (road-summary.ts): exactly one line for every month, variant and seed
- * expected, each scored on the road table; as built, switched off, asking the table nothing and
- * scoring exactly as today's rules; and the step pricing some quote on days VROOM placed on road times.
+ * expected, each scored on the road table; and as built, switched off, asking the table nothing and
+ * scoring exactly as today's rules.
  */
 import { isDeepStrictEqual } from 'node:util';
 import type { Scores } from './score';
@@ -13,7 +13,6 @@ export interface Played {
   seed: number;
   scoredOn: string;
   roadTableAsks: number;
-  roadReads: number;
   scores: Scores;
 }
 
@@ -63,10 +62,6 @@ export function gateFailures(
       failures.push(`${p.scenario} ${p.variant} seed ${p.seed} was scored on ${p.scoredOn}`);
     if (p.variant === 'as_built_roads' && p.roadTableAsks !== 0)
       failures.push(`${p.scenario} as_built_roads seed ${p.seed} asked the table ${p.roadTableAsks} times`);
-    if (p.variant === 'road_times' && !(p.roadReads >= 1))
-      failures.push(
-        `${p.scenario} road_times seed ${p.seed} priced no quote on days VROOM placed on road times`,
-      );
     if (p.variant !== 'as_built_roads') continue;
     const today = played.find(
       (t) => t.scenario === p.scenario && t.variant === 'as_built' && t.seed === p.seed,

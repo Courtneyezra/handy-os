@@ -107,19 +107,18 @@ must score exactly as `as_built` and send the table no request (the bench stops 
 `road_times`, Full days booking with the table, read against `full_days` for the road times' own
 effect. Every other variant plays with no table named, whatever the shell's `HANDY_OSRM_URL` says.
 The quote's days go to the routing sidecar when `HANDY_VROOM_URL` names one, as in production. Each
-seed prints `vroomReads`, the quote reads with days the sidecar placed, and `roadReads`, those whose
-every sidecar call was sent the road times of the table request made for it (`road-quote.ts`), and
-`roadEvidence`, the first such read with each call's drives and answer. A read whose drives came from
-the drive cache, or whose only answered requests were for other work, is not counted. `road_times`
-stops on a seed with none, while a quote that fell back to the estimate is allowed. `--only a,b` plays
-only the variants named.
+seed prints `vroomReads`, the quote reads with days the sidecar placed, and `unverifiedRoadTrace`, a
+diagnostic: how many of those reads look fed by the table request made for each sidecar call
+(`road-quote.ts`), and the first with each call's drives and answer. It is unverified, since it does
+not follow the candidate a quote returned from its own measured drives to the accepted answer: it
+claims nothing about the quotes' prices, and nothing stops on it. `--only a,b` plays only the
+variants named.
 
 The Road table workflow (`.github/workflows/road-table.yml`) plays both months this way, seeds 1 to
 10 of each variant in two jobs of their own, split the same way for every variant, and
 `road-summary.ts` puts the logs together into one table of the road-times gate (`road-gate.ts`). It
-fails unless every month was played on seeds 1 to 10 by every variant once, `as_built_roads` scored
-exactly as `as_built` and never asked the table, and `road_times` priced quotes on days the sidecar
-placed on road times on every seed.
+fails unless every month was played on seeds 1 to 10 by every variant once, and `as_built_roads`
+scored exactly as `as_built` and never asked the table.
 
 ## Baseline
 
