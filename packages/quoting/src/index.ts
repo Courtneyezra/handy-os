@@ -263,7 +263,20 @@ export {
   type ManualQuoteVisit,
 } from './price-writer';
 export { previewManualQuote, sendManualQuote, sentAndUnopenedIn } from './manual-quote';
-export { handymanPayOf, type PayLine } from './pay';
+export {
+  handymanPayOf,
+  labourPayOf,
+  workPayOfVersion,
+  type PayLine,
+  type WorkPay,
+  type WorkPayLine,
+} from './pay';
+export {
+  DEFAULT_LONE_VISIT_FLOOR_PENCE,
+  LONE_VISIT_SETTING_KEYS,
+  readLoneVisitSettings,
+  setLoneVisitSetting,
+} from './lone-visit';
 export { APPROVED_CLAIMS, BANNED_PHRASES, MODEL_FALLBACK_MULTIPLIER } from './pricing-model';
 export { namesAnotherGuaranteePeriod } from './guarantee';
 export {
@@ -466,6 +479,7 @@ export {
   shownPrice,
   steppedCharge,
   DayUnpricedError,
+  GiftOnLoneDateError,
   TierUnavailableError,
   type ChargedChoice,
 } from './choice-charge';
