@@ -2395,11 +2395,11 @@ export async function sendStatusesByKey(
   return new Map([...(await sendTurnsByKey(scope, keys))].map(([key, send]) => [key, send.status]));
 }
 
-/** `sendStatusesByKey` with the message each key was recorded on, and when it was. */
+/** `sendStatusesByKey` with the message each key was recorded on, when, and the provider's id for it. */
 export async function sendTurnsByKey(
   scope: BusinessScope,
   keys: readonly string[],
-): Promise<Map<string, { turnId: string; at: Date; status: TurnStatus }>> {
+): Promise<Map<string, { turnId: string; at: Date; status: TurnStatus; deliveryId: string | null }>> {
   if (keys.length === 0) return new Map();
   const rows = await scope.tx
     .select({
@@ -2407,6 +2407,7 @@ export async function sendTurnsByKey(
       turnId: turns.id,
       at: turns.occurredAt,
       status: turns.status,
+      deliveryId: turns.deliveryId,
       receipts: turns.deliveryReceipts,
     })
     .from(events)
@@ -2428,6 +2429,7 @@ export async function sendTurnsByKey(
         turnId: row.turnId,
         at: row.at,
         status: sendStatusOf(row.status, row.receipts),
+        deliveryId: row.deliveryId,
       },
     ]),
   );
