@@ -804,13 +804,22 @@ export async function lockedRefundCard(
 
 /**
  * Record the refund about to be asked of the provider on this card (`id`), under its attempt key, with
- * the amount it asks for. A new attempt on a refund card may carry a new amount: a guarantee refund
- * gives back what is left when it is tried. A retry of the same attempt keeps its amount, as the
- * provider's key does. Null once that card is closed.
+ * the amount it asks for and the payments it may be given back from (`paymentReferences`). A new
+ * attempt on a refund card may carry a new amount: a guarantee refund gives back what is left when it
+ * is tried. A retry of the same attempt keeps its amount and its payments, as the provider's key does
+ * (`refundAttemptReferences`). Null once that card is closed.
  */
 export async function prepareRefundAttempt(
   scope: BusinessScope,
-  input: { key: string; id: string; reason: RefundReason; by: Actor; at: Date; amountPence: number },
+  input: {
+    key: string;
+    id: string;
+    reason: RefundReason;
+    by: Actor;
+    at: Date;
+    amountPence: number;
+    paymentReferences?: string[];
+  },
 ): Promise<string | null> {
   await scope.tx
     .select({ id: exceptions.id })
@@ -837,12 +846,38 @@ export async function prepareRefundAttempt(
     type: 'exception.refund_requested',
     actor: input.by,
     subjectId: open.id,
-    payload: { attempt, refundReason: input.reason },
+    payload: {
+      attempt,
+      refundReason: input.reason,
+      ...(input.paymentReferences ? { paymentReferences: input.paymentReferences } : {}),
+    },
     idempotencyKey: `exception.refund_requested:${attempt}`,
     occurredAt: input.at,
     ...(open.jobId ? { jobId: open.jobId } : {}),
   });
   return attempt;
+}
+
+/**
+ * The payments a refund attempt was first asked from, by their provider references: what the provider
+ * may have given back from, so a retry asks after the same payments and a held payment it left out
+ * stays held. Null for an attempt recorded before they were kept, or one never recorded.
+ */
+export async function refundAttemptReferences(
+  scope: BusinessScope,
+  attempt: string,
+): Promise<string[] | null> {
+  const [requested] = await scope.tx
+    .select({ payload: events.payload })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.type, 'exception.refund_requested'),
+        eq(events.idempotencyKey, `exception.refund_requested:${attempt}`),
+      ),
+    );
+  return (requested?.payload as { paymentReferences?: string[] } | undefined)?.paymentReferences ?? null;
 }
 
 /**

@@ -2991,10 +2991,19 @@ export const EVENT_REGISTRY = {
       refundReason: z.enum(REFUND_REASONS).optional(),
     }),
   },
+  /**
+   * A refund attempt asked of the provider, with the provider's references of the payments it may be
+   * given back from, which every retry of the attempt asks after again. Absent on an attempt asked
+   * before they were kept.
+   */
   'exception.refund_requested': {
     subject: 'exceptions',
     version: 1,
-    payload: z.strictObject({ attempt: z.string(), refundReason: z.enum(REFUND_REASONS) }),
+    payload: z.strictObject({
+      attempt: z.string(),
+      refundReason: z.enum(REFUND_REASONS),
+      paymentReferences: z.array(z.string().min(1).max(255)).optional(),
+    }),
   },
   /** The provider did not confirm a refund. The card stays open, carrying the reason. */
   'exception.refund_failed': {

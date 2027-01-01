@@ -22,14 +22,15 @@ const REFUND_POSTED = `ledger.entry_posted:${customerRefundEntryKey('')}`;
  * provider refunds the charges a refund names in its own order, so the ledger cannot say which charge
  * a refund spent: any refund that named this payment counts as having spent it. A refund names it when
  * it is this payment's own (its held refund card, or a night visit's refund of that checkout), the
- * Handy Guarantee's (every payment on the job), or one Ben chose unless a refund card for this payment
- * was open (`heldPaymentsBeingRefunded`) from its request until it posted: a retry reads the job's
- * payments afresh and records no new request, so a card closed in between no longer rules it out. A
- * refund with no recorded request counts as having named it.
+ * Handy Guarantee's (every payment on the job), or one Ben chose whose request named this payment's
+ * reference (`refundAttemptReferences`: every retry asks from those same payments). A request recorded
+ * before its payments were kept names it unless a refund card for this payment was open
+ * (`heldPaymentsBeingRefunded`) from that request until it posted, since its retry read the job's
+ * payments afresh. A refund with no recorded request counts as having named it.
  */
 async function namedByARefund(
   scope: BusinessScope,
-  input: { jobId: string; paymentKey: string; entryId: string },
+  input: { jobId: string; paymentKey: string; reference: string | null; entryId: string },
 ): Promise<boolean> {
   const [held] = await scope.tx
     .select({ seq: events.seq })
@@ -76,7 +77,7 @@ async function namedByARefund(
       ),
     );
   const marks = await scope.tx
-    .select({ subjectId: events.subjectId, type: events.type, seq: events.seq })
+    .select({ subjectId: events.subjectId, type: events.type, seq: events.seq, payload: events.payload })
     .from(events)
     .where(
       and(
@@ -85,10 +86,15 @@ async function namedByARefund(
         inArray(events.type, ['exception.raised', 'exception.resolved', 'exception.refund_requested']),
       ),
     );
-  const seqOf = (subjectId: string, type: string, before = Infinity) =>
+  const lastOf = (subjectId: string, type: string, before = Infinity) =>
     marks
       .filter((mark) => mark.subjectId === subjectId && mark.type === type && mark.seq < before)
-      .reduce<number | null>((last, mark) => Math.max(last ?? mark.seq, mark.seq), null);
+      .reduce<(typeof marks)[number] | null>(
+        (last, mark) => (last && last.seq > mark.seq ? last : mark),
+        null,
+      );
+  const seqOf = (subjectId: string, type: string, before = Infinity) =>
+    lastOf(subjectId, type, before)?.seq ?? null;
   const reservedThrough = (from: number, to: number) =>
     holders.some((holder) => {
       const raised = seqOf(holder.id, 'exception.raised');
@@ -100,8 +106,10 @@ async function namedByARefund(
     if (context.heldPaymentKey) return context.heldPaymentKey === input.paymentKey;
     if (card.kind === 'refund' && context.guarantee === true) return true;
     const postedAt = postedBy.get(card.id)!;
-    const asked = seqOf(card.id, 'exception.refund_requested', postedAt);
-    return asked === null || !reservedThrough(asked, postedAt);
+    const asked = lastOf(card.id, 'exception.refund_requested', postedAt);
+    const named = (asked?.payload as { paymentReferences?: string[] } | undefined)?.paymentReferences;
+    if (named) return input.reference !== null && named.includes(input.reference);
+    return asked === null || !reservedThrough(asked.seq, postedAt);
   });
 }
 
@@ -128,7 +136,7 @@ export async function heldPayment(
       ),
     );
   if (!checkout?.entryId) return { reference: checkout?.reference ?? null, heldPence: 0 };
-  if (await namedByARefund(scope, { ...input, entryId: checkout.entryId }))
+  if (await namedByARefund(scope, { ...input, reference: checkout.reference, entryId: checkout.entryId }))
     return { reference: checkout.reference, heldPence: 0 };
   const [entry] = await scope.tx
     .select({ pence: sql<string>`coalesce(sum(${ledgerPostings.amountPence}), 0)` })

@@ -175,7 +175,10 @@ Every refund closed as `refunded` records why on `exception.resolved` (`refundRe
 `REFUND_REASONS`): the reason Ben names, or else the card's own (a complaint's is `complaint`; a
 refund card was raised with one, `customer_request` when the conversation raised it). The existing
 exception context records the selected reason before calling the provider; pending retries and both
-synchronous and webhook completion use the first reason recorded for that attempt. A definitive
+synchronous and webhook completion use the first reason recorded for that attempt. The attempt's
+`exception.refund_requested` also keeps the provider references of the payments it was asked from, and
+a pending retry asks after the refund from those same payments (`refundAttemptReferences`), so a held
+payment the attempt left out still reads as held (`apps/api/src/held-payment.test.ts`). A definitive
 provider refusal permits a new attempt and reason. Proved by
 `apps/api/src/quote-page.test.ts` ("keeps the first refund reason…"),
 `src/exceptions.test.ts` ("records why a refund was given…") and `apps/api/src/routes.test.ts`.

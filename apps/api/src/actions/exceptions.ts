@@ -42,6 +42,7 @@ import {
   REFUND_PENDING,
   lockedRefundCard,
   prepareRefundAttempt,
+  refundAttemptReferences,
   refundedOnJob,
   refundOut,
   refundOutstandingOnJob,
@@ -838,6 +839,7 @@ export async function refundThroughProvider(
         ? [{ reference: held.reference }]
         : [...recorded, ...unallocated.filter((row) => !reserved.has(row.id))];
       if (held && !held.reference) throw new DeskActionError(400, 'bad_request');
+      const paymentReferences = [...new Set(from.flatMap((row) => (row.reference ? [row.reference] : [])))];
       const attempt = await prepareRefundAttempt(scope, {
         key: open.key,
         id: card.id,
@@ -845,11 +847,14 @@ export async function refundThroughProvider(
         by,
         at: now,
         amountPence: amount,
+        paymentReferences,
       });
       if (!attempt) throw new DeskActionError(404, 'not_found');
+      // A retry asks after the refund from the payments it was first asked from, not those the job
+      // holds now: a held payment that attempt left out stays out of it, and reads as still held.
       return {
         attempt,
-        paymentReferences: [...new Set(from.flatMap((row) => (row.reference ? [row.reference] : [])))],
+        paymentReferences: (await refundAttemptReferences(scope, attempt)) ?? paymentReferences,
         amountPence: amount,
       };
     },

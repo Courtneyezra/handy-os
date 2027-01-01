@@ -31,6 +31,7 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import {
+  prepareRefundAttempt,
   raiseException,
   raiseRefund,
   receiptsRefundedOnJob,
@@ -477,24 +478,71 @@ describe('a refund of one held payment, which Ben signs', () => {
     expect(await holds(jobId, 'unallocated_receipts')).toBe(0);
   });
 
-  // The review of HAO-1848: a retry of a refund left pending reads the job's payments afresh and records
-  // no new request, so once the card holding the held payment back has closed, nothing recorded rules
-  // out that the refund drew on it.
+  // The review of HAO-1848 and rule H14: a retry of a refund left pending asks after it from the
+  // payments it was first asked from, so a held payment that refund left out is still held once the
+  // card holding it back has closed: Refund gives it back, and Keep it held brings its card back.
+  it.each([
+    ['Refund', 'refunded', 'refunded'],
+    ['Keep it held', 'declined', 'held'],
+  ])('leaves held a payment a retried refund was not asked from: %s', async (_, resolution, heldPayment) => {
+    const { jobId, first, second, heldPence } = await paidTwice();
+    const card = await matched(jobId, first);
+    await askedFor(jobId, 1500);
+    refundsPending = true;
+    expect((await resolve('refund:asked', 'refunded')).status).toBe(502);
+    expect(await (await resolve(card.id, 'declined')).json()).toMatchObject({ heldPayment: 'held' });
+    refundsPending = false;
+    expect((await resolve('refund:asked', 'refunded')).status).toBe(200);
+    // The same attempt read back under its key, from the booking payment alone, as it was asked.
+    const request = expect.objectContaining({ amountPence: 1500, paymentReferences: [second] });
+    expect(asked).toEqual([request]);
+    expect(looked).toEqual([asked[0]]);
+    const later = await matched(jobId, first, 'later');
+
+    const pressed = await resolve(later.id, resolution);
+
+    expect(await pressed.json()).toMatchObject({ outcome: 'resolved', heldPayment });
+    expect(asked).toEqual(
+      resolution === 'refunded'
+        ? [request, expect.objectContaining({ amountPence: heldPence, paymentReferences: [first] })]
+        : [request],
+    );
+    expect(await holds(jobId, 'unallocated_receipts')).toBe(resolution === 'refunded' ? 0 : heldPence);
+    expect(await placing(jobId)).toEqual(
+      resolution === 'refunded' ? [] : [expect.objectContaining({ amountPence: heldPence })],
+    );
+    expect(await refunds(jobId)).toEqual([]);
+  });
+
+  // The review of HAO-1848: an attempt recorded before its payments were kept says nothing of which it
+  // was asked from, and its retry read the job's payments afresh, so once the card holding the held
+  // payment back has closed, nothing recorded rules out that the refund drew on it.
   it.each([
     ['Refund', 'refunded'],
     ['Keep it held', 'declined'],
   ])(
-    'asks nothing and brings back no card for a payment a retried refund may have spent: %s',
+    'asks nothing and brings back no card for a payment an older retried refund may have spent: %s',
     async (_, resolution) => {
       const { jobId, first, second } = await paidTwice();
       const card = await matched(jobId, first);
       await askedFor(jobId, 1500);
+      const askedId = await idOf('refund:asked');
+      // The attempt as the desk recorded one before it kept its payments.
+      await inside((scope) =>
+        prepareRefundAttempt(scope, {
+          key: 'refund:asked',
+          id: askedId,
+          reason: 'customer_request',
+          by: TEST,
+          at: clock,
+          amountPence: 1500,
+        }),
+      );
       refundsPending = true;
       expect((await resolve('refund:asked', 'refunded')).status).toBe(502);
       expect(await (await resolve(card.id, 'declined')).json()).toMatchObject({ heldPayment: 'held' });
       refundsPending = false;
       expect((await resolve('refund:asked', 'refunded')).status).toBe(200);
-      // The same attempt read back under its key, this time naming the held payment too.
       expect(asked).toEqual([expect.objectContaining({ amountPence: 1500, paymentReferences: [second] })]);
       expect(looked).toEqual([{ ...asked[0], paymentReferences: [second, first] }]);
       const later = await matched(jobId, first, 'later');
