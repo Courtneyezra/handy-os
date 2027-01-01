@@ -962,6 +962,36 @@ describe('the exceptions queue', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Take it from the founder' }));
   });
 
+  // Intent: HAO-1848's review, an extra payment above £250 is the founder's to give back or keep held,
+  // with the same Keep it held the desk has, not only by taking the card first.
+  it('lets the founder keep an extra payment held past £250, as the desk can', async () => {
+    const item: ExceptionItem = {
+      id: 'refund:held:checkout-1',
+      kind: 'refund',
+      reason: 'duplicate_payment',
+      job: job(9, { title: 'Repaint the hall' }),
+      customerName: 'Test Customer',
+      since: minutesAgo(20),
+      urgency: 80,
+      assignee: 'founder',
+      amountPence: 30_000,
+      held: true,
+    };
+    const { calls } = renderApp({
+      at: DESK_CARD,
+      answers: {
+        ...answer('me', meAs('owner', 'Test Owner')),
+        ...answer('deskExceptions', { items: [item] }),
+        ...answer('resolveException', { id: item.id, outcome: 'resolved' }, { exceptionId: item.id }),
+      },
+    });
+    expect(screen.queryByRole('button', { name: 'Refuse the refund' })).toBeNull();
+    await userEvent.click(await screen.findByRole('button', { name: 'Keep it held' }));
+    expect(calls.filter((call) => call.method === 'POST').map((call) => call.body)).toEqual([
+      { resolution: 'declined' },
+    ]);
+  });
+
   it('closes a founder’s complaint only with what was done to put it right', async () => {
     const item: ExceptionItem = {
       id: 'complaint:complaint-9',

@@ -581,25 +581,44 @@ describe('the cards that need Ben, one layout each', () => {
     ).toBeVisible();
   });
 
-  // Intent: HAO-1848, the money skill hands Ben a second payment on a job already paid as a refund of
-  // that payment: he signs it, or keeps the money held and its money card comes back.
-  it('a second payment the money skill matched: refund it, or keep it held', async () => {
-    const item: ExceptionItem = {
-      ...base,
-      id: `refund:held:${uuid(6)}`,
-      kind: 'refund',
-      reason: 'duplicate_payment',
-      amountPence: 4900,
-      held: true,
-    };
-    open([item], answer('resolveException', { id: item.id, outcome: 'resolved' }, { exceptionId: item.id }));
-    const card = await settled(['Second payment: £49.00', 'Paid: £49.00', 'With: You']);
-    expect(label(card)).toBe('Paid twice');
-    expect(decision(card)).toBe('Give Priya back the second payment?');
-    expect(buttons(card)).toEqual(['Refund £49.00', 'Keep it held']);
-    await userEvent.click(within(card).getByRole('button', { name: 'Keep it held' }));
-    expect(await screen.findByText('The money stays held, and its card is back on your list.')).toBeVisible();
-  });
+  // Intent: HAO-1848 and its review (S5, S6): Ben gives back an extra payment on a job already paid, or
+  // keeps it held, and the line after his press says what the server did with the money.
+  it.each([
+    ['Refund £49.00', 'refunded', '£49.00 is on its way back to Priya.'],
+    ['Refund £49.00', 'held', 'The money stays held, and its card is back on your list.'],
+    ['Keep it held', 'held', 'The money stays held, and its card is back on your list.'],
+    [
+      'Keep it held',
+      'gone',
+      'None of Priya’s payment is held any more, so nothing was asked. It is off your list.',
+    ],
+  ] as const)(
+    'an extra payment on a job already paid: %s, and the server answers %s',
+    async (press, heldPayment, said) => {
+      const item: ExceptionItem = {
+        ...base,
+        id: `refund:held:${uuid(6)}`,
+        kind: 'refund',
+        reason: 'duplicate_payment',
+        amountPence: 4900,
+        held: true,
+      };
+      open(
+        [item],
+        answer(
+          'resolveException',
+          { id: item.id, outcome: 'resolved', heldPayment },
+          { exceptionId: item.id },
+        ),
+      );
+      const card = await settled(['Extra payment: £49.00', 'Paid on the invoice: £49.00', 'With: You']);
+      expect(label(card)).toBe('Paid twice');
+      expect(decision(card)).toBe('Give Priya back the extra payment?');
+      expect(buttons(card)).toEqual(['Refund £49.00', 'Keep it held']);
+      await userEvent.click(within(card).getByRole('button', { name: press }));
+      expect(await screen.findByText(said)).toBeVisible();
+    },
+  );
 
   // Intent: HAO-453 review, money paid on an older scope that a refund gave back needs no placing: its
   // card asks only for the scope check it was also held for.

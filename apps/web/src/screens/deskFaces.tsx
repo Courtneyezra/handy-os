@@ -475,14 +475,14 @@ export function faceOf(item: ExceptionItem, data: CardData, happened: ReactNode)
             : item.guarantee && !item.amountPence
               ? `Nothing is left to give back to ${payer}`
               : item.held
-                ? `Give ${payer} back the second payment?`
+                ? `Give ${payer} back the extra payment?`
                 : `Refund ${payer}?`,
         facts: [
           {
-            label: item.guarantee ? 'Owed' : item.held ? 'Second payment' : 'Asked for',
+            label: item.guarantee ? 'Owed' : item.held ? 'Extra payment' : 'Asked for',
             value: poundsLabel(item.amountPence),
           },
-          paid,
+          item.held ? { ...paid, label: 'Paid on the invoice' } : paid,
           { label: 'With', value: item.assignee === 'founder' ? 'The founder' : 'You' },
         ],
         panels: words,

@@ -16,6 +16,7 @@ import {
   isNoteItem,
   refundAssignee,
   SENDABLE_UNSENT_QUOTE_STATES,
+  type ExceptionActionResult,
   type ExceptionItem,
   type ExceptionKind,
   type ExceptionResolution,
@@ -322,7 +323,7 @@ function contextOf(item: ExceptionItem, now: Date, slim: boolean): Context {
           <>
             <p>
               {item.held
-                ? `${poundsLabel(item.amountPence)} was paid a second time on a job already paid, so it bought nothing. This refund gives back that payment alone.`
+                ? `An extra payment of ${poundsLabel(item.amountPence)} came in on a job another payment had already paid, so it bought nothing. This refund gives back that payment alone, and what was paid on the invoice stays.`
                 : `A refund of ${poundsLabel(item.amountPence)} was asked for.`}
             </p>
             {item.refundFailed && (
@@ -1378,6 +1379,13 @@ const closeOrAnswer = (noteToClose: boolean): Action[] => [
   },
 ];
 
+/** A held payment's refund declined: the money stays held, and its money card comes back. */
+const keepItHeld: Action = {
+  label: 'Keep it held',
+  key: 'resolveException',
+  body: { resolution: 'declined' },
+};
+
 /** While a refund may still go back, the card closes only as refunded, for that same amount. */
 function actionsFor(item: ExceptionItem, canManage: boolean): Action[] {
   const choices = choicesFor(item, canManage);
@@ -1397,6 +1405,7 @@ function choicesFor(item: ExceptionItem, canManage: boolean): Action[] {
   if (item.assignee === 'founder') {
     if (!canManage) return [];
     if (item.kind === 'held' || item.kind === 'unassigned') return takeIt();
+    if (item.kind === 'refund' && item.held) return [...takeIt(), done(item), keepItHeld];
     return [...takeIt(), item.kind === 'complaint' ? { ...done(item), needs: 'note' } : done(item)];
   }
   // A failed completion check has its own buttons (`CompletionCheckActions`) and no close.
@@ -1420,6 +1429,7 @@ function choicesFor(item: ExceptionItem, canManage: boolean): Action[] {
     ];
   if (item.kind === 'refund' && item.guarantee)
     return [item.amountPence ? done(item) : { ...done(item), label: NOTHING_LEFT }];
+  if (item.kind === 'refund' && item.held) return [done(item), keepItHeld];
   if (item.kind === 'refund')
     return [
       done(item),
@@ -1584,8 +1594,8 @@ function notSentWords(why: string | null, first: string): string {
   return known ? NOT_SENT[known](first) : 'That cannot be sent from here. Nothing was sent.';
 }
 
-/** The one line a press is answered with. The card itself leaves the queue. */
-function saidOf(item: ExceptionItem, next: Action): string {
+/** The one line a press is answered with, from what the server did. The card itself leaves the queue. */
+function saidOf(item: ExceptionItem, next: Action, answer: ExceptionActionResult): string {
   const first = firstName(item.customerName);
   const payer = firstName(item.payerName ?? item.customerName);
   if (next.key === 'closeAsSpam') return 'Closed as spam. Undo it from their customer card.';
@@ -1594,6 +1604,9 @@ function saidOf(item: ExceptionItem, next: Action): string {
   if (carries(next, 'sent'))
     return item.kind === 'held' ? `The quote is on its way to ${payer}.` : 'Saved. It is off your list.';
   if (item.kind === 'held' && item.reason === 'quote_review') return `The quote is on its way to ${payer}.`;
+  if (answer.heldPayment === 'held') return 'The money stays held, and its card is back on your list.';
+  if (answer.heldPayment === 'gone')
+    return `None of ${payer}’s payment is held any more, so nothing was asked. It is off your list.`;
   if (item.kind === 'refund' && carries(next, 'refunded'))
     // A guarantee refund gives back what is left when it is pressed, which may be less than shown.
     return item.guarantee
@@ -1601,8 +1614,6 @@ function saidOf(item: ExceptionItem, next: Action): string {
         ? `What was left of what ${payer} paid is going back to their card.`
         : `Nothing was left of what ${payer} paid to give back. It is off your list.`
       : `${poundsLabel(item.amountPence)} is on its way back to ${payer}.`;
-  if (item.kind === 'refund' && item.held && carries(next, 'declined'))
-    return 'The money stays held, and its card is back on your list.';
   if ('reoffer' in next.body) return 'It is being offered round again.';
   if (next.needs === 'handyman') return 'The job has a handyman now, and they have been told.';
   if ('to' in next.body) return 'It is yours now.';
@@ -1761,7 +1772,7 @@ export function ExceptionCard({
       .mutateAsync({ key: next.key, exceptionId: item.id, body: bodyOf(next) })
       .then((answer) => {
         if (answer.outcome === 'escalated') setNobodyNew(true);
-        else onSaid?.(saidOf(item, next));
+        else onSaid?.(saidOf(item, next, answer));
       })
       .catch((error: unknown) => {
         setWhy(next.sendsReply ? reasonOf(error) : null);
