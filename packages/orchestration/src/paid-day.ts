@@ -4,9 +4,10 @@
  * she has agreed to it; one that ends a paid two-hour window needs her agreeing to the window's credit,
  * a separate figure. Booking it clears the card.
  *
- * Once the booking skill has asked her to pick a day for the one she lost (`paidDayAsked`, B15), her
- * picker is open with or without the card, and stays free: the ask told her a day costs nothing more,
- * so no evening that would add its fee or end her paid window is offered or booked.
+ * Once the booking skill's ask to pick a day for the one she lost may have reached her, or still may
+ * (`paidDayAsked`, B15), her picker is open with or without the card, and stays free: the ask told her a
+ * day costs nothing more, so no evening that would add its fee or end a paid window, whatever its
+ * credit, is offered or booked. An ask that surely never went leaves the ordinary picker above.
  *
  * The days are her job's lead handyman's, through the one resolver. A job nobody leads was sold under
  * customer picks, so it offers every eligible handyman's days and books through its claim, as a
@@ -157,10 +158,12 @@ async function waiting(scope: BusinessScope, jobId: string, now: Date) {
   // the picker, the day-on-offer watcher and the booking all read the same days.
   const window = await windowSettlement(scope, jobId, 'am', 'evening');
   const offerable = offerableWithWindow(diary.dates as Array<{ day: string; slots: DiarySlot[] }>, window);
+  // Under the skill's ask an evening may neither add its fee nor end a paid window, even one worth £0:
+  // applyEveningMove ends any window the checkout holds, whatever its credit.
   const costly =
     free &&
     evenings &&
-    (await eveningDifference(scope, jobId, 'am', 'evening')).chargePence + window.windowPence > 0;
+    (window.checkoutId !== null || (await eveningDifference(scope, jobId, 'am', 'evening')).chargePence > 0);
   const dates = costly
     ? offerable
         .map((date) => ({ ...date, slots: date.slots.filter((slot) => slot !== 'evening') }))

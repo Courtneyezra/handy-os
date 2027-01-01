@@ -1,7 +1,8 @@
 /** Evening visits on the quote page: offered on a business quote only, charged the frozen fee. */
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createFakeProviders } from '@handy-os/comms/testing';
+import { customerInputSequence } from '@handy-os/comms';
+import { createFakeProviders, withTwilioSuspended, type FakeProviders } from '@handy-os/comms/testing';
 import { eq } from 'drizzle-orm';
 import {
   QUOTE_PAGE_ROUTES,
@@ -48,7 +49,7 @@ import {
   setContractorProfile,
   vetHandyman,
 } from '@handy-os/orchestration';
-import { sendBookingReminder, setStandingDay, setTypedDay } from '@handy-os/scheduling';
+import { sendBookingReminder, sendJobAsk, setStandingDay, setTypedDay } from '@handy-os/scheduling';
 import { seedFixtureHandyman, seedQuoteFixture, type QuoteFixture } from './quote-fixtures';
 import { createQuotePageRoutes, PAYMENT_SIGNATURE_HEADER } from './quote-page';
 
@@ -110,6 +111,19 @@ const send = (
       body: JSON.stringify(body),
       headers: { 'content-type': 'application/json' },
     }),
+  );
+
+/** A paid two-hour window at a fixed price, or at its default with null. */
+const setWindowPrice = (fixedPence: number | null) =>
+  withBusiness(t.db, business, (scope) =>
+    setQuotingSetting(
+      scope,
+      'quoting.service_options',
+      fixedPence === null
+        ? {}
+        : { arrival_window: { ...DEFAULT_SERVICE_OPTIONS.arrival_window, fixedPence } },
+      TEST,
+    ),
   );
 
 /**
@@ -1200,79 +1214,133 @@ describe('moving a paid booking between daytime and evening', () => {
       }
     });
 
-  // Intent (HAO-2060): the booking skill's ask for a paid day (B15) tells her a day costs nothing more.
-  // A release rolled back to from one that asks keeps that link free: it opens her picker and neither
-  // Ben's card from the queued ask nor her pick adds an evening's fee or ends her paid window.
-  it('keeps a picker link the skill promised free from charging or ending her window after a rollback', async () => {
+  /**
+   * The later release's ask for her lost day, asked instead of Ben's card: queued under its key, sent
+   * through the one gate on `providers` under the same key, and its job ended `as`.
+   */
+  async function askedBeforeRollback(jobId: string, providers: FakeProviders, as: 'done' | 'dead') {
+    await withBusiness(t.db, business, (scope) =>
+      resolveException(scope, {
+        key: exceptionKey.paidWithoutDate(jobId),
+        resolution: 'cleared',
+        by: TEST,
+        at: clock,
+      }),
+    );
+    const lost = await t.admin<{ id: string }>(
+      `select id from bookings where job_id = $1 and not offer_hold`,
+      [jobId],
+    );
+    expect(lost).toHaveLength(1);
+    const work = { jobId, visit: lost[0]!.id };
+    const key = `booking.paid_day_ask:${jobId}:${work.visit}`;
+    const customer = business.parties.customer;
+    const preparedThrough = await withBusiness(t.db, business, async (scope) => {
+      await enqueueJob(scope, { type: 'booking.paid_day_ask', payload: work, dedupeKey: key }, clock);
+      return customerInputSequence(scope, customer);
+    });
+    const body = 'Your day went before your payment landed. Pick another here, at no extra cost.';
+    const sent = await sendJobAsk(
+      t.db,
+      business,
+      { preparedThrough, toPartyId: customer, jobId, body, idempotencyKey: key },
+      undefined,
+      { providers, now: () => clock },
+    );
+    await t.admin(`update queue.jobs set status = $2, finished_at = $3 where dedupe_key = $1`, [
+      key,
+      as,
+      clock,
+    ]);
+    return { work, sent };
+  }
+
+  // Intent (rule B15): the booking skill's ask for a paid day tells her a day costs nothing more, so once
+  // it may have reached her a release rolled back to keeps her link free: neither the ask's fallback card
+  // nor her pick adds an evening's fee or ends her paid window, even a window and an evening worth £0.
+  it.each([
+    { fee: EVENING_FEE, windowPrice: null },
+    { fee: 0, windowPrice: 0 },
+  ])(
+    'keeps a link the sent ask promised free from a $fee pence evening or ending her window after a rollback',
+    async ({ fee, windowPrice }) => {
+      let jobId: string | undefined;
+      await withBusiness(t.db, business, (scope) =>
+        setQuotingSetting(scope, 'quoting.evening_fee_pence', fee, TEST),
+      );
+      await setWindowPrice(windowPrice);
+      try {
+        const fixture = await paidWindowWithNoDay();
+        jobId = fixture.jobId;
+        const paid = await lines(fixture.jobId);
+        const evening = (await view(fixture.token)).dates.find((date) => date.slots.includes('evening'))!;
+        const providers = createFakeProviders(randomUUID());
+        const { work, sent } = await askedBeforeRollback(fixture.jobId, providers, 'done');
+        expect(sent.outcome).toBe('sent');
+
+        // Rolled back: she opens her link, then a day on this release's worker runs the ask's fallback
+        // as Ben's card, as its handler does.
+        const opened = await view(fixture.token);
+        const later = new Date(clock.getTime() + 24 * 60 * 60_000);
+        expect(await withBusiness(t.db, business, (scope) => paidDayAskDied(scope, work, later))).toBe(true);
+        const carded = await view(fixture.token);
+        for (const page of [opened, carded]) {
+          expect([page.pickDay, page.pickDayEvening]).toEqual([true, undefined]);
+          expect(page.dates.length).toBeGreaterThan(0);
+          expect(page.dates.filter((date) => date.slots.includes('evening'))).toEqual([]);
+        }
+
+        // The evening her ordinary picker offered is not booked, even at its fee and her window.
+        const refused = await send('pickDay', fixture.token, {
+          day: evening.day,
+          slot: 'evening',
+          acceptedEveningPence: fee,
+          acceptedWindowPence: windowLine(paid)[0]?.grossPence ?? 0,
+        });
+        expect([refused.status, await refused.json()]).toEqual([409, { error: 'slot_unavailable' }]);
+        const morning = carded.dates.find((date) => date.slots.includes('am'))!;
+        const picked = await send('pickDay', fixture.token, { day: morning.day, slot: 'am' });
+        expect(picked.status).toBe(200);
+        expect(QuotePageView.parse(await picked.json()).booking).toMatchObject({
+          days: [morning.day],
+          slot: 'am',
+        });
+        expect(await lines(fixture.jobId)).toEqual(paid);
+        expect(
+          await t.admin(`select arrival->>'kind' as kind from checkouts where job_id = $1`, [fixture.jobId]),
+        ).toEqual([{ kind: 'window' }]);
+        expect(await refundCards(fixture.jobId)).toEqual([]);
+        expect(
+          await t.admin(`select 1 from exceptions where public_key = $1 and resolved_at is null`, [
+            exceptionKey.paidWithoutDate(fixture.jobId),
+          ]),
+        ).toEqual([]);
+      } finally {
+        clock = NOW;
+        if (jobId) await freeDiary(jobId);
+        await setWindowPrice(null);
+        await withBusiness(t.db, business, (scope) =>
+          setQuotingSetting(scope, 'quoting.evening_fee_pence', EVENING_FEE, TEST),
+        );
+      }
+    },
+  );
+
+  // Intent (rule B15): an ask the provider refused at every try never reached her, so nothing was
+  // promised: once this release's worker takes the dead ask as Ben's card, her ordinary picker stands.
+  it('leaves the ordinary picker after a rollback when every try of the ask was refused', async () => {
     let jobId: string | undefined;
     try {
       const fixture = await paidWindowWithNoDay();
       jobId = fixture.jobId;
-      const paid = await lines(fixture.jobId);
-      const evening = (await view(fixture.token)).dates.find((date) => date.slots.includes('evening'))!;
-      // The later release asks her instead of raising Ben's card, under the key it queues the ask with.
-      await withBusiness(t.db, business, (scope) =>
-        resolveException(scope, {
-          key: exceptionKey.paidWithoutDate(fixture.jobId),
-          resolution: 'cleared',
-          by: TEST,
-          at: clock,
-        }),
-      );
+      const suspended = withTwilioSuspended(createFakeProviders(randomUUID()), () => true);
+      const { work, sent } = await askedBeforeRollback(fixture.jobId, suspended, 'dead');
+      expect(sent.outcome).toBe('failed');
       expect((await view(fixture.token)).pickDay).toBeUndefined();
-      const lost = await t.admin<{ id: string }>(
-        `select id from bookings where job_id = $1 and not offer_hold`,
-        [fixture.jobId],
-      );
-      expect(lost).toHaveLength(1);
-      const ask = { jobId: fixture.jobId, visit: lost[0]!.id };
-      await withBusiness(t.db, business, (scope) =>
-        enqueueJob(
-          scope,
-          {
-            type: 'booking.paid_day_ask',
-            payload: ask,
-            dedupeKey: `booking.paid_day_ask:${ask.jobId}:${ask.visit}`,
-          },
-          clock,
-        ),
-      );
-
-      // Rolled back: she opens her link, then this release's worker takes the ask as Ben's card.
-      const opened = await view(fixture.token);
-      expect(await withBusiness(t.db, business, (scope) => paidDayAskDied(scope, ask, clock))).toBe(true);
+      expect(await withBusiness(t.db, business, (scope) => paidDayAskDied(scope, work, clock))).toBe(true);
       const carded = await view(fixture.token);
-      for (const page of [opened, carded]) {
-        expect([page.pickDay, page.pickDayEvening]).toEqual([true, undefined]);
-        expect(page.dates.length).toBeGreaterThan(0);
-        expect(page.dates.filter((date) => date.slots.includes('evening'))).toEqual([]);
-      }
-
-      // The evening her ordinary picker offered is not booked, even at its fee and her window.
-      const refused = await send('pickDay', fixture.token, {
-        day: evening.day,
-        slot: 'evening',
-        acceptedEveningPence: EVENING_FEE,
-        acceptedWindowPence: windowLine(paid)[0]!.grossPence,
-      });
-      expect([refused.status, await refused.json()]).toEqual([409, { error: 'slot_unavailable' }]);
-      const morning = carded.dates.find((date) => date.slots.includes('am'))!;
-      const picked = await send('pickDay', fixture.token, { day: morning.day, slot: 'am' });
-      expect(picked.status).toBe(200);
-      expect(QuotePageView.parse(await picked.json()).booking).toMatchObject({
-        days: [morning.day],
-        slot: 'am',
-      });
-      expect(await lines(fixture.jobId)).toEqual(paid);
-      expect(
-        await t.admin(`select arrival->>'kind' as kind from checkouts where job_id = $1`, [fixture.jobId]),
-      ).toEqual([{ kind: 'window' }]);
-      expect(await refundCards(fixture.jobId)).toEqual([]);
-      expect(
-        await t.admin(`select 1 from exceptions where public_key = $1 and resolved_at is null`, [
-          exceptionKey.paidWithoutDate(fixture.jobId),
-        ]),
-      ).toEqual([]);
+      expect(carded.pickDayEvening).toEqual({ chargePence: EVENING_FEE, refundPence: 0, windowPence: 1455 });
+      expect(carded.dates.some((date) => date.slots.includes('evening'))).toBe(true);
     } finally {
       clock = NOW;
       if (jobId) await freeDiary(jobId);
@@ -1518,17 +1586,6 @@ describe('an evening-only day with a paid arrival window', () => {
     arrivalWindow: arrivalWindowStartsIn('am')[0],
     ...extra,
   });
-  const setWindowPrice = (fixedPence: number | null) =>
-    withBusiness(t.db, business, (scope) =>
-      setQuotingSetting(
-        scope,
-        'quoting.service_options',
-        fixedPence === null
-          ? {}
-          : { arrival_window: { ...DEFAULT_SERVICE_OPTIONS.arrival_window, fixedPence } },
-        TEST,
-      ),
-    );
   /** An invoice from before its lines named their option. */
   async function untag(jobId: string) {
     await t.admin(`set session_replication_role = replica`);
