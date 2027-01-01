@@ -21,15 +21,17 @@ export function detectOptOut(text: string | null | undefined): OptOutMatch | nul
  * act on unread.
  */
 const REMINDER = String.raw`(?:(?:quote|quotes|any|the|these|those|a|your|further|more|other|future)\s+)*reminders?`;
+/** "No more reminders have come": a fact about what arrived, not a request for fewer. */
+const REPORTS_NO_REMINDER = String.raw`\b(?!\s+(?:have|has|had|were|was|came|arrived|received|sent|yet|since|from|coming)\b)`;
 const REFUSES_REMINDERS = new RegExp(
   [
-    String.raw`(?:^|\b(?:but|and|so|just|please|thanks|thank you)\s+)no\s+(?:more\s+|further\s+)?${REMINDER}(?:\s+(?:please|thanks|thank you))?(?=\s|$)`,
+    String.raw`(?:^|\b(?:but|and|so|just|please|thanks|thank you)\s+)no\s+(?:more\s+|further\s+)?${REMINDER}(?:\s+(?:please|thanks|thank you))?(?=\s+(?:and|but|also|plus|so)\b|$)`,
     String.raw`\b(?:stop|cancel|end)\s+(?:(?:sending|texting|messaging|emailing)\s+)?(?:me\s+)?${REMINDER}`,
     String.raw`\b(?:stop|cancel)\s+reminding\s+me`,
     String.raw`\b(?:dont|do not|never|no need to)\s+(?:send|text|message|whatsapp|email|give|bother)\s+(?:me\s+)?(?:with\s+)?${REMINDER}`,
     String.raw`\b(?:dont|do not|never)\s+remind\s+me`,
     String.raw`\bi\s+(?:dont|do not)\s+(?:want|need)\s+${REMINDER}`,
-    String.raw`\bno\s+(?:more|further)\s+${REMINDER}`,
+    String.raw`\bno\s+(?:more|further)\s+${REMINDER}${REPORTS_NO_REMINDER}`,
   ].join('|'),
 );
 const KEEPS_REMINDERS = /\b(?:dont|do not|never|not|no need to)\s+(?:stop|cancel|end)\b/;

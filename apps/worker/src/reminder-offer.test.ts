@@ -53,7 +53,15 @@ const port = () => reminderOfferPort(t.db, business);
 
 it('is due for a customer the desk has not written to or offered the refusal', async () => {
   const { partyId } = await newCustomer();
-  expect(await port().due(partyId)).toBe(true);
+  expect(await port().due(partyId, 'whatsapp')).toBe(true);
+});
+
+// HAO-1956 engineering call: a text has a segment cap the line would break, so it is never offered there.
+it('is never due on a text, whoever the customer is', async () => {
+  const { partyId } = await newCustomer();
+  expect(await port().due(partyId, 'sms')).toBe(false);
+  expect(await port().due(partyId, 'whatsapp')).toBe(true);
+  expect(await port().due(partyId, 'email')).toBe(true);
 });
 
 const sendOffer = async (partyId: string) => {
@@ -91,7 +99,7 @@ it('counts as offered only once the message carrying the line is reported delive
   const sent = await sendOffer(partyId);
   // The provider has taken it; nothing says the customer has it, so no reminder rests on it yet.
   expect(await offered(partyId)).toBe(false);
-  expect(await port().due(partyId)).toBe(false);
+  expect(await port().due(partyId, 'whatsapp')).toBe(false);
   await report(sent.deliveryId!, 'delivered');
   expect(await offered(partyId)).toBe(true);
 });
@@ -140,7 +148,7 @@ it('is not due for a chat the desk had already written in before the offer exist
     { providers, now },
   );
   expect(sent.outcome).toBe('sent');
-  expect(await port().due(partyId)).toBe(false);
+  expect(await port().due(partyId, 'whatsapp')).toBe(false);
 });
 
 it('is not due for a customer holding a stop of any scope', async () => {
@@ -162,5 +170,5 @@ it('is not due for a customer holding a stop of any scope', async () => {
       by: partyActor(partyId),
     });
   });
-  expect(await port().due(partyId)).toBe(false);
+  expect(await port().due(partyId, 'whatsapp')).toBe(false);
 });

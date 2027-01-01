@@ -44,7 +44,6 @@ import {
   marketingNeedsConsent,
   optOutsOfParty,
   reminderOptOutOffered,
-  reminderRefusedOnEnquiry,
   reminderRefusalsOf,
 } from '@handy-os/identity';
 import {
@@ -210,9 +209,10 @@ export async function sendQuoteFollowUp(
 /**
  * Whether the customer's wishes still let this step go. Any stop ends the first follow-up as ever,
  * except a refusal of reminders, which it leaves alone (HAO-1956). The second follow-up and the day-3
- * reminder read as marketing, so they also need the refusal to have been shown when the number was
- * taken and the quote form's box not ticked, and consent where the business asks for it. Read at the send boundary again, so a refusal
- * that lands while the words are written wins.
+ * reminder read as marketing, so they also need the refusal to have been delivered to the address the
+ * quote went to (an offer seen on another channel or number says nothing about this one), and consent
+ * where the business asks for it. Read at the send boundary again, so a refusal that lands while the
+ * words are written wins.
  */
 async function mayStillSend(
   scope: BusinessScope,
@@ -225,8 +225,11 @@ async function mayStillSend(
   );
   if (stops.length) return false;
   if (step === 'first') return true;
-  if (!(await reminderOptOutOffered(scope, partyId)) || (await reminderRefusedOnEnquiry(scope, anchorTurnId)))
-    return false;
+  const [quoteSent] = await scope.tx
+    .select({ channel: turns.channel, identifierId: turns.partyIdentifierId })
+    .from(turns)
+    .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, anchorTurnId)));
+  if (!quoteSent || !(await reminderOptOutOffered(scope, partyId, quoteSent))) return false;
   return !(await marketingNeedsConsent(scope)) || (await hasMarketingConsent(scope, partyId));
 }
 

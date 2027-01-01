@@ -666,6 +666,25 @@ it('ends the desk’s first reply in a new chat with the refusal line, once, and
   );
 });
 
+// HAO-1956 engineering call: a first text is answered as ever, with no offer line to break its segment cap.
+it('leaves the refusal line off the first reply to a text message, and the customer unoffered', async () => {
+  const source = await inbound('sms', 'Can you fix my leaking tap?');
+  await run(
+    clientFor('none', 1, 'I can help with the leaking tap. Is it dripping from the spout or the base?'),
+    {
+      caseRouter: true,
+    },
+  );
+  await queuePass();
+  expect(sentTo(source.phone)).toEqual([
+    'I can help with the leaking tap. Is it dripping from the spout or the base?',
+  ]);
+  await delivered(source.partyId);
+  expect(await withBusiness(db.db, business, (scope) => reminderOptOutOffered(scope, source.partyId))).toBe(
+    false,
+  );
+});
+
 // The first reply by email is one letter: the line sits above the close, never after it or after a break.
 it('puts the refusal line in an email letter before its close, with no bubble break', async () => {
   const before = providers.email.sent.length;

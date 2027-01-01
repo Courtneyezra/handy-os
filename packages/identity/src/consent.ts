@@ -24,7 +24,7 @@ import { randomUUID } from 'node:crypto';
 import { REMINDER_OPT_OUT_LINE_KIND } from '@handy-os/contracts';
 import type { Actor, Channel, ConsentScope, OutboundPurpose, StopLiftReason } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
-import { and, asc, desc, eq, gt, inArray, isNull, lte, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
 
 const { consents, conversations, events, partyIdentifiers, settings, turns } = schema;
 
@@ -320,10 +320,17 @@ export async function optOutBarring(
  * Whether the customer was shown a way to refuse quote reminders: a message to them that carried the
  * offer's line was reported delivered, never one merely accepted by the provider. A reminder is marketing sent under the soft opt-in,
  * which needs a simple refusal offered when the number was taken (PECR reg 22; HAO-1956), so a party
- * with no such message never gets one. It reads the gate's own record of the send, so a delivery that
+ * with no such message never gets one. Given where the reminder would go, only a message delivered to
+ * that same channel and address counts: an offer the customer saw by email says nothing about their
+ * phone. It reads the gate's own record of the send, so a delivery that
  * fails, or a retried send, changes the answer with the turn and nothing else is kept.
  */
-export async function reminderOptOutOffered(scope: BusinessScope, partyId: string): Promise<boolean> {
+export async function reminderOptOutOffered(
+  scope: BusinessScope,
+  partyId: string,
+  to?: { channel: Channel; identifierId: string | null },
+): Promise<boolean> {
+  if (to && !to.identifierId) return false;
   const [offered] = await scope.tx
     .select({ id: turns.id })
     .from(turns)
@@ -338,41 +345,11 @@ export async function reminderOptOutOffered(scope: BusinessScope, partyId: strin
         eq(turns.direction, 'outbound'),
         sql`${turns.lines} @> ${JSON.stringify([{ kind: REMINDER_OPT_OUT_LINE_KIND }])}::jsonb`,
         eq(turns.status, 'delivered'),
+        ...(to ? [eq(turns.channel, to.channel), eq(turns.partyIdentifierId, to.identifierId!)] : []),
       ),
     )
     .limit(1);
   return !!offered;
-}
-
-/**
- * Whether the form enquiry a quote answered had the box ticked. The choice stays on the enquiry (an
- * unverified form never edits a customer's record), but it is honoured for that enquiry's own quote: the
- * latest choice made in the anchor turn's chat, at or before that turn. A later enquiry from the same
- * customer carries its own choice, and one that made none leaves a ticked earlier box standing only for
- * the quotes it answered. An unticked box grants nothing, because the offer is proved by the delivered
- * message alone.
- */
-export async function reminderRefusedOnEnquiry(scope: BusinessScope, anchorTurnId: string): Promise<boolean> {
-  const [anchor] = await scope.tx
-    .select({ conversationId: turns.conversationId, at: turns.occurredAt })
-    .from(turns)
-    .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, anchorTurnId)));
-  if (!anchor) return false;
-  const [latest] = await scope.tx
-    .select({ payload: events.payload })
-    .from(events)
-    .innerJoin(turns, and(eq(turns.businessId, events.businessId), eq(turns.id, events.subjectId)))
-    .where(
-      and(
-        eq(events.businessId, scope.businessId),
-        eq(events.type, 'enquiry.reminder_choice'),
-        eq(turns.conversationId, anchor.conversationId),
-        lte(turns.occurredAt, anchor.at),
-      ),
-    )
-    .orderBy(desc(turns.occurredAt), desc(events.id))
-    .limit(1);
-  return (latest?.payload as { noReminders?: boolean } | undefined)?.noReminders === true;
 }
 
 /** Mark a live marketing opt-out as the customer's refusal of reminders, once, when it was just recorded. */

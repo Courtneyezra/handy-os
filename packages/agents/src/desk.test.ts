@@ -24,8 +24,6 @@ import {
   startFromPerson,
   type CallOfferDeps,
   type CaseFile,
-  SMS_MAX_SEGMENTS,
-  smsSegmentCount,
 } from '@handy-os/desk';
 import { DRAMA_PHONE, DRAMA_SECOND_PHONE } from '@handy-os/desk/testing';
 import { HOME_PLACE_WORDS, REMINDER_OPT_OUT_LINE, UNSURE_STOP_QUESTION } from '@handy-os/contracts';
@@ -2297,24 +2295,6 @@ describe('media receipt before analysis', () => {
     finish();
     await reply;
     expect(door.gate.sent.filter((m) => m.body.includes(REMINDER_OPT_OUT_LINE))).toHaveLength(1);
-  });
-
-  // HAO-1956 review: the offer ends a first text, so the two-segment ceiling counts it.
-  it('cuts a first text back so that it and the refusal line stay within two SMS segments', async () => {
-    const long =
-      'Thanks for the details about your leaking kitchen tap. We can help with that, price it properly and book it in at a time that suits you today. What is the postcode of the property where the leaking tap is fitted?';
-    expect(smsSegmentCount(long)).toBeLessThanOrEqual(SMS_MAX_SEGMENTS);
-    expect(smsSegmentCount(`${long}\n\n${REMINDER_OPT_OUT_LINE}`)).toBeGreaterThan(SMS_MAX_SEGMENTS);
-    const door = tapDoor([long, 'Thanks, we can help with the tap. What is the postcode of the job?'], {
-      reminderOffer: { due: async () => true },
-    });
-    await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap drips.', channel: 'sms' });
-    expect(door.gate.sent).toHaveLength(1);
-    const body = door.gate.sent[0]!.body;
-    expect(body.endsWith(REMINDER_OPT_OUT_LINE)).toBe(true);
-    expect(body.split(REMINDER_OPT_OUT_LINE)).toHaveLength(2);
-    expect(smsSegmentCount(body.replace(/\n---\n/g, '\n\n'))).toBeLessThanOrEqual(SMS_MAX_SEGMENTS);
-    expect(body).not.toContain('postcode of the property');
   });
 
   it('sends only the composed reply for promptly answered media with a question', async () => {

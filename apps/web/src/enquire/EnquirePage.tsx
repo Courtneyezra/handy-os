@@ -12,7 +12,7 @@
  * One field is hidden from people and left empty: a bot that fills in every field fills it in, and
  * the form route drops the submission without saying so (the router's pre-filter, WP1).
  */
-import { REMINDER_OPT_OUT_LABEL, REMINDER_USE_NOTE, type FormEnquiryRequest } from '@handy-os/contracts';
+import type { FormEnquiryRequest } from '@handy-os/contracts';
 import { Body, Button, Card, Screen, TopBar } from '@handy-os/ui';
 import { useMutation } from '@tanstack/react-query';
 import { useRef, useState, type FormEvent, type ReactNode } from 'react';
@@ -41,7 +41,6 @@ export function EnquiryPage({ client, message: initialMessage = '' }: EnquiryPag
   const [email, setEmail] = useState('');
   const [postcode, setPostcode] = useState('');
   const [message, setMessage] = useState(initialMessage);
-  const [noReminders, setNoReminders] = useState(false);
   const [problems, setProblems] = useState<string[]>([]);
   const [invalid, setInvalid] = useState<string[]>([]);
   const [sent, setSent] = useState<FormEnquiryRequest | null>(null);
@@ -86,7 +85,6 @@ export function EnquiryPage({ client, message: initialMessage = '' }: EnquiryPag
       ...(name.trim() ? { name: name.trim() } : {}),
       ...(phone.trim() ? { phone: phone.trim() } : {}),
       ...(email.trim() ? { email: email.trim() } : {}),
-      noReminders,
       ...(honeypot.current?.value.trim() ? { honeypot: honeypot.current.value.trim() } : {}),
     };
     send.mutate(request);
@@ -137,15 +135,6 @@ export function EnquiryPage({ client, message: initialMessage = '' }: EnquiryPag
                   onChange={(event) => setPhone(event.target.value)}
                 />
               </Field>
-              <label className="hs-mine-choice">
-                <input
-                  type="checkbox"
-                  name="noReminders"
-                  checked={noReminders}
-                  onChange={(event) => setNoReminders(event.target.checked)}
-                />
-                <span>{REMINDER_OPT_OUT_LABEL}</span>
-              </label>
               <Field label="Email" id={FIELD.email}>
                 <input
                   id={FIELD.email}
@@ -200,7 +189,7 @@ export function EnquiryPage({ client, message: initialMessage = '' }: EnquiryPag
                 </div>
               )}
               <p className="hs-tiny hs-mut">
-                {REMINDER_USE_NOTE} <PrivacyLink />
+                We use what you send to reply to you and quote for the job. <PrivacyLink />
               </p>
               <Button type="submit" variant="hy" busy={send.isPending}>
                 {send.isPending ? 'Sending' : 'Send'}
