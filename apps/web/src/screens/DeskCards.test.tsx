@@ -581,7 +581,7 @@ describe('the cards that need Ben, one layout each', () => {
     ).toBeVisible();
   });
 
-  // Intent: HAO-1848 and its review (S5, S6): Ben gives back an extra payment on a job already paid, or
+  // Intent: HAO-1848 and its review: Ben gives back an extra payment on a job already paid, or
   // keeps it held, and the line after his press says what the server did with the money.
   it.each([
     ['Refund £49.00', 'refunded', '£49.00 is on its way back to Priya.'],
