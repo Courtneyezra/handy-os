@@ -262,7 +262,7 @@ export function faceLabel(item: ExceptionItem): string {
     case 'complaint':
       return 'Complaint';
     case 'refund':
-      return item.guarantee ? 'We cancelled: refund owed' : 'Refund asked for';
+      return item.guarantee ? 'We cancelled: refund owed' : item.held ? 'Paid twice' : 'Refund asked for';
     case 'unallocated_payment':
       return item.returned ? 'Scope to check' : 'Money with no job';
     case 'paid_without_date':
@@ -474,9 +474,14 @@ export function faceOf(item: ExceptionItem, data: CardData, happened: ReactNode)
             ? 'This refund is the founder’s'
             : item.guarantee && !item.amountPence
               ? `Nothing is left to give back to ${payer}`
-              : `Refund ${payer}?`,
+              : item.held
+                ? `Give ${payer} back the second payment?`
+                : `Refund ${payer}?`,
         facts: [
-          { label: item.guarantee ? 'Owed' : 'Asked for', value: poundsLabel(item.amountPence) },
+          {
+            label: item.guarantee ? 'Owed' : item.held ? 'Second payment' : 'Asked for',
+            value: poundsLabel(item.amountPence),
+          },
           paid,
           { label: 'With', value: item.assignee === 'founder' ? 'The founder' : 'You' },
         ],
@@ -487,7 +492,8 @@ export function faceOf(item: ExceptionItem, data: CardData, happened: ReactNode)
             return item.guarantee && !item.amountPence
               ? NOTHING_LEFT
               : `Refund ${poundsLabel(item.amountPence)}`;
-          return next.body.resolution === 'declined' ? 'Refuse' : undefined;
+          if (next.body.resolution !== 'declined') return undefined;
+          return item.held ? 'Keep it held' : 'Refuse';
         },
       };
     case 'unallocated_payment':

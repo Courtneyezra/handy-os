@@ -53,6 +53,7 @@ import {
 } from '@handy-os/desk';
 import { can, PermissionDeniedError, type Principal } from '@handy-os/identity';
 import {
+  accountBalance,
   assertRefundable,
   MoneyRuleError,
   paidAndNotRefunded,
@@ -81,6 +82,7 @@ import {
   putBackOnFeed,
   raiseIfNothingToBook,
   refuseUncheckedGasCard,
+  returnHeldPayment,
   revalidateCustomerCompletion,
   type ObjectStore,
   type ExtraWorkNotices,
@@ -516,6 +518,18 @@ export async function resolveDeskException(
     });
     if (card && open.kind === 'held' && open.reason === 'gas_card_check' && open.context.gasCardId)
       await refuseUncheckedGasCard(scope, { cardId: open.context.gasCardId, by }, now);
+    // A payment the money skill matched to this refund is still held when it is not refunded.
+    if (card && open.kind === 'refund' && open.context.heldPaymentKey && open.jobId)
+      await returnHeldPayment(
+        scope,
+        {
+          jobId: open.jobId,
+          paymentKey: open.context.heldPaymentKey,
+          amountPence: open.context.amountPence,
+          by,
+        },
+        now,
+      );
     return card;
   }).catch((error: unknown) => {
     const mapped = badRequest(error);
@@ -664,7 +678,9 @@ const REFUND_PARTIAL = 'refund_partial';
  * past £250 (with what it has had back already), when he is not the founder: a refund card moves to
  * the founder, and a complaint becomes a refund card of the founder's. A guarantee refund, for a job
  * the desk cancelled, has no limit: it asks for what is left of what was paid when it is tried, and
- * closes as cleared when nothing is. Otherwise the provider is asked; only its confirmation is posted
+ * closes as cleared when nothing is. A refund the money skill matched to a held payment
+ * (`heldPaymentKey`) asks the provider for that payment alone and is posted from what the job holds
+ * unallocated, never from what it sold. Otherwise the provider is asked; only its confirmation is posted
  * to the ledger and closes the card. A refusal, or one still pending or whose answer never came,
  * stays on the card with its reason; a retry asks after the same refund unless the provider refused
  * it. While another card's refund on the job is out unsettled, none is tried and the card says why.
@@ -713,9 +729,29 @@ export async function refundThroughProvider(
         return { outstanding: true as const };
       }
       const guarantee = card.kind === 'refund' && card.context.guarantee === true;
+      const heldPaymentKey = card.kind === 'refund' ? card.context.heldPaymentKey : undefined;
       // A guarantee refund gives back what is left when it is tried, so money an earlier refund returned
       // is not asked for twice; a retry of an attempt not yet answered keeps that attempt's amount.
       const amount = guarantee && !out ? await paidAndNotRefunded(scope, jobId) : asked;
+      // A held payment goes back only from what the job still holds. Less held means some of it went back
+      // another way: the card clears, and what is still held goes back to Ben on its money card.
+      if (
+        heldPaymentKey &&
+        !out &&
+        (await accountBalance(scope, 'unallocated_receipts', { jobId })) < amount
+      ) {
+        const cleared = await resolveException(scope, {
+          key: open.key,
+          id: card.id,
+          resolution: 'cleared',
+          by,
+          at: now,
+          note: note ?? 'That payment is no longer all held: some of it went back another way.',
+        });
+        if (!cleared) throw new DeskActionError(404, 'not_found');
+        await returnHeldPayment(scope, { jobId, paymentKey: heldPaymentKey, amountPence: amount, by }, now);
+        return { outcome: 'resolved' as const };
+      }
       if (guarantee && !amount) {
         const cleared = await resolveException(scope, {
           key: open.key,
@@ -776,7 +812,7 @@ export async function refundThroughProvider(
           ),
         );
       const unallocated = await scope.tx
-        .select({ reference: schema.checkouts.providerReference })
+        .select({ id: schema.checkouts.id, reference: schema.checkouts.providerReference })
         .from(schema.checkouts)
         .where(
           and(
@@ -786,6 +822,11 @@ export async function refundThroughProvider(
             isNotNull(schema.checkouts.unallocatedEntryId),
           ),
         );
+      // A held payment goes back to that payment alone, never to another the job was paid with.
+      const from: { reference: string | null }[] = heldPaymentKey
+        ? unallocated.filter((row) => row.id === heldPaymentKey)
+        : [...recorded, ...unallocated];
+      if (heldPaymentKey && !from.some((row) => row.reference)) throw new DeskActionError(400, 'bad_request');
       const attempt = await prepareRefundAttempt(scope, {
         key: open.key,
         id: card.id,
@@ -797,9 +838,7 @@ export async function refundThroughProvider(
       if (!attempt) throw new DeskActionError(404, 'not_found');
       return {
         attempt,
-        paymentReferences: [
-          ...new Set([...recorded, ...unallocated].flatMap((row) => (row.reference ? [row.reference] : []))),
-        ],
+        paymentReferences: [...new Set(from.flatMap((row) => (row.reference ? [row.reference] : [])))],
         amountPence: amount,
       };
     },
@@ -880,6 +919,7 @@ export async function refundThroughProvider(
       by,
       at: now,
       idempotencyKey: open.id,
+      ...(open.kind === 'refund' && open.context.heldPaymentKey ? { from: 'unallocated' as const } : {}),
     });
     const closed = await resolveException(scope, {
       key: open.key,

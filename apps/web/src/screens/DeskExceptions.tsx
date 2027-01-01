@@ -320,7 +320,11 @@ function contextOf(item: ExceptionItem, now: Date, slim: boolean): Context {
       return {
         happened: (
           <>
-            <p>A refund of {poundsLabel(item.amountPence)} was asked for.</p>
+            <p>
+              {item.held
+                ? `${poundsLabel(item.amountPence)} was paid a second time on a job already paid, so it bought nothing. This refund gives back that payment alone.`
+                : `A refund of ${poundsLabel(item.amountPence)} was asked for.`}
+            </p>
             {item.refundFailed && (
               <RefundFailed reason={item.refundFailed} pendingPence={item.pendingPence} />
             )}
@@ -330,7 +334,10 @@ function contextOf(item: ExceptionItem, now: Date, slim: boolean): Context {
           item.assignee === 'founder'
             ? 'Past £250 on the job it is the founder’s. You can see it, and you do not decide it.'
             : `It came to the desk ${timeLabel(item.since, now)}. Up to £250 on the job it is yours.`,
-        options: item.assignee === 'founder' ? ['Leave it with the founder'] : ['Refund it', 'Decline it'],
+        options:
+          item.assignee === 'founder'
+            ? ['Leave it with the founder']
+            : ['Refund it', item.held ? 'Keep it held' : 'Decline it'],
       };
     case 'unallocated_payment':
       if (item.returned)
@@ -1594,6 +1601,8 @@ function saidOf(item: ExceptionItem, next: Action): string {
         ? `What was left of what ${payer} paid is going back to their card.`
         : `Nothing was left of what ${payer} paid to give back. It is off your list.`
       : `${poundsLabel(item.amountPence)} is on its way back to ${payer}.`;
+  if (item.kind === 'refund' && item.held && carries(next, 'declined'))
+    return 'The money stays held, and its card is back on your list.';
   if ('reoffer' in next.body) return 'It is being offered round again.';
   if (next.needs === 'handyman') return 'The job has a handyman now, and they have been told.';
   if ('to' in next.body) return 'It is yours now.';

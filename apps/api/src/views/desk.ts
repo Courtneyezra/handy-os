@@ -834,6 +834,7 @@ function toItem(
         ...(row.context.refundFailed ? { refundFailed: row.context.refundFailed } : {}),
         ...(outPence !== undefined ? { pendingPence: outPence } : {}),
         ...(row.context.guarantee ? { guarantee: true as const } : {}),
+        ...(row.context.heldPaymentKey ? { held: true as const } : {}),
       };
     case 'unallocated_payment':
       return {

@@ -137,7 +137,7 @@ describe('Oversee Loop, read through the API', () => {
       { kind: 'seat', seat: 'calls' },
       { kind: 'rules' },
       { kind: 'skill', skill: 'job_day' },
-      { kind: 'rules' },
+      { kind: 'skill', skill: 'money' },
       { kind: 'off', skill: 'aftercare' },
       { kind: 'off', skill: 'growth' },
     ]);
@@ -149,7 +149,7 @@ describe('Oversee Loop, read through the API', () => {
       { kind: 'skill', skill: 'quoted' },
       { kind: 'rules' },
       { kind: 'skill', skill: 'job_day' },
-      { kind: 'rules' },
+      { kind: 'skill', skill: 'money' },
       { kind: 'skill', skill: 'aftercare' },
       { kind: 'skill', skill: 'growth' },
     ]);
@@ -186,13 +186,15 @@ describe('Oversee Loop, read through the API', () => {
 
   it('says how many of the 16 card kinds still reach a person', async () => {
     const { reachPerson } = await read('ben');
-    // Four kinds a seat keeps for good, two the unbuilt booking skill would take, five the unbuilt money skill would.
+    // Four kinds a seat keeps for good, two the unbuilt booking skill would take, and the four money
+    // kinds the money skill does not resolve yet; it matches unallocated payments itself (HAO-1848).
     expect(reachPerson.of).toBe(16);
-    expect(reachPerson.count).toBe(11);
+    expect(reachPerson.count).toBe(10);
     expect(reachPerson.kinds).toEqual(
       expect.arrayContaining(['complaint', 'unassigned', 'paid_without_date', 'payment_failed']),
     );
     expect(reachPerson.kinds).not.toContain('escalation');
+    expect(reachPerson.kinds).not.toContain('unallocated_payment');
   });
 
   it('gives the untouched share only to whoever may read the founder’s week', async () => {

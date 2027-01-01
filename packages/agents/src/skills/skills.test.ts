@@ -50,6 +50,8 @@ describe('the skill folders', () => {
     expect(SKILL_STAGES.watch).toEqual([]);
     expect(SKILLS.watch.wakes).toEqual(['clock']);
     expect(Object.keys(SKILLS.watch.tools).sort()).toEqual(['clear_moot_hold', 'close_quiet_chat']);
+    // HAO-1848: the money skill matches held money on the clock, with no chat stage.
+    expect(SKILL_STAGES.money).toEqual([]);
   });
 
   it('register growth as the clock-woken skill with no stage and no card, reading at auto and drafting at approve', () => {

@@ -1205,6 +1205,11 @@ export const RefundException = z.object({
   pendingPence: z.number().int().nonnegative().optional(),
   /** We cancelled the job: the Handy Guarantee gives back what was paid, so it is refunded, never refused. */
   guarantee: z.literal(true).optional(),
+  /**
+   * A second payment on a job another payment already paid, matched here by the money skill: it goes
+   * back to that payment alone, and declined, its money card comes back.
+   */
+  held: z.literal(true).optional(),
 });
 export type RefundException = z.infer<typeof RefundException>;
 

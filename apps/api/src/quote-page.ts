@@ -3270,19 +3270,23 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
       if (event.type === 'payment.refunded') {
         if (!refund?.ledgerKey || !confirmed) return 'ignored';
         if (confirmed.status !== 'succeeded') return 'refund_pending';
-        const result = await refundCustomer(scope, {
-          jobId: refund.jobId,
-          amountPence: confirmed.amountPence,
-          by: PROVIDER_ACTOR,
-          at: confirmed.succeededAt ?? event.occurredAt,
-          idempotencyKey: refund.ledgerKey,
-        });
         const [exception] = await scope.tx
           .select()
           .from(schema.exceptions)
           .where(
             and(eq(schema.exceptions.businessId, businessId), eq(schema.exceptions.id, refund.ledgerKey)),
           );
+        // A held payment the money skill matched goes back from what the job holds, not from what it sold.
+        const held =
+          exception?.kind === 'refund' && !!(exception.context as { heldPaymentKey?: string }).heldPaymentKey;
+        const result = await refundCustomer(scope, {
+          jobId: refund.jobId,
+          amountPence: confirmed.amountPence,
+          by: PROVIDER_ACTOR,
+          at: confirmed.succeededAt ?? event.occurredAt,
+          idempotencyKey: refund.ledgerKey,
+          ...(held ? { from: 'unallocated' as const } : {}),
+        });
         // That card alone: one opened since under its key is about another refund.
         if (exception)
           await resolveException(scope, {

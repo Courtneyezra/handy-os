@@ -581,6 +581,26 @@ describe('the cards that need Ben, one layout each', () => {
     ).toBeVisible();
   });
 
+  // Intent: HAO-1848, the money skill hands Ben a second payment on a job already paid as a refund of
+  // that payment: he signs it, or keeps the money held and its money card comes back.
+  it('a second payment the money skill matched: refund it, or keep it held', async () => {
+    const item: ExceptionItem = {
+      ...base,
+      id: `refund:held:${uuid(6)}`,
+      kind: 'refund',
+      reason: 'duplicate_payment',
+      amountPence: 4900,
+      held: true,
+    };
+    open([item], answer('resolveException', { id: item.id, outcome: 'resolved' }, { exceptionId: item.id }));
+    const card = await settled(['Second payment: £49.00', 'Paid: £49.00', 'With: You']);
+    expect(label(card)).toBe('Paid twice');
+    expect(decision(card)).toBe('Give Priya back the second payment?');
+    expect(buttons(card)).toEqual(['Refund £49.00', 'Keep it held']);
+    await userEvent.click(within(card).getByRole('button', { name: 'Keep it held' }));
+    expect(await screen.findByText('The money stays held, and its card is back on your list.')).toBeVisible();
+  });
+
   // Intent: HAO-453 review, money paid on an older scope that a refund gave back needs no placing: its
   // card asks only for the scope check it was also held for.
   it('money paid on an older scope and refunded: the scope to check, nothing to place', async () => {

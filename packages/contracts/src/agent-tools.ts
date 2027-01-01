@@ -68,6 +68,8 @@ export const AGENT_TOOLS = [
   'give_feedback',
   // It reads a paper he sends back after an ask, and takes a renewed insurance certificate onto his file.
   'take_returned_paper',
+  // The money skill's: it matches money that paid for nothing to the refund Ben signs.
+  'match_payment',
 ] as const;
 export type AgentTool = (typeof AGENT_TOOLS)[number];
 
@@ -175,6 +177,8 @@ export const LAUNCH_AUTONOMY = {
   score_handyman: 'approve',
   give_feedback: 'approve',
   take_returned_paper: 'approve',
+  // The money skill's tool acts at approve too, and Ben reviews each match it records.
+  match_payment: 'approve',
 } as const satisfies Record<string, AutonomyLevel>;
 export type LadderAction = keyof typeof LAUNCH_AUTONOMY;
 

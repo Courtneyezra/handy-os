@@ -1027,6 +1027,8 @@ export const raiseRefund = (
     refundedPence?: number;
     reason?: string;
     guarantee?: true;
+    /** Money held unallocated that this refund gives back (`heldPaymentKey`). */
+    heldPaymentKey?: string;
     by: Actor;
     at?: Date;
   },
@@ -1036,7 +1038,11 @@ export const raiseRefund = (
       jobId: input.jobId,
       kind: 'refund',
       reason: input.reason ?? 'customer_request',
-      context: { amountPence: input.amountPence, ...(input.guarantee ? { guarantee: true as const } : {}) },
+      context: {
+        amountPence: input.amountPence,
+        ...(input.guarantee ? { guarantee: true as const } : {}),
+        ...(input.heldPaymentKey ? { heldPaymentKey: input.heldPaymentKey } : {}),
+      },
       key: exceptionKey.refund(input.subjectId),
       assignee: input.guarantee ? 'desk' : refundAssignee(input.amountPence, input.refundedPence, limit),
       by: input.by,
