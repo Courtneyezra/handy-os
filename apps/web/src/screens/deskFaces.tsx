@@ -868,6 +868,11 @@ export function faceOf(item: ExceptionItem, data: CardData, happened: ReactNode)
       panels: (
         <Panel title="Chat so far">
           {item.callWaiting && <RingMeNow bridgeId={item.callWaiting.bridgeId} />}
+          {item.callGap && (
+            <p>
+              <strong>Still to learn:</strong> {item.callGap.detail}
+            </p>
+          )}
           {(item.callThread ?? []).map((line, index) => (
             <p key={index} style={{ whiteSpace: 'pre-wrap' }}>
               <strong>{line.from === 'customer' ? first : 'Us'}:</strong> {line.text}

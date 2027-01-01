@@ -740,6 +740,19 @@ describe('the cards that need Ben, one layout each', () => {
     expect(card.textContent).toContain('Us: Could you send a photo of the hinge?');
   });
 
+  it('a call-thread card names the one thing still to learn when scoping took the call route', async () => {
+    // Intent: staff get the existing chat and one gap (HAO-1988 part scoping-staff-call).
+    open([
+      held('call_thread', {
+        conversationId: uuid(61),
+        callThread: [{ from: 'customer', at: minutesAgo(30), text: 'The back gate will not shut.' }],
+        callGap: { key: 'line:1:confidence', detail: 'more evidence on Re-hang the back gate' },
+      }),
+    ]);
+    const card = await settled(['Call: 1h ago']);
+    expect(card.textContent).toContain('Still to learn: more evidence on Re-hang the back gate');
+  });
+
   it('a call-thread card for a call waiting on Ready offers Ring me now, and a ringing call does not', async () => {
     // Intent: the captain's Ring me now button on the call_thread card (HAO-711).
     const { calls } = open(

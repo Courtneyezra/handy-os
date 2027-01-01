@@ -82,6 +82,7 @@ export * from './landlord-home';
 export * from './let-home-work';
 export * from './quote-readiness';
 export * from './evidence-first-ask';
+export * from './scoping-call-route';
 export * from './scoping';
 export {
   readDecisionLog,

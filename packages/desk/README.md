@@ -392,6 +392,10 @@ executes the migration and proves actor selection, business separation and the u
 
 `evidence-first-ask.ts` is the scoping skill's ask policy (rulebook S16), pure and read from the case file. `assumeBounded` moves a price or duration unknown onto the lines as an assumption for the handyman to check on arrival, only while every line already meets its category's minimum; a skills or safety unknown stays an unknown. `withinLimits` keeps the one ask the next-step chose only while it is price-bearing and inside `ASK_LIMITS` (one media ask, two postcode asks, two job questions; timing is never asked), and `holdAtLimit` holds the case for Ben when the ask that would close a hard input is spent. The limits read the ask ledger, so a retried turn, a reopened gate or a quoter's returned gap counts against the same allowance. `DeskDeps.evidenceFirstAsks` switches it on; off, scoping asks as before. [The fixture comparison](../agents/src/scoping-evidence-first.test.ts) plays 18 labelled enquiries both ways; the no-send shadow over real enquiries has not run, so the switch stays off.
 
+## Staff-call route (HAO-1988, off by default)
+
+`scopingCallRoute` (`scoping-call-route.ts`) puts a case on the staff-call route once, on an explicit call request, an accepted call offer or an owed callback (`callbackOwedAt`). It never routes a text-only customer or a turn that is not WhatsApp or SMS, and an offer nobody accepted is no trigger, so scoping and the quote gate carry on. It rings, books and holds nothing and raises no card for Ben: ringing stays with the call bridge and the owed-callback list. It records `CaseFile.scopingCall` with the trigger and the one gap `quoteReadiness` still names; a `call_thread` card's desk view shows that gap (`callGap`) beside the chat. What the call learns lands as a transcript turn whose facts move the same scope revision, so the same gate reads them. The desk switches it on with `DeskDeps.scopingCallRoute`.
+
 ## Business service area
 
 The service area is a list of areas (`area.coverage`, `ServiceAreas` in `packages/contracts`; the
