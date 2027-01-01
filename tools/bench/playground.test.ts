@@ -542,7 +542,8 @@ describe('the launcher before anything exists', () => {
     child.stderr!.on('data', (chunk) => output.push(String(chunk)));
     try {
       expect(await new Promise((done) => child.on('exit', done)), output.join('')).toBe(1);
-      expect(output.join('')).toContain('forced startup failure');
+      // The seed's query fails, and the database layer reports it by its statement.
+      expect(output.join('')).toContain('Failed query: insert into "businesses"');
       // No process of this run's database is left, whether it is postgres or initdb.
       const left = (() => {
         try {

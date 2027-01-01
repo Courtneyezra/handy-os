@@ -52,6 +52,8 @@ const stopChild = (child: ChildProcess) =>
 
 let folder: string | null = null;
 let cleanup: Promise<void> | null = null;
+/** Set once the cleanup starts: postgres then ends the pools' connections, which is not a fault. */
+let stoppingAll = false;
 
 /**
  * The one cleanup, for a normal stop and for any failure after the folder exists: stop the children this
@@ -61,6 +63,7 @@ let cleanup: Promise<void> | null = null;
 export function cleanupPlayground(): Promise<void> {
   cleanup ??= (async () => {
     if (folder === null) return;
+    stoppingAll = true;
     const owned = folder;
     const confirmed = await Promise.all(held().map(stopChild));
     if (!confirmed.every(Boolean)) {
@@ -122,10 +125,9 @@ export async function playgroundPostgres(databaseName: string) {
     await runMigrations(url);
     const applicationPool = new Pool({ connectionString: url, max: 10 });
     const pool = new Pool({ connectionString: url, max: 3 });
-    let stopping = false;
     for (const owned of [applicationPool, pool])
       owned.on('error', (error: Error & { code?: string }) => {
-        if (stopping && error.code === '57P01') return;
+        if (stoppingAll && error.code === '57P01') return;
         throw error;
       });
     return {
@@ -134,7 +136,6 @@ export async function playgroundPostgres(databaseName: string) {
       admin: async <T extends Record<string, unknown>>(query: string, params: unknown[] = []) =>
         (await pool.query<T>(query, params)).rows,
       close: async () => {
-        stopping = true;
         await Promise.all([applicationPool.end(), pool.end()]);
         await cleanupPlayground();
       },
