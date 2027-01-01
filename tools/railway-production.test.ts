@@ -136,6 +136,10 @@ describe('production on Railway', () => {
       WEBSITE_ADDRESS: 'handyservices.app',
       SITE_ADDRESS: 'my.handyservices.app',
       WEBSITE_BRAND_NAME: 'shared:HANDY_BUSINESS_TRADING_NAME',
+      WEBSITE_STREET_ADDRESS: '75 Holden St, Radford, NG7 3QH',
+      WEBSITE_PROFILE_URL:
+        'https://www.google.com/maps/search/?api=1&query=Handy+Services+75+Holden+St+Radford+NG7+3QH',
+      WEBSITE_INSTAGRAM_URL: 'https://www.instagram.com/handymannottingham/',
       WEBSITE_MAIN_NUMBER: 'shared:TWILIO_FROM_NUMBER',
       WEBSITE_BUSINESS_ID: 'shared:HANDY_BUSINESS_ID',
       WEBSITE_POSTHOG_KEY: 'shared:WEBSITE_POSTHOG_KEY',
@@ -166,6 +170,9 @@ describe('production on Railway', () => {
         [
           ...Object.keys(FIXED),
           'WEBSITE_ADDRESS',
+          'WEBSITE_STREET_ADDRESS',
+          'WEBSITE_PROFILE_URL',
+          'WEBSITE_INSTAGRAM_URL',
           'WEBSITE_POSTHOG_HOST',
           'WEBSITE_INDEXABLE',
           'PORT',
