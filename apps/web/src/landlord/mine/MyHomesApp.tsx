@@ -3,13 +3,15 @@
  * customer look. Its tabs stay on screen (at the foot of a phone, in the bar from 600px), with an
  * account menu beside them.
  */
-import { CustomerPage, OutlineIcon } from '@handy-os/ui';
+import { CustomerPage, Headline, OutlineIcon } from '@handy-os/ui';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useLocation } from 'wouter';
 import { LIVE_REFRESH_MS, refusalOf, usePost, useRoute } from '../../api/hooks';
 import { PrivacyLink } from '../../privacy/PrivacyLink';
 import { whatsappLink } from '../../quote/format';
+import handyMark from '../../assets/handy-mark-large.webp';
 import { Failed, Loading } from '../../ui/states';
+import { bandOf } from './band';
 import { needsYou } from './Home';
 import { firstName } from './words';
 import { refusalWords } from '../HomeForms';
@@ -148,14 +150,7 @@ export function MyHomesApp({
     [REPAIRS_PATH]: todo?.repairs.length ?? 0,
   };
 
-  const tabLabel = TABS.find((each) => each.href === tab)!.label;
-  const title = homeId
-    ? null
-    : jobId
-      ? null
-      : tab === HOME_PATH && view
-        ? `Hello ${firstName(view.name)}`
-        : tabLabel;
+  const band = view && !homeId && !jobId ? bandOf(tab, view, firstName(view.name)) : null;
   let page: ReactNode;
   if (read.isPending) page = <Loading label="Opening your homes" />;
   else if (!view) page = <Failed what="your homes" onRetry={() => void read.refetch()} />;
@@ -194,6 +189,14 @@ export function MyHomesApp({
   return (
     <CustomerPage
       className="hs-mine-app"
+      mark={handyMark}
+      band={
+        band && (
+          <div className="hs-mine-band">
+            <Headline label={band.label} lead={band.line} sub={band.sub} />
+          </div>
+        )
+      }
       bar={
         <>
           <nav aria-label="Your homes" className="hs-mine-tabs">
@@ -254,7 +257,6 @@ export function MyHomesApp({
               {jobId ? 'Repairs' : 'Homes'}
             </Link>
           )}
-          {title && <h1 className="hs-mine-title">{title}</h1>}
         </>
       }
     >
