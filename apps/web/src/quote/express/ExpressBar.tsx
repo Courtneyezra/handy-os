@@ -9,7 +9,7 @@
  * tapped; the page holds the choice and starts the payment.
  */
 import { type QuotePageView, type ServiceOption, type ServiceOptionOffer } from '@handy-os/contracts';
-import { ChevronRight, Clock, Gift } from 'lucide-react';
+import { ChevronRight, Gift } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { pounds } from '../format';
 import type { QuoteClient } from '../api';
@@ -137,7 +137,6 @@ export function ExpressBar(props: ExpressBarProps) {
         )}
         {!open && !props.toast && props.nudge && (
           <div className="ex-nudge" role="status">
-            <Clock size={13} strokeWidth={2.4} aria-hidden="true" />
             {props.nudge}
           </div>
         )}
@@ -190,8 +189,9 @@ export function ExpressBar(props: ExpressBarProps) {
                 className="ex-book"
                 disabled={props.busy || widening.pending}
                 onClick={press}
+                aria-label={bookText}
               >
-                {bookText}
+                {open ? bookText : 'Book'}
                 <ChevronRight size={20} strokeWidth={2.6} aria-hidden="true" />
               </button>
             )}
