@@ -210,6 +210,10 @@ Proved by [`commitments.test.ts`](src/tools/lead/commitments.test.ts) and
 
 ### A change to quoted work, and the state of the quote link
 
+### The quoted split (replay only)
+
+`src/turn/quoted-split.ts` composes a quoted-stage turn from the quoted skill's own text: the standing text without its scoping-only paragraphs (and with the call rule and the sent-quote rule carried over word for word), the skill list, the quoted stage block and tools, and a case view (`renderQuotedCase`) that pins the promises made to the customer and lists the ids a reply may cite. It runs only when a replay run asks (`LeadTurnInput.replay.quotedSplit`, the conversations runner's `--replay-quoted-split`) and only for a case whose state belongs to the quoted skill, which code decides with `skillOfState`. Production passes no replay option, its prompt is `LEAD_SYSTEM` whole and byte-identical, and the speaker, identity, quote, booking and payment gates are the tools' guards, unchanged. It keeps desk rules Q1 (money only from the customer's own quote), Q10 (the link only while open), B2 (no day named but the diary's) and T6 (what staff promised stands). Proved by [`quoted-split.test.ts`](src/turn/quoted-split.test.ts). Putting the split live stays with HAO-952 and its scored run.
+
 ## Identity: a second factor before money and history (design note, not built)
 
 Written 12 Nov 2026 for the founder's decision that payment status and history are read out only
