@@ -13,6 +13,16 @@ tracker and the web form:
   he taps nothing to keep it, and it stays in Work. With neither it shows "You are up to date" over
   the Handy mark. A pull at the top, or a tap on the Feed tab, reads the Feed again, and an alert's
   link (`/feed?post=<id>`) opens it at that job.
+- **HandyCam** (`shell/Handycam.tsx`), behind the setting `handyman.handycam` (off until the business
+  switches it on; on in staging). With it on, a raised round button sits in the middle slot of his
+  bar (Feed, Work, HandyCam, Today, Messages) and Me moves to a round button at the header's top right,
+  on every handyman screen. The button opens a small menu with Amend job, which lists his booked
+  jobs from `GET /v1/handyman/handycam`, today's first, with no price. A job today he has not
+  reached asks "I'm at <address>", which sends today's on-my-way and arrived taps; a later job says
+  "Amend on the day" and opens no camera. While he is on site at one job the list is skipped. The
+  camera is the Found Work form full screen, already recording with sound for up to 3 minutes, and a
+  find goes through `jobExtraWork` on that job, after which his job page shows its found-work steps.
+  With the setting off the bar and the job day are as they were.
 - **The job card** (`screens/feed/JobCard.tsx`), the Feed's post for such a job. One card of fixed
   height: the photo or video fills it (`CardMedia.tsx`; a job with none says so over a drawn plan,
   never a blank) and the rest floats over it. A sheet rests low at one height, and a tap on the

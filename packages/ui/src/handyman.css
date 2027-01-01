@@ -2793,3 +2793,77 @@
   flex: none;
   display: block;
 }
+
+/* HandyCam: a raised round button in the bar's middle slot, and the round Me at the header's right. */
+.hs-handycam-slot {
+  flex: 1;
+  max-width: 110px;
+  display: flex;
+  justify-content: center;
+  position: relative;
+}
+.hs-handycam-button {
+  width: 56px;
+  height: 56px;
+  margin-top: -20px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 4px solid var(--desk-bg-0);
+  border-radius: 50%;
+  background: var(--desk-accent);
+  color: var(--desk-on-accent);
+  cursor: pointer;
+}
+.hs-handycam-menu {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  min-width: 190px;
+  display: flex;
+  flex-direction: column;
+  padding: 6px;
+  border: 1px solid var(--desk-edge);
+  border-radius: var(--desk-radius-lg);
+  background: var(--desk-bg-2);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+}
+.hs-handycam-menu-item {
+  min-height: 48px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--desk-radius-md);
+  background: transparent;
+  color: var(--desk-fg-1);
+  font: inherit;
+  font-weight: 500;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.hs-handycam-menu-item:hover,
+.hs-handycam-menu-item:focus-visible {
+  background: var(--desk-bg-3);
+}
+.hs-handyman-top .hs-handyman-me {
+  /* Its 44px height would grow the header when it arrives after the page was measured: the negative
+     margins keep the header the height it has without it. */
+  margin: -6px 0 -6px auto;
+  border-radius: 50%;
+}
+.hs-handyman-top .hs-handyman-me[aria-current='page'] {
+  background: var(--desk-bg-3);
+}
+.hs-handyman-sheet-full {
+  inset: 0;
+  width: 100%;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  border: 0;
+  border-radius: 0;
+  padding-top: calc(16px + env(safe-area-inset-top));
+}

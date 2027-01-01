@@ -29,6 +29,7 @@ import { setStaffHandbackMinutes, StaffHandbackError } from '@handy-os/desk';
 import { MoneySettingError, setMoneySetting } from '@handy-os/money';
 import {
   MatchingSettingError,
+  setHandycamEnabled,
   setUpkeepScoreEnabled,
   setOutreachEnabled,
   QuoteWaitSettingError,
@@ -282,6 +283,13 @@ export const OPERATOR_SETTINGS: readonly SettingRule[] = [
       value === true
         ? 'On, each visit to a lived-in home is scored for how the tenant keeps it, and the landlord sees the score. Switch it on only after advice on scoring tenants.'
         : null,
+  },
+  {
+    key: 'handyman.handycam',
+    kind: 'switch',
+    about:
+      "HandyCam's centre button in the handyman app on (true) or off (false): Amend job films extra work on a booked job",
+    write: (scope, value, by) => setHandycamEnabled(scope, value, by),
   },
   {
     key: 'compliance.privacy_contact',

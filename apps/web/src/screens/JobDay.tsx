@@ -143,9 +143,9 @@ function DayReceipt({ jobId }: { jobId: string }) {
 }
 
 export function JobDay({ jobId, sheet }: { jobId: string; sheet: Sheet }) {
-  const progress = usePost('jobProgress', { jobId }, ['jobSheet']);
+  const progress = usePost('jobProgress', { jobId }, ['jobSheet', 'handymanHandycam']);
   const upload = useJobFileUpload(jobId);
-  const complete = usePost('jobComplete', { jobId }, ['jobSheet', 'handymanWork']);
+  const complete = usePost('jobComplete', { jobId }, ['jobSheet', 'handymanWork', 'handymanHandycam']);
   const [ticked, setTicked] = useState<Record<string, boolean>>({});
   const [confirmed, setConfirmed] = useState(false);
   const [note, setNote] = useState('');

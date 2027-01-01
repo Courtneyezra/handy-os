@@ -55,6 +55,33 @@ export interface Shot {
   tall?: boolean;
 }
 
+/** Amend job's list as the API would answer it: invented jobs and a street that does not exist. */
+const HANDYCAM_LIST = {
+  enabled: true,
+  jobs: [
+    {
+      jobId: '00000000-0000-4000-8000-000000000a01',
+      title: 'Re-grout the bathroom tiles',
+      customerName: 'Ada Example',
+      address: '2 Example Street, Nottingham, NG1 2BB',
+      day: '2026-10-07',
+      today: true,
+      slot: 'am',
+      step: null,
+    },
+    {
+      jobId: '00000000-0000-4000-8000-000000000a02',
+      title: 'Fit a shelf',
+      customerName: 'Bob Example',
+      address: '9 Example Road, Nottingham, NG1 1AA',
+      day: '2026-10-09',
+      today: false,
+      slot: 'pm',
+      step: null,
+    },
+  ],
+};
+
 const as = (person: Shot['person'], paths: Record<string, string>, rest: Partial<Shot> = {}): Shot[] =>
   Object.entries(paths).map(([name, path]) => ({ name, person, path: () => path, ...rest }));
 const light = (shots: Shot[]): Shot[] =>
@@ -603,6 +630,17 @@ export const SURFACES: Record<string, Shot[]> = {
       me: '/me',
       statements: '/statements',
     }),
+    // HandyCam's button and its menu, then Amend job's list: today's job first, a later one beside it.
+    { name: 'handycam-menu', person: 'handyman', path: () => '/work', press: ['HandyCam'] },
+    {
+      name: 'handycam-amend-list',
+      person: 'handyman',
+      path: () => '/work',
+      press: ['HandyCam', 'Amend job'],
+      answers: {
+        '/v1/handyman/handycam': HANDYCAM_LIST,
+      },
+    },
     // The handyman login's booked job.
     { name: 'job', person: 'handyman', path: (f) => `/jobs/${f.dashboard.jobs.worktop}` },
     // The same job inside its free hour to hand back, then asked to confirm.

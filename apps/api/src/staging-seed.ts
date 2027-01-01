@@ -10,7 +10,12 @@ import {
   type Role,
 } from '@handy-os/contracts';
 import { addIdentifier, assignRole, findPartyByAddress, linkLogin, parseAddress } from '@handy-os/identity';
-import { setContractorProfile, vetHandyman } from '@handy-os/orchestration';
+import {
+  readHandycamStored,
+  setContractorProfile,
+  setHandycamEnabled,
+  vetHandyman,
+} from '@handy-os/orchestration';
 import { loadEmergencyRate, setQuotingSetting } from '@handy-os/quoting';
 import { addDays, setOnCallNight, setStandingDay, ukDay } from '@handy-os/scheduling';
 import { and, eq } from 'drizzle-orm';
@@ -213,6 +218,8 @@ export async function seedStaging(
     onStep('emergency rate');
     if (!(await loadEmergencyRate(scope)))
       await setQuotingSetting(scope, 'quoting.emergency_rate', DEMO_EMERGENCY_RATE, by, 'staging demo rate');
+    // HandyCam's button is on in staging so the captain can try it; a later off stays off.
+    if ((await readHandycamStored(scope)) === undefined) await setHandycamEnabled(scope, true, by);
   });
 }
 

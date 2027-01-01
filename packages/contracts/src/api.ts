@@ -659,6 +659,35 @@ export const HandymanWorkView = z.object({
 });
 export type HandymanWorkView = z.infer<typeof HandymanWorkView>;
 
+/**
+ * One job in HandyCam's Amend job list. Where and when, never what the customer pays: the card
+ * carries no price, and a job's address is only here once it is booked to him.
+ */
+export const HandycamJob = z.object({
+  jobId: id,
+  title: z.string(),
+  customerName: z.string(),
+  /** One line, for "I'm at ...". Null while the job has no full address yet. */
+  address: z.string().nullable(),
+  /** The first booked day today or later; the list is in this order. */
+  day: z.iso.date(),
+  today: z.boolean(),
+  slot: z.enum(DIARY_SLOTS),
+  /** His last tap today: on my way, arrived, or complete. Null before any, and always null for a later day. */
+  step: z.enum(['on_my_way', 'arrived', 'complete']).nullable(),
+});
+export type HandycamJob = z.infer<typeof HandycamJob>;
+
+/**
+ * What HandyCam's button shows. `enabled` follows the setting `handyman.handycam`; with it off the
+ * list is empty and the app draws no button.
+ */
+export const HandycamView = z.object({
+  enabled: z.boolean(),
+  jobs: z.array(HandycamJob),
+});
+export type HandycamView = z.infer<typeof HandycamView>;
+
 // ---------------------------------------------------------------- the job sheet
 
 /**
@@ -4730,6 +4759,12 @@ export const API_ROUTES = {
     path: '/v1/handyman/day',
     anyOf: ['offers.respond', 'jobs.view_assigned'],
     response: SuggestedDayView,
+  },
+  /** HandyCam's button: whether it is on, and the jobs Amend job lists, today's first. */
+  handymanHandycam: {
+    path: '/v1/handyman/handycam',
+    anyOf: ['jobs.view_assigned'],
+    response: HandycamView,
   },
   jobDates: {
     path: '/v1/jobs/:jobId/dates',

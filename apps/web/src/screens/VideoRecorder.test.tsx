@@ -65,9 +65,7 @@ describe('recording a video of the work', () => {
     standInCamera({ refused: true });
     const { ended } = mount();
     await userEvent.click(screen.getByRole('button', { name: 'Record video' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      'Allow both for this site, then record again.',
-    );
+    expect(await screen.findByRole('alert')).toHaveTextContent(/Settings.*Safari.*Camera and Microphone/);
     expect(ended).toHaveBeenCalledWith(null);
     expect(screen.getByRole('button', { name: 'Record video' })).toBeEnabled();
   });
