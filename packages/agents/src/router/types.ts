@@ -30,7 +30,7 @@ import {
   type RouteTurnKind,
   type Turn,
 } from '@handy-os/desk';
-import type { RawRouterOutput } from './schema';
+import type { CommunicationVerdict, RawRouterOutput } from './schema';
 
 /** A lane a turn is routed to: whichever lanes the registry names (lane-registry.ts), so a new lane joins there and not here (answer 26). */
 export type Subject = Lane;
@@ -83,7 +83,8 @@ export const EXCEPTION_GRAVITY: Record<Exception, number> = {
 };
 
 export interface Route extends Omit<RouterOutput, 'exception'> {
-  communication?: RawRouterOutput['communication'];
+  /** The router's own reading, or the intake's where it read the turn (`RouteHooks`). */
+  communication?: CommunicationVerdict;
   scopeAmendment?: { words: string; added?: string[]; askedPrice?: boolean; asksOutright?: boolean };
   /** Her answer to the desk's question whether to update her quote, as the reading judged it against the pending change. */
   requoteAnswer?: 'yes' | 'no';

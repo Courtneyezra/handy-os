@@ -268,15 +268,29 @@ async function classifySingleCommunication(
     (read.verdict?.kind === 'all_contact' || read.verdict?.kind === 'none');
   const quieter =
     flagged && !blocked && read.verdict?.kind === 'call_only' && Number.isFinite(read.verdict.confidence);
+  // A refusal of quote reminders is recorded as read, sure or unsure: less contact is the safe way to
+  // be wrong, and it bars only the reminders (rule A14).
+  const refusesReminders = read.verdict?.kind === 'marketing_only';
   const review = flagged && !blocked && erasure;
   const failed = blocked && !(read.verdict?.kind === 'all_contact' && confident);
   return withBusiness(db, context, async (scope) => {
     await guard(scope);
     const prior = await communicationOf(scope, turnId);
     if (prior) return prior.blocked;
-    const kind = confident ? read.verdict!.kind : quieter ? 'call_only' : null;
+    const kind = confident
+      ? read.verdict!.kind
+      : quieter
+        ? 'call_only'
+        : refusesReminders
+          ? 'marketing_only'
+          : null;
     let preferenceCurrent = true;
-    if (kind === 'call_only' || kind === 'calls_allowed' || kind === 'all_contact') {
+    if (
+      kind === 'call_only' ||
+      kind === 'calls_allowed' ||
+      kind === 'all_contact' ||
+      kind === 'marketing_only'
+    ) {
       preferenceCurrent = await recordClassifiedOptOut(scope, {
         partyId: input.partyId,
         turnIds: [turnId],
@@ -362,7 +376,8 @@ async function classifySingleCommunication(
           communicationReview: {
             requiresConfirmation: !confident,
             sourceTurnIds: [turnId],
-            proposedKind: read.verdict?.kind ?? null,
+            // A refusal of reminders never holds anything (`communicationBlocks`), so no review proposes one.
+            proposedKind: read.verdict?.kind === 'marketing_only' ? null : (read.verdict?.kind ?? null),
             confidence: read.verdict?.confidence ?? null,
             threshold: deps.threshold,
             previousControl: from.previousControl,
@@ -397,7 +412,9 @@ async function classifySingleCommunication(
               ? 'an unsure stop: the desk asks about it once and answers the rest of the message'
               : quieter
                 ? 'an unsure wish not to be rung is honoured as read'
-                : 'communication classification accepted',
+                : refusesReminders
+                  ? 'a refusal of quote reminders, recorded as read as a marketing-only opt-out'
+                  : 'communication classification accepted',
       idempotencyKey: `communication:${turnId}`,
       at: deps.now(),
     });

@@ -67,11 +67,12 @@ const refusesAlone = (segment: string) =>
 /**
  * Whether the message is nothing but a refusal of reminders and courtesies. Nothing is written from
  * it: every message, a bare "NO REMINDERS" included, is read by the communication model, and only that
- * reading may record a refusal (the engineering call at the HAO-1956 review's last stop). It and its
- * labelled set are the outcomes that reading is to meet. A question is never a refusal: "Can you stop
- * the reminders" says more than the refusal, and "No reminders?" is told apart only by its mark. An
- * email's subject is read with its body, so "NO REMINDERS" under "Re: Your quote" or "Delete my data"
- * is something more.
+ * reading records a refusal (the engineering call at the HAO-1956 review's last stop; rule A14). Every
+ * message it accepts is labelled a refusal in that reading's own set
+ * (`tools/v1/reminder-refusal-fixtures.json`), which also counts many it turns away: here a question is
+ * never a bare refusal ("Can you stop the reminders", and "No reminders?", told apart only by its mark),
+ * and neither is a refusal beside any character outside its plain set. An email's subject is read with
+ * its body, so "NO REMINDERS" under "Re: Your quote" or "Delete my data" is something more.
  */
 export function isStandaloneReminderRefusal(message: {
   subject?: string | null;
