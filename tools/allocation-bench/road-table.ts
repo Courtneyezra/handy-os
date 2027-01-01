@@ -9,6 +9,8 @@
  * the app's own: each day as the handyman's Day returned it, and each drive as the app's own reader
  * gives it under the variant's strategy (the play reads both; `Itinerary` in score.ts).
  */
+import { get as httpGet, type IncomingMessage } from 'node:http';
+import { get as httpsGet } from 'node:https';
 import { estimateTravelTime } from '@handy-os/orchestration';
 import type { LatLng } from '@handy-os/scheduling';
 import { placeKey, type Drive } from './day-walk';
@@ -24,8 +26,35 @@ export interface Drives {
   real(places: readonly LatLng[]): Promise<Drive>;
 }
 
-/** The bench's own requests to the table, taken before any play counts the app's (`withRoadTable`). */
-const benchFetch = globalThis.fetch.bind(globalThis);
+/**
+ * The bench's own request to the table: its status and its body read as JSON, null when it is not.
+ * Each goes on a connection of its own, never a pooled one. osrm-routed closes a connection left idle
+ * five seconds, while the platform fetch keeps one three seconds by timers a busy month's play
+ * starves, so a read could go out on a connection the table was closing and fail with "other side
+ * closed". Node's own client, not the fetch `withRoadTable` counts, so the bench's reads are never
+ * counted as the app's.
+ */
+function benchGet(url: string): Promise<{ status: number; body: unknown }> {
+  const get = url.startsWith('https:') ? httpsGet : httpGet;
+  return new Promise((resolve, reject) => {
+    const answer = (response: IncomingMessage) => {
+      let text = '';
+      response.setEncoding('utf8');
+      response.on('data', (chunk: string) => (text += chunk));
+      response.on('error', reject);
+      response.on('end', () => {
+        let body: unknown = null;
+        try {
+          body = JSON.parse(text);
+        } catch {
+          // A body that is not JSON is reported below with the status and the request.
+        }
+        resolve({ status: response.statusCode ?? 0, body });
+      });
+    };
+    get(url, { agent: false }, answer).on('error', reject);
+  });
+}
 /** OSRM answers a table of up to 100 places a side (`--max-table-size` in deploy/osrm); blocks of 50 keep a request to 100. */
 const BLOCK = 50;
 
@@ -65,10 +94,10 @@ async function tableSeconds(base: string, places: readonly LatLng[]): Promise<nu
       const url =
         `${base.replace(/\/$/, '')}/table/v1/driving/${coordinates}?annotations=duration` +
         `&sources=${indices(0, sources.length)}&destinations=${indices(sources.length, destinations.length)}`;
-      const response = await benchFetch(url);
-      const body = (await response.json()) as { code?: string; durations?: Array<Array<number | null>> };
-      if (!response.ok || body.code !== 'Ok' || !body.durations)
-        throw new Error(`the road table answered ${response.status} ${body.code ?? ''} for ${url}`);
+      const answered = await benchGet(url);
+      const body = answered.body as { code?: string; durations?: Array<Array<number | null>> } | null;
+      if (answered.status !== 200 || body?.code !== 'Ok' || !body.durations)
+        throw new Error(`the road table answered ${answered.status} ${body?.code ?? ''} for ${url}`);
       body.durations.forEach((row, i) =>
         row.forEach((value, j) => {
           if (value === null)
@@ -117,7 +146,7 @@ export interface TableWatch {
  * `roads` is undefined, and put the environment back after. A month booked on the estimate must
  * not inherit a table from the shell it runs in, so none is not the same as leaving it alone. Every
  * table request the app sends, to whatever address, is counted in the watch as it goes; the bench's
- * own reads of the table (`benchFetch`) are not.
+ * own reads of the table (`benchGet`) are not.
  */
 export async function withRoadTable<T>(
   roads: string | undefined,
