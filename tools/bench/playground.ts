@@ -141,9 +141,14 @@ export function builtPage(dir: string, pathname: string): Response | null {
   const file = resolve(root, `.${pathname.endsWith('/') ? `${pathname}index.html` : pathname}`);
   if (!file.startsWith(`${root}${sep}`) || !existsSync(file) || !statSync(file).isFile()) return null;
   const bytes = readFileSync(file);
-  // The bench page loads the Desk in a frame on open; the playground does not serve it, so the frame starts empty.
+  // The bench page loads the Desk in a frame on open; the playground does not serve it, so the frame starts empty, and the page carries the flag that hides what calls routes it does not serve.
   const body =
-    extname(file) === '.html' ? bytes.toString('utf8').replace('src="/desk"', 'src="about:blank"') : bytes;
+    extname(file) === '.html'
+      ? bytes
+          .toString('utf8')
+          .replace('src="/desk"', 'src="about:blank"')
+          .replace('<html', '<html data-playground="1"')
+      : bytes;
   return new Response(body, {
     headers: { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream' },
   });
