@@ -34,6 +34,7 @@ it('scores a Monday of two jobs worked by hand', () => {
     changes: noChanges(),
     visits: [visit('am', 0, 12_000), visit('pm', 1, 9_000)],
     homes: { Ash: home },
+    readouts: {},
   };
   // Every leg is 10 minutes; at 1.3 only the 08:50 leg to the first job falls in the 07:30-09:30 peak.
   const scores = score(outcome, { start: '2027-03-01', weeks: 4 }, () => 10);
@@ -64,6 +65,7 @@ it('counts a gap fill unsafe when the day it joins runs on past the part told an
     changes: { ...noChanges(), gapFilledJobs: [1], gapsFilled: 1, gapsOffered: 1 },
     visits: [{ ...visit('pm', 0, 12_000), minutes: 180, overrun: 2 }, visit('pm', 1, 9_000)],
     homes: { Ash: home },
+    readouts: {},
   };
   const scores = score(outcome, { start: '2027-03-01', weeks: 4 }, () => 10);
   expect(scores.unsafeGapFills).toBe(1);
