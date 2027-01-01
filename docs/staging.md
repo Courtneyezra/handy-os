@@ -70,6 +70,8 @@ Run these in order, with the Railway CLI (5.42.1 or newer), from a checkout of t
    railway config plan --file deploy/railway/staging/railway.ts --environment staging
    ```
 
+   Start `railway` itself, not through a wrapper such as `timeout`: the file's SDK checks the CLI's version by running the program the shell names in `$_`, and refuses when that is the wrapper.
+
 4. Read the plan, every line, against `railway.ts`. Check that it names the `staging` environment. **It must show nothing removed:** no service, no variable, no domain, no bucket. It must keep the three GitHub sources on `main` and the API staging seed. The changes to expect are settings moving from the retired files into Railway (start command, health check, pre-deploy command and timeout, restart rule, the worker's drain and overlap), `HANDY_HOST`, `PORT` and `API_INTERNAL_URL` where they were not already set to the same value, and `vroom` and `staging-demo` created if staging does not already have them. Leave the demo disabled for this apply.
 5. If the plan removes anything, stop: do not apply. A variable shown for removal is one staging holds that the file does not name. Add its name to `KEPT_OPTIONAL` in `railway.ts` for that service, in a reviewed change, and go back to step 3. Anything else shown for removal is a difference between the file and staging: bring it to whoever owns staging before going on.
 6. Apply. It prints the plan again and asks before it changes anything. Answer yes only if it is the plan read in step 4. Never pass `--yes` or `--confirm-destructive`.
@@ -77,6 +79,8 @@ Run these in order, with the Railway CLI (5.42.1 or newer), from a checkout of t
    ```sh
    railway config apply --file deploy/railway/staging/railway.ts --environment staging
    ```
+
+   Plan again after an apply that created a service. Railway created `staging-demo` without its CI gate, and the next plan showed `source.checkSuites (null → true)`; a second apply set it. Repeat until the plan says the configuration is up to date.
 
 7. Deploy API, then worker, then web, as in step 8 of [Configure and deploy](#configure-and-deploy), and confirm `/ready` and `/worker/ready` on the web address with `pnpm staging:ready` ([Find the web address and check readiness](#find-the-web-address-and-check-readiness)).
 
@@ -163,7 +167,7 @@ For the handyman steps, keep `CLERK_SECRET_KEY` on staging API with `STAGING_CLE
 
 Aftercare asks a day after a job is done, and only inside the customer's open WhatsApp window, so its stage reads the earlier demo jobs. A customer who came by the web form has no open window, so expect this stage to stay stuck: that is a finding the demo shows, not a fault of the run.
 
-**Run it by hand:** After applying the staging configuration, run `railway run --environment staging --service staging-demo pnpm staging:demo` from a checkout linked to the staging project. Install Playwright Chromium locally if you expect to reach a hosted payment page, or use the deployed image. Do not run by hand while the scheduled job is running. Exit code 0 means complete, 1 means stopped at a stage or runner failure, 2 means refused, and 3 means stopped by the spend guard.
+**Run it by hand:** After applying the staging configuration, run `railway run --environment staging --service staging-demo env STAGING_DEMO_LOOP=on pnpm staging:demo` from a checkout linked to the staging project. The runner refuses unless `STAGING_DEMO_LOOP` is `on`, so the command turns it on for that one run and leaves the cron service's switch as it is. Install Playwright Chromium locally if you expect to reach a hosted payment page, or use the deployed image. Do not run by hand while the scheduled job is running. Exit code 0 means complete, 1 means stopped at a stage or runner failure, 2 means refused, and 3 means stopped by the spend guard.
 
 **Schedule:** Apply the staging configuration to add the `staging-demo` service. It builds [`deploy/staging-demo/Dockerfile`](../deploy/staging-demo/Dockerfile), which packages the runner, Chromium and the invented job photo. Railway starts it daily at 07:00 UTC. It exits after one run, with no automatic restart, and times out after 55 minutes. Keep it off until the staging budget, credentials and manual run have been verified. Then set `STAGING_DEMO_LOOP=on` on the cron service. Read the resulting stages, spend and `firstStuck` in the deployment logs.
 

@@ -14,6 +14,9 @@ RUN pnpm install --frozen-lockfile \
  && rm -rf /var/lib/apt/lists/*
 USER node
 ENV NODE_ENV=production
-RUN pnpm staging:demo --cron \
+# tsx is started directly, not through `pnpm staging:demo`. Before a script, pnpm 12 re-checks the
+# install, and here it tries to rebuild node_modules as the node user, which cannot write it
+# (ERR_PNPM_PACKAGE_MANAGER_REMOVE_MODULES_DIR); the run then goes on against an install pnpm calls out of sync.
+RUN node_modules/.bin/tsx tools/staging-demo/cli.ts --cron \
  && node --input-type=module -e 'import { chromium } from "@playwright/test"; const browser = await chromium.launch(); await browser.close();'
-CMD ["timeout", "--kill-after=15s", "55m", "pnpm", "staging:demo", "--cron"]
+CMD ["timeout", "--kill-after=15s", "55m", "node_modules/.bin/tsx", "tools/staging-demo/cli.ts", "--cron"]
