@@ -139,6 +139,22 @@ describe('the one event path', () => {
   }, 180_000);
 });
 
+// Intent: HAO-1783, the effect key has one writer; the lint must refuse a stray write, or the rule is not there.
+describe('the one effect key', () => {
+  it('lint refuses an insert or update of effect_intents anywhere but effect-intents.ts', async () => {
+    const eslint = new ESLint({ cwd: ROOT });
+    const code = `import { schema, type BusinessScope } from '@handy-os/db';\nexport const stray = (scope: BusinessScope) => scope.tx.update(schema.effectIntents).set({ state: 'confirmed' });\nexport const more = (scope: BusinessScope) => scope.tx.insert(schema.effectIntents).values([]);\n`;
+    const [elsewhere] = await eslint.lintText(code, { filePath: at('packages/identity/src/roles.ts') });
+    expect(elsewhere?.messages.map((m) => m.message)).toEqual([
+      expect.stringMatching(/one effect key/),
+      expect.stringMatching(/one effect key/),
+    ]);
+    const own = fs.readFileSync(at('packages/db/src/effect-intents.ts'), 'utf8');
+    const [inPlace] = await eslint.lintText(own, { filePath: at('packages/db/src/effect-intents.ts') });
+    expect(inPlace?.messages).toEqual([]);
+  }, 180_000);
+});
+
 describe('the one gate', () => {
   it('lint refuses a call to a provider\u2019s wire anywhere but the outbound gate and the adapters', async () => {
     const eslint = new ESLint({ cwd: ROOT });
