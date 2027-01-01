@@ -79,11 +79,14 @@ let standing: string | undefined;
  */
 export const quotedStanding = (): string => (standing ??= standingForQuoted());
 
-/** The skills the desk has, listed for every quoted turn (the captain's pick: keep the list HAO-1113 approved). */
+/**
+ * The skills listed for every quoted turn (the captain's pick: keep the list HAO-1113 approved). That
+ * list holds ten skills; growth came after it and is left out.
+ */
 export function skillList(): string {
   return [
     'The desk’s skills. Code picks the one that reads this case from its state; you are reading the quoted skill, so act only through its tools. A skill marked not built yet has no stage and no tool.',
-    ...SKILL_IDS.map(
+    ...SKILL_IDS.filter((id) => id !== 'growth').map(
       (id) =>
         `- ${id}: ${!SKILLS[id].built ? 'not built yet' : SKILLS[id].stages.join(', ') || 'woken by the clock'}`,
     ),

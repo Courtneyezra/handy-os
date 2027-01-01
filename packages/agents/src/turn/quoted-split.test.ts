@@ -153,7 +153,7 @@ describe('the quoted split’s prompt', () => {
     expect(quotedStanding().length).toBeLessThan(LEAD_SYSTEM.length - 12_000);
   });
 
-  it('keeps the approved roster of eleven skills as reminders and marks the unbuilt ones', () => {
+  it('keeps HAO-1113’s approved roster of ten skills as reminders, without growth, and marks the unbuilt ones', () => {
     expect(skillList().split('\n').slice(1)).toEqual([
       '- scoping: chat_scoping, ready, not_serviceable',
       '- quoted: quoted',
@@ -165,7 +165,6 @@ describe('the quoted split’s prompt', () => {
       '- team: woken by the clock',
       '- watch: woken by the clock',
       '- outreach_prep: woken by the clock',
-      '- growth: woken by the clock',
     ]);
   });
 

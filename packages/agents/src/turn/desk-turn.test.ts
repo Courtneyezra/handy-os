@@ -95,10 +95,12 @@ function leadDoor(
       router: callRepliesRead(replies, overDoor.models?.router ?? (() => routerReading())),
       lead: ({ n }) => steps[n - 1] ?? final('silent'),
     },
-    threadHold: async () => ({
-      held: held(),
-      by: held() ? 'party:00000000-0000-4000-8000-000000000001' : null,
-    }),
+    threadHold:
+      overDoor.threadHold ??
+      (async () => ({
+        held: held(),
+        by: held() ? 'party:00000000-0000-4000-8000-000000000001' : null,
+      })),
     lead: {
       config: (state) => configs.get(state) ?? null,
       ports: () => ({
@@ -6014,5 +6016,52 @@ describe('the quoted split on the desk', () => {
     expect(lead.system).toContain('State: quoted');
     expect(lead.system).not.toContain('Scoping. Record what the customer');
     expect(lead.system).toContain('The desk’s skills.');
+  });
+});
+
+// The staff-message path (desk rule T6): staff hold the chat, so the lead only drafts. Under the split
+// the draft is still written from the quoted skill's own text, and nothing reaches the customer.
+describe('the quoted split drafts for staff', () => {
+  const reply = 'Your quote link is the one we sent you, it is still open.';
+  const run = async (replay?: LeadDeskDeps['replay']) => {
+    const send = { name: 'send_message', input: { text: reply, template: null } };
+    const { door } = leadDoor([{ tools: [send] }, final()], replay ? { replay } : {}, () => true, {
+      suggestWhileHeld: true,
+      threadHold: async () => ({
+        held: true,
+        by: 'party:00000000-0000-4000-8000-000000000001',
+        suggest: 'take-1',
+      }),
+    });
+    const { file } = openConversation({
+      text: 'Please fix my tap',
+      personId: door.personOf(DRAMA_PHONE),
+      at: '2026-10-20T09:30:00Z',
+    });
+    file.stage = 'quoted';
+    file.job.quoteRef = 'quote-staff';
+    door.store.put(file);
+    const told = await door.message({ from: DRAMA_PHONE, text: 'Is my quote link still open?' });
+    return { door, told };
+  };
+
+  it('writes the draft from the quoted skill’s text and sends nothing to the customer', async () => {
+    const { door, told } = await run({ quotedSplit: true });
+    expect(told.received).toEqual([]);
+    expect(door.gate.sent).toHaveLength(0);
+    const proposed = told.file.held.filter((item) => item.proposal);
+    expect(proposed).toHaveLength(1);
+    expect(JSON.stringify(proposed[0]!.proposal)).toContain(reply);
+    const lead = agentCalls(door).find((c) => c.role === 'lead')!;
+    expect(lead.system).toContain('State: quoted');
+    expect(lead.system).not.toContain('Scoping. Record what the customer');
+    expect(lead.user).toContain('draft only: a member of staff holds this chat');
+  });
+
+  it('is the production prompt when no replay is asked, so the split check above can fail', async () => {
+    const { door, told } = await run();
+    expect(told.received).toEqual([]);
+    const lead = agentCalls(door).find((c) => c.role === 'lead')!;
+    expect(lead.system).toContain('Scoping. Record what the customer');
   });
 });
