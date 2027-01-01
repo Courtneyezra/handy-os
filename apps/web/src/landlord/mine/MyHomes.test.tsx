@@ -328,7 +328,9 @@ describe('the landlord’s frame', () => {
     ).toEqual(['Home1 need you', 'Repairs1 need you', 'Homes', 'Plan']);
     expect(within(tabs).getByRole('link', { name: /^Home\d/ })).toHaveAttribute('aria-current', 'page');
     await userEvent.click(within(tabs).getByRole('link', { name: 'Homes' }));
-    expect(await screen.findByRole('heading', { level: 1, name: 'Homes' })).toBeVisible();
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'You have 2 homes on Handy.' }),
+    ).toBeVisible();
     expect(within(tabs).getByRole('link', { name: 'Homes' })).toHaveAttribute('aria-current', 'page');
   });
 
@@ -372,7 +374,7 @@ describe('the landlord’s first page', () => {
 
   it('lists what needs a yes first, then what is coming up with a date for each', async () => {
     renderApp({ answers: base, at: '/my-homes' });
-    expect(await screen.findByRole('heading', { level: 1, name: 'Hello Priya' })).toBeVisible();
+    expect(await screen.findByRole('heading', { level: 1, name: '1 repair needs your yes.' })).toBeVisible();
     const needs = screen.getByRole('region', { name: 'What needs you' });
     expect(needs).toHaveTextContent('Needs your yes');
     expect(needs).toHaveTextContent('Maya can be in Tue 8 Dec, morning');
@@ -404,6 +406,26 @@ describe('the landlord’s first page', () => {
     const next = within(needs).getByRole('link', { name: 'Review and approve £96' });
     expect(next).toHaveClass('hs-btn-line');
     expect(next).not.toHaveClass('hs-btn-hy');
+  });
+
+  // HAO-2065 pick 2: each Your homes tab opens with the Headline band; Home's line says where things stand.
+  it('opens Home with a band that counts the repairs waiting for a yes', async () => {
+    const fan: MyRepair = { ...priced, jobId: id(968), title: 'Bathroom fan is loud' };
+    renderApp({
+      answers: { ...base, ...answer('myLandlord', { ...view, repairs: [priced, fan] }) },
+      at: '/my-homes',
+    });
+    expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent('2 repairs need your yes.');
+  });
+
+  it('opens Home with a band that says nothing needs the landlord when no repair waits', async () => {
+    renderApp({
+      answers: { ...base, ...answer('myLandlord', { ...view, repairs: [booked], visits: [] }) },
+      at: '/my-homes',
+    });
+    expect(await screen.findByRole('heading', { level: 1 })).toHaveTextContent(
+      'Nothing needs you right now.',
+    );
   });
 
   it('says so when nothing needs the landlord', async () => {
@@ -1029,7 +1051,7 @@ describe('what tenants put right or asked for', () => {
 
   it('shows no panel while nothing was sorted', async () => {
     renderApp({ at: '/my-homes', answers: withIssues({}) });
-    await screen.findByRole('heading', { name: /needs you|Nothing needs you/ });
+    await screen.findByRole('heading', { level: 2, name: /needs you|Nothing needs you/ });
     expect(screen.queryByRole('region', { name: 'Sorted without a call-out' })).toBeNull();
   });
 
