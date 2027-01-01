@@ -92,6 +92,8 @@ if (live) throw new Error(`the playground runs no live provider; ${live} is set`
 const SCRIPTED = options.scripted || PLAYGROUND;
 /** Where Mark bad writes its cases: the golden scenarios, where the fix's pull request picks them up. */
 const CASES_DIR = process.env.BENCH_CASES_DIR ?? SCENARIOS_DIR;
+// The playground's own cases folder does not exist until the first Mark bad; listing it first would fail.
+mkdirSync(CASES_DIR, { recursive: true });
 /** The playground listens on loopback only; the ordinary bench is as it was. */
 const HOST = process.env.BENCH_HOST ?? '127.0.0.1';
 if (PLAYGROUND && HOST !== '127.0.0.1')
