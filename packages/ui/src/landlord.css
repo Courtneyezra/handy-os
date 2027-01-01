@@ -31,6 +31,18 @@
 .hs-cbar .hs-logo {
   font-size: 16px;
 }
+.hs-cbrand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+.hs-cbrand img {
+  flex: none;
+  border-radius: 50%;
+}
 .hs-cpage :where(h1, h2, h3, p, figure) {
   margin: 0;
 }
@@ -148,6 +160,32 @@
   gap: 24px;
 }
 
+/* The main button of Your homes is landing-page amber with navy text; the quote page keeps its yellow. */
+.hs-cpage.hs-mine-app .hs-btn-hy {
+  background: var(--amber-400);
+  color: var(--navy);
+}
+/* Each tab opens with the Headline band (band kit), full width under the bar. The cards do not overlap
+   it: a section's heading is navy on the page's ground and must not land on the dark band. */
+.hs-mine-band .bk-band {
+  padding: 20px max(var(--space-screen), calc((100% - var(--column-max)) / 2)) 28px;
+}
+.hs-mine-band .bk-headline {
+  margin-top: 14px;
+  font-size: 26px;
+  line-height: 1.15;
+  color: var(--white);
+}
+.hs-mine-band .bk-sub {
+  margin-top: 6px;
+  font-size: 15px;
+}
+@media (min-width: 600px) {
+  .hs-mine-band .bk-headline {
+    font-size: 34px;
+  }
+}
+
 /* The landlord's tabs: at the foot of a phone. */
 .hs-mine-app {
   --mine-tabs: 60px;
@@ -185,7 +223,7 @@
   inset: 0 25% auto;
   height: 3px;
   border-radius: 0 0 3px 3px;
-  background: var(--quote-green-deep);
+  background: var(--amber-400);
 }
 .hs-mine-count {
   position: absolute;
@@ -258,7 +296,7 @@
   outline-offset: 2px;
 }
 .hs-mine-account:focus-visible {
-  outline: 3px solid var(--quote-green-light);
+  outline: 3px solid var(--amber-400);
   outline-offset: 2px;
 }
 
@@ -340,10 +378,10 @@
   .hs-mine-tab[aria-current='page']::before {
     inset: auto 12px 0;
     border-radius: 3px 3px 0 0;
-    background: var(--quote-green);
+    background: var(--amber-400);
   }
   .hs-mine-tab:focus-visible {
-    outline-color: var(--quote-green-light);
+    outline-color: var(--amber-400);
     outline-offset: -4px;
   }
   .hs-mine-count {
@@ -450,7 +488,7 @@
   color: var(--slate-600);
 }
 .hs-mine-bar li.hs-mine-reached {
-  border-color: var(--quote-green-deep);
+  border-color: var(--navy);
   color: var(--navy);
   font-weight: 600;
 }
@@ -523,7 +561,7 @@
   width: 22px;
   height: 22px;
   flex: none;
-  accent-color: var(--quote-green-deep);
+  accent-color: var(--navy);
 }
 
 /* Rows of one card, parted by a hairline. */
@@ -635,7 +673,7 @@
   color: var(--navy);
 }
 
-/* Open and Done: the one chosen is green, as a chosen day is. */
+/* Open and Done: the one chosen is navy. */
 .hs-mine-filters {
   display: flex;
   gap: 8px;
@@ -652,9 +690,9 @@
   cursor: pointer;
 }
 .hs-mine-filter[aria-pressed='true'] {
-  border-color: var(--quote-green);
-  background: var(--quote-green);
-  color: var(--slate-900);
+  border-color: var(--navy);
+  background: var(--navy);
+  color: var(--white);
 }
 
 .hs-mine-when {
@@ -741,7 +779,7 @@ a.hs-mine-rowlink:focus-visible {
   transition: background var(--ob-dur) ease;
 }
 .hs-ob-dot-on {
-  background: var(--quote-green-deep);
+  background: var(--navy);
 }
 .hs-ob-slide {
   animation: hs-ob-in var(--ob-dur) ease both;
@@ -783,7 +821,7 @@ a.hs-mine-rowlink:focus-visible {
   animation-delay: calc(var(--ob-dur) * 1.6);
 }
 .hs-ob-door {
-  fill: var(--quote-green-deep);
+  fill: var(--navy);
   transform-box: fill-box;
   transform-origin: left center;
   animation: hs-ob-door calc(var(--ob-dur) * 2) ease both;
