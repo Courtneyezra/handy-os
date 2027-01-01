@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { detectOptOut, isBareAcknowledgement, isClearYes, qualifiedStop } from './opt-out-detect';
+import {
+  detectOptOut,
+  isStandaloneReminderRefusal,
+  isBareAcknowledgement,
+  isClearYes,
+  qualifiedStop,
+} from './opt-out-detect';
 import { optOutCovers } from '@handy-os/identity';
 
 describe('carrier keyword boundary', () => {
@@ -234,4 +240,110 @@ describe('a qualified stop', () => {
     'unsubscribe',
     null,
   ])('does not read %s as qualified', (body) => expect(qualifiedStop(body)).toBe(false));
+});
+
+// HAO-1956: a refusal of quote reminders. The engineering call on its review: an opt-out is written in code
+// only for a message that is nothing but the refusal; a question or anything said beside it goes to the
+// model and writes none. The labelled set below includes the 16 messages of that review's probe.
+describe('a refusal of reminders', () => {
+  it.each([
+    'NO REMINDERS',
+    'No reminders',
+    'No reminders please',
+    'no more reminders!',
+    'No more reminders',
+    "Please don't send me any reminders",
+    'Dont text me reminders thanks',
+    'stop the reminders',
+    'Stop the reminders, please',
+    "I don't want any more reminders",
+    'NO REMINDERS\n',
+    'No quote reminders',
+    'Thanks, but please no reminders. Cheers',
+  ])('is written from %j alone', (body) => {
+    expect(isStandaloneReminderRefusal({ body })).toBe(true);
+  });
+
+  it.each([
+    // Questions, with or without the mark: the review's probe found these written as refusals.
+    'Can you stop the reminders?',
+    'Can you stop sending reminders?',
+    'Do you stop sending reminders?',
+    'Will you stop sending reminders if I say so?',
+    'Will there be no more reminders?',
+    'Are there any reminders on my account?',
+    'Can I have no reminders?',
+    'Can I have no reminders',
+    'Could you stop the reminders please',
+    // A refusal's own words, asked: only the question mark tells these apart.
+    'No reminders?',
+    'Stop the reminders?',
+    'Please, no more reminders?',
+    'NO REMINDERS？',
+    '¿No reminders',
+    // Only whitespace and plain sentence punctuation may stand beside the words: any other mark or
+    // symbol, listed here or not, leaves the message for the model (the engineering call at the review's stop).
+    'NO REMINDERS❓',
+    'No reminders՞',
+    'NO REMINDERS ✓',
+    'NO REMINDERS 🙏',
+    // The check is made on the text as it came, before any folding: only plain ASCII letters, digits,
+    // spaces, ". , !" and an apostrophe between two letters (the engineering call at the review's third stop).
+    'NO REMINDERS\u037E',
+    '‘NO REMINDERS’',
+    "'NO REMINDERS'",
+    'ＮＯ ＲＥＭＩＮＤＥＲＳ',
+    'NO REMINDERS\n\n',
+    // A refusal beside anything else: the rest is for the model to read.
+    'No reminders, and delete my data',
+    'NO REMINDERS, never call me',
+    'No reminders thanks. Can you call me instead?',
+    'No reminders. Also I want the job done by Friday.',
+    'I dont want reminders but I do want the quote',
+    'Please stop reminders and call me, no calls please',
+    'Please stop sending reminders and delete my data',
+    'Stop the reminders and never call me',
+    'NO REMINDERS and never call me',
+    'No reminders but please keep the quote open',
+    'No reminders. Also please stop all messages and delete my data',
+    'No reminders please.\n\nSam Jones',
+    // Words in another script are something else said: here a request for no calls.
+    'NO REMINDERS. 不要打电话',
+    'No reminders, pas d’appels',
+    // No refusal at all.
+    'No more reminders have come through, what happened?',
+    'No reminders have arrived',
+    'No reminders have come through since the quote',
+    'No more reminders have arrived, is my quote still open?',
+    'Thanks for the reminder',
+    'Please remind me tomorrow',
+    'No worries, I will book it tonight',
+    'Can you send me a reminder on Friday?',
+    'I did not get the reminder',
+    "Don't stop sending reminders",
+    'Please do not stop the reminders, they help',
+    'STOP',
+    '',
+    null,
+  ])('is not written from %j', (body) => {
+    expect(isStandaloneReminderRefusal({ body })).toBe(false);
+  });
+
+  // An email reply keeps its subject, which is read with the body.
+  it.each([
+    [{ subject: 'Re:', body: 'NO REMINDERS' }, false],
+    [{ subject: 'NO REMINDERS', body: '' }, true],
+    [{ subject: 'Re: Your quote', body: 'NO REMINDERS' }, false],
+    [{ subject: 'Re: Your quote from Handy', body: 'No reminders please.\n\nThanks' }, false],
+    [{ subject: 'Delete my data', body: 'No reminders please' }, false],
+    [{ subject: 'Re: Your quote', body: 'Thanks, I will book on Friday' }, false],
+    [{ subject: 'No reminders?', body: 'No reminders' }, false],
+  ] as const)('reads %j as a refusal alone: %s', (message, expected) => {
+    expect(isStandaloneReminderRefusal(message)).toBe(expected);
+  });
+
+  it('is no stop: a plain STOP is read by detectOptOut and a refusal of reminders is not', () => {
+    expect(detectOptOut('NO REMINDERS')).toBeNull();
+    expect(detectOptOut('STOP')).toMatchObject({ scope: 'all' });
+  });
 });

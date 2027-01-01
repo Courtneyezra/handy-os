@@ -537,6 +537,7 @@ export {
   loadQuoteSendWait,
   DEFAULT_QUOTE_SEND_WAIT,
   type QuoteSendWait,
+  loadSecondFollowUpEnabled,
   QuotePageConfigSchema,
   QuotingSettingError,
   QUOTING_SETTING_KEYS,

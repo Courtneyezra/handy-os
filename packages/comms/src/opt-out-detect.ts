@@ -13,6 +13,79 @@ export function detectOptOut(text: string | null | undefined): OptOutMatch | nul
 }
 
 /**
+ * A refusal of quote reminders ("NO REMINDERS", "No quote reminders", "please don't send me any more
+ * reminders", "stop the reminders"; HAO-1956). It is a marketing-only opt-out apart from
+ * `detectOptOut`'s stop. It is read a sentence or line at a time, so "Don't stop sending reminders"
+ * and "thanks for the reminder" refuse nothing.
+ */
+const REMINDER = String.raw`(?:(?:quote|quotes|any|the|these|those|a|your|further|more|other|future)\s+)*reminders?`;
+/** "No more reminders have come": a fact about what arrived, not a request for fewer. */
+const REPORTS_NO_REMINDER = String.raw`\b(?!\s+(?:have|has|had|were|was|came|arrived|received|sent|yet|since|from|coming)\b)`;
+const REFUSES_REMINDERS = new RegExp(
+  [
+    String.raw`(?:^|\b(?:but|and|so|just|please|thanks|thank you)\s+)no\s+(?:more\s+|further\s+)?${REMINDER}(?:\s+(?:please|thanks|thank you))?(?=\s+(?:and|but|also|plus|so)\b|$)`,
+    String.raw`\b(?:stop|cancel|end)\s+(?:(?:sending|texting|messaging|emailing)\s+)?(?:me\s+)?${REMINDER}`,
+    String.raw`\b(?:stop|cancel)\s+reminding\s+me`,
+    String.raw`\b(?:dont|do not|never|no need to)\s+(?:send|text|message|whatsapp|email|give|bother)\s+(?:me\s+)?(?:with\s+)?${REMINDER}`,
+    String.raw`\b(?:dont|do not|never)\s+remind\s+me`,
+    String.raw`\bi\s+(?:dont|do not)\s+(?:want|need)\s+${REMINDER}`,
+    String.raw`\bno\s+(?:more|further)\s+${REMINDER}${REPORTS_NO_REMINDER}`,
+  ].join('|'),
+);
+const KEEPS_REMINDERS = /\b(?:dont|do not|never|not|no need to)\s+(?:stop|cancel|end)\b/;
+/** Words that say nothing of their own beside a refusal: greetings, thanks and the joins between them. */
+const COURTESY = new Set(
+  [
+    'please pls thanks thank you ta cheers hi hello hey dear regards kind best many thx re',
+    'but and just ok okay',
+  ]
+    .join(' ')
+    .split(' '),
+);
+
+/**
+ * All a message may hold for this reader to count it a bare refusal, checked on the text as it came,
+ * before anything is folded: plain ASCII letters, digits, spaces, ". , !" and an apostrophe between two
+ * letters, with one line break allowed at the end of the body. Any other character (a quotation mark,
+ * ";" or ":", a question mark of any script, anything outside ASCII) makes it something more.
+ */
+const PLAIN = /^(?:[A-Za-z0-9 .,!]|(?<=[A-Za-z])'(?=[A-Za-z]))*$/;
+
+const segmentsOf = (text: string): string[] =>
+  text
+    .split(/[.!]+/)
+    .map((segment) => segment.toLowerCase().replace(/'/g, '').replace(/,/g, ' ').replace(/\s+/g, ' ').trim())
+    .filter(Boolean);
+
+const refuses = (segment: string) => REFUSES_REMINDERS.test(segment) && !KEEPS_REMINDERS.test(segment);
+const courtesy = (segment: string) => segment.split(' ').every((word) => COURTESY.has(word));
+/** A refusing segment with nothing else said in it: "please no more reminders", never "stop reminders and delete my data". */
+const refusesAlone = (segment: string) =>
+  refuses(segment) &&
+  courtesy(segment.replace(REFUSES_REMINDERS, ' ').replace(/\s+/g, ' ').trim() || 'please');
+
+/**
+ * Whether the message is nothing but a refusal of reminders and courtesies. Nothing is written from
+ * it: every message, a bare "NO REMINDERS" included, is read by the communication model, and only that
+ * reading may record a refusal (the engineering call at the HAO-1956 review's last stop). It and its
+ * labelled set are the outcomes that reading is to meet. A question is never a refusal: "Can you stop
+ * the reminders" says more than the refusal, and "No reminders?" is told apart only by its mark. An
+ * email's subject is read with its body, so "NO REMINDERS" under "Re: Your quote" or "Delete my data"
+ * is something more.
+ */
+export function isStandaloneReminderRefusal(message: {
+  subject?: string | null;
+  body: string | null | undefined;
+}): boolean {
+  const texts = [message.subject ?? '', (message.body ?? '').replace(/\r?\n$/, '')];
+  if (!texts.every((text) => PLAIN.test(text))) return false;
+  const segments = texts.flatMap(segmentsOf);
+  return (
+    segments.some(refusesAlone) && segments.every((segment) => refusesAlone(segment) || courtesy(segment))
+  );
+}
+
+/**
  * A stop put off or made conditional ("Can you stop with the messages for now, I'll be in touch when
  * I've decided"): never a sure stop, whatever a model reads, so it is asked about once (ruling 277;
  * the captain's Q16 b). The live runs of 26 and 27 Oct 2026 confirmed it as a stop.

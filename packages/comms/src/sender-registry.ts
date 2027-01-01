@@ -39,6 +39,13 @@ export interface SenderEntry {
   /** Never contacts a customer with a live opt-out of any message: marketing-only counts too. */
   respectsEveryOptOut?: true;
   /**
+   * Which of its sends a refusal of quote reminders does not bar (HAO-1956): `always`, every one, for
+   * a sender of nothing but money owed; `first_check_in`, only a send marked as the first quote
+   * check-in (`OutboundMessage.firstQuoteCheckIn`), so the same sender's second follow-up and a
+   * landlord's price reminders honour the refusal.
+   */
+  passesReminderRefusal?: 'always' | 'first_check_in';
+  /**
    * Goes while a stop has handed the conversation to a person (`control: human`); never past a
    * person holding the thread. Only the stop's own one-line confirmation has it.
    */
@@ -224,6 +231,8 @@ export const SENDER_REGISTRY = {
     purpose: 'service_reply',
     kind: 'operational',
     respectsEveryOptOut: true,
+    // Money owed is a service message: a refusal of quote reminders never bars it, a broader stop does.
+    passesReminderRefusal: 'always',
   },
   'system.lead_followup': {
     what: 'follow-ups the business chooses to start on an enquiry that went quiet',
@@ -257,8 +266,11 @@ export const SENDER_REGISTRY = {
   /**
    * The two follow-ups to a customer who has a quote link and has not booked, in fixed words, inside
    * WhatsApp's window or by email: part of answering their own enquiry, so a service reply. Any stop
-   * ends them, a marketing-only one included. The day-3 reminder is marketing and goes as
-   * `system.lead_followup`.
+   * ends them, a marketing-only one included, but a refusal of reminders does not end the first,
+   * which is marked as the first check-in when sent. The second reads as a reminder, so the follow-up
+   * job holds it to the reminder rules before it goes (its own switch on, offer shown, no refusal,
+   * consent where asked). The day-3 reminder is marketing and goes as `system.lead_followup`. A
+   * landlord's price reminders go as this sender too, unmarked, so a refusal bars them.
    */
   'system.quote_followup': {
     what: 'up to two follow-ups, in the desk’s words or the approved fixed ones, to a customer who has a quote link and has not booked',
@@ -266,6 +278,7 @@ export const SENDER_REGISTRY = {
     purpose: 'service_reply',
     kind: 'operational',
     respectsEveryOptOut: true,
+    passesReminderRefusal: 'first_check_in',
   },
   /**
    * The one update to a customer who was told a handyman's price was on its way and has not had it
@@ -328,6 +341,17 @@ export const SENDER_KEYS = Object.keys(SENDER_REGISTRY) as SenderKey[];
 export function senderEntry(key: string): SenderEntry | null {
   return Object.hasOwn(SENDER_REGISTRY, key) ? SENDER_REGISTRY[key as SenderKey] : null;
 }
+
+/**
+ * The sender policy an opt-out is read against for one send: a refusal of quote reminders is passed
+ * only by the sends the registry names, the first quote check-in by its mark.
+ */
+export const optOutPolicy = (entry: SenderEntry, firstQuoteCheckIn?: boolean) => ({
+  ...entry,
+  passesReminderRefusal:
+    entry.passesReminderRefusal === 'always' ||
+    (entry.passesReminderRefusal === 'first_check_in' && firstQuoteCheckIn === true),
+});
 
 /** A sender that can be switched off: everything but a person's own words and what a job requires. */
 export const isSwitchable = (entry: SenderEntry): boolean =>
