@@ -11,7 +11,7 @@ import { PrivacyLink } from '../../privacy/PrivacyLink';
 import { whatsappLink } from '../../quote/format';
 import handyMark from '../../assets/handy-mark-large.webp';
 import { Failed, Loading } from '../../ui/states';
-import { bandOf } from './band';
+import { bandOf, visitsBand } from './band';
 import { needsYou } from './Home';
 import { firstName } from './words';
 import { refusalWords } from '../HomeForms';
@@ -132,6 +132,7 @@ export function MyHomesApp({
     : homeId || location === `${HOME_PATH}/visits`
       ? `${HOME_PATH}/homes`
       : (TABS.find((each) => each.href === location)?.href ?? HOME_PATH);
+  const visitsPage = location === `${HOME_PATH}/visits`;
   const view = read.data;
   const homes = view?.homes.length ?? 0;
   const add = usePost('myAddHome', {}, ['myLandlord']);
@@ -150,13 +151,18 @@ export function MyHomesApp({
     [REPAIRS_PATH]: todo?.repairs.length ?? 0,
   };
 
-  const band = view && !homeId && !jobId ? bandOf(tab, view, firstName(view.name)) : null;
+  const band =
+    view && !homeId && !jobId
+      ? visitsPage
+        ? visitsBand(view)
+        : bandOf(tab, view, firstName(view.name))
+      : null;
   let page: ReactNode;
   if (read.isPending) page = <Loading label="Opening your homes" />;
   else if (!view) page = <Failed what="your homes" onRetry={() => void read.refetch()} />;
   else if (jobId) page = <Repair jobId={jobId} />;
   else if (homeId) page = <HomePage view={view} propertyId={homeId} />;
-  else if (location === `${HOME_PATH}/visits`) page = <Visits view={view} />;
+  else if (visitsPage) page = <Visits view={view} />;
   else if (tab === `${HOME_PATH}/homes`)
     page = <Homes view={view} added={added} onAdded={(id) => setAdded((held) => new Set(held).add(id))} />;
   else if (tab === `${HOME_PATH}/plan`) page = <Plan />;
@@ -249,7 +255,7 @@ export function MyHomesApp({
       }
       lead={
         <>
-          {(jobId || homeId) && (
+          {(jobId || homeId || visitsPage) && (
             <Link className="hs-mine-backlink" href={jobId ? REPAIRS_PATH : `${HOME_PATH}/homes`}>
               <OutlineIcon>
                 <path d="M15 5l-7 7 7 7" />
