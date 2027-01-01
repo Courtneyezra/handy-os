@@ -65,29 +65,15 @@ export {
   type LoginInvitation,
   type LoginLink,
 } from './logins';
-export {
-  can,
-  PermissionDeniedError,
-  requireCapability,
-  type Principal,
-  type ScopedGrant,
-  type ScopedRequest,
-} from './permissions';
+export { can, PermissionDeniedError, requireCapability, type Principal } from './permissions';
 export {
   grantScoped,
   GrantRefusedError,
   recordedScopedActs,
   requireGrant,
   revokeScoped,
-  SCOPED_ACTS,
-  scopedGrantsOn,
   setScopedGrants,
   storedGrants,
-  type GrantAsk,
-  type RecordedScopedAct,
-  type ScopedActKind,
-  type ScopedGrantInput,
-  type StoredGrant,
 } from './grants';
 export { assignRole, loadPrincipal, revokeRole, type RoleChange } from './roles';
 export {

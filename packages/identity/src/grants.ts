@@ -15,10 +15,7 @@ import { loadPrincipal } from './roles';
 const { accessGrants, events, settings } = schema;
 
 export interface ScopedGrantInput {
-  /**
-   * The party giving the grant. Read again in this business when the grant is written: they must
-   * hold the capability to manage roles now, and be a party of this business.
-   */
+  /** The party giving the grant: a party of this business who can manage roles when it is written. */
   grantorPartyId: string;
   holderPartyId: string;
   /** The ids of the records it covers. At least one; a grant never covers a kind of record. */
@@ -279,8 +276,6 @@ export async function requireGrant(
   return { grant, at };
 }
 
-// ---------------------------------------------------------------- acts under a grant, as recorded
-
 /** One kind of recorded act that needs a scoped grant: the event that records it and what it is. */
 export interface ScopedActKind {
   type: EventType;
@@ -316,11 +311,7 @@ export interface RecordedScopedAct {
  * Every act on the record that needs a scoped grant. An act by an agent keeps its actor as
  * `byPartyId`, so no grant, which a party holds, can cover it.
  */
-export async function recordedScopedActs(
-  scope: BusinessScope,
-  kinds: readonly ScopedActKind[] = SCOPED_ACTS,
-): Promise<RecordedScopedAct[]> {
-  if (!kinds.length) return [];
+export async function recordedScopedActs(scope: BusinessScope): Promise<RecordedScopedAct[]> {
   const rows = await scope.tx
     .select()
     .from(events)
@@ -329,13 +320,13 @@ export async function recordedScopedActs(
         eq(events.businessId, scope.businessId),
         inArray(
           events.type,
-          kinds.map((kind) => kind.type),
+          SCOPED_ACTS.map((kind) => kind.type),
         ),
       ),
     )
     .orderBy(events.seq);
   return rows.flatMap((row) =>
-    kinds.flatMap((kind) => {
+    SCOPED_ACTS.flatMap((kind) => {
       const subject = kind.type === row.type ? kind.subjectOf(row) : null;
       if (subject === null) return [];
       const byPartyId = /^party:(.+)$/.exec(row.actor)?.[1] ?? row.actor;

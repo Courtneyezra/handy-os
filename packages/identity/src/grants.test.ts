@@ -102,6 +102,7 @@ describe('can answers a scoped request by the grants, never by a role', () => {
     );
     expect(revoked).toEqual({ revoked: true, version: 2 });
     expect(await failure(checkAt(minutes(3), subject))).toMatch(/may not tell_tenant/);
+    expect(await asks(seeded.first.parties.operator, subject, minutes(3))).toBe(false);
     const again = await withBusiness(t.db, seeded.first, (scope) =>
       revokeScoped(scope, { grantorPartyId: seeded.first.parties.owner, grantId, at: minutes(3) }),
     );
@@ -152,18 +153,7 @@ describe('the command that issues a grant', () => {
     await expect(give({ subject, holderPartyId: seeded.second.parties.operator })).rejects.toThrow(
       /holder is not a party of this business/,
     );
-    await expect(
-      withBusiness(t.db, seeded.first, (scope) =>
-        grantScoped(scope, {
-          grantorPartyId: seeded.first.parties.owner,
-          holderPartyId: seeded.first.parties.operator,
-          subjects: [],
-          operations: [OP],
-          validFrom: T0,
-          at: T0,
-        }),
-      ),
-    ).rejects.toThrow(/at least one subject/);
+    await expect(give({ subject, subjects: [] })).rejects.toThrow(/at least one subject/);
     await expect(give({ subject, operations: ['*'] })).rejects.toThrow(/not an operation word/);
   });
 
