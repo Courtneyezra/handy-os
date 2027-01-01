@@ -90,6 +90,7 @@ export * from './customer-character';
 
 export * from './quote-link-keys';
 
+export * from './oversee-outreach';
 export * from './oversee-work';
 export * from './oversee-loop';
 export * from './screen-view';

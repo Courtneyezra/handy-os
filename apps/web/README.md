@@ -468,6 +468,10 @@ job, conversation or home visit, with the skill, state (queued, running, needs a
 what last and who is next, and for a lead a short chat overview and its stage. A message is delivered only when its
 provider said so. Search, skill and state filters and paging run in the screen; the chosen record is kept in the tab's
 session storage. Proved by `apps/api/src/oversee-work.test.ts`.
+The list also holds one **Outreach run** record (`GET /v1/desk/oversee/outreach`, `apps/api/src/views/oversee-outreach.ts`):
+the eligibility, consent, opt-out and duplicate checks, and what became of the messages (withheld and approved, as recorded from the `outreach.decided` event onward, then sent, delivered on a
+provider's receipt, replied, ready for a call by the desk's stage rule, handed to a call, booked), each count naming how many records back it. It is a read-only trace: it raises no card, adds no Operate item and no workload. Prospect counts read the newest 300 prospects and say so; refused add attempts are business-wide. Prospect names and replies come only with `customers.see_contact`.
+Proved by `apps/api/src/oversee-outreach.test.ts`.
 Its third view is **Loop** (`GET /v1/desk/oversee/loop`, `apps/api/src/views/oversee-loop.ts`): the growth loop's eight
 stages (outreach, enquiry, quote, booking, job, payment, review, repeat), each saying who runs it (a skill, the rules, a
 seat or switched off), read from the skill register's `built` flags and the one setting that switches it, with this week's

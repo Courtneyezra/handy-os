@@ -14,13 +14,14 @@ import {
   systemActor,
   type Actor,
   type OutreachCloseReason,
+  type OutreachDecision,
   type OutreachFacts,
   type OutreachKind,
   type OutreachProspectAnswer,
 } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { addIdentifier, createParty, findPartyByAddress, parseEmail } from '@handy-os/identity';
-import { and, asc, eq, gt, isNull, notExists, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, isNull, notExists, sql } from 'drizzle-orm';
 
 const { events, jobs, landlords, partyIdentifiers, parties, turns, conversations } = schema;
 
@@ -48,6 +49,41 @@ export async function startProspect(
 }
 
 /**
+ * Record a decision no row shows. A withheld or approved message is recorded once per message however
+ * often the clock revisits it; a refused add is recorded each time it is tried, told apart by when.
+ * It only writes this event: it decides nothing and changes no card.
+ */
+export async function recordOutreachDecision(
+  scope: BusinessScope,
+  decision: {
+    partyId: string;
+    decision: OutreachDecision;
+    step?: 1 | 2;
+    by: Actor;
+    at: Date;
+  },
+): Promise<void> {
+  const key =
+    decision.decision === 'duplicate_refused'
+      ? `outreach.decided:${decision.decision}:${decision.partyId}:${decision.at.toISOString()}`
+      : `outreach.decided:${decision.decision}:${decision.partyId}:${decision.step}`;
+  const [existing] = await scope.tx
+    .select({ id: events.id })
+    .from(events)
+    .where(and(eq(events.businessId, scope.businessId), eq(events.idempotencyKey, key)));
+  if (existing) return;
+  await appendEvent(scope, {
+    type: 'outreach.decided',
+    actor: decision.by,
+    subjectId: decision.partyId,
+    partyId: decision.partyId,
+    payload: { decision: decision.decision, ...(decision.step ? { step: decision.step } : {}) },
+    idempotencyKey: key,
+    occurredAt: decision.at,
+  });
+}
+
+/**
  * A person names a partner or a friend a customer asked us to contact. The prospect becomes a party
  * with the one email address they gave; an address the business already holds is refused, since that
  * person is someone's customer already and not a prospect.
@@ -69,7 +105,11 @@ export async function addProspect(
     if (!referrer) return { ok: false, refusal: 'referrer_unknown' };
   }
   const address = { kind: 'email' as const, value: parsed };
-  if (await findPartyByAddress(scope, address)) return { ok: false, refusal: 'already_known' };
+  const known = await findPartyByAddress(scope, address);
+  if (known) {
+    await recordOutreachDecision(scope, { partyId: known.partyId, decision: 'duplicate_refused', by, at });
+    return { ok: false, refusal: 'already_known' };
+  }
   const partyId = await createParty(scope, { displayName: request.name, createdFrom: 'staff', by });
   await addIdentifier(scope, { partyId, address, source: 'outreach', by });
   await startProspect(scope, {
@@ -270,4 +310,84 @@ export async function prospectEmail(scope: BusinessScope, partyId: string): Prom
     .orderBy(asc(partyIdentifiers.createdAt))
     .limit(1);
   return row?.value ?? null;
+}
+
+/** What a prospect's record says, read once for many prospects, for Oversee's read-only trace. */
+export interface OutreachRead {
+  facts: OutreachFacts;
+  /** The prospect's first reply after our first message, for staff to read. */
+  firstReply: { turnId: string; body: string } | null;
+}
+
+/**
+ * The same facts as `readOutreachFacts` for many parties in three queries, with the reply itself. It
+ * writes nothing and feeds only the Oversee trace; the worker's own read is `readOutreachFacts`.
+ */
+export async function readOutreachReads(
+  scope: BusinessScope,
+  partyIds: readonly string[],
+): Promise<Map<string, OutreachRead>> {
+  const result = new Map<string, OutreachRead>();
+  if (!partyIds.length) return result;
+  const ids = [...partyIds];
+  const mine = await scope.tx
+    .select({ partyId: events.subjectId, type: events.type, at: events.occurredAt, payload: events.payload })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        inArray(events.subjectId, ids),
+        sql`${events.type} like 'outreach.%'`,
+      ),
+    )
+    .orderBy(asc(events.seq));
+  const inbound = await scope.tx
+    .select({
+      id: turns.id,
+      partyId: conversations.partyId,
+      at: turns.occurredAt,
+      body: turns.body,
+      redactedAt: turns.redactedAt,
+    })
+    .from(turns)
+    .innerJoin(
+      conversations,
+      and(eq(conversations.businessId, turns.businessId), eq(conversations.id, turns.conversationId)),
+    )
+    .where(
+      and(
+        eq(turns.businessId, scope.businessId),
+        inArray(conversations.partyId, ids),
+        eq(turns.direction, 'inbound'),
+      ),
+    )
+    .orderBy(asc(turns.occurredAt), asc(turns.id));
+  const jobRows = await scope.tx
+    .select({ partyId: jobs.customerPartyId, at: jobs.createdAt })
+    .from(jobs)
+    .where(and(eq(jobs.businessId, scope.businessId), inArray(jobs.customerPartyId, ids)));
+  for (const partyId of ids) {
+    const own = mine.filter((e) => e.partyId === partyId);
+    const added = own.find((e) => e.type === 'outreach.prospect_added');
+    if (!added) continue;
+    const messagedAt = own.filter((e) => e.type === 'outreach.messaged').map((e) => e.at);
+    const closed = own.find((e) => e.type === 'outreach.closed');
+    const handed = own.find((e) => e.type === 'outreach.call_handed');
+    const replies = messagedAt[0]
+      ? inbound.filter((t) => t.partyId === partyId && t.at > messagedAt[0]!)
+      : [];
+    const first = replies.find((t) => !t.redactedAt);
+    result.set(partyId, {
+      facts: {
+        kind: (added.payload as { kind: OutreachKind }).kind,
+        messagedAt,
+        repliedAt: replies[0]?.at ?? null,
+        wonJob: jobRows.some((j) => j.partyId === partyId && j.at > added.at),
+        handedOverAt: handed?.at ?? null,
+        closedReason: closed ? (closed.payload as { reason: OutreachCloseReason }).reason : null,
+      },
+      firstReply: first ? { turnId: first.id, body: first.body } : null,
+    });
+  }
+  return result;
 }

@@ -25,7 +25,7 @@ export const OVERSEE_LEAD_STAGES = ['enquiry', 'quoted', 'booked', 'done'] as co
 
 export const OverseeWorkItem = z.strictObject({
   id: z.uuid(),
-  kind: z.enum(['job', 'chat', 'visit']),
+  kind: z.enum(['job', 'chat', 'visit', 'outreach']),
   title: text,
   person: text.nullable(),
   place: text.nullable(),
