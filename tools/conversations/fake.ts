@@ -109,6 +109,10 @@ export function caseReading(user: string, expect: TurnExpect | null = null) {
     /\b(?:seo|more leads|backlinks|we help (?:trades|businesses)|marketing services|google ranking)\b/i.test(
       message,
     );
+  // A wrong number and a supplier's offer are no customer either, and someone asking for work with us is a recruit
+  // (answer 147): the reading the live router's own fixtures expect of them.
+  const offPlan = /\b(?:wrong number|i supply\b|price list|trade (?:prices|account))/i.test(message);
+  const recruit = /\blooking for (?:subcontract |sub-contract )?work\b/i.test(message);
   // A first message on WhatsApp that names no job ("Can I speak to Ben please?", "Hello, is this
   // Handy?") is one the live router reads unsure, at 0.3 to 0.6 (scoreboard 2, 27 Oct 2026): a
   // question as unclear, anything else as a new enquiry, both below the floor. The router's own belt
@@ -118,14 +122,28 @@ export function caseReading(user: string, expect: TurnExpect | null = null) {
     !listed &&
     /^Channel: whatsapp\./m.test(user) &&
     !pitch &&
+    !offPlan &&
+    !recruit &&
     !complaint &&
     !!words &&
     words !== '[no words]' &&
     !jobsIn(message).length;
   const asked = unsure && isQuestion(words);
   return {
-    intent: pitch ? 'supplier_or_spam' : complaint ? 'complaint' : asked ? 'unclear' : 'new_enquiry',
-    case_id: newJob || pitch ? null : (listed?.[1] ?? /^- (case:[^:\s]+):/m.exec(user)?.[1] ?? null),
+    intent:
+      pitch || offPlan
+        ? 'supplier_or_spam'
+        : recruit
+          ? 'recruitment'
+          : complaint
+            ? 'complaint'
+            : asked
+              ? 'unclear'
+              : 'new_enquiry',
+    case_id:
+      newJob || pitch || offPlan || recruit
+        ? null
+        : (listed?.[1] ?? /^- (case:[^:\s]+):/m.exec(user)?.[1] ?? null),
     urgency: 'none',
     confidence: asked ? 0.4 : unsure ? 0.6 : 0.9,
     entities: { job: null, location: null, when: null },
