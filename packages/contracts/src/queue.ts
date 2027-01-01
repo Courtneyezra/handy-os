@@ -517,6 +517,12 @@ export const QUEUE_REGISTRY = {
   },
   /** Ask a handyman for his new Gas Safe card before an end date on it (orchestration `gas-card.ts`). */
   'gas_card.renewal': { payload: z.strictObject({ cardId: id, endsOn: z.iso.date() }) },
+  /**
+   * A handyman the team skill asked for a paper wrote back with photos: they are read, and a renewed
+   * insurance certificate taken onto his file (worker `team-paper.ts`). A photo that was read is never
+   * read twice, so a retry costs nothing.
+   */
+  'team.paper_returned': { payload: z.strictObject({ turnId: id }), maxAttempts: 3 },
   /** Book a tenant's repair within its landlord's limit (orchestration `landlord-booking.ts`). */
   'landlord_plan.auto_book': { payload: z.strictObject({ jobId: id, versionId: id }) },
   /** A night make-safe offer's ten minutes ran out, or its alert is due again (orchestration `night-make-safe.ts`). */

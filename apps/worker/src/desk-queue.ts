@@ -40,6 +40,7 @@ import {
   type Database,
 } from '@handy-os/db';
 import { recordInboundFailureEvidence } from '@handy-os/desk';
+import { queueReturnedPaper } from '@handy-os/orchestration';
 import { withTraceAttributes } from '@handy-os/telemetry';
 import { and, asc, eq, gt, lte, sql } from 'drizzle-orm';
 import { LostQueueClaimError, type ClaimGuard } from './claim';
@@ -292,6 +293,9 @@ export async function runDeskQueue(
         await recordSettled(scope, row, settledAs(outcome), now());
         if (outcome.outcome === 'routed' && outcome.jobId)
           await tellHandymanOfMessage(scope, outcome.jobId, outcome.contractorPartyId, row.turnId, now());
+        // The desk answers customers only; a handyman's photos may be the paper the team skill asked for.
+        if (outcome.outcome === 'skipped' && outcome.reason === 'not_a_customer')
+          await queueReturnedPaper(scope, row.turnId, now());
       });
       pass.turns.push({ turnId: row.turnId, outcome });
     } catch (thrown) {

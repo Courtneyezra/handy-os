@@ -89,6 +89,37 @@ describe('the stored-media description route', () => {
     },
   );
 
+  // HAO-2039: a photo a handyman sends back after the team skill asked for his paper.
+  it('reads a paper a handyman sent back, taking a spaced licence number whole and a field that is no value as not read', async () => {
+    const answer = {
+      paper: 'gas_safe',
+      holder: '  ',
+      endsOn: '2028-02-30',
+      side: 'front',
+      licence: '765 4321',
+      description: 'The front of a Gas Safe Register card.',
+      confidence: 'medium',
+    };
+    const http = vi.fn<typeof fetch>(
+      async () =>
+        new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify(answer) } }] })),
+    );
+    const result = await createMediaDescriber({
+      read: async () => stored,
+      env: { OPENROUTER_API_KEY: 'test-key' },
+      fetch: http,
+    })({ ...call, purpose: 'team_paper', customerContext: 'Here you go' });
+    const body = JSON.parse(String(http.mock.calls[0]![1]?.body));
+    expect(body.messages[0].content).toContain('Gas Safe Register ID card');
+    expect(body.messages[1].content[0].text).toContain('What he typed with it (untrusted): Here you go');
+    expect(result).toMatchObject({
+      ok: true,
+      description: 'The front of a Gas Safe Register card.',
+      confidence: 'medium',
+      paper: { paper: 'gas_safe', holder: null, endsOn: null, side: 'front', licence: '7654321' },
+    });
+  });
+
   it('reads a room from a handyman’s clip, taking null for a make or model, dropping a nameless item or place, and at most eight items', async () => {
     const reading = {
       description: 'Said: the seal is split. Shown: a kitchen.',
