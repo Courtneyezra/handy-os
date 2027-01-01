@@ -19,7 +19,7 @@ import { VideoRecorder } from './VideoRecorder';
 /** How often the screen looks again while an extra is unanswered: Handy's price takes about a minute. */
 const ANSWER_POLL_MS = 5_000;
 
-const refusalWords = (error: unknown): string => {
+export const refusalWords = (error: unknown): string => {
   const refusal = refusalOf(error);
   if (refusal === 'out_of_order') return 'Tap "I\'m here" first. If you have, read this again.';
   if (refusal === 'waiting_for_operator') return 'Ben is checking it. You do not need to send it.';
@@ -27,16 +27,17 @@ const refusalWords = (error: unknown): string => {
 };
 
 /** What he gives of a find: his video, and words and photos if he likes. */
-interface Found {
+export interface Found {
   videoId?: string;
   description?: string;
   photoIds?: string[];
 }
 
 /** A find, given first or given again. Given again, whatever he leaves alone stands. */
-function Describe({
+export function Describe({
   jobId,
   again,
+  autoRecord = false,
   action,
   busy,
   error,
@@ -44,6 +45,8 @@ function Describe({
 }: {
   jobId: string;
   again?: { words: string; photos: number };
+  /** The camera opens at once: HandyCam's full-screen find. */
+  autoRecord?: boolean;
   action: string;
   busy: boolean;
   error: unknown;
@@ -129,6 +132,7 @@ function Describe({
         label={again ? 'A new video, if it helps' : 'Video of the work'}
         describedBy={`video-hint-${jobId}`}
         busy={filming}
+        autoStart={autoRecord}
         onStart={() => setRecording(true)}
         onEnd={(video) => {
           setRecording(false);

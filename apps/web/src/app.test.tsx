@@ -97,7 +97,7 @@ describe('a handyman', () => {
     await screen.findByRole('heading', { name: 'My work' });
     // His work reads nothing of the Feed: no handyman sends a quote from it.
     expect(calls.map((call) => call.path).sort()).toEqual(
-      ['/v1/handyman/messages', '/v1/handyman/work', '/v1/me'].sort(),
+      ['/v1/handyman/handycam', '/v1/handyman/messages', '/v1/handyman/work', '/v1/me'].sort(),
     );
     for (const call of calls)
       expect(call.headers).toMatchObject({

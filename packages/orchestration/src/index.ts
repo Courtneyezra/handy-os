@@ -234,6 +234,10 @@ export {
   readOutreachEnabled,
   setOutreachEnabled,
   OUTREACH_SETTING,
+  HANDYCAM_SETTING,
+  readHandycamEnabled,
+  readHandycamStored,
+  setHandycamEnabled,
 } from './settings';
 export {
   confirmJobFile,
