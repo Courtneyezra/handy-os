@@ -460,7 +460,8 @@ export const QUEUE_REGISTRY = {
   },
   /**
    * An approved quote's link, sent again until it has gone. Queued beside the first try, a little
-   * later, so a link that did not go (a provider down, a process that died mid-send) is retried. It
+   * later, so a link that did not go (a provider down, a process that died mid-send) is retried, and
+   * for the moment a price that sends itself has waited its few minutes (`quoting.send_wait`). It
    * does nothing once the link has gone, the version no longer stands, or the gate refused it.
    * `again` marks the retry of a send a person asked for again, which passes earlier refusals.
    */

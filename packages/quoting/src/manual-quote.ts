@@ -109,6 +109,8 @@ const DELIVERY: Record<QuoteLinkOutcome, NonNullable<ManualQuoteSent['delivery']
   exhausted: 'undeliverable',
   // With nothing of theirs to name, a question about changing the price is still open: it goes later.
   unread: 'retrying',
+  // Not met by his press, which passes the send wait (`pressed`); his quote's queued retry may wait.
+  waiting: 'retrying',
 };
 
 /**
@@ -146,6 +148,7 @@ export async function sendManualQuote(
       jobId: input.jobId,
       quoteId: made.quoteId,
       versionId: made.versionId,
+      pressed: true,
     };
     const went = made.created
       ? await deliverQuoteNow(db, context, message)

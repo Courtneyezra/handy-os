@@ -47,8 +47,11 @@ import {
   loadQuoteVersion,
   PICKS_APPROVER,
   approveForPicks,
+  DEFAULT_QUOTE_SEND_WAIT,
   retryApprovedQuoteLink,
   reviewOf,
+  setQuotingSetting,
+  type QuoteSendWait,
 } from '@handy-os/quoting';
 import { holdAsBefore } from '@handy-os/quoting/testing';
 import { setStandingDay } from '@handy-os/scheduling';
@@ -679,6 +682,26 @@ describe('a quote the sweep cannot move', () => {
     expect(await cardsFor(job.jobId)).toEqual([]);
     expect(await at((scope) => openException(scope, exceptionKey.unassigned(job.jobId)))).toBeNull();
     expect(await watch()).toEqual(NOTHING);
+  });
+
+  // Desk rulebook Q15: Handy's own price waits a few minutes before it goes; Ben's Send is his own
+  // press, and goes when he makes it.
+  it('goes at once when Ben sends it, past the few minutes Handy’s own price waits', async () => {
+    const phone = '+447700900833';
+    const job = await stuckDraft('Ruth Example', null);
+    await watch();
+    const [card] = await cardsFor(job.jobId);
+    await givePhone(job.customer, phone);
+    const sendWait = (wait: QuoteSendWait) =>
+      at((scope) => setQuotingSetting(scope, 'quoting.send_wait', wait, BY));
+    await sendWait(DEFAULT_QUOTE_SEND_WAIT);
+    try {
+      expect(await decide(card!.id, 'sent')).toEqual({ id: card!.id, outcome: 'resolved' });
+    } finally {
+      await sendWait({ minMinutes: 0, maxMinutes: 0 });
+    }
+    expect(sentTo(phone)).toHaveLength(1);
+    expect(sentTo(phone)[0]!.body).toContain('https://quotes.example.invalid/q/');
   });
 
   // Ruling 159: Ben checks the price first, then the link goes out. His Send is that check.

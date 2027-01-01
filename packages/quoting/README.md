@@ -654,6 +654,20 @@ the version's key at the gate, so one message goes whichever is first. Proved by
 `price-writer.test.ts` ("sends the composer's words", "sends the short fixed message", "hands the
 composer the business's approved words") and golden conversation 219.
 
+The send wait (the captain, 1 Jan 2027; desk rulebook Q15): a price Handy approved itself (`agent:picks`
+or `agent:sku-auto-send`) goes 3 to 8 minutes after its approval, never the same second. The span is
+`quoting.send_wait` (`{ minMinutes, maxMinutes }`, 0 to 60; 0 and 0 send at once), set through the
+operator program, and `quoteSendWaitEnds` draws one end from the version's id, so the turn, the queued
+send and any later turn agree on it with nothing stored. Until it ends every delivery answers `waiting`
+and queues one `quote.send_link` for the end; the desk's turn then says the quote wait line and
+answers any message meanwhile as usual. An amended or re-priced version waits its own time from its
+approval, and a version replaced while it waits is no longer approved, so only the newest goes. A price
+a person sends by hand never waits: Ben's own price or his Send on an unsent quote (`pressed`), a send
+asked for again, or a handyman's extra work. One Ben passes from a price check goes as Handy's own,
+after its wait, and so does the queued retry of a press whose first try failed. The test seed sets it to 0 and 0, as the signed journeys
+play. Proved by `src/send-wait.test.ts` and `apps/api/src/unsent-quotes.test.ts` ("goes at once when
+Ben sends it").
+
 A link recorded as sent also queues the quote's follow-ups, timed from the message that carried it
 (`follow-up-times.ts`, `follow-up-queue.ts`). The
 [worker guide](../../apps/worker/README.md#follow-ups-to-a-quote-nobody-has-booked) owns when they

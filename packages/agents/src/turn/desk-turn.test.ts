@@ -4312,6 +4312,52 @@ describe('the bench conversation: a turn that fails after its reply is staged', 
     expect(received).toEqual(['Lovely, no problem at all.']);
   });
 
+  // Intent: the captain, 1 Jan 2027: a price that sends itself waits a few minutes before it goes, and a
+  // message the customer sends during that wait is still answered as any other.
+  it('answers a message that comes while the quote waits its few minutes, leaving the quote to go by itself', async () => {
+    const answers: (string | null)[] = [];
+    const made = waitDoor(
+      [
+        { tools: [send('Is it an internal door?')] },
+        final(),
+        { tools: [scoped, ready, send(PROMISE)] },
+        final(),
+        { tools: [send('Lovely, no problem at all.')] },
+        final(),
+      ],
+      async () => null,
+      {
+        ports: (file) => ({
+          knowledge: () => [],
+          coverage: async () => true,
+          quoteWait: async () => ({ promise: 'within_the_hour', line: HOUR }),
+          deliverQuote: async ({ answer }) => {
+            if (file.stage !== 'ready') return null;
+            answers.push(answer);
+            return { outcome: 'waiting', sent: null };
+          },
+          gate: (brief, c) => {
+            const verdict = gate(GATE_TAXONOMY, { ...brief, questionsAsked: c.questionsAsked });
+            return { pass: verdict.verdict === 'pass', missing: verdict.missing.map((field) => field.key) };
+          },
+        }),
+      },
+    );
+    const first = await made.door.message({ from: DRAMA_PHONE, text: 'Can you fit some doors?' });
+    first.file.contactJobId = 'job-1';
+    const readied = await made.door.message({ from: DRAMA_PHONE, text: ASKED });
+    expect(readied.received).toEqual(['Lovely, thanks for confirming.', HOUR]);
+    const { received, file } = await made.door.message({
+      from: DRAMA_PHONE,
+      text: 'Does that include the handles?',
+    });
+    // Offered the quote on both turns, the desk sent its own words each time.
+    expect(answers).toHaveLength(2);
+    expect(received).toEqual(['Lovely, no problem at all.']);
+    expect(file.turns.at(-1)).toMatchObject({ direction: 'outbound', body: 'Lovely, no problem at all.' });
+    expect(file.held).toEqual([]);
+  });
+
   /** The turn that readies the job, its quote going by `channel`, the lead reporting the ask answered. */
   const quotedBy = (channel: 'sms' | 'email', over: Partial<LeadPorts> = {}, reply = PROMISE) => {
     const answer = {

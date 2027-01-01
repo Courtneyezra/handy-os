@@ -434,9 +434,12 @@ export interface QuoteWaitLine {
   line: string;
 }
 
-/** What became of sending the quote as the turn's reply (`LeadPorts.deliverQuote`). */
+/**
+ * What became of sending the quote as the turn's reply (`LeadPorts.deliverQuote`). `waiting`: a price
+ * that sends itself has not waited its few minutes yet, and goes by itself once it has.
+ */
 export interface QuoteDelivery {
-  outcome: 'sent' | 'not_sendable' | 'unread' | 'refused' | 'retry' | 'exhausted';
+  outcome: 'sent' | 'not_sendable' | 'unread' | 'waiting' | 'refused' | 'retry' | 'exhausted';
   /** `answered` false when the lead's answer is not in the words that went. */
   sent: { turnId: string; channel: string; body: string; answered: boolean } | null;
 }
