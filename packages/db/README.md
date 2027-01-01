@@ -2,6 +2,24 @@ Branch migrations preserve the event-subject and job-stage vocabularies already 
 The [upgrade regression](src/state-config-migration.test.ts) applies 0059–0063 over main's schema
 with an existing contractor rate-card event and checks the rebuilt constraints after each migration.
 
+## The one effect key
+
+Every outside effect is recorded once under a durable key before the provider is asked. No sender uses it yet; messages, charges and refunds join it in later changes
+(`src/effect-intents.ts`, table `effect_intents`). The states are `intent`, `submitting`,
+`submitted_unknown`, `confirmed` and `failed`:
+
+- `recordEffect` writes the intent; the same key for the same effect answers the row there, and for a
+  different effect is refused.
+- `claimEffect` moves `intent` to `submitting` under a row lock, committed before the provider is called.
+  Only the caller that wins asks; every other caller, now or after a restart, reads the state and sends nothing.
+  The database holds `submissions` to 1 at most, and to 0 only while the state is `intent`.
+- `settleEffect` records the provider's answer. A thrown or `pending` answer is held as `submitted_unknown`.
+- `holdStaleEffects` is the recovery tick a sender will call from the worker pass: a claim older than `EFFECT_STALE_MS` (five minutes)
+  with no answer is held as unknown, never sent again.
+
+The lint refuses a write to the table outside `effect-intents.ts`. Proved by `src/effect-intents.test.ts` and,
+with two workers on one key against a real PostgreSQL, `src/effect-intents-contention.test.ts`.
+
 ## The one settings writer
 
 A business setting changes only through `writeSetting` (`src/settings.ts`): the key must be in

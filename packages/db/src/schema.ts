@@ -46,6 +46,8 @@ import {
   COMMITMENT_KINDS,
   COMMITMENT_NEXT_ACTION_IDS,
   COMMITMENT_STATES,
+  EFFECT_KINDS,
+  EFFECT_STATES,
   JOB_OWNERS,
   AGREED_PAY_BASES,
   ASSIGNMENT_ROLES,
@@ -4919,6 +4921,59 @@ export const commitments = pgTable(
     ),
     isActor('commitments_opened_by_check', t.openedBy),
     isActor('commitments_acknowledged_by_check', t.acknowledgedBy),
+  ],
+);
+
+/**
+ * One outside effect, a message, a charge or a refund, recorded before it is sent (`recordEffect`,
+ * packages/db/src/effect-intents.ts, its only writer). `effect_key` is the same however often the effect is
+ * retried, so a second claim of it finds the first. `submissions` counts the times the provider was asked;
+ * it is never more than 1. A state of `submitted_unknown` is a held effect: nobody asks the provider
+ * again, and a receipt settles it. `receipts` keeps a provider's receipt that contradicted the outcome.
+ */
+export const effectIntents = pgTable(
+  'effect_intents',
+  {
+    id: id(),
+    businessId: businessId(),
+    effectKey: text('effect_key').notNull(),
+    kind: text('kind', { enum: EFFECT_KINDS }).notNull(),
+    /** What the effect is for, in the owner's words: a sender, `night_visit_charge`, `guarantee_refund`. */
+    operation: text('operation').notNull(),
+    /** The record it is about, named by its kind and id: `turn:<id>`, `checkout:<id>`, `exception:<id>`. */
+    subjectRef: text('subject_ref').notNull(),
+    amountPence: integer('amount_pence'),
+    /** Who it is for: the payer of a charge or refund, the person a message goes to. */
+    destinationPartyId: uuid('destination_party_id'),
+    provider: text('provider').notNull(),
+    state: text('state', { enum: EFFECT_STATES }).notNull().default('intent'),
+    submissions: integer('submissions').notNull().default(0),
+    providerReference: text('provider_reference'),
+    localReceipt: text('local_receipt'),
+    receipts: jsonb('receipts').$type<Record<string, unknown>[]>().notNull().default([]),
+    createdAt: createdAt(),
+    updatedAt: at('updated_at').notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    unique('effect_intents_key').on(t.businessId, t.effectKey),
+    within(
+      'effect_intents_destination_fk',
+      [t.businessId, t.destinationPartyId],
+      [parties.businessId, parties.id],
+    ),
+    index('effect_intents_held_idx')
+      .on(t.businessId, t.updatedAt)
+      .where(sql`${t.state} in ('submitting', 'submitted_unknown')`),
+    oneOf('effect_intents_kind_check', t.kind, EFFECT_KINDS),
+    oneOf('effect_intents_state_check', t.state, EFFECT_STATES),
+    check('effect_intents_key_check', sql`btrim(${t.effectKey}) <> ''`),
+    check('effect_intents_once_check', sql`${t.submissions} between 0 and 1`),
+    check(
+      'effect_intents_amount_check',
+      sql`(${t.kind} = 'message') = (${t.amountPence} is null) and (${t.amountPence} is null or ${t.amountPence} > 0)`,
+    ),
+    check('effect_intents_state_submissions_check', sql`(${t.state} = 'intent') = (${t.submissions} = 0)`),
   ],
 );
 
