@@ -333,6 +333,30 @@ describe('the founder’s settings', () => {
       ).toMatchObject([{ edit: { url: link }, previewKey: 'key-review' }]);
     });
 
+    it('previews and saves a different link typed by hand over the prepared one, unchanged', async () => {
+      const typed = 'https://reviews.example.invalid/handy';
+      const { calls } = open({ url: link });
+      await userEvent.click(await screen.findByRole('button', { name: 'Show review link' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Change review link' }));
+      const form = screen.getByRole('form', { name: 'Change review link' });
+      const field = within(form).getByRole('textbox', { name: /Where happy customers/ });
+      await within(form).findByRole('button', { name: 'Make it live' });
+      await userEvent.clear(field);
+      await userEvent.type(field, typed);
+      // Editing drops the preview of the prepared link; the typed one is previewed before it can go live.
+      expect(within(form).queryByRole('button', { name: 'Make it live' })).toBeNull();
+      await userEvent.click(within(form).getByRole('button', { name: 'Preview the change' }));
+      await userEvent.click(await within(form).findByRole('button', { name: 'Make it live' }));
+      const posts = calls.filter(
+        (call) => call.method === 'POST' && call.path.includes('/v1/founder/settings/review_link'),
+      );
+      expect(posts.map((call) => call.body)).toMatchObject([
+        { url: link },
+        { url: typed },
+        { edit: { url: typed }, previewKey: 'key-review' },
+      ]);
+    });
+
     it('opens empty and unpreviewed for a business with no prepared address, and previews what is typed', async () => {
       const { calls } = open();
       await userEvent.click(await screen.findByRole('button', { name: 'Show review link' }));

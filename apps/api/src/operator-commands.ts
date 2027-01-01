@@ -431,7 +431,10 @@ export function parseOperatorArgs(args: readonly string[]): OperatorRequest {
       return { command: 'feed-backfill', businessId, confirm };
     case 'feed-list':
       return { command: 'feed-list', businessId };
-    case 'review-ask-report':
+    case 'review-ask-report': {
+      // Dated review counts only mean something against the interval they were read for.
+      if (!given.has('--until') && (given.has('--google-new-reviews') || given.has('--google-total')))
+        throw new OperatorRefusal('--google-new-reviews and --google-total need an explicit --until');
       return {
         command: 'review-ask-report',
         businessId,
@@ -439,6 +442,7 @@ export function parseOperatorArgs(args: readonly string[]): OperatorRequest {
         googleNewReviews: reviewTotal(given.get('--google-new-reviews')),
         googleTotal: reviewTotal(given.get('--google-total')),
       };
+    }
     case 'feed-seed':
       return { command: 'feed-seed', businessId, file: need('--file'), confirm };
     case 'feed-tidy':
@@ -935,7 +939,6 @@ async function feedTidy(scope: BusinessScope, say: (line: string) => void): Prom
   return tally.taken_down + tally.revised > 0;
 }
 
-/** `--limit` is a count of lines for the preview to read; the confirmed run applies its whole file. */
 function reportDay(value: string | undefined): Date | null {
   if (value === undefined) return null;
   const day = /^\d{4}-\d{2}-\d{2}$/.test(value) ? new Date(`${value}T00:00:00Z`) : null;
@@ -950,6 +953,7 @@ function reviewTotal(value: string | undefined): number | null {
   return Number(value);
 }
 
+/** `--limit` is a count of lines for the preview to read; the confirmed run applies its whole file. */
 function refileLimit(value: string | undefined, confirm: boolean): number | null {
   if (value === undefined) return null;
   if (confirm)

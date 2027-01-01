@@ -1384,6 +1384,7 @@ describe('review-ask-report', () => {
         seeded.first.businessId,
       ]);
     const eventsBefore = await events();
+    const tomorrow = new Date(Date.now() + 24 * 3_600_000).toISOString().slice(0, 10);
     const plain = await report();
     expect(plain).toMatchObject({
       reviewLink: 'https://g.page/r/CaTBbeu5MahxEBM/review',
@@ -1393,7 +1394,9 @@ describe('review-ask-report', () => {
     });
     // No place id is set: nothing is claimed about a Google profile.
     expect(plain).not.toHaveProperty('recognizedAsProfileWriteReviewAddress');
-    expect(await report('--google-new-reviews', '8', '--google-total', '133')).toMatchObject({
+    expect(
+      await report('--until', tomorrow, '--google-new-reviews', '8', '--google-total', '133'),
+    ).toMatchObject({
       inInterval: { reviewAsks: 2, googleNewReviews: 8, newReviewsPerAsk: 4 },
       googleLifetimeTotal: 133,
     });
@@ -1431,6 +1434,13 @@ describe('review-ask-report', () => {
     await expect(operate(['review-ask-report', ...business, '--until', '2027-02-30'])).rejects.toThrow(
       /--until is a day/,
     );
+    for (const counted of [
+      ['--google-new-reviews', '8'],
+      ['--google-total', '133'],
+    ])
+      await expect(operate(['review-ask-report', ...business, ...counted]), counted[0]).rejects.toThrow(
+        /need an explicit --until/,
+      );
   });
 });
 
