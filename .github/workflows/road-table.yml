@@ -1,0 +1,165 @@
+name: Road table
+
+# Builds our own road table (deploy/osrm) from its pinned map, and the routing sidecar (deploy/vroom),
+# then checks both through the app on a runner: the proof (tools/road-table/prove.ts) that as_built
+# never asks the table and that full_days reads it through the day, the placer and the sidecar; and
+# the allocation bench driven on the table's road times (tools/allocation-bench/README.md, "Road
+# times"). The map is about 130 MB from Geofabrik and the bench plays for about half an hour a part,
+# so this runs only when what the table is built or checked from changes, or by hand.
+on:
+  push:
+    branches: [main, 'inf/**']
+    paths:
+      - deploy/osrm/**
+      - tools/road-table/**
+      - tools/allocation-bench/road-*.ts
+      - packages/orchestration/src/travel.ts
+      - .github/workflows/road-table.yml
+  pull_request:
+    paths:
+      - deploy/osrm/**
+      - tools/road-table/**
+      - tools/allocation-bench/road-*.ts
+      - packages/orchestration/src/travel.ts
+      - .github/workflows/road-table.yml
+  workflow_dispatch:
+    inputs:
+      seeds:
+        description: Seeds of each month the bench plays per variant
+        default: '10'
+
+permissions:
+  contents: read
+
+# With the shell named, a step runs with pipefail, so a failed run piped into tee fails its step.
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: road-table-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  images:
+    name: road table and routing sidecar images
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build --file deploy/osrm/Dockerfile --tag handy-osrm .
+      - run: docker build --file deploy/vroom/Dockerfile --tag handy-vroom .
+      # The table answers a drive across Nottingham, Sherwood to Carlton, in both directions.
+      - run: |
+          docker run --detach --name osrm --publish 127.0.0.1:5000:5000 handy-osrm
+          for i in $(seq 60); do curl --silent --fail http://127.0.0.1:5000/table/v1/driving/-1.15,52.99\;-1.08,52.97 > table.json && break; sleep 2; done
+          cat table.json
+          jq --exit-status '.code == "Ok" and ([.durations[][]] | all(. != null)) and .durations[0][1] > 0 and .durations[1][0] > 0' table.json
+          docker rm --force osrm
+      - run: docker save handy-osrm handy-vroom | gzip > images.tar.gz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: road-table-images
+          path: images.tar.gz
+          retention-days: 3
+          compression-level: 0
+
+  proof:
+    name: as_built never asks the table; full_days reads it
+    needs: images
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          name: road-table-images
+      - run: gunzip --stdout images.tar.gz | docker load
+      # Node as a container's first process ignores SIGTERM; --init lets docker stop it.
+      - run: |
+          docker run --detach --name osrm --publish 127.0.0.1:5000:5000 handy-osrm
+          docker run --detach --name vroom --init --publish 127.0.0.1:3000:3000 handy-vroom
+          for i in $(seq 60); do curl --silent --fail http://127.0.0.1:5000/table/v1/driving/-1.15,52.99\;-1.08,52.97 > /dev/null && curl --silent --fail http://127.0.0.1:3000/health > /dev/null && break; sleep 2; done
+      - run: pnpm exec tsx tools/road-table/prove.ts http://127.0.0.1:5000 http://127.0.0.1:3000/ | tee proof.json
+      # What the table and the sidecar hold in memory once they have answered: the size a service needs.
+      - if: always()
+        run: docker stats --no-stream --format '{{.Name}} {{.MemUsage}}'
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: road-table-proof
+          path: proof.json
+          retention-days: 30
+
+  bench:
+    # Each variant plays in a process of its own, over the same seeds in the same order, so the
+    # off-switch comparison in the summary meets the same months (a seed can still depend on the seeds
+    # played before it in one process).
+    name: bench, ${{ matrix.scenario }}, ${{ matrix.variant }}
+    needs: images
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        scenario: [busy-month, quiet-month]
+        variant: [as_built, as_built_roads, full_days, road_times]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          name: road-table-images
+      - run: gunzip --stdout images.tar.gz | docker load
+      - run: |
+          docker run --detach --publish 127.0.0.1:5000:5000 handy-osrm
+          docker run --detach --init --publish 127.0.0.1:3000:3000 handy-vroom
+          for i in $(seq 60); do curl --silent --fail http://127.0.0.1:5000/table/v1/driving/-1.15,52.99\;-1.08,52.97 > /dev/null && curl --silent --fail http://127.0.0.1:3000/health > /dev/null && break; sleep 2; done
+      - run: >-
+          pnpm bench:allocation tools/allocation-bench/scenarios/${{ matrix.scenario }}.json
+          --seeds ${{ inputs.seeds || '10' }} --roads http://127.0.0.1:5000 --only ${{ matrix.variant }}
+          | tee bench.log
+        env:
+          HANDY_VROOM_URL: http://127.0.0.1:3000/
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bench-${{ matrix.scenario }}-${{ matrix.variant }}
+          path: bench.log
+          retention-days: 30
+
+  summary:
+    name: road-times scores, and the switched-off variant equal to as_built
+    needs: bench
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: bench-*
+      - run: pnpm exec tsx tools/allocation-bench/road-summary.ts road-scorecards.json bench-*/bench.log
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: road-scorecards
+          path: road-scorecards.json
+          retention-days: 30
