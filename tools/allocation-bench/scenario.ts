@@ -289,7 +289,13 @@ export function drawMonth(scenario: Scenario, seed: number): Month {
     | 'benMoveTo'
     | 'sickRecentMessage'
     | 'foundWork'
+    | 'abandonsEarlier'
+    | 'receipt'
+    | 'deskLeadFirst'
   > & {
+    abandonsEarlier?: boolean;
+    receipt?: PlayedJob['receipt'];
+    deskLeadFirst?: boolean;
     redrafted?: boolean;
     askedAt?: string;
     overrun?: number;

@@ -63,7 +63,7 @@ afterAll(() => bench.close());
 
 // Two handymen who tie on every rule are ordered by their random ids, so which of
 // them takes a visit changes from run to run; the pattern of who works with whom does not.
-function relabelled<T extends { visits?: { handyman: string }[] }>(run: T): T {
+function relabelled<T extends { visits?: { handyman: string }[]; [key: string]: unknown }>(run: T): T {
   const names = new Map<string, string>();
   const visits = (run.visits ?? []).map((v) => {
     if (!names.has(v.handyman)) names.set(v.handyman, `handyman ${names.size + 1}`);
