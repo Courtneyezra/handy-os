@@ -231,7 +231,7 @@ export async function draftWithQuoteAgent(
   const run = await runQuoteAgent(
     quoteAgentInput(job, {
       intakeLines,
-      knowledge: await withBusiness(db, context, approvedKnowledge),
+      knowledge: await withBusiness(db, context, (scope) => approvedKnowledge(scope, now)),
       presentation,
       answers: input.answers,
       withdrawnKeys: withdrawn,
