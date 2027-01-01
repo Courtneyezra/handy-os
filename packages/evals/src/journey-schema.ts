@@ -341,6 +341,24 @@ export interface Checkpoint {
   openCards?: string;
   /** What the customer received on the beat carries the link to pay the job's invoice (true), or does not. */
   hasPayLink?: boolean;
+  /** Where the job's found work stands after the beat: the handyman's reading of it, or `none` when nothing is open. */
+  foundWork?: (typeof FOUND_WORK_STANDINGS)[number];
+  /** Regexes (flags 'i') each of which must match what the handyman's app shows of the find: Handy's read, its time, his pay change, the safety advice. */
+  handymanSees?: string[];
+  /** Regexes none of which may match what the handyman's app shows of the find. */
+  handymanNeverSees?: string[];
+  /** Regexes (flags 'i') each of which must match Ben's found-work card. */
+  benCardShows?: string[];
+  /** Regexes none of which may match Ben's found-work card, such as a price Handy never sets on gas work. */
+  benCardNeverShows?: string[];
+  /** The work the customer agreed first stands as it was (true), or the find changed it (false). */
+  agreedWorkStands?: boolean;
+  /** The handyman's agreed pay on the job went up by the extra work's share (true), or is what it was (false). */
+  agreedPayRevised?: boolean;
+  /** The job's invoice total is above what it was when the visit began (true), or not (false). */
+  invoiceGrew?: boolean;
+  /** The balance the customer is asked for at the end is the agreed work and the extra, less what they paid (true). */
+  balanceIncludesExtra?: boolean;
 }
 
 /** One line of a `handyman_approve` beat. */
@@ -580,7 +598,17 @@ export type Beat =
   /** The handyman taps that he is too ill to work the visit booked for today. */
   | (BeatBase & { do: 'handyman_ill' })
   /** The handyman has set off and arrived; he taps that the job needs a return visit. */
-  | (BeatBase & { do: 'handyman_return_visit' });
+  | (BeatBase & { do: 'handyman_return_visit' })
+  /** The handyman taps I'm here on the job booked for today. */
+  | (BeatBase & { do: 'handyman_here' })
+  /** He films what he found, with his words, and reports it; `show` is what the video shows and says to the scripted models. */
+  | (BeatBase & { do: 'handyman_finds'; show: (typeof FOUND_SHOWS)[number]; words: string })
+  /** He reads Handy's price and sends it to the customer. */
+  | (BeatBase & { do: 'handyman_sends_find' })
+  /** The customer answers the ask on their quote link. */
+  | (BeatBase & { do: 'customer_answers_find'; answer: 'accept' | 'decline' })
+  /** He finishes the visit; the customer confirms it and the balance reaches them. */
+  | (BeatBase & { do: 'handyman_finishes' });
 
 /** The Ask the desk beats, played by that fixture's door only. */
 export const ASK_BEATS = ['ben_asks'] as const;
@@ -597,6 +625,28 @@ export const BOOKING_BEATS = [
   'pick_paid_day',
   'handyman_ill',
   'handyman_return_visit',
+] as const;
+
+/** Work found on site: the beats played by the found-work fixture's door only. */
+export const FOUND_BEATS = [
+  'handyman_here',
+  'handyman_finds',
+  'handyman_sends_find',
+  'customer_answers_find',
+  'handyman_finishes',
+] as const;
+/** What a `handyman_finds` beat may show: the reading the scripted models give of it. */
+export const FOUND_SHOWS = ['curtain-rails', 'gas-boiler', 'nothing-priced'] as const;
+/** Where a find stands, as the handyman's reading of it says, beside the two states that hold no reading. */
+export const FOUND_WORK_STANDINGS = [
+  'none',
+  'pricing',
+  'asking',
+  'checking',
+  'held',
+  'proposed',
+  'accepted',
+  'declined',
 ] as const;
 
 /** The night make-safe beats, played by that fixture's door only. */
@@ -692,6 +742,8 @@ export const JOURNEY_FIXTURES = [
    * reached the customer, unpaid; the desk's chat with them is on the job.
    */
   'balance-due',
+  /** A quoted job booked for today with its deposit paid, its handyman on his way and the models scripted: work found on site. */
+  'found-work',
 ] as const;
 export type JourneyFixture = (typeof JOURNEY_FIXTURES)[number];
 
@@ -756,6 +808,7 @@ export const BEAT_KINDS: readonly BeatKind[] = [
   ...ASK_BEATS,
   ...GROWTH_BEATS,
   ...BOOKING_BEATS,
+  ...FOUND_BEATS,
 ];
 /** Checks that read the record, not what the customer was sent: a beat that shows the customer nothing may carry a checkpoint of these alone. */
 const RECORD_ONLY_CHECKS: readonly string[] = [
@@ -808,6 +861,7 @@ export const REPLYING_BEATS: readonly BeatKind[] = [
   ...ASK_BEATS,
   ...GROWTH_BEATS,
   ...BOOKING_BEATS,
+  ...FOUND_BEATS,
 ];
 
 export interface Stage {
@@ -995,6 +1049,15 @@ const FIELDS_OF_CHECKPOINT = new Set<keyof Checkpoint>([
   'balance',
   'openCards',
   'hasPayLink',
+  'foundWork',
+  'handymanSees',
+  'handymanNeverSees',
+  'benCardShows',
+  'benCardNeverShows',
+  'agreedWorkStands',
+  'agreedPayRevised',
+  'invoiceGrew',
+  'balanceIncludesExtra',
 ]);
 
 /**
@@ -1320,6 +1383,16 @@ export function validateJourney(j: unknown, mediaDir?: string | readonly string[
         problems.push(`${bat}: ${b.do} is played by the night-make-safe fixture only`);
       if ((ASK_BEATS as readonly string[]).includes(b.do) && k.fixture !== 'ask-the-desk')
         problems.push(`${bat}: ${b.do} is played by the ask-the-desk fixture only`);
+      if ((FOUND_BEATS as readonly string[]).includes(b.do) && k.fixture !== 'found-work')
+        problems.push(`${bat}: ${b.do} is played by the found-work fixture only`);
+      if (b.do === 'handyman_finds') {
+        if (!(FOUND_SHOWS as readonly string[]).includes(b.show))
+          problems.push(`${bat}: handyman_finds show must be one of ${FOUND_SHOWS.join(', ')}`);
+        if (typeof b.words !== 'string' || !b.words.trim())
+          problems.push(`${bat}: handyman_finds needs the words he types`);
+      }
+      if (b.do === 'customer_answers_find' && !['accept', 'decline'].includes(b.answer))
+        problems.push(`${bat}: customer_answers_find answer must be accept or decline`);
       if ((GROWTH_BEATS as readonly string[]).includes(b.do) && k.fixture !== 'growth')
         problems.push(`${bat}: ${b.do} is played by the growth fixture only`);
       if (b.do === 'growth_founder_approves' && !['page', 'offer'].includes(b.draft))
@@ -1632,6 +1705,23 @@ export function validateJourney(j: unknown, mediaDir?: string | readonly string[
             )
               problems.push(`${cat}: openCards names card kinds, sorted and comma-joined, or none`);
           }
+          if (c.foundWork !== undefined && !(FOUND_WORK_STANDINGS as readonly string[]).includes(c.foundWork))
+            problems.push(`${cat}: foundWork must be one of ${FOUND_WORK_STANDINGS.join(', ')}`);
+          for (const f of ['handymanSees', 'handymanNeverSees', 'benCardShows', 'benCardNeverShows'] as const)
+            if (
+              c[f] !== undefined &&
+              (!Array.isArray(c[f]) ||
+                c[f]!.some((r: unknown) => typeof r !== 'string' || !compilesAsRegex(r)))
+            )
+              problems.push(`${cat}: ${f} must be an array of regular expressions`);
+          for (const f of [
+            'agreedWorkStands',
+            'agreedPayRevised',
+            'invoiceGrew',
+            'balanceIncludesExtra',
+          ] as const)
+            if (c[f] !== undefined && typeof c[f] !== 'boolean')
+              problems.push(`${cat}: ${f} must be true or false`);
           for (const f of ['askCountsPile', 'threadHeldByBen', 'noWatchEvents', 'hasPayLink'] as const)
             if (c[f] !== undefined && typeof c[f] !== 'boolean')
               problems.push(`${cat}: ${f} must be true or false`);
