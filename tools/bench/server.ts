@@ -31,7 +31,12 @@ import {
   signTwilio,
 } from '@handy-os/comms/testing';
 import { type ProductionConfig } from '@handy-os/contracts';
-import { createTestDatabase, realPostgres, seedTestBusinesses } from '@handy-os/db/testing';
+import {
+  createTestDatabase,
+  realPostgres,
+  seedTestBusinesses,
+  type SeededBusiness,
+} from '@handy-os/db/testing';
 import { TraceCollector, span, withTrace, type TraceSpan } from '@handy-os/telemetry';
 import {
   captureInspection,
@@ -68,6 +73,8 @@ import {
 } from '@handy-os/worker';
 import { PERSIST, DATA_DIR, benchPostgres, chatFile, persistentObjectStore, uploadsMap } from './persist';
 import { benchLocatePostcode } from './postcodes';
+import { benchHousehold, partiesOf, threadOf, type BenchWriter } from './household';
+import { buildHousehold } from '../conversations/household';
 import { loadEvalCredentials, redact } from '../v1/eval-evidence';
 import {
   IdleWatch,
@@ -202,6 +209,8 @@ const client: ModelClient = SCRIPTED
 type Saved = {
   business: { businessId: string; slug: string; businessPhone: string };
   customers: string[];
+  writers?: BenchWriter[];
+  households?: number;
   nextPhone: number;
   inbound: Inbound[];
   outbound: Sent[];
@@ -229,6 +238,8 @@ function saveChat(now = false) {
         businessPhone: business.businessPhone,
       },
       customers,
+      writers,
+      households,
       nextPhone,
       inbound,
       outbound,
@@ -515,13 +526,39 @@ const desk = startDeskLoop(
 const inbound: Inbound[] = kept?.inbound ?? [];
 let nextPhone = kept?.nextPhone ?? 701;
 const customers: string[] = kept?.customers ?? [];
-const newCustomer = () => {
+const takePhone = () => {
   if (nextPhone > 999) throw new Error('synthetic phone range exhausted');
-  const phone = `+447700900${String(nextPhone++).padStart(3, '0')}`;
+  return `+447700900${String(nextPhone++).padStart(3, '0')}`;
+};
+const newCustomer = () => {
+  const phone = takePhone();
   customers.push(phone);
   saveChat();
   return phone;
 };
+/** The landlord and tenants of each household the page made: numbers that write, beside the customers'. */
+const writers: BenchWriter[] = kept?.writers ?? [];
+let households = kept?.households ?? 0;
+const isWriter = (phone: string) => customers.includes(phone) || writers.some((w) => w.phone === phone);
+async function newHousehold() {
+  const { setup, writers: made } = benchHousehold(++households, takePhone);
+  // A kept database's record holds no party ids, and a household needs the seeded handyman's.
+  if (!('parties' in business)) throw new Error('a household is built on a freshly seeded database only');
+  // The playground's database is its own and in memory, so a household is built on it as it stands.
+  await buildHousehold(
+    {
+      db: database.db,
+      admin: database.admin,
+      business: business as SeededBusiness,
+      payments: fakePayments,
+      now: () => new Date(),
+    },
+    setup,
+  );
+  writers.push(...made);
+  saveChat();
+  return made;
+}
 if (!customers.length) newCustomer();
 const hex = (n: number) => randomBytes(n).toString('hex');
 async function customerSends(
@@ -676,7 +713,7 @@ const handleBench = async (request: Request): Promise<Response> => {
               ? { inspection: path.inspection, played: path.turns.map((t) => t.n) }
               : undefined;
           }
-          if (!customers.includes(source.phone)) return undefined;
+          if (!isWriter(source.phone)) return undefined;
           const inspection = inspections.get(source.phone);
           if (!inspection) return undefined;
           await captureInspection(inspection, database.db, business.businessId, trace);
@@ -686,8 +723,7 @@ const handleBench = async (request: Request): Promise<Response> => {
     if (p === '/__bench/state' || p === '/__bench/export') {
       // A page left open across a restart asks for a customer this database does not have: give it the latest.
       const asked = url.searchParams.get('phone');
-      const phone = asked && customers.includes(asked) ? asked : customers.at(-1)!;
-      const wa = `whatsapp:${phone}`;
+      const phone = asked && isWriter(asked) ? asked : customers.at(-1)!;
       const toHandyman = outbound.filter(
         (m) => m.to === `whatsapp:${HANDYMAN_PHONE}` || m.to === HANDYMAN_PHONE,
       );
@@ -707,14 +743,14 @@ const handleBench = async (request: Request): Promise<Response> => {
       return Response.json({
         businessPhone: business.businessPhone,
         customers,
+        parties: partiesOf(customers, writers, outbound),
         phone,
-        messages: [
-          ...inbound.filter((m) => m.phone === phone).map((m) => ({ ...m, from: 'customer' })),
-          ...outbound.filter((m) => m.to === wa || m.to === phone).map((m) => ({ ...m, from: 'handy' })),
-        ].sort((a, b) => a.at.localeCompare(b.at)),
+        messages: threadOf(phone, inbound, outbound),
         handyman: { phone: HANDYMAN_PHONE, messages: toHandyman },
         otherOutbound: outbound.filter(
-          (m) => !customers.some((c) => m.to.endsWith(c)) && !toHandyman.includes(m),
+          (m) =>
+            ![...customers, ...writers.map((w) => w.phone)].some((c) => m.to.endsWith(c)) &&
+            !toHandyman.includes(m),
         ),
         calls: voice.placed,
         spend: spend(),
@@ -735,6 +771,8 @@ const handleBench = async (request: Request): Promise<Response> => {
     }
     if (p === '/__bench/new-customer' && request.method === 'POST')
       return Response.json({ phone: newCustomer() });
+    if (p === '/__bench/new-household' && request.method === 'POST')
+      return Response.json({ writers: await newHousehold() });
     // What the customer attached, back to the chat page so it can show the photo or play the note.
     const upload = /^\/__bench\/media\/(ME[0-9a-f]{32})$/.exec(p);
     if (upload) {
@@ -754,8 +792,7 @@ const handleBench = async (request: Request): Promise<Response> => {
         body: string;
         media?: { base64: string; contentType: string };
       };
-      if (!customers.includes(input.phone))
-        return Response.json({ error: 'unknown bench customer' }, { status: 400 });
+      if (!isWriter(input.phone)) return Response.json({ error: 'unknown bench customer' }, { status: 400 });
       const attachment = input.media
         ? {
             bytes: new Uint8Array(Buffer.from(input.media.base64, 'base64')),
