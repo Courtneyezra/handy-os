@@ -24,7 +24,7 @@ import { randomUUID } from 'node:crypto';
 import { REMINDER_OPT_OUT_LINE_KIND } from '@handy-os/contracts';
 import type { Actor, Channel, ConsentScope, OutboundPurpose, StopLiftReason } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
-import { and, asc, desc, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, isNull, sql } from 'drizzle-orm';
 
 const { consents, conversations, events, partyIdentifiers, settings, turns } = schema;
 
@@ -309,9 +309,10 @@ export async function optOutBarring(
     channel?: Channel;
   } = {},
 ): Promise<OptOut | null> {
-  const live = await optOutsOfParty(scope, partyId);
-  const refusals = sender.passesReminderRefusal ? await reminderRefusalsOf(scope, partyId) : null;
-  return live.find((o) => !refusals?.has(o.consentId) && optOutCovers(o.scope, purpose, sender)) ?? null;
+  const live = sender.passesReminderRefusal
+    ? await optOutsExceptReminderRefusals(scope, partyId)
+    : await optOutsOfParty(scope, partyId);
+  return live.find((o) => optOutCovers(o.scope, purpose, sender)) ?? null;
 }
 
 // ---------------------------------------------------------------- the reminder opt-out offer
@@ -370,34 +371,40 @@ export async function recordReminderRefusal(
 
 /**
  * The party's live opt-outs other than a refusal of quote reminders. What a customer's invoice and
- * balance messages are held to: refusing quote reminders never stops a message about money owed.
+ * balance messages and the first quote check-in are held to: refusing quote reminders never stops
+ * them. The opt-outs and their refusal marks are read in one statement: read apart, a refusal
+ * committed between the two reads would show as an opt-out without its mark, a broad withdrawal
+ * that drops those messages.
  */
 export async function optOutsExceptReminderRefusals(
   scope: BusinessScope,
   partyId: string,
 ): Promise<OptOut[]> {
-  const refusals = await reminderRefusalsOf(scope, partyId);
-  return (await optOutsOfParty(scope, partyId)).filter((optOut) => !refusals.has(optOut.consentId));
-}
-
-/** The ids of the party's opt-outs that are only a refusal of quote reminders. */
-export async function reminderRefusalsOf(scope: BusinessScope, partyId: string): Promise<Set<string>> {
-  const live = await optOutsOfParty(scope, partyId);
-  if (!live.length) return new Set();
-  const marked = await scope.tx
-    .select({ id: events.subjectId })
-    .from(events)
+  return scope.tx
+    .select({
+      consentId: consents.id,
+      identifierId: consents.partyIdentifierId,
+      scope: consents.scope,
+      recordedAt: consents.recordedAt,
+    })
+    .from(consents)
+    .innerJoin(
+      partyIdentifiers,
+      and(
+        eq(partyIdentifiers.businessId, consents.businessId),
+        eq(partyIdentifiers.id, consents.partyIdentifierId),
+      ),
+    )
     .where(
       and(
-        eq(events.businessId, scope.businessId),
-        eq(events.type, 'reminder.refused'),
-        inArray(
-          events.subjectId,
-          live.map((o) => o.consentId),
-        ),
+        eq(consents.businessId, scope.businessId),
+        eq(partyIdentifiers.partyId, partyId),
+        eq(consents.kind, 'opt_out'),
+        isNull(consents.liftedAt),
+        sql`not exists (select 1 from ${events} where ${events.businessId} = ${consents.businessId} and ${events.type} = 'reminder.refused' and ${events.subjectId} = ${consents.id})`,
       ),
-    );
-  return new Set(marked.map((row) => row.id));
+    )
+    .orderBy(asc(consents.recordedAt), asc(consents.id));
 }
 
 // ---------------------------------------------------------------- marketing consent

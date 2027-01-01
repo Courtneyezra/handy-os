@@ -42,9 +42,9 @@ import {
   addressesOfParty,
   hasMarketingConsent,
   marketingNeedsConsent,
+  optOutsExceptReminderRefusals,
   optOutsOfParty,
   reminderOptOutOffered,
-  reminderRefusalsOf,
 } from '@handy-os/identity';
 import {
   BEFORE_BOOKING,
@@ -219,10 +219,11 @@ async function mayStillSend(
   { step, anchorTurnId }: Pick<QueueWork<'quote.follow_up'>['payload'], 'step' | 'anchorTurnId'>,
 ): Promise<boolean> {
   if (step === 'second' && !(await loadSecondFollowUpEnabled(scope))) return false;
-  const refusals = step === 'first' ? await reminderRefusalsOf(scope, partyId) : new Set<string>();
-  const stops = (await optOutsOfParty(scope, partyId)).filter(
-    (optOut) => optOut.scope !== 'call' && !refusals.has(optOut.consentId),
-  );
+  const stops = (
+    step === 'first'
+      ? await optOutsExceptReminderRefusals(scope, partyId)
+      : await optOutsOfParty(scope, partyId)
+  ).filter((optOut) => optOut.scope !== 'call');
   if (stops.length) return false;
   if (step === 'first') return true;
   const [quoteSent] = await scope.tx
