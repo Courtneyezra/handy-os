@@ -622,9 +622,14 @@ describe('a routing table that does not answer', () => {
 });
 
 describe('a routing table that is not ours', () => {
-  afterEach(() => vi.unstubAllEnvs());
+  afterEach(async () => {
+    vi.unstubAllEnvs();
+    await inFirst((scope) => setAllocationSetting(scope, 'allocation.strategy', 'as_built', FIXTURE));
+  });
 
   it('is never asked, and the offer and the dates go ahead on the estimate', async () => {
+    // As built asks no table at all, so only a packer strategy reaches the check on whose table it is.
+    await inFirst((scope) => setAllocationSetting(scope, 'allocation.strategy', 'full_days', FIXTURE));
     vi.stubEnv('HANDY_OSRM_URL', 'https://osrm.handy.example');
     const fetch = vi.spyOn(globalThis, 'fetch');
     const skill = newSkill();
