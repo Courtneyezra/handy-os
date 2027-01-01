@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_COMMERCIAL_POLICY,
-  DEFAULT_PAY_TIERS,
   DEFAULT_PRICE_FACTORS,
   NO_FACTOR_INPUTS,
   NO_PRICE_FACTORS,
@@ -279,95 +278,6 @@ describe('commercial composition with the neutral date and extras comparator', (
     expect(() =>
       assertAcceptedCommercialEnvelope(pricing, ['small'], 10200, 'pick_a_day', 'new_day_far'),
     ).not.toThrow();
-    // A lone-visit charge is a fixed charge the neutral price carries too: a £60 empty-day band on the
-    // £72 job is not experimental movement, though it is £30 over the standard £30 band. Only movement
-    // beyond it uses the caps.
-    expect(() =>
-      assertAcceptedCommercialEnvelope(pricing, ['small'], 13200, 'pick_a_day', 'new_day_far'),
-    ).toThrow('combined envelope');
-    expect(() =>
-      assertAcceptedCommercialEnvelope(pricing, ['small'], 13200, 'pick_a_day', 'new_day_far', {
-        visit: { payPence: 0, floorPence: 6000, vatRateBps: 0 },
-        lifted: true,
-        weekend: false,
-        evening: false,
-        visits: 1,
-      }),
-    ).not.toThrow();
-    expect(() =>
-      assertAcceptedCommercialEnvelope(pricing, ['small'], 14200, 'pick_a_day', 'new_day_far', {
-        visit: { payPence: 0, floorPence: 6000, vatRateBps: 0 },
-        lifted: true,
-        weekend: false,
-        evening: false,
-        visits: 1,
-      }),
-    ).toThrow('combined envelope');
-    // Intent: the captain's findings on HAO-1911, "treats price-dependent pay tiers correctly": under pay tiers the
-    // neutral price's own pay (a £60 specialist visit minimum) already covers a £60 floor, so the neutral date
-    // carries no lift and £132 is no longer a fixed charge both sides share.
-    expect(() =>
-      assertAcceptedCommercialEnvelope(
-        { ...pricing, payTiers: DEFAULT_PAY_TIERS },
-        ['small'],
-        13200,
-        'pick_a_day',
-        'new_day_far',
-        {
-          visit: { payPence: 0, floorPence: 6000, vatRateBps: 0 },
-          lifted: true,
-          weekend: false,
-          evening: false,
-          visits: 1,
-        },
-      ),
-    ).toThrow('combined envelope');
-    // Intent: the captain's findings on HAO-1911, "the neutral comparison uses the same pay inputs as the treatment
-    // side": ten hours of time beyond the lines' minutes lifts the neutral pay under tiers too, so the neutral floor
-    // band a £200 floor needed without it is no longer there and the same £200 date is outside the envelope.
-    const tiered = (allowanceMinutes?: Record<string, number>) => () =>
-      assertAcceptedCommercialEnvelope(
-        { ...pricing, payTiers: DEFAULT_PAY_TIERS },
-        ['small'],
-        20000,
-        'pick_a_day',
-        'new_day_far',
-        {
-          visit: {
-            payPence: 0,
-            floorPence: 20000,
-            vatRateBps: 0,
-            ...(allowanceMinutes ? { allowanceMinutes } : {}),
-          },
-          lifted: true,
-          weekend: false,
-          evening: false,
-          visits: 1,
-        },
-      );
-    expect(tiered()).not.toThrow();
-    expect(tiered({ small: 600 })).toThrow('combined envelope');
-    // The floor lifts the treatment's band, never the neutral price's time extras: a weekend's £20 inside
-    // a £35 floor band still counts in full, so a £50 weekend date priced at the neutral figure moves
-    // nothing, and the same £50 over a floor band with no extras is £15 of movement.
-    expect(() =>
-      assertAcceptedCommercialEnvelope(pricing, ['small'], 12200, 'pick_a_day', 'new_day_far', {
-        visit: { payPence: 0, floorPence: 3500, vatRateBps: 0 },
-        lifted: true,
-        weekend: true,
-        evening: false,
-        visits: 1,
-      }),
-    ).not.toThrow();
-    expect(() =>
-      assertAcceptedCommercialEnvelope(pricing, ['small'], 12200, 'pick_a_day', 'new_day_far', {
-        visit: { payPence: 0, floorPence: 3500, vatRateBps: 0 },
-        lifted: true,
-        weekend: false,
-        evening: false,
-        visits: 1,
-      }),
-    ).toThrow('combined envelope');
     const extras = {
       factorBasis: { ...basis, inputs: { ...basis.inputs, commercial: { ...snap, demand: null } } },
     };

@@ -1,16 +1,16 @@
 /**
  * The lone-visit charge (HAO-876 Part 2, switched off): a Pick a Day date the handyman has no other
- * work on is priced so that his work pay (`labourPayOf`, the one reckoning agreed pay also uses) and
+ * work on is priced so that his labour pay (`labourPayOf`, the one reckoning agreed pay also uses) and
  * the day's band, net of the VAT inside it, reach a floor. The shortfall is a fixed charge in the
- * day's band, stored with the date, so a customer who saw a price keeps it. Proved by
- * `lone-visit.test.ts`.
+ * day's band, stored with the date, so a customer who saw a price keeps it. A commercially composed
+ * quote is never lifted. Proved by `lone-visit.test.ts`.
  */
 import { and, eq, inArray } from 'drizzle-orm';
 import type { Actor } from '@handy-os/contracts';
 import { ALLOCATION_STRATEGIES, DEFAULT_ALLOCATION_STRATEGY } from '@handy-os/domain';
 import { schema, writeSetting, type BusinessScope } from '@handy-os/db';
-import type { FlexDays, LoneVisit } from './flex-options';
-import { labourPayOf, workPayOfVersion, type WorkPayLine } from './pay';
+import { isCommercialPricing, type FlexDays, type LoneVisit } from './flex-options';
+import { workPayOfVersion } from './pay';
 import type { QuoteVersionView } from './quotes';
 
 export const LONE_VISIT_SETTING_KEYS = {
@@ -76,57 +76,27 @@ export async function setLoneVisitSetting(
 }
 
 /** The VAT rate the band is charged at: the highest of the lines the customer keeps, as checkout reads it. */
-/** The time each line carries beyond its minutes, the same on a neutral price: only lines that carry some. */
-const allowanceOf = (
-  lines: ReadonlyArray<{ lineKey: string; allowanceMinutes?: number }>,
-): Pick<LoneVisit, 'allowanceMinutes'> => {
-  const kept = lines.filter((line) => (line.allowanceMinutes ?? 0) > 0);
-  return kept.length
-    ? { allowanceMinutes: Object.fromEntries(kept.map((line) => [line.lineKey, line.allowanceMinutes!])) }
-    : {};
-};
-
 const bandVatRateBps = (lines: ReadonlyArray<{ vatRateBps: number }>): number =>
   Math.max(0, ...lines.map((line) => line.vatRateBps));
 
 /**
- * What a visit alone must pay for a draft's work: `lines` are the lines the customer keeps, reckoned
- * by the pricing record's own rule. Undefined while the charge is off.
- */
-export async function loneVisitForDraft(
-  scope: BusinessScope,
-  pricing: unknown,
-  sharePercent: number,
-  lines: ReadonlyArray<WorkPayLine>,
-): Promise<LoneVisit | undefined> {
-  const settings = await readLoneVisitSettings(scope);
-  if (!settings.charge) return undefined;
-  return {
-    payPence: labourPayOf(pricing, sharePercent, lines),
-    floorPence: settings.floorPence,
-    vatRateBps: bandVatRateBps(lines),
-    ...allowanceOf(lines),
-  };
-}
-
-/**
- * The same for a stored version. Its work pay is the one agreed pay reads, without the version's
- * stored band (the band being priced is what the floor sets). Undefined while the charge is off or
- * the version names no pay rule.
+ * What a visit alone must pay for a stored version's work. Its work pay is the one agreed pay reads,
+ * without the version's stored band (the band being priced is what the floor sets). Undefined while the
+ * charge is off, the version names no pay rule, or its price is composed commercially: its date prices
+ * are checked against a neutral tariff that carries no lift.
  */
 export async function loneVisitForVersion(
   scope: BusinessScope,
   version: QuoteVersionView,
 ): Promise<LoneVisit | undefined> {
   const settings = await readLoneVisitSettings(scope);
-  if (!settings.charge) return undefined;
+  if (!settings.charge || isCommercialPricing(version.pricing)) return undefined;
   const work = workPayOfVersion(version);
   if (!work) return undefined;
   return {
-    payPence: work.labourPence + work.giftPence,
+    payPence: work.labourPence,
     floorPence: settings.floorPence,
     vatRateBps: bandVatRateBps(version.lines.filter((line) => line.status !== 'declined')),
-    ...allowanceOf(version.lines.filter((line) => line.status !== 'declined')),
   };
 }
 

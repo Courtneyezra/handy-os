@@ -59,6 +59,7 @@ import {
   isServiceOptionLine,
   priceServiceOptions,
   daytimeOnly,
+  flexOptionsOf,
   priorityPlaces,
   priorityReachEnds,
   tierDays,
@@ -618,8 +619,14 @@ export async function tiersOnPage(
       string,
       { totals: typeof totals; stepPence: number; work: Awaited<ReturnType<typeof chargeFor>> }
     >();
+    // A lone date goes through the gift check whatever its band, a £0 one included; the public day carries no marker.
+    const loneDates = new Set(
+      flexOptionsOf(version.flexOptions)
+        ?.tiers.find((option) => option.tier === 'pick_a_day')
+        ?.days.flatMap((d) => (d.band?.loneDate ? [d.date] : [])),
+    );
     for (const day of days) {
-      if (rule.tier !== 'pick_a_day' || !day.band?.pence) {
+      if (rule.tier !== 'pick_a_day' || (!day.band?.pence && !loneDates.has(day.day))) {
         pricedDays.push({ ...day, totalPence: totals.totalPence });
         continue;
       }

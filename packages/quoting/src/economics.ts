@@ -527,12 +527,11 @@ export async function prepareEconomics(
   options: FlexOptions | null,
   requestedTerms: PaymentTerms,
   fresh: boolean,
-  shown: ReadonlySet<string> = new Set(),
 ): Promise<PreparedEconomics> {
   return span('guards', 'quoting.contribution', (trace) => {
     let checks = 0;
     let failed = 0;
-    const prepared = preparedChecks(context, lines, options, requestedTerms, fresh, shown, (basis) => {
+    const prepared = preparedChecks(context, lines, options, requestedTerms, fresh, (basis) => {
       checks += 1;
       if (!basis.passed) failed += 1;
     });
@@ -563,31 +562,19 @@ function preparedChecks(
   options: FlexOptions | null,
   requestedTerms: PaymentTerms,
   fresh: boolean,
-  shown: ReadonlySet<string>,
   onCheck: (basis: ContributionBasis) => void,
 ): PreparedEconomics {
   let terms = { ...requestedTerms };
   const discountLimits: PreparedEconomics['discountLimits'] = [];
-  const at = (
-    total: number,
-    option: PaymentOption,
-    routePence = 0,
-    basis: 'labour' | 'total' = 'labour',
-    report = true,
-  ) => {
-    // Until a checkout is paid, a route band or gift left on the price record by a cancelled or abandoned one is
-    // no commitment: every check here, pruning and final alike, costs the offer on its own band.
-    const result = contributionBasis(
-      context.paidInvoice ? context : { ...context, committedRoutePayPence: 0, committedGiftPayPence: 0 },
-      {
-        costLines: lines,
-        chargedLines: chargedAtTotal(economicsLinesAtTotal(lines, total, basis), total + routePence),
-        terms,
-        paymentOption: option,
-        routePayPence: routePayForEconomics(lines, routePence),
-      },
-    );
-    if (report) onCheck(result);
+  const at = (total: number, option: PaymentOption, routePence = 0, basis: 'labour' | 'total' = 'labour') => {
+    const result = contributionBasis(context, {
+      costLines: lines,
+      chargedLines: chargedAtTotal(economicsLinesAtTotal(lines, total, basis), total + routePence),
+      terms,
+      paymentOption: option,
+      routePayPence: routePayForEconomics(lines, routePence),
+    });
+    onCheck(result);
     return result;
   };
   const total = lines.reduce(
@@ -607,29 +594,6 @@ function preparedChecks(
   }
   const outcomes: ContributionBasis[] = [base, at(total, 'pay_in_full')];
   for (const tier of options?.tiers ?? []) {
-    // A day the lone-visit charge lifted that would break the contribution floor is left off, never
-    // offered without the charge, and a new checkout cannot book it. Other days fail the quote as before.
-    const offered = tier.days.filter(
-      (day) =>
-        !day.band?.lonePence ||
-        (['deposit_then_balance', 'pay_in_full'] as const).every(
-          (option) =>
-            at(tier.totalPence, option, day.band!.pence, tier.discountBasis ?? 'total', false).passed,
-        ),
-    );
-    // A date left off that was never shown loses its lifted band, so a refresh prices it again under the settings of
-    // the day; one already shown keeps the band it was shown at, as the record of that price. The tier stays banded,
-    // so no date is ever offered again at no charge.
-    if (offered.length < tier.days.length) {
-      for (const day of tier.days) {
-        if (offered.includes(day)) continue;
-        if (shown.has(day.date)) continue;
-        if (tier.pricedBands?.[day.date]?.lonePence) delete tier.pricedBands[day.date];
-        if (tier.pricedHandymen) delete tier.pricedHandymen[day.date];
-      }
-      tier.routed = true;
-    }
-    tier.days = offered;
     const bands = tier.routeBands
       ? [...new Set([0, ...tier.days.flatMap((day) => (day.band ? [day.band.pence] : []))])]
       : [0];

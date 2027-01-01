@@ -14,11 +14,19 @@ import {
   type SeededBusiness,
   type TestDatabase,
 } from '@handy-os/db/testing';
+import {
+  DEFAULT_COMMERCIAL_POLICY,
+  NO_FACTOR_INPUTS,
+  NO_PRICE_FACTORS,
+  priceFactorBasis,
+  type PriceCard,
+} from '@handy-os/domain';
 import { setTypedDay } from '@handy-os/scheduling';
 import { and, eq } from 'drizzle-orm';
 import {
   bandedDays,
   flexOptionsOf,
+  isCommercialPricing,
   pricedBands,
   routeBanded,
   routeBandFor,
@@ -30,7 +38,6 @@ import { dateRouteChosenOf, dateRoutePayPence, payOf, workPayOfVersion } from '.
 import {
   decideQuoteLines,
   draftAgentQuote,
-  approveOrEditQuote,
   QuoteLinesFixedError,
   recordDateRouteChoice,
   renewQuoteFlexDays,
@@ -41,9 +48,8 @@ import {
   LoneVisitSettingError,
   setLoneVisitSetting,
 } from './lone-visit';
-import { DEFAULT_FLEX_CONFIG } from './quote-agent-settings';
+import { DEFAULT_FLEX_CONFIG, DEFAULT_PRICE_CARD } from './quote-agent-settings';
 import { loadQuoteVersion } from './quotes';
-import { DEFAULT_COST_ASSUMPTIONS, setCostAssumptions } from './economics';
 
 const TEST = systemActor('test');
 const BANDS = DEFAULT_FLEX_CONFIG.tiers.find((t) => t.tier === 'pick_a_day')!.routeBands!;
@@ -418,30 +424,36 @@ describe('the lone-visit charge on a stored quote', () => {
     await set(LONE_VISIT_SETTING_KEYS.floorPence, DEFAULT_LONE_VISIT_FLOOR_PENCE);
   });
 
+  // Each of these prices an empty day by a renewal: a draft is written as main writes it, with no lift.
+  const renewedWith = async (pick: FlexDay[]) => {
+    const { versionId } = await drafted({ pick_a_day: [day(DAYS[0]!, 2, 4)] });
+    expect(await renew(versionId, [day(DAYS[0]!, 2, 4), ...pick])).toBe(true);
+    return versionId;
+  };
+
   it('charges nothing extra while it is off', async () => {
     await switchTo(false);
-    const { versionId } = await drafted({ pick_a_day: [day(DAYS[2]!, 0, 12)] });
+    const versionId = await renewedWith([day(DAYS[2]!, 0, 12)]);
     expect(await bandOf(versionId, DAYS[2]!)).toEqual({ kind: 'new_day', pence: 2000 });
   });
 
   it('charges nothing while the packer is off, whatever the switch says', async () => {
     await switchTo(true);
     await packerIs('as_built');
-    const { versionId } = await drafted({ pick_a_day: [day(DAYS[2]!, 0, 12)] });
+    const versionId = await renewedWith([day(DAYS[2]!, 0, 12)]);
     expect(await bandOf(versionId, DAYS[2]!)).toEqual({ kind: 'new_day', pence: 2000 });
   });
 
   it('lifts an empty day so his pay for the work and the band net of VAT reach £75, and leaves worked days alone', async () => {
     await switchTo(true);
     await packerIs('full_days');
-    const { versionId } = await drafted({
-      pick_a_day: [day(DAYS[0]!, 2, 4), day(DAYS[1]!, 1, 18), day(DAYS[2]!, 0, 12)],
-    });
+    const versionId = await renewedWith([day(DAYS[1]!, 1, 18), day(DAYS[2]!, 0, 12)]);
     expect(await bandOf(versionId, DAYS[0]!)).toEqual({ kind: 'nearby', pence: 0 });
     expect(await bandOf(versionId, DAYS[1]!)).toEqual({ kind: 'worked', pence: 1000 });
     const lone = (await bandOf(versionId, DAYS[2]!))!;
     expect(lone.kind).toBe('new_day');
     expect(lone.lonePence).toBeGreaterThan(0);
+    expect(lone.loneDate).toEqual({ weekend: false, evening: false, visits: 1 });
     // What he is owed once the customer books that day: the pay sign-off reads.
     const booked = await book(versionId, DAYS[2]!, lone.pence);
     const work = workPayOfVersion(booked)!;
@@ -458,92 +470,46 @@ describe('the lone-visit charge on a stored quote', () => {
     expect((await bandOf(versionId, DAYS[3]!))?.lonePence).toBeGreaterThan(0);
   });
 
-  // Intent: HAO-1908 Part pick-a-day-charge, acceptance 6: a charged day under the contribution floor is
-  // left off and the refresh still writes the others.
-  it('leaves off an empty day whose charge breaks the contribution floor, and the refresh does not fail', async () => {
-    await switchTo(false);
+  // Intent: HAO-2056 Part 1, acceptance 6: a commercially composed quote carries no lift and no lone mark until the
+  // neutral price check can compare one.
+  it('lifts nothing on a commercially composed quote', async () => {
+    await switchTo(true);
     await packerIs('full_days');
     const { versionId } = await drafted({ pick_a_day: [day(DAYS[0]!, 2, 4)] });
-    await switchTo(true);
-    await withBusiness(t.db, business, (scope) =>
-      setLoneVisitSetting(scope, LONE_VISIT_SETTING_KEYS.floorPence, 50_000, TEST),
+    const stored = await load(versionId);
+    const basis = priceFactorBasis(
+      [{ key: 'tap', category: 'plumbing_minor', minutes: 60, materials: [], categoryMinimumPence: null }],
+      { ...DEFAULT_PRICE_CARD, version: 1 } as PriceCard,
+      {
+        ...NO_PRICE_FACTORS,
+        commercial: { ...DEFAULT_COMMERCIAL_POLICY, enabled: true, startedAt: '2026-10-01T00:00:00Z' },
+      },
+      {
+        ...NO_FACTOR_INPUTS,
+        commercial: {
+          version: 1,
+          profile: 'stretch',
+          cohort: 'treatment',
+          capturedAt: '2026-11-04T09:00:00Z',
+          projection: { bundle: null, portfolio: null },
+          demand: null,
+          comparison: {
+            treatment: { viewed: 100, paid: 40 },
+            control: { viewed: 20, paid: 8 },
+            maturedDays: 21,
+          },
+          serviceOptions: [],
+        },
+      },
     );
-    try {
-      expect(await renew(versionId, [day(DAYS[0]!, 2, 4), day(DAYS[3]!, 0, 12)])).toBe(true);
-      const offered = (await pickADay(versionId)).days.map((d) => d.date);
-      expect(offered).toContain(DAYS[0]!);
-      expect(offered).not.toContain(DAYS[3]!);
-      // The pruned day is priced by no band, and the day beside it books and pays as it was priced: no charge,
-      // and his work pay stays under the floor.
-      const pick = await pickADay(versionId);
-      expect(routeBandFor(pick, DAYS[3]!)).toBe('unpriced');
-      const worked = (await bandOf(versionId, DAYS[0]!))!;
-      const booked = await book(versionId, DAYS[0]!, worked.pence);
-      const work = workPayOfVersion(booked)!;
-      expect(dateRouteChosenOf(booked.pricing)!.lonePence).toBeUndefined();
-      expect(work.labourPence + dateRoutePayPence(booked.pricing) + work.giftPence).toBeLessThan(50_000);
-    } finally {
-      await withBusiness(t.db, business, (scope) =>
-        setLoneVisitSetting(scope, LONE_VISIT_SETTING_KEYS.floorPence, DEFAULT_LONE_VISIT_FLOOR_PENCE, TEST),
-      );
-    }
-  });
-
-  // Intent: the engineering call on HAO-1911, "rejecting a first offer must not lock its unseen rate": a charged day
-  // left off was never shown, so the tier stays banded (no date goes out at no charge) but keeps no band for it, and a
-  // later refresh prices it again.
-  it('keeps a tier banded when every charged day is left off, and prices the day afresh on the next refresh', async () => {
-    await switchTo(true);
-    await packerIs('full_days');
-    await withBusiness(t.db, business, (scope) =>
-      setLoneVisitSetting(scope, LONE_VISIT_SETTING_KEYS.floorPence, 50_000, TEST),
-    );
-    let versionId: string;
-    try {
-      ({ versionId } = await drafted({ pick_a_day: [day(DAYS[3]!, 0, 12)] }));
-      const left = await pickADay(versionId);
-      expect(left.days).toEqual([]);
-      expect(routeBanded(left)).toBe(true);
-      expect(left.pricedBands?.[DAYS[3]!]).toBeUndefined();
-    } finally {
-      await withBusiness(t.db, business, (scope) =>
-        setLoneVisitSetting(scope, LONE_VISIT_SETTING_KEYS.floorPence, DEFAULT_LONE_VISIT_FLOOR_PENCE, TEST),
-      );
-    }
-    expect(await renew(versionId, [day(DAYS[3]!, 0, 12)])).toBe(true);
-    const band = (await bandOf(versionId, DAYS[3]!))!;
-    expect(band.lonePence).toBeGreaterThan(0);
-    expect(band.loneFloorPence).toBeLessThan(10_000);
-  });
-
-  // Intent: the engineering call on HAO-1911, "a pruned date keeps its shown history in the inherited-version
-  // writer": an edit that carries a shown lone date off the offer (its lift now breaks the floor) keeps the band it
-  // was shown at on record, and the tier stays banded.
-  it('keeps the band of a shown lone date the edited version no longer offers', async () => {
-    await switchTo(true);
-    await packerIs('full_days');
-    const { versionId } = await drafted({ pick_a_day: [day(DAYS[3]!, 0, 12)] });
-    const shown = (await pickADay(versionId)).pricedBands![DAYS[3]!]!;
-    expect(shown.lonePence).toBeGreaterThan(0);
-    await withBusiness(t.db, business, (scope) =>
-      setCostAssumptions(scope, { ...DEFAULT_COST_ASSUMPTIONS, reserveBps: 1500 }, TEST),
-    );
-    try {
-      const edited = await approveOrEditQuote(t.db, business, {
-        versionId,
-        byPartyId: business.parties.operator,
-        edit: { lines: [{ lineKey: 'tap', minutes: 75, materials: [] }] },
-      });
-      const next = flexOptionsOf((await load(edited.versionId)).flexOptions)!.tiers.find(
-        (o) => o.tier === 'pick_a_day',
-      )!;
-      expect(next.days.map((d) => d.date)).not.toContain(DAYS[3]!);
-      expect(next.pricedBands![DAYS[3]!]).toEqual(shown);
-      expect(routeBanded(next)).toBe(true);
-    } finally {
-      await withBusiness(t.db, business, (scope) =>
-        setCostAssumptions(scope, DEFAULT_COST_ASSUMPTIONS, TEST),
-      );
-    }
+    expect(isCommercialPricing({ factorBasis: basis })).toBe(true);
+    await t.admin('SET session_replication_role = replica');
+    await t.admin('update quote_versions set pricing = $1::jsonb where id = $2', [
+      JSON.stringify({ ...(stored.pricing as object), factorBasis: basis }),
+      versionId,
+    ]);
+    await t.admin('SET session_replication_role = origin');
+    expect(await renew(versionId, [day(DAYS[0]!, 2, 4), day(DAYS[2]!, 0, 12)])).toBe(true);
+    expect(await bandOf(versionId, DAYS[2]!)).toEqual({ kind: 'new_day', pence: 2000 });
   });
 });

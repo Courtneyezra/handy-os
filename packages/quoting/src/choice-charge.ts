@@ -13,7 +13,6 @@ import {
   flexConfigForPricing,
   flexOptionsOf,
   keptTierPrice,
-  loneEnvelopeOf,
   routeBanded,
   routeBandFor,
   type FlexOption,
@@ -140,7 +139,6 @@ export async function chargeQuoteChoice(
     sumPence(charged.lines.map((line) => line.grossPence)),
     tier,
     band && band !== 'unpriced' ? band.kind : undefined,
-    loneEnvelopeOf(band),
   );
   // Fast-track: on Handy's instant price it is its own line on the work, after the envelope is
   // checked on the work alone.

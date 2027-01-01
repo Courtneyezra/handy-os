@@ -230,7 +230,7 @@ import {
   type FlexDays,
   type FlexOptions,
 } from './flex-options';
-import { loneVisitForDraft, loneVisitForVersion, withLoneVisit } from './lone-visit';
+import { loneVisitForVersion, withLoneVisit } from './lone-visit';
 import {
   loadEmergencyRate,
   loadEveningFeePence,
@@ -639,8 +639,7 @@ async function writeQuoteFlexDays(
           days,
           'labour',
         );
-    const shown = new Set(Object.keys(held?.tiers.find((t) => t.tier === 'pick_a_day')?.pricedBands ?? {}));
-    const economics = await checkStoredEconomics(scope, version, options, !stored, undefined, shown);
+    const economics = await checkStoredEconomics(scope, version, options, !stored);
     if (mode === 'renew' && JSON.stringify(options) === JSON.stringify(stored)) return false;
     await scope.tx
       .update(quoteVersions)
@@ -823,10 +822,8 @@ async function checkStoredEconomics(
   options = flexOptionsOf(version.flexOptions),
   fresh = false,
   finalShare?: number,
-  /** Dates a customer may already have seen priced: the contribution check never leaves one of them off. */
-  shown?: ReadonlySet<string>,
 ) {
-  const economics = await checkCountedEconomics(scope, version, options, fresh, finalShare, shown);
+  const economics = await checkCountedEconomics(scope, version, options, fresh, finalShare);
   const failed = await failedPick(scope, { ...version, flexOptions: options }, finalShare);
   if (failed) {
     if (!economics.grandfathered) throw failed;
@@ -866,7 +863,6 @@ async function checkCountedEconomics(
   options: FlexOptions | null,
   fresh: boolean,
   finalShare?: number,
-  shown?: ReadonlySet<string>,
 ) {
   const { settings } = await loadPricingSettings(scope);
   const pricing = version.pricing as Record<string, unknown>;
@@ -895,7 +891,6 @@ async function checkCountedEconomics(
     options,
     await quotePaymentTerms(scope, pricing),
     fresh,
-    shown,
   );
   const failed = economics.outcomes.find((basis) => !basis.passed);
   economics.grandfathered = grandfathered;
@@ -1070,64 +1065,16 @@ async function writeVersion(scope: BusinessScope, v: VersionToWrite): Promise<vo
       payload: { versionId: v.id },
       dedupeKey: `quote.refresh_flex:${v.id}`,
     });
-  const keptLines = v.lines.filter(
-    ({ facts }) =>
-      !v.preservedLines?.some((old) => old.lineKey === facts.lineKey && old.status === 'declined'),
-  );
-  const vatRateOf = (lineKey: string) =>
-    v.preservedLines?.find((line) => line.lineKey === lineKey)?.vatRateBps ?? v.vatRateBps;
-  const economicLines = keptLines.map(({ priced, facts }): EconomicsLine => ({
-    category: priced.category,
-    minutes: facts.minutes,
-    allowanceMinutes: facts.allowanceMinutes,
-    labourPence: priced.guardedPricePence,
-    materialsPence: priced.materialsWithMarginPence,
-    adjustmentPence: priced.adjustmentPence,
-    materials: priced.materials,
-    flags: facts.flags,
-    vatRateBps: vatRateOf(facts.lineKey),
-  }));
-  const lone = await loneVisitForDraft(
-    scope,
-    v.pricing,
-    v.handymanLabourSharePercent ?? settings.handymanLabourSharePercent,
-    keptLines.map(({ priced, facts }) => ({
-      lineKey: facts.lineKey,
-      category: priced.category,
-      labourPence: priced.guardedPricePence,
-      vatRateBps: vatRateOf(facts.lineKey),
-      minutes: facts.minutes,
-      allowanceMinutes: facts.allowanceMinutes,
-    })),
-  );
-  const loneDays = flexDays ? withLoneVisit(flexDays, lone) : flexDays;
   const tiers = flexConfigForPricing(await loadFlexConfig(scope), v.pricing);
   let flexOptions = flexDays
     ? flexOptionsFor(
         tiers.config,
         totals,
         settings.depositPercent,
-        loneDays!,
+        flexDays,
         flexDiscountBasisOf(base?.flexOptions),
       )
     : null;
-  // The prices the base already priced stay on record beside the days it still offers: a date left off the offer keeps
-  // the band it was shown at, and a banded tier stays banded with no day on offer.
-  const priorTiers = flexOptionsOf(base?.flexOptions)?.tiers;
-  if (flexOptions && priorTiers)
-    flexOptions = {
-      ...flexOptions,
-      tiers: flexOptions.tiers.map((next) => {
-        const was = priorTiers.find((old) => old.tier === next.tier);
-        if (!was?.routeBands || !next.routeBands) return next;
-        return {
-          ...next,
-          ...(was.routed ? { routed: true as const } : {}),
-          pricedBands: pricedBands(was.pricedBands, next.days),
-          ...pricedHandymenFor(was.pricedHandymen, next.days),
-        };
-      }),
-    };
   if (grandfathered && base?.flexOptions && flexOptions) {
     const frozen = flexOptionsOf(base.flexOptions);
     if (frozen)
@@ -1145,7 +1092,7 @@ async function writeVersion(scope: BusinessScope, v: VersionToWrite): Promise<vo
       flexOptions,
       await loadFlexConfig(scope),
       settings.depositPercent,
-      loneDays ?? {},
+      flexDays ?? {},
     );
   const basis = PricingRecord.parse(v.pricing).factorBasis as PriceFactorBasis | undefined;
   const orderedPricing = basis
@@ -1154,6 +1101,25 @@ async function writeVersion(scope: BusinessScope, v: VersionToWrite): Promise<vo
         lineOrder: v.lines.map((line) => line.facts.lineKey),
       })
     : v.pricing;
+  const economicLines = v.lines
+    .map(({ priced, facts }): EconomicsLine => ({
+      category: priced.category,
+      minutes: facts.minutes,
+      allowanceMinutes: facts.allowanceMinutes,
+      labourPence: priced.guardedPricePence,
+      materialsPence: priced.materialsWithMarginPence,
+      adjustmentPence: priced.adjustmentPence,
+      materials: priced.materials,
+      flags: facts.flags,
+      vatRateBps:
+        v.preservedLines?.find((line) => line.lineKey === facts.lineKey)?.vatRateBps ?? v.vatRateBps,
+    }))
+    .filter(
+      (_, i) =>
+        !v.preservedLines?.some(
+          (old) => old.lineKey === v.lines[i]!.facts.lineKey && old.status === 'declined',
+        ),
+    );
   let economics: PreparedEconomics | null = null;
   try {
     const context = await loadEconomicsContext(

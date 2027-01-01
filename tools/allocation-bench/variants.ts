@@ -17,11 +17,6 @@ export const VARIANTS: readonly Variant[] = [
     name: strategy,
     settings: { 'allocation.strategy': strategy },
   })),
-  // Against `full_days` with the charge off, so the two differ in the switch alone.
-  {
-    name: 'full_days_lone_charge',
-    settings: { 'allocation.strategy': 'full_days', 'routing.lone_visit_charge': true },
-  },
 ];
 
 /** `name:key=value,key=value`, each value JSON, for comparing any founder setting by hand. */

@@ -2098,8 +2098,6 @@ async function startCheckout(
     {
       paymentOption: request.paymentOption,
       commitment: inProgress?.payUrl && inProgress.expiresAt > now ? inProgress : null,
-      // A lifted lone date is judged on today's costs, never grandfathered from a record shown earlier.
-      ...(choice.charged.lonePence ? { strict: true } : {}),
       // The evening fee goes on to the handyman as a route band does, so the floor counts it as pay.
       routeBandPence: choice.charged.routeBandPence + (choice.charged.eveningPence ?? 0),
       gift,
