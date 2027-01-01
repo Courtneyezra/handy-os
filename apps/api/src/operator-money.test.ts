@@ -697,7 +697,7 @@ describe('job-cancel', () => {
               rehearsed = false;
               // Ben cancels the job on the desk between the program's rehearsal and its cancel.
               await withBusiness(target, seeded.first, async (scope) => {
-                const principal = await loadPrincipal(scope, admin());
+                const principal = (await loadPrincipal(scope, admin()))!;
                 await cancelJob(scope, { jobId: job.jobId, by: principal }, at);
               });
             }
