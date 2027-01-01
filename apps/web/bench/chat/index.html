@@ -192,6 +192,17 @@
         color: var(--ink);
         max-height: 120px;
       }
+      /* The playground page is served with these already hidden, before its script runs. */
+      html[data-playground] #form,
+      html[data-playground] .tools,
+      html[data-playground] #reload,
+      html[data-playground] [data-pane='desk'],
+      html[data-playground] [data-pane='review'] {
+        display: none !important;
+      }
+      [hidden] {
+        display: none !important;
+      }
       .tools {
         display: flex;
         gap: 6px;
