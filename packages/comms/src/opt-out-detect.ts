@@ -14,11 +14,9 @@ export function detectOptOut(text: string | null | undefined): OptOutMatch | nul
 
 /**
  * A refusal of quote reminders ("NO REMINDERS", "No quote reminders", "please don't send me any more
- * reminders", "stop the reminders"), the answer to the line offered when we took the number (HAO-1956).
- * It is a marketing-only opt-out apart from `detectOptOut`'s stop. It is read a sentence or line at a
- * time, so "Don't stop sending reminders" and "thanks for the reminder" refuse nothing. An email's
- * subject is read with its body: "NO REMINDERS" under "Re: Your quote" is a refusal, but not one to
- * act on unread.
+ * reminders", "stop the reminders"; HAO-1956). It is a marketing-only opt-out apart from
+ * `detectOptOut`'s stop. It is read a sentence or line at a time, so "Don't stop sending reminders"
+ * and "thanks for the reminder" refuse nothing.
  */
 const REMINDER = String.raw`(?:(?:quote|quotes|any|the|these|those|a|your|further|more|other|future)\s+)*reminders?`;
 /** "No more reminders have come": a fact about what arrived, not a request for fewer. */
@@ -35,9 +33,22 @@ const REFUSES_REMINDERS = new RegExp(
   ].join('|'),
 );
 const KEEPS_REMINDERS = /\b(?:dont|do not|never|not|no need to)\s+(?:stop|cancel|end)\b/;
+/** Words that say nothing of their own beside a refusal: greetings, thanks and the joins between them. */
 const COURTESY = new Set(
-  'please pls thanks thank you ta cheers hi hello hey dear regards kind best many thx re'.split(' '),
+  [
+    'please pls thanks thank you ta cheers hi hello hey dear regards kind best many thx re',
+    'but and just ok okay',
+  ]
+    .join(' ')
+    .split(' '),
 );
+/**
+ * A sentence put as a question ("Can you stop the reminders", "Will there be no more reminders", "Do
+ * you stop sending reminders"), with or without its question mark. "Do not send reminders" is an
+ * instruction, not a question.
+ */
+const ASKS =
+  /^(?:(?:hi|hello|hey|ok|okay|so|and|but|please)\s+)*(?:can|could|would|will|wont|do(?!\s+not\b)|does|did|is|are|am|should|shall|may|might|why|how|when|what|where|who|which|have|has)\b/;
 
 const segmentsOf = (text: string | null | undefined): string[] =>
   (text ?? '')
@@ -58,28 +69,26 @@ const courtesy = (segment: string) => segment.split(' ').every((word) => COURTES
 /** A refusing segment with nothing else said in it: "please no more reminders", never "stop reminders and delete my data". */
 const refusesAlone = (segment: string) =>
   refuses(segment) &&
+  !ASKS.test(segment) &&
   courtesy(segment.replace(REFUSES_REMINDERS, ' ').replace(/\s+/g, ' ').trim() || 'please');
 
 /**
- * `standalone` when the message is nothing but the refusal and courtesies, so nothing else needs
- * reading; `mixed` when it also says something else, which is still read as it always was; null when
- * it refuses no reminders.
+ * Whether the message is nothing but a refusal of reminders and courtesies, the only refusal written
+ * down without a model's reading. A message that also says or asks anything else, a refusal put as a
+ * question included, is read as any other message and no refusal is written from it: a wrong opt-out
+ * would be kept on the customer's record. An email's subject is read with its body, so "NO REMINDERS"
+ * under "Re: Your quote" or "Delete my data" is read by the model.
  */
-export function reminderRefusalIn(message: {
+export function isStandaloneReminderRefusal(message: {
   subject?: string | null;
   body: string | null | undefined;
-}): 'standalone' | 'mixed' | null {
-  const body = segmentsOf(message.body);
-  const subject = segmentsOf(message.subject);
-  if (!body.some(refuses) && !subject.some(refuses)) return null;
-  // Every segment of the subject and the body must be the refusal or a courtesy: anything else, a
-  // subject line such as "Delete my data" included, is for the model to read.
-  const alone = [...subject, ...body].every((segment) => refusesAlone(segment) || courtesy(segment));
-  return alone ? 'standalone' : 'mixed';
+}): boolean {
+  if ([message.subject, message.body].some((text) => text?.includes('?'))) return false;
+  const segments = [...segmentsOf(message.subject), ...segmentsOf(message.body)];
+  return (
+    segments.some(refusesAlone) && segments.every((segment) => refusesAlone(segment) || courtesy(segment))
+  );
 }
-
-export const detectReminderRefusal = (text: string | null | undefined): boolean =>
-  reminderRefusalIn({ body: text }) !== null;
 
 /**
  * A stop put off or made conditional ("Can you stop with the messages for now, I'll be in touch when

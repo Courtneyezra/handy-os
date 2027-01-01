@@ -318,7 +318,6 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
     typingIndicator: env.HANDY_TYPING_INDICATOR?.trim().toLowerCase() !== 'off',
     typingFailed: (line) => reportFailure({ about: 'typing indicator' }, new Error(line)),
     ...PRODUCTION_DESK_FLAGS,
-    reminderOffer: true,
     onError: (error, { turnId, attempts, gaveUp }) =>
       reportFailure({ about: 'desk turn', turnId, attempts, gaveUp }, error),
   };

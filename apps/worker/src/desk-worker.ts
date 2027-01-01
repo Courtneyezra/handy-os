@@ -64,14 +64,13 @@ import {
   type EnquiryLocation,
 } from '@handy-os/desk';
 import { reviewQuoteScope, scopeReviewLineTitles, lastSentQuote } from '@handy-os/quoting';
-import { CLAIM_QUESTION, REMINDER_OPT_OUT_LINE, exceptionKey, systemActor } from '@handy-os/contracts';
+import { CLAIM_QUESTION, exceptionKey, systemActor } from '@handy-os/contracts';
 import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
 import { reconcileMediaReviews } from './media-review';
 import { handleCallTurn } from './post-call';
 import { callFirst } from './call-first';
 import { dateChangeLane } from './date-change';
 import { createDeskGate } from './desk-gate';
-import { REMINDER_OFFER_LINE, reminderOfferDue, reminderOfferPort } from './reminder-offer';
 import { runDeskQueue, type QueueDeps, type QueuePass } from './desk-queue';
 import type { LeadNudges } from './dbos/lead-nudges';
 import { leadAgentFor } from './lead-agent';
@@ -128,12 +127,6 @@ export interface DeskWorkerDeps {
    * client, and records what it decided. The production worker switches it on.
    */
   caseRouter?: boolean;
-  /**
-   * Whether the desk's first reply in a new chat ends with the way to refuse quote reminders
-   * (HAO-1956). The production worker switches it on; a test about anything else leaves it off so its
-   * first reply stays the one message it asserts.
-   */
-  reminderOffer?: boolean;
   /**
    * The lead agent (WP3; ./lead-agent.ts) answers each customer turn past the desk's deterministic
    * stops, in place of the desk's own lanes and composer. The production worker switches it on.
@@ -488,7 +481,6 @@ export function deskFor(db: Database, context: BusinessContext, deps: DeskWorker
         held: false,
         by: null,
       },
-    ...(deps.reminderOffer ? { reminderOffer: reminderOfferPort(db, context) } : {}),
     readCommunication: (_file, turn) =>
       withBusiness(db, context, async (scope) => {
         const sources = await scope.tx
@@ -739,15 +731,6 @@ export async function workDeskQueue(
                   },
                 ),
               };
-            // A bare hello is the customer's first reply from the desk like any other (HAO-1956): it
-            // carries the reminder opt-out, as no emergency, complaint or escalation answer does.
-            const offer =
-              deps.reminderOffer === true &&
-              !emergencyReply &&
-              kind === 'greeting' &&
-              (await withBusiness(db, context, (scope) =>
-                reminderOfferDue(scope, partyId, answerChannel(source?.channel)),
-              ));
             const first = await sendMessage(
               db,
               context,
@@ -762,13 +745,10 @@ export async function workDeskQueue(
                   (kind === 'question'
                     ? question
                     : kind === 'greeting'
-                      ? offer
-                        ? `${DEFAULT_FIXED_LINES.greeting}\n\n${REMINDER_OPT_OUT_LINE}`
-                        : DEFAULT_FIXED_LINES.greeting
+                      ? DEFAULT_FIXED_LINES.greeting
                       : kind === 'complaint'
                         ? DEFAULT_FIXED_LINES.complaint
                         : DEFAULT_FIXED_LINES.escalation_ack),
-                ...(offer ? { lines: [REMINDER_OFFER_LINE] } : {}),
                 // Its own key beside an emergency's: the which-job question for the same turn follows it.
                 idempotencyKey: `case_${emergencyReply ? 'emergency' : kind}:${turnId}`,
               },

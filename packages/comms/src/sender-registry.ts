@@ -266,8 +266,8 @@ export const SENDER_REGISTRY = {
    * WhatsApp's window or by email: part of answering their own enquiry, so a service reply. Any stop
    * ends them, a marketing-only one included, but a refusal of reminders does not end the first. The
    * second reads as a reminder, so the follow-up job holds it to the reminder rules before it goes
-   * (offer shown, no refusal, consent where asked). The day-3 reminder is marketing and goes as
-   * `system.lead_followup`.
+   * (its own switch on, offer shown, no refusal, consent where asked). The day-3 reminder is marketing
+   * and goes as `system.lead_followup`.
    */
   'system.quote_followup': {
     what: 'up to two follow-ups, in the desk’s words or the approved fixed ones, to a customer who has a quote link and has not booked',

@@ -52,6 +52,7 @@ import {
   dayThreeFollowUpDue,
   findQuoteLinkForJob,
   loadQuoteVersion,
+  loadSecondFollowUpEnabled,
   firstFollowUpDue,
   cueKeysOfVersion,
   followUpOffersCall,
@@ -158,12 +159,7 @@ export async function sendQuoteFollowUp(
   if (due.write && deps.writer && due.channel !== 'sms') {
     const written = await writeQuoteFollowUp(deps.writer, due.write);
     if (written) {
-      due.message.body = withQuoteLink(
-        written,
-        due.write.link,
-        due.write.byText,
-        due.write.line === 'second',
-      );
+      due.message.body = withQuoteLink(written, due.write.link, due.write.byText);
       variant = 'desk_written';
     }
   }
@@ -207,18 +203,22 @@ export async function sendQuoteFollowUp(
 }
 
 /**
- * Whether the customer's wishes still let this step go. Any stop ends the first follow-up as ever,
- * except a refusal of reminders, which it leaves alone (HAO-1956). The second follow-up and the day-3
- * reminder read as marketing, so they also need the refusal to have been delivered to the address the
- * quote went to (an offer seen on another channel or number says nothing about this one), and consent
- * where the business asks for it. Read at the send boundary again, so a refusal that lands while the
- * words are written wins.
+ * Whether the customer's wishes and the business's switch still let this step go. Any stop ends the
+ * first follow-up as ever, except a refusal of reminders, which it leaves alone (HAO-1956). The second
+ * follow-up and the day-3 reminder read as marketing. The second goes only while the business has it
+ * switched on (`quoting.second_follow_up.enabled`): it shares the first's sender, so that sender's
+ * switch cannot hold it back alone. The day-3 reminder has a sender of its own, which the gate
+ * switches. Both also need the refusal to have been offered, in a message delivered to the address
+ * the quote went to (an offer seen on another channel or number says nothing about this one), and
+ * consent where the business asks for it. Read at the send boundary again, so a refusal or a switch
+ * turned off while the words are written wins.
  */
 async function mayStillSend(
   scope: BusinessScope,
   partyId: string,
   { step, anchorTurnId }: Pick<QueueWork<'quote.follow_up'>['payload'], 'step' | 'anchorTurnId'>,
 ): Promise<boolean> {
+  if (step === 'second' && !(await loadSecondFollowUpEnabled(scope))) return false;
   const refusals = step === 'first' ? await reminderRefusalsOf(scope, partyId) : new Set<string>();
   const stops = (await optOutsOfParty(scope, partyId)).filter(
     (optOut) => optOut.scope !== 'call' && !refusals.has(optOut.consentId),

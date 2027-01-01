@@ -32,7 +32,6 @@ import {
   onCustomerDialEnded,
   onCustomerMachine,
   onInboundDialEnded,
-  deliveryReported,
   recordCallRecording,
   sendMessage,
   setMaskedNumber,
@@ -423,7 +422,6 @@ async function preparePlay(
     bridge,
     now,
     ...PRODUCTION_DESK_FLAGS,
-    reminderOffer: true,
     onError: (error, about) =>
       errors.push(`desk turn ${about.turnId} attempt ${about.attempts}: ${String(error)}`),
   };
@@ -504,26 +502,6 @@ async function preparePlay(
   /** Inbound turns the desk passed to the handyman who holds the job. */
   const routedToHandyman = new Set<string>();
 
-  /**
-   * The provider reports each message it took as delivered, as it does for a real customer's phone: the
-   * reminder opt-out counts as offered only once its message is.
-   */
-  async function reportDelivered(): Promise<void> {
-    const taken = await database.admin<{ delivery_id: string }>(
-      `select r->>'deliveryId' as delivery_id
-         from turns t, jsonb_array_elements(t.delivery_receipts) r
-        where t.business_id=$1 and t.direction='outbound' and r->>'status'='accepted'`,
-      [business.businessId],
-    );
-    for (const { delivery_id } of taken)
-      await deliveryReported(
-        database.db,
-        context,
-        { deliveryId: delivery_id, status: 'delivered' },
-        { providers, now },
-      );
-  }
-
   /** Work the desk and the queue until nothing is due within the horizon, moving the clock to each next due item. */
   async function settle(): Promise<void> {
     for (let round = 0; round < MAX_SETTLE_ROUNDS; round++) {
@@ -535,7 +513,6 @@ async function preparePlay(
         [business.businessId, now()],
       );
       const pass = await workDeskQueue(database.db, context, deskDeps);
-      await reportDelivered();
       for (const t of pass.turns)
         if (t.outcome.outcome === 'routed') for (const id of t.outcome.turnIds) routedToHandyman.add(id);
       const ran = await worker.runDue();

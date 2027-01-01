@@ -60,11 +60,7 @@ import {
 import { COMMUNICATION_SYSTEM, FakeModelClient, type ModelClient } from '@handy-os/agents';
 import { routerReading } from '@handy-os/agents/testing';
 import { openConversation } from '@handy-os/desk/testing';
-import {
-  PresentationDirectives,
-  REMINDER_OPT_OUT_LINE,
-  REMINDER_OPT_OUT_LINE_KIND,
-} from '@handy-os/contracts';
+import { PresentationDirectives, REMINDER_OPT_OUT_LINE_KIND } from '@handy-os/contracts';
 import { addIdentifier, recordOptOut, MARKETING_CONSENT_SETTING } from '@handy-os/identity';
 import { createFakePaymentProvider } from '@handy-os/money';
 import { assignByOperator } from '@handy-os/orchestration';
@@ -81,6 +77,7 @@ import {
   requeueRefusedQuoteLink,
   reviewQuoteScope,
   retryApprovedQuoteLink,
+  setQuotingSetting,
   unbookedQuotesSent,
 } from '@handy-os/quoting';
 import { holdAsBefore, priceTestJob } from '@handy-os/quoting/testing';
@@ -105,6 +102,8 @@ beforeAll(async () => {
   business = (await seedTestBusinesses(t.db)).first;
   providers = createFakeProviders();
   offerProviders = createFakeProviders('offer');
+  // Most tests here time the second follow-up, so the business has it on; the switch's own tests turn it off.
+  await switchSecondFollowUp(true);
 });
 afterAll(() => t.close());
 
@@ -285,9 +284,20 @@ async function approvedQuote(customerPartyId: string, minutes = 60, offered: boo
   });
 }
 
+/** The business's switch for the second follow-up (HAO-1956): off until it is set. */
+const switchSecondFollowUp = (on: boolean) =>
+  withBusiness(t.db, business, (scope) =>
+    setQuotingSetting(scope, 'quoting.second_follow_up.enabled', on, partyActor(business.parties.operator)),
+  );
+
+/** The offer of the refusal of reminders, in the words proposed for it. */
+const OFFER_LINE =
+  "We may send you a reminder about your quote. If you'd rather we didn't, just reply NO REMINDERS.";
+
 /**
- * The desk's first reply to this customer, carrying the line that offers the refusal of reminders,
- * through the gate as it goes: the record that they were shown it is the sent message itself.
+ * A reply to this customer carrying the fixed line that offers the refusal of reminders, through the
+ * gate as it goes: the record that they were shown it is the sent message itself. No sender carries
+ * the line yet, so the tests send it themselves, as the offer will be recorded once one does.
  */
 async function offerRefusalTo(partyId: string, on?: 'email') {
   // On the channel they wrote on, a minute before the quote, through providers of their own (their
@@ -316,8 +326,8 @@ async function offerRefusalTo(partyId: string, on?: 'email') {
       approver: systemActor('case_router'),
       toPartyId: partyId,
       channel: on ?? wrote!.channel,
-      body: `Hi, what work do you need?\n\n${REMINDER_OPT_OUT_LINE}`,
-      lines: [{ kind: REMINDER_OPT_OUT_LINE_KIND, text: REMINDER_OPT_OUT_LINE, kbId: null }],
+      body: `Hi, what work do you need?\n\n${OFFER_LINE}`,
+      lines: [{ kind: REMINDER_OPT_OUT_LINE_KIND, text: OFFER_LINE, kbId: null }],
       preparedThrough: await withBusiness(t.db, business, (scope) => customerInputSequence(scope, partyId)),
       idempotencyKey: `test:offer:${randomUUID()}`,
     },
@@ -543,22 +553,49 @@ const words = {
   call: (greeting: string, link: string) =>
     `${greeting}, if it would help to talk your quote through, just reply here and we'll give you a ring.\n\n👉 See your quote: ${link}`,
   second: (greeting: string, link: string) =>
-    `${greeting}, your quote's still there whenever you're ready. Just reply if you need us.\n\n👉 See your quote: ${link}\n\nWe may send you a reminder about your quote. If you'd rather we didn't, just reply NO REMINDERS.`,
+    `${greeting}, your quote's still there whenever you're ready. Just reply if you need us.\n\n👉 See your quote: ${link}`,
 };
+
+// HAO-1956 engineering call: the second follow-up reads as marketing and shares the first's sender, so it
+// has a switch of its own, and the first check-in goes whatever it says.
+describe('the second follow-up’s own switch (HAO-1956)', () => {
+  it('sends the first check-in and no second follow-up while the business has it off', async () => {
+    const customer = await quotedCustomer();
+    await switchSecondFollowUp(false);
+    try {
+      await runUntil(at(customer.day, '12:00', 6));
+    } finally {
+      await switchSecondFollowUp(true);
+    }
+    expect((await followedUp(customer)).map((row) => [row.step, row.at])).toEqual([
+      ['first', at(customer.day, '12:00')],
+    ]);
+    expect(customer.heard().map((m) => m.body)).toEqual([words.unopened('Hi Alex', customer.link)]);
+  });
+
+  it('stops a queued second follow-up that is switched off after the first has gone', async () => {
+    const customer = await quotedCustomer();
+    await runUntil(at(customer.day, '12:00'));
+    expect((await followedUp(customer)).map((row) => row.step)).toEqual(['first']);
+    await switchSecondFollowUp(false);
+    try {
+      await runUntil(at(customer.day, '12:00', 6));
+    } finally {
+      await switchSecondFollowUp(true);
+    }
+    expect((await followedUp(customer)).map((row) => row.step)).toEqual(['first']);
+  });
+});
 
 // HAO-1956 (the captain's route "offer the opt-out when we take the number"): the day-3 reminder and the
 // second follow-up read as marketing, so they go only where the refusal was offered and not taken up.
 describe('the refusal of reminders (HAO-1956)', () => {
-  const REFUSAL_LINE =
-    "We may send you a reminder about your quote. If you'd rather we didn't, just reply NO REMINDERS.";
-
   it('sends the day-3 reminder and the second follow-up to a customer who was offered the refusal and did not take it', async () => {
     const customer = await quotedCustomer();
     await configureReminder(true);
     await runUntil(at(customer.day, '12:00', 6));
     await configureReminder(false);
     expect((await followedUp(customer)).map((row) => row.step)).toEqual(['first', 'second', 'day_three']);
-    expect(customer.heard()[1]!.body.endsWith(REFUSAL_LINE)).toBe(true);
   });
 
   // HAO-1956 engineering call: the offer counts only where the reminder would go.
@@ -946,7 +983,7 @@ describe('a quote sent by text', () => {
     expect(texts.map((m) => m.channel)).toEqual(['sms', 'sms', 'sms']);
     expect(texts.slice(1).map((m) => m.body)).toEqual([
       `Hi there, just checking your quote came through OK. It's all on the link, and you can book it there.\n\nSee your quote: ${link}`,
-      `Hi there, your quote's still there whenever you're ready. Just reply if you need us.\n\nSee your quote: ${link}\n\nWe may send you a reminder about your quote. If you'd rather we didn't, just reply NO REMINDERS.`,
+      `Hi there, your quote's still there whenever you're ready. Just reply if you need us.\n\nSee your quote: ${link}`,
     ]);
     expect(asked.calls).toEqual([]);
   });
@@ -2021,7 +2058,7 @@ describe('a follow-up the desk writes', () => {
     await runUntil(at(customer.day, '12:00', 6));
     expect(customer.heard().map((m) => m.body)).toEqual([
       `Hi Alex, anything unclear about the quote? Just reply here and we'll help.\n\n👉 See your quote: ${customer.link}`,
-      `Hi Alex, we're here when you're ready. Just reply if you need us.\n\n👉 See your quote: ${customer.link}\n\nWe may send you a reminder about your quote. If you'd rather we didn't, just reply NO REMINDERS.`,
+      `Hi Alex, we're here when you're ready. Just reply if you need us.\n\n👉 See your quote: ${customer.link}`,
     ]);
     expect(await variantsOf(customer)).toEqual([
       ['first', 'desk_written'],

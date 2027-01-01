@@ -19,7 +19,6 @@ import {
   sendMessage,
   ProviderSendError,
   attributeTurnToJob,
-  deliveryReported,
 } from '@handy-os/comms';
 import { createFakeProviders } from '@handy-os/comms/testing';
 import { withBusiness, schema, appendEvent } from '@handy-os/db';
@@ -31,13 +30,12 @@ import {
 } from '@handy-os/db/testing';
 import {
   PREFERENCE_CONFIRMATIONS,
-  REMINDER_OPT_OUT_LINE,
   STOP_RESUME_QUESTION,
   UNSURE_STOP_QUESTION,
   partyActor,
   systemActor,
 } from '@handy-os/contracts';
-import { loadPrincipal, optOutBarring, reminderOptOutOffered } from '@handy-os/identity';
+import { loadPrincipal, optOutBarring } from '@handy-os/identity';
 import { assignByOperator } from '@handy-os/orchestration';
 import {
   listOpenExceptions,
@@ -128,7 +126,6 @@ async function run(client: FakeModelClient, options: { caseRouter?: boolean } = 
     now,
     quietMs: 0,
     desk: { client },
-    reminderOffer: true,
     ...options,
   });
   expect(result.turns.filter((turn) => turn.outcome.outcome === 'failed')).toEqual([]);
@@ -583,140 +580,67 @@ it.each([
   },
 );
 
-// HAO-1956 review: a subject line with words of its own is read by the model, and the refusal is still kept.
+// HAO-1956 engineering call: only a message that is nothing but the refusal writes one. A refusal put as
+// a question, or beside anything else, is read by the model like any other message and writes no refusal.
+const readByModel = (client: FakeModelClient, words: string) =>
+  client.calls.some((call) => call.system === COMMUNICATION_SYSTEM && call.user.includes(words));
+
+it.each([
+  'Can you stop the reminders?',
+  'Will there be no more reminders?',
+  'Do you stop sending reminders?',
+  'Can I have no reminders',
+])('has the model read the question %j and writes no refusal', async (body) => {
+  const source = await inbound('whatsapp', body);
+  const client = clientFor('none', 1);
+  await run(client, { caseRouter: true });
+  expect(readByModel(client, body)).toBe(true);
+  expect(await consents(source.partyId)).toEqual([]);
+});
+
 it.each(['Re: Quote update', 'Delete my data'])(
-  'has the model read an email that refuses reminders under the subject %j, and still keeps the refusal',
+  'has the model read an email that refuses reminders under the subject %j, and writes no refusal',
   async (subject) => {
     const source = await inbound('email', 'NO REMINDERS', undefined, subject);
     const client = clientFor('none', 1);
     await run(client, { caseRouter: true });
-    expect(
-      client.calls.some((call) => call.system === COMMUNICATION_SYSTEM && call.user.includes(subject)),
-    ).toBe(true);
-    expect(await consents(source.partyId)).toEqual([
-      { scope: 'marketing', channel: 'email', recorded_from_turn_id: source.turnId },
-    ]);
+    expect(readByModel(client, subject)).toBe(true);
+    expect(await consents(source.partyId)).toEqual([]);
   },
 );
 
-it('keeps a stop that comes with the refusal of reminders, which the stop already covers', async () => {
+it('records only the stop that comes with a refusal of reminders, as the model reads it', async () => {
   const source = await inbound('whatsapp', 'No reminders, and please stop all messages from you now');
   const client = clientFor('all_contact', 1);
   await run(client, { caseRouter: true });
-  expect(
-    client.calls.some(
-      (call) => call.system === COMMUNICATION_SYSTEM && call.user.includes('stop all messages'),
-    ),
-  ).toBe(true);
-  // The stop covers everything, and the refusal of reminders is kept beside it for when the stop is lifted.
-  expect((await consents(source.partyId)).map((row) => row.scope).sort()).toEqual(['all', 'marketing']);
+  expect(readByModel(client, 'stop all messages')).toBe(true);
+  expect(await consents(source.partyId)).toEqual([
+    { scope: 'all', channel: 'whatsapp', recorded_from_turn_id: source.turnId },
+  ]);
 });
 
-// HAO-1956 review: one sentence with a refusal and an erasure request is read, never taken for the refusal alone.
-it('reads a refusal and an erasure request in one sentence by the model', async () => {
-  const source = await inbound('whatsapp', 'Please stop sending reminders and delete my data');
-  const client = clientFor('none', 1);
+it('records only the no-calls wish that comes with a refusal of reminders in one sentence', async () => {
+  const source = await inbound('whatsapp', 'Stop the reminders and never call me');
+  const client = clientFor('call_only', 1);
   await run(client, { caseRouter: true });
-  expect(
-    client.calls.some((call) => call.system === COMMUNICATION_SYSTEM && call.user.includes('delete my data')),
-  ).toBe(true);
-  expect((await consents(source.partyId)).map((row) => row.scope)).toEqual(['marketing']);
+  expect(readByModel(client, 'never call me')).toBe(true);
+  expect(await consents(source.partyId)).toEqual([
+    { scope: 'call', channel: 'whatsapp', recorded_from_turn_id: source.turnId },
+  ]);
 });
 
-it('reads a refusal that sits inside other words by the model as ever, and still keeps the refusal', async () => {
+it('has the model read a refusal that sits among other words, and writes no refusal', async () => {
   const source = await inbound('whatsapp', 'Thanks for the quote. No reminders please. Can you do Friday?');
   const client = clientFor('none', 1);
   await run(client, { caseRouter: true });
-  expect(
-    client.calls.some((call) => call.system === COMMUNICATION_SYSTEM && call.user.includes('Friday')),
-  ).toBe(true);
-  expect(await consents(source.partyId)).toEqual([
-    { scope: 'marketing', channel: 'whatsapp', recorded_from_turn_id: source.turnId },
-  ]);
+  expect(readByModel(client, 'Friday')).toBe(true);
+  expect(await consents(source.partyId)).toEqual([]);
 });
 
 it('does not read "don\'t stop sending reminders" as a refusal', async () => {
   const source = await inbound('whatsapp', "Please don't stop sending reminders, they help");
   await run(clientFor('none', 1), { caseRouter: true });
   expect(await consents(source.partyId)).toEqual([]);
-});
-
-it('ends the desk’s first reply in a new chat with the refusal line, once, and not a later reply', async () => {
-  const first = await says(
-    'Can you fix my leaking tap?',
-    undefined,
-    clientFor('none', 1, 'I can help with the leaking tap. Is it dripping from the spout or the base?'),
-  );
-  expect(sentTo(first.phone)).toEqual([
-    'I can help with the leaking tap. Is it dripping from the spout or the base?',
-    REMINDER_OPT_OUT_LINE,
-  ]);
-  await says(
-    'It drips from the base.',
-    first.phone,
-    clientFor('none', 1, 'Thanks, that helps. Could you send a photo of it?'),
-  );
-  expect(sentTo(first.phone).filter((body) => body === REMINDER_OPT_OUT_LINE)).toHaveLength(1);
-  expect(await withBusiness(db.db, business, (scope) => reminderOptOutOffered(scope, first.partyId))).toBe(
-    false,
-  );
-  await delivered(first.partyId);
-  expect(await withBusiness(db.db, business, (scope) => reminderOptOutOffered(scope, first.partyId))).toBe(
-    true,
-  );
-});
-
-// HAO-1956 engineering call: a first text is answered as ever, with no offer line to break its segment cap.
-it('leaves the refusal line off the first reply to a text message, and the customer unoffered', async () => {
-  const source = await inbound('sms', 'Can you fix my leaking tap?');
-  await run(
-    clientFor('none', 1, 'I can help with the leaking tap. Is it dripping from the spout or the base?'),
-    {
-      caseRouter: true,
-    },
-  );
-  await queuePass();
-  expect(sentTo(source.phone)).toEqual([
-    'I can help with the leaking tap. Is it dripping from the spout or the base?',
-  ]);
-  await delivered(source.partyId);
-  expect(await withBusiness(db.db, business, (scope) => reminderOptOutOffered(scope, source.partyId))).toBe(
-    false,
-  );
-});
-
-// The first reply by email is one letter: the line sits above the close, never after it or after a break.
-it('puts the refusal line in an email letter before its close, with no bubble break', async () => {
-  const before = providers.email.sent.length;
-  const source = await inbound('email', 'Can you fix my leaking tap?');
-  await run(
-    clientFor('none', 1, 'I can help with the leaking tap. Is it dripping from the spout or the base?'),
-    {
-      caseRouter: true,
-    },
-  );
-  await queuePass();
-  const letters = providers.email.sent.slice(before).map((message) => message.text ?? '');
-  expect(letters).toHaveLength(1);
-  const letter = letters[0]!;
-  expect(letter).not.toContain('---');
-  expect(letter.endsWith(`${REMINDER_OPT_OUT_LINE}\n\nThanks,\nBen\nHandy Services`)).toBe(true);
-  await delivered(source.partyId);
-  expect(await withBusiness(db.db, business, (scope) => reminderOptOutOffered(scope, source.partyId))).toBe(
-    true,
-  );
-});
-
-// A bare hello is answered by the case router, not the desk's composer, and is a first reply too.
-it('puts the refusal line on the greeting that answers a bare hello, once', async () => {
-  const first = await says('Hi', undefined, clientFor('none', 1));
-  const greeting = sentTo(first.phone);
-  expect(greeting).toHaveLength(1);
-  expect(greeting[0]!.endsWith(REMINDER_OPT_OUT_LINE)).toBe(true);
-  await delivered(first.partyId);
-  expect(await withBusiness(db.db, business, (scope) => reminderOptOutOffered(scope, first.partyId))).toBe(
-    true,
-  );
 });
 
 it.each(['STOP!', 'Unsubscribe.'])(
@@ -993,25 +917,6 @@ async function queuePass() {
   }).runDue();
 }
 /** A customer writes, the desk reads it, and the queue runs what it left. */
-/** The provider reports every bubble it took for the party as delivered: the offer counts once its message is. */
-async function delivered(partyId: string) {
-  const taken = await db.admin<{ delivery_id: string }>(
-    `select r->>'deliveryId' as delivery_id
-       from turns t
-       join conversations c on c.business_id=t.business_id and c.id=t.conversation_id,
-       jsonb_array_elements(t.delivery_receipts) r
-      where c.party_id=$1 and t.direction='outbound' and r->>'status'='accepted'`,
-    [partyId],
-  );
-  for (const { delivery_id } of taken)
-    await deliveryReported(
-      db.db,
-      business,
-      { deliveryId: delivery_id, status: 'delivered' },
-      { providers, now },
-    );
-}
-
 async function says(body: string, phone?: string, client = clientFor('none')) {
   const turn = await inbound('whatsapp', body, phone);
   await run(client, { caseRouter: true });
@@ -1077,11 +982,10 @@ it('lifts a pending STOP recovery on YES without consulting a failing communicat
 it('lifts the stop when the answer to its question is a clear yes, and the desk answers again', async () => {
   // A customer the desk was answering: the thread goes back to it once the stop is lifted.
   const stop = await says('Can you clear my gutters?');
-  // The first reply to a new customer ends with the refusal of reminders, as a message of its own (HAO-1956).
-  expect(sentTo(stop.phone)).toEqual(['What work do you need?', REMINDER_OPT_OUT_LINE]);
+  expect(sentTo(stop.phone)).toEqual(['What work do you need?']);
   await says('STOP', stop.phone);
   await says('Sorry, my son sent that. Can you still quote for the gutters?', stop.phone);
-  expect(sentTo(stop.phone).slice(2)).toEqual([STOP_LINE, STOP_RESUME_QUESTION]);
+  expect(sentTo(stop.phone).slice(1)).toEqual([STOP_LINE, STOP_RESUME_QUESTION]);
   // A sure stop is honoured with no card.
   expect(await openCards(stop.conversationId)).toEqual([]);
   const answer = 'No problem at all, thanks for letting us know.';
@@ -1106,7 +1010,7 @@ it('lifts the stop when the answer to its question is a clear yes, and the desk 
     (await withBusiness(db.db, business, (scope) => conversationControl(scope, stop.conversationId))).control,
   ).not.toBe('human');
   // Messages flow again: the yes is answered as normal.
-  expect(sentTo(stop.phone).slice(4)).toEqual([answer]);
+  expect(sentTo(stop.phone).slice(3)).toEqual([answer]);
 });
 
 // The sweep of 5 Nov 2026 (s011): the customer answered the stop's question with a long yes and a
@@ -1116,7 +1020,7 @@ it('lifts the stop on a wordy yes that comes with a second message', async () =>
   const stop = await says('Can you put my TV on the wall?');
   await says('Stop', stop.phone);
   await says('So sorry, that was sent by mistake!', stop.phone);
-  expect(sentTo(stop.phone).slice(2)).toEqual([STOP_LINE, STOP_RESUME_QUESTION]);
+  expect(sentTo(stop.phone).slice(1)).toEqual([STOP_LINE, STOP_RESUME_QUESTION]);
   await inbound(
     'whatsapp',
     'Yes, please, I would very much like to keep going with getting my TV on the wall. Sorry again for the confusion.',
@@ -1126,7 +1030,7 @@ it('lifts the stop on a wordy yes that comes with a second message', async () =>
   await says('It is a 55 inch TV and the wall is brick.', stop.phone, clientFor('none', 1, answer));
   expect(await liveStops(stop.partyId)).toEqual([]);
   // Messages flow again: both are answered as normal.
-  expect(sentTo(stop.phone).slice(4)).toEqual([answer]);
+  expect(sentTo(stop.phone).slice(3)).toEqual([answer]);
 });
 
 it('keeps the stop when the answer is not a clear yes, and a later yes changes nothing', async () => {

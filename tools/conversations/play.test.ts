@@ -19,7 +19,6 @@ import {
   resetSpendMeterForTests,
 } from '@handy-os/agents';
 import { FakeModelClient, composerWrites, routerReading } from '@handy-os/agents/testing';
-import { REMINDER_OPT_OUT_LINE } from '@handy-os/contracts';
 import { EXIT_SPEND } from '@handy-os/evals';
 import { MESSAGING_BUDGET } from './spend';
 import { createFakeModel } from '@handy-os/quoting/testing';
@@ -125,9 +124,8 @@ it('plays scenario 01 with --fake through the webhook, the production desk and t
   expect(main!.error).toBeNull();
   expect(main!.turns).toHaveLength(8);
   const check = (turn: number, name: string) => main!.turns[turn - 1]!.checks.find((c) => c.check === name);
-  // A bare hello gets the case router's fixed greeting with the way to refuse quote reminders (HAO-1956),
-  // and no case is opened for it.
-  expect(main!.turns[0]!.replies).toEqual([`Hi, how can we help?\n\n${REMINDER_OPT_OUT_LINE}`]);
+  // A bare hello gets the case router's fixed greeting, and no case is opened for it.
+  expect(main!.turns[0]!.replies).toEqual(['Hi, how can we help?']);
   // The burst of two messages is read as one turn and answered once, on one case.
   expect(main!.turns[1]!.replies).toEqual(sampleOf('01-two-jobs-has-parts', 1));
   expect(check(2, 'single_case')?.pass).toBe(true);
