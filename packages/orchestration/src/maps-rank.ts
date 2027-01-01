@@ -6,13 +6,13 @@
  * (null when it is not in the list), the result count and the first result's place id. Figures and place
  * ids only; no search word or point names a person.
  *
- * The treg key, the profile's place id and the premises' coordinates are held by the worker alone
- * (`TREG_KEY`, `MAPS_RANK_PLACE_ID`, `MAPS_RANK_CENTRE` as "lat,lng"); none
- * is logged, stored or put in an error. Every failure of DataForSEO is kept quiet: a point that fails is
- * left out of the week, and a run where every point failed keeps nothing and ends without an error, so
- * the Search Console read and the rest of the growth skill are never held by it.
- * A monthly spend cap (`growth.maps_rank_cap_usd`, default $2) stops a run that would pass it; the
- * founder's panel says so once (`takeMapsRankCap`).
+ * Every call goes through the one treg caller (`treg.ts`), so its charge counts toward treg's own monthly cap
+ * (`growth.treg_cap_usd`) as well as this check's (`growth.maps_rank_cap_usd`, default $2, which stops a run
+ * that would pass it; the founder's panel says so once, `takeMapsRankCap`). The profile's place id and the
+ * premises' coordinates are held by the worker alone (`MAPS_RANK_PLACE_ID`, `MAPS_RANK_CENTRE` as
+ * "lat,lng"). A search DataForSEO could not answer is left out of the week; a treg failure throws, so the
+ * queue tries the week once more with the same keys, and past that the week goes on without this read. A
+ * stop by treg's cap or a refusal ends the run as `stopped` and is told by `takeTregStop`.
  */
 import {
   MAPS_RANK_DEFAULT_CAP_USD,
@@ -34,11 +34,15 @@ import {
   type Database,
 } from '@handy-os/db';
 import { and, desc, eq, gte, isNull, lt, sql } from 'drizzle-orm';
+import type { TregCaller } from './treg';
 
 const { mapsRankRuns, mapsRankPoints, settings } = schema;
 
 /** treg's pass-through to DataForSEO: the provider's own paths under treg's base, billed to the team's treg balance. */
-const API = 'https://treg.to/call/dataforseo/serp/google/maps';
+const API = 'dataforseo/serp/google/maps';
+const TOOL = 'dataforseo.serp.google.maps';
+/** Reading a posted task is free at DataForSEO; the ceiling only has to be above what treg reserves for it, in US dollars. */
+const GET_MAX_COST_USD = 0.0001;
 const READER = systemActor('maps_rank');
 export const MAPS_RANK_CAP_SETTING = 'growth.maps_rank_cap_usd';
 /** DataForSEO takes up to 100 tasks in one post. */
@@ -58,8 +62,20 @@ export interface MapsSearchRequest {
 /** A search's answer: the place ids of the Maps list in order. Null for a search that failed. */
 export type MapsSearchAnswer = { placeIds: string[] } | null;
 
+/** The week a batch of searches is for, and who it is for: the treg caller keys and counts each call by it. */
+export interface MapsSearchContext {
+  db: Database;
+  business: { businessId: string };
+  runOn: string;
+  assertCurrent?: (scope: BusinessScope) => Promise<void>;
+}
+
 export interface MapsSearch {
-  search(requests: MapsSearchRequest[]): Promise<Map<string, MapsSearchAnswer>>;
+  /** `stopped` says treg's cap or a refusal held the rest back; the answers so far are kept. */
+  search(
+    requests: MapsSearchRequest[],
+    context: MapsSearchContext,
+  ): Promise<{ answers: Map<string, MapsSearchAnswer>; stopped: 'cap' | 'refused' | null }>;
 }
 
 export interface MapsRankConfig {
@@ -82,88 +98,90 @@ interface DataForSeoAnswer {
 const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /**
- * The DataForSEO-through-treg client and the profile it looks for, or null when the treg key, the place id
- * or the centre is not set: the check is then off.
+ * The DataForSEO-through-treg client and the profile it looks for, or null when there is no treg caller, or
+ * the place id or the centre is not set: the check is then off.
  */
 export function mapsRankFromEnv(
   env: Readonly<Record<string, string | undefined>>,
-  fetchImpl: typeof fetch = fetch,
+  treg: TregCaller | null,
   options: { sleep?: (ms: number) => Promise<void>; pollMs?: number; maxWaitMs?: number } = {},
 ): MapsRankConfig | null {
-  const token = env.TREG_KEY?.trim();
   const placeId = env.MAPS_RANK_PLACE_ID?.trim();
   const centre = /^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/.exec(env.MAPS_RANK_CENTRE ?? '');
-  if (!token || !placeId || !centre) return null;
+  if (!treg || !placeId || !centre) return null;
   const latitude = Number(centre[1]);
   const longitude = Number(centre[2]);
   if (Math.abs(latitude) > 90 || Math.abs(longitude) > 180) return null;
   const sleep = options.sleep ?? wait;
   const pollMs = options.pollMs ?? 15_000;
   const maxWaitMs = options.maxWaitMs ?? 10 * 60_000;
-  const call = async (path: string, body?: unknown): Promise<DataForSeoAnswer> => {
-    const response = await fetchImpl(`${API}/${path}`, {
-      method: body === undefined ? 'GET' : 'POST',
-      headers: {
-        'x-treg-token': token,
-        ...(body === undefined ? {} : { 'content-type': 'application/json' }),
-      },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    });
-    if (!response.ok) throw new Error(`DataForSEO answered ${response.status}`);
-    return (await response.json()) as DataForSeoAnswer;
-  };
   const client: MapsSearch = {
-    async search(requests) {
+    async search(requests, context) {
       const answers = new Map<string, MapsSearchAnswer>(requests.map((r) => [r.tag, null]));
       const pending = new Map<string, string>(); // task id -> tag
-      for (let i = 0; i < requests.length; i += POST_BATCH) {
+      let stopped: 'cap' | 'refused' | null = null;
+      const call = (request: string, path: string, maxCostUsd: number, body?: unknown) =>
+        treg.call(context.db, context.business, {
+          job: 'growth.maps_rank',
+          runOn: context.runOn,
+          request,
+          tool: TOOL,
+          path: `${API}/${path}`,
+          maxCostUsd,
+          ...(body === undefined ? {} : { body }),
+          ...(context.assertCurrent ? { assertCurrent: context.assertCurrent } : {}),
+        });
+      for (let i = 0; i < requests.length && !stopped; i += POST_BATCH) {
         const batch = requests.slice(i, i + POST_BATCH);
-        try {
-          const posted = await call(
-            'task_post',
-            batch.map((r) => ({
-              keyword: r.keyword,
-              location_coordinate: `${r.latitude},${r.longitude},15z`,
-              language_code: 'en',
-              depth: 20,
-              tag: r.tag,
-            })),
-          );
-          for (const task of Array.isArray(posted?.tasks) ? posted.tasks : [])
-            if (
-              task?.status_code === CREATED &&
-              typeof task.id === 'string' &&
-              typeof task.data?.tag === 'string'
-            )
-              pending.set(task.id, task.data.tag);
-        } catch {
-          // A batch that did not post leaves its points unanswered.
+        const posted = await call(
+          `task_post:${i / POST_BATCH}`,
+          'task_post',
+          (batch.length * MAPS_SEARCH_COST_MICRO_USD) / 1_000_000,
+          batch.map((r) => ({
+            keyword: r.keyword,
+            location_coordinate: `${r.latitude},${r.longitude},15z`,
+            language_code: 'en',
+            depth: 20,
+            tag: r.tag,
+          })),
+        );
+        if (posted.kind === 'stopped') {
+          stopped = posted.reason;
+          break;
         }
+        const tasks = (posted.json as DataForSeoAnswer | null)?.tasks;
+        for (const task of Array.isArray(tasks) ? tasks : [])
+          if (
+            task?.status_code === CREATED &&
+            typeof task.id === 'string' &&
+            typeof task.data?.tag === 'string'
+          )
+            pending.set(task.id, task.data.tag);
       }
       const deadline = Date.now() + maxWaitMs;
-      while (pending.size > 0) {
+      while (pending.size > 0 && !stopped) {
         for (const [id, tag] of [...pending]) {
-          try {
-            const got = await call(`task_get/advanced/${id}`);
-            const task = got?.tasks?.[0];
-            if (task?.status_code === OK) {
-              const items = Array.isArray(task.result?.[0]?.items) ? task.result[0].items : [];
-              const placeIds = items.flatMap((item) =>
-                item?.type === 'maps_search' && typeof item.place_id === 'string' ? [item.place_id] : [],
-              );
-              answers.set(tag, { placeIds });
-              pending.delete(id);
-            } else if (task && task.status_code !== 40601 && task.status_code !== 40602) {
-              pending.delete(id);
-            }
-          } catch {
-            // Asked again on the next round, until the deadline.
+          const got = await call(`task_get:${id}`, `task_get/advanced/${id}`, GET_MAX_COST_USD);
+          if (got.kind === 'stopped') {
+            stopped = got.reason;
+            break;
+          }
+          const task = (got.json as DataForSeoAnswer | null)?.tasks?.[0];
+          if (task?.status_code === OK) {
+            const items = Array.isArray(task.result?.[0]?.items) ? task.result[0].items : [];
+            const placeIds = items.flatMap((item) =>
+              item?.type === 'maps_search' && typeof item.place_id === 'string' ? [item.place_id] : [],
+            );
+            answers.set(tag, { placeIds });
+            pending.delete(id);
+          } else if (task && task.status_code !== 40601 && task.status_code !== 40602) {
+            pending.delete(id);
           }
         }
-        if (pending.size === 0 || Date.now() + pollMs > deadline) break;
+        if (pending.size === 0 || stopped || Date.now() + pollMs > deadline) break;
         await sleep(pollMs);
       }
-      return answers;
+      return { answers, stopped };
     },
   };
   return { client, placeId, centre: { latitude, longitude } };
@@ -202,6 +220,7 @@ export async function setMapsRankCapUsd(
 export type MapsRankRun =
   | { outcome: 'read'; points: number }
   | { outcome: 'capped' }
+  | { outcome: 'stopped'; reason: 'cap' | 'refused' }
   | { outcome: 'unavailable' }
   | { outcome: 'done' };
 
@@ -287,12 +306,12 @@ export async function runMapsRankRead(
       longitude: point.longitude,
     })),
   );
-  let answers = new Map<string, MapsSearchAnswer>();
-  try {
-    answers = await config.client.search(requests);
-  } catch {
-    // Quiet by design: see the file's note.
-  }
+  const { answers, stopped } = await config.client.search(requests, {
+    db,
+    business,
+    runOn,
+    ...(options.assertCurrent ? { assertCurrent: options.assertCurrent } : {}),
+  });
   const kept: MapsRankPoint[] = [];
   for (const point of grid)
     for (const search of MAPS_RANK_SEARCHES) {
@@ -310,7 +329,8 @@ export async function runMapsRankRead(
       });
       if (parsed.success) kept.push(parsed.data);
     }
-  if (kept.length === 0) return { outcome: 'unavailable' };
+  if (kept.length === 0)
+    return stopped ? { outcome: 'stopped', reason: stopped } : { outcome: 'unavailable' };
 
   return withBusiness(db, business, async (scope) => {
     await options.assertCurrent?.(scope);

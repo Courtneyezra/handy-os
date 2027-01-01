@@ -61,6 +61,18 @@ describe("the customer privacy notice's facts", () => {
       expect(view!.processors.some((processor) => processor.name === planned.name)).toBe(false);
   });
 
+  // HAO-2130: treg is off until the production worker has its token; its entry must still read well for the day it is on.
+  it('keeps treg off the notice while it is off, and writes its printed words for a customer once it is on', async () => {
+    const view = await notice(seeded.first);
+    const treg = PROCESSORS.find((processor) => processor.id === 'treg')!;
+    expect(view!.processors.some((processor) => processor.name === treg.name)).toBe(false);
+    const printed = [treg.name, treg.purpose, ...treg.data, treg.location].join(' ');
+    expect(printed).not.toMatch(
+      /docs\/|tools\/|packages\/|\.md\b|\bWP\d|\bPRD\b|\bconfirm|\bchoose\b|\bto be (chosen|confirmed)|TREG_KEY/i,
+    );
+    expect(printed).toContain('Superdesign Dev Pty Ltd (Australia)');
+  });
+
   it('prints nothing a customer cannot read: no repository path and nothing still to be confirmed', async () => {
     // The register is also the operator's working list. What is still to be chosen or confirmed
     // belongs in `agreement`, which the notice does not print.

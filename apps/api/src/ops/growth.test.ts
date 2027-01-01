@@ -25,6 +25,8 @@ import {
   saveGrowthDraft,
   searchConsoleFromEnv,
   setMapsRankCapUsd,
+  setTregCapUsd,
+  tregFromEnv,
 } from '@handy-os/orchestration';
 import {
   fakeDataForSeo,
@@ -270,7 +272,7 @@ describe('the founder’s growth drafts', () => {
         MAPS_RANK_PLACE_ID: TEST_PLACE_ID,
         MAPS_RANK_CENTRE: TEST_MAPS_CENTRE,
       },
-      dataForSeo.fetchImpl,
+      tregFromEnv({ TREG_KEY: 'test-treg-key' }, dataForSeo.fetchImpl),
       { sleep: async () => {}, pollMs: 0 },
     )!;
     const view = async (as: string, business = seeded.first) =>
@@ -322,5 +324,40 @@ describe('the founder’s growth drafts', () => {
       pages: [{ path: '/nottingham/fencing', change: 'new_reason', reason: 'unknown_to_google' }],
     });
     expect((await view('owner')).pageIndexing).toBeNull();
+  });
+
+  // HAO-2130: the panel tells the founder once that treg's monthly cap stopped a read, and only for their own business.
+  it('tells the founder once that the treg cap stopped a read', async () => {
+    const view = async (as: string, business = seeded.first) =>
+      (await (await ask('growthDrafts', as, {}, undefined, business)).json()) as GrowthDraftsView;
+    const fake = fakeDataForSeo({ lists: () => [] });
+    // The Maps check's own cap, cut to a cent by the test before, would stop the run before treg's does.
+    await withBusiness(t.db, seeded.first, (scope) =>
+      setMapsRankCapUsd(scope, 2, partyActor(seeded.first.parties.owner), NOW),
+    );
+    await withBusiness(t.db, seeded.first, (scope) =>
+      setTregCapUsd(scope, 0.01, partyActor(seeded.first.parties.owner), NOW),
+    );
+    const treg = tregFromEnv({ TREG_KEY: 'test-treg-key' }, fake.fetchImpl)!;
+    const config = mapsRankFromEnv(
+      {
+        MAPS_RANK_PLACE_ID: TEST_PLACE_ID,
+        MAPS_RANK_CENTRE: TEST_MAPS_CENTRE,
+      },
+      treg,
+      { sleep: async () => {}, pollMs: 0 },
+    )!;
+    expect(await runMapsRankRead(t.db, seeded.first, { config, now: NOW, runOn: '2027-02-01' })).toEqual({
+      outcome: 'stopped',
+      reason: 'cap',
+    });
+    expect(fake.requests).toEqual([]);
+    expect((await view('otherOwner', seeded.second)).tregStopped).toBeNull();
+    expect((await view('owner')).tregStopped).toEqual({
+      at: expect.any(String),
+      reason: 'cap',
+      refusal: null,
+    });
+    expect((await view('owner')).tregStopped).toBeNull();
   });
 });

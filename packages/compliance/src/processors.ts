@@ -106,17 +106,18 @@ export const PROCESSORS: readonly Processor[] = [
   },
   {
     id: 'treg',
-    name: 'treg (for DataForSEO)',
+    name: 'treg',
     purpose:
-      'Finding where the Business Profile ranks in the Google Maps list around the premises, once a week: our server sends a few search phrases (such as “handyman near me”) at a grid of map points to treg, which passes them to DataForSEO’s Google Maps search and bills each search to our prepaid balance',
+      'A pay-per-call tool service our server reads public search data through, starting with where the Business Profile ranks in the Google Maps list around the premises, once a week: our server sends a few search phrases (such as “handyman near me”) at a grid of map points to treg, which passes them to DataForSEO’s Google Maps search and bills each call to our prepaid balance. Every call goes through one caller under one monthly cap',
     data: [
       'none: only search phrases and map points around the premises go out, and only the place ids and ranks of businesses in Google’s Maps list come back, with no person named',
     ],
-    location: 'United States; treg logs every call',
+    location:
+      'Superdesign Dev Pty Ltd (Australia) runs treg; it processes in the United States (Render in Oregon, AWS, Cloudflare). treg keeps a call log of our token, the tool, method, path, status and time for as long as our team exists. It is in early access, with no promise it is always up',
     noTraining: true,
     status: 'off',
     agreement:
-      'treg’s terms of service, and DataForSEO’s behind it, to be confirmed by a person before the first live run. treg records every call it passes on, so the search phrases and map points sit in its logs. The key is a treg key, not a DataForSEO key, held by the worker alone (TREG_KEY), with the profile’s place id and the premises’ map point (MAPS_RANK_PLACE_ID, MAPS_RANK_CENTRE). Switched on by setting them on the production worker; staging never asks. The monthly spend cap is the setting growth.maps_rank_cap_usd',
+      'treg’s terms of service, and DataForSEO’s behind it, to be confirmed by a person before the first live run; treg does not train on what passes through it. Early access: no uptime promise, so every call that fails is tried once more and the week then goes on without it. treg records every call it passes on, so the search phrases and map points sit in its call log. The key is a treg agent token, not a DataForSEO key, held by the worker alone (TREG_KEY), with the profile’s place id and the premises’ map point (MAPS_RANK_PLACE_ID, MAPS_RANK_CENTRE). Switched on by setting them on the production worker; staging never calls it. The monthly spend cap on all treg calls is the setting growth.treg_cap_usd ($5 by default); the Maps rank check keeps its own smaller cap, growth.maps_rank_cap_usd',
   },
   {
     id: 'openrouter',

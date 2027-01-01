@@ -79,6 +79,8 @@ import {
   MAPS_RANK_STATES,
   PAGE_INDEXING_HOSTS,
   SITE_FAULTS,
+  TREG_OUTCOMES,
+  TREG_REFUSALS,
   GROWTH_DRAFT_STATES,
   PAGE_RECORD_STATES,
   type GasWorkKind,
@@ -5334,6 +5336,41 @@ export const pageIndexingWeeks = pgTable(
   (t) => [
     primaryKey({ columns: [t.businessId, t.id] }),
     uniqueIndex('page_indexing_weeks_run_key').on(t.businessId, t.runOn),
+  ],
+);
+
+/**
+ * One call the worker made, or would have made, to treg (HAO-2130): the tool, treg's own charge for it
+ * (`X-Treg-Cost-Micro`, millionths of a dollar) and its call id, and what came of it. `capped` was not sent
+ * because it would have taken the month past `growth.treg_cap_usd`; `refused` was turned away for a reason
+ * a retry cannot mend (`refusal`); `failed` was treg's or the provider's failure and is tried again with
+ * the same `idempotency_key`. `shown_at` is when the founder's panel told them a stop; it is set once.
+ * `run_on` is the week the job ran for, and the month the charge counts in.
+ */
+export const tregCalls = pgTable(
+  'treg_calls',
+  {
+    id: id(),
+    businessId: businessId(),
+    job: text('job').notNull(),
+    runOn: date('run_on').notNull(),
+    tool: text('tool').notNull(),
+    idempotencyKey: text('idempotency_key').notNull(),
+    outcome: text('outcome', { enum: TREG_OUTCOMES }).notNull(),
+    refusal: text('refusal', { enum: TREG_REFUSALS }),
+    status: integer('status'),
+    chargeMicro: integer('charge_micro').notNull().default(0),
+    callId: text('call_id'),
+    shownAt: at('shown_at'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    oneOf('treg_calls_outcome_check', t.outcome, TREG_OUTCOMES),
+    check('treg_calls_charge_check', sql`${t.chargeMicro} >= 0`),
+    check('treg_calls_refusal_check', sql`(${t.outcome} = 'refused') = (${t.refusal} is not null)`),
+    uniqueIndex('treg_calls_key_outcome').on(t.businessId, t.idempotencyKey, t.outcome),
+    index('treg_calls_month').on(t.businessId, t.runOn),
   ],
 );
 

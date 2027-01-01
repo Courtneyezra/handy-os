@@ -511,6 +511,23 @@ const cellWords = (rank: number | null) => (rank === null ? 'not in the list' : 
  * Where the Business Profile ranks in the Google Maps list at each point of the grid around the premises,
  * one small grid for each search, north at the top. A change is named only for a search where a rank moved.
  */
+/** What a refusal from treg means for the founder, and the one step that mends it. */
+function tregRefusalWords(refusal: string | null): string {
+  switch (refusal) {
+    case 'unauthorized':
+      return 'treg refused the key the agent reads with, so its reads stop until a working key is added.';
+    case 'insufficient_balance':
+    case 'funds_required':
+      return 'treg has no balance left for the agent’s reads, so they stop until you add funds to the treg account.';
+    case 'route_max_cost':
+      return 'treg would have charged more for a read than the ceiling the agent sets, so that read was not made.';
+    case 'member_spend_cap_reached':
+      return 'The agent’s daily spend limit on treg was reached, so its reads stop until the limit resets or a treg admin raises it.';
+    default:
+      return 'treg refused the agent’s reads.';
+  }
+}
+
 function MapsRank({ read }: { read: GrowthMapsRank }) {
   const searches = [...new Set(read.thisWeek.points.map((p) => p.search))];
   const moves = mapsRankMoves(read);
@@ -597,6 +614,11 @@ export function GrowthDrafts({ waiting }: { waiting: number }) {
   useEffect(() => {
     if (cappedTold) setCappedAt(cappedTold);
   }, [cappedTold]);
+  const [tregStop, setTregStop] = useState<GrowthDraftsView['tregStopped']>(null);
+  const tregTold = view?.tregStopped;
+  useEffect(() => {
+    if (tregTold) setTregStop(tregTold);
+  }, [tregTold]);
   const told = view?.searchConsoleRefused?.at;
   useEffect(() => {
     if (told) setRefusedAt(told);
@@ -624,6 +646,13 @@ export function GrowthDrafts({ waiting }: { waiting: number }) {
         <p role="alert">
           The monthly spend cap on the Google Maps rank check stopped this week&apos;s run, so it sent
           nothing. Raise the cap to read Maps again this month.
+        </p>
+      ) : null}
+      {tregStop ? (
+        <p role="alert">
+          {tregStop.reason === 'cap'
+            ? 'The monthly cap on treg calls stopped this week’s reads, so nothing was sent to treg. Raise the cap in Founder settings to read again this month.'
+            : tregRefusalWords(tregStop.refusal)}
         </p>
       ) : null}
       {view?.mapsRank ? <MapsRank read={view.mapsRank} /> : null}

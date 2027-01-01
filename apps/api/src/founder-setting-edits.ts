@@ -42,6 +42,8 @@ import {
   readReviewUrl,
   reviewWords,
   setGrowthDrafting,
+  setTregCapUsd,
+  tregCapUsd,
   setReviewUrl,
 } from '@handy-os/orchestration';
 import {
@@ -1085,6 +1087,27 @@ const growthDrafts: Editable<'growth_drafts'> = {
   },
 };
 
+const growthTregCap: Editable<'growth_treg_cap'> = {
+  async current(scope) {
+    return { usd: await tregCapUsd(scope) };
+  },
+  check: () => [],
+  changes: (before, after) => changed('Monthly cap on treg calls', `$${before.usd}`, `$${after.usd}`),
+  async effects(_scope, edit) {
+    return {
+      quotes: [],
+      notes: [
+        edit.usd === 0
+          ? 'No call to treg is sent: the weekly Google Maps rank check stops until you raise this.'
+          : `A call that would take the calendar month's treg spend past $${edit.usd} is not sent, and the growth page says so once. The Maps rank check keeps its own, smaller cap.`,
+      ],
+    };
+  },
+  async apply(scope, edit, by) {
+    await setTregCapUsd(scope, edit.usd, by, new Date());
+  },
+};
+
 const reviewLink: Editable<'review_link'> = {
   async current(scope) {
     return { url: (await readReviewUrl(scope)) ?? '' };
@@ -1132,6 +1155,7 @@ const EDITABLE: { [K in FounderSettingEditId]: Editable<K> } = {
   call_offer: callOffer,
   quote_call: quoteCall,
   growth_drafts: growthDrafts,
+  growth_treg_cap: growthTregCap,
   ring_line: ringLine,
   review_link: reviewLink,
 };

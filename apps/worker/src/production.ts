@@ -63,6 +63,7 @@ import {
   watchUnsentQuotes,
   searchConsoleFromEnv,
   mapsRankFromEnv,
+  tregFromEnv,
 } from '@handy-os/orchestration';
 import { raiseRingItems, screwfixApifyFromEnv } from '@handy-os/quoting';
 import {
@@ -150,7 +151,9 @@ export function workerComposition(
   const screwfix = screwfixApifyFromEnv(env, fetchImpl);
   // Staging counts nothing and reads nothing from the live website's Search Console, key or no key.
   const searchConsole = config.stagingAllowlist ? null : searchConsoleFromEnv(env, fetchImpl);
-  const mapsRank = config.stagingAllowlist ? null : mapsRankFromEnv(env, fetchImpl);
+  // Only the worker builds the caller, and staging never pays treg, token or no token.
+  const treg = config.stagingAllowlist ? null : tregFromEnv(env, fetchImpl);
+  const mapsRank = mapsRankFromEnv(env, treg);
   const twilio = { accountSid: config.twilioAccountSid, authToken: config.twilioAuthToken, ...fetched };
   const messaging = createTwilioProvider({
     ...twilio,

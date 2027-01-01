@@ -370,19 +370,40 @@ export const TEST_MAPS_CENTRE = '52.9548,-1.1581';
 /**
  * A `fetch` that plays DataForSEO's Google Maps standard queue as treg passes it through: `task_post` takes a batch and answers with
  * task ids, `task_get/advanced/<id>` answers with the Maps list `lists` gives for that task's keyword and
- * point, or with a failure when it gives `'fail'`. Records every request and every task posted.
+ * point, or with a failure when it gives `'fail'`. Answers as treg does: a `task_post` carries the charge
+ * (`FAKE_TREG_TASK_COST_MICRO` a task) in `X-Treg-Cost-Micro` and every answer a call id. `reply` may answer
+ * any request first, as treg's refusals and failures do. Records every request and every task posted.
  */
+export const FAKE_TREG_TASK_COST_MICRO = 280;
 export function fakeDataForSeo(options: {
   lists: (task: { keyword: string; latitude: number; longitude: number; tag: string }) => string[] | 'fail';
   /** The status the post answers with. */
   post?: number;
+  /** An answer to give instead of the fake's own for this request (`index` counts from 0), or undefined to let it answer. */
+  reply?: (url: string, index: number) => Response | undefined;
 }) {
-  const requests: { url: string; token: string | null }[] = [];
+  const requests: {
+    url: string;
+    token: string | null;
+    idempotencyKey: string | null;
+    maxCost: string | null;
+  }[] = [];
   const tasks = new Map<string, { keyword: string; latitude: number; longitude: number; tag: string }>();
   const fetchImpl: typeof fetch = async (input, init) => {
     const url = String(input);
     const headers = new Headers(init?.headers);
-    requests.push({ url, token: headers.get('x-treg-token') });
+    const index = requests.length;
+    requests.push({
+      url,
+      token: headers.get('x-treg-token'),
+      idempotencyKey: headers.get('idempotency-key'),
+      maxCost: headers.get('x-treg-route-max-cost'),
+    });
+    const given = options.reply?.(url, index);
+    if (given) return given;
+    const treg = (cost: number) => ({
+      headers: { 'x-treg-cost-micro': String(cost), 'x-treg-call-id': `call-${index + 1}` },
+    });
     const base = 'https://treg.to/call/dataforseo/serp/google/maps/';
     if (url === `${base}task_post`) {
       if (options.post && options.post !== 200) return Response.json({}, { status: options.post });
@@ -397,25 +418,31 @@ export function fakeDataForSeo(options: {
         tasks.set(id, { keyword: task.keyword, latitude, longitude, tag: task.tag });
         return { id, status_code: 20100, data: { tag: task.tag } };
       });
-      return Response.json({ status_code: 20000, tasks: made });
+      return Response.json(
+        { status_code: 20000, tasks: made },
+        treg(made.length * FAKE_TREG_TASK_COST_MICRO),
+      );
     }
     if (url.startsWith(`${base}task_get/advanced/`)) {
       const task = tasks.get(url.slice(`${base}task_get/advanced/`.length));
       const list = task ? options.lists(task) : 'fail';
-      if (list === 'fail') return Response.json({ tasks: [{ status_code: 50000, result: null }] });
-      return Response.json({
-        tasks: [
-          {
-            status_code: 20000,
-            result: [
-              {
-                items_count: list.length,
-                items: list.map((place_id, i) => ({ type: 'maps_search', rank_group: i + 1, place_id })),
-              },
-            ],
-          },
-        ],
-      });
+      if (list === 'fail') return Response.json({ tasks: [{ status_code: 50000, result: null }] }, treg(0));
+      return Response.json(
+        {
+          tasks: [
+            {
+              status_code: 20000,
+              result: [
+                {
+                  items_count: list.length,
+                  items: list.map((place_id, i) => ({ type: 'maps_search', rank_group: i + 1, place_id })),
+                },
+              ],
+            },
+          ],
+        },
+        treg(0),
+      );
     }
     throw new Error(`the test reached ${url}, which treg's DataForSEO fake does not answer`);
   };

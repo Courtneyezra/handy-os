@@ -1,9 +1,10 @@
 /**
  * Intent: HAO-2124's maps-rank-check part. A weekly run asks DataForSEO for six searches at each point of a
  * 5 by 5 grid (150 searches) and keeps one row a point and search; `read_growth` returns this week's grid
- * and last week's; a monthly spend cap stops a run that would pass it and tells the founder once; and with
- * no key, or when DataForSEO fails, nothing is kept and nothing throws, one failed point included.
- * DataForSEO is played by a fake: no live call is made.
+ * and last week's; a monthly spend cap stops a run that would pass it and tells the founder once; with
+ * no key nothing runs; a point DataForSEO cannot answer is left out; and a treg failure throws for the queue's
+ * retry while its refusal ends the run stopped (HAO-2130: the calls go through treg's one caller and their
+ * charges count toward its cap). DataForSEO, behind treg, is played by a fake: no live call is made.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { MAPS_RANK_SEARCHES, partyActor } from '@handy-os/contracts';
@@ -19,10 +20,12 @@ import {
   mapsRankCapUsd,
   mapsRankFromEnv,
   runMapsRankRead,
+  tregFromEnv,
+  TregProviderError,
   setMapsRankCapUsd,
   takeMapsRankCap,
 } from './index';
-import { fakeDataForSeo, TEST_MAPS_CENTRE, TEST_PLACE_ID } from './testing';
+import { fakeDataForSeo, FAKE_TREG_TASK_COST_MICRO, TEST_MAPS_CENTRE, TEST_PLACE_ID } from './testing';
 
 const SUNDAY = new Date('2027-01-03T18:00:00Z');
 let t: TestDatabase;
@@ -40,7 +43,7 @@ beforeAll(async () => {
 afterAll(() => t.close());
 
 const configOn = (google: ReturnType<typeof fakeDataForSeo>) =>
-  mapsRankFromEnv(env, google.fetchImpl, { sleep: async () => {}, pollMs: 0 })!;
+  mapsRankFromEnv(env, tregFromEnv(env, google.fetchImpl), { sleep: async () => {}, pollMs: 0 })!;
 /** The profile is 3rd for "handyman" everywhere, 1st for "carpenter" in the centre column, and nowhere else. */
 const lists = (task: { keyword: string; tag: string }) => {
   const col = Number(task.tag.split(':')[1]);
@@ -85,7 +88,16 @@ describe('the weekly Google Maps rank check', () => {
     expect(google.requests[0]).toEqual({
       url: 'https://treg.to/call/dataforseo/serp/google/maps/task_post',
       token: 'test-treg-key',
+      idempotencyKey: 'growth.maps_rank:2027-01-04:task_post:0',
+      maxCost: '0.06',
     });
+    // Its spend is treg's own charge, and is what the monthly treg cap counts: two posts, 100 and 50 searches.
+    expect(
+      await t.admin<{ micro: string }>(
+        `select sum(charge_micro)::text micro from treg_calls where business_id = $1 and job = 'growth.maps_rank' and run_on = '2027-01-04'`,
+        [seeded.first.businessId],
+      ),
+    ).toEqual([{ micro: String(150 * FAKE_TREG_TASK_COST_MICRO) }]);
     const kept = await rows(seeded.first);
     expect(kept).toHaveLength(150);
     expect(kept.find((r) => r.search === 'handyman' && r.grid_row === 0 && r.grid_col === 4)).toEqual({
@@ -159,22 +171,53 @@ describe('the weekly Google Maps rank check', () => {
 
 describe('when DataForSEO cannot be used', () => {
   it('is off with no key, with no place id or with a centre that is not a point', () => {
-    expect(mapsRankFromEnv({})).toBeNull();
-    expect(mapsRankFromEnv({ ...env, TREG_KEY: '' })).toBeNull();
-    expect(mapsRankFromEnv({ ...env, MAPS_RANK_PLACE_ID: undefined })).toBeNull();
-    expect(mapsRankFromEnv({ ...env, MAPS_RANK_CENTRE: 'Nottingham' })).toBeNull();
+    const treg = tregFromEnv(env);
+    expect(mapsRankFromEnv({}, null)).toBeNull();
+    expect(mapsRankFromEnv(env, tregFromEnv({ ...env, TREG_KEY: '' }))).toBeNull();
+    expect(mapsRankFromEnv({ ...env, MAPS_RANK_PLACE_ID: undefined }, treg)).toBeNull();
+    expect(mapsRankFromEnv({ ...env, MAPS_RANK_CENTRE: 'Nottingham' }, treg)).toBeNull();
   });
 
-  it('keeps nothing and throws nothing when every search fails, and a later week can still run', async () => {
-    for (const google of [fakeDataForSeo({ lists: () => 'fail' }), fakeDataForSeo({ lists, post: 503 })]) {
-      const run = await runMapsRankRead(t.db, seeded.first, {
+  it('keeps nothing and throws nothing when DataForSEO answers no search, and a later week can still run', async () => {
+    const run = await runMapsRankRead(t.db, seeded.first, {
+      config: configOn(fakeDataForSeo({ lists: () => 'fail' })),
+      now: new Date('2027-02-07T18:00:00Z'),
+      runOn: '2027-02-08',
+    });
+    expect(run).toEqual({ outcome: 'unavailable' });
+    expect((await runs(seeded.first)).map((r) => r.run_on)).toEqual(['2027-01-04', '2027-01-11']);
+  });
+
+  it('throws when treg fails, so the queue can try the week again with the same keys, and keeps nothing', async () => {
+    const google = fakeDataForSeo({ lists, post: 503 });
+    await expect(
+      runMapsRankRead(t.db, seeded.first, {
         config: configOn(google),
         now: new Date('2027-02-07T18:00:00Z'),
         runOn: '2027-02-08',
-      });
-      expect(run).toEqual({ outcome: 'unavailable' });
-    }
-    expect((await runs(seeded.first)).map((r) => r.run_on)).toEqual(['2027-01-04', '2027-01-11']);
+      }),
+    ).rejects.toBeInstanceOf(TregProviderError);
+    const retry = fakeDataForSeo({ lists });
+    expect(
+      await runMapsRankRead(t.db, seeded.first, {
+        config: configOn(retry),
+        now: new Date('2027-02-07T18:30:00Z'),
+        runOn: '2027-02-08',
+      }),
+    ).toEqual({ outcome: 'read', points: 150 });
+    expect(retry.requests[0]!.idempotencyKey).toBe(google.requests[0]!.idempotencyKey);
+  });
+
+  it('ends stopped, asking nothing more, when treg refuses the key', async () => {
+    const refused = fakeDataForSeo({ lists, reply: () => Response.json({}, { status: 401 }) });
+    const run = await runMapsRankRead(t.db, seeded.second, {
+      config: configOn(refused),
+      now: new Date('2027-03-07T18:00:00Z'),
+      runOn: '2027-03-08',
+    });
+    expect(run).toEqual({ outcome: 'stopped', reason: 'refused' });
+    expect(refused.requests).toHaveLength(1);
+    expect((await runs(seeded.second)).map((r) => r.run_on)).not.toContain('2027-03-08');
   });
 });
 

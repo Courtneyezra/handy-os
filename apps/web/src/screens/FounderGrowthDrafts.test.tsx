@@ -22,6 +22,7 @@ const waiting: GrowthDraftsView = {
   max: 3,
   searchConsoleRefused: null,
   mapsRankCapped: null,
+  tregStopped: null,
   mapsRank: null,
   pageIndexing: null,
   jobs: [{ jobId: job(1).jobId, title: 'Hang a door' }],
@@ -189,6 +190,27 @@ describe('Waiting for your yes', () => {
     expect(await within(panel).findByRole('alert')).toHaveTextContent(
       /monthly spend cap on the Google Maps rank check/,
     );
+  });
+
+  // HAO-2130: the panel says, in words a founder can act on, why treg stopped.
+  it.each([
+    [{ reason: 'cap', refusal: null }, /monthly cap on treg calls/],
+    [{ reason: 'refused', refusal: 'insufficient_balance' }, /add funds to the treg account/],
+    [{ reason: 'refused', refusal: 'member_spend_cap_reached' }, /daily spend limit on treg/],
+  ] as const)('tells the founder why treg stopped (%j)', async (stop, words) => {
+    renderApp({
+      answers: {
+        ...answer('me', meAs('owner', 'Test Owner')),
+        ...answer('founderView', emptyFounderView()),
+        ...answer('growthDrafts', {
+          ...waiting,
+          waiting: [],
+          tregStopped: { at: '2027-01-11T06:00:00.000Z', ...stop },
+        }),
+      },
+    });
+    const panel = await screen.findByRole('region', { name: 'Waiting for your yes' });
+    expect(await within(panel).findByRole('alert')).toHaveTextContent(words);
   });
 
   it('says how many listed pages Google has and names each page that left or gained a reason, as the site’s fault or Google’s', async () => {

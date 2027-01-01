@@ -142,6 +142,8 @@ function initialForm(id: FounderSettingEditId, edit: unknown, prepared: unknown)
     flags.enabled = (edit as FounderSettingEdit<'quote_call'>).enabled;
   } else if (id === 'growth_drafts') {
     flags.enabled = (edit as FounderSettingEdit<'growth_drafts'>).enabled;
+  } else if (id === 'growth_treg_cap') {
+    fields.usd = asPounds(Math.round((edit as FounderSettingEdit<'growth_treg_cap'>).usd * 100));
   } else if (id === 'review_link') {
     // The server prepares the business's own profile address; without one the saved link is edited.
     fields.url =
@@ -292,6 +294,10 @@ function valueOf(id: FounderSettingEditId, edit: unknown, { fields, flags }: For
   }
   if (id === 'quote_call') return { enabled: flags.enabled ?? false };
   if (id === 'growth_drafts') return { enabled: flags.enabled ?? false };
+  if (id === 'growth_treg_cap') {
+    const cents = toPence(fields.usd!);
+    return all({ usd: (cents ?? 0) / 100 }, [cents]);
+  }
   if (id === 'review_link') return { url: fields.url!.trim() };
   if (id === 'ring_line') {
     const line = toPence(fields.line!);
@@ -785,6 +791,17 @@ function Fields({
         />
         <span>Draft a page and an offer each week for my yes</span>
       </label>
+    );
+  if (id === 'growth_treg_cap')
+    return (
+      <Field label="Most a month of treg calls may cost (US dollars, 0 to 50; 0 sends none)">
+        <input
+          className="hs-field"
+          inputMode="decimal"
+          value={form.fields.usd!}
+          onChange={(e) => field('usd')(e.target.value)}
+        />
+      </Field>
     );
   if (id === 'review_link')
     return (

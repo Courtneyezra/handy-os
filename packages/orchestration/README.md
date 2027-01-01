@@ -651,8 +651,9 @@ six searches (`MAPS_RANK_SEARCHES`) at each point of a 5 by 5 grid 2 km apart ce
 and keeps one row a point and search in `maps_rank_points`, under one `maps_rank_runs` row a week: the profile's rank by its
 place id (null when it is not listed), the result count and the first result's place id; figures and place ids only. The
 worker alone holds `TREG_KEY`, `MAPS_RANK_PLACE_ID` and `MAPS_RANK_CENTRE` ("lat,lng"); with any
-missing, or on staging, nothing runs. A search that fails is left out of the week, a run where every search failed keeps
-nothing and ends quietly, and nothing throws. The setting `growth.maps_rank_cap_usd` (default 2) is the most a calendar month
+missing, or on staging, nothing runs. Every call goes through the one treg caller (below). A search DataForSEO could not
+answer is left out of the week; a treg failure throws, so the queue tries the week once more with the same keys, and past
+that the week goes on with the latest good read. A stop by treg's cap or a refusal ends the run `stopped`. The setting `growth.maps_rank_cap_usd` (default 2) is the most a calendar month
 of runs may send at $0.0006 a search, every search sent counting; a run that would pass it sends nothing, is kept as
 `capped`, and the founder's panel says so once (`takeMapsRankCap`). `read_growth` returns the latest week and the one before
 (`mapsRank`); the panel draws one grid for each search and names a change only for a search where a rank moved. Proved in
@@ -674,6 +675,19 @@ pages Google has and name each page that left the index or gained a new reason, 
 (`takePageIndexingNews`, held on the week's own `page_indexing_weeks` row, so it does not wait for the performance read). `read_growth` returns each page's state at the
 latest check. Nothing ranks or drafts from it: indexing-driven ranking and revisions are deferred to a follow-up. Proved in
 `src/page-indexing.test.ts` and `src/page-indexing-boundaries.test.ts`.
+
+The treg caller (`treg.ts`, HAO-2130): treg (treg.to) is a pay-per-call tool service in early access with no uptime promise,
+and every call the worker makes to it goes through `TregCaller.call`, which only the worker builds (`tregFromEnv`, from
+`TREG_KEY`; null without the token and on staging, whatever is set). A call sends the token, an `Idempotency-Key` of
+`<job>:<week>:<request>` (the same when the queue tries it again, so treg replays without charging) and
+`X-Treg-Route-Max-Cost`, and keeps one `treg_calls` row with a `treg.call` event in one transaction: the tool, treg's own
+charge (`X-Treg-Cost-Micro`), its call id (`X-Treg-Call-Id`) and the outcome. The setting `growth.treg_cap_usd` (default 5,
+0 to 50, changed in Founder settings by `growth.approve` alone) holds a calendar month: a call whose ceiling added to the
+month's charges would pass it is not sent, is kept as `capped`, and the growth panel says so once (`takeTregStop`). A refusal
+that no retry mends (401; 402 `insufficient_balance` or `route_max_cost`; 403 `funds_required`; 429 `member_spend_cap_reached`)
+is kept as `refused`, ends the job `stopped`, stops every later call for that job and week, and is told once. A failure on
+the provider's side (424, any other 429, 5xx, a timeout) is kept as `failed` and throws `TregProviderError`, for the queue's
+one retry. Proved in `src/treg.test.ts`.
 
 `growth` is the eleventh skill on the register (piece 8): no job stage, no card kind from Ben's pile, a clock as
 its one wake, the sign-offs as its seat. The queue job `growth.weekly` (`RULE_SKILL` growth) is put on the queue
