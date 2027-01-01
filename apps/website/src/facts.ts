@@ -92,7 +92,15 @@ export const BRAND_FACTS = {
     'Get a fixed price in minutes: no call-out fee, no waiting in.',
     'Book a slot online and pay securely; photos and a receipt follow the job.',
   ],
-  sameAs: [] as string[],
+  get streetAddress() {
+    return site().streetAddress;
+  },
+  get postalCode() {
+    return site().postalCode;
+  },
+  get sameAs(): readonly string[] {
+    return site().sameAs;
+  },
   cities: CITIES,
 };
 

@@ -32,6 +32,7 @@ export function landlordJoinDoors(deps: {
         WEBSITE_ADDRESS: 'handy.example.invalid',
         SITE_ADDRESS: WEBSITE_APP_ADDRESS,
         WEBSITE_BRAND_NAME: 'Handy Example',
+        WEBSITE_STREET_ADDRESS: '1 Example Street, Exampleton, NG1 1AA',
         WEBSITE_MAIN_NUMBER: '+447700900123',
         WEBSITE_BUSINESS_ID: deps.business.businessId,
       }),

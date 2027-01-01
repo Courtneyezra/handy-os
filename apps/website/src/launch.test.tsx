@@ -16,6 +16,7 @@ const env = (indexable: string) => ({
   WEBSITE_ADDRESS: 'site.example.invalid',
   SITE_ADDRESS: 'app.example.invalid',
   WEBSITE_BRAND_NAME: 'Invented Handy Co',
+  WEBSITE_STREET_ADDRESS: '1 Example Street, Exampleton, NG1 1AA',
   WEBSITE_MAIN_NUMBER: '+447700900123',
   WEBSITE_BUSINESS_ID: '00000000-0000-4000-8000-0000000000aa',
   WEBSITE_POSTHOG_KEY: 'phc_invented',

@@ -13,6 +13,7 @@ beforeEach(() => {
   vi.stubEnv('WEBSITE_ADDRESS', 'handy.example.invalid');
   vi.stubEnv('SITE_ADDRESS', 'app.handy.example.invalid');
   vi.stubEnv('WEBSITE_BRAND_NAME', 'Handy Example');
+  vi.stubEnv('WEBSITE_STREET_ADDRESS', '1 Example Street, Exampleton, NG1 1AA');
   vi.stubEnv('WEBSITE_MAIN_NUMBER', '+447700900123');
   vi.stubEnv('WEBSITE_BUSINESS_ID', '00000000-0000-4000-8000-0000000000aa');
 });
