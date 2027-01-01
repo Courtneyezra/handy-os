@@ -4954,6 +4954,8 @@ export const effectIntents = pgTable(
     submissions: integer('submissions').notNull().default(0),
     providerReference: text('provider_reference'),
     localReceipt: text('local_receipt'),
+    /** When the provider says it took or gave the money; null until a charge or refund has settled. */
+    providerSettledAt: at('provider_settled_at'),
     receipts: jsonb('receipts').$type<Record<string, unknown>[]>().notNull().default([]),
     createdAt: createdAt(),
     updatedAt: at('updated_at').notNull().defaultNow(),

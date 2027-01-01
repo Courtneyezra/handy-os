@@ -25,6 +25,7 @@ import {
   appendEvent,
   enqueueJob,
   schema,
+  unsettledEffects,
   withBusiness,
   type BusinessScope,
   type Database,
@@ -34,8 +35,9 @@ import { daysAfter, leavingOn, planPeriodAt, planPeriodStart } from '@handy-os/d
 import { homesOf, landlordById } from '@handy-os/identity';
 import { and, asc, desc, eq, gt, isNotNull, isNull, lte, or, sql } from 'drizzle-orm';
 import { ukDate } from './dates';
+import { cardRefundOnce, chargeOnce, oweCardRefund } from './effects';
 import { credit, debit, postEntry } from './ledger';
-import type { CardPageOutcome, PaymentProvider, SavedCards } from './provider';
+import type { CardPageOutcome, CardRefund, PaymentProvider, SavedCards } from './provider';
 import { loadVatAccounting } from './settings';
 import { TODAYS_VAT_RATE_BPS, vatDueOnPayment, vatInGross, chargesVat } from './vat';
 
@@ -820,8 +822,11 @@ export async function completeCardPage(money: PlanMoney, reference: string, now:
     if (outcome.status !== 'complete' || !outcome.card) return false;
     // A page left open from a plan that has since ended and owes nothing saves no card, and its money
     // goes back.
-    if (plan.status === 'ended' && !(plan.endReason === 'left' && outcome.chargeId))
-      return outcome.payment !== null;
+    if (plan.status === 'ended' && !(plan.endReason === 'left' && outcome.chargeId)) {
+      if (!outcome.payment) return false;
+      await oweUnwanted(scope, money, outcome.payment.reference, outcome.payment.amountPence, now);
+      return true;
+    }
     const saved = await saveCard(scope, plan, outcome, now);
     if (!outcome.payment || !outcome.chargeId) {
       if (saved) await retryOwed(scope, plan.id, now);
@@ -842,20 +847,59 @@ export async function completeCardPage(money: PlanMoney, reference: string, now:
       at: outcome.payment.at,
     });
     if (saved) await retryOwed(scope, plan.id, now);
-    return settled === 'unwanted';
+    if (settled !== 'unwanted') return false;
+    await oweUnwanted(scope, money, outcome.payment.reference, outcome.payment.amountPence, now);
+    return true;
   });
   if (unwanted && outcome.payment)
-    await giveBack(money, outcome.payment.reference, outcome.payment.amountPence);
+    await giveBack(money, outcome.payment.reference, outcome.payment.amountPence, now);
 }
 
-/** Return money taken for a month that is no longer owed it. */
-const giveBack = (money: PlanMoney, reference: string, amountPence: number) =>
-  cardsOf(money.provider).refund({
-    idempotencyKey: `plan-unwanted:${reference}`,
-    businessId: money.context.businessId,
-    reference,
-    amountPence,
-  });
+const UNWANTED = 'refund_unwanted_plan_payment';
+/** An unwanted refund's subject is the payment it gives back: the clock reads the reference from it. */
+const PAYMENT = 'payment:';
+
+const unwantedRefund = (money: PlanMoney, reference: string, amountPence: number): CardRefund => ({
+  idempotencyKey: `plan-unwanted:${reference}`,
+  businessId: money.context.businessId,
+  reference,
+  amountPence,
+});
+
+/**
+ * Record that money taken for a month no longer owed goes back, in the same transaction that found it
+ * unwanted: a crash before `giveBack` asks leaves the refund owed, and the clock sends it.
+ */
+const oweUnwanted = (
+  scope: BusinessScope,
+  money: PlanMoney,
+  reference: string,
+  amountPence: number,
+  at: Date,
+) =>
+  oweCardRefund(
+    scope,
+    money.provider.name,
+    unwantedRefund(money, reference, amountPence),
+    { subjectRef: `${PAYMENT}${reference}`, operation: UNWANTED },
+    at,
+    BILLING,
+  );
+
+/**
+ * Return money taken for a month that is no longer owed it, once. A refund held with its answer unknown
+ * is left to the clock (`runLandlordPlanClock`), which only asks the provider what it holds.
+ */
+const giveBack = (money: PlanMoney, reference: string, amountPence: number, at: Date) =>
+  cardRefundOnce(
+    money.db,
+    money.context,
+    { name: money.provider.name, cards: cardsOf(money.provider) },
+    unwantedRefund(money, reference, amountPence),
+    { subjectRef: `${PAYMENT}${reference}`, operation: UNWANTED },
+    at,
+    BILLING,
+  );
 
 /** One try of the saved card that the bank refused: the next one's day, or after the last, a person. */
 async function declineCharge(
@@ -934,16 +978,26 @@ export async function tryCharge(
   });
   if (!taken) return 'waiting';
   const { plan, charge } = taken;
-  const result = await cards.charge({
-    // The same for a try that is retaken after a crash, so the provider answers with the first one.
-    idempotencyKey: `plan-charge:${charge.id}:${charge.declines}:${plan.cardMethod}`,
-    businessId: money.context.businessId,
-    about: { planId: plan.id, chargeId: charge.id },
-    amountPence: charge.pence,
-    currency: 'GBP',
-    card: { customerRef: plan.cardCustomer!, methodRef: plan.cardMethod! },
-    description: 'Handy Services landlord plan',
-  });
+  const result = await chargeOnce(
+    money.db,
+    money.context,
+    { name: money.provider.name, cards },
+    {
+      // The same for a try that is retaken after a crash, so the retake only asks after the first one.
+      idempotencyKey: `plan-charge:${charge.id}:${charge.declines}:${plan.cardMethod}`,
+      businessId: money.context.businessId,
+      about: { planId: plan.id, chargeId: charge.id },
+      amountPence: charge.pence,
+      currency: 'GBP',
+      card: { customerRef: plan.cardCustomer!, methodRef: plan.cardMethod! },
+      description: 'Handy Services landlord plan',
+    },
+    now,
+    BILLING,
+  );
+  // Held with its answer unknown: the try stays taken until `TRY_LOST_AFTER_MS`, and the retake asks
+  // the provider after the same charge.
+  if (result.status === 'held') return 'waiting';
   const answer = await withBusiness(money.db, money.context, async (scope) => {
     if (result.status === 'declined') {
       await declineCharge(scope, charge.id, result.reason, now);
@@ -957,8 +1011,10 @@ export async function tryCharge(
         pence: charge.pence,
         at: result.at,
       });
+      if (settled !== 'unwanted') return 'paid' as const;
       // The plan ended, or the month was paid another way, while the card was being charged.
-      return settled === 'unwanted' ? ('unwanted' as const) : ('paid' as const);
+      await oweUnwanted(scope, money, result.reference, charge.pence, now);
+      return 'unwanted' as const;
     }
     await lockPlan(scope, plan.id);
     await scope.tx
@@ -976,7 +1032,7 @@ export async function tryCharge(
     return 'waiting' as const;
   });
   if (answer !== 'unwanted') return answer;
-  if (result.status === 'succeeded') await giveBack(money, result.reference, charge.pence);
+  if (result.status === 'succeeded') await giveBack(money, result.reference, charge.pence, now);
   return 'waiting';
 }
 
@@ -1007,13 +1063,21 @@ export async function refundCancelledFees(money: PlanMoney, now: Date): Promise<
   );
   let refunded = 0;
   for (const charge of owed) {
-    const result = await cardsOf(money.provider).refund({
-      idempotencyKey: `plan-refund:${charge.id}`,
-      businessId: money.context.businessId,
-      reference: charge.reference!,
-      amountPence: charge.pence,
-    });
-    if (result.status !== 'succeeded') continue;
+    const result = await cardRefundOnce(
+      money.db,
+      money.context,
+      { name: money.provider.name, cards: cardsOf(money.provider) },
+      {
+        idempotencyKey: `plan-refund:${charge.id}`,
+        businessId: money.context.businessId,
+        reference: charge.reference!,
+        amountPence: charge.pence,
+      },
+      { subjectRef: `plan_charge:${charge.id}` },
+      now,
+      BILLING,
+    );
+    if (result?.status !== 'succeeded') continue;
     await withBusiness(money.db, money.context, async (scope) => {
       const found = (await chargeById(scope, charge.id))!;
       await lockPlan(scope, found.planId);
@@ -1289,6 +1353,11 @@ export async function runLandlordPlanClock(
     );
     for (const { id } of due) await attempt(() => tryCharge(money, id, now));
     await attempt(() => refundCancelledFees(money, now));
+    // Money owed back for a month nobody owed: sent once if a crash came before it was asked, and
+    // otherwise only looked up.
+    const unwanted = await inScope((scope) => unsettledEffects(scope, UNWANTED));
+    for (const owed of unwanted)
+      await attempt(() => giveBack(money, owed.subjectRef.slice(PAYMENT.length), owed.amountPence!, now));
   }
   if (failures.length) throw new AggregateError(failures, 'the landlord plan clock failed in part');
 }

@@ -57,6 +57,7 @@ import {
   MoneyRuleError,
   paidAndNotRefunded,
   refundCustomer,
+  refundOnce,
   type PaymentProvider,
 } from '@handy-os/money';
 import { SlotUnavailableError } from '@handy-os/scheduling';
@@ -801,8 +802,11 @@ export async function refundThroughProvider(
   // The card carries why: Ben refunds it once the earlier refund on the job is settled.
   if ('outstanding' in step) throw new DeskActionError(502, 'refund_failed');
 
-  const refund = await payments!
-    .refundPayment({
+  const refund = await refundOnce(
+    db,
+    principal,
+    payments!,
+    {
       idempotencyKey: step.attempt,
       amountPence: step.amountPence,
       currency: 'GBP',
@@ -810,8 +814,10 @@ export async function refundThroughProvider(
       businessId: principal.businessId,
       ledgerKey: open.id,
       paymentReferences: step.paymentReferences,
-    })
-    .catch(() => null);
+    },
+    now,
+    by,
+  );
   if (refund?.status !== 'succeeded') {
     const reason =
       !refund || refund.status === 'pending'

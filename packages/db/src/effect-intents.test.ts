@@ -1,17 +1,20 @@
 /**
  * Intent: HAO-1783, the effect key. An outside effect is recorded under one key before it is sent;
  * a retry or a restart never asks the provider twice; an effect of unknown outcome is held, and the
- * provider's own word settles it once.
+ * provider's own word settles it once. `dispatchEffect` is that order for one send: only the caller
+ * that claims the key calls the provider, with the claim already committed.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   claimEffect,
+  dispatchEffect,
   EffectKeyError,
   EFFECT_STALE_MS,
   holdStaleEffects,
   readEffect,
   recordEffect,
   settleEffect,
+  unsettledEffects,
   withBusiness,
 } from './index';
 import { createTestDatabase, seedTestBusinesses, type SeededBusiness, type TestDatabase } from './testing';
@@ -95,5 +98,56 @@ describe('the effect key', () => {
     const held = await withBusiness(t.db, business, (scope) => holdStaleEffects(scope, later));
     expect(held).toEqual(['k-old']);
     expect([await stateOf('k-old'), await stateOf('k-fresh')]).toEqual(['submitted_unknown', 'submitting']);
+  });
+});
+
+describe('one send under its effect key', () => {
+  const refund = (key: string) => ({
+    effectKey: key,
+    kind: 'refund' as const,
+    operation: 'refund_payment',
+    subjectRef: 'job:0001',
+    amountPence: 2_500,
+    provider: 'stripe',
+    at,
+  });
+
+  it('calls the provider once, with its claim already committed, and a repeat reads the record', async () => {
+    const seen: unknown[] = [];
+    const send = async () => {
+      const row = await withBusiness(t.db, business, (scope) => readEffect(scope, 'k-send'));
+      seen.push([row?.state, row?.submissions]);
+      return { status: 'confirmed' as const, providerReference: 're_1' };
+    };
+    const first = await dispatchEffect(t.db, business, { ...refund('k-send'), send });
+    const again = await dispatchEffect(t.db, business, { ...refund('k-send'), send });
+    expect(seen).toEqual([['submitting', 1]]);
+    expect([first.sent, first.intent.state, first.intent.providerReference]).toEqual([
+      true,
+      'confirmed',
+      're_1',
+    ]);
+    expect([again.sent, again.reply, again.intent.state]).toEqual([false, null, 'confirmed']);
+  });
+
+  it('holds a send that threw, and one that answered pending with its reference, and lists only those as unsettled', async () => {
+    const threw = await dispatchEffect(t.db, business, {
+      ...refund('k-threw'),
+      send: () => Promise.reject(new Error('socket hang up')),
+    });
+    const pending = await dispatchEffect(t.db, business, {
+      ...refund('k-pending'),
+      send: async () => ({ status: 'pending' as const, providerReference: 're_2' }),
+    });
+    expect([threw.sent, threw.intent.state, threw.intent.submissions]).toEqual([
+      true,
+      'submitted_unknown',
+      1,
+    ]);
+    expect([pending.intent.state, pending.intent.providerReference]).toEqual(['submitted_unknown', 're_2']);
+    const unsettled = await withBusiness(t.db, business, (scope) =>
+      unsettledEffects(scope, 'refund_payment'),
+    );
+    expect(unsettled.map((row) => row.effectKey).sort()).toEqual(['k-pending', 'k-threw']);
   });
 });

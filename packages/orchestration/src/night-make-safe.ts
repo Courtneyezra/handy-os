@@ -65,6 +65,9 @@ import {
   type CheckoutPayment,
   type PlanMoney,
   type SettledCheckout,
+  cardRefundOnce,
+  chargeOnce,
+  EffectHeldError,
 } from '@handy-os/money';
 import {
   customerContribution,
@@ -838,15 +841,25 @@ export async function acceptNightVisit(
   });
   if (prepared.done) return prepared.result;
   const { checkout, card, visit } = prepared;
-  const result = await cards.charge({
-    idempotencyKey: `night-visit:${checkout.id}`,
-    businessId: money.context.businessId,
-    about: { jobId: checkout.jobId, checkoutId: checkout.id },
-    amountPence: checkout.amountPence,
-    currency: 'GBP',
-    card,
-    description: 'Handy Services night make-safe visit',
-  });
+  const result = await chargeOnce(
+    money.db,
+    money.context,
+    { name: money.provider.name, cards },
+    {
+      idempotencyKey: `night-visit:${checkout.id}`,
+      businessId: money.context.businessId,
+      about: { jobId: checkout.jobId, checkoutId: checkout.id },
+      amountPence: checkout.amountPence,
+      currency: 'GBP',
+      card,
+      description: 'Handy Services night make-safe visit',
+    },
+    now,
+    NIGHT,
+  );
+  // Held with its answer unknown, it fails the try as a provider that could not be reached always did:
+  // the retry asks after the same charge and never charges again.
+  if (result.status === 'held') throw new EffectHeldError(`charge:night-visit:${checkout.id}`);
   const settled = await withBusiness(money.db, money.context, async (scope) => {
     // The visit before its checkout, whatever the answer, as the clock takes them (`runNightTick`).
     // The other way round, an answer recorded while the clock lapses this checkout has each wait for
@@ -976,7 +989,8 @@ export async function settleCheckoutPayment(
  * confirmation is posted, from what the job holds unallocated, and closes the card the money raised.
  * A refund the provider refuses leaves that card on Ben's list; one it has not confirmed yet is thrown,
  * so the queue asks after it again. Nothing is asked once that money has gone back by another way.
- * Safe to repeat: the provider and the ledger each answer a retry with the first refund.
+ * Safe to repeat: the refund's effect key and the ledger each answer a retry with the first refund, and
+ * a retry after a lost answer only asks the provider what it holds.
  */
 export async function refundNightVisitCharge(
   money: PlanMoney,
@@ -1001,13 +1015,21 @@ export async function refundNightVisitCharge(
     };
   });
   if (!held) return 'nothing';
-  const refund = await cards.refund({
-    idempotencyKey: `night-visit-refund:${input.checkoutId}`,
-    businessId: money.context.businessId,
-    reference: held.reference,
-    amountPence: held.amountPence,
-  });
-  if (refund.status === 'pending')
+  const refund = await cardRefundOnce(
+    money.db,
+    money.context,
+    { name: money.provider.name, cards },
+    {
+      idempotencyKey: `night-visit-refund:${input.checkoutId}`,
+      businessId: money.context.businessId,
+      reference: held.reference,
+      amountPence: held.amountPence,
+    },
+    { subjectRef: `job:${held.jobId}` },
+    now,
+    NIGHT,
+  );
+  if (!refund || refund.status === 'pending')
     throw new Error("the provider has not confirmed a night visit's refund yet");
   if (refund.status !== 'succeeded') return 'refused';
   await withBusiness(money.db, money.context, async (scope) => {

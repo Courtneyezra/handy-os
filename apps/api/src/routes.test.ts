@@ -1323,7 +1323,9 @@ describe('POST /v1/desk/exceptions', () => {
     );
   });
 
-  it('refuses a retry of a pending complaint refund for another amount, and posts what the provider confirmed', async () => {
+  // The provider made the refund and its answer was lost: the retry reads that refund back under its key
+  // and posts it, and never asks for the money again (HAO-1774 part effect-keys).
+  it('refuses a retry of a pending complaint refund for another amount, and posts the refund the provider made', async () => {
     const subjectId = randomUUID();
     const key = exceptionKey.complaint(subjectId);
     const jobId = fixtures.first.jobs.window;
@@ -1335,16 +1337,17 @@ describe('POST /v1/desk/exceptions', () => {
     const asked: number[] = [];
     const lost: PaymentProvider = {
       ...payments,
-      refundPayment: (request) => {
+      refundPayment: async (request) => {
         asked.push(request.amountPence);
-        return Promise.reject(new Error('the provider did not answer'));
+        await payments.refundPayment(request);
+        throw new Error('the provider did not answer');
       },
     };
     const confirming: PaymentProvider = {
       ...payments,
-      refundPayment: async (request) => {
+      refundPayment: (request) => {
         asked.push(request.amountPence);
-        return { ...(await payments.refundPayment(request)), amountPence: 9_000 };
+        return payments.refundPayment(request);
       },
     };
     const refund = (
@@ -1375,8 +1378,8 @@ describe('POST /v1/desk/exceptions', () => {
       (await read('deskExceptions', { as: 'operator' })).items.find((item) => item.id === key),
     ).toMatchObject({ refundFailed: 'refund_pending', pendingPence: 10_000 });
     expect((await refund(10_000, confirming)).status).toBe(200);
-    expect(asked).toEqual([10_000, 10_000]);
-    expect(await taken(jobId)).toBe(before - 9_000);
+    expect(asked).toEqual([10_000]);
+    expect(await taken(jobId)).toBe(before - 10_000);
     expect(
       await t.admin(
         `select e.payload from events e join exceptions x on x.business_id = e.business_id and x.id = e.subject_id
@@ -1386,7 +1389,7 @@ describe('POST /v1/desk/exceptions', () => {
     ).toEqual([{ payload: { resolution: 'refunded', refundReason: 'goodwill' } }]);
   });
 
-  it('keeps the card open as pending when the provider’s answer never comes, and a retry asks after the same refund', async () => {
+  it('keeps the card open as pending when the provider’s answer never comes, and a retry only reads back the refund it made', async () => {
     const subjectId = randomUUID();
     const key = exceptionKey.refund(subjectId);
     const jobId = fixtures.first.jobs.gutter;
@@ -1398,9 +1401,10 @@ describe('POST /v1/desk/exceptions', () => {
     const asked: string[] = [];
     const lost: PaymentProvider = {
       ...payments,
-      refundPayment: (request) => {
+      refundPayment: async (request) => {
         asked.push(request.idempotencyKey);
-        return Promise.reject(new Error('the provider did not answer'));
+        await payments.refundPayment(request);
+        throw new Error('the provider did not answer');
       },
     };
     const failed = await post(
@@ -1430,9 +1434,52 @@ describe('POST /v1/desk/exceptions', () => {
       { as: 'operator', refunds: retried },
     );
     expect(resolved.status).toBe(200);
-    expect(asked).toHaveLength(2);
-    expect(asked[1]).toBe(asked[0]);
+    expect(asked).toHaveLength(1);
     expect(await taken(jobId)).toBe(before - 3_000);
+  });
+
+  // Intent: HAO-1774 part effect-keys, a refund past the limit that the founder approved, whose answer
+  // was lost, stays on the founder's list as pending, and the next press only reads back the refund the
+  // provider made, given back once.
+  it('holds a refund the founder approved whose answer was lost, and the next press reads it back, once', async () => {
+    // Every job here already has its one invoice by now; this needs one not yet invoiced.
+    await isolatedRouteFixtures(async () => {
+      const subjectId = randomUUID();
+      const key = exceptionKey.refund(subjectId);
+      const jobId = fixtures.first.jobs.fence;
+      await receive(jobId, 36_000, `refund-${subjectId}`);
+      await withBusiness(t.db, seeded.first, (scope) =>
+        raiseRefund(scope, { jobId, subjectId, amountPence: 30_000, by: systemActor('test') }),
+      );
+      const before = await taken(jobId);
+      const asked: string[] = [];
+      const lost: PaymentProvider = {
+        ...payments,
+        refundPayment: async (request) => {
+          asked.push(request.idempotencyKey);
+          await payments.refundPayment(request);
+          throw new Error('the provider did not answer');
+        },
+      };
+      const counted: PaymentProvider = {
+        ...payments,
+        refundPayment: (request) => {
+          asked.push(request.idempotencyKey);
+          return payments.refundPayment(request);
+        },
+      };
+      const press = (refunds: PaymentProvider) =>
+        post('resolveException', key, { resolution: 'refunded' }, { as: 'owner', refunds });
+      expect((await press(lost)).status).toBe(502);
+      expect(await taken(jobId)).toBe(before);
+      expect(
+        (await read('deskExceptions', { as: 'operator' })).items.find((item) => item.id === key),
+      ).toMatchObject({ assignee: 'founder', refundFailed: 'refund_pending' });
+
+      expect((await press(counted)).status).toBe(200);
+      expect(asked).toHaveLength(1);
+      expect(await taken(jobId)).toBe(before - 30_000);
+    });
   });
 
   it('closes the card when the provider’s refund webhook has already posted the refund', async () => {

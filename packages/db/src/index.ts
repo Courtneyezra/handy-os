@@ -21,6 +21,7 @@ export { uuidOfKey } from './key-uuid';
 export { appendEvent, DuplicateEventError, InvalidEventError, type RecordedEvent } from './events';
 export {
   claimEffect,
+  dispatchEffect,
   EFFECT_STALE_MS,
   EffectKeyError,
   holdStaleEffects,
@@ -28,9 +29,12 @@ export {
   readEffect,
   recordEffect,
   settleEffect,
+  unsettledEffects,
   type EffectInput,
   type EffectIntent,
   type EffectOutcome,
+  type EffectReply,
+  type EffectResult,
 } from './effect-intents';
 export { EVENT_CHANNEL, parseNotice, type LiveNotice } from './live-notice';
 export {

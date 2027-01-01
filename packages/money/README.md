@@ -230,6 +230,36 @@ or after them with the month already paid. A repair within the landlord's limit 
 deposit taken from the saved card through the same checkout the quote page uses. The saved card is
 dropped once the plan has ended and owes nothing. Proved by `src/landlord-plan.test.ts`.
 
+## Charges and refunds carry one effect key (`src/effects.ts`)
+
+A saved-card charge and every refund asked of the provider go through `chargeOnce`, `refundOnce` and
+`cardRefundOnce`. Each records the effect under its key (`effect_intents`, `@handy-os/db`) before the
+provider is called, and only the caller that claims the key calls. The provider's own idempotency key is
+unchanged; the effect key is the durable record that the call was made.
+
+- A confirmed or refused effect answers a repeat from the record, with no call.
+- A call that threw or answered `pending` is held as unknown. A later caller only looks: the provider's
+  read-only `findCharge` and `findRefund` say what it already holds under the key, and that answer is
+  recorded. A provider that holds nothing, cannot say, holds only part of a refund or answers another
+  amount leaves the effect held; recovery never calls a create. The books follow the settled row, with
+  the provider's own time.
+- A claim another caller is still answering for is held, and nothing is asked. One older than five
+  minutes is held as unknown by the caller that reaches it.
+- `chargeOnce` answers `held` when nothing is known, so a caller books no money it has not seen. Where a
+  caller always treated an unreachable provider as a failed try (a queue job, the plan's automatic
+  booking, a night visit), a held charge is thrown as `EffectHeldError` and the retry only looks; a
+  landlord's own press is answered `waiting`.
+- A refund Ben or the founder asks for from a card keeps its desk attempt as its key, so a press, a retry
+  and the provider's webhook find one row. `confirmHeldRefund` (`src/refund-approval.ts`) is that webhook:
+  it reads the refund under its key, never asking for the money, and the refund card, which already is
+  the approval, closes once the refund is confirmed and `refundCustomer` has posted it.
+- Money the landlord plan took for a month no longer owed is recorded as owed back in the same
+  transaction that finds it unwanted, and asked for after that commits. The plan's clock drives every
+  such refund still unsettled: it sends one nobody sent, and only looks at one held.
+
+Proved by `src/effect-keys.test.ts`, `src/landlord-plan.test.ts`, `src/stripe.test.ts` and
+`apps/api/src/job-cancel.test.ts`.
+
 ## How the one ledger is held
 
 - `postEntry` refuses an entry that does not balance, an amount that is not whole pence, and an
