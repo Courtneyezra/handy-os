@@ -202,7 +202,6 @@ function ReviewDraft({ draft, outbox }: { draft: Draft; outbox: Outbox }) {
   };
   useEffect(() => {
     void load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- read once when the draft is opened
   }, [draft.effectKey]);
   const shown = now !== 'loading' && now?.scopeVersion ? now : null;
   const confirm = async () => {
