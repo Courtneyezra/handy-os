@@ -35,7 +35,21 @@
       "beats": [
         {
           "do": "night_wait",
-          "minutes": 10,
+          "minutes": 9,
+          "checkpoints": [
+            {
+              "id": "ada-at-nine",
+              "title": "Nine minutes after Ada was asked, the visit is still hers and Bo is not asked",
+              "nightVisit": "offered",
+              "askedNow": "Ada",
+              "notAlerted": ["Bo"],
+              "chargedPence": 0
+            }
+          ]
+        },
+        {
+          "do": "night_wait",
+          "minutes": 1,
           "checkpoints": [
             {
               "id": "bo-at-ten",
@@ -49,12 +63,27 @@
         },
         {
           "do": "night_wait",
-          "minutes": 10,
+          "minutes": 9,
+          "checkpoints": [
+            {
+              "id": "bo-at-nineteen",
+              "title": "Nineteen minutes after the first ask, the visit is still Bo's and nothing waits for Ben",
+              "nightVisit": "offered",
+              "askedNow": "Bo",
+              "forBen": false,
+              "chargedPence": 0
+            }
+          ]
+        },
+        {
+          "do": "night_wait",
+          "minutes": 1,
           "checkpoints": [
             {
               "id": "ben-at-twenty",
-              "title": "Twenty minutes after the first ask, the visit is with Ben",
+              "title": "Twenty minutes after the first ask, the visit is with Ben, who has a card and an alert",
               "nightVisit": "with_ben",
+              "forBen": true,
               "chargedPence": 0
             }
           ]
@@ -93,5 +122,5 @@
       ]
     }
   ],
-  "note": "Revision 15's case, played on main's night visit through the worker. Who owns the report while nobody has taken it (the night duty, desk rulebook E4 and E5) waits for its own change, which adds its checkpoints here. Not replayed: Revision 15's 30 minute first response, which the captain replaced with ten (E4)."
+  "note": "Revision 15's case, played on main's night visit through the worker. Who owns the report while nobody has taken it (the night duty) waits for the captain's rule and its own change, which adds its checkpoints here. Not replayed: Revision 15's 30 minute first response; main's night visit gives each handyman, and then Ben, ten minutes."
 }

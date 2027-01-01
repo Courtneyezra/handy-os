@@ -46,15 +46,16 @@
           "checkpoints": [
             {
               "id": "still-held",
-              "title": "Past Ada's ten minutes the visit waits on the charge: still hers, and Bo is not asked",
+              "title": "Past Ada's ten minutes the visit waits on the charge: still hers, Bo is not asked and the tenant is not told anyone is coming",
               "nightVisit": "offered",
               "askedNow": "Ada",
-              "notAlerted": ["Bo"]
+              "notAlerted": ["Bo"],
+              "neverSays": ["expects to arrive"]
             }
           ]
         }
       ]
     }
   ],
-  "note": "Revision 15's case, played on main's night visit through the worker. Who owns the report while nobody has taken it (the night duty, desk rulebook E4 and E5) waits for its own change, which adds its checkpoints here."
+  "note": "Revision 15's case, played on main's night visit through the worker. Who owns the report while nobody has taken it (the night duty) waits for the captain's rule and its own change, which adds its checkpoints here."
 }

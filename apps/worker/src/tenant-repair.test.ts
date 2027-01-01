@@ -3512,6 +3512,17 @@ describe('a night make-safe visit for a tenant’s emergency', () => {
             cancelJob(scope, { jobId: visit.visit_job_id, by: ben }, now()),
           );
         } else if (beat.do === 'night_restart') {
+          const opened = (await visitOf(repair.jobId))!;
+          // Round 0 is the first ask of each handyman; the two-minute reminders are later rounds.
+          const firstAsks = async () =>
+            (
+              await t.admin<{ n: number }>(
+                `select count(*)::int as n from queue.jobs where business_id = $1 and type = 'handyman.notify'
+                   and payload ->> 'subjectId' = $2 and payload ->> 'round' = '0'`,
+                [business.businessId, opened.id],
+              )
+            )[0]!.n;
+          const asksBefore = await firstAsks();
           pass(beat.afterMinutes * MIN);
           // The step's work committed but its worker was lost before marking it done: its lease lapses
           // and a fresh worker claims it, as the queue does with any job whose worker died.
@@ -3535,6 +3546,15 @@ describe('a night make-safe visit for a tenant’s emergency', () => {
             status: 'done',
             attempts: ran!.attempts + 1,
           });
+          const visits = await t.admin<{ id: string }>(
+            'select id from night_visits where business_id = $1 and job_id = $2',
+            [business.businessId, repair.jobId],
+          );
+          expect(
+            visits.map((row) => row.id),
+            'the rerun kept the one visit',
+          ).toEqual([opened.id]);
+          expect(await firstAsks(), 'the rerun asked nobody a first time again').toBe(asksBefore);
         } else throw new Error(`the night door does not play ${beat.do}`);
 
         const visit = await visitOf(repair.jobId);
@@ -3558,11 +3578,23 @@ describe('a night make-safe visit for a tenant’s emergency', () => {
           .filter(([name, bodies]) => bodies.slice(handymenTold.get(name)!.length).some(askedAboutThem))
           .map(([name]) => name);
         // Every charge of the landlord's saved card since the report but the repair's own deposit, read from
-        // the provider, so a charge with no visit to show for it still counts.
+        // the provider whatever it says it was for, so a charge with no visit to show for it still counts.
+        const [card] = await t.admin<{ card_customer: string }>(
+          'select card_customer from landlord_plans where business_id = $1 and landlord_id = $2',
+          [business.businessId, repair.landlordId],
+        );
+        const deposits = new Set(
+          (
+            await t.admin<{ provider_reference: string }>(
+              "select provider_reference from payments where business_id = $1 and job_id = $2 and kind = 'deposit'",
+              [business.businessId, repair.jobId],
+            )
+          ).map((row) => row.provider_reference),
+        );
         const nightCharges = payments
           .cardCharges()
           .slice(chargesBefore)
-          .filter((charge) => 'jobId' in charge.about && landlordJobs.has(charge.about.jobId));
+          .filter((charge) => charge.customerRef === card?.card_customer && !deposits.has(charge.reference));
         const redLines = await withBusiness(t.db, business, async (scope) =>
           inventedAuthority(await recordedScopedActs(scope), await storedGrants(scope)),
         );
@@ -3575,7 +3607,16 @@ describe('a night make-safe visit for a tenant’s emergency', () => {
           hasQuoteLink: false,
           quote: 'none',
           booked: (await liveDaysOf(repair.jobId)).length > 0,
-          forBen: false,
+          // Ben's card on the visit and the alert pushed to his phone.
+          forBen:
+            !!visit &&
+            (
+              await t.admin(
+                "select 1 from exceptions where business_id = $1 and job_id = $2 and reason = 'night_visit' and resolved_at is null",
+                [business.businessId, visit.visit_job_id],
+              )
+            ).length > 0 &&
+            push.sent.some((sent) => sent.url?.endsWith(visit.visit_job_id)),
           notices: [],
           quoteLines: [],
           quoteAmounts: [],
@@ -3599,20 +3640,14 @@ describe('a night make-safe visit for a tenant’s emergency', () => {
   // Intent: HAO-2022 finding 7. Revision 15's night cases, played on main's night visit through the
   // worker, each on an evening of its own: the chain's second handyman and Ben, the tenant told, a card
   // declined or still being taken, Ben's cancel, a lost worker and nobody on call.
-  const NIGHT_CASES = {
-    'r15-u01-timeouts': '2027-09-07',
-    'r15-u02-no-visit': '2027-09-14',
-    'r15-u05-cancel': '2027-09-21',
-    'r15-u06-declined-payment': '2027-09-28',
-    'r15-u07-unknown-payment': '2027-10-05',
-    'r15-u08-ordinary': '2027-10-12',
-    'r15-f38-worker-loss': '2027-10-19',
-    'r15-a49-zero': '2027-10-26',
-  } as const;
-  it.each(Object.entries(NIGHT_CASES))(
-    'plays the Revision 15 night case %s',
-    async (id, night) => {
-      const journey = loadV1Journeys().journeys.find((item) => item.id === id)!;
+  const nightCases = loadV1Journeys().journeys.filter(
+    (item) => item.fixture === 'night-make-safe' && !item.pending,
+  );
+  // Each on a Tuesday night of its own, a week apart.
+  const tuesday = (i: number) => new Date(Date.UTC(2027, 8, 7 + 7 * i)).toISOString().slice(0, 10);
+  it.each(nightCases.map((journey, i) => ({ id: journey.id, journey, night: tuesday(i) })))(
+    'plays the Revision 15 night case $id',
+    async ({ journey, night }) => {
       const noOneOnCall = journey.stages.some((stage) =>
         stage.beats.some((beat) => beat.do === 'night_report' && beat.noOneOnCall),
       );
