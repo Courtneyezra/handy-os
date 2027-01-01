@@ -88,10 +88,13 @@ export function LandingPage({ config }: { config: LandingConfig }) {
           <LandingHeader />
           <div className="relative bg-slate-900">
             <div className="absolute inset-0 z-0">
-              <img src={heroImage} alt="" className="w-full h-full object-cover object-top" />
-              <div className="absolute inset-0 bg-slate-900/80 backdrop-grayscale-[30%]" />
-              <div className="absolute inset-0 bg-gradient-to-r from-slate-900 via-slate-900/80 to-transparent" />
-              <div className="absolute bottom-0 left-0 w-full h-32 bg-gradient-to-t from-slate-900 to-transparent" />
+              <img
+                src={heroImage}
+                alt=""
+                className="w-full h-[900px] object-cover object-[24%_top] lg:object-top"
+              />
+              <div className="absolute inset-0 h-[900px] bg-gradient-to-b from-slate-900/55 via-slate-900/80 to-slate-900 lg:from-slate-900/10 lg:via-slate-900/10" />
+              <div className="absolute inset-0 hidden lg:block bg-[linear-gradient(90deg,rgba(15,23,42,0.96),rgba(15,23,42,0.8)_40%,transparent_57%)]" />
             </div>
             <div className="relative z-10">
               <ReviewsBanner />
