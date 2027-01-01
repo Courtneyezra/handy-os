@@ -85,6 +85,11 @@ import {
   prepareProfilePhoto,
   proposeExtraWork,
   reportProgress,
+  prepareJobFile,
+  confirmJobFile,
+  reportFoundWork,
+  recordFoundPrice,
+  sendFoundWork,
   setContractorProfile,
   vetHandyman,
   dayOnOffer,
@@ -3643,6 +3648,137 @@ describe('extra work found on site, answered on the quote page', () => {
     expect(after.quote!.totalPence).toBe(before.extraWork!.totalPence);
     expect(after.booking!.balancePence).toBe(before.extraWork!.pricePence);
     expect((await exceptionsOf(jobId)).filter((item) => item.kind === 'below_paid')).toEqual([]);
+  });
+
+  it('refuses extra work that comes below what was paid, and puts it to Ben once', async () => {
+    const { token, jobId, handyman } = await quoted();
+    const notices = { providers: texting, now: () => now };
+    const started = await checkout(token, { ...DEPOSIT, paymentOption: 'pay_in_full' });
+    const reference = referenceOf(started.payUrl);
+    payments.settlePayment(reference, minutesOn(4));
+    now = minutesOn(5);
+    await webhook(reference);
+    await customerSaidYes(t.db, seeded.first, jobId, new Date('2026-10-06T10:00:00Z'));
+    for (const step of ['on_my_way', 'arrived'] as const)
+      await reportProgress(t.db, seeded.first, { jobId, byPartyId: handyman, step }, notices);
+    const store = memoryObjectStore();
+    const footage = Buffer.from('synthetic video of a wall that cannot take the shelves');
+    const video = await prepareJobFile(
+      t.db,
+      seeded.first,
+      {
+        jobId,
+        byPartyId: handyman,
+        kind: 'extra_work_video',
+        taskId: null,
+        contentType: 'video/mp4',
+        byteLength: footage.byteLength,
+        sha256: createHash('sha256').update(footage).digest('hex'),
+      },
+      store,
+    );
+    if ('durability' in video) throw new Error('the video was already filed');
+    expect(await store.receive(video.url.slice('/object-uploads/'.length), footage, 'video/mp4')).toBe(true);
+    await confirmJobFile(
+      t.db,
+      seeded.first,
+      { jobId, byPartyId: handyman, documentId: video.documentId },
+      store,
+    );
+    const found = await reportFoundWork(
+      t.db,
+      seeded.first,
+      { jobId, byPartyId: handyman, videoId: video.documentId, description: 'The shelves cannot go up' },
+      now,
+    );
+    // The worker's reading of the video is proved in apps/worker; here its draft takes the shelves off.
+    expect(
+      await recordFoundPrice(
+        t.db,
+        seeded.first,
+        { extraWorkId: found.extraWorkId, round: 0, lines: [], removeLineKeys: ['line_2'] },
+        now,
+      ),
+    ).toBe('checking');
+    const sent = await sendFoundWork(
+      t.db,
+      seeded.first,
+      { jobId, byPartyId: handyman, extraWorkId: found.extraWorkId },
+      { ...notices, quoteLinkUrl: (linkToken) => `${API}${quoteLinkPath(linkToken)}` },
+    );
+    expect(sent.status).toBe('proposed');
+    const before = await page(token);
+    expect(before.extraWork?.extraWorkId).toBe(found.extraWorkId);
+    expect(before.extraWork!.totalPence).toBeLessThan(before.booking!.paidPence);
+    const offered = await one<{ id: string }>(`select quote_version_id as id from extra_work where id = $1`, [
+      found.extraWorkId,
+    ]);
+    const invoiced = () =>
+      one<{ total: number; status: string }>(
+        `select total_gross_pence::int as total, status from invoices where job_id = $1 and status <> 'void'`,
+        [jobId],
+      );
+    const invoiceBefore = await invoiced();
+
+    const telling = createQuotePageRoutes({
+      db: t.db,
+      payments,
+      notices,
+      publicBaseUrl: API,
+      webBaseUrl: WEB,
+      documents,
+      paymentWebhookSecretFor: (businessId) => secrets.get(businessId) ?? null,
+      now: () => now,
+      onError: (error) => errors.push(error),
+    });
+    const accept = () =>
+      telling(
+        new Request(`${API}${path('acceptExtraWork', token)}`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ extraWorkId: found.extraWorkId }),
+        }),
+      );
+    const cards = () =>
+      t.admin<{ id: string; context: unknown; resolution: string | null }>(
+        `select id, context, resolution from exceptions where job_id = $1 and kind = 'below_paid'`,
+        [jobId],
+      );
+
+    const refused = await accept();
+    expect([refused.status, await refused.json()]).toEqual([409, { error: 'below_paid' }]);
+    const raised = await cards();
+    expect(raised).toEqual([
+      {
+        id: expect.any(String) as string,
+        context: { proposedTotalPence: before.extraWork!.totalPence, paidPence: before.booking!.paidPence },
+        resolution: null,
+      },
+    ]);
+    const onDesk = async () => (await exceptionsOf(jobId)).filter((item) => item.kind === 'below_paid');
+    const shown = await onDesk();
+    expect(shown).toEqual([
+      expect.objectContaining({
+        kind: 'below_paid',
+        proposedTotalPence: before.extraWork!.totalPence,
+        paidPence: before.booking!.paidPence,
+      }),
+    ]);
+
+    const again = await accept();
+    expect([again.status, await again.json()]).toEqual([409, { error: 'below_paid' }]);
+    expect(await cards()).toEqual(raised);
+    expect((await onDesk()).map((item) => item.id)).toEqual(shown.map((item) => item.id));
+
+    expect(await one(`select status from extra_work where id = $1`, [found.extraWorkId])).toEqual({
+      status: 'proposed',
+    });
+    expect(await one(`select status from quote_versions where id = $1`, [offered!.id])).toEqual({
+      status: 'offered',
+    });
+    expect(await invoiced()).toEqual(invoiceBefore);
+    expect((await page(token)).extraWork?.extraWorkId).toBe(found.extraWorkId);
+    expect(errors).toEqual([]);
   });
 });
 

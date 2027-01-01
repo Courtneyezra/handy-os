@@ -278,7 +278,8 @@ alone holds nothing. Proved by the same tests.
 
 A changed line is a new line that replaces an agreed one; a removed line is credited at the price
 agreed for it. Accepting cancels the tasks of the lines that went. The diary never shrinks for a
-smaller job. A price below what she has paid raises the usual `below_paid` card. Her answer is kept
+smaller job. A price below what she has paid is still offered; her accept is refused and raises the
+usual `below_paid` card, once (apps/api `quote-page.test.ts`). Her answer is kept
 with what she was shown (`extra_work.answer`), which her page and the video record are drawn from.
 
 Whichever price is sent first stands: a later one is dropped or refused. Sending needs
