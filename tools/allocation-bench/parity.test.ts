@@ -5,6 +5,8 @@
  * and must give the same visits, pay, bands and scores. The scores the charge added must read zero.
  *
  * Regenerate only from a checkout without the charge: `PARITY_WRITE=1 pnpm test tools/allocation-bench/parity.test.ts`.
+ * The golden was last played on main at 20a772c90: main's newer commits had moved the off-path output of the
+ * small-and-large redrafted case, so the earlier golden no longer matched main.
  */
 import { readFileSync, writeFileSync } from 'node:fs';
 import { afterAll, beforeAll, expect, it } from 'vitest';
