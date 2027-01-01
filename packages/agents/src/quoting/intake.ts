@@ -43,6 +43,8 @@ import {
   type Proposal,
   type SpecialistReturn,
   type Turn,
+  passStillHolds,
+  quoteReadiness,
 } from '@handy-os/desk';
 import type { IntakeLine } from '@handy-os/quoting';
 import { SPECIALIST_MODEL, type ModelClient } from '../models/clients';
@@ -259,6 +261,8 @@ export interface QuotingLane {
 }
 
 export interface QuotingDeps {
+  /** Off unless set: the case must hold a readiness pass to enter, and it is checked again before the draft is stored. */
+  quoteReadiness?: boolean;
   /** The lead agent's case passed the gate: the draft is asked for in the gate's terms (`DraftInput.gate`). */
   gatePassed?: boolean;
   /**
@@ -671,10 +675,14 @@ async function quoteThrough(
       note: `quoting: ${file.job.quoteRef} is with the assigned handyman`,
     });
   }
-  if (!deps.gatePassed && !reprice && !scopedReady(file)) {
+  const passed = deps.quoteReadiness && !deps.gatePassed && !reprice ? quoteReadiness(file) : null;
+  if (!deps.gatePassed && !reprice && (passed ? passed.verdict !== 'pass' : !scopedReady(file))) {
     return base({
       proposal: emptyProposal(),
-      note: 'quoting: the job is not ready to draft',
+      note:
+        passed?.verdict === 'refuse'
+          ? `quoting: the job is not ready to draft; gap ${passed.gap.key}`
+          : 'quoting: the job is not ready to draft',
     });
   }
   // On the lead agent's path the gate passed on the job list the customer described: that desk
@@ -779,6 +787,13 @@ async function quoteThrough(
   if (!lines.length)
     return base({ proposal: emptyProposal(), note: 'quoting: no eligible work remains to draft' });
   const customerTimeframeFact = file.facts.findLast((fact) => fact.key === 'customer_timeframe');
+  // The intake calls above take time; the pass covers the scope it was given on, not the one at commit.
+  const recheck = passed?.verdict === 'pass' ? passStillHolds(file, passed.binding) : null;
+  if (recheck?.verdict === 'refuse')
+    return base({
+      proposal: emptyProposal(),
+      note: `quoting: the scope moved before the draft was stored; gap ${recheck.gap.key}`,
+    });
   try {
     const drafted = await deps.lane.draft.draft({
       jobId,
