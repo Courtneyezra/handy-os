@@ -8,6 +8,7 @@ import {
   inboundHoldingBody,
   partyActor,
   QUOTE_READY_SMS_BODY,
+  REMINDER_OPT_OUT_LINE,
   systemActor,
 } from '@handy-os/contracts';
 import {
@@ -122,7 +123,7 @@ it('lets a person text the quote link’s approved words only with its quote ver
 it('lets the quote follow-ups go by text in their approved words alone, without the pointing hand', () => {
   const link = 'https://quotes.example.invalid/q/abc123';
   const first = `Hi Alex, just checking your quote came through OK. It's all on the link, and you can book it there.\n\nSee your quote: ${link}`;
-  const second = `Morning Alex, your quote's still there whenever you're ready. Just reply if you need us.\n\nSee your quote: ${link}`;
+  const second = `Morning Alex, your quote's still there whenever you're ready. Just reply if you need us.\n\nSee your quote: ${link}\n\n${REMINDER_OPT_OUT_LINE}`;
   expect(quoteFollowUpSms(first, 'system.quote_followup')).toBe(true);
   expect(quoteFollowUpSms(second, 'system.quote_followup')).toBe(true);
   expect(quoteFollowUpSms(second.replace('See your', '👉 See your'), 'system.quote_followup')).toBe(false);
