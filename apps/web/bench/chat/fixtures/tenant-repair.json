@@ -1,1 +1,1289 @@
-{"source":"scripted golden conversation 284-tenant-repair-landlord-gets-the-price (journey tenant-repair-landlord-approves), the tenant writing, trimmed to what the turn view reads","checkpoints":[{"n":1,"spanCursor":18,"state":{"cases":[{"decisions":[{"decisionId":"d77c8513-8478-4b9f-b704-e131a1eedcc6","agent":"router","action":"communication.classified","skill":"scoping"},{"decisionId":"b9123291-a477-4929-934b-10b4b9f32f68","agent":"router","action":"route.new_enquiry","skill":"scoping"},{"decisionId":"ffe025bc-d62a-4f48-8a32-bc863ecf1efb","agent":"lead","action":"update_brief","skill":"scoping"},{"decisionId":"3c1a0dd0-c693-4b43-8ac0-24bb271b2ce4","agent":"lead","action":"send_message","skill":"scoping"},{"decisionId":"c2968543-59d7-4df9-8dee-bcd31b125909","agent":"lead","action":"turn.replied","skill":"scoping"}],"file":{"homes":[{}]}}],"messages":[{"id":"34b91fac-10e6-4554-9862-0d9c56bc410f","at":"2026-12-04T10:00:00.000Z","direction":"inbound","body":"My back door won't close properly, it catches at the bottom.","status":"received"},{"id":"1f056a00-d633-488e-95be-e7b07086f2e4","at":"2026-12-04T10:00:09.000Z","direction":"outbound","body":"Sorry to hear that. Rubbing a bit of candle wax or soft pencil along the edge where it catches can ease it for now, but best not to force it shut.","status":"sent"}],"quotes":[]}},{"n":2,"spanCursor":46,"state":{"cases":[{"decisions":[{"decisionId":"d77c8513-8478-4b9f-b704-e131a1eedcc6","agent":"router","action":"communication.classified","skill":"scoping"},{"decisionId":"b9123291-a477-4929-934b-10b4b9f32f68","agent":"router","action":"route.new_enquiry","skill":"scoping"},{"decisionId":"ffe025bc-d62a-4f48-8a32-bc863ecf1efb","agent":"lead","action":"update_brief","skill":"scoping"},{"decisionId":"3c1a0dd0-c693-4b43-8ac0-24bb271b2ce4","agent":"lead","action":"send_message","skill":"scoping"},{"decisionId":"c2968543-59d7-4df9-8dee-bcd31b125909","agent":"lead","action":"turn.replied","skill":"scoping"},{"decisionId":"9f83c7b3-0eb5-4937-8e1c-b4d382d47c44","agent":"router","action":"communication.classified","skill":"scoping"},{"decisionId":"d486c139-f47a-464c-a3f1-6bf870ae03a5","agent":"router","action":"route.new_enquiry","skill":"scoping"},{"decisionId":"a9167d21-c881-4eb6-aba5-43e5dc5e494b","agent":"lead","action":"update_brief","skill":"scoping"},{"decisionId":"2853ae9e-86cd-4041-a7ef-19a38bc4b40e","agent":"lead","action":"transition.ready","skill":"scoping"},{"decisionId":"ba25040f-e560-408d-b500-b16e1883804b","agent":"lead","action":"update_brief","skill":"scoping"},{"decisionId":"013f28cd-e915-4a4f-b6b6-ac4dda0f366a","agent":"lead","action":"send_message","skill":"scoping"},{"decisionId":"4e4f87e6-3b2e-4aee-94f1-bdac2e887503","agent":"lead","action":"turn.replied","skill":"scoping"},{"decisionId":"1be1b386-a4d7-448d-8b0e-37d1ae1a416d","agent":"lead","action":"gate.pass","skill":"scoping"}],"file":{"homes":[{}]}}],"messages":[{"id":"34b91fac-10e6-4554-9862-0d9c56bc410f","at":"2026-12-04T10:00:00.000Z","direction":"inbound","body":"My back door won't close properly, it catches at the bottom.","status":"received"},{"id":"1f056a00-d633-488e-95be-e7b07086f2e4","at":"2026-12-04T10:00:09.000Z","direction":"outbound","body":"Sorry to hear that. Rubbing a bit of candle wax or soft pencil along the edge where it catches can ease it for now, but best not to force it shut.","status":"sent"},{"id":"1cc3176d-1ba3-4ceb-9480-d515a1ab64bd","at":"2026-12-04T10:01:09.000Z","direction":"inbound","body":"I'm in Tuesday morning.","status":"received"},{"id":"eeb75817-939b-4840-aee1-379cd3363266","at":"2026-12-04T10:01:18.000Z","direction":"outbound","body":"Lovely, thanks. That's noted.\n\nWe're sending the price to your landlord, and we'll tell you when it's booked.","status":"sent"}],"quotes":[]}}],"spans":[{"id":"ebda88f700447f96","seq":1,"kind":"door","name":"synthetic customer turn","parentId":null,"startedAt":"2027-01-01T14:33:12.836Z","endedAt":"2027-01-01T14:33:13.564Z","error":null,"flag":null,"metadata":{}},{"id":"0be85f1366a2458d","seq":2,"kind":"model","name":"chat claude-haiku-5-5","parentId":"ebda88f700447f96","startedAt":"2027-01-01T14:33:12.957Z","endedAt":"2027-01-01T14:33:12.959Z","error":null,"flag":null,"metadata":{}},{"id":"059baf361647152a","seq":3,"kind":"router","name":"case_router","parentId":"ebda88f700447f96","startedAt":"2027-01-01T14:33:13.040Z","endedAt":"2027-01-01T14:33:13.082Z","error":null,"flag":null,"metadata":{}},{"id":"4358dd6358ded0a9","seq":4,"kind":"model","name":"chat claude-haiku-5-5","parentId":"059baf361647152a","startedAt":"2027-01-01T14:33:13.041Z","endedAt":"2027-01-01T14:33:13.044Z","error":null,"flag":null,"metadata":{}},{"id":"c9712d5f1947e5d3","seq":5,"kind":"turn","name":"turn: text on whatsapp","parentId":"ebda88f700447f96","startedAt":"2027-01-01T14:33:13.155Z","endedAt":"2027-01-01T14:33:13.502Z","error":null,"flag":null,"metadata":{}},{"id":"283e1030115907fc","seq":6,"kind":"router","name":"router","parentId":"c9712d5f1947e5d3","startedAt":"2027-01-01T14:33:13.164Z","endedAt":"2027-01-01T14:33:13.199Z","error":null,"flag":null,"metadata":{}},{"id":"2795a27f0d549ff2","seq":7,"kind":"model","name":"chat claude-haiku-5-5","parentId":"283e1030115907fc","startedAt":"2027-01-01T14:33:13.193Z","endedAt":"2027-01-01T14:33:13.194Z","error":null,"flag":null,"metadata":{}},{"id":"4e90f4f5322debe2","seq":8,"kind":"model","name":"chat claude-sonnet-5-5","parentId":"c9712d5f1947e5d3","startedAt":"2027-01-01T14:33:13.287Z","endedAt":"2027-01-01T14:33:13.287Z","error":null,"flag":null,"metadata":{}},{"id":"fa6fe3922b340ad9","seq":9,"kind":"model","name":"chat claude-sonnet-5-5","parentId":"c9712d5f1947e5d3","startedAt":"2027-01-01T14:33:13.302Z","endedAt":"2027-01-01T14:33:13.317Z","error":null,"flag":null,"metadata":{}},{"id":"d9cf67b28aa7e4b8","seq":10,"kind":"tool","name":"update_brief","parentId":"c9712d5f1947e5d3","startedAt":"2027-01-01T14:33:13.319Z","endedAt":"2027-01-01T14:33:13.321Z","error":null,"flag":null,"input":{"category":"door_repair","fields":[{"key":"job_type","value":"ease sticking door","confidence":0.95,"evidence_message":1},{"key":"fault","value":"sticking","confidence":0.95,"evidence_message":1}],"settled_questions":[]},"output":{"name":"update_brief","args":{"category":"door_repair","fields":[{"key":"job_type","value":"ease sticking door","confidence":0.95,"evidence_message":1},{"key":"fault","value":"sticking","confidence":0.95,"evidence_message":1}],"settled_questions":[]},"preconditions":["contact_identity"],"result":{"dropped":[],"dropped_count":0,"recorded":["job_type","fault"],"notes":[],"category":"door_repair"}},"metadata":{}},{"id":"feedd71cb13d8789","seq":11,"kind":"guards","name":"lead tool checks: update_brief","parentId":"d9cf67b28aa7e4b8","startedAt":"2027-01-01T14:33:13.321Z","endedAt":"2027-01-01T14:33:13.321Z","error":null,"flag":null,"output":{"accepted":true,"preconditions":["contact_identity"],"reason":null},"metadata":{}},{"id":"e447ca9c77dab385","seq":12,"kind":"tool","name":"send_message","parentId":"c9712d5f1947e5d3","startedAt":"2027-01-01T14:33:13.322Z","endedAt":"2027-01-01T14:33:13.393Z","error":null,"flag":null,"input":{"text":"Sorry to hear that. Rubbing a bit of candle wax or soft pencil along the edge where it catches can ease it for now, but best not to force it shut.","template":null},"output":{"name":"send_message","args":{"text":"Sorry to hear that. Rubbing a bit of candle wax or soft pencil along the edge where it catches can ease it for now, but best not to force it shut.","template":null},"preconditions":["contact_identity"],"result":{"staged":"reply","bubbles":1,"questions":0}},"metadata":{}},{"id":"4bb07c6f6cf327bf","seq":13,"kind":"guards","name":"lead tool checks: send_message","parentId":"e447ca9c77dab385","startedAt":"2027-01-01T14:33:13.393Z","endedAt":"2027-01-01T14:33:13.393Z","error":null,"flag":null,"output":{"accepted":true,"preconditions":["contact_identity"],"reason":null},"metadata":{}},{"id":"2312ea0473e58383","seq":14,"kind":"model","name":"chat claude-sonnet-5-5","parentId":"c9712d5f1947e5d3","startedAt":"2027-01-01T14:33:13.394Z","endedAt":"2027-01-01T14:33:13.395Z","error":null,"flag":null,"metadata":{}},{"id":"031abcea8bcdd9f9","seq":15,"kind":"model","name":"chat claude-sonnet-5-5","parentId":"c9712d5f1947e5d3","startedAt":"2027-01-01T14:33:13.396Z","endedAt":"2027-01-01T14:33:13.396Z","error":null,"flag":null,"metadata":{}},{"id":"2e9e30b3141388e2","seq":16,"kind":"tool","name":"transition","parentId":"c9712d5f1947e5d3","startedAt":"2027-01-01T14:33:13.398Z","endedAt":"2027-01-01T14:33:13.403Z","error":"the gate does not pass yet: missing door_type. If your reading of the latest customer message is an explicit inability to answer after an earlier question, cite that latest message and record the missing field as \"not known\" with update_brief for the handyman to check on arrival, then move to ready","flag":null,"input":{"to_stage":"ready"},"output":{"name":"transition","args":{"to_stage":"ready"},"preconditions":["contact_identity"],"refused":"the gate does not pass yet: missing door_type. If your reading of the latest customer message is an explicit inability to answer after an earlier question, cite that latest message and record the missing field as \"not known\" with update_brief for the handyman to check on arrival, then move to ready","result":null},"metadata":{}},{"id":"79ec8ac7b889cf59","seq":17,"kind":"guards","name":"lead tool checks: transition","parentId":"2e9e30b3141388e2","startedAt":"2027-01-01T14:33:13.403Z","endedAt":"2027-01-01T14:33:13.403Z","error":"the gate does not pass yet: missing door_type. If your reading of the latest customer message is an explicit inability to answer after an earlier question, cite that latest message and record the missing field as \"not known\" with update_brief for the handyman to check on arrival, then move to ready","flag":null,"output":{"accepted":false,"preconditions":["contact_identity"],"reason":"the gate does not pass yet: missing door_type. If your reading of the latest customer message is an explicit inability to answer after an earlier question, cite that latest message and record the missing field as \"not known\" with update_brief for the handyman to check on arrival, then move to ready"},"metadata":{}},{"id":"b9724af44ee1a86b","seq":18,"kind":"sender","name":"gate","parentId":"c9712d5f1947e5d3","startedAt":"2027-01-01T14:33:13.438Z","endedAt":"2027-01-01T14:33:13.487Z","error":null,"flag":null,"output":{"delivered":true,"turnId":"1f056a00-d633-488e-95be-e7b07086f2e4"},"metadata":{}},{"id":"b877be16231e54c0","seq":19,"kind":"door","name":"synthetic customer turn","parentId":null,"startedAt":"2027-01-01T14:33:13.580Z","endedAt":"2027-01-01T14:33:14.720Z","error":null,"flag":null,"metadata":{}},{"id":"c521ed2366e733fe","seq":20,"kind":"model","name":"chat claude-haiku-5-5","parentId":"b877be16231e54c0","startedAt":"2027-01-01T14:33:13.665Z","endedAt":"2027-01-01T14:33:13.665Z","error":null,"flag":null,"metadata":{}},{"id":"ef3a62dcecb11138","seq":21,"kind":"router","name":"case_router","parentId":"b877be16231e54c0","startedAt":"2027-01-01T14:33:13.738Z","endedAt":"2027-01-01T14:33:13.741Z","error":null,"flag":null,"metadata":{}},{"id":"a0a8e4c50a5864d0","seq":22,"kind":"model","name":"chat claude-haiku-5-5","parentId":"ef3a62dcecb11138","startedAt":"2027-01-01T14:33:13.738Z","endedAt":"2027-01-01T14:33:13.738Z","error":null,"flag":null,"metadata":{}},{"id":"dc4888f2329f8bbe","seq":23,"kind":"turn","name":"turn: text on whatsapp","parentId":"b877be16231e54c0","startedAt":"2027-01-01T14:33:13.797Z","endedAt":"2027-01-01T14:33:14.304Z","error":null,"flag":null,"metadata":{}},{"id":"c7940f3cbaead30e","seq":24,"kind":"router","name":"router","parentId":"dc4888f2329f8bbe","startedAt":"2027-01-01T14:33:13.802Z","endedAt":"2027-01-01T14:33:13.806Z","error":null,"flag":null,"metadata":{}},{"id":"b45a47810d7b00a7","seq":25,"kind":"model","name":"chat claude-haiku-5-5","parentId":"c7940f3cbaead30e","startedAt":"2027-01-01T14:33:13.805Z","endedAt":"2027-01-01T14:33:13.805Z","error":null,"flag":null,"metadata":{}},{"id":"1d00bf6807c5d40f","seq":26,"kind":"model","name":"chat claude-sonnet-5-5","parentId":"dc4888f2329f8bbe","startedAt":"2027-01-01T14:33:13.844Z","endedAt":"2027-01-01T14:33:13.844Z","error":null,"flag":null,"metadata":{}},{"id":"91d2509162413296","seq":27,"kind":"model","name":"chat claude-sonnet-5-5","parentId":"dc4888f2329f8bbe","startedAt":"2027-01-01T14:33:13.849Z","endedAt":"2027-01-01T14:33:13.860Z","error":null,"flag":null,"metadata":{}},{"id":"57c866f6a986d957","seq":28,"kind":"tool","name":"update_brief","parentId":"dc4888f2329f8bbe","startedAt":"2027-01-01T14:33:13.861Z","endedAt":"2027-01-01T14:33:13.861Z","error":null,"flag":null,"input":{"category":"door_repair","fields":[{"key":"job_type","value":"ease sticking door","confidence":0.95,"evidence_message":3},{"key":"door_type","value":"not_known","confidence":0.95,"evidence_message":3},{"key":"fault","value":"sticking","confidence":0.95,"evidence_message":3}],"settled_questions":[]},"output":{"name":"update_brief","args":{"category":"door_repair","fields":[{"key":"job_type","value":"ease sticking door","confidence":0.95,"evidence_message":3},{"key":"door_type","value":"not_known","confidence":0.95,"evidence_message":3},{"key":"fault","value":"sticking","confidence":0.95,"evidence_message":3}],"settled_questions":[]},"preconditions":["contact_identity"],"result":{"dropped":[],"dropped_count":0,"recorded":["job_type","door_type","fault"],"notes":[],"category":"door_repair"}},"metadata":{}},{"id":"8cd39c275079cf1a","seq":29,"kind":"guards","name":"lead tool checks: update_brief","parentId":"57c866f6a986d957","startedAt":"2027-01-01T14:33:13.862Z","endedAt":"2027-01-01T14:33:13.862Z","error":null,"flag":null,"output":{"accepted":true,"preconditions":["contact_identity"],"reason":null},"metadata":{}},{"id":"13d82b1f409fb502","seq":30,"kind":"tool","name":"transition","parentId":"dc4888f2329f8bbe","startedAt":"2027-01-01T14:33:13.863Z","endedAt":"2027-01-01T14:33:13.865Z","error":null,"flag":null,"input":{"to_stage":"ready"},"output":{"name":"transition","args":{"to_stage":"ready"},"preconditions":["contact_identity"],"result":{"moved":"ready"}},"metadata":{}},{"id":"5249af4af855560d","seq":31,"kind":"guards","name":"lead tool checks: transition","parentId":"13d82b1f409fb502","startedAt":"2027-01-01T14:33:13.865Z","endedAt":"2027-01-01T14:33:13.865Z","error":null,"flag":null,"output":{"accepted":true,"preconditions":["contact_identity"],"reason":null},"metadata":{}},{"id":"1e29b0f007c69fc4","seq":32,"kind":"tool","name":"update_brief","parentId":"dc4888f2329f8bbe","startedAt":"2027-01-01T14:33:13.865Z","endedAt":"2027-01-01T14:33:13.866Z","error":null,"flag":null,"input":{"category":null,"fields":[],"settled_questions":[],"typed_notes":[{"fact":"tenant_days","value":"2026-12-08 am","confidence":0.95,"evidence_message":3}]},"output":{"name":"update_brief","args":{"category":null,"fields":[],"settled_questions":[],"typed_notes":[{"fact":"tenant_days","value":"2026-12-08 am","confidence":0.95,"evidence_message":3}]},"preconditions":["contact_identity"],"result":{"dropped":[],"dropped_count":0,"recorded":[],"notes":["tenant_days"],"category":"door_repair"}},"metadata":{}},{"id":"30f91f6fe5fcfb86","seq":33,"kind":"guards","name":"lead tool checks: update_brief","parentId":"1e29b0f007c69fc4","startedAt":"2027-01-01T14:33:13.867Z","endedAt":"2027-01-01T14:33:13.867Z","error":null,"flag":null,"output":{"accepted":true,"preconditions":["contact_identity"],"reason":null},"metadata":{}},{"id":"94eb2840b2630e59","seq":34,"kind":"tool","name":"send_message","parentId":"dc4888f2329f8bbe","startedAt":"2027-01-01T14:33:13.867Z","endedAt":"2027-01-01T14:33:13.883Z","error":null,"flag":null,"input":{"text":"Lovely, thanks. That's noted.\n\nWe're sending the price to your landlord, and we'll tell you when it's booked.","template":null},"output":{"name":"send_message","args":{"text":"Lovely, thanks. That's noted.\n\nWe're sending the price to your landlord, and we'll tell you when it's booked.","template":null},"preconditions":["contact_identity"],"result":{"staged":"reply","bubbles":2,"questions":0}},"metadata":{}},{"id":"af6db5ec6db1b31e","seq":35,"kind":"guards","name":"lead tool checks: send_message","parentId":"94eb2840b2630e59","startedAt":"2027-01-01T14:33:13.883Z","endedAt":"2027-01-01T14:33:13.883Z","error":null,"flag":null,"output":{"accepted":true,"preconditions":["contact_identity"],"reason":null},"metadata":{}},{"id":"7b0f388febc80e47","seq":36,"kind":"model","name":"chat claude-sonnet-5-5","parentId":"dc4888f2329f8bbe","startedAt":"2027-01-01T14:33:13.883Z","endedAt":"2027-01-01T14:33:13.883Z","error":null,"flag":null,"metadata":{}},{"id":"851c02491bbf2cfc","seq":37,"kind":"specialist","name":"quoting","parentId":"dc4888f2329f8bbe","startedAt":"2027-01-01T14:33:13.894Z","endedAt":"2027-01-01T14:33:14.124Z","error":null,"flag":null,"metadata":{}},{"id":"68dffbb4f35dbad4","seq":38,"kind":"model","name":"chat claude-sonnet-5-5","parentId":"851c02491bbf2cfc","startedAt":"2027-01-01T14:33:13.909Z","endedAt":"2027-01-01T14:33:13.910Z","error":null,"flag":null,"metadata":{}},{"id":"ebd6b342d0fdebd0","seq":39,"kind":"tool","name":"named_jobs","parentId":"851c02491bbf2cfc","startedAt":"2027-01-01T14:33:13.910Z","endedAt":"2027-01-01T14:33:13.912Z","error":null,"flag":null,"input":{"caseFileId":"8842fb66-a8cb-4305-aaf9-9a8bf468470f"},"output":{"jobs":["ease sticking door"],"source":{"caseFileId":"8842fb66-a8cb-4305-aaf9-9a8bf468470f"}},"metadata":{}},{"id":"cedd996c2412c9cc","seq":40,"kind":"model","name":"chat claude-sonnet-5-5","parentId":"851c02491bbf2cfc","startedAt":"2027-01-01T14:33:13.976Z","endedAt":"2027-01-01T14:33:13.978Z","error":null,"flag":null,"metadata":{}},{"id":"b0b0a6c8f83d3e67","seq":41,"kind":"guards","name":"quoting.contribution","parentId":"851c02491bbf2cfc","startedAt":"2027-01-01T14:33:14.044Z","endedAt":"2027-01-01T14:33:14.045Z","error":null,"flag":null,"output":{"paymentTerms":{"depositMaterialsBps":10000,"depositLabourBps":3000,"payInFullDiscountBps":300},"base":{"grandfathered":false,"costConfigurationValid":true,"agreedContractorPayPence":1200,"contractorVatCostPence":0,"contractorVatRegistered":null,"netSalesPence":7917,"accountingAssumptionVersion":"contribution:v1:c7b380e3d5fa57c2","costs":{"contractorPayPence":1200,"materialsPence":0,"travelPence":0,"providerFeesPence":183,"reservePence":0},"variableCostsPence":1383,"contributionPence":6534,"positiveNetSales":true,"amountFloorPassed":true,"percentageFloorPassed":true,"passed":true,"grossPence":9500,"invoiceVatPence":1583,"vatDuePence":1583,"assumptions":{"version":2,"providerFeeBps":150,"providerFixedPence":20,"additionalTravelPence":0,"reserveBps":0,"unprofiledHandymanVat":"not_registered"},"accounting":{"scheme":"standard"},"paymentOption":"deposit_then_balance","chargesPence":[2900,6600]},"outcomes":[{"grandfathered":false,"costConfigurationValid":true,"agreedContractorPayPence":1200,"contractorVatCostPence":0,"contractorVatRegistered":null,"netSalesPence":7917,"accountingAssumptionVersion":"contribution:v1:c7b380e3d5fa57c2","costs":{"contractorPayPence":1200,"materialsPence":0,"travelPence":0,"providerFeesPence":183,"reservePence":0},"variableCostsPence":1383,"contributionPence":6534,"positiveNetSales":true,"amountFloorPassed":true,"percentageFloorPassed":true,"passed":true,"grossPence":9500,"invoiceVatPence":1583,"vatDuePence":1583,"assumptions":{"version":2,"providerFeeBps":150,"providerFixedPence":20,"additionalTravelPence":0,"reserveBps":0,"unprofiledHandymanVat":"not_registered"},"accounting":{"scheme":"standard"},"paymentOption":"deposit_then_balance","chargesPence":[2900,6600]},{"grandfathered":false,"costConfigurationValid":true,"agreedContractorPayPence":1200,"contractorVatCostPence":0,"contractorVatRegistered":null,"netSalesPence":7679,"accountingAssumptionVersion":"contribution:v1:c7b380e3d5fa57c2","costs":{"contractorPayPence":1200,"materialsPence":0,"travelPence":0,"providerFeesPence":158,"reservePence":0},"variableCostsPence":1358,"contributionPence":6321,"positiveNetSales":true,"amountFloorPassed":true,"percentageFloorPassed":true,"passed":true,"grossPence":9215,"invoiceVatPence":1536,"vatDuePence":1536,"assumptions":{"version":2,"providerFeeBps":150,"providerFixedPence":20,"additionalTravelPence":0,"reserveBps":0,"unprofiledHandymanVat":"not_registered"},"accounting":{"scheme":"standard"},"paymentOption":"pay_in_full","chargesPence":[9215]},{"grandfathered":false,"costConfigurationValid":true,"agreedContractorPayPence":1200,"contractorVatCostPence":0,"contractorVatRegistered":null,"netSalesPence":10833,"accountingAssumptionVersion":"contribution:v1:c7b380e3d5fa57c2","costs":{"contractorPayPence":1200,"materialsPence":0,"travelPence":0,"providerFeesPence":236,"reservePence":0},"variableCostsPence":1436,"contributionPence":9397,"positiveNetSales":true,"amountFloorPassed":true,"percentageFloorPassed":true,"passed":true,"grossPence":13000,"invoiceVatPence":2167,"vatDuePence":2167,"assumptions":{"version":2,"providerFeeBps":150,"providerFixedPence":20,"additionalTravelPence":0,"reserveBps":0,"unprofiledHandymanVat":"not_registered"},"accounting":{"scheme":"standard"},"paymentOption":"deposit_then_balance","chargesPence":[3900,9100]},{"grandfathered":false,"costConfigurationValid":true,"agreedContractorPayPence":1200,"contractorVatCostPence":0,"contractorVatRegistered":null,"netSalesPence":10508,"accountingAssumptionVersion":"contribution:v1:c7b380e3d5fa57c2","costs":{"contractorPayPence":1200,"materialsPence":0,"travelPence":0,"providerFeesPence":209,"reservePence":0},"variableCostsPence":1409,"contributionPence":9099,"positiveNetSales":true,"amountFloorPassed":true,"percentageFloorPassed":true,"passed":true,"grossPence":12610,"invoiceVatPence":2102,"vatDuePence":2102,"assumptions":{"version":2,"providerFeeBps":150,"providerFixedPence":20,"additionalTravelPence":0,"reserveBps":0,"unprofiledHandymanVat":"not_registered"},"accounting":{"scheme":"standard"},"paymentOption":"pay_in_full","chargesPence":[12610]},{"grandfathered":false,"costConfigurationValid":true,"agreedContractorPayPence":1200,"contractorVatCostPence":0,"contractorVatRegistered":null,"netSalesPence":7917,"accountingAssumptionVersion":"contribution:v1:c7b380e3d5fa57c2","costs":{"contractorPayPence":1200,"materialsPence":0,"travelPence":0,"providerFeesPence":183,"reservePence":0},"variableCostsPence":1383,"contributionPence":6534,"positiveNetSales":true,"amountFloorPassed":true,"percentageFloorPassed":true,"passed":true,"grossPence":9500,"invoiceVatPence":1583,"vatDuePence":1583,"assumptions":{"version":2,"providerFeeBps":150,"providerFixedPence":20,"additionalTravelPence":0,"reserveBps":0,"unprofiledHandymanVat":"not_registered"},"accounting":{"scheme":"standard"},"paymentOption":"deposit_then_balance","chargesPence":[2900,6600]},{"grandfathered":false,"costConfigurationValid":true,"agreedContractorPayPence":1200,"contractorVatCostPence":0,"contractorVatRegistered":null,"netSalesPence":7679,"accountingAssumptionVersion":"contribution:v1:c7b380e3d5fa57c2","costs":{"contractorPayPence":1200,"materialsPence":0,"travelPence":0,"providerFeesPence":158,"reservePence":0},"variableCostsPence":1358,"contributionPence":6321,"positiveNetSales":true,"amountFloorPassed":true,"percentageFloorPassed":true,"passed":true,"grossPence":9215,"invoiceVatPence":1536,"vatDuePence":1536,"assumptions":{"version":2,"providerFeeBps":150,"providerFixedPence":20,"additionalTravelPence":0,"reserveBps":0,"unprofiledHandymanVat":"not_registered"},"accounting":{"scheme":"standard"},"paymentOption":"pay_in_full","chargesPence":[9215]},{"grandfathered":false,"costConfigurationValid":true,"agreedContractorPayPence":1200,"contractorVatCostPence":0,"contractorVatRegistered":null,"netSalesPence":7167,"accountingAssumptionVersion":"contribution:v1:c7b380e3d5fa57c2","costs":{"contractorPayPence":1200,"materialsPence":0,"travelPence":0,"providerFeesPence":169,"reservePence":0},"variableCostsPence":1369,"contributionPence":5798,"positiveNetSales":true,"amountFloorPassed":true,"percentageFloorPassed":true,"passed":true,"grossPence":8600,"invoiceVatPence":1433,"vatDuePence":1433,"assumptions":{"version":2,"providerFeeBps":150,"providerFixedPence":20,"additionalTravelPence":0,"reserveBps":0,"unprofiledHandymanVat":"not_registered"},"accounting":{"scheme":"standard"},"paymentOption":"deposit_then_balance","chargesPence":[2600,6000]},{"grandfathered":false,"costConfigurationValid":true,"agreedContractorPayPence":1200,"contractorVatCostPence":0,"contractorVatRegistered":null,"netSalesPence":6952,"accountingAssumptionVersion":"contribution:v1:c7b380e3d5fa57c2","costs":{"contractorPayPence":1200,"materialsPence":0,"travelPence":0,"providerFeesPence":145,"reservePence":0},"variableCostsPence":1345,"contributionPence":5607,"positiveNetSales":true,"amountFloorPassed":true,"percentageFloorPassed":true,"passed":true,"grossPence":8342,"invoiceVatPence":1390,"vatDuePence":1390,"assumptions":{"version":2,"providerFeeBps":150,"providerFixedPence":20,"additionalTravelPence":0,"reserveBps":0,"unprofiledHandymanVat":"not_registered"},"accounting":{"scheme":"standard"},"paymentOption":"pay_in_full","chargesPence":[8342]},{"grandfathered":false,"costConfigurationValid":true,"agreedContractorPayPence":1200,"contractorVatCostPence":0,"contractorVatRegistered":null,"netSalesPence":6750,"accountingAssumptionVersion":"contribution:v1:c7b380e3d5fa57c2","costs":{"contractorPayPence":1200,"materialsPence":0,"travelPence":0,"providerFeesPence":162,"reservePence":0},"variableCostsPence":1362,"contributionPence":5388,"positiveNetSales":true,"amountFloorPassed":true,"percentageFloorPassed":true,"passed":true,"grossPence":8100,"invoiceVatPence":1350,"vatDuePence":1350,"assumptions":{"version":2,"providerFeeBps":150,"providerFixedPence":20,"additionalTravelPence":0,"reserveBps":0,"unprofiledHandymanVat":"not_registered"},"accounting":{"scheme":"standard"},"paymentOption":"deposit_then_balance","chargesPence":[2400,5700]},{"grandfathered":false,"costConfigurationValid":true,"agreedContractorPayPence":1200,"contractorVatCostPence":0,"contractorVatRegistered":null,"netSalesPence":6547,"accountingAssumptionVersion":"contribution:v1:c7b380e3d5fa57c2","costs":{"contractorPayPence":1200,"materialsPence":0,"travelPence":0,"providerFeesPence":138,"reservePence":0},"variableCostsPence":1338,"contributionPence":5209,"positiveNetSales":true,"amountFloorPassed":true,"percentageFloorPassed":true,"passed":true,"grossPence":7857,"invoiceVatPence":1310,"vatDuePence":1310,"assumptions":{"version":2,"providerFeeBps":150,"providerFixedPence":20,"additionalTravelPence":0,"reserveBps":0,"unprofiledHandymanVat":"not_registered"},"accounting":{"scheme":"standard"},"paymentOption":"pay_in_full","chargesPence":[7857]}],"discountLimits":[]},"metadata":{}},{"id":"addbdb54679bb663","seq":42,"kind":"sender","name":"gate","parentId":"dc4888f2329f8bbe","startedAt":"2027-01-01T14:33:14.192Z","endedAt":"2027-01-01T14:33:14.262Z","error":null,"flag":null,"output":{"delivered":true,"turnId":"eeb75817-939b-4840-aee1-379cd3363266"},"metadata":{}},{"id":"1d97b0b68df1c6ae","seq":43,"kind":"workflow","name":"quote.send_link","parentId":"b877be16231e54c0","startedAt":"2027-01-01T14:33:14.335Z","endedAt":"2027-01-01T14:33:14.546Z","error":null,"flag":null,"metadata":{}},{"id":"cb62ed7aade30320","seq":44,"kind":"workflow","name":"landlord_plan.auto_book","parentId":"b877be16231e54c0","startedAt":"2027-01-01T14:33:14.555Z","endedAt":"2027-01-01T14:33:14.561Z","error":null,"flag":null,"metadata":{}},{"id":"e24f0fff30eb0bf6","seq":45,"kind":"workflow","name":"feed.post_job","parentId":"b877be16231e54c0","startedAt":"2027-01-01T14:33:14.573Z","endedAt":"2027-01-01T14:33:14.589Z","error":null,"flag":null,"metadata":{}},{"id":"bc786ce064e8993b","seq":46,"kind":"workflow","name":"quote.send_link","parentId":"b877be16231e54c0","startedAt":"2027-01-01T14:33:14.615Z","endedAt":"2027-01-01T14:33:14.683Z","error":null,"flag":null,"metadata":{}}]}
+{
+  "source": "scripted golden conversation 284-tenant-repair-landlord-gets-the-price (journey tenant-repair-landlord-approves), the tenant writing, trimmed to what the turn view reads",
+  "checkpoints": [
+    {
+      "n": 1,
+      "spanCursor": 18,
+      "state": {
+        "cases": [
+          {
+            "decisions": [
+              {
+                "decisionId": "d77c8513-8478-4b9f-b704-e131a1eedcc6",
+                "agent": "router",
+                "action": "communication.classified",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "b9123291-a477-4929-934b-10b4b9f32f68",
+                "agent": "router",
+                "action": "route.new_enquiry",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "ffe025bc-d62a-4f48-8a32-bc863ecf1efb",
+                "agent": "lead",
+                "action": "update_brief",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "3c1a0dd0-c693-4b43-8ac0-24bb271b2ce4",
+                "agent": "lead",
+                "action": "send_message",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "c2968543-59d7-4df9-8dee-bcd31b125909",
+                "agent": "lead",
+                "action": "turn.replied",
+                "skill": "scoping"
+              }
+            ],
+            "file": { "homes": [{}] }
+          }
+        ],
+        "messages": [
+          {
+            "id": "34b91fac-10e6-4554-9862-0d9c56bc410f",
+            "at": "2026-12-04T10:00:00.000Z",
+            "direction": "inbound",
+            "body": "My back door won't close properly, it catches at the bottom.",
+            "status": "received"
+          },
+          {
+            "id": "1f056a00-d633-488e-95be-e7b07086f2e4",
+            "at": "2026-12-04T10:00:09.000Z",
+            "direction": "outbound",
+            "body": "Sorry to hear that. Rubbing a bit of candle wax or soft pencil along the edge where it catches can ease it for now, but best not to force it shut.",
+            "status": "sent"
+          }
+        ],
+        "quotes": []
+      }
+    },
+    {
+      "n": 2,
+      "spanCursor": 46,
+      "state": {
+        "cases": [
+          {
+            "decisions": [
+              {
+                "decisionId": "d77c8513-8478-4b9f-b704-e131a1eedcc6",
+                "agent": "router",
+                "action": "communication.classified",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "b9123291-a477-4929-934b-10b4b9f32f68",
+                "agent": "router",
+                "action": "route.new_enquiry",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "ffe025bc-d62a-4f48-8a32-bc863ecf1efb",
+                "agent": "lead",
+                "action": "update_brief",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "3c1a0dd0-c693-4b43-8ac0-24bb271b2ce4",
+                "agent": "lead",
+                "action": "send_message",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "c2968543-59d7-4df9-8dee-bcd31b125909",
+                "agent": "lead",
+                "action": "turn.replied",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "9f83c7b3-0eb5-4937-8e1c-b4d382d47c44",
+                "agent": "router",
+                "action": "communication.classified",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "d486c139-f47a-464c-a3f1-6bf870ae03a5",
+                "agent": "router",
+                "action": "route.new_enquiry",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "a9167d21-c881-4eb6-aba5-43e5dc5e494b",
+                "agent": "lead",
+                "action": "update_brief",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "2853ae9e-86cd-4041-a7ef-19a38bc4b40e",
+                "agent": "lead",
+                "action": "transition.ready",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "ba25040f-e560-408d-b500-b16e1883804b",
+                "agent": "lead",
+                "action": "update_brief",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "013f28cd-e915-4a4f-b6b6-ac4dda0f366a",
+                "agent": "lead",
+                "action": "send_message",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "4e4f87e6-3b2e-4aee-94f1-bdac2e887503",
+                "agent": "lead",
+                "action": "turn.replied",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "1be1b386-a4d7-448d-8b0e-37d1ae1a416d",
+                "agent": "lead",
+                "action": "gate.pass",
+                "skill": "scoping"
+              }
+            ],
+            "file": { "homes": [{}] }
+          }
+        ],
+        "messages": [
+          {
+            "id": "34b91fac-10e6-4554-9862-0d9c56bc410f",
+            "at": "2026-12-04T10:00:00.000Z",
+            "direction": "inbound",
+            "body": "My back door won't close properly, it catches at the bottom.",
+            "status": "received"
+          },
+          {
+            "id": "1f056a00-d633-488e-95be-e7b07086f2e4",
+            "at": "2026-12-04T10:00:09.000Z",
+            "direction": "outbound",
+            "body": "Sorry to hear that. Rubbing a bit of candle wax or soft pencil along the edge where it catches can ease it for now, but best not to force it shut.",
+            "status": "sent"
+          },
+          {
+            "id": "1cc3176d-1ba3-4ceb-9480-d515a1ab64bd",
+            "at": "2026-12-04T10:01:09.000Z",
+            "direction": "inbound",
+            "body": "I'm in Tuesday morning.",
+            "status": "received"
+          },
+          {
+            "id": "eeb75817-939b-4840-aee1-379cd3363266",
+            "at": "2026-12-04T10:01:18.000Z",
+            "direction": "outbound",
+            "body": "Lovely, thanks. That's noted.\n\nWe're sending the price to your landlord, and we'll tell you when it's booked.",
+            "status": "sent"
+          }
+        ],
+        "quotes": []
+      }
+    }
+  ],
+  "spans": [
+    {
+      "id": "ebda88f700447f96",
+      "seq": 1,
+      "kind": "door",
+      "name": "synthetic customer turn",
+      "parentId": null,
+      "startedAt": "2027-01-01T14:33:12.836Z",
+      "endedAt": "2027-01-01T14:33:13.564Z",
+      "error": null,
+      "flag": null,
+      "metadata": {}
+    },
+    {
+      "id": "0be85f1366a2458d",
+      "seq": 2,
+      "kind": "model",
+      "name": "chat claude-haiku-5-5",
+      "parentId": "ebda88f700447f96",
+      "startedAt": "2027-01-01T14:33:12.957Z",
+      "endedAt": "2027-01-01T14:33:12.959Z",
+      "error": null,
+      "flag": null,
+      "metadata": {}
+    },
+    {
+      "id": "059baf361647152a",
+      "seq": 3,
+      "kind": "router",
+      "name": "case_router",
+      "parentId": "ebda88f700447f96",
+      "startedAt": "2027-01-01T14:33:13.040Z",
+      "endedAt": "2027-01-01T14:33:13.082Z",
+      "error": null,
+      "flag": null,
+      "metadata": {}
+    },
+    {
+      "id": "4358dd6358ded0a9",
+      "seq": 4,
+      "kind": "model",
+      "name": "chat claude-haiku-5-5",
+      "parentId": "059baf361647152a",
+      "startedAt": "2027-01-01T14:33:13.041Z",
+      "endedAt": "2027-01-01T14:33:13.044Z",
+      "error": null,
+      "flag": null,
+      "metadata": {}
+    },
+    {
+      "id": "c9712d5f1947e5d3",
+      "seq": 5,
+      "kind": "turn",
+      "name": "turn: text on whatsapp",
+      "parentId": "ebda88f700447f96",
+      "startedAt": "2027-01-01T14:33:13.155Z",
+      "endedAt": "2027-01-01T14:33:13.502Z",
+      "error": null,
+      "flag": null,
+      "metadata": {}
+    },
+    {
+      "id": "283e1030115907fc",
+      "seq": 6,
+      "kind": "router",
+      "name": "router",
+      "parentId": "c9712d5f1947e5d3",
+      "startedAt": "2027-01-01T14:33:13.164Z",
+      "endedAt": "2027-01-01T14:33:13.199Z",
+      "error": null,
+      "flag": null,
+      "metadata": {}
+    },
+    {
+      "id": "2795a27f0d549ff2",
+      "seq": 7,
+      "kind": "model",
+      "name": "chat claude-haiku-5-5",
+      "parentId": "283e1030115907fc",
+      "startedAt": "2027-01-01T14:33:13.193Z",
+      "endedAt": "2027-01-01T14:33:13.194Z",
+      "error": null,
+      "flag": null,
+      "metadata": {}
+    },
+    {
+      "id": "4e90f4f5322debe2",
+      "seq": 8,
+      "kind": "model",
+      "name": "chat claude-sonnet-5-5",
+      "parentId": "c9712d5f1947e5d3",
+      "startedAt": "2027-01-01T14:33:13.287Z",
+      "endedAt": "2027-01-01T14:33:13.287Z",
+      "error": null,
+      "flag": null,
+      "metadata": {}
+    },
+    {
+      "id": "fa6fe3922b340ad9",
+      "seq": 9,
+      "kind": "model",
+      "name": "chat claude-sonnet-5-5",
+      "parentId": "c9712d5f1947e5d3",
+      "startedAt": "2027-01-01T14:33:13.302Z",
+      "endedAt": "2027-01-01T14:33:13.317Z",
+      "error": null,
+      "flag": null,
+      "metadata": {}
+    },
+    {
+      "id": "d9cf67b28aa7e4b8",
+      "seq": 10,
+      "kind": "tool",
+      "name": "update_brief",
+      "parentId": "c9712d5f1947e5d3",
+      "startedAt": "2027-01-01T14:33:13.319Z",
+      "endedAt": "2027-01-01T14:33:13.321Z",
+      "error": null,
+      "flag": null,
+      "input": {
+        "category": "door_repair",
+        "fields": [
+          { "key": "job_type", "value": "ease sticking door", "confidence": 0.95, "evidence_message": 1 },
+          { "key": "fault", "value": "sticking", "confidence": 0.95, "evidence_message": 1 }
+        ],
+        "settled_questions": []
+      },
+      "output": {
+        "name": "update_brief",
+        "args": {
+          "category": "door_repair",
+          "fields": [
+            { "key": "job_type", "value": "ease sticking door", "confidence": 0.95, "evidence_message": 1 },
+            { "key": "fault", "value": "sticking", "confidence": 0.95, "evidence_message": 1 }
+          ],
+          "settled_questions": []
+        },
+        "preconditions": ["contact_identity"],
+        "result": {
+          "dropped": [],
+          "dropped_count": 0,
+          "recorded": ["job_type", "fault"],
+          "notes": [],
+          "category": "door_repair"
+        }
+      },
+      "metadata": {}
+    },
+    {
+      "id": "feedd71cb13d8789",
+      "seq": 11,
+      "kind": "guards",
+      "name": "lead tool checks: update_brief",
+      "parentId": "d9cf67b28aa7e4b8",
+      "startedAt": "2027-01-01T14:33:13.321Z",
+      "endedAt": "2027-01-01T14:33:13.321Z",
+      "error": null,
+      "flag": null,
+      "output": { "accepted": true, "preconditions": ["contact_identity"], "reason": null },
+      "metadata": {}
+    },
+    {
+      "id": "e447ca9c77dab385",
+      "seq": 12,
+      "kind": "tool",
+      "name": "send_message",
+      "parentId": "c9712d5f1947e5d3",
+      "startedAt": "2027-01-01T14:33:13.322Z",
+      "endedAt": "2027-01-01T14:33:13.393Z",
+      "error": null,
+      "flag": null,
+      "input": {
+        "text": "Sorry to hear that. Rubbing a bit of candle wax or soft pencil along the edge where it catches can ease it for now, but best not to force it shut.",
+        "template": null
+      },
+      "output": {
+        "name": "send_message",
+        "args": {
+          "text": "Sorry to hear that. Rubbing a bit of candle wax or soft pencil along the edge where it catches can ease it for now, but best not to force it shut.",
+          "template": null
+        },
+        "preconditions": ["contact_identity"],
+        "result": { "staged": "reply", "bubbles": 1, "questions": 0 }
+      },
+      "metadata": {}
+    },
+    {
+      "id": "4bb07c6f6cf327bf",
+      "seq": 13,
+      "kind": "guards",
+      "name": "lead tool checks: send_message",
+      "parentId": "e447ca9c77dab385",
+      "startedAt": "2027-01-01T14:33:13.393Z",
+      "endedAt": "2027-01-01T14:33:13.393Z",
+      "error": null,
+      "flag": null,
+      "output": { "accepted": true, "preconditions": ["contact_identity"], "reason": null },
+      "metadata": {}
+    },
+    {
+      "id": "2312ea0473e58383",
+      "seq": 14,
+      "kind": "model",
+      "name": "chat claude-sonnet-5-5",
+      "parentId": "c9712d5f1947e5d3",
+      "startedAt": "2027-01-01T14:33:13.394Z",
+      "endedAt": "2027-01-01T14:33:13.395Z",
+      "error": null,
+      "flag": null,
+      "metadata": {}
+    },
+    {
+      "id": "031abcea8bcdd9f9",
+      "seq": 15,
+      "kind": "model",
+      "name": "chat claude-sonnet-5-5",
+      "parentId": "c9712d5f1947e5d3",
+      "startedAt": "2027-01-01T14:33:13.396Z",
+      "endedAt": "2027-01-01T14:33:13.396Z",
+      "error": null,
+      "flag": null,
+      "metadata": {}
+    },
+    {
+      "id": "2e9e30b3141388e2",
+      "seq": 16,
+      "kind": "tool",
+      "name": "transition",
+      "parentId": "c9712d5f1947e5d3",
+      "startedAt": "2027-01-01T14:33:13.398Z",
+      "endedAt": "2027-01-01T14:33:13.403Z",
+      "error": "the gate does not pass yet: missing door_type. If your reading of the latest customer message is an explicit inability to answer after an earlier question, cite that latest message and record the missing field as \"not known\" with update_brief for the handyman to check on arrival, then move to ready",
+      "flag": null,
+      "input": { "to_stage": "ready" },
+      "output": {
+        "name": "transition",
+        "args": { "to_stage": "ready" },
+        "preconditions": ["contact_identity"],
+        "refused": "the gate does not pass yet: missing door_type. If your reading of the latest customer message is an explicit inability to answer after an earlier question, cite that latest message and record the missing field as \"not known\" with update_brief for the handyman to check on arrival, then move to ready",
+        "result": null
+      },
+      "metadata": {}
+    },
+    {
+      "id": "79ec8ac7b889cf59",
+      "seq": 17,
+      "kind": "guards",
+      "name": "lead tool checks: transition",
+      "parentId": "2e9e30b3141388e2",
+      "startedAt": "2027-01-01T14:33:13.403Z",
+      "endedAt": "2027-01-01T14:33:13.403Z",
+      "error": "the gate does not pass yet: missing door_type. If your reading of the latest customer message is an explicit inability to answer after an earlier question, cite that latest message and record the missing field as \"not known\" with update_brief for the handyman to check on arrival, then move to ready",
+      "flag": null,
+      "output": {
+        "accepted": false,
+        "preconditions": ["contact_identity"],
+        "reason": "the gate does not pass yet: missing door_type. If your reading of the latest customer message is an explicit inability to answer after an earlier question, cite that latest message and record the missing field as \"not known\" with update_brief for the handyman to check on arrival, then move to ready"
+      },
+      "metadata": {}
+    },
+    {
+      "id": "b9724af44ee1a86b",
+      "seq": 18,
+      "kind": "sender",
+      "name": "gate",
+      "parentId": "c9712d5f1947e5d3",
+      "startedAt": "2027-01-01T14:33:13.438Z",
+      "endedAt": "2027-01-01T14:33:13.487Z",
+      "error": null,
+      "flag": null,
+      "output": { "delivered": true, "turnId": "1f056a00-d633-488e-95be-e7b07086f2e4" },
+      "metadata": {}
+    },
+    {
+      "id": "b877be16231e54c0",
+      "seq": 19,
+      "kind": "door",
+      "name": "synthetic customer turn",
+      "parentId": null,
+      "startedAt": "2027-01-01T14:33:13.580Z",
+      "endedAt": "2027-01-01T14:33:14.720Z",
+      "error": null,
+      "flag": null,
+      "metadata": {}
+    },
+    {
+      "id": "c521ed2366e733fe",
+      "seq": 20,
+      "kind": "model",
+      "name": "chat claude-haiku-5-5",
+      "parentId": "b877be16231e54c0",
+      "startedAt": "2027-01-01T14:33:13.665Z",
+      "endedAt": "2027-01-01T14:33:13.665Z",
+      "error": null,
+      "flag": null,
+      "metadata": {}
+    },
+    {
+      "id": "ef3a62dcecb11138",
+      "seq": 21,
+      "kind": "router",
+      "name": "case_router",
+      "parentId": "b877be16231e54c0",
+      "startedAt": "2027-01-01T14:33:13.738Z",
+      "endedAt": "2027-01-01T14:33:13.741Z",
+      "error": null,
+      "flag": null,
+      "metadata": {}
+    },
+    {
+      "id": "a0a8e4c50a5864d0",
+      "seq": 22,
+      "kind": "model",
+      "name": "chat claude-haiku-5-5",
+      "parentId": "ef3a62dcecb11138",
+      "startedAt": "2027-01-01T14:33:13.738Z",
+      "endedAt": "2027-01-01T14:33:13.738Z",
+      "error": null,
+      "flag": null,
+      "metadata": {}
+    },
+    {
+      "id": "dc4888f2329f8bbe",
+      "seq": 23,
+      "kind": "turn",
+      "name": "turn: text on whatsapp",
+      "parentId": "b877be16231e54c0",
+      "startedAt": "2027-01-01T14:33:13.797Z",
+      "endedAt": "2027-01-01T14:33:14.304Z",
+      "error": null,
+      "flag": null,
+      "metadata": {}
+    },
+    {
+      "id": "c7940f3cbaead30e",
+      "seq": 24,
+      "kind": "router",
+      "name": "router",
+      "parentId": "dc4888f2329f8bbe",
+      "startedAt": "2027-01-01T14:33:13.802Z",
+      "endedAt": "2027-01-01T14:33:13.806Z",
+      "error": null,
+      "flag": null,
+      "metadata": {}
+    },
+    {
+      "id": "b45a47810d7b00a7",
+      "seq": 25,
+      "kind": "model",
+      "name": "chat claude-haiku-5-5",
+      "parentId": "c7940f3cbaead30e",
+      "startedAt": "2027-01-01T14:33:13.805Z",
+      "endedAt": "2027-01-01T14:33:13.805Z",
+      "error": null,
+      "flag": null,
+      "metadata": {}
+    },
+    {
+      "id": "1d00bf6807c5d40f",
+      "seq": 26,
+      "kind": "model",
+      "name": "chat claude-sonnet-5-5",
+      "parentId": "dc4888f2329f8bbe",
+      "startedAt": "2027-01-01T14:33:13.844Z",
+      "endedAt": "2027-01-01T14:33:13.844Z",
+      "error": null,
+      "flag": null,
+      "metadata": {}
+    },
+    {
+      "id": "91d2509162413296",
+      "seq": 27,
+      "kind": "model",
+      "name": "chat claude-sonnet-5-5",
+      "parentId": "dc4888f2329f8bbe",
+      "startedAt": "2027-01-01T14:33:13.849Z",
+      "endedAt": "2027-01-01T14:33:13.860Z",
+      "error": null,
+      "flag": null,
+      "metadata": {}
+    },
+    {
+      "id": "57c866f6a986d957",
+      "seq": 28,
+      "kind": "tool",
+      "name": "update_brief",
+      "parentId": "dc4888f2329f8bbe",
+      "startedAt": "2027-01-01T14:33:13.861Z",
+      "endedAt": "2027-01-01T14:33:13.861Z",
+      "error": null,
+      "flag": null,
+      "input": {
+        "category": "door_repair",
+        "fields": [
+          { "key": "job_type", "value": "ease sticking door", "confidence": 0.95, "evidence_message": 3 },
+          { "key": "door_type", "value": "not_known", "confidence": 0.95, "evidence_message": 3 },
+          { "key": "fault", "value": "sticking", "confidence": 0.95, "evidence_message": 3 }
+        ],
+        "settled_questions": []
+      },
+      "output": {
+        "name": "update_brief",
+        "args": {
+          "category": "door_repair",
+          "fields": [
+            { "key": "job_type", "value": "ease sticking door", "confidence": 0.95, "evidence_message": 3 },
+            { "key": "door_type", "value": "not_known", "confidence": 0.95, "evidence_message": 3 },
+            { "key": "fault", "value": "sticking", "confidence": 0.95, "evidence_message": 3 }
+          ],
+          "settled_questions": []
+        },
+        "preconditions": ["contact_identity"],
+        "result": {
+          "dropped": [],
+          "dropped_count": 0,
+          "recorded": ["job_type", "door_type", "fault"],
+          "notes": [],
+          "category": "door_repair"
+        }
+      },
+      "metadata": {}
+    },
+    {
+      "id": "8cd39c275079cf1a",
+      "seq": 29,
+      "kind": "guards",
+      "name": "lead tool checks: update_brief",
+      "parentId": "57c866f6a986d957",
+      "startedAt": "2027-01-01T14:33:13.862Z",
+      "endedAt": "2027-01-01T14:33:13.862Z",
+      "error": null,
+      "flag": null,
+      "output": { "accepted": true, "preconditions": ["contact_identity"], "reason": null },
+      "metadata": {}
+    },
+    {
+      "id": "13d82b1f409fb502",
+      "seq": 30,
+      "kind": "tool",
+      "name": "transition",
+      "parentId": "dc4888f2329f8bbe",
+      "startedAt": "2027-01-01T14:33:13.863Z",
+      "endedAt": "2027-01-01T14:33:13.865Z",
+      "error": null,
+      "flag": null,
+      "input": { "to_stage": "ready" },
+      "output": {
+        "name": "transition",
+        "args": { "to_stage": "ready" },
+        "preconditions": ["contact_identity"],
+        "result": { "moved": "ready" }
+      },
+      "metadata": {}
+    },
+    {
+      "id": "5249af4af855560d",
+      "seq": 31,
+      "kind": "guards",
+      "name": "lead tool checks: transition",
+      "parentId": "13d82b1f409fb502",
+      "startedAt": "2027-01-01T14:33:13.865Z",
+      "endedAt": "2027-01-01T14:33:13.865Z",
+      "error": null,
+      "flag": null,
+      "output": { "accepted": true, "preconditions": ["contact_identity"], "reason": null },
+      "metadata": {}
+    },
+    {
+      "id": "1e29b0f007c69fc4",
+      "seq": 32,
+      "kind": "tool",
+      "name": "update_brief",
+      "parentId": "dc4888f2329f8bbe",
+      "startedAt": "2027-01-01T14:33:13.865Z",
+      "endedAt": "2027-01-01T14:33:13.866Z",
+      "error": null,
+      "flag": null,
+      "input": {
+        "category": null,
+        "fields": [],
+        "settled_questions": [],
+        "typed_notes": [
+          { "fact": "tenant_days", "value": "2026-12-08 am", "confidence": 0.95, "evidence_message": 3 }
+        ]
+      },
+      "output": {
+        "name": "update_brief",
+        "args": {
+          "category": null,
+          "fields": [],
+          "settled_questions": [],
+          "typed_notes": [
+            { "fact": "tenant_days", "value": "2026-12-08 am", "confidence": 0.95, "evidence_message": 3 }
+          ]
+        },
+        "preconditions": ["contact_identity"],
+        "result": {
+          "dropped": [],
+          "dropped_count": 0,
+          "recorded": [],
+          "notes": ["tenant_days"],
+          "category": "door_repair"
+        }
+      },
+      "metadata": {}
+    },
+    {
+      "id": "30f91f6fe5fcfb86",
+      "seq": 33,
+      "kind": "guards",
+      "name": "lead tool checks: update_brief",
+      "parentId": "1e29b0f007c69fc4",
+      "startedAt": "2027-01-01T14:33:13.867Z",
+      "endedAt": "2027-01-01T14:33:13.867Z",
+      "error": null,
+      "flag": null,
+      "output": { "accepted": true, "preconditions": ["contact_identity"], "reason": null },
+      "metadata": {}
+    },
+    {
+      "id": "94eb2840b2630e59",
+      "seq": 34,
+      "kind": "tool",
+      "name": "send_message",
+      "parentId": "dc4888f2329f8bbe",
+      "startedAt": "2027-01-01T14:33:13.867Z",
+      "endedAt": "2027-01-01T14:33:13.883Z",
+      "error": null,
+      "flag": null,
+      "input": {
+        "text": "Lovely, thanks. That's noted.\n\nWe're sending the price to your landlord, and we'll tell you when it's booked.",
+        "template": null
+      },
+      "output": {
+        "name": "send_message",
+        "args": {
+          "text": "Lovely, thanks. That's noted.\n\nWe're sending the price to your landlord, and we'll tell you when it's booked.",
+          "template": null
+        },
+        "preconditions": ["contact_identity"],
+        "result": { "staged": "reply", "bubbles": 2, "questions": 0 }
+      },
+      "metadata": {}
+    },
+    {
+      "id": "af6db5ec6db1b31e",
+      "seq": 35,
+      "kind": "guards",
+      "name": "lead tool checks: send_message",
+      "parentId": "94eb2840b2630e59",
+      "startedAt": "2027-01-01T14:33:13.883Z",
+      "endedAt": "2027-01-01T14:33:13.883Z",
+      "error": null,
+      "flag": null,
+      "output": { "accepted": true, "preconditions": ["contact_identity"], "reason": null },
+      "metadata": {}
+    },
+    {
+      "id": "7b0f388febc80e47",
+      "seq": 36,
+      "kind": "model",
+      "name": "chat claude-sonnet-5-5",
+      "parentId": "dc4888f2329f8bbe",
+      "startedAt": "2027-01-01T14:33:13.883Z",
+      "endedAt": "2027-01-01T14:33:13.883Z",
+      "error": null,
+      "flag": null,
+      "metadata": {}
+    },
+    {
+      "id": "851c02491bbf2cfc",
+      "seq": 37,
+      "kind": "specialist",
+      "name": "quoting",
+      "parentId": "dc4888f2329f8bbe",
+      "startedAt": "2027-01-01T14:33:13.894Z",
+      "endedAt": "2027-01-01T14:33:14.124Z",
+      "error": null,
+      "flag": null,
+      "metadata": {}
+    },
+    {
+      "id": "68dffbb4f35dbad4",
+      "seq": 38,
+      "kind": "model",
+      "name": "chat claude-sonnet-5-5",
+      "parentId": "851c02491bbf2cfc",
+      "startedAt": "2027-01-01T14:33:13.909Z",
+      "endedAt": "2027-01-01T14:33:13.910Z",
+      "error": null,
+      "flag": null,
+      "metadata": {}
+    },
+    {
+      "id": "ebd6b342d0fdebd0",
+      "seq": 39,
+      "kind": "tool",
+      "name": "named_jobs",
+      "parentId": "851c02491bbf2cfc",
+      "startedAt": "2027-01-01T14:33:13.910Z",
+      "endedAt": "2027-01-01T14:33:13.912Z",
+      "error": null,
+      "flag": null,
+      "input": { "caseFileId": "8842fb66-a8cb-4305-aaf9-9a8bf468470f" },
+      "output": {
+        "jobs": ["ease sticking door"],
+        "source": { "caseFileId": "8842fb66-a8cb-4305-aaf9-9a8bf468470f" }
+      },
+      "metadata": {}
+    },
+    {
+      "id": "cedd996c2412c9cc",
+      "seq": 40,
+      "kind": "model",
+      "name": "chat claude-sonnet-5-5",
+      "parentId": "851c02491bbf2cfc",
+      "startedAt": "2027-01-01T14:33:13.976Z",
+      "endedAt": "2027-01-01T14:33:13.978Z",
+      "error": null,
+      "flag": null,
+      "metadata": {}
+    },
+    {
+      "id": "b0b0a6c8f83d3e67",
+      "seq": 41,
+      "kind": "guards",
+      "name": "quoting.contribution",
+      "parentId": "851c02491bbf2cfc",
+      "startedAt": "2027-01-01T14:33:14.044Z",
+      "endedAt": "2027-01-01T14:33:14.045Z",
+      "error": null,
+      "flag": null,
+      "output": {
+        "paymentTerms": {
+          "depositMaterialsBps": 10000,
+          "depositLabourBps": 3000,
+          "payInFullDiscountBps": 300
+        },
+        "base": {
+          "grandfathered": false,
+          "costConfigurationValid": true,
+          "agreedContractorPayPence": 1200,
+          "contractorVatCostPence": 0,
+          "contractorVatRegistered": null,
+          "netSalesPence": 7917,
+          "accountingAssumptionVersion": "contribution:v1:c7b380e3d5fa57c2",
+          "costs": {
+            "contractorPayPence": 1200,
+            "materialsPence": 0,
+            "travelPence": 0,
+            "providerFeesPence": 183,
+            "reservePence": 0
+          },
+          "variableCostsPence": 1383,
+          "contributionPence": 6534,
+          "positiveNetSales": true,
+          "amountFloorPassed": true,
+          "percentageFloorPassed": true,
+          "passed": true,
+          "grossPence": 9500,
+          "invoiceVatPence": 1583,
+          "vatDuePence": 1583,
+          "assumptions": {
+            "version": 2,
+            "providerFeeBps": 150,
+            "providerFixedPence": 20,
+            "additionalTravelPence": 0,
+            "reserveBps": 0,
+            "unprofiledHandymanVat": "not_registered"
+          },
+          "accounting": { "scheme": "standard" },
+          "paymentOption": "deposit_then_balance",
+          "chargesPence": [2900, 6600]
+        },
+        "outcomes": [
+          {
+            "grandfathered": false,
+            "costConfigurationValid": true,
+            "agreedContractorPayPence": 1200,
+            "contractorVatCostPence": 0,
+            "contractorVatRegistered": null,
+            "netSalesPence": 7917,
+            "accountingAssumptionVersion": "contribution:v1:c7b380e3d5fa57c2",
+            "costs": {
+              "contractorPayPence": 1200,
+              "materialsPence": 0,
+              "travelPence": 0,
+              "providerFeesPence": 183,
+              "reservePence": 0
+            },
+            "variableCostsPence": 1383,
+            "contributionPence": 6534,
+            "positiveNetSales": true,
+            "amountFloorPassed": true,
+            "percentageFloorPassed": true,
+            "passed": true,
+            "grossPence": 9500,
+            "invoiceVatPence": 1583,
+            "vatDuePence": 1583,
+            "assumptions": {
+              "version": 2,
+              "providerFeeBps": 150,
+              "providerFixedPence": 20,
+              "additionalTravelPence": 0,
+              "reserveBps": 0,
+              "unprofiledHandymanVat": "not_registered"
+            },
+            "accounting": { "scheme": "standard" },
+            "paymentOption": "deposit_then_balance",
+            "chargesPence": [2900, 6600]
+          },
+          {
+            "grandfathered": false,
+            "costConfigurationValid": true,
+            "agreedContractorPayPence": 1200,
+            "contractorVatCostPence": 0,
+            "contractorVatRegistered": null,
+            "netSalesPence": 7679,
+            "accountingAssumptionVersion": "contribution:v1:c7b380e3d5fa57c2",
+            "costs": {
+              "contractorPayPence": 1200,
+              "materialsPence": 0,
+              "travelPence": 0,
+              "providerFeesPence": 158,
+              "reservePence": 0
+            },
+            "variableCostsPence": 1358,
+            "contributionPence": 6321,
+            "positiveNetSales": true,
+            "amountFloorPassed": true,
+            "percentageFloorPassed": true,
+            "passed": true,
+            "grossPence": 9215,
+            "invoiceVatPence": 1536,
+            "vatDuePence": 1536,
+            "assumptions": {
+              "version": 2,
+              "providerFeeBps": 150,
+              "providerFixedPence": 20,
+              "additionalTravelPence": 0,
+              "reserveBps": 0,
+              "unprofiledHandymanVat": "not_registered"
+            },
+            "accounting": { "scheme": "standard" },
+            "paymentOption": "pay_in_full",
+            "chargesPence": [9215]
+          },
+          {
+            "grandfathered": false,
+            "costConfigurationValid": true,
+            "agreedContractorPayPence": 1200,
+            "contractorVatCostPence": 0,
+            "contractorVatRegistered": null,
+            "netSalesPence": 10833,
+            "accountingAssumptionVersion": "contribution:v1:c7b380e3d5fa57c2",
+            "costs": {
+              "contractorPayPence": 1200,
+              "materialsPence": 0,
+              "travelPence": 0,
+              "providerFeesPence": 236,
+              "reservePence": 0
+            },
+            "variableCostsPence": 1436,
+            "contributionPence": 9397,
+            "positiveNetSales": true,
+            "amountFloorPassed": true,
+            "percentageFloorPassed": true,
+            "passed": true,
+            "grossPence": 13000,
+            "invoiceVatPence": 2167,
+            "vatDuePence": 2167,
+            "assumptions": {
+              "version": 2,
+              "providerFeeBps": 150,
+              "providerFixedPence": 20,
+              "additionalTravelPence": 0,
+              "reserveBps": 0,
+              "unprofiledHandymanVat": "not_registered"
+            },
+            "accounting": { "scheme": "standard" },
+            "paymentOption": "deposit_then_balance",
+            "chargesPence": [3900, 9100]
+          },
+          {
+            "grandfathered": false,
+            "costConfigurationValid": true,
+            "agreedContractorPayPence": 1200,
+            "contractorVatCostPence": 0,
+            "contractorVatRegistered": null,
+            "netSalesPence": 10508,
+            "accountingAssumptionVersion": "contribution:v1:c7b380e3d5fa57c2",
+            "costs": {
+              "contractorPayPence": 1200,
+              "materialsPence": 0,
+              "travelPence": 0,
+              "providerFeesPence": 209,
+              "reservePence": 0
+            },
+            "variableCostsPence": 1409,
+            "contributionPence": 9099,
+            "positiveNetSales": true,
+            "amountFloorPassed": true,
+            "percentageFloorPassed": true,
+            "passed": true,
+            "grossPence": 12610,
+            "invoiceVatPence": 2102,
+            "vatDuePence": 2102,
+            "assumptions": {
+              "version": 2,
+              "providerFeeBps": 150,
+              "providerFixedPence": 20,
+              "additionalTravelPence": 0,
+              "reserveBps": 0,
+              "unprofiledHandymanVat": "not_registered"
+            },
+            "accounting": { "scheme": "standard" },
+            "paymentOption": "pay_in_full",
+            "chargesPence": [12610]
+          },
+          {
+            "grandfathered": false,
+            "costConfigurationValid": true,
+            "agreedContractorPayPence": 1200,
+            "contractorVatCostPence": 0,
+            "contractorVatRegistered": null,
+            "netSalesPence": 7917,
+            "accountingAssumptionVersion": "contribution:v1:c7b380e3d5fa57c2",
+            "costs": {
+              "contractorPayPence": 1200,
+              "materialsPence": 0,
+              "travelPence": 0,
+              "providerFeesPence": 183,
+              "reservePence": 0
+            },
+            "variableCostsPence": 1383,
+            "contributionPence": 6534,
+            "positiveNetSales": true,
+            "amountFloorPassed": true,
+            "percentageFloorPassed": true,
+            "passed": true,
+            "grossPence": 9500,
+            "invoiceVatPence": 1583,
+            "vatDuePence": 1583,
+            "assumptions": {
+              "version": 2,
+              "providerFeeBps": 150,
+              "providerFixedPence": 20,
+              "additionalTravelPence": 0,
+              "reserveBps": 0,
+              "unprofiledHandymanVat": "not_registered"
+            },
+            "accounting": { "scheme": "standard" },
+            "paymentOption": "deposit_then_balance",
+            "chargesPence": [2900, 6600]
+          },
+          {
+            "grandfathered": false,
+            "costConfigurationValid": true,
+            "agreedContractorPayPence": 1200,
+            "contractorVatCostPence": 0,
+            "contractorVatRegistered": null,
+            "netSalesPence": 7679,
+            "accountingAssumptionVersion": "contribution:v1:c7b380e3d5fa57c2",
+            "costs": {
+              "contractorPayPence": 1200,
+              "materialsPence": 0,
+              "travelPence": 0,
+              "providerFeesPence": 158,
+              "reservePence": 0
+            },
+            "variableCostsPence": 1358,
+            "contributionPence": 6321,
+            "positiveNetSales": true,
+            "amountFloorPassed": true,
+            "percentageFloorPassed": true,
+            "passed": true,
+            "grossPence": 9215,
+            "invoiceVatPence": 1536,
+            "vatDuePence": 1536,
+            "assumptions": {
+              "version": 2,
+              "providerFeeBps": 150,
+              "providerFixedPence": 20,
+              "additionalTravelPence": 0,
+              "reserveBps": 0,
+              "unprofiledHandymanVat": "not_registered"
+            },
+            "accounting": { "scheme": "standard" },
+            "paymentOption": "pay_in_full",
+            "chargesPence": [9215]
+          },
+          {
+            "grandfathered": false,
+            "costConfigurationValid": true,
+            "agreedContractorPayPence": 1200,
+            "contractorVatCostPence": 0,
+            "contractorVatRegistered": null,
+            "netSalesPence": 7167,
+            "accountingAssumptionVersion": "contribution:v1:c7b380e3d5fa57c2",
+            "costs": {
+              "contractorPayPence": 1200,
+              "materialsPence": 0,
+              "travelPence": 0,
+              "providerFeesPence": 169,
+              "reservePence": 0
+            },
+            "variableCostsPence": 1369,
+            "contributionPence": 5798,
+            "positiveNetSales": true,
+            "amountFloorPassed": true,
+            "percentageFloorPassed": true,
+            "passed": true,
+            "grossPence": 8600,
+            "invoiceVatPence": 1433,
+            "vatDuePence": 1433,
+            "assumptions": {
+              "version": 2,
+              "providerFeeBps": 150,
+              "providerFixedPence": 20,
+              "additionalTravelPence": 0,
+              "reserveBps": 0,
+              "unprofiledHandymanVat": "not_registered"
+            },
+            "accounting": { "scheme": "standard" },
+            "paymentOption": "deposit_then_balance",
+            "chargesPence": [2600, 6000]
+          },
+          {
+            "grandfathered": false,
+            "costConfigurationValid": true,
+            "agreedContractorPayPence": 1200,
+            "contractorVatCostPence": 0,
+            "contractorVatRegistered": null,
+            "netSalesPence": 6952,
+            "accountingAssumptionVersion": "contribution:v1:c7b380e3d5fa57c2",
+            "costs": {
+              "contractorPayPence": 1200,
+              "materialsPence": 0,
+              "travelPence": 0,
+              "providerFeesPence": 145,
+              "reservePence": 0
+            },
+            "variableCostsPence": 1345,
+            "contributionPence": 5607,
+            "positiveNetSales": true,
+            "amountFloorPassed": true,
+            "percentageFloorPassed": true,
+            "passed": true,
+            "grossPence": 8342,
+            "invoiceVatPence": 1390,
+            "vatDuePence": 1390,
+            "assumptions": {
+              "version": 2,
+              "providerFeeBps": 150,
+              "providerFixedPence": 20,
+              "additionalTravelPence": 0,
+              "reserveBps": 0,
+              "unprofiledHandymanVat": "not_registered"
+            },
+            "accounting": { "scheme": "standard" },
+            "paymentOption": "pay_in_full",
+            "chargesPence": [8342]
+          },
+          {
+            "grandfathered": false,
+            "costConfigurationValid": true,
+            "agreedContractorPayPence": 1200,
+            "contractorVatCostPence": 0,
+            "contractorVatRegistered": null,
+            "netSalesPence": 6750,
+            "accountingAssumptionVersion": "contribution:v1:c7b380e3d5fa57c2",
+            "costs": {
+              "contractorPayPence": 1200,
+              "materialsPence": 0,
+              "travelPence": 0,
+              "providerFeesPence": 162,
+              "reservePence": 0
+            },
+            "variableCostsPence": 1362,
+            "contributionPence": 5388,
+            "positiveNetSales": true,
+            "amountFloorPassed": true,
+            "percentageFloorPassed": true,
+            "passed": true,
+            "grossPence": 8100,
+            "invoiceVatPence": 1350,
+            "vatDuePence": 1350,
+            "assumptions": {
+              "version": 2,
+              "providerFeeBps": 150,
+              "providerFixedPence": 20,
+              "additionalTravelPence": 0,
+              "reserveBps": 0,
+              "unprofiledHandymanVat": "not_registered"
+            },
+            "accounting": { "scheme": "standard" },
+            "paymentOption": "deposit_then_balance",
+            "chargesPence": [2400, 5700]
+          },
+          {
+            "grandfathered": false,
+            "costConfigurationValid": true,
+            "agreedContractorPayPence": 1200,
+            "contractorVatCostPence": 0,
+            "contractorVatRegistered": null,
+            "netSalesPence": 6547,
+            "accountingAssumptionVersion": "contribution:v1:c7b380e3d5fa57c2",
+            "costs": {
+              "contractorPayPence": 1200,
+              "materialsPence": 0,
+              "travelPence": 0,
+              "providerFeesPence": 138,
+              "reservePence": 0
+            },
+            "variableCostsPence": 1338,
+            "contributionPence": 5209,
+            "positiveNetSales": true,
+            "amountFloorPassed": true,
+            "percentageFloorPassed": true,
+            "passed": true,
+            "grossPence": 7857,
+            "invoiceVatPence": 1310,
+            "vatDuePence": 1310,
+            "assumptions": {
+              "version": 2,
+              "providerFeeBps": 150,
+              "providerFixedPence": 20,
+              "additionalTravelPence": 0,
+              "reserveBps": 0,
+              "unprofiledHandymanVat": "not_registered"
+            },
+            "accounting": { "scheme": "standard" },
+            "paymentOption": "pay_in_full",
+            "chargesPence": [7857]
+          }
+        ],
+        "discountLimits": []
+      },
+      "metadata": {}
+    },
+    {
+      "id": "addbdb54679bb663",
+      "seq": 42,
+      "kind": "sender",
+      "name": "gate",
+      "parentId": "dc4888f2329f8bbe",
+      "startedAt": "2027-01-01T14:33:14.192Z",
+      "endedAt": "2027-01-01T14:33:14.262Z",
+      "error": null,
+      "flag": null,
+      "output": { "delivered": true, "turnId": "eeb75817-939b-4840-aee1-379cd3363266" },
+      "metadata": {}
+    },
+    {
+      "id": "1d97b0b68df1c6ae",
+      "seq": 43,
+      "kind": "workflow",
+      "name": "quote.send_link",
+      "parentId": "b877be16231e54c0",
+      "startedAt": "2027-01-01T14:33:14.335Z",
+      "endedAt": "2027-01-01T14:33:14.546Z",
+      "error": null,
+      "flag": null,
+      "metadata": {}
+    },
+    {
+      "id": "cb62ed7aade30320",
+      "seq": 44,
+      "kind": "workflow",
+      "name": "landlord_plan.auto_book",
+      "parentId": "b877be16231e54c0",
+      "startedAt": "2027-01-01T14:33:14.555Z",
+      "endedAt": "2027-01-01T14:33:14.561Z",
+      "error": null,
+      "flag": null,
+      "metadata": {}
+    },
+    {
+      "id": "e24f0fff30eb0bf6",
+      "seq": 45,
+      "kind": "workflow",
+      "name": "feed.post_job",
+      "parentId": "b877be16231e54c0",
+      "startedAt": "2027-01-01T14:33:14.573Z",
+      "endedAt": "2027-01-01T14:33:14.589Z",
+      "error": null,
+      "flag": null,
+      "metadata": {}
+    },
+    {
+      "id": "bc786ce064e8993b",
+      "seq": 46,
+      "kind": "workflow",
+      "name": "quote.send_link",
+      "parentId": "b877be16231e54c0",
+      "startedAt": "2027-01-01T14:33:14.615Z",
+      "endedAt": "2027-01-01T14:33:14.683Z",
+      "error": null,
+      "flag": null,
+      "metadata": {}
+    }
+  ]
+}

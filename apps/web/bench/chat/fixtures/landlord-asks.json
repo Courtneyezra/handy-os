@@ -1,1 +1,263 @@
-{"source":"scripted golden conversation 284 with its landlord writing one question, trimmed to what the turn view reads","checkpoints":[{"n":1,"spanCursor":15,"state":{"cases":[{"decisions":[{"decisionId":"8265e319-8729-4ed8-b278-9ccbe8a9c889","agent":"router","action":"communication.classified","skill":"scoping"},{"decisionId":"3f12fe93-71f6-4f22-b175-2cdb4bc13da4","agent":"router","action":"route.unclear","skill":"scoping"},{"decisionId":"17d452be-e1b4-47cc-a649-4a31d0566447","agent":"lead","action":"send_message","skill":"scoping"},{"decisionId":"ab85ab65-0f1f-4db8-9625-f92fb191f69c","agent":"lead","action":"turn.replied","skill":"scoping"}],"file":{}}],"messages":[{"id":"d15c3e36-0eef-4aa7-befc-5fd8566cf511","at":"2026-12-04T10:00:00.000Z","direction":"inbound","body":"When is my next visit?","status":"received"},{"id":"9bf4ef8d-efe4-4e51-931f-ff5baecbc327","at":"2026-12-04T10:00:09.000Z","direction":"outbound","body":"Your next visit has not been planned yet.","status":"sent"}],"quotes":[]}}],"spans":[{"id":"88bada3dda838458","seq":1,"kind":"door","name":"synthetic customer turn","parentId":null,"startedAt":"2027-01-01T14:33:22.669Z","endedAt":"2027-01-01T14:33:23.179Z","error":null,"flag":null,"metadata":{}},{"id":"107c644dc9d2ebba","seq":2,"kind":"model","name":"chat claude-haiku-5-5","parentId":"88bada3dda838458","startedAt":"2027-01-01T14:33:22.748Z","endedAt":"2027-01-01T14:33:22.749Z","error":null,"flag":null,"metadata":{}},{"id":"871d7b9ddc04cdc6","seq":3,"kind":"router","name":"case_router","parentId":"88bada3dda838458","startedAt":"2027-01-01T14:33:22.822Z","endedAt":"2027-01-01T14:33:22.846Z","error":null,"flag":null,"metadata":{}},{"id":"8448d421e24f2f7c","seq":4,"kind":"model","name":"chat claude-haiku-5-5","parentId":"871d7b9ddc04cdc6","startedAt":"2027-01-01T14:33:22.823Z","endedAt":"2027-01-01T14:33:22.824Z","error":null,"flag":null,"metadata":{}},{"id":"dde6f1f929f10446","seq":5,"kind":"turn","name":"turn: text on whatsapp","parentId":"88bada3dda838458","startedAt":"2027-01-01T14:33:22.912Z","endedAt":"2027-01-01T14:33:23.136Z","error":null,"flag":null,"metadata":{}},{"id":"53ee1030e544fd79","seq":6,"kind":"router","name":"router","parentId":"dde6f1f929f10446","startedAt":"2027-01-01T14:33:22.917Z","endedAt":"2027-01-01T14:33:22.921Z","error":null,"flag":null,"metadata":{}},{"id":"01ff74e1101c4e19","seq":7,"kind":"model","name":"chat claude-haiku-5-5","parentId":"53ee1030e544fd79","startedAt":"2027-01-01T14:33:22.918Z","endedAt":"2027-01-01T14:33:22.918Z","error":null,"flag":null,"metadata":{}},{"id":"76378eeff050c714","seq":8,"kind":"model","name":"chat claude-sonnet-5-5","parentId":"dde6f1f929f10446","startedAt":"2027-01-01T14:33:22.995Z","endedAt":"2027-01-01T14:33:22.995Z","error":null,"flag":null,"metadata":{}},{"id":"648b63ed064a64ed","seq":9,"kind":"model","name":"chat claude-sonnet-5-5","parentId":"dde6f1f929f10446","startedAt":"2027-01-01T14:33:23.000Z","endedAt":"2027-01-01T14:33:23.002Z","error":null,"flag":null,"metadata":{}},{"id":"a100660e67f36fe5","seq":10,"kind":"tool","name":"send_message","parentId":"dde6f1f929f10446","startedAt":"2027-01-01T14:33:23.003Z","endedAt":"2027-01-01T14:33:23.051Z","error":null,"flag":null,"input":{"text":"Your next visit has not been planned yet.","template":null},"output":{"name":"send_message","args":{"text":"Your next visit has not been planned yet.","template":null},"preconditions":["contact_identity"],"result":{"staged":"reply","bubbles":1,"questions":0}},"metadata":{}},{"id":"848c6e843445873d","seq":11,"kind":"guards","name":"lead tool checks: send_message","parentId":"a100660e67f36fe5","startedAt":"2027-01-01T14:33:23.051Z","endedAt":"2027-01-01T14:33:23.051Z","error":null,"flag":null,"output":{"accepted":true,"preconditions":["contact_identity"],"reason":null},"metadata":{}},{"id":"8061176de508bcce","seq":12,"kind":"model","name":"chat claude-sonnet-5-5","parentId":"dde6f1f929f10446","startedAt":"2027-01-01T14:33:23.052Z","endedAt":"2027-01-01T14:33:23.052Z","error":null,"flag":null,"metadata":{}},{"id":"9a083279c6513a65","seq":13,"kind":"tool","name":"transition","parentId":"dde6f1f929f10446","startedAt":"2027-01-01T14:33:23.053Z","endedAt":"2027-01-01T14:33:23.055Z","error":"the gate does not pass yet: missing fields. If your reading of the latest customer message is an explicit inability to answer after an earlier question, cite that latest message and record the missing field as \"not known\" with update_brief for the handyman to check on arrival, then move to ready","flag":null,"input":{"to_stage":"ready"},"output":{"name":"transition","args":{"to_stage":"ready"},"preconditions":["contact_identity"],"refused":"the gate does not pass yet: missing fields. If your reading of the latest customer message is an explicit inability to answer after an earlier question, cite that latest message and record the missing field as \"not known\" with update_brief for the handyman to check on arrival, then move to ready","result":null},"metadata":{}},{"id":"5e7d9a740e30230c","seq":14,"kind":"guards","name":"lead tool checks: transition","parentId":"9a083279c6513a65","startedAt":"2027-01-01T14:33:23.056Z","endedAt":"2027-01-01T14:33:23.056Z","error":"the gate does not pass yet: missing fields. If your reading of the latest customer message is an explicit inability to answer after an earlier question, cite that latest message and record the missing field as \"not known\" with update_brief for the handyman to check on arrival, then move to ready","flag":null,"output":{"accepted":false,"preconditions":["contact_identity"],"reason":"the gate does not pass yet: missing fields. If your reading of the latest customer message is an explicit inability to answer after an earlier question, cite that latest message and record the missing field as \"not known\" with update_brief for the handyman to check on arrival, then move to ready"},"metadata":{}},{"id":"47dfcccee9f9aedf","seq":15,"kind":"sender","name":"gate","parentId":"dde6f1f929f10446","startedAt":"2027-01-01T14:33:23.076Z","endedAt":"2027-01-01T14:33:23.120Z","error":null,"flag":null,"output":{"delivered":true,"turnId":"9bf4ef8d-efe4-4e51-931f-ff5baecbc327"},"metadata":{}}]}
+{
+  "source": "scripted golden conversation 284 with its landlord writing one question, trimmed to what the turn view reads",
+  "checkpoints": [
+    {
+      "n": 1,
+      "spanCursor": 15,
+      "state": {
+        "cases": [
+          {
+            "decisions": [
+              {
+                "decisionId": "8265e319-8729-4ed8-b278-9ccbe8a9c889",
+                "agent": "router",
+                "action": "communication.classified",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "3f12fe93-71f6-4f22-b175-2cdb4bc13da4",
+                "agent": "router",
+                "action": "route.unclear",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "17d452be-e1b4-47cc-a649-4a31d0566447",
+                "agent": "lead",
+                "action": "send_message",
+                "skill": "scoping"
+              },
+              {
+                "decisionId": "ab85ab65-0f1f-4db8-9625-f92fb191f69c",
+                "agent": "lead",
+                "action": "turn.replied",
+                "skill": "scoping"
+              }
+            ],
+            "file": {}
+          }
+        ],
+        "messages": [
+          {
+            "id": "d15c3e36-0eef-4aa7-befc-5fd8566cf511",
+            "at": "2026-12-04T10:00:00.000Z",
+            "direction": "inbound",
+            "body": "When is my next visit?",
+            "status": "received"
+          },
+          {
+            "id": "9bf4ef8d-efe4-4e51-931f-ff5baecbc327",
+            "at": "2026-12-04T10:00:09.000Z",
+            "direction": "outbound",
+            "body": "Your next visit has not been planned yet.",
+            "status": "sent"
+          }
+        ],
+        "quotes": []
+      }
+    }
+  ],
+  "spans": [
+    {
+      "id": "88bada3dda838458",
+      "seq": 1,
+      "kind": "door",
+      "name": "synthetic customer turn",
+      "parentId": null,
+      "startedAt": "2027-01-01T14:33:22.669Z",
+      "endedAt": "2027-01-01T14:33:23.179Z",
+      "error": null,
+      "flag": null,
+      "metadata": {}
+    },
+    {
+      "id": "107c644dc9d2ebba",
+      "seq": 2,
+      "kind": "model",
+      "name": "chat claude-haiku-5-5",
+      "parentId": "88bada3dda838458",
+      "startedAt": "2027-01-01T14:33:22.748Z",
+      "endedAt": "2027-01-01T14:33:22.749Z",
+      "error": null,
+      "flag": null,
+      "metadata": {}
+    },
+    {
+      "id": "871d7b9ddc04cdc6",
+      "seq": 3,
+      "kind": "router",
+      "name": "case_router",
+      "parentId": "88bada3dda838458",
+      "startedAt": "2027-01-01T14:33:22.822Z",
+      "endedAt": "2027-01-01T14:33:22.846Z",
+      "error": null,
+      "flag": null,
+      "metadata": {}
+    },
+    {
+      "id": "8448d421e24f2f7c",
+      "seq": 4,
+      "kind": "model",
+      "name": "chat claude-haiku-5-5",
+      "parentId": "871d7b9ddc04cdc6",
+      "startedAt": "2027-01-01T14:33:22.823Z",
+      "endedAt": "2027-01-01T14:33:22.824Z",
+      "error": null,
+      "flag": null,
+      "metadata": {}
+    },
+    {
+      "id": "dde6f1f929f10446",
+      "seq": 5,
+      "kind": "turn",
+      "name": "turn: text on whatsapp",
+      "parentId": "88bada3dda838458",
+      "startedAt": "2027-01-01T14:33:22.912Z",
+      "endedAt": "2027-01-01T14:33:23.136Z",
+      "error": null,
+      "flag": null,
+      "metadata": {}
+    },
+    {
+      "id": "53ee1030e544fd79",
+      "seq": 6,
+      "kind": "router",
+      "name": "router",
+      "parentId": "dde6f1f929f10446",
+      "startedAt": "2027-01-01T14:33:22.917Z",
+      "endedAt": "2027-01-01T14:33:22.921Z",
+      "error": null,
+      "flag": null,
+      "metadata": {}
+    },
+    {
+      "id": "01ff74e1101c4e19",
+      "seq": 7,
+      "kind": "model",
+      "name": "chat claude-haiku-5-5",
+      "parentId": "53ee1030e544fd79",
+      "startedAt": "2027-01-01T14:33:22.918Z",
+      "endedAt": "2027-01-01T14:33:22.918Z",
+      "error": null,
+      "flag": null,
+      "metadata": {}
+    },
+    {
+      "id": "76378eeff050c714",
+      "seq": 8,
+      "kind": "model",
+      "name": "chat claude-sonnet-5-5",
+      "parentId": "dde6f1f929f10446",
+      "startedAt": "2027-01-01T14:33:22.995Z",
+      "endedAt": "2027-01-01T14:33:22.995Z",
+      "error": null,
+      "flag": null,
+      "metadata": {}
+    },
+    {
+      "id": "648b63ed064a64ed",
+      "seq": 9,
+      "kind": "model",
+      "name": "chat claude-sonnet-5-5",
+      "parentId": "dde6f1f929f10446",
+      "startedAt": "2027-01-01T14:33:23.000Z",
+      "endedAt": "2027-01-01T14:33:23.002Z",
+      "error": null,
+      "flag": null,
+      "metadata": {}
+    },
+    {
+      "id": "a100660e67f36fe5",
+      "seq": 10,
+      "kind": "tool",
+      "name": "send_message",
+      "parentId": "dde6f1f929f10446",
+      "startedAt": "2027-01-01T14:33:23.003Z",
+      "endedAt": "2027-01-01T14:33:23.051Z",
+      "error": null,
+      "flag": null,
+      "input": { "text": "Your next visit has not been planned yet.", "template": null },
+      "output": {
+        "name": "send_message",
+        "args": { "text": "Your next visit has not been planned yet.", "template": null },
+        "preconditions": ["contact_identity"],
+        "result": { "staged": "reply", "bubbles": 1, "questions": 0 }
+      },
+      "metadata": {}
+    },
+    {
+      "id": "848c6e843445873d",
+      "seq": 11,
+      "kind": "guards",
+      "name": "lead tool checks: send_message",
+      "parentId": "a100660e67f36fe5",
+      "startedAt": "2027-01-01T14:33:23.051Z",
+      "endedAt": "2027-01-01T14:33:23.051Z",
+      "error": null,
+      "flag": null,
+      "output": { "accepted": true, "preconditions": ["contact_identity"], "reason": null },
+      "metadata": {}
+    },
+    {
+      "id": "8061176de508bcce",
+      "seq": 12,
+      "kind": "model",
+      "name": "chat claude-sonnet-5-5",
+      "parentId": "dde6f1f929f10446",
+      "startedAt": "2027-01-01T14:33:23.052Z",
+      "endedAt": "2027-01-01T14:33:23.052Z",
+      "error": null,
+      "flag": null,
+      "metadata": {}
+    },
+    {
+      "id": "9a083279c6513a65",
+      "seq": 13,
+      "kind": "tool",
+      "name": "transition",
+      "parentId": "dde6f1f929f10446",
+      "startedAt": "2027-01-01T14:33:23.053Z",
+      "endedAt": "2027-01-01T14:33:23.055Z",
+      "error": "the gate does not pass yet: missing fields. If your reading of the latest customer message is an explicit inability to answer after an earlier question, cite that latest message and record the missing field as \"not known\" with update_brief for the handyman to check on arrival, then move to ready",
+      "flag": null,
+      "input": { "to_stage": "ready" },
+      "output": {
+        "name": "transition",
+        "args": { "to_stage": "ready" },
+        "preconditions": ["contact_identity"],
+        "refused": "the gate does not pass yet: missing fields. If your reading of the latest customer message is an explicit inability to answer after an earlier question, cite that latest message and record the missing field as \"not known\" with update_brief for the handyman to check on arrival, then move to ready",
+        "result": null
+      },
+      "metadata": {}
+    },
+    {
+      "id": "5e7d9a740e30230c",
+      "seq": 14,
+      "kind": "guards",
+      "name": "lead tool checks: transition",
+      "parentId": "9a083279c6513a65",
+      "startedAt": "2027-01-01T14:33:23.056Z",
+      "endedAt": "2027-01-01T14:33:23.056Z",
+      "error": "the gate does not pass yet: missing fields. If your reading of the latest customer message is an explicit inability to answer after an earlier question, cite that latest message and record the missing field as \"not known\" with update_brief for the handyman to check on arrival, then move to ready",
+      "flag": null,
+      "output": {
+        "accepted": false,
+        "preconditions": ["contact_identity"],
+        "reason": "the gate does not pass yet: missing fields. If your reading of the latest customer message is an explicit inability to answer after an earlier question, cite that latest message and record the missing field as \"not known\" with update_brief for the handyman to check on arrival, then move to ready"
+      },
+      "metadata": {}
+    },
+    {
+      "id": "47dfcccee9f9aedf",
+      "seq": 15,
+      "kind": "sender",
+      "name": "gate",
+      "parentId": "dde6f1f929f10446",
+      "startedAt": "2027-01-01T14:33:23.076Z",
+      "endedAt": "2027-01-01T14:33:23.120Z",
+      "error": null,
+      "flag": null,
+      "output": { "delivered": true, "turnId": "9bf4ef8d-efe4-4e51-931f-ff5baecbc327" },
+      "metadata": {}
+    }
+  ]
+}
