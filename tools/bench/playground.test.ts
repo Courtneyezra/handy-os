@@ -18,6 +18,8 @@ import { createServer } from 'node:net';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { afterAll, describe, expect, it, vi } from 'vitest';
+import pg from 'pg';
+import { RUN_POSTGRES } from '@handy-os/db/testing';
 import {
   IDLE_STOP_MS,
   IdleWatch,
@@ -33,6 +35,8 @@ import {
   OWNER_MARK,
 } from './playground';
 
+// The test run's one PostgreSQL server: the playground makes its database there and drops it on exit.
+const serverUrl = ((await (await fetch(process.env[RUN_POSTGRES]!)).json()) as { url: string }).url;
 const git = (cwd: string, ...args: string[]) =>
   execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args], {
     cwd,
@@ -191,7 +195,7 @@ describe('the real launcher, started and stopped', () => {
         probe.close(() => resolve(port));
       });
     });
-    const env: NodeJS.ProcessEnv = { ...process.env, HOME: dir };
+    const env: NodeJS.ProcessEnv = { ...process.env, HOME: dir, BENCH_POSTGRES_URL: serverUrl };
     for (const name of LIVE_PROVIDER_VARIABLES) delete env[name];
     const launch = (onPort = port, folder = join(dir, 'pg with space'), more: NodeJS.ProcessEnv = {}) =>
       spawn('sh', ['tools/bench/playground.sh', '--port', String(onPort), '--folder', folder], {
@@ -500,7 +504,7 @@ describe('the launcher before anything exists', () => {
       });
     });
 
-  it('a start that fails after the database opens leaves no postgres or initdb process and no data folder', async () => {
+  it('a start that fails after the database opens drops the database it made', async () => {
     const root = resolve(import.meta.dirname, '..', '..');
     const home = tmp();
     const folder = join(home, 'pg');
@@ -536,7 +540,11 @@ describe('the launcher before anything exists', () => {
         '--folder',
         folder,
       ],
-      { cwd: root, env: { PATH: process.env.PATH, HOME: home }, detached: true },
+      {
+        cwd: root,
+        env: { PATH: process.env.PATH, HOME: home, BENCH_POSTGRES_URL: serverUrl },
+        detached: true,
+      },
     );
     child.stdout!.on('data', (chunk) => output.push(String(chunk)));
     child.stderr!.on('data', (chunk) => output.push(String(chunk)));
@@ -544,16 +552,15 @@ describe('the launcher before anything exists', () => {
       expect(await new Promise((done) => child.on('exit', done)), output.join('')).toBe(1);
       // The seed's query fails, and the database layer reports it by its statement.
       expect(output.join('')).toContain('Failed query: insert into "businesses"');
-      // No process of this run's database is left, whether it is postgres or initdb.
-      const left = (() => {
-        try {
-          return execFileSync('pgrep', ['-af', folder], { encoding: 'utf8' }).trim();
-        } catch {
-          return '';
-        }
-      })();
-      expect(left).toBe('');
-      expect(readdirSync(join(folder, 'out', 'postgres'))).toEqual([]);
+      const name = /playground database: (playground_\w+)/.exec(output.join(''))?.[1];
+      expect(name, output.join('')).toBeDefined();
+      const client = new pg.Client({ connectionString: serverUrl });
+      await client.connect();
+      try {
+        expect((await client.query('select 1 from pg_database where datname = $1', [name])).rowCount).toBe(0);
+      } finally {
+        await client.end();
+      }
     } finally {
       try {
         process.kill(-child.pid!, 'SIGKILL');

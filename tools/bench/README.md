@@ -75,8 +75,10 @@ separate, later change.
 
 It is one process: the launcher builds the page once from the checkout (`vite build`) into its own folder,
 then becomes the bench server, which serves the page on the same port. The folder, `eval-results/playground`
-by default, holds the built page and run output. The database is the ordinary throwaway bench database: it is
-started for the run and removed when the playground stops, so nothing is kept between runs.
+by default, holds the built page and run output. The playground starts no database process. It needs `BENCH_POSTGRES_URL`, the address of a PostgreSQL
+server on this computer (loopback only), makes one uniquely named database there (`playground_<seconds>_<id>`),
+migrates and seeds it, and drops it on every exit, Ctrl-C and a failed start included. Each start first drops
+playground databases a day old or more that an earlier start could not drop. Nothing is kept between runs.
 
 - **One playground per computer** comes from an operating-system file lock (`flock`, so Linux) on one fixed
   per-user file, `~/.handy-playground.lock`. `playground.sh` takes it before anything else exists, so a
@@ -91,7 +93,7 @@ started for the run and removed when the playground stops, so nothing is kept be
   and, for changes, its own Origin (`reachRefusal`).
 - **Only invented contacts** are stored: webhooks, forms and staff writers check the same `+447700900xxx` list with
   no emails, and **New customer** hands out numbers from that range only.
-- **Shutdown** is a clean stop of the process's own database. There is no wrapper: SIGTERM or SIGINT
+- **Shutdown** drops the process's own database. There is no wrapper: SIGTERM or SIGINT
   reaches the server, which stops taking requests, answers the ones it admitted (a connection with
   an unfinished answer is kept, and one still open after 5 minutes is ended), runs the drain, closes the
   database and exits 0. It is a foreground process: Ctrl-C is the one way to stop it, through that drain. It also stops itself after 2 hours with

@@ -1,5 +1,5 @@
 /** The scripted playground's guarantees, played against the real server process: one instance by the port bind, loopback only, synthetic data only, private reach, a shutdown that always ends. */
-import { execFileSync, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { request as httpRequest } from 'node:http';
 import { createServer, connect } from 'node:net';
@@ -9,7 +9,10 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { signTwilio } from '@handy-os/comms/testing';
 import pg from 'pg';
 import { formEnquiryPath } from '@handy-os/contracts';
+import { RUN_POSTGRES } from '@handy-os/db/testing';
 
+// The test run's one PostgreSQL server: the playground makes its database there and drops it on exit.
+const serverUrl = ((await (await fetch(process.env[RUN_POSTGRES]!)).json()) as { url: string }).url;
 const root = resolve(import.meta.dirname, '..', '..');
 const freePort = () =>
   new Promise<number>((done) => {
@@ -46,6 +49,7 @@ function start(port: number, name: string, extra: Record<string, string> = {}) {
       HOME: process.env.HOME,
       EVAL_SPEND_DIR: join(dir, `spend-${name}`),
       BENCH_PLAYGROUND: '1',
+      BENCH_POSTGRES_URL: serverUrl,
       BENCH_OUT_DIR: join(dir, `out-${name}`),
       BENCH_WEB_DIR: join(dir, 'web'),
       BENCH_COMMIT: 'a'.repeat(40),
@@ -97,28 +101,33 @@ const addCustomer = async (port: number) =>
     ) as { phone: string }
   ).phone;
 
-/** The database process the running server started: its pid and port, read from its command line. */
-const clusterOf = (server: number) => {
-  const line = execFileSync('pgrep', ['-P', String(server), '-af', 'postgres'], { encoding: 'utf8' })
-    .trim()
-    .split('\n')[0]!;
-  return { pid: Number(line.split(' ')[0]), port: /-p (\d+)/.exec(line)![1]! };
-};
+/** The playground database a running server made, named in its own output. */
+const databaseOf = (run: { output: () => string }) =>
+  /playground database: (playground_\w+)/.exec(run.output())?.[1] ?? '';
 
-/** How many contact rows the running playground's database holds for a number. */
-const rowsFor = async (server: number, phone: string) => {
-  const client = new pg.Client({
-    connectionString: `postgres://postgres:fixture-only@127.0.0.1:${clusterOf(server).port}/handy_bench`,
-  });
+const onServer = async <T>(database: string, work: (client: pg.Client) => Promise<T>) => {
+  const url = new URL(serverUrl);
+  url.pathname = `/${database}`;
+  const client = new pg.Client({ connectionString: url.href });
   await client.connect();
   try {
-    return Number(
-      (await client.query('select count(*) from party_identifiers where value = $1', [phone])).rows[0].count,
-    );
+    return await work(client);
   } finally {
     await client.end();
   }
 };
+const databaseExists = (name: string) =>
+  onServer('postgres', async (client) =>
+    Boolean((await client.query('select 1 from pg_database where datname = $1', [name])).rowCount),
+  );
+
+/** How many contact rows a playground database holds for a number. */
+const rowsFor = (database: string, phone: string) =>
+  onServer(database, async (client) =>
+    Number(
+      (await client.query('select count(*) from party_identifiers where value = $1', [phone])).rows[0].count,
+    ),
+  );
 
 describe('refused at start', () => {
   it('names the live provider it will not run beside', async () => {
@@ -188,8 +197,8 @@ describe('one running playground', () => {
       };
       expect((await twilio('+447700900500')).status).toBe(403);
       expect((await twilio('+447700900702')).status).toBe(200);
-      expect(await rowsFor(first.child.pid!, '+447700900500')).toBe(0);
-      expect(await rowsFor(first.child.pid!, '+447700900702')).toBe(1);
+      expect(await rowsFor(databaseOf(first), '+447700900500')).toBe(0);
+      expect(await rowsFor(databaseOf(first), '+447700900702')).toBe(1);
       const form = (phone: string, id: string) =>
         send(
           port,
@@ -199,9 +208,9 @@ describe('one running playground', () => {
           JSON.stringify({ submissionId: id, message: 'hello', phone }),
         );
       expect((await form('+447700900500', '11111111-1111-4111-8111-111111111111')).status).toBe(403);
-      expect(await rowsFor(first.child.pid!, '+447700900500')).toBe(0);
+      expect(await rowsFor(databaseOf(first), '+447700900500')).toBe(0);
       expect((await form('+447700900703', '22222222-2222-4222-8222-222222222222')).status).toBe(201);
-      expect(await rowsFor(first.child.pid!, '+447700900703')).toBe(1);
+      expect(await rowsFor(databaseOf(first), '+447700900703')).toBe(1);
 
       // The voice webhook hangs up on a non-fixture caller.
       const voice = (from: string) => {
@@ -224,7 +233,7 @@ describe('one running playground', () => {
         );
       };
       expect((await voice('+447700900500')).text).toContain('<Hangup');
-      expect(await rowsFor(first.child.pid!, '+447700900500')).toBe(0);
+      expect(await rowsFor(databaseOf(first), '+447700900500')).toBe(0);
 
       // Private reach: another host name (a rebound DNS name), or a change from another site's page, is refused.
       expect((await send(port, 'GET', '/__bench/fixture', { host: 'evil.example' })).status).toBe(421);
@@ -326,29 +335,20 @@ describe('one running playground', () => {
   }, 600_000);
 });
 
-const alive = (pid: number) => {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-};
-
 describe('one way to stop', () => {
   it.each(['SIGINT', 'SIGTERM'] as const)(
-    'a %s goes only through the bench drain, which ends with the database process gone',
+    'a %s goes only through the bench drain, which ends with the playground database dropped',
     async (signal) => {
       const port = await freePort();
       const run = start(port, `sig-${signal}`);
       try {
         expect(await waitUp(port), run.output()).toBe(true);
-        const { pid } = clusterOf(run.child.pid!);
-        expect(alive(pid)).toBe(true);
+        const database = databaseOf(run);
+        expect(await databaseExists(database), run.output()).toBe(true);
         run.child.kill(signal);
         expect(await run.exit).toBe(0);
         expect(run.output()).toContain(`stopped on ${signal}`);
-        expect(alive(pid)).toBe(false);
+        expect(await databaseExists(database)).toBe(false);
       } finally {
         killGroup(run.child.pid!);
       }
@@ -356,14 +356,14 @@ describe('one way to stop', () => {
     240_000,
   );
 
-  it('a Ctrl-C to the whole process group answers the request in flight, then stops the database itself', async () => {
+  it('a Ctrl-C to the whole process group answers the request in flight, then drops its database', async () => {
     const port = await freePort();
     const host = `127.0.0.1:${port}`;
     const origin = `http://${host}`;
     const run = start(port, 'group');
     try {
       expect(await waitUp(port), run.output()).toBe(true);
-      const { pid } = clusterOf(run.child.pid!);
+      const database = databaseOf(run);
       const { scenarios } = JSON.parse((await send(port, 'GET', '/__bench/journeys', { host })).text) as {
         scenarios: { id: string }[];
       };
@@ -382,9 +382,35 @@ describe('one way to stop', () => {
       expect(JSON.parse(answered.text)).toMatchObject({ id: scenarios[0]!.id });
       expect(await run.exit).toBe(0);
       expect(run.output()).toContain('stopped on SIGINT');
-      expect(alive(pid)).toBe(false);
+      expect(await databaseExists(database)).toBe(false);
     } finally {
       killGroup(run.child.pid!);
     }
   }, 600_000);
+});
+
+describe('a start sweeps what earlier starts left', () => {
+  it('drops a playground database a day old or more, and keeps a newer one and any other database', async () => {
+    const made = (ageMs: number) => `playground_${Math.floor((Date.now() - ageMs) / 1000)}_${'a'.repeat(12)}`;
+    const old = made(25 * 60 * 60 * 1000).replace(/a{12}$/, 'b'.repeat(12));
+    const recent = made(60 * 60 * 1000).replace(/a{12}$/, 'c'.repeat(12));
+    const other = `playground_notes_${Date.now()}`;
+    await onServer('postgres', async (client) => {
+      for (const name of [old, recent, other]) await client.query(`create database "${name}"`);
+    });
+    const port = await freePort();
+    const run = start(port, 'sweep');
+    try {
+      expect(await waitUp(port), run.output()).toBe(true);
+      expect(await databaseExists(old)).toBe(false);
+      expect(await databaseExists(recent)).toBe(true);
+      expect(await databaseExists(other)).toBe(true);
+    } finally {
+      killGroup(run.child.pid!);
+      await onServer('postgres', async (client) => {
+        for (const name of [old, recent, other, databaseOf(run)].filter(Boolean))
+          await client.query(`drop database if exists "${name}" with (force)`);
+      });
+    }
+  }, 300_000);
 });

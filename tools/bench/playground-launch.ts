@@ -11,7 +11,7 @@ import { randomUUID } from 'node:crypto';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { claimFolder, playgroundEnv } from './playground';
-import { cleanupPlayground } from './throwaway';
+import { cleanupPlayground } from './playground-database';
 
 const { values } = parseArgs({
   options: { port: { type: 'string', default: '4396' }, folder: { type: 'string' } },
@@ -54,7 +54,11 @@ execFileSync(
 // The server reads its settings, and parses the command line, when it loads, so this process takes exactly
 // the clean environment.
 // Captured first: once the variables are unset there is nothing left to copy.
-const serverEnv = cleanEnv(settings);
+const serverEnv = cleanEnv({
+  ...settings,
+  // The address of the PostgreSQL server the playground makes its database on; the page build never sees it.
+  ...(process.env.BENCH_POSTGRES_URL ? { BENCH_POSTGRES_URL: process.env.BENCH_POSTGRES_URL } : {}),
+});
 for (const key of Object.keys(process.env)) delete process.env[key];
 Object.assign(process.env, serverEnv);
 process.argv.splice(2);

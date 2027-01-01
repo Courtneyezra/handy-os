@@ -42,7 +42,7 @@ import {
 } from '../conversations/inspection';
 import { benchClient, guardedDescribe, guardedTranscribe, type BenchAccounting } from './model-client';
 import { drainBench, startBenchDatabase } from './shutdown';
-import { playgroundPostgres } from './throwaway';
+import { playgroundPostgres } from './playground-database';
 import { tracedDeskPass, tracedQueue } from './traced-queue';
 import { journeyScenarios, playScriptedJourney } from './journeys';
 import { casesRoute } from './cases-route';
@@ -240,7 +240,7 @@ const database = await startBenchDatabase(async () =>
   PERSIST
     ? benchPostgres('handy_bench')
     : PLAYGROUND
-      ? playgroundPostgres('handy_bench')
+      ? playgroundPostgres(process.env.BENCH_POSTGRES_URL)
       : realPostgres('handy_bench'),
 );
 const kept = PERSIST && !(database as { fresh?: boolean }).fresh ? chat.load() : null;
