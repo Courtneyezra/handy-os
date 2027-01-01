@@ -251,6 +251,32 @@ export async function setOutreachEnabled(
   return { changed };
 }
 
+/** Whether the handyman app shows HandyCam's centre button. Off until the business switches it on. */
+export const HANDYCAM_SETTING = 'handyman.handycam';
+
+/** The stored value: undefined while nobody has ever set it, so a seed can tell a choice from a blank. */
+export async function readHandycamStored(scope: BusinessScope): Promise<boolean | undefined> {
+  const [row] = await scope.tx
+    .select({ value: schema.settings.value })
+    .from(schema.settings)
+    .where(and(eq(schema.settings.businessId, scope.businessId), eq(schema.settings.key, HANDYCAM_SETTING)));
+  return typeof row?.value === 'boolean' ? row.value : undefined;
+}
+
+export async function readHandycamEnabled(scope: BusinessScope): Promise<boolean> {
+  return (await readHandycamStored(scope)) === true;
+}
+
+export async function setHandycamEnabled(
+  scope: BusinessScope,
+  enabled: unknown,
+  by: Actor,
+): Promise<{ changed: boolean }> {
+  if (typeof enabled !== 'boolean') throw new MatchingSettingError(`${HANDYCAM_SETTING} is true or false`);
+  const { changed } = await writeSetting(scope, { key: HANDYCAM_SETTING, value: enabled, by });
+  return { changed };
+}
+
 /** The link the aftercare skill asks a happy customer to review the business at. */
 export const REVIEW_URL_SETTING = 'aftercare.review_url';
 
