@@ -972,7 +972,7 @@ describe("Pick a Day's route bands", () => {
         const giftsBooked = sibling
           ? (
               await t.admin<{ sku: string }>(
-                "select welcome_gift ->> 'skuId' as sku from checkouts where job_id = $1 and welcome_gift is not null",
+                "select welcome_gift ->> 'skuId' as sku from checkouts where job_id = $1 and status = 'paid' and paid_at is not null and welcome_gift is not null",
                 [fixture.jobId],
               )
             ).map((row) => row.sku)
