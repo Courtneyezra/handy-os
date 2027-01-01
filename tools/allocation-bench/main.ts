@@ -70,6 +70,7 @@ try {
           roadTableFailed: table.failed,
           vroomReads: outcome.vroomReads,
           roadReads: outcome.roadReads,
+          roadEvidence: outcome.roadQuotes[0] ?? null,
           daysOffPlan: Object.values(outcome.itineraries).filter((day) => day.stops === null).length,
           scores,
           problems: outcome.problems,

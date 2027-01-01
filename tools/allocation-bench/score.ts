@@ -17,6 +17,7 @@ import {
   type WalkSlot,
 } from './day-walk';
 import type { MoneyReadout } from './readout';
+import type { RoadBackedCall } from './road-quote';
 import { addDays, weekdayOf } from './scenario';
 
 export const DAY_AIM_PENCE = 20_000;
@@ -178,8 +179,13 @@ export interface Outcome {
   itineraries: Record<string, Itinerary>;
   /** The quote tools' tier reads (`suggest_slots`) that offered a day VROOM placed. */
   vroomReads: number;
-  /** Of those, the reads whose road-table requests were all answered, at least one: VROOM placed them on road times. */
+  /**
+   * Of those, the reads whose every VROOM call was sent the road times its own table request
+   * answered (`roadBackedRead`): VROOM placed them on road times.
+   */
   roadReads: number;
+  /** Each of those reads by job index and tier, with its VROOM calls' evidence. */
+  roadQuotes: Array<{ job: number; tier: string; calls: RoadBackedCall[] }>;
 }
 
 /** The known route-band floor failure is a real worker outcome, not a playback refusal. */

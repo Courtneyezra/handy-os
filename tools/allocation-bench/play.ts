@@ -68,6 +68,7 @@ import {
   type DayBelief,
   type WalkVisit,
 } from './day-walk';
+import { roadBackedRead, tableCell, watchedVroom, type RoutingCall } from './road-quote';
 import type { Drives, TableWatch } from './road-table';
 import {
   LATE_REPORT_MINUTES,
@@ -145,6 +146,7 @@ export async function playMonth(input: {
     itineraries: {},
     vroomReads: 0,
     roadReads: 0,
+    roadQuotes: [],
   };
   const { changes } = outcome;
   /** Jobs Ben cancelled, which are neither placed nor unplaced at the end. */
@@ -510,18 +512,27 @@ export async function playMonth(input: {
       t.db,
       business,
       { jobId, ...read, sourceVersionId: redraftOf },
-      { now: at, vroom: configuredVroom() },
+      { now: at, vroom: watchedVroom(configuredVroom(), table) },
     );
     const minutes = job.lines.reduce((sum, line) => sum + line.minutes, 0);
     const flexDays: FlexDays = {};
     for (const tier of FLEX_TIERS.filter((t) => t !== 'priority')) {
-      const before = { ...table };
-      const days = (await tools.suggest_slots(read.handyman ?? '', read.postcode, tier, minutes)).days;
+      const calls: RoutingCall[] = [];
+      table.calls = calls;
+      const days = await tools
+        .suggest_slots(read.handyman ?? '', read.postcode, tier, minutes)
+        .then((answer) => answer.days)
+        .finally(() => {
+          table.calls = null;
+        });
       flexDays[tier] = days;
       if (!days.some((day) => day.source === 'vroom')) continue;
       outcome.vroomReads += 1;
-      const asks = table.asks - before.asks;
-      if (asks > 0 && table.answered - before.answered === asks) outcome.roadReads += 1;
+      if (read.latitude === null || read.longitude === null) continue;
+      const backed = roadBackedRead(calls, tableCell({ latitude: read.latitude, longitude: read.longitude }));
+      if (!backed) continue;
+      outcome.roadReads += 1;
+      outcome.roadQuotes.push({ job: job.index, tier, calls: backed });
     }
     return draftAgentQuote(
       t.db,

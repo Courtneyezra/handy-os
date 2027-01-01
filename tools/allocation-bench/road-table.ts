@@ -12,6 +12,7 @@
 import { estimateTravelTime } from '@handy-os/orchestration';
 import type { LatLng } from '@handy-os/scheduling';
 import { placeKey, type Drive } from './day-walk';
+import type { RoutingCall, TableCall } from './road-quote';
 
 export interface Drives {
   /**
@@ -103,6 +104,12 @@ export interface TableWatch {
   asks: number;
   answered: number;
   failed: number;
+  /**
+   * While a quote's tier read is watched, each routing call it makes, in order (`roadBackedRead`):
+   * the play sets a list and records its VROOM calls, and each table request is added as it is sent.
+   * Null when no read is watched.
+   */
+  calls: RoutingCall[] | null;
 }
 
 /**
@@ -118,17 +125,31 @@ export async function withRoadTable<T>(
 ): Promise<{ result: T; watch: TableWatch }> {
   const before = process.env.HANDY_OSRM_URL;
   const appFetch = globalThis.fetch;
-  const watch: TableWatch = { asks: 0, answered: 0, failed: 0 };
+  const watch: TableWatch = { asks: 0, answered: 0, failed: 0, calls: null };
   if (roads) process.env.HANDY_OSRM_URL = roads;
   else delete process.env.HANDY_OSRM_URL;
   globalThis.fetch = (async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
     const url = input instanceof Request ? input.url : String(input);
     if (!url.includes('/table/v1/')) return appFetch(input, init);
     watch.asks += 1;
+    const call: TableCall = {
+      kind: 'table',
+      coords: decodeURIComponent(url.split('/table/v1/driving/')[1]?.split('?')[0] ?? '').split(';'),
+      durations: null,
+    };
+    watch.calls?.push(call);
     try {
       const response = await appFetch(input, init);
       if (response.ok) watch.answered += 1;
       else watch.failed += 1;
+      // Read from a copy before the app reads its own, so the answer is kept before the app goes on.
+      if (response.ok && watch.calls) {
+        const body = (await response
+          .clone()
+          .json()
+          .catch(() => null)) as { code?: string; durations?: Array<Array<number | null>> } | null;
+        if (body?.code === 'Ok' && Array.isArray(body.durations)) call.durations = body.durations;
+      }
       return response;
     } catch (error) {
       watch.failed += 1;

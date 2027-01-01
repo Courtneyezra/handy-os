@@ -108,8 +108,11 @@ must score exactly as `as_built` and send the table no request (the bench stops 
 effect. Every other variant plays with no table named, whatever the shell's `HANDY_OSRM_URL` says.
 The quote's days go to the routing sidecar when `HANDY_VROOM_URL` names one, as in production. Each
 seed prints `vroomReads`, the quote reads with days the sidecar placed, and `roadReads`, those whose
-every table request was answered; `road_times` stops on a seed with none, while a quote that fell back
-to the estimate is allowed. `--only a,b` plays only the variants named.
+every sidecar call was sent the road times of the table request made for it (`road-quote.ts`), and
+`roadEvidence`, the first such read with each call's drives and answer. A read whose drives came from
+the drive cache, or whose only answered requests were for other work, is not counted. `road_times`
+stops on a seed with none, while a quote that fell back to the estimate is allowed. `--only a,b` plays
+only the variants named.
 
 The Road table workflow (`.github/workflows/road-table.yml`) plays both months this way, seeds 1 to
 10 of each variant in two jobs of their own, split the same way for every variant, and

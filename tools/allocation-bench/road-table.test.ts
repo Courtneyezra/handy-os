@@ -29,5 +29,5 @@ it('counts each table request the app sends, answered or not, and nothing else i
     await fetch(`${base}/table/v1/driving/-1.15,52.99;-1.16,52.95?annotations=duration,distance`);
     await fetch('http://127.0.0.1:3000/');
   });
-  expect(played.watch).toEqual({ asks: 2, answered: 1, failed: 1 });
+  expect(played.watch).toEqual({ asks: 2, answered: 1, failed: 1, calls: null });
 });

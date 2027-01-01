@@ -39,6 +39,7 @@ it('scores a Monday of two jobs worked by hand', () => {
     itineraries: {},
     vroomReads: 0,
     roadReads: 0,
+    roadQuotes: [],
   };
   // Every leg is 10 minutes; at 1.3 only the 08:50 leg to the first job falls in the 07:30-09:30 peak.
   const scores = score(outcome, { start: '2027-03-01', weeks: 4 }, { planned: () => 10, real: () => 10 });
@@ -73,6 +74,7 @@ it('counts a gap fill unsafe when the day it joins runs on past the part told an
     itineraries: {},
     vroomReads: 0,
     roadReads: 0,
+    roadQuotes: [],
   };
   const scores = score(outcome, { start: '2027-03-01', weeks: 4 }, { planned: () => 10, real: () => 10 });
   expect(scores.unsafeGapFills).toBe(1);
@@ -105,6 +107,7 @@ it('drives a day believed at ten-minute legs on its forty-minute roads: both vis
     itineraries: {},
     vroomReads: 0,
     roadReads: 0,
+    roadQuotes: [],
   };
   // Believed: leave 08:50, at job 0 09:00 to 10:00, at job 1 10:10. Really: job 0 at 09:30 (30 late)
   // to 10:30, job 1 at 11:10 (60 late), home at 12:50: 120 minutes driven for two jobs.
@@ -161,6 +164,7 @@ it("walks a day on the app's own Day: its order, its start times and its drives,
     },
     vroomReads: 0,
     roadReads: 0,
+    roadQuotes: [],
   };
   // The Day has job 1 at 11:00 for an hour, then job 0 at 12:50 after a 35-minute drive: leave home
   // 10:50, job 1 11:00 to 12:00, set off at 12:15 as the Day says. That road really takes 55, so job 0
