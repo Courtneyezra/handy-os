@@ -7,7 +7,7 @@
  */
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { JOB_CATEGORIES } from '@handy-os/contracts';
+import { JOB_CATEGORIES, type JobCategory } from '@handy-os/contracts';
 import { z } from 'zod';
 
 export const QUOTE_CATEGORIES_FILE = fileURLToPath(new URL('../quote-categories.json', import.meta.url));
@@ -36,10 +36,13 @@ export function readQuoteCategories(file: string = QUOTE_CATEGORIES_FILE): Quote
 }
 
 /** The categories, busiest first, until together they reach `share` of the jobs counted. */
-export function busiestCategories(ranking: QuoteCategories, share: number = BUSIEST_SHARE): string[] {
-  const ranked = Object.entries(ranking.categories).sort(([, a], [, b]) => b - a);
+export function busiestCategories(ranking: QuoteCategories, share: number = BUSIEST_SHARE): JobCategory[] {
+  const ranked = JOB_CATEGORIES.flatMap((c) => {
+    const n = ranking.categories[c];
+    return n ? [[c, n] as const] : [];
+  }).sort(([, a], [, b]) => b - a);
   const total = ranked.reduce((sum, [, n]) => sum + n, 0);
-  const out: string[] = [];
+  const out: JobCategory[] = [];
   let covered = 0;
   for (const [category, n] of ranked) {
     if (covered >= share * total) break;

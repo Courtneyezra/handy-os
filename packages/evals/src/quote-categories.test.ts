@@ -17,7 +17,8 @@ describe('the busiest job categories', () => {
     expect(jobs(busiest)).toBeGreaterThanOrEqual(BUSIEST_SHARE * total);
     expect(jobs(busiest.slice(0, -1))).toBeLessThan(BUSIEST_SHARE * total);
     const least = Math.min(...busiest.map((c) => counts[c]!));
-    const quieter = Object.keys(counts).filter((c) => !busiest.includes(c));
+    const chosen = new Set<string>(busiest);
+    const quieter = Object.keys(counts).filter((c) => !chosen.has(c));
     expect(quieter.filter((c) => counts[c]! > least)).toEqual([]);
   });
 
