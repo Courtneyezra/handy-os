@@ -27,6 +27,7 @@ import {
   type EconomicsGift,
 } from './economics';
 import { keptLinesPriced } from './price-writer';
+import { letUsPickTopUpPence } from './lone-visit';
 import { loadFlexConfig } from './quote-agent-settings';
 import type { QuoteVersionView } from './quotes';
 import { isServiceOptionLine, serviceOptionOfLine } from './service-options';
@@ -47,6 +48,8 @@ export interface ChargedChoice {
   fastTrackPence?: number;
   /** How many of `lines` are the work itself, which come first: the £50 step is taken off their labour. */
   workCount: number;
+  /** Handy's possible top-up to the lone-visit floor, costed on a Let us pick; absent where the charge is off or the tier is another. */
+  topUpPence?: number;
   /** What the £50 price step took off the labour so the total sits £1 under the step; set where the API applied it. */
   stepPence?: number;
 }
@@ -150,8 +153,13 @@ export async function chargeQuoteChoice(
       ? [{ category: 'evening_fee', kind: 'fee', grossPence: eveningPence, ...workRate(charged.lines) }]
       : [];
   const fastTrack = fees.find(isFastTrackLine);
+  const topUpPence =
+    tier === 'relax' && emergency === null
+      ? await letUsPickTopUpPence(scope, version, kept, gift)
+      : undefined;
   return {
     ...charged,
+    ...(topUpPence === undefined ? {} : { topUpPence }),
     lines: [...charged.lines, ...added, ...fees, ...evening],
     workCount: charged.lines.length,
     ...(evening.length ? { eveningPence } : {}),
@@ -230,6 +238,7 @@ export async function steppedCharge(
   workCount: number,
   choice: {
     routeBandPence?: number;
+    topUpPence?: number;
     gift?: EconomicsGift | null;
     /** The payment in progress: its price is honoured as agreed, so the stepped price is judged as that, not as fresh. */
     commitment?: EconomicsCommitment | null;

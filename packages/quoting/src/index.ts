@@ -274,6 +274,7 @@ export {
 export {
   DEFAULT_LONE_VISIT_FLOOR_PENCE,
   LONE_VISIT_SETTING_KEYS,
+  letUsPickTopUpPence,
   readLoneVisitSettings,
   setLoneVisitSetting,
 } from './lone-visit';
