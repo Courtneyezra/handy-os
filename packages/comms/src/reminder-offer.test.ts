@@ -231,6 +231,8 @@ describe('the offer to refuse quote reminders (HAO-2015)', () => {
     await report(offer, 'delivered');
     expect(await offered(customer.partyId, 'whatsapp', customer.identifierId)).toBe(true);
     expect(await offered(customer.partyId, 'email', await identifierOf(email))).toBe(false);
+    // The same number by text is another recipient: the offer reached their WhatsApp only.
+    expect(await offered(customer.partyId, 'sms', customer.identifierId)).toBe(false);
     expect(await send(await quoteReminder(customer.partyId, { channel: 'email' }))).toMatchObject({
       outcome: 'refused',
       reason: 'reminder_not_offered',
