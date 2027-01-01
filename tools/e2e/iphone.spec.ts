@@ -156,7 +156,7 @@ test('customer can read date choices and booking protection before paying', asyn
 });
 
 // Intent: the quote page offers three ways to book on its price card, Pick a day recommended and
-// chosen on arrival, and Book names the way chosen (the approved quote page plan, piece 3).
+// chosen on arrival. The visible Book action stays put and its accessible name follows the choice.
 test('customer chooses between three ways to book on the price card', async ({ page, request }, info) => {
   const fixture = (await request.get('/__e2e/fixture').then((response) => response.json())) as Fixture;
   await page.goto(`/quote/${fixture.waysChoice.token}`);
@@ -165,18 +165,21 @@ test('customer chooses between three ways to book on the price card', async ({ p
   await expect(ways.getByRole('radio', { name: /Pick a day/ })).toHaveAttribute('aria-checked', 'true');
   await expect(ways).toContainText('Recommended');
   const book = bookBar(page).getByRole('button', { name: /^Book/ });
-  await expect(book).toHaveText(/Book Pick a day/);
+  await expect(book).toHaveText('Book');
+  await expect(book).toHaveAccessibleName('Book Pick a day');
   await ways.scrollIntoViewIfNeeded();
   await shot(page, info, 'ways-01-on-arrival');
   const totalOf = async () => (await page.getByTestId('quote-total').textContent()) ?? '';
   const first = await totalOf();
   await ways.getByRole('radio', { name: /Priority/ }).tap();
-  await expect(book).toHaveText(/Book Priority/);
+  await expect(book).toHaveText('Book');
+  await expect(book).toHaveAccessibleName('Book Priority');
   await expect.poll(totalOf).not.toBe(first);
   await expect(ways.getByRole('radio', { name: /Priority/ })).toContainText('Within 48 hours');
   await shot(page, info, 'ways-02-priority');
   await ways.getByRole('radio', { name: /Let us pick/ }).tap();
-  await expect(book).toHaveText(/Book Let us pick/);
+  await expect(book).toHaveText('Book');
+  await expect(book).toHaveAccessibleName('Book Let us pick');
   await shot(page, info, 'ways-03-let-us-pick');
   await ways.getByRole('radio', { name: /Pick a day/ }).tap();
   await expect.poll(totalOf).toBe(first);
@@ -502,6 +505,8 @@ test('Express respects reduced motion across loading, choices and waiting for bo
 }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   const fixture = (await request.get('/__e2e/fixture').then((response) => response.json())) as Fixture;
+  // Keep the browser inside the fixture server's price hold, or there is no reminder to check.
+  await page.clock.setFixedTime(new Date('2026-10-07T10:00:30Z'));
   const still = async (locator: Locator) => {
     await expect(locator).toHaveCSS('animation-name', 'none');
     expect(
@@ -662,6 +667,7 @@ test('first-time customer: loading, the welcome gift, one tap to book, then the 
     .toBeGreaterThan(0);
   await shot(page, info, 'welcome-01-loading');
   release();
+  await page.getByRole('button', { name: 'View quote' }).tap();
 
   // The quote: the gift card with its first job picked, and the gift a £0 line of the visit.
   await expect(page.getByRole('heading', { level: 1, name: 'Hi Nia,' })).toBeVisible();

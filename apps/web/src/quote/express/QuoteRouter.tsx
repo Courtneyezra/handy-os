@@ -44,10 +44,6 @@ export interface QuoteRouterProps {
   pace?: typeof EXPRESS_PACE;
 }
 
-/** The recap on a first open stays about this long from the page starting, and at least `RECAP_MIN_AFTER_LOAD_MS` once the quote is in. */
-export const RECAP_HOLD_MS = 2000;
-const RECAP_MIN_AFTER_LOAD_MS = 800;
-
 /** Declined is kept as a word, so "no thanks" survives a reload and the default is not made again. */
 export const GIFT_DECLINED = 'none';
 
@@ -128,14 +124,8 @@ export function QuoteRouter({
     !view.checkout
       ? view
       : null;
-  const recapShown = recapView !== null;
   const [recapOver, setRecapOver] = useState(false);
-  useEffect(() => {
-    if (!recapShown) return;
-    const wait = Math.max(mountedAt.current + RECAP_HOLD_MS - Date.now(), RECAP_MIN_AFTER_LOAD_MS);
-    const timer = setTimeout(() => setRecapOver(true), wait);
-    return () => clearTimeout(timer);
-  }, [recapShown]);
+  const viewQuote = useCallback(() => setRecapOver(true), []);
 
   // A payment that has not been confirmed in the time the page keeps asking is said plainly.
   const confirming = paidAt !== null && view?.state === 'open';
@@ -194,7 +184,7 @@ export function QuoteRouter({
   const failureNotice = failureMessage ? <p role="alert">{failureMessage}</p> : null;
 
   if (recapView && !recapOver)
-    return <ExpressSkeleton recap={recapOf(recapView, instantDays ?? recapView.dates)} />;
+    return <ExpressSkeleton recap={recapOf(recapView, instantDays ?? recapView.dates)} onView={viewQuote} />;
   if (page.isPending || !ready) return <ExpressSkeleton />;
   // An error, and every state but an open quote, is the live page's: those were not redesigned.
   const currentOpen = view?.state === 'open' && view.quote ? view : null;
