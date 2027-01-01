@@ -112,8 +112,6 @@ export interface QuoteChoices {
       slot?: DiarySlot | null;
       /** The welcome gift chosen: the lone-visit charge does not apply with one. */
       gift?: EconomicsGift | null;
-      /** The date an open checkout holds: still charged at its saved band after a refresh withheld it. */
-      heldDay?: string | null;
     },
   ): Promise<ChargedChoice>;
 }

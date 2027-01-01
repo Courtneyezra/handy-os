@@ -1,10 +1,5 @@
 import { CommercialEnvelopeError } from '@handy-os/domain';
-import {
-  CommercialScopeError,
-  dateRouteChosenOf,
-  isEveningFeeLine,
-  isInstantFeeLine,
-} from '@handy-os/quoting';
+import { CommercialScopeError, isEveningFeeLine, isInstantFeeLine } from '@handy-os/quoting';
 /**
  * The customer's choice on the quote page, in order (PRD requirements 20 and 21):
  *
@@ -307,13 +302,6 @@ export async function recordOptions(
   }
 }
 
-/**
- * The date the checkout in progress holds, from the route band recorded when it opened: the one date a refresh that
- * withheld it does not strand, charged at the band it was sold at.
- */
-const heldDayOf = (version: QuoteVersionView, commitment?: EconomicsCommitment | null): string | null =>
-  commitment?.quoteVersionId === version.id ? (dateRouteChosenOf(version.pricing)?.day ?? null) : null;
-
 /** What a choice is charged as, with the tier refused as the page words it. */
 export async function chargeFor(
   scope: BusinessScope,
@@ -324,10 +312,9 @@ export async function chargeFor(
   day: string | null = null,
   slot: DiarySlot | null = null,
   gift: EconomicsGift | null = null,
-  heldDay: string | null = null,
 ): Promise<ChargedChoice> {
   try {
-    return await choices.charge(scope, version, { accepted, tier, day, slot, gift, heldDay });
+    return await choices.charge(scope, version, { accepted, tier, day, slot, gift });
   } catch (error) {
     if (error instanceof CommercialScopeError || error instanceof CommercialEnvelopeError)
       throw new ChoiceRefused('scope_requote_needed');
@@ -401,13 +388,13 @@ export async function totalsOf(
     accepted: readonly string[];
     options?: readonly PricedServiceOption[];
     routeBandPence?: number;
-    /** The date whose route band is a lone date's lift to the pay floor: judged on live costs (`customerContribution`). */
-    liftedDay?: string;
     gift?: EconomicsGift | null;
     historical?: boolean;
     commitment?: EconomicsCommitment | null;
     /** Only asking whether the choice would pass: no record is made of a committed price honoured. */
     probe?: boolean;
+    /** A lone date's lift is judged on today's costs, never grandfathered by an approved or offered version. */
+    strict?: boolean;
   },
 ) {
   terms = await quotePaymentTerms(scope, economics.version.pricing);
@@ -420,8 +407,8 @@ export async function totalsOf(
       paymentOption,
       commitment: economics.commitment,
       probe: economics.probe,
+      strict: economics.strict,
       routeBandPence: economics.routeBandPence,
-      liftedDay: economics.liftedDay,
       gift: economics.gift,
       extraLines: optionEconomicsLines(
         economics.options ?? [],
@@ -476,7 +463,6 @@ async function eveningFits(
       routeBandPence: work.routeBandPence + (work.eveningPence ?? 0),
       probe: true,
       ...context,
-      ...(work.lonePence && day ? { liftedDay: day, commitment: null } : {}),
     });
     return true;
   } catch (error) {
@@ -665,8 +651,7 @@ export async function tiersOnPage(
           accepted,
           options: extra.priced,
           routeBandPence: work.routeBandPence,
-          // Only the checkout's own retry keeps a lifted date below the floor; the calendar never does.
-          ...(work.lonePence ? { liftedDay: day.day } : {}),
+          ...(work.lonePence ? { strict: true } : {}),
         });
         pricedDays.push({ ...day, totalPence: price.totalPence });
         bandedTotals.set(day.day, { totals: price, stepPence: stepped.stepPence, work });
@@ -793,7 +778,6 @@ export async function chargeChoice(
     // The evening costs its own fee, and is sold on Pick a Day and Priority only.
     request.slot === 'evening' ? 'evening' : null,
     context.gift,
-    heldDayOf(version, context.commitment),
   );
   const added = await chargeOptions(
     scope,
@@ -1008,12 +992,6 @@ export async function resolveChoice(
 
   const priorityEnds = priorityReachEnds(rules, firstDay, nextWorkingDay);
   const offered = rule ? tierDays(rule, dates, firstDay, priorityEnds) : [];
-  // The date an open checkout holds stays on offer to that checkout when a refresh has since withheld it.
-  const heldDay = heldDayOf(version, context.commitment);
-  const held =
-    rule?.tier === 'pick_a_day' && heldDay === request.day ? dates.find((d) => d.day === heldDay) : null;
-  if (rule && held && !offered.some((d) => d.day === held.day))
-    offered.push({ ...held, slots: daytimeOnly(rule, held.slots), reason: null });
   if (rule) {
     const days =
       rule.chooser === 'exact_date'

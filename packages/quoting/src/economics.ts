@@ -27,7 +27,6 @@ import {
   jobWithinCis,
   loadPaymentTerms,
   loadPaidCheckout,
-  routeBandOf,
   type CheckoutRow,
   loadVatAccounting,
   paymentPlan,
@@ -40,9 +39,7 @@ import { span } from '@handy-os/telemetry';
 import { and, eq, isNull } from 'drizzle-orm';
 import { loadPricingSettings } from './settings';
 import {
-  dateRouteChosenOf,
   dateRoutePayPence,
-  eveningChosenOf,
   giftPayOf,
   handymanPayOf,
   payAtRateCard,
@@ -51,8 +48,7 @@ import {
   payTiersOf,
 } from './pay';
 import type { PricedMaterial } from './engine-types';
-import { flexOptionsOf, type FlexOptions } from './flex-options';
-import { chargeQuoteChoice } from './choice-charge';
+import type { FlexOptions } from './flex-options';
 import type { QuoteVersionView } from './quotes';
 
 export const UNPROFILED_HANDYMAN_VAT = ['not_registered', 'registered'] as const;
@@ -291,25 +287,10 @@ export async function loadEconomicsContext(
       feeLines: invoice!.lines.filter((line) => line.kind === 'fee'),
     };
   }
-  // His route pay is the band the paid checkout itself charged: the price record holds whichever checkout opened
-  // last, so a later abandoned checkout's band must not stand in for it. The record's own choice is the fallback
-  // only where the checkout's band cannot be proved.
-  const paidBand = paid
-    ? await routeBandOf(
-        scope,
-        paid.quoteVersionId,
-        paid.id,
-        Math.max(0, ...paid.lines.map((l) => l.vatRateBps)),
-      )
-    : null;
-  const evening = eveningChosenOf(pricing);
-  const paidRoutePay = paidBand
-    ? paidBand.bandPence - paidBand.vatPence + (evening ? evening.feePence - evening.vatPence : 0)
-    : dateRoutePayPence(pricing);
   const profile = partyId ? await getContractorTaxProfile(scope, partyId) : null;
   return {
     paidInvoice,
-    committedRoutePayPence: paid ? paidRoutePay : 0,
+    committedRoutePayPence: dateRoutePayPence(pricing),
     committedGiftPayPence: giftPayOf(
       paid?.welcomeGift,
       sharePercent,
@@ -564,12 +545,11 @@ export async function prepareEconomics(
   options: FlexOptions | null,
   requestedTerms: PaymentTerms,
   fresh: boolean,
-  shown: ReadonlySet<string> = new Set(),
 ): Promise<PreparedEconomics> {
   return span('guards', 'quoting.contribution', (trace) => {
     let checks = 0;
     let failed = 0;
-    const prepared = preparedChecks(context, lines, options, requestedTerms, fresh, shown, (basis) => {
+    const prepared = preparedChecks(context, lines, options, requestedTerms, fresh, (basis) => {
       checks += 1;
       if (!basis.passed) failed += 1;
     });
@@ -594,86 +574,24 @@ export async function prepareEconomics(
   });
 }
 
-function contributionAt(
-  context: EconomicsContext,
-  lines: readonly EconomicsLine[],
-  terms: PaymentTerms,
-  total: number,
-  option: PaymentOption,
-  routePence: number,
-  basis: 'labour' | 'total',
-) {
-  return contributionBasis(context, {
-    costLines: lines,
-    chargedLines: chargedAtTotal(economicsLinesAtTotal(lines, total, basis), total + routePence),
-    terms,
-    paymentOption: option,
-    routePayPence: routePayForEconomics(lines, routePence),
-  });
-}
-
-/**
- * Whether a lifted lone date's band clears the contribution floor under both payment options at the tier's price:
- * the one decision the refresh, the availability read and a new sale share.
- */
-export function liftedDayFits(
-  context: EconomicsContext,
-  lines: readonly EconomicsLine[],
-  terms: PaymentTerms,
-  tier: Pick<FlexOptions['tiers'][number], 'totalPence' | 'discountBasis'>,
-  bandPence: number,
-): boolean {
-  return (['deposit_then_balance', 'pay_in_full'] as const).every(
-    (option) =>
-      contributionAt(context, lines, terms, tier.totalPence, option, bandPence, tier.discountBasis ?? 'total')
-        .passed,
-  );
-}
-
-/**
- * The lifted lone dates of a stored version that a new sale would refuse on today's costs, for the reads that say
- * which days are open before the next refresh has withheld them.
- */
-export async function withheldLiftedDates(
-  scope: BusinessScope,
-  version: QuoteVersionView,
-): Promise<Set<string>> {
-  const tier = flexOptionsOf(version.flexOptions)?.tiers.find((option) => option.tier === 'pick_a_day');
-  const lifted = tier?.days.filter((day) => day.band?.lonePence) ?? [];
-  const withheld = new Set<string>();
-  const accepted = version.lines.filter((line) => line.status !== 'declined').map((line) => line.lineKey);
-  for (const day of lifted) {
-    // The charge a sale of this day would make, judged as a new sale is: both payment options, no honoured price.
-    const charged = await chargeQuoteChoice(scope, version, { accepted, tier: 'pick_a_day', day: day.date });
-    for (const paymentOption of ['deposit_then_balance', 'pay_in_full'] as const)
-      try {
-        await customerContribution(scope, version, accepted, charged.lines, {
-          paymentOption,
-          routeBandPence: charged.routeBandPence,
-          strict: true,
-          probe: true,
-        });
-      } catch (error) {
-        if (!(error instanceof QuoteEconomicsError)) throw error;
-        withheld.add(day.date);
-      }
-  }
-  return withheld;
-}
-
 function preparedChecks(
   context: EconomicsContext,
   lines: readonly EconomicsLine[],
   options: FlexOptions | null,
   requestedTerms: PaymentTerms,
   fresh: boolean,
-  shown: ReadonlySet<string>,
   onCheck: (basis: ContributionBasis) => void,
 ): PreparedEconomics {
   let terms = { ...requestedTerms };
   const discountLimits: PreparedEconomics['discountLimits'] = [];
   const at = (total: number, option: PaymentOption, routePence = 0, basis: 'labour' | 'total' = 'labour') => {
-    const result = contributionAt(context, lines, terms, total, option, routePence, basis);
+    const result = contributionBasis(context, {
+      costLines: lines,
+      chargedLines: chargedAtTotal(economicsLinesAtTotal(lines, total, basis), total + routePence),
+      terms,
+      paymentOption: option,
+      routePayPence: routePayForEconomics(lines, routePence),
+    });
     onCheck(result);
     return result;
   };
@@ -694,24 +612,6 @@ function preparedChecks(
   }
   const outcomes: ContributionBasis[] = [base, at(total, 'pay_in_full')];
   for (const tier of options?.tiers ?? []) {
-    // A day the lone-visit charge lifted that would break the contribution floor is left off, never
-    // offered without the charge, and a new checkout cannot book it. Other days fail the quote as before.
-    const offered = tier.days.filter(
-      (day) => !day.band?.lonePence || liftedDayFits(context, lines, terms, tier, day.band.pence),
-    );
-    // A date left off that was never shown loses its lifted band, so a refresh prices it again under the settings of
-    // the day; one already shown keeps the band it was shown at, as the record of that price. The tier stays banded,
-    // so no date is ever offered again at no charge.
-    if (offered.length < tier.days.length) {
-      for (const day of tier.days) {
-        if (offered.includes(day)) continue;
-        if (shown.has(day.date)) continue;
-        if (tier.pricedBands?.[day.date]?.lonePence) delete tier.pricedBands[day.date];
-        if (tier.pricedHandymen) delete tier.pricedHandymen[day.date];
-      }
-      tier.routed = true;
-    }
-    tier.days = offered;
     const bands = tier.routeBands
       ? [...new Set([0, ...tier.days.flatMap((day) => (day.band ? [day.band.pence] : []))])]
       : [0];
@@ -756,12 +656,6 @@ export async function customerContribution(
     commitment?: EconomicsCommitment | null;
     /** Judge the price as a fresh one: a failure throws, where a committed agreed price is grandfathered and logged. */
     strict?: boolean;
-    /**
-     * The date of a choice lifted to the pay floor. A lifted date is judged on today's costs, under both payment
-     * options, whatever the version's status; only a checkout already in progress for this date at exactly this
-     * price is kept, as main keeps a committed price.
-     */
-    liftedDay?: string;
     /** Ask whether checkout would take this choice, leaving no record of a committed price it would honour. */
     probe?: boolean;
   },
@@ -777,22 +671,8 @@ export async function customerContribution(
         (key) => (commitment.welcomeGift?.[key] ?? null) === (choice.gift?.[key] ?? null),
       )
     : !choice.gift;
-  const heldOnLiftedDay =
-    choice.liftedDay === undefined ||
-    (commitment?.quoteVersionId === version.id &&
-      dateRouteChosenOf(version.pricing)?.day === choice.liftedDay);
-  if (!heldOnLiftedDay)
-    for (const paymentOption of ['deposit_then_balance', 'pay_in_full'] as const)
-      if (paymentOption !== choice.paymentOption)
-        await customerContribution(scope, version, accepted, chargedLines, {
-          ...choice,
-          paymentOption,
-          liftedDay: undefined,
-          strict: true,
-        });
   const committed =
     !choice.strict &&
-    heldOnLiftedDay &&
     (version.status === 'approved' || version.status === 'offered') &&
     !choice.extraLines?.length &&
     sameGift &&

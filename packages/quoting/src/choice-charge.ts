@@ -102,7 +102,6 @@ export async function chargeQuoteChoice(
     day,
     slot,
     gift,
-    heldDay,
   }: {
     accepted: readonly string[];
     tier: FlexTier | null;
@@ -110,8 +109,6 @@ export async function chargeQuoteChoice(
     slot?: DiarySlot | null;
     /** The welcome gift the customer chose: refused on a lone date. */
     gift?: Parameters<typeof giftPayOf>[0];
-    /** The date an open checkout holds: charged at the band it was sold at even after a refresh withheld it. */
-    heldDay?: string | null;
   },
 ): Promise<ChargedChoice> {
   assertCommercialSelection(version, accepted);
@@ -133,7 +130,6 @@ export async function chargeQuoteChoice(
     emergency !== null,
     day ?? null,
     Boolean(gift),
-    heldDay ?? null,
   );
   const option = flexOptionsOf(version.flexOptions)?.tiers.find((o) => o.tier === tier);
   const band = option && day ? routeBandFor(option, day) : null;
@@ -182,7 +178,6 @@ async function chargeWork(
   emergency: boolean,
   day: string | null,
   giftSelected: boolean,
-  heldDay: string | null,
 ): Promise<Omit<ChargedChoice, 'workCount'>> {
   const none = { discountPence: 0, premiumPence: 0, routeBandPence: 0 };
   if (tier === null) return { lines, ...none };
@@ -193,9 +188,7 @@ async function chargeWork(
   if (tier === 'pick_a_day' && routeBanded(option)) {
     // Pick a Day is at full price; the day's band, as the version stored it, is what it adds. With
     // no day picked yet (the page's price before the tap) it adds nothing.
-    let band = day ? routeBandFor(option, day) : null;
-    // A date a refresh withheld stays sold to the checkout that holds it, at the band it was sold at.
-    if (band === 'unpriced' && day && day === heldDay) band = option.pricedBands?.[day] ?? band;
+    const band = day ? routeBandFor(option, day) : null;
     if (band === 'unpriced') throw new DayUnpricedError(day);
     if (giftSelected && band?.loneDate) throw new GiftOnLoneDateError(day);
     const routeBandPence = band?.pence ?? 0;

@@ -128,7 +128,7 @@ async function newestRow(scope: BusinessScope, assignmentId: string): Promise<Ag
  * is recorded only after the checkout opened, or the version holds a band no event ever recorded. The
  * caller then uses the paid version's own standing choice and tells Ben.
  */
-export async function routeBandOf(
+async function routeBandOf(
   scope: BusinessScope,
   versionId: string,
   checkoutId: string,

@@ -2100,7 +2100,7 @@ async function startCheckout(
       commitment: inProgress?.payUrl && inProgress.expiresAt > now ? inProgress : null,
       // The evening fee goes on to the handyman as a route band does, so the floor counts it as pay.
       routeBandPence: choice.charged.routeBandPence + (choice.charged.eveningPence ?? 0),
-      ...(choice.charged.lonePence && choice.places[0] ? { liftedDay: choice.places[0].day } : {}),
+      ...(choice.charged.lonePence ? { strict: true } : {}),
       gift,
       extraLines: optionEconomicsLines(
         choice.options,
@@ -3739,9 +3739,9 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
           accepted,
           options: added.priced,
           routeBandPence: charged.routeBandPence + (charged.eveningPence ?? 0),
+          ...(charged.lonePence ? { strict: true } : {}),
           gift,
-          // Only the checkout's own retry keeps a lifted date below the floor; the exact price never does.
-          ...(charged.lonePence && day ? { liftedDay: day } : { commitment }),
+          commitment,
         });
         const booking = await loadJobBooking(scope, standing.jobId);
         const own = booking?.status === 'held' && booking.holdExpiresAt > now ? booking.id : undefined;

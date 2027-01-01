@@ -101,14 +101,8 @@ export interface FlexOption {
   premium?: TierPremium;
   /** Pick a Day's published route bands; absent on every other tier, and on versions stored before them. */
   routeBands?: RouteBands;
-  /**
-   * Every band Pick a Day has priced on this version, by date: kept as the record when a day leaves the
-   * offer. A lifted lone date the customer was never shown and the floor now rejects is the exception:
-   * its band is deleted, and a shown one is withheld from the offer without deleting its record.
-   */
+  /** Every band Pick a Day has priced on this version, by date: kept when a day leaves the offer, never dropped. */
   pricedBands?: Record<string, RouteBand>;
-  /** Set when a charged day was left off an offer: the tier stays banded with none of its bands kept. */
-  routed?: true;
   /** The handyman each date was priced for, by date, kept as `pricedBands` is: checkout prefers him that day. */
   pricedHandymen?: Record<string, string>;
   totalPence: number;
@@ -430,8 +424,8 @@ export function pricedHandymenFor(
  * before the bands, or without the route) offers Pick a Day as before, every day the diary takes at
  * full price.
  */
-export const routeBanded = (option: Pick<FlexOption, 'routeBands' | 'pricedBands' | 'routed'>): boolean =>
-  !!option.routeBands && (option.routed === true || Object.keys(option.pricedBands ?? {}).length > 0);
+export const routeBanded = (option: Pick<FlexOption, 'routeBands' | 'pricedBands'>): boolean =>
+  !!option.routeBands && Object.keys(option.pricedBands ?? {}).length > 0;
 
 /**
  * The band a version charges for Pick a Day on `date`: null when its days are not banded, and
