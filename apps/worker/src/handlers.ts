@@ -50,6 +50,7 @@ import {
   chaseFoundWork,
   completionBackstop,
   runAddressAsk,
+  paidDayAskDied,
   runAddressCheck,
   runDayMove,
   runDoorWait,
@@ -780,6 +781,11 @@ export function queueHandlers({
     },
     'booking.address_check': (work, now) =>
       runAddressCheck(db, { businessId: work.businessId }, work.payload, now),
+    // Nothing is sent for a paid job with no day: one still waiting on that lost day is Ben's card.
+    'booking.paid_day_ask': (work, now) =>
+      withBusiness(db, { businessId: work.businessId }, (scope) => paidDayAskDied(scope, work.payload, now)),
+    'booking.paid_day_fallback': (work, now) =>
+      withBusiness(db, { businessId: work.businessId }, (scope) => paidDayAskDied(scope, work.payload, now)),
     'booking.late_notice': async (work, now) => {
       const gate = comms ?? (providers ? { providers } : null);
       if (!gate) throw new Error("the running-late notice's transport is not configured");
@@ -1034,6 +1040,9 @@ export function deadQueueHandlers(_deps: Pick<HandlerDependencies, 'db'>): DeadH
     },
     'case.model_retry': (work, scope, at) => deadRetry('case.model_retry', work, scope, at),
     'case.draft_retry': (work, scope, at) => deadRetry('case.draft_retry', work, scope, at),
+    // An ask or its fallback that failed, or an older worker discarded, leaves the day Ben's to find.
+    'booking.paid_day_ask': (work, scope, at) => paidDayAskDied(scope, work.payload, at),
+    'booking.paid_day_fallback': (work, scope, at) => paidDayAskDied(scope, work.payload, at),
     'home_visit.finding': (work, scope, at) => escalateUnpricedFinding(scope, work.payload, at),
     'home_issue.price': (work, scope, at) => escalateUnpricedIssue(scope, work.payload, at),
     'night_visit.price_rest': (work, scope, at) => escalateNightVisitRest(scope, work.payload, at),

@@ -524,6 +524,8 @@ export const RULE_SKILL = {
   'booking.late_notice': 'booking',
   'booking.confirm_notice': 'booking',
   'booking.address_ask': 'booking',
+  'booking.paid_day_ask': 'booking',
+  'booking.paid_day_fallback': 'booking',
   'booking.address_check': 'booking',
   'booking.reminder_run': 'booking',
   'booking.reminder': 'booking',
