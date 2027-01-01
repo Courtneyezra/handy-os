@@ -493,7 +493,7 @@ Proved by `apps/api/src/oversee-outreach.test.ts`.
 Once the team skill has kept anything, the list holds one **Team record** (`GET /v1/desk/oversee/team`,
 `apps/api/src/views/oversee-team.ts`): each working handyman by name with the paperwork status and quality score the
 skill last kept, the papers that are not clear, the score's band and jobs, or that he is not checked or has no score
-yet, and where the skill's four tools stand. It is running unless every tool stands at never. A score more than eight
+yet, and where each of the skill's tools stands. It is running unless every tool stands at never. A score more than eight
 days old is one the skill no longer keeps and is shown as his last, not his score now (`scoreStands`). It raises no
 card and adds no workload. Proved by `apps/api/src/team-record.test.ts`.
 Its third view is **Loop** (`GET /v1/desk/oversee/loop`, `apps/api/src/views/oversee-loop.ts`): the growth loop's eight
