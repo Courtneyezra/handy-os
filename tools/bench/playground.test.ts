@@ -149,6 +149,22 @@ describe('the built page the API serves', () => {
     );
     expect(builtPage(dir, '/assets/app.js')!.headers.get('content-type')).toBe('text/javascript');
   });
+  // HAO-1855, part playground-property-flow, acceptance 1: the pages the desk links to open on the real app's shell.
+  it("opens the real app on the address of a price, a day pick, a recap or the landlord's own page, and on no other", async () => {
+    writeFileSync(join(dir, 'index.html'), '<div id="root"></div>');
+    for (const path of [
+      `/quote/${'a'.repeat(38)}`,
+      `/pick-a-day/${'a'.repeat(38)}`,
+      `/landlord-recap/${'b'.repeat(44)}`,
+      '/my-homes',
+      '/my-homes/homes',
+      '/my-homes/homes/3b1c9a6e-0000-4000-8000-000000000001',
+      '/my-homes/visits',
+    ])
+      expect(await builtPage(dir, path)!.text(), path).toBe('<div id="root"></div>');
+    for (const path of ['/quote', '/my-homes/homes/a/b/c', '/desk', '/founder', '/v1/landlord', '/q/abc'])
+      expect(builtPage(dir, path), path).toBeNull();
+  });
   it('answers nothing for an API path, a missing file or a path out of the folder', () => {
     expect(builtPage(dir, '/v1/anything')).toBeNull();
     expect(builtPage(dir, '/__bench/state')).toBeNull();
