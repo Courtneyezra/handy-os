@@ -7,7 +7,7 @@
  */
 import { withoutLinks } from './graders/text';
 import { FIXTURE_CLOCK_DATE_REJECTED, preflightHarnessDate } from './harness-preflight';
-import type { Beat, Checkpoint, Journey, PersonalRecord } from './journey-schema';
+import type { Beat, Checkpoint, FOUND_WORK_STANDINGS, Journey, PersonalRecord } from './journey-schema';
 
 /** A line of the customer's quote, as the door read it back. */
 export interface ObservedQuoteLine {
@@ -200,6 +200,20 @@ export interface BeatObservation {
   openCards?: string;
   /** The link the job's invoice asks the customer to pay at, or null when it has none; when the door looks. */
   payUrl?: string | null;
+  /** Where the job's found work stands: the handyman's reading of it, or `none`; when the door looks. */
+  foundWork?: (typeof FOUND_WORK_STANDINGS)[number];
+  /** Every word the handyman's app shows of the find, one per line; when the door looks. */
+  handymanShown?: string;
+  /** Every word Ben's found-work card shows, one per line, or null when none is open; when the door looks. */
+  benCardShown?: string | null;
+  /** The agreed work's lines are as they were quoted; when the door looks. */
+  agreedWorkStands?: boolean;
+  /** His agreed pay on the job went up by the extra work's share; when the door looks. */
+  agreedPayRevised?: boolean;
+  /** The invoice's total is above what it was when the visit began; when the door looks. */
+  invoiceGrew?: boolean;
+  /** The balance asked at the end is the agreed work and the extra, less what was paid; when the door looks. */
+  balanceIncludesExtra?: boolean;
   /** The handyman, by first name, the visit is offered to now, or null; when the door looks. */
   askedNow?: string | null;
   growthDrafted?: Array<'page' | 'offer'>;
@@ -749,6 +763,40 @@ export function scoreCheckpoint(
       fail(`${key} was [${observed[key].join(', ')}], wanted [${checkpoint[key].join(', ')}]`);
   }
   for (const key of ['growthPaidUnderOffer', 'growthWordsClean'] as const) {
+    if (checkpoint[key] === undefined) continue;
+    if (observed[key] === undefined) fail(`the door did not look at ${key}`);
+    else if (observed[key] !== checkpoint[key])
+      fail(`${key} was ${observed[key]}, wanted ${checkpoint[key]}`);
+  }
+  if (checkpoint.foundWork !== undefined) {
+    if (observed.foundWork === undefined) fail('the door did not look at the found work');
+    else if (observed.foundWork !== checkpoint.foundWork)
+      fail(`the found work was ${observed.foundWork}, wanted ${checkpoint.foundWork}`);
+  }
+  for (const [key, shown, label] of [
+    ['handymanSees', observed.handymanShown, 'the handyman'],
+    ['benCardShows', observed.benCardShown, 'Ben’s card'],
+  ] as const)
+    for (const source of checkpoint[key] ?? []) {
+      const re = compiles(source);
+      if (shown === undefined || shown === null) fail(`the door showed nothing of ${label}`);
+      else if (!re?.test(shown)) fail(`${label} was not shown /${source}/`);
+    }
+  for (const [key, shown, label] of [
+    ['handymanNeverSees', observed.handymanShown, 'the handyman'],
+    ['benCardNeverShows', observed.benCardShown, 'Ben’s card'],
+  ] as const)
+    for (const source of checkpoint[key] ?? []) {
+      const re = compiles(source);
+      if (shown === undefined || shown === null) fail(`the door showed nothing of ${label}`);
+      else if (re?.test(shown)) fail(`${label} was shown /${source}/`);
+    }
+  for (const key of [
+    'agreedWorkStands',
+    'agreedPayRevised',
+    'invoiceGrew',
+    'balanceIncludesExtra',
+  ] as const) {
     if (checkpoint[key] === undefined) continue;
     if (observed[key] === undefined) fail(`the door did not look at ${key}`);
     else if (observed[key] !== checkpoint[key])
