@@ -155,6 +155,8 @@ export interface Outcome {
   homes: Record<string, LatLng>;
   /** Each placed job's money at the end, by its index: what the customer settled and its live agreed pay. */
   readouts: Record<number, MoneyReadout>;
+  /** What the holder's pay page shows for each placed job: the agreed work pay, and the materials repaid on top of it. */
+  jobPays: Record<number, { agreedPayPence: number | null; materialsPence: number }>;
   /** What each job's page offered for the day it paid for, and for the day it left a checkout open on first, by job index. */
   pageBands: Record<
     number,

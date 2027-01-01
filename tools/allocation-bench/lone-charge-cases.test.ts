@@ -54,6 +54,8 @@ it('leaves the floor alone when a reimbursable receipt is filed: the receipt is 
   expect(result.outcome.problems).toEqual([]);
   const { agreed } = result.outcome.readouts[0]!;
   expect(workPay(agreed!)).toBe(FLOOR_PENCE);
+  // The handyman's own pay page: the floor as his agreed pay, and the £40 receipt repaid separately on top.
+  expect(result.outcome.jobPays[0]).toEqual({ agreedPayPence: FLOOR_PENCE, materialsPence: 4_000 });
 }, 180_000);
 
 it('takes the floor from the paid band alone after a checkout was abandoned on another day', async () => {

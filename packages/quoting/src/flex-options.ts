@@ -108,6 +108,8 @@ export interface FlexOption {
   routeBands?: RouteBands;
   /** Every band Pick a Day has priced on this version, by date: kept when a day leaves the offer, never dropped. */
   pricedBands?: Record<string, RouteBand>;
+  /** Set when a charged day was left off an offer: the tier stays banded with none of its bands kept. */
+  routed?: true;
   /** The handyman each date was priced for, by date, kept as `pricedBands` is: checkout prefers him that day. */
   pricedHandymen?: Record<string, string>;
   totalPence: number;
@@ -397,8 +399,12 @@ export function bandedDays(
         pence: band.pence + extraPence + lift,
         ...(lift > 0 ? { lonePence: lift } : {}),
         ...(floorBand > 0 ? { loneFloorPence: floorBand } : {}),
-        ...(floorBand > 0 ? { loneDate: { weekend, evening: Boolean(d.evening), visits } } : {}),
-        ...(floorBand > 0 && lone ? { loneVisit: { ...lone } } : {}),
+        // An empty day is stamped even when its work already pays the floor: a gift chosen later, or the accepted-choice
+        // check, still needs the date's own time extras.
+        ...(lone && d.jobsThatDay === 0
+          ? { loneDate: { weekend, evening: Boolean(d.evening), visits } }
+          : {}),
+        ...(lone && d.jobsThatDay === 0 ? { loneVisit: { ...lone } } : {}),
       },
     };
   });
@@ -433,8 +439,8 @@ export function pricedHandymenFor(
  * before the bands, or without the route) offers Pick a Day as before, every day the diary takes at
  * full price.
  */
-export const routeBanded = (option: Pick<FlexOption, 'routeBands' | 'pricedBands'>): boolean =>
-  !!option.routeBands && Object.keys(option.pricedBands ?? {}).length > 0;
+export const routeBanded = (option: Pick<FlexOption, 'routeBands' | 'pricedBands' | 'routed'>): boolean =>
+  !!option.routeBands && (option.routed === true || Object.keys(option.pricedBands ?? {}).length > 0);
 
 /**
  * The band a version charges for Pick a Day on `date`: null when its days are not banded, and
@@ -758,9 +764,9 @@ export function bandWithGiftPay<B extends RouteBand | 'unpriced' | null | undefi
 
 /** What the accepted-choice check needs of a day the lone-visit floor was applied to; undefined on any other day. */
 export function loneEnvelopeOf(band: RouteBand | 'unpriced' | null | undefined) {
-  if (!band || band === 'unpriced' || !band.loneFloorPence) return undefined;
+  if (!band || band === 'unpriced' || !band.loneDate) return undefined;
   return {
-    floorBandPence: band.loneFloorPence,
+    floorBandPence: band.loneFloorPence ?? 0,
     ...(band.loneDate ?? { weekend: false, evening: false, visits: 1 }),
   };
 }

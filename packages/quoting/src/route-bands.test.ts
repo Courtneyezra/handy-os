@@ -471,10 +471,46 @@ describe('the lone-visit charge on a stored quote', () => {
       const offered = (await pickADay(versionId)).days.map((d) => d.date);
       expect(offered).toContain(DAYS[0]!);
       expect(offered).not.toContain(DAYS[3]!);
+      // The pruned day is priced by no band, and the day beside it books and pays as it was priced: no charge,
+      // and his work pay stays under the floor.
+      const pick = await pickADay(versionId);
+      expect(routeBandFor(pick, DAYS[3]!)).toBe('unpriced');
+      const worked = (await bandOf(versionId, DAYS[0]!))!;
+      const booked = await book(versionId, DAYS[0]!, worked.pence);
+      const work = workPayOfVersion(booked)!;
+      expect(dateRouteChosenOf(booked.pricing)!.lonePence).toBeUndefined();
+      expect(work.labourPence + dateRoutePayPence(booked.pricing) + work.giftPence).toBeLessThan(50_000);
     } finally {
       await withBusiness(t.db, business, (scope) =>
         setLoneVisitSetting(scope, LONE_VISIT_SETTING_KEYS.floorPence, DEFAULT_LONE_VISIT_FLOOR_PENCE, TEST),
       );
     }
+  });
+
+  // Intent: the engineering call on HAO-1911, "rejecting a first offer must not lock its unseen rate": a charged day
+  // left off was never shown, so the tier stays banded (no date goes out at no charge) but keeps no band for it, and a
+  // later refresh prices it again.
+  it('keeps a tier banded when every charged day is left off, and prices the day afresh on the next refresh', async () => {
+    await switchTo(true);
+    await packerIs('full_days');
+    await withBusiness(t.db, business, (scope) =>
+      setLoneVisitSetting(scope, LONE_VISIT_SETTING_KEYS.floorPence, 50_000, TEST),
+    );
+    let versionId: string;
+    try {
+      ({ versionId } = await drafted({ pick_a_day: [day(DAYS[3]!, 0, 12)] }));
+      const left = await pickADay(versionId);
+      expect(left.days).toEqual([]);
+      expect(routeBanded(left)).toBe(true);
+      expect(left.pricedBands?.[DAYS[3]!]).toBeUndefined();
+    } finally {
+      await withBusiness(t.db, business, (scope) =>
+        setLoneVisitSetting(scope, LONE_VISIT_SETTING_KEYS.floorPence, DEFAULT_LONE_VISIT_FLOOR_PENCE, TEST),
+      );
+    }
+    expect(await renew(versionId, [day(DAYS[3]!, 0, 12)])).toBe(true);
+    const band = (await bandOf(versionId, DAYS[3]!))!;
+    expect(band.lonePence).toBeGreaterThan(0);
+    expect(band.loneFloorPence).toBeLessThan(10_000);
   });
 });

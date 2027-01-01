@@ -139,4 +139,23 @@ describe('the lone-visit charge on Pick a Day', () => {
     const band = { kind: 'worked' as const, pence: 1000 };
     expect(bandWithGiftPay(band, 2500)).toEqual(band);
   });
+
+  // Intent: the engineering call on HAO-1911, "the neutral tariff's own extras even when the remaining floor is zero":
+  // a gift that pays the whole floor leaves no lift, but the accepted-choice check still needs the date's own extras.
+  it('keeps the date’s own time extras for the accepted-choice check when a gift pays the whole floor', () => {
+    const [day] = bandedDays(bands, [empty({ date: '2026-11-07', lone })]);
+    const covered = bandWithGiftPay(day!.band, 7500)!;
+    expect(covered).not.toHaveProperty('lonePence');
+    expect(loneEnvelopeOf(covered)).toEqual({ floorBandPence: 0, weekend: true, evening: false, visits: 1 });
+  });
+
+  it('stamps an empty day whose work already pays the floor, so a later gift or the envelope check can read its date', () => {
+    const [day] = bandedDays(bands, [empty({ lone: { ...lone, payPence: 8000 } })]);
+    expect(loneEnvelopeOf(day!.band)).toEqual({
+      floorBandPence: 0,
+      weekend: false,
+      evening: false,
+      visits: 1,
+    });
+  });
 });

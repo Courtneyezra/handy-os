@@ -129,6 +129,7 @@ export async function playMonth(input: {
     visits: [],
     homes: {},
     readouts: {},
+    jobPays: {},
     pageBands: {},
   };
   const { changes } = outcome;
@@ -670,6 +671,14 @@ export async function playMonth(input: {
       },
     );
     if (!filed.ok) return refused('receipt', filed);
+    // Ben checks the receipt, as the sign-off waits on it; a receipt within the quote has no open card to close.
+    const checked = await asHandyman(
+      'Ben',
+      'resolveException',
+      { exceptionId: encodeURIComponent(`receipt_to_check:${prepared.documentId}`) },
+      { resolution: 'checked' },
+    );
+    if (!checked.ok && checked.status !== 404) return refused('receipt check', checked);
   }
 
   // ------------------------------------------------------------ what goes wrong, and the Feed
@@ -1369,6 +1378,15 @@ export async function playMonth(input: {
       extras: await extraVisitsOfJob(scope, jobId),
     }));
     outcome.readouts[job.index] = money;
+    const holder = await leadOf(jobId);
+    const payPage = holder ? await asHandyman(holder, 'jobPay', { jobId }) : null;
+    if (payPage?.ok) {
+      const view = (await payPage.json()) as { agreedPayPence?: number | null; materialsPence: number };
+      outcome.jobPays[job.index] = {
+        agreedPayPence: view.agreedPayPence ?? null,
+        materialsPence: view.materialsPence,
+      };
+    }
     // The live agreed pay holds the route band the booking charged, net of its VAT, and the gift.
     const agreed = money.agreed;
     if (!agreed) {

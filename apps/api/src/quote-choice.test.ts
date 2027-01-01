@@ -43,6 +43,7 @@ import {
   draftAgentQuote,
   loadQuoteForJob,
   loadQuoteVersion,
+  renewQuoteFlexDays,
   payOf,
   dateRouteChosenOf,
   workPayOfVersion,
@@ -862,14 +863,25 @@ describe("Pick a Day's route bands", () => {
     expect(paid!.approvedPayPence).toBe(payOf(version, share));
   });
 
-  // Intent: HAO-1908 Part pick-a-day-charge (acceptance 1 and 5 at the quote page and checkout): the customer
-  // books the lifted day through checkout and pays it, the accepted-choice check passes against the neutral
-  // price, the settled choice records the lift, and his work pay with the band net of VAT is the floor.
-  it('books a lone day with its lift through checkout, and pays him the floor', async () => {
+  /**
+   * Books one Pick a Day date through the page, checkout and the payment webhook with the lone-visit charge on at
+   * `floorPence`, offering `days` (after offering the first once with the charge off, when `lockedFirst`), and
+   * picks day `pick`. Returns what the page showed and, once paid, the version, his pay page and the invoice.
+   */
+  async function bookedWithLoneCharge(opts: {
+    floorPence: number;
+    days: { jobsThatDay: number; addedDriveMinutes: number }[];
+    lockedFirst?: boolean;
+    pick: number;
+  }) {
     await withBusiness(t.db, business, async (scope) => {
       await writeSetting(scope, { key: 'allocation.strategy', value: 'full_days', by: systemActor('test') });
-      await setLoneVisitSetting(scope, 'routing.lone_visit_charge', true, systemActor('test'));
-      await setLoneVisitSetting(scope, 'routing.lone_visit_floor_pence', 15_000, systemActor('test'));
+      await setLoneVisitSetting(
+        scope,
+        'routing.lone_visit_floor_pence',
+        opts.floorPence,
+        systemActor('test'),
+      );
     });
     try {
       const handyman = await seedFixtureHandyman(t.db, business, 'Sam Sample', NOW);
@@ -878,24 +890,43 @@ describe("Pick a Day's route bands", () => {
         threeLines: true,
         choice: { explanation: 'Three small jobs', now: NOW },
       });
-      const [, opens] = past((await page(fixture.token)).dates);
-      await offerFlexDays(
-        t.db,
-        business,
-        fixture,
-        {
-          pick_a_day: [
-            { date: opens!.day, routeReason: 'A free day', jobsThatDay: 0, addedDriveMinutes: 14 },
-          ],
-        },
-        NOW,
-      );
-      const opening = await price(fixture.token, { tier: 'pick_a_day', day: opens!.day });
-      expect(opening.routeBandPence).toBeGreaterThan(2000);
+      const open = past((await page(fixture.token)).dates);
+      const offered = (count: number) =>
+        open.slice(1, 1 + count).map((date, index) => ({
+          date: date.day,
+          routeReason: 'Offered',
+          ...opts.days[index]!,
+        }));
+      const switchCharge = (on: boolean) =>
+        withBusiness(t.db, business, (scope) =>
+          setLoneVisitSetting(scope, 'routing.lone_visit_charge', on, systemActor('test')),
+        );
+      await switchCharge(false);
+      if (opts.lockedFirst) await offerFlexDays(t.db, business, fixture, { pick_a_day: offered(1) }, NOW);
+      await switchCharge(true);
+      if (opts.lockedFirst) {
+        const current = (await withBusiness(t.db, business, (scope) =>
+          loadQuoteVersion(scope, fixture.versionId),
+        ))!;
+        const renewed = await renewQuoteFlexDays(
+          t.db,
+          business,
+          {
+            versionId: current.id,
+            pricedFor: current.pricedFor!,
+            minutes: current.lines.reduce((sum, line) => sum + line.minutes + line.allowanceMinutes, 0),
+            days: { pick_a_day: offered(opts.days.length) },
+          },
+          NOW,
+        );
+        expect(renewed).toBe(true);
+      } else await offerFlexDays(t.db, business, fixture, { pick_a_day: offered(opts.days.length) }, NOW);
+      const day = open[1 + opts.pick]!;
+      const shown = await price(fixture.token, { tier: 'pick_a_day', day: day.day });
       const response = await post(routes, path('checkout', fixture.token), {
         tier: 'pick_a_day',
-        day: opens!.day,
-        slot: opens!.slots[0],
+        day: day.day,
+        slot: day.slots[0],
         paymentOption: 'deposit_then_balance',
       });
       expect(response.status).toBe(200);
@@ -905,21 +936,75 @@ describe("Pick a Day's route bands", () => {
         business,
         async (scope) => (await loadQuoteForJob(scope, fixture.jobId))!.current!,
       );
-      const chosen = dateRouteChosenOf(version.pricing)!;
-      expect(chosen.lonePence).toBeGreaterThan(0);
-      const work = workPayOfVersion(version)!;
-      expect(work.labourPence + dateRoutePayPence(version.pricing) + work.giftPence).toBe(15_000);
-      const [recorded] = await t.admin<{ lone: number }>(
-        "select (payload ->> 'lonePence')::int as lone from events where type = 'quote.date_route_chosen' and subject_id = $1 and (payload ->> 'lonePence') is not null",
-        [version.id],
+      const pays = await withBusiness(t.db, business, (scope) => jobPay(scope, handyman, fixture.jobId));
+      const [invoice] = await t.admin<{ total_gross_pence: number }>(
+        'select total_gross_pence from invoices where job_id = $1',
+        [fixture.jobId],
       );
-      expect(recorded!.lone).toBe(chosen.lonePence);
+      return { shown, version, pays: pays!, invoiceGross: invoice!.total_gross_pence };
     } finally {
       await withBusiness(t.db, business, async (scope) => {
         await setLoneVisitSetting(scope, 'routing.lone_visit_charge', false, systemActor('test'));
         await writeSetting(scope, { key: 'allocation.strategy', value: 'as_built', by: systemActor('test') });
       });
     }
+  }
+
+  // Intent: HAO-1908 Part pick-a-day-charge (acceptance 1 and 5 at the quote page and checkout): the customer
+  // books the lifted day through checkout and pays what the page showed, the accepted-choice check passes against the
+  // neutral price, the settled choice records the lift, and his live agreed pay is the floor.
+  it('books a lone day with its lift through checkout, and pays him the floor', async () => {
+    const { shown, version, pays, invoiceGross } = await bookedWithLoneCharge({
+      floorPence: 15_000,
+      days: [{ jobsThatDay: 0, addedDriveMinutes: 14 }],
+      pick: 0,
+    });
+    expect(invoiceGross).toBe(shown.totalPence);
+    const chosen = dateRouteChosenOf(version.pricing)!;
+    expect(chosen.lonePence).toBeGreaterThan(0);
+    const work = workPayOfVersion(version)!;
+    expect(work.labourPence + dateRoutePayPence(version.pricing) + work.giftPence).toBe(15_000);
+    expect(pays.agreedPayPence).toBe(15_000);
+    const [recorded] = await t.admin<{ lone: number }>(
+      "select (payload ->> 'lonePence')::int as lone from events where type = 'quote.date_route_chosen' and subject_id = $1 and (payload ->> 'lonePence') is not null",
+      [version.id],
+    );
+    expect(recorded!.lone).toBe(chosen.lonePence);
+  });
+
+  // Intent: acceptance 4, the worked control: a day he already works is charged today's £10 band, no lift, and
+  // his live pay is his time plus that band net of its VAT.
+  it('charges a worked day its plain band, with no lift, through to his live pay', async () => {
+    const { version, pays } = await bookedWithLoneCharge({
+      floorPence: 15_000,
+      days: [{ jobsThatDay: 1, addedDriveMinutes: 14 }],
+      pick: 0,
+    });
+    const chosen = dateRouteChosenOf(version.pricing)!;
+    expect(chosen).toMatchObject({ band: 'worked', bandPence: 1000 });
+    expect(chosen.lonePence).toBeUndefined();
+    const work = workPayOfVersion(version)!;
+    expect(pays.agreedPayPence).toBe(work.labourPence + work.giftPence + 1000 - chosen.vatPence);
+    expect(pays.agreedPayPence).toBeLessThan(15_000);
+  });
+
+  // Intent: acceptance 4, the price-locked control: a date the customer was shown before the charge went on keeps
+  // the price it was shown, so no lift reaches checkout or his pay.
+  it('keeps the price of a date shown before the charge went on, through to his live pay', async () => {
+    const { version, pays } = await bookedWithLoneCharge({
+      floorPence: 15_000,
+      days: [
+        { jobsThatDay: 0, addedDriveMinutes: 14 },
+        { jobsThatDay: 0, addedDriveMinutes: 14 },
+      ],
+      lockedFirst: true,
+      pick: 0,
+    });
+    const chosen = dateRouteChosenOf(version.pricing)!;
+    expect(chosen).toMatchObject({ band: 'new_day', bandPence: 2000 });
+    expect(chosen.lonePence).toBeUndefined();
+    const work = workPayOfVersion(version)!;
+    expect(pays.agreedPayPence).toBe(work.labourPence + work.giftPence + 2000 - chosen.vatPence);
   });
 });
 
@@ -2046,118 +2131,132 @@ it('holds the reviewer partial-scope example: two £30 lines pass but one cannot
   });
 });
 
+/** A two-line version priced with a stretch commercial treatment, whose Pick a Day days are `days`. */
+async function commercialVersionWith(
+  scope: Parameters<typeof loadQuoteVersion>[0],
+  versionId: string,
+  days: { date: string; routeReason: string; band: Record<string, unknown> }[],
+  weekendPence: number,
+) {
+  const stored = (await loadQuoteVersion(scope, versionId))!;
+  const [large, small] = stored.lines;
+  const basis = priceFactorBasis(
+    [
+      {
+        key: large!.lineKey,
+        category: 'plumbing_minor',
+        minutes: 60,
+        materials: [],
+        categoryMinimumPence: null,
+      },
+      {
+        key: small!.lineKey,
+        category: 'plumbing_minor',
+        minutes: 9,
+        materials: [],
+        categoryMinimumPence: null,
+      },
+    ],
+    {
+      version: 1,
+      hourlyPence: 40000,
+      minimumChargePence: 0,
+      materialsMarkupBps: 0,
+      categoryHourlyPence: {},
+      categoryMinimumPence: {},
+      areas: { enabled: false, rules: [] },
+    },
+    {
+      ...NO_PRICE_FACTORS,
+      structural_costs: { ...NO_PRICE_FACTORS.structural_costs, enabled: true, attendanceFeePence: 46000 },
+      commercial: { ...DEFAULT_COMMERCIAL_POLICY, enabled: true, startedAt: '2026-10-01T00:00:00Z' },
+    },
+    {
+      ...NO_FACTOR_INPUTS,
+      visitCount: 1,
+      commercial: {
+        version: 1,
+        profile: 'stretch',
+        cohort: 'treatment',
+        capturedAt: '2026-11-04T09:00:00Z',
+        projection: { bundle: null, portfolio: null },
+        demand: null,
+        comparison: {
+          treatment: { viewed: 100, paid: 40 },
+          control: { viewed: 20, paid: 8 },
+          maturedDays: 21,
+        },
+        serviceOptions: [],
+      },
+    },
+  );
+  const version = {
+    ...stored,
+    pricing: { factorBasis: basis, picksSend: true },
+    lines: [
+      { ...large!, labourPence: 40000, adjustmentPence: 40000, materialsPence: 0, linePence: 80000 },
+      { ...small!, labourPence: 6000, adjustmentPence: 6000, materialsPence: 0, linePence: 12000 },
+    ],
+    flexOptions: {
+      baseTotalPence: 92000,
+      tiers: [
+        {
+          tier: 'pick_a_day',
+          label: 'Pick a Day',
+          summary: '',
+          chooser: 'exact_date',
+          discountBps: 0,
+          discountLabel: '',
+          maxDates: 1,
+          windowDays: 1,
+          horizonDays: 14,
+          confirmNoticeHours: 0,
+          popular: false,
+          totalPence: 92000,
+          discountPence: 0,
+          premiumPence: 0,
+          premiumLabel: '',
+          depositPence: 0,
+          routeBands: {
+            nearbyMaxAddedMinutes: 15,
+            nearbyPence: 0,
+            workedPence: 1000,
+            newDayPence: 2000,
+            farRoundTripMinutes: 45,
+            farNewDayPence: 4000,
+            weekendPence,
+          },
+          days,
+        },
+      ],
+    },
+  };
+  return { stored, version, large: large!, small: small! };
+}
+
 it('refuses a retained small scope whose structural fees would inflate its date envelope', async () => {
   const fixture = await quoted();
   await withBusiness(t.db, business, async (scope) => {
-    const stored = (await loadQuoteVersion(scope, fixture.versionId))!;
-    const [large, small] = stored.lines;
-    const basis = priceFactorBasis(
-      [
-        {
-          key: large!.lineKey,
-          category: 'plumbing_minor',
-          minutes: 60,
-          materials: [],
-          categoryMinimumPence: null,
-        },
-        {
-          key: small!.lineKey,
-          category: 'plumbing_minor',
-          minutes: 9,
-          materials: [],
-          categoryMinimumPence: null,
-        },
-      ],
-      {
-        version: 1,
-        hourlyPence: 40000,
-        minimumChargePence: 0,
-        materialsMarkupBps: 0,
-        categoryHourlyPence: {},
-        categoryMinimumPence: {},
-        areas: { enabled: false, rules: [] },
-      },
-      {
-        ...NO_PRICE_FACTORS,
-        structural_costs: { ...NO_PRICE_FACTORS.structural_costs, enabled: true, attendanceFeePence: 46000 },
-        commercial: { ...DEFAULT_COMMERCIAL_POLICY, enabled: true, startedAt: '2026-10-01T00:00:00Z' },
-      },
-      {
-        ...NO_FACTOR_INPUTS,
-        visitCount: 1,
-        commercial: {
-          version: 1,
-          profile: 'stretch',
-          cohort: 'treatment',
-          capturedAt: '2026-11-04T09:00:00Z',
-          projection: { bundle: null, portfolio: null },
-          demand: null,
-          comparison: {
-            treatment: { viewed: 100, paid: 40 },
-            control: { viewed: 20, paid: 8 },
-            maturedDays: 21,
-          },
-          serviceOptions: [],
-        },
-      },
+    const { stored, version, small } = await commercialVersionWith(
+      scope,
+      fixture.versionId,
+      [{ date: '2026-11-07', routeReason: 'Far weekend', band: { kind: 'new_day_far', pence: 5000 } }],
+      1000,
     );
-    const version = {
-      ...stored,
-      pricing: { factorBasis: basis, picksSend: true },
-      lines: [
-        { ...large!, labourPence: 40000, adjustmentPence: 40000, materialsPence: 0, linePence: 80000 },
-        { ...small!, labourPence: 6000, adjustmentPence: 6000, materialsPence: 0, linePence: 12000 },
-      ],
-      flexOptions: {
-        baseTotalPence: 92000,
-        tiers: [
-          {
-            tier: 'pick_a_day',
-            label: 'Pick a Day',
-            summary: '',
-            chooser: 'exact_date',
-            discountBps: 0,
-            discountLabel: '',
-            maxDates: 1,
-            windowDays: 1,
-            horizonDays: 14,
-            confirmNoticeHours: 0,
-            popular: false,
-            totalPence: 92000,
-            discountPence: 0,
-            premiumPence: 0,
-            premiumLabel: '',
-            depositPence: 0,
-            routeBands: {
-              nearbyMaxAddedMinutes: 15,
-              nearbyPence: 0,
-              workedPence: 1000,
-              newDayPence: 2000,
-              farRoundTripMinutes: 45,
-              farNewDayPence: 4000,
-              weekendPence: 1000,
-            },
-            days: [
-              { date: '2026-11-07', routeReason: 'Far weekend', band: { kind: 'new_day_far', pence: 5000 } },
-            ],
-          },
-        ],
-      },
-    };
     await expect(
       recordedQuoteChoices.charge(scope, version, {
-        accepted: [small!.lineKey],
+        accepted: [small.lineKey],
         tier: 'pick_a_day',
         day: '2026-11-07',
       }),
     ).rejects.toThrow('combined envelope');
     const base = await recordedQuoteChoices.charge(scope, version, {
-      accepted: [small!.lineKey],
+      accepted: [small.lineKey],
       tier: null,
     });
     expect(base.lines.reduce((sum, line) => sum + line.grossPence, 0)).toBe(12000);
     await setTestQuotePricing(scope, version.id, version.pricing, {
-      id: small!.id,
+      id: small.id,
       labourPence: 6000,
       materialsPence: 0,
       adjustmentPence: 8000,
@@ -2165,12 +2264,48 @@ it('refuses a retained small scope whose structural fees would inflate its date 
     await expect(
       decideQuoteLines(scope, {
         versionId: version.id,
-        declined: stored.lines.filter((line) => line.id !== small!.id).map((line) => line.lineKey),
+        declined: stored.lines.filter((line) => line.id !== small.id).map((line) => line.lineKey),
         by: systemActor('test'),
       }),
     ).rejects.toThrow('combined envelope');
     const unchanged = (await loadQuoteVersion(scope, version.id))!;
     expect(unchanged.lines.map((line) => line.status)).toEqual(stored.lines.map((line) => line.status));
+  });
+});
+
+// Intent: the engineering call on HAO-1911 (acceptance 5, unequal neutral and treatment time extras): a lone day's
+// stored floor and its own date's extras are what checkout's envelope check compares the neutral price to, so a day
+// the floor lifted passes where the same band with no floor record is refused.
+it('passes a lifted lone day through the commercial envelope only by its stored floor', async () => {
+  const fixture = await quoted();
+  await withBusiness(t.db, business, async (scope) => {
+    const lifted = {
+      kind: 'new_day',
+      pence: 9000,
+      lonePence: 7000,
+      loneFloorPence: 9000,
+      loneDate: { weekend: true, evening: false, visits: 1 },
+    };
+    const day = (band: Record<string, unknown>) => [
+      { date: '2026-11-07', routeReason: 'Empty weekend', band },
+    ];
+    const withFloor = await commercialVersionWith(scope, fixture.versionId, day(lifted), 3000);
+    await expect(
+      recordedQuoteChoices.charge(scope, withFloor.version, {
+        accepted: [withFloor.small.lineKey],
+        tier: 'pick_a_day',
+        day: '2026-11-07',
+      }),
+    ).resolves.toBeDefined();
+    const plain = { kind: lifted.kind, pence: lifted.pence };
+    const without = await commercialVersionWith(scope, fixture.versionId, day(plain), 3000);
+    await expect(
+      recordedQuoteChoices.charge(scope, without.version, {
+        accepted: [without.small.lineKey],
+        tier: 'pick_a_day',
+        day: '2026-11-07',
+      }),
+    ).rejects.toThrow('combined envelope');
   });
 });
 

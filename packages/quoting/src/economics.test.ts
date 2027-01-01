@@ -161,7 +161,10 @@ describe('final quote economics', () => {
     ).toBe(5500);
   });
 
-  it('carries committed route pay into every newly priced outcome exactly once', async () => {
+  // Intent: the engineering call on HAO-1911, "the final economics path must never count a cancelled or abandoned
+  // checkout's pay": route pay left on the price record counts in no outcome of an unpaid offer, and exactly once
+  // where a checkout was paid.
+  it('leaves a cancelled checkout’s route pay out of every outcome of an unpaid offer, and counts a paid one once', async () => {
     const result = await prepareEconomics(
       { ...context, committedRoutePayPence: 1667 },
       lines,
@@ -169,7 +172,19 @@ describe('final quote economics', () => {
       paymentTermsOf(30, 0),
       true,
     );
-    expect(result.outcomes.map((basis) => basis.agreedContractorPayPence)).toEqual([4667, 4667]);
+    expect(result.outcomes.map((basis) => basis.agreedContractorPayPence)).toEqual([3000, 3000]);
+    const paid = await prepareEconomics(
+      {
+        ...context,
+        committedRoutePayPence: 1667,
+        paidInvoice: { paymentOption: 'deposit_then_balance', receiptsPence: [], feeLines: [] },
+      },
+      lines,
+      null,
+      paymentTermsOf(30, 0),
+      true,
+    );
+    expect(paid.base.agreedContractorPayPence).toBe(4667);
     expect(
       contributionBasis(
         { ...context, committedRoutePayPence: 1667 },

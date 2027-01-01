@@ -572,11 +572,11 @@ function preparedChecks(
     routePence = 0,
     basis: 'labour' | 'total' = 'labour',
     report = true,
-    /** Judge an offer not yet paid: a checkout abandoned before is no commitment to cost it on. */
-    offer = false,
   ) => {
+    // Until a checkout is paid, a route band or gift left on the price record by a cancelled or abandoned one is
+    // no commitment: every check here, pruning and final alike, costs the offer on its own band.
     const result = contributionBasis(
-      offer ? { ...context, committedRoutePayPence: 0, committedGiftPayPence: 0 } : context,
+      context.paidInvoice ? context : { ...context, committedRoutePayPence: 0, committedGiftPayPence: 0 },
       {
         costLines: lines,
         chargedLines: chargedAtTotal(economicsLinesAtTotal(lines, total, basis), total + routePence),
@@ -612,11 +612,19 @@ function preparedChecks(
         !day.band?.lonePence ||
         (['deposit_then_balance', 'pay_in_full'] as const).every(
           (option) =>
-            at(tier.totalPence, option, day.band!.pence, tier.discountBasis ?? 'total', false, true).passed,
+            at(tier.totalPence, option, day.band!.pence, tier.discountBasis ?? 'total', false).passed,
         ),
     );
-    // Only availability goes: the tier stays routed and its priced record keeps the date's band and handyman, so the
-    // date is never offered again at no charge and a renewal still finds its price.
+    // A day left off was never shown, so its lifted band is not kept as a price: a refresh prices it again under
+    // the settings of the day. The tier stays banded, so no date is ever offered again at no charge.
+    if (offered.length < tier.days.length) {
+      for (const day of tier.days) {
+        if (offered.includes(day)) continue;
+        if (tier.pricedBands?.[day.date]?.lonePence) delete tier.pricedBands[day.date];
+        if (tier.pricedHandymen) delete tier.pricedHandymen[day.date];
+      }
+      tier.routed = true;
+    }
     tier.days = offered;
     const bands = tier.routeBands
       ? [...new Set([0, ...tier.days.flatMap((day) => (day.band ? [day.band.pence] : []))])]
