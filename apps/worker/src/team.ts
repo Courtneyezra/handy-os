@@ -67,11 +67,11 @@ export const TEAM_INTERVAL_MS = 60 * 60_000;
 
 type Tool = Extract<
   AgentTool,
-  'keep_paperwork_status' | 'ask_for_paperwork' | 'score_handyman' | 'give_feedback'
+  'keep_paperwork_status' | 'ask_for_paperwork' | 'score_handyman' | 'give_feedback' | 'take_returned_paper'
 >;
 
 /** The level a tool stands at, read under the ladder's own lock; null when it stands at never. */
-async function standing(scope: BusinessScope, tool: Tool): Promise<AutonomyLevel | null> {
+export async function standing(scope: BusinessScope, tool: Tool): Promise<AutonomyLevel | null> {
   await lockAutonomy(scope, tool, null);
   const level = await autonomyLevel(scope, tool, null);
   return level === 'never' ? null : level;
@@ -81,7 +81,8 @@ export type TeamActed = 'status_kept' | 'asked' | 'scored' | 'feedback_given';
 
 interface Line {
   body: string;
-  template: { id: string; variables: Record<string, string> };
+  /** The approved template for a shut window; a line without one goes only inside his open window. */
+  template?: { id: string; variables: Record<string, string> };
 }
 
 /**
@@ -91,10 +92,10 @@ interface Line {
  */
 async function reachable(scope: BusinessScope, partyId: string, line: Line, now: Date): Promise<boolean> {
   if (await customerWhatsappWindowOpen(scope, partyId, now)) return true;
-  return !!(await resolveApprovedTemplate(scope, line.template, partyId));
+  return !!line.template && !!(await resolveApprovedTemplate(scope, line.template, partyId));
 }
 
-async function send(
+export async function send(
   db: Database,
   context: BusinessContext,
   deps: { gate: GateDeps },
@@ -114,7 +115,7 @@ async function send(
       toPartyId: partyId,
       channel: 'whatsapp',
       body: line.body,
-      closedWindowTemplate: line.template,
+      ...(line.template ? { closedWindowTemplate: line.template } : {}),
       idempotencyKey: key,
     },
     { ...deps.gate, now: () => now },
@@ -122,7 +123,7 @@ async function send(
   return sent.outcome === 'sent';
 }
 
-async function keepPaperwork(
+export async function keepPaperwork(
   db: Database,
   context: BusinessContext,
   deps: { gate: GateDeps },

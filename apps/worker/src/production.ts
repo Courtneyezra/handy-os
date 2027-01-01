@@ -262,6 +262,7 @@ export function workerComposition(
       push,
       quoteAgent: { client: modelLayer(), vroom: configuredVroom() },
       describeMedia: describe,
+      customerMedia: media,
       callSummaries: modelLayer(),
       quoteFollowUps: modelLayer(),
       growthDrafter: modelGrowthDrafter(modelLayer()),

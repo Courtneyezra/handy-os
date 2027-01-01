@@ -1,4 +1,4 @@
-import type { RoomReading } from '@handy-os/contracts';
+import type { PaperReading, RoomReading } from '@handy-os/contracts';
 import { transcriptionCall } from '@handy-os/desk';
 /**
  * The one shape every model call in the product is made in.
@@ -246,9 +246,10 @@ export interface DescribeCall {
   /**
    * `found_work`: a handyman's video of work found on site, where what he says is wanted as well as
    * what it shows. `paper`: a landlord's certificate, read for its kind, dates and number.
-   * `room_visit`: a narrated clip of one room of a let home.
+   * `room_visit`: a narrated clip of one room of a let home. `team_paper`: a photo a handyman sent
+   * back when the team skill asked for his insurance certificate or Gas Safe card.
    */
-  purpose?: 'found_work' | 'paper' | 'room_visit';
+  purpose?: 'found_work' | 'paper' | 'room_visit' | 'team_paper';
 }
 
 export type DescribeResult =
@@ -257,6 +258,8 @@ export type DescribeResult =
       description: string;
       /** Only for a `room_visit` reading. */
       room?: RoomReading;
+      /** Only for a `team_paper` reading. */
+      paper?: PaperReading;
       confidence: 'low' | 'medium' | 'high';
       model: string;
       usage: ModelUsage | null;
