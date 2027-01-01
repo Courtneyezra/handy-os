@@ -107,6 +107,14 @@ export function paperworkToAsk(reading: PaperworkReading): PaperworkItem[] {
     .map((one) => one.item);
 }
 
+/** What a paper is called wherever a person reads a status: Oversee and the 8am brief. */
+export const PAPERWORK_ITEM_WORDS: Record<PaperworkItem, string> = {
+  insurance: 'insurance',
+  gas_safe: 'Gas Safe card',
+  tax_profile: 'tax profile',
+  cis: 'CIS check',
+};
+
 /** What the last kept status and the last ask say, so the next step is read from the record. */
 export interface PaperworkHistory {
   keptStatus: PaperworkState | null;
@@ -246,6 +254,16 @@ export function nextQualityStep(
   if (weekOld(history.scoredAt) || history.scoredWith !== reading.score) return { step: 'score' };
   if (history.newSinceFeedback > 0 && weekOld(history.feedbackAt)) return { step: 'give_feedback' };
   return null;
+}
+
+/**
+ * Whether a kept score still stands. The skill keeps every score it can give again at least every
+ * `feedbackEveryDays` on its hourly clock (`nextQualityStep`), so a score older than that and a day is
+ * one it no longer keeps: he has fewer than `minJobsForScore` jobs in the window, or scoring stands at
+ * never. It is then the last score he had, not his score now.
+ */
+export function scoreStands(scoredAt: Date, now: Date): boolean {
+  return now.getTime() - scoredAt.getTime() <= (TEAM_TIMING.feedbackEveryDays + 1) * DAY_MS;
 }
 
 /** The feedback's numbered variables: his first name, his jobs, and what customers said of them. */

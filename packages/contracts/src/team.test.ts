@@ -14,6 +14,7 @@ import {
   paperworkAskWords,
   paperworkOf,
   qualityOf,
+  scoreStands,
 } from './team';
 
 const TODAY = '2027-03-01';
@@ -146,6 +147,16 @@ describe('nextQualityStep', () => {
       nextQualityStep(reading, { ...history, feedbackAt: new Date('2027-03-02T10:00:00Z') }, now),
     ).toBeNull();
     expect(nextQualityStep({ score: null, band: null }, history, now)).toBeNull();
+  });
+});
+
+// Intent: HAO-2038. Oversee and the 8am brief show a score as his score now only while the skill still
+// keeps it: it rescores weekly, so a score more than eight days old is one it stopped keeping.
+describe('scoreStands', () => {
+  const scoredAt = new Date('2027-03-01T09:00:00Z');
+  it('stands for eight days after it was kept, and not an hour past that', () => {
+    expect(scoreStands(scoredAt, new Date('2027-03-09T09:00:00Z'))).toBe(true);
+    expect(scoreStands(scoredAt, new Date('2027-03-09T10:00:00Z'))).toBe(false);
   });
 });
 

@@ -76,6 +76,8 @@ area and then inside it, and an invented past customer whose one job is finished
 `oversee.spec.ts` has Ben open Oversee (`/desk/oversee`) on his phone and turn from Work by skill to Commitments: the
 commitments the fixture's sweep made from the desk's cards stand in one column, each filter shows the cards its count
 says, and today's desk is still there.
+The host also writes the team skill's record of every fixture handyman as the skill writes it (`team-fixtures.ts`),
+so Work by skill holds a Team record; the Screen photos command photographs it open.
 
 `operate.spec.ts` has Ben open Operate (`/desk/operate`) on his phone, take the complaint that needs a person and
 record his decision in words; the card leaves the list and today's desk is still there.

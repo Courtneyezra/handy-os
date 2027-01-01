@@ -206,9 +206,16 @@ reason they stopped while no later step has passed it, and which follow-ups went
 Ben, and the desk goes on answering. Proved by `src/quiet-quotes.test.ts` and the worker's
 `quote-follow-up.test.ts`.
 
-The 8am brief's last line (`src/views/brief.ts`) counts the quotes whose link first went between the
+The 8am brief's unbooked line (`src/views/brief.ts`) counts the quotes whose link first went between the
 last brief's 8am and this one's and are still not booked on an open job, answered or not: never
 opened, opened, or stopped at Book. With none, there is no line.
+
+The brief ends with the team skill's record (`keptTeamRecords` in @handy-os/orchestration): a line naming
+each handyman whose kept paperwork status is not clear, worst first with each paper's state, then how
+many are clear and how many are not checked yet; then a line of every quality score that still stands
+(`scoreStands`), lowest first, with a score under 70 marked to watch. Before the skill has kept a status
+there is no paperwork line, and while no score stands there is no score line. Proved by
+`src/team-record.test.ts`.
 
 The proposals are rules over the rows. An `unassigned` card becomes **Offer again**, with **Give to**
 the handyman not yet offered the job whose week is emptiest. A customer's message that has waited on
