@@ -246,24 +246,24 @@ export async function overseeOutreach(
     checks: [
       checkRow(
         'eligibility',
-        'Eligible: a prospect with an address to write to (prospects)',
+        'Eligible: a prospect with an address to write to (newest prospects)',
         prospects
           .filter((p) => p.facts.closedReason === 'not_contactable' && !refusedParties.has(p.partyId))
           .map((p) => ({ ref: ref('party', p.partyId), partyId: p.partyId })),
       ),
       checkRow(
         'consent',
-        'Consent: marketing consent where the business requires it (prospects)',
+        'Consent: marketing consent where the business requires it (newest prospects)',
         refusedFor('no_marketing_consent').map((r) => ({ ref: ref('event', r.id), partyId: r.partyId })),
       ),
       checkRow(
         'opt_out',
-        'Opt-out: nobody who asked us to stop is written to (prospects)',
+        'Opt-out: nobody who asked us to stop is written to (newest prospects)',
         refusedFor('opted_out').map((r) => ({ ref: ref('event', r.id), partyId: r.partyId })),
       ),
       checkRow(
         'duplicate',
-        'Duplicates: an add refused because the address is held (recorded from now on), and a prospect merged into another party (prospects)',
+        'Duplicates: prospects merged into another party (newest prospects), plus add attempts refused because the address is held (business-wide, recorded from now on)',
         prospects
           .filter((p) => p.mergedInto)
           .map((p) => ({ ref: ref('party', p.partyId), partyId: p.partyId })),

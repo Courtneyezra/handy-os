@@ -29,8 +29,9 @@ export function OutreachRecord() {
     <div aria-label="Outreach record">
       <p className="r15d-note">
         {view.enabled ? 'Outreach is on.' : 'Outreach is switched off.'} Tools:{' '}
-        {view.tools.map((t) => `${t.tool.replace(/_/g, ' ')} ${t.level}`).join(', ')}. Counts cover the newest{' '}
-        {view.window.shown} of {view.window.total} prospects.
+        {view.tools.map((t) => `${t.tool.replace(/_/g, ' ')} ${t.level}`).join(', ')}. Prospect counts cover
+        the newest {view.window.shown} of {view.window.total} prospects; refused add attempts are
+        business-wide.
       </p>
       <ul className="r15d-ow-steps" aria-label="Outreach checks">
         {view.checks.map((c) => (

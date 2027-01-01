@@ -397,6 +397,8 @@ describe('a business whose only outreach record is a refused add', () => {
     expect(view.window).toEqual({ shown: 0, total: 0 });
     expect(check(view, 'duplicate')).toMatchObject({ stopped: 1, cleared: 0, notChecked: 0 });
     expect(check(view, 'duplicate').records).toEqual([{ kind: 'event', id: expect.any(String) }]);
+    expect(check(view, 'duplicate').label).toContain('business-wide');
+    expect(check(view, 'opt_out').label).toContain('newest prospects');
     expect(funnel(view, 'approved').count).toBe(0);
     expect(funnel(view, 'withheld').count).toBe(0);
     const work = await withBusiness(t.db, other, (scope) => overseeWork(scope));
