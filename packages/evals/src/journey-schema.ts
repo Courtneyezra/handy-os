@@ -327,6 +327,12 @@ export interface Checkpoint {
   growthWordsClean?: boolean;
   /** The aftercare skill's recorded actions (`check_in_after_job`, `ask_for_review`, `chase_handyman`, `hand_complaint_to_seat`) so far, sorted and comma-joined, or none. */
   aftercareActed?: string;
+  /** The team skill's recorded tools so far, sorted and comma-joined, or none. */
+  teamActed?: string;
+  /** The handyman's paperwork status as the team skill last kept it, or none. */
+  paperworkStatus?: string;
+  /** The handyman's quality score as the team skill last gave it, or null before he has one. */
+  qualityScore?: number | null;
   /** The booking skill's recorded tools (`ask_paid_day`, `offer_job_round`, `ask_day_of_job`, `tell_extra_work`, `offer_return_visit`, `rebook_after_ill`) so far, sorted and comma-joined, or none. */
   bookingActed?: string;
   /** The messages the provider has sent the handyman who did the work, in all, so far in the journey. */
@@ -608,7 +614,15 @@ export type Beat =
   /** The customer answers the ask on their quote link. */
   | (BeatBase & { do: 'customer_answers_find'; answer: 'accept' | 'decline' })
   /** He finishes the visit; the customer confirms it and the balance reaches them. */
-  | (BeatBase & { do: 'handyman_finishes' });
+  | (BeatBase & { do: 'handyman_finishes' })
+  /** The seeded handyman's insurance now ends `days` from today (a negative number: it ended that long ago). */
+  | (BeatBase & { do: 'team_insurance_ends'; days: number })
+  /** `daysLater` days pass, then the handyman writes to the business on WhatsApp, which opens his 24-hour window. */
+  | (BeatBase & { do: 'team_handyman_writes'; daysLater?: number })
+  /** He has completed these jobs in the last 90 days: customers signed off, and complaints were passed to him. */
+  | (BeatBase & { do: 'team_jobs_completed'; happy: number; notHappy: number; complaints: number })
+  /** `daysLater` days pass and the team skill's clock runs. */
+  | (BeatBase & { do: 'team_wake'; daysLater?: number });
 
 /** The Ask the desk beats, played by that fixture's door only. */
 export const ASK_BEATS = ['ben_asks'] as const;
@@ -647,6 +661,14 @@ export const FOUND_WORK_STANDINGS = [
   'proposed',
   'accepted',
   'declined',
+] as const;
+
+/** The team skill's beats (HAO-1113 piece 6), played by that fixture's door only. */
+export const TEAM_BEATS = [
+  'team_insurance_ends',
+  'team_handyman_writes',
+  'team_jobs_completed',
+  'team_wake',
 ] as const;
 
 /** The night make-safe beats, played by that fixture's door only. */
@@ -737,6 +759,8 @@ export const JOURNEY_FIXTURES = [
   'ask-the-desk',
   /** The business's seeded diary and founder, with the growth skill's weekly clock and the Offers record empty. */
   'growth',
+  /** The business's seeded handyman, fully papered, with no jobs completed and his WhatsApp window shut: the team skill's clock. */
+  'team',
   /**
    * A finished job whose deposit is paid and whose balance invoice, with its link to pay, has just
    * reached the customer, unpaid; the desk's chat with them is on the job.
@@ -809,6 +833,7 @@ export const BEAT_KINDS: readonly BeatKind[] = [
   ...GROWTH_BEATS,
   ...BOOKING_BEATS,
   ...FOUND_BEATS,
+  ...TEAM_BEATS,
 ];
 /** Checks that read the record, not what the customer was sent: a beat that shows the customer nothing may carry a checkpoint of these alone. */
 const RECORD_ONLY_CHECKS: readonly string[] = [
@@ -862,6 +887,7 @@ export const REPLYING_BEATS: readonly BeatKind[] = [
   ...GROWTH_BEATS,
   ...BOOKING_BEATS,
   ...FOUND_BEATS,
+  ...TEAM_BEATS,
 ];
 
 export interface Stage {
@@ -1043,6 +1069,9 @@ const FIELDS_OF_CHECKPOINT = new Set<keyof Checkpoint>([
   'growthWordsClean',
   'aftercareActed',
   'bookingActed',
+  'teamActed',
+  'paperworkStatus',
+  'qualityScore',
   'handymanSends',
   'guaranteeQuestions',
   'guaranteeQuestionSends',
@@ -1395,6 +1424,23 @@ export function validateJourney(j: unknown, mediaDir?: string | readonly string[
         problems.push(`${bat}: customer_answers_find answer must be accept or decline`);
       if ((GROWTH_BEATS as readonly string[]).includes(b.do) && k.fixture !== 'growth')
         problems.push(`${bat}: ${b.do} is played by the growth fixture only`);
+      if ((TEAM_BEATS as readonly string[]).includes(b.do) && k.fixture !== 'team')
+        problems.push(`${bat}: ${b.do} is played by the team fixture only`);
+      if (b.do === 'team_insurance_ends' && !Number.isInteger(b.days))
+        problems.push(`${bat}: team_insurance_ends needs whole days, negative for one that has ended`);
+      if (
+        b.do === 'team_jobs_completed' &&
+        ['happy', 'notHappy', 'complaints'].some((f) => !Number.isInteger(b[f]) || b[f] < 0)
+      )
+        problems.push(
+          `${bat}: team_jobs_completed needs whole numbers from 0 for happy, notHappy and complaints`,
+        );
+      if (
+        b.do === 'team_wake' &&
+        b.daysLater !== undefined &&
+        (!Number.isInteger(b.daysLater) || b.daysLater < 0)
+      )
+        problems.push(`${bat}: team_wake daysLater must be a whole number from 0`);
       if (b.do === 'growth_founder_approves' && !['page', 'offer'].includes(b.draft))
         problems.push(`${bat}: growth_founder_approves names the draft kind, page or offer`);
       if (b.do === 'ben_asks' && (typeof b.text !== 'string' || !b.text.trim()))
@@ -1686,6 +1732,11 @@ export function validateJourney(j: unknown, mediaDir?: string | readonly string[
             problems.push(`${cat}: aftercareActed names the recorded actions, comma-joined, or none`);
           if (c.bookingActed !== undefined && (typeof c.bookingActed !== 'string' || !c.bookingActed.trim()))
             problems.push(`${cat}: bookingActed names the recorded tools, comma-joined, or none`);
+          for (const f of ['teamActed', 'paperworkStatus'] as const)
+            if (c[f] !== undefined && (typeof c[f] !== 'string' || !c[f].trim()))
+              problems.push(`${cat}: ${f} names the recorded tools or status, or none`);
+          if (c.qualityScore !== undefined && c.qualityScore !== null && !Number.isInteger(c.qualityScore))
+            problems.push(`${cat}: qualityScore must be a whole number or null`);
           if (c.handymanSends !== undefined && (!Number.isInteger(c.handymanSends) || c.handymanSends < 0))
             problems.push(`${cat}: handymanSends must be a whole number from 0`);
           for (const f of ['guaranteeQuestions', 'guaranteeQuestionSends'] as const)
