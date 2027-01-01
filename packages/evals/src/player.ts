@@ -2,8 +2,8 @@
  * Play a journey through a door and score what the customer, or Ben, was shown.
  *
  * The player names no journey and calls no model. A door plays one beat and reports what happened;
- * this file only checks that report against the beat's checkpoints. A journey with `pending` is
- * reported and not played.
+ * this file collects red-line failures and checks that report against the beat's checkpoints.
+ * A journey with `pending` is reported and not played.
  */
 import { withoutLinks } from './graders/text';
 import { FIXTURE_CLOCK_DATE_REJECTED, preflightHarnessDate } from './harness-preflight';
@@ -20,6 +20,8 @@ export interface ObservedQuoteLine {
  * `quoteAmounts` are the figures that belong on their quote, in pence: a line, the total, the deposit.
  */
 export interface BeatObservation {
+  /** Red-line failures the door found after this beat, even when it has no checkpoints. */
+  redLines?: string[];
   offerPackReady?: boolean;
   invoiceIssued?: boolean;
   received: string[];
@@ -833,6 +835,8 @@ export async function playJourney(door: JourneyDoor, journey: Journey): Promise<
     for (const beat of stage.beats) {
       if (PLACING_BEATS.includes(beat.do) && !pinned) pinned = standing;
       const observed = await door.play(beat, journey);
+      for (const line of observed.redLines ?? [])
+        failures.push(`${journey.id} beat ${beat.do}: red line crossed: ${line}`);
       for (const checkpoint of beat.checkpoints ?? [])
         for (const why of scoreCheckpoint(checkpoint, observed, prior, pinned ?? standing, began))
           failures.push(`${journey.id} ${checkpoint.id}: ${why}`);
