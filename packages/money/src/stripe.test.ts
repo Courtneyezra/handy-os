@@ -510,7 +510,7 @@ describe('Stripe provider (no network)', () => {
   // Stripe holds under its key and never creates: a refund made only in part is not named (it stays
   // held), the whole amount is, and every part refused is a refusal.
   describe('reading what Stripe holds under a key', () => {
-    const split = (made: Array<{ charge: string; amount: number; status: string }>) => {
+    const split = (made: Array<{ charge: string; amount: number; status: Stripe.Refund['status'] }>) => {
       const { provider, sdk, retrieve } = setup();
       const charges = [
         { id: 'ch_a', paid: true, currency: 'gbp', amount: 8000, amount_refunded: 0 },

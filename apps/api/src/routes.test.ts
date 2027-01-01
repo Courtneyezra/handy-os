@@ -1442,33 +1442,34 @@ describe('POST /v1/desk/exceptions', () => {
   // was lost, stays on the founder's list as pending, and the next press only reads back the refund the
   // provider made, given back once.
   it('holds a refund the founder approved whose answer was lost, and the next press reads it back, once', async () => {
-    const subjectId = randomUUID();
-    const key = exceptionKey.refund(subjectId);
-    const jobId = fixtures.first.jobs.fence;
-    await receive(jobId, 36_000, `refund-${subjectId}`);
-    await withBusiness(t.db, seeded.first, (scope) =>
-      raiseRefund(scope, { jobId, subjectId, amountPence: 30_000, by: systemActor('test') }),
-    );
-    const before = await taken(jobId);
-    const asked: string[] = [];
-    const lost: PaymentProvider = {
-      ...payments,
-      refundPayment: async (request) => {
-        asked.push(request.idempotencyKey);
-        await payments.refundPayment(request);
-        throw new Error('the provider did not answer');
-      },
-    };
-    const counted: PaymentProvider = {
-      ...payments,
-      refundPayment: (request) => {
-        asked.push(request.idempotencyKey);
-        return payments.refundPayment(request);
-      },
-    };
-    const press = (refunds: PaymentProvider) =>
-      post('resolveException', key, { resolution: 'refunded' }, { as: 'owner', refunds });
-    try {
+    // Every job here already has its one invoice by now; this needs one not yet invoiced.
+    await isolatedRouteFixtures(async () => {
+      const subjectId = randomUUID();
+      const key = exceptionKey.refund(subjectId);
+      const jobId = fixtures.first.jobs.fence;
+      await receive(jobId, 36_000, `refund-${subjectId}`);
+      await withBusiness(t.db, seeded.first, (scope) =>
+        raiseRefund(scope, { jobId, subjectId, amountPence: 30_000, by: systemActor('test') }),
+      );
+      const before = await taken(jobId);
+      const asked: string[] = [];
+      const lost: PaymentProvider = {
+        ...payments,
+        refundPayment: async (request) => {
+          asked.push(request.idempotencyKey);
+          await payments.refundPayment(request);
+          throw new Error('the provider did not answer');
+        },
+      };
+      const counted: PaymentProvider = {
+        ...payments,
+        refundPayment: (request) => {
+          asked.push(request.idempotencyKey);
+          return payments.refundPayment(request);
+        },
+      };
+      const press = (refunds: PaymentProvider) =>
+        post('resolveException', key, { resolution: 'refunded' }, { as: 'owner', refunds });
       expect((await press(lost)).status).toBe(502);
       expect(await taken(jobId)).toBe(before);
       expect(
@@ -1478,9 +1479,7 @@ describe('POST /v1/desk/exceptions', () => {
       expect((await press(counted)).status).toBe(200);
       expect(asked).toHaveLength(1);
       expect(await taken(jobId)).toBe(before - 30_000);
-    } finally {
-      await close(key);
-    }
+    });
   });
 
   it('closes the card when the provider’s refund webhook has already posted the refund', async () => {
