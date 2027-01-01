@@ -903,7 +903,7 @@ describe("Pick a Day's route bands", () => {
                 ? { ...rule, routeBands: { ...rule.routeBands, newDayPence: 0 } }
                 : rule,
             ),
-          },
+          } as typeof flexBefore,
           systemActor('test'),
         ),
       );
@@ -1024,12 +1024,12 @@ describe("Pick a Day's route bands", () => {
   // books the lifted day through checkout and pays what the page showed, the accepted-choice check passes against the
   // neutral price, the settled choice records the lift, and his live agreed pay is the floor.
   it('books a lone day with its lift through checkout, and pays him the floor', async () => {
-    const { shown, version, pays, invoiceGross } = await bookedWithLoneCharge({
+    const { shown, version, pays, invoiceGross } = (await bookedWithLoneCharge({
       floorPence: 7_500,
       threeLines: false,
       days: [{ jobsThatDay: 0, addedDriveMinutes: 14 }],
       pick: 0,
-    });
+    })) as Extract<Awaited<ReturnType<typeof bookedWithLoneCharge>>, { shown: unknown }>;
     expect(invoiceGross).toBe(shown.totalPence);
     // £33 of labour plus the £50.40 band, £8.40 of it VAT, is £75: the £20 day band lifted by £30.40.
     expect(shown.dateTiers!.find((tier) => tier.tier === 'pick_a_day')!.routeBandPence).toBe(5040);
