@@ -90,7 +90,15 @@ export const SEO_BRAND = {
   get logo() {
     return `${BRAND_FACTS.url}/logo.svg`;
   },
-  sameAs: BRAND_FACTS.sameAs as readonly string[],
+  get streetAddress() {
+    return BRAND_FACTS.streetAddress;
+  },
+  get postalCode() {
+    return BRAND_FACTS.postalCode;
+  },
+  get sameAs() {
+    return BRAND_FACTS.sameAs;
+  },
 };
 
 /** Thin-content guard: a rendered page must clear these to be indexable (owned by contracts, which a page record's draft is checked against). */

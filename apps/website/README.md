@@ -48,15 +48,18 @@ The form and every WhatsApp link mark the enquiry as tree work by starting its m
 No number, trading name or address is typed in a page. `src/config.ts` reads them from the
 deployment's variables and the build stops when one is missing:
 
-| Variable               | Is                                                                                           |
-| ---------------------- | -------------------------------------------------------------------------------------------- |
-| `WEBSITE_ADDRESS`      | the website's own address                                                                    |
-| `SITE_ADDRESS`         | the app's address (sign-in and quote links)                                                  |
-| `WEBSITE_BRAND_NAME`   | the trading name (`HANDY_BUSINESS_TRADING_NAME`)                                             |
-| `WEBSITE_MAIN_NUMBER`  | the main number in E.164 (`TWILIO_FROM_NUMBER`)                                              |
-| `WEBSITE_BUSINESS_ID`  | the business the form joins (`HANDY_BUSINESS_ID`)                                            |
-| `WEBSITE_POSTHOG_KEY`  | PostHog's public key; unset, nothing is counted                                              |
-| `WEBSITE_POSTHOG_HOST` | PostHog's ingestion host (default `https://us.i.posthog.com`, the old site's project region) |
+| Variable                 | Is                                                                                                                            |
+| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------- |
+| `WEBSITE_ADDRESS`        | the website's own address                                                                                                     |
+| `SITE_ADDRESS`           | the app's address (sign-in and quote links)                                                                                   |
+| `WEBSITE_BRAND_NAME`     | the trading name (`HANDY_BUSINESS_TRADING_NAME`)                                                                              |
+| `WEBSITE_STREET_ADDRESS` | the street address the Business Profile shows, `street, area, postcode`: the business data's `streetAddress` and `postalCode` |
+| `WEBSITE_PROFILE_URL`    | optional: the Business Profile's Maps link, in the business data's `sameAs`                                                   |
+| `WEBSITE_INSTAGRAM_URL`  | optional: the Instagram account, in `sameAs`                                                                                  |
+| `WEBSITE_MAIN_NUMBER`    | the main number in E.164 (`TWILIO_FROM_NUMBER`)                                                                               |
+| `WEBSITE_BUSINESS_ID`    | the business the form joins (`HANDY_BUSINESS_ID`)                                                                             |
+| `WEBSITE_POSTHOG_KEY`    | PostHog's public key; unset, nothing is counted                                                                               |
+| `WEBSITE_POSTHOG_HOST`   | PostHog's ingestion host (default `https://us.i.posthog.com`, the old site's project region)                                  |
 
 A new brand domain is a change of these variables, not of pages.
 

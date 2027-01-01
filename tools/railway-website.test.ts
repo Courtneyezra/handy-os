@@ -13,15 +13,17 @@ import { startWeb } from '../deploy/railway/web.mjs';
 import { readSiteConfig, useSiteConfig } from '../apps/website/src/config';
 import { buildSite } from '../apps/website/src/site';
 
-const CONFIG = readSiteConfig({
+const ENV = {
   WEBSITE_ADDRESS: 'site.example.invalid',
   SITE_ADDRESS: 'app.example.invalid',
   WEBSITE_BRAND_NAME: 'Invented Handy Co',
+  WEBSITE_STREET_ADDRESS: '1 Example Street, Exampleton, NG1 1AA',
   WEBSITE_MAIN_NUMBER: '+447700900123',
   WEBSITE_BUSINESS_ID: '00000000-0000-4000-8000-0000000000aa',
   WEBSITE_POSTHOG_KEY: 'phc_invented',
   WEBSITE_INDEXABLE: 'true',
-});
+};
+const CONFIG = readSiteConfig(ENV);
 
 let api: Server;
 let web: Server;
@@ -246,6 +248,17 @@ describe('the number, the brand and the addresses come from the deployment', () 
     expect(() =>
       readSiteConfig({ ...process.env, WEBSITE_ADDRESS: '', WEBSITE_MAIN_NUMBER: '07700 900123' }),
     ).toThrow(/WEBSITE_ADDRESS.*WEBSITE_MAIN_NUMBER|WEBSITE_MAIN_NUMBER/);
+  });
+
+  it('refuses to build without the street address and postcode the Business Profile shows (HAO-725)', () => {
+    for (const WEBSITE_STREET_ADDRESS of ['', '75 Holden St', '75 Holden St, Radford, Nottingham']) {
+      expect(() => readSiteConfig({ ...ENV, WEBSITE_STREET_ADDRESS })).toThrow(/WEBSITE_STREET_ADDRESS/);
+    }
+    const config = readSiteConfig({
+      ...ENV,
+      WEBSITE_STREET_ADDRESS: '75 Holden St, Radford, ng7 3qh',
+    });
+    expect([config.streetAddress, config.postalCode]).toEqual(['75 Holden St, Radford', 'NG7 3QH']);
   });
 });
 
@@ -568,6 +581,7 @@ describe('a build that is not production’s', () => {
       WEBSITE_ADDRESS: 'a.invalid',
       SITE_ADDRESS: 'b.invalid',
       WEBSITE_BRAND_NAME: 'X',
+      WEBSITE_STREET_ADDRESS: '1 Example Street, Exampleton, NG1 1AA',
       WEBSITE_MAIN_NUMBER: '+447700900123',
       WEBSITE_BUSINESS_ID: '00000000-0000-4000-8000-0000000000aa',
     };

@@ -33,6 +33,12 @@ export const SITE_ADDRESS = 'my.handyservices.app';
 /** The public website's address (apps/website). It is permanent too. */
 export const WEBSITE_ADDRESS = 'handyservices.app';
 
+/** The premises the public Business Profile shows, and the profile and Instagram links the business data names. */
+const STREET_ADDRESS = '75 Holden St, Radford, NG7 3QH';
+const PROFILE_URL =
+  'https://www.google.com/maps/search/?api=1&query=Handy+Services+75+Holden+St+Radford+NG7+3QH';
+const INSTAGRAM_URL = 'https://www.instagram.com/handymannottingham/';
+
 /** Amsterdam, the region the processor register names (docs/compliance/processors.md). */
 export const REGION = 'europe-west4-drams3a';
 
@@ -124,6 +130,9 @@ function websiteBuild(shared: (name: string) => VariableValue) {
     WEBSITE_ADDRESS,
     SITE_ADDRESS,
     WEBSITE_BRAND_NAME: shared('HANDY_BUSINESS_TRADING_NAME'),
+    WEBSITE_STREET_ADDRESS: STREET_ADDRESS,
+    WEBSITE_PROFILE_URL: PROFILE_URL,
+    WEBSITE_INSTAGRAM_URL: INSTAGRAM_URL,
     WEBSITE_MAIN_NUMBER: shared('TWILIO_FROM_NUMBER'),
     WEBSITE_BUSINESS_ID: shared('HANDY_BUSINESS_ID'),
     WEBSITE_POSTHOG_KEY: shared('WEBSITE_POSTHOG_KEY'),
