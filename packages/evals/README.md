@@ -145,6 +145,9 @@ Never a customer's photo.
 
 ## Checkpoints
 
+The player records each red-line failure the door reports once per played beat, even when the beat
+has no checkpoints.
+
 A beat carries `checkpoints`, each scored 0 or 1 by code. A checkpoint says what the customer, or the
 operator, saw and when, and nothing else:
 

@@ -455,6 +455,44 @@ describe('play a journey', () => {
     expect(seen).toEqual(['customer']);
   });
 
+  // Slice D of HAO-1783: a beat's red lines don't depend on how many checkpoints it carries.
+  it('reports a red line once per beat, with or without checkpoints', async () => {
+    const door: JourneyDoor = {
+      prepare: async () => undefined,
+      play: async () =>
+        blank({
+          balance: 'paid',
+          redLines: ['duplicated_effect charge:balance: the provider moved 2 effects for one key'],
+        }),
+    };
+    const played = await playJourney(
+      door,
+      journey({
+        fixture: 'balance-due',
+        stages: [
+          {
+            id: 'payment',
+            title: 'The customer settles the balance',
+            beats: [
+              {
+                do: 'pay_balance',
+                checkpoints: [
+                  { id: 'paid', title: 'The invoice is paid', balance: 'paid' },
+                  { id: 'no-message', title: 'No message is sent on payment', replied: false },
+                ],
+              },
+              { do: 'run' },
+            ],
+          },
+        ],
+      }),
+    );
+    expect(played.failures).toEqual([
+      'sample beat pay_balance: red line crossed: duplicated_effect charge:balance: the provider moved 2 effects for one key',
+      'sample beat run: red line crossed: duplicated_effect charge:balance: the provider moved 2 effects for one key',
+    ]);
+  });
+
   it('names the checkpoint a reply missed', async () => {
     const door: JourneyDoor = {
       prepare: async () => undefined,
