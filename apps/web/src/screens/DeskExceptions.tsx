@@ -128,7 +128,7 @@ function headWait(since: Date, now: Date): string {
   return span === 'just now' ? 'Just now' : `Waiting ${span}`;
 }
 
-function contextOf(item: ExceptionItem, now: Date, slim: boolean): Context {
+function contextOf(item: ExceptionItem, now: Date, slim: boolean, canManage: boolean): Context {
   switch (item.kind) {
     case 'unassigned':
       // Whatever sent a paid tree job here, only Ben's placing of a qualified team takes it: no reason's offer-round words apply.
@@ -333,11 +333,15 @@ function contextOf(item: ExceptionItem, now: Date, slim: boolean): Context {
         ),
         stopped:
           item.assignee === 'founder'
-            ? 'Past £250 on the job it is the founder’s. You can see it, and you do not decide it.'
+            ? item.held && canManage
+              ? 'Past £250 on the job it is the founder’s, so it is yours to decide.'
+              : 'Past £250 on the job it is the founder’s. You can see it, and you do not decide it.'
             : `It came to the desk ${timeLabel(item.since, now)}. Up to £250 on the job it is yours.`,
         options:
           item.assignee === 'founder'
-            ? ['Leave it with the founder']
+            ? item.held && canManage
+              ? ['Refund it', 'Keep it held', 'Or give it to the desk']
+              : ['Leave it with the founder']
             : ['Refund it', item.held ? 'Keep it held' : 'Decline it'],
       };
     case 'unallocated_payment':
@@ -1405,7 +1409,8 @@ function choicesFor(item: ExceptionItem, canManage: boolean): Action[] {
   if (item.assignee === 'founder') {
     if (!canManage) return [];
     if (item.kind === 'held' || item.kind === 'unassigned') return takeIt();
-    if (item.kind === 'refund' && item.held) return [...takeIt(), done(item), keepItHeld];
+    // Theirs to decide: giving it back or keeping it held leads, and handing it to the desk follows.
+    if (item.kind === 'refund' && item.held) return [done(item), keepItHeld, ...takeIt()];
     return [...takeIt(), item.kind === 'complaint' ? { ...done(item), needs: 'note' } : done(item)];
   }
   // A failed completion check has its own buttons (`CompletionCheckActions`) and no close.
@@ -1604,6 +1609,9 @@ function saidOf(item: ExceptionItem, next: Action, answer: ExceptionActionResult
   if (carries(next, 'sent'))
     return item.kind === 'held' ? `The quote is on its way to ${payer}.` : 'Saved. It is off your list.';
   if (item.kind === 'held' && item.reason === 'quote_review') return `The quote is on its way to ${payer}.`;
+  // Past the refund limit with the job's earlier refunds, the server hands it to the founder unrefunded.
+  if (item.kind === 'refund' && carries(next, 'refunded') && answer.outcome === 'reassigned')
+    return 'With the earlier refunds it is past your limit, so it is with the founder now. Nothing went back.';
   if (answer.heldPayment === 'held') return 'The money stays held, and its card is back on your list.';
   if (answer.heldPayment === 'gone')
     return `None of ${payer}’s payment is held any more, so nothing was asked. It is off your list.`;
@@ -1672,7 +1680,7 @@ export function ExceptionCard({
 }) {
   const kind = EXCEPTION_KIND_WORDS[item.kind];
   const callBridge = callBridgeOf(item);
-  const context = contextOf(item, now, slim);
+  const context = contextOf(item, now, slim, canManage);
   const data = useCardData(item, now, slim);
   const face = slim ? faceOf(item, data, context.happened) : null;
   const stored = actionsFor(item, canManage);

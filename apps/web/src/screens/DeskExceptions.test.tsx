@@ -963,7 +963,8 @@ describe('the exceptions queue', () => {
   });
 
   // Intent: HAO-1848's review, an extra payment above £250 is the founder's to give back or keep held,
-  // with the same Keep it held the desk has, not only by taking the card first.
+  // with the same Keep it held the desk has, not only by taking the card first; the card says it is
+  // theirs to decide, and handing it to the desk comes last.
   it('lets the founder keep an extra payment held past £250, as the desk can', async () => {
     const item: ExceptionItem = {
       id: 'refund:held:checkout-1',
@@ -986,7 +987,19 @@ describe('the exceptions queue', () => {
       },
     });
     expect(screen.queryByRole('button', { name: 'Refuse the refund' })).toBeNull();
-    await userEvent.click(await screen.findByRole('button', { name: 'Keep it held' }));
+    const keep = await screen.findByRole('button', { name: 'Keep it held' });
+    expect(
+      screen.getByText('Past £250 on the job it is the founder’s, so it is yours to decide.'),
+    ).toBeVisible();
+    expect(screen.queryByText(/you do not decide it/)).toBeNull();
+    const choices = ['Refund the customer', 'Keep it held', 'Take it from the founder'];
+    expect(
+      screen
+        .getAllByRole('button')
+        .map((button) => button.textContent)
+        .filter((name) => choices.includes(name ?? '')),
+    ).toEqual(choices);
+    await userEvent.click(keep);
     expect(calls.filter((call) => call.method === 'POST').map((call) => call.body)).toEqual([
       { resolution: 'declined' },
     ]);

@@ -582,19 +582,37 @@ describe('the cards that need Ben, one layout each', () => {
   });
 
   // Intent: HAO-1848 and its review: Ben gives back an extra payment on a job already paid, or
-  // keeps it held, and the line after his press says what the server did with the money.
+  // keeps it held, and the line after his press says what the server did with the money, including
+  // handing it to the founder unrefunded when earlier refunds take the job past his limit.
   it.each([
-    ['Refund £49.00', 'refunded', '£49.00 is on its way back to Priya.'],
-    ['Refund £49.00', 'held', 'The money stays held, and its card is back on your list.'],
-    ['Keep it held', 'held', 'The money stays held, and its card is back on your list.'],
+    [
+      'Refund £49.00',
+      { outcome: 'resolved', heldPayment: 'refunded' },
+      '£49.00 is on its way back to Priya.',
+    ],
+    [
+      'Refund £49.00',
+      { outcome: 'resolved', heldPayment: 'held' },
+      'The money stays held, and its card is back on your list.',
+    ],
+    [
+      'Refund £49.00',
+      { outcome: 'reassigned' },
+      'With the earlier refunds it is past your limit, so it is with the founder now. Nothing went back.',
+    ],
     [
       'Keep it held',
-      'gone',
+      { outcome: 'resolved', heldPayment: 'held' },
+      'The money stays held, and its card is back on your list.',
+    ],
+    [
+      'Keep it held',
+      { outcome: 'resolved', heldPayment: 'gone' },
       'None of Priya’s payment is held any more, so nothing was asked. It is off your list.',
     ],
   ] as const)(
-    'an extra payment on a job already paid: %s, and the server answers %s',
-    async (press, heldPayment, said) => {
+    'an extra payment on a job already paid: %s, and the server answers %j',
+    async (press, result, said) => {
       const item: ExceptionItem = {
         ...base,
         id: `refund:held:${uuid(6)}`,
@@ -603,14 +621,7 @@ describe('the cards that need Ben, one layout each', () => {
         amountPence: 4900,
         held: true,
       };
-      open(
-        [item],
-        answer(
-          'resolveException',
-          { id: item.id, outcome: 'resolved', heldPayment },
-          { exceptionId: item.id },
-        ),
-      );
+      open([item], answer('resolveException', { id: item.id, ...result }, { exceptionId: item.id }));
       const card = await settled(['Extra payment: £49.00', 'Paid on the invoice: £49.00', 'With: You']);
       expect(label(card)).toBe('Paid twice');
       expect(decision(card)).toBe('Give Priya back the extra payment?');

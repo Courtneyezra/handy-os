@@ -32,7 +32,9 @@ export function DeskException({ exceptionId }: { exceptionId: string }) {
   const me = useRoute('me');
   const now = useNow();
   const canManage = me.data?.capabilities.includes('business.manage') ?? false;
-  // What a step that took the card away did, kept for the card it was said about.
+  // What the last press on the card did, kept for the card it was said about: above the card while it
+  // stays, and in its place once the press has taken it off the list. A completion check says its own
+  // line while it stays, so it is not said above it twice.
   const [said, setSaid] = useState<{ exceptionId: string; words: string }>();
 
   if (queue.isPending) return <Loading label="Loading the exception" />;
@@ -49,6 +51,7 @@ export function DeskException({ exceptionId }: { exceptionId: string }) {
 
   return (
     <div className="hs-stack hs-span">
+      {said?.exceptionId === exceptionId && !isCompletionCheck(item) && <p role="status">{said.words}</p>}
       {times && (
         <section aria-label="The times" className="hs-card hs-times">
           <div>
@@ -73,7 +76,7 @@ export function DeskException({ exceptionId }: { exceptionId: string }) {
         now={now}
         canManage={canManage}
         refundLimitPence={queue.data.refundLimitPence}
-        {...(isCompletionCheck(item) ? { onSaid: (words: string) => setSaid({ exceptionId, words }) } : {})}
+        onSaid={(words: string) => setSaid({ exceptionId, words })}
       />
     </div>
   );
