@@ -8,6 +8,9 @@
  *   payout_exceeds_receipts  what the handyman was sent for the job is more than the customer has
  *                            paid for it, net of refunds
  *
+ * A held payment's refund (rule H14) counts as neither: it gave back money the job never sold, so the
+ * sale the payout was made on stands.
+ *
  * Checked when a refund is posted (`refundCustomer`) and when a payout is paid (`markPayoutPaid`).
  * The same break on the same job is one card while it is open.
  *
@@ -15,7 +18,7 @@
  */
 import type { Actor, AnomalyCheck } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
-import { raiseAnomaly, refundedOnJob } from '@handy-os/desk';
+import { raiseAnomaly, receiptsRefundedOnJob } from '@handy-os/desk';
 import { and, asc, eq, sql } from 'drizzle-orm';
 import { lockJobMoney } from './job-lock';
 
@@ -45,7 +48,7 @@ export async function jobMoneyBreaks(scope: BusinessScope, jobId: string): Promi
     .from(payments)
     .where(and(eq(payments.businessId, scope.businessId), eq(payments.jobId, jobId)));
   const receivedPence = Number(row?.total ?? 0);
-  const refundedPence = await refundedOnJob(scope, jobId);
+  const refundedPence = await receiptsRefundedOnJob(scope, jobId);
   const paidOutPence = paid.reduce((sum, p) => sum + p.netPence, 0);
   const found: JobMoneyBreak[] = [];
   if (refundedPence > 0)

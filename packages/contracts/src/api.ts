@@ -1562,6 +1562,12 @@ export const ExceptionActionResult = z.object({
    * `held`: the next handyman has opened no working days, so the job waits for his, unsent.
    */
   outcome: z.enum(['resolved', 'reassigned', 'assigned', 'reoffered', 'escalated', 'held']),
+  /**
+   * What became of the money on a refund of one held payment: `refunded`, it is going back; `held`, it
+   * stays held and its money card is back on the list; `gone`, none of it was held any more, so
+   * nothing was asked of the provider and no card came back.
+   */
+  heldPayment: z.enum(['refunded', 'held', 'gone']).optional(),
 });
 export type ExceptionActionResult = z.infer<typeof ExceptionActionResult>;
 

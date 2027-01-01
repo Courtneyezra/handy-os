@@ -44,6 +44,7 @@ import {
   listOpenExceptions,
   readCommunicationRecovery,
   readRefundLimit,
+  receiptsRefundedOnJob,
   refundedOnJob,
   refundOut,
   WHICH_JOB_QUESTION_START,
@@ -725,7 +726,10 @@ async function completionCards(
     const other = holds.find((card) => card.jobId === row.jobId);
     cards.set(row.jobId, {
       invoiceDuePence: balance ? Math.max(0, balance.outstandingPence) : null,
-      refundablePence: Math.max(0, (balance?.paidPence ?? 0) - (await refundedOnJob(scope, row.jobId))),
+      refundablePence: Math.max(
+        0,
+        (balance?.paidPence ?? 0) - (await receiptsRefundedOnJob(scope, row.jobId)),
+      ),
       doneBy: doneBy ? { name: doneBy.name, at: row.completedAt.toISOString() } : null,
       handyman: lead
         ? { partyId: lead.partyId, name: lead.name, mobile: phones.get(lead.partyId) ?? null }

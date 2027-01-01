@@ -27,13 +27,20 @@ import {
   type SeededBusinesses,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { raiseRefund, resolveException } from '@handy-os/desk';
+import {
+  raiseRefund,
+  receiptsRefundedOnJob,
+  refundedOnJob,
+  refundsOfJobs,
+  resolveException,
+} from '@handy-os/desk';
 import { createStubAuthProvider } from '@handy-os/identity';
 import {
   createFakeDocumentStore,
   createFakePaymentProvider,
   type FakePaymentProvider,
   type PaymentProvider,
+  signFakeWebhook,
   type RefundRequest,
 } from '@handy-os/money';
 import { TEST_CENTRE } from '@handy-os/orchestration/testing';
@@ -159,9 +166,11 @@ const tell = async (reference: string) => {
 /**
  * A job she paid for twice: she pays with half a minute of the page's window to spare, the provider's
  * news of it is slow, and once the window has passed she pays again. The second payment books the job;
- * the first, told of after it, is held unallocated on the job.
+ * the first, told of after it, is held unallocated on the job. With `thrice`, she also opened a third
+ * checkout between the two and let its window pass, and the provider took that payment too, told of
+ * after the booking: it is held as well.
  */
-async function paidTwice() {
+async function paidTwice({ thrice = false }: { thrice?: boolean } = {}) {
   const sam = await seedFixtureHandyman(t.db, seeded.first, 'Sam Sample', NOW);
   const customer = await seedFixtureCustomer(t.db, seeded.first, 'Cara Customer');
   const fixture = await seedQuoteFixture(t.db, seeded.first, { handyman: sam, customer });
@@ -181,12 +190,40 @@ async function paidTwice() {
   };
   const first = await start();
   const firstPaid = fake.settlePayment(first, new Date(NOW.getTime() + 19.5 * 60_000));
-  clock = new Date(NOW.getTime() + 25 * 60_000);
+  clock = new Date(NOW.getTime() + 22 * 60_000);
+  const third = thrice ? await start() : null;
+  // Past the third checkout's window too, so the one that books is a checkout of its own.
+  clock = new Date(NOW.getTime() + (thrice ? 60 : 25) * 60_000);
   const second = await start();
   fake.settlePayment(second, clock);
   expect(await tell(second)).toMatchObject({ outcome: 'booked' });
   expect(await tell(first)).toMatchObject({ outcome: 'unallocated' });
-  return { jobId: fixture.jobId, first, second, heldPence: firstPaid.amountPence };
+  if (third) expect(await paidLate(third)).toMatchObject({ outcome: 'unallocated' });
+  return { jobId: fixture.jobId, first, second, third, heldPence: firstPaid.amountPence };
+}
+
+/** The provider's news of a payment on a checkout that no longer stood, delivered as a provider sends it. */
+async function paidLate(reference: string) {
+  const [checkout] = await t.admin<{ amount_pence: number }>(
+    'select amount_pence from checkouts where provider_reference = $1',
+    [reference],
+  );
+  const rawBody = JSON.stringify({
+    id: `evt_${reference}`,
+    type: 'payment.succeeded',
+    reference,
+    amountPence: checkout!.amount_pence,
+    occurredAt: clock.toISOString(),
+  });
+  const late = await app.request(`${API}/webhooks/payments/${seeded.first.businessId}`, {
+    method: 'POST',
+    body: rawBody,
+    headers: {
+      'content-type': 'application/json',
+      [PAYMENT_SIGNATURE_HEADER]: signFakeWebhook(SECRET, rawBody, clock),
+    },
+  });
+  return late.json();
 }
 
 const queue = async (jobId: string) =>
@@ -205,18 +242,18 @@ const resolve = (cardId: string, resolution: string) =>
  * The held payment's money card closed and its refund card raised, as the money skill will do it: for
  * that payment's amount, with its key, under the refund key only that payment has.
  */
-const matched = async (jobId: string, reference: string) => {
-  const [card] = await placing(jobId);
+const matched = async (jobId: string, reference: string, subject = 'held') => {
   const [{ id: paymentKey }] = await t.admin<{ id: string }>(
     'select id from checkouts where provider_reference = $1',
     [reference],
   );
+  const card = (await placing(jobId)).find((item) => item.id.endsWith(paymentKey!))!;
   await inside(async (scope) => {
-    await resolveException(scope, { key: card!.id, resolution: 'cleared', by: TEST, at: clock });
+    await resolveException(scope, { key: card.id, resolution: 'cleared', by: TEST, at: clock });
     await raiseRefund(scope, {
       jobId,
-      subjectId: `held:${paymentKey}`,
-      amountPence: card!.amountPence,
+      subjectId: `${subject}:${paymentKey}`,
+      amountPence: card.amountPence,
       refundedPence: 0,
       reason: 'duplicate_payment',
       heldPaymentKey: paymentKey,
@@ -224,8 +261,7 @@ const matched = async (jobId: string, reference: string) => {
       at: clock,
     });
   });
-  const [refund] = await refunds(jobId);
-  return refund!;
+  return (await refunds(jobId)).find((item) => item.id === `refund:${subject}:${paymentKey}`)!;
 };
 /** What an account holds on the job: credits less debits. */
 const holds = async (jobId: string, account: 'unallocated_receipts' | 'sales' | 'vat_control') => {
@@ -249,14 +285,24 @@ describe('a refund of one held payment, which Ben signs', () => {
     const card = await matched(jobId, first);
     refundsPending = later;
 
-    expect((await resolve(card.id, 'refunded')).status).toBe(later ? 502 : 200);
+    const pressed = await resolve(card.id, 'refunded');
+    expect(pressed.status).toBe(later ? 502 : 200);
+    if (!later) expect(await pressed.json()).toMatchObject({ outcome: 'resolved', heldPayment: 'refunded' });
     if (later) {
       refundsPending = false;
       telling = asked[0]!;
       expect(await tell(first)).toEqual({ ok: true, outcome: 'refunded' });
+      // The provider tells of it again, as providers do: it is posted once.
+      await tell(first);
     }
 
-    expect(asked[0]).toMatchObject({ amountPence: heldPence, paymentReferences: [first] });
+    // Each webhook delivery reads the refund back from the provider: the same attempt, amount and payment.
+    const request = {
+      idempotencyKey: asked[0]!.idempotencyKey,
+      amountPence: heldPence,
+      paymentReferences: [first],
+    };
+    expect(asked).toEqual(Array(later ? 3 : 1).fill(expect.objectContaining(request)));
     expect(await holds(jobId, 'unallocated_receipts')).toBe(0);
     // What the job sold, and the VAT in it, stays: the money that went back bought nothing.
     expect(await holds(jobId, 'sales')).toBe(sales);
@@ -265,18 +311,19 @@ describe('a refund of one held payment, which Ben signs', () => {
     expect(await placing(jobId)).toEqual([]);
   });
 
-  it('brings the money card back to Ben when he keeps it held', async () => {
+  it('brings the money card back to Ben when he keeps it held, and says so', async () => {
     const { jobId, first, heldPence } = await paidTwice();
     const card = await matched(jobId, first);
 
-    expect((await resolve(card.id, 'declined')).status).toBe(200);
+    const kept = await resolve(card.id, 'declined');
 
+    expect(await kept.json()).toMatchObject({ outcome: 'resolved', heldPayment: 'held' });
     expect(await placing(jobId)).toEqual([expect.objectContaining({ amountPence: heldPence })]);
     expect(await refunds(jobId)).toEqual([]);
     expect(asked).toEqual([]);
   });
 
-  it('asks nothing and brings back no card when the money went back another way first', async () => {
+  it('asks nothing and brings back no card when the money went back another way first, and says so', async () => {
     const { jobId, first } = await paidTwice();
     const card = await matched(jobId, first);
     // We cancel the job: the Handy Guarantee gives back everything she paid, the held money included.
@@ -286,13 +333,89 @@ describe('a refund of one held payment, which Ben signs', () => {
       headers: headers(),
     });
     expect(CancelJobResult.parse(await cancelled.json())).toMatchObject({ refund: 'refunded' });
+    expect(asked.at(-1)!.paymentReferences).toContain(first);
     expect(await holds(jobId, 'unallocated_receipts')).toBe(0);
     const before = asked.length;
 
-    expect((await resolve(card.id, 'refunded')).status).toBe(200);
+    const pressed = await resolve(card.id, 'refunded');
 
+    expect(await pressed.json()).toMatchObject({ outcome: 'resolved', heldPayment: 'gone' });
     expect(asked).toHaveLength(before);
     expect(await refunds(jobId)).toEqual([]);
     expect(await placing(jobId)).toEqual([]);
+  });
+
+  // The review of HAO-1848: the provider must not spend the held payment on another refund first,
+  // leaving the card to ask for money its payment no longer has.
+  it('keeps a refund Ben chooses off the payment its card is giving back', async () => {
+    const { jobId, first, second, heldPence } = await paidTwice();
+    const card = await matched(jobId, first);
+    await inside((scope) =>
+      raiseRefund(scope, {
+        jobId,
+        subjectId: 'asked',
+        amountPence: 1500,
+        refundedPence: 0,
+        by: TEST,
+        at: clock,
+      }),
+    );
+
+    expect((await resolve('refund:asked', 'refunded')).status).toBe(200);
+    expect((await resolve(card.id, 'refunded')).status).toBe(200);
+
+    expect(asked).toEqual([
+      expect.objectContaining({ amountPence: 1500, paymentReferences: [second] }),
+      expect.objectContaining({ amountPence: heldPence, paymentReferences: [first] }),
+    ]);
+    expect(await holds(jobId, 'unallocated_receipts')).toBe(0);
+  });
+
+  it('asks nothing for a payment already given back, though the job holds another', async () => {
+    const { jobId, first, third, heldPence } = await paidTwice({ thrice: true });
+    const held = await holds(jobId, 'unallocated_receipts');
+    const [{ id: firstKey }, { id: thirdKey }] = await t.admin<{ id: string }>(
+      'select id from checkouts where provider_reference = any($1) order by provider_reference = $2 desc',
+      [[first, third], first],
+    );
+    expect((await resolve((await matched(jobId, first)).id, 'refunded')).status).toBe(200);
+    // A second card for that same payment, as a stale one would be, while the job still holds the third.
+    await inside((scope) =>
+      raiseRefund(scope, {
+        jobId,
+        subjectId: `again:${firstKey}`,
+        amountPence: heldPence,
+        refundedPence: 0,
+        reason: 'duplicate_payment',
+        heldPaymentKey: firstKey,
+        by: TEST,
+        at: clock,
+      }),
+    );
+
+    const pressed = await resolve(`refund:again:${firstKey}`, 'refunded');
+
+    expect(await pressed.json()).toMatchObject({ outcome: 'resolved', heldPayment: 'gone' });
+    expect(asked).toHaveLength(1);
+    expect(await holds(jobId, 'unallocated_receipts')).toBe(held - heldPence);
+    expect(await refunds(jobId)).toEqual([]);
+    expect(await placing(jobId)).toEqual([
+      expect.objectContaining({ id: `unallocated_payment:${thirdKey}` }),
+    ]);
+  });
+
+  // The review of HAO-1848: a held payment's refund gave back money the job never sold, so what the
+  // job was paid and refunded stays as the sale made it; the cash that went back still counts.
+  it('leaves a held payment’s refund out of what the job was refunded, but not out of the cash', async () => {
+    const { jobId, first, heldPence } = await paidTwice();
+    await resolve((await matched(jobId, first)).id, 'refunded');
+
+    const sheet = await app.request(`${API}${API_ROUTES.jobSheet.path.replace(':jobId', jobId)}`, {
+      headers: headers(),
+    });
+    expect((await sheet.json()).desk).toMatchObject({ refundedPence: 0 });
+    expect(await inside((scope) => receiptsRefundedOnJob(scope, jobId))).toBe(0);
+    expect(await inside((scope) => refundsOfJobs(scope, [jobId]))).toEqual([]);
+    expect(await inside((scope) => refundedOnJob(scope, jobId))).toBe(heldPence);
   });
 });

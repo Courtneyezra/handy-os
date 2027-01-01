@@ -38,7 +38,7 @@ import {
   type ObjectStore,
   doorYesWait,
 } from '@handy-os/orchestration';
-import { refundedOnJob } from '@handy-os/desk';
+import { receiptsRefundedOnJob } from '@handy-os/desk';
 import { invoiceBalance, liveInvoiceId } from '@handy-os/money';
 import {
   loadCurrentQuoteVersions,
@@ -129,7 +129,7 @@ async function deskFacts(scope: BusinessScope, jobId: string, now: Date): Promis
         }
       : null,
     paidPence: invoice?.paidPence ?? 0,
-    refundedPence: await refundedOnJob(scope, jobId),
+    refundedPence: await receiptsRefundedOnJob(scope, jobId),
     leftPence: !invoice
       ? null
       : (await cancelledOf(scope, [jobId])).has(jobId)

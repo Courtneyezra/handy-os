@@ -87,10 +87,19 @@ const COMPLETION_CARD = 'completion_validation_failed';
 export const customerRefundEntryKey = (key: string) => `customer_refund:${key}`;
 
 /**
- * What refunds have already given back to the customer on this job, in pence: what Ben's £250 is
- * measured against. A read of the ledger, which only @handy-os/money writes.
+ * A refund entry that gave back one held payment (rule H14): posted for a refund card carrying
+ * `heldPaymentKey`. That money was held unallocated and paid for nothing, so it never reverses what a
+ * payment on the job's invoice paid.
  */
-export async function refundedOnJob(scope: BusinessScope, jobId: string, before?: Date): Promise<number> {
+const heldReturn = sql`exists (select 1 from ${exceptions} where ${exceptions.businessId} = ${events.businessId}
+  and ${exceptions.kind} = 'refund' and ${exceptions.context}->>'heldPaymentKey' is not null
+  and ${events.idempotencyKey} = ${`ledger.entry_posted:${customerRefundEntryKey('')}`} || ${exceptions.id}::text)`;
+
+async function refundedSum(
+  scope: BusinessScope,
+  jobId: string,
+  { before, ofReceipts = false }: { before?: Date; ofReceipts?: boolean },
+): Promise<number> {
   const [row] = await scope.tx
     .select({ total: sql<string>`coalesce(sum(${ledgerPostings.amountPence}), 0)` })
     .from(ledgerPostings)
@@ -110,12 +119,34 @@ export async function refundedOnJob(scope: BusinessScope, jobId: string, before?
         eq(ledgerPostings.account, 'provider_clearing'),
         eq(ledgerPostings.direction, 'credit'),
         before ? lt(events.occurredAt, before) : undefined,
+        ofReceipts ? not(heldReturn) : undefined,
       ),
     );
   return Number(row?.total ?? 0);
 }
 
-/** Each refund on these jobs, as the ledger holds it. */
+/**
+ * What refunds have already given back to the customer on this job, in pence: the cash that went
+ * back, and what Ben's £250 is measured against. A read of the ledger, which only @handy-os/money
+ * writes.
+ */
+export async function refundedOnJob(scope: BusinessScope, jobId: string, before?: Date): Promise<number> {
+  return refundedSum(scope, jobId, before ? { before } : {});
+}
+
+/**
+ * What refunds have given back of what the customer paid on the job's invoice, in pence: every refund
+ * but a held payment's (rule H14), which bought nothing. What the job's paid and refunded figures, and
+ * its payout checks, read, so the sale another payment made stands.
+ */
+export async function receiptsRefundedOnJob(scope: BusinessScope, jobId: string): Promise<number> {
+  return refundedSum(scope, jobId, { ofReceipts: true });
+}
+
+/**
+ * Each refund on these jobs of what the customer paid on its invoice, as the ledger holds it: a held
+ * payment's refund (rule H14) bought nothing, so it is not one.
+ */
 export async function refundsOfJobs(
   scope: BusinessScope,
   jobIds: readonly string[],
@@ -139,6 +170,7 @@ export async function refundsOfJobs(
         inArray(ledgerPostings.jobId, [...jobIds]),
         eq(ledgerPostings.account, 'provider_clearing'),
         eq(ledgerPostings.direction, 'credit'),
+        not(heldReturn),
       ),
     );
   return rows.map((row) => ({ jobId: row.jobId!, amountPence: Number(row.amountPence), at: row.at }));

@@ -11,7 +11,7 @@ import {
   type DeskQuoteState,
 } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
-import { refundedOnJob } from '@handy-os/desk';
+import { receiptsRefundedOnJob } from '@handy-os/desk';
 import { invoiceBalance, invoicePdfTokenOfJob, liveInvoiceId, openingInvoiceIds } from '@handy-os/money';
 import { loadPriceLock, quoteFirstArrival, quoteFollowUpsSent } from '@handy-os/quoting';
 import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
@@ -259,7 +259,7 @@ export async function invoiceRows(
         provider: payment.provider,
       })),
       paidPence,
-      refundedPence: live ? await refundedOnJob(scope, invoice.jobId) : 0,
+      refundedPence: live ? await receiptsRefundedOnJob(scope, invoice.jobId) : 0,
       leftPence: live && !cancelled.has(invoice.jobId) ? invoice.totalGrossPence - paidPence : 0,
       balanceAskedAt: invoice.balancePresentedAt?.toISOString() ?? null,
       balanceDueOn: invoice.balanceDueOn,
