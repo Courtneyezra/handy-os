@@ -1,0 +1,358 @@
+/**
+ * The operator program's money commands, against an embedded database: what each previews, what its
+ * confirmed run does, and who may be named as deciding it. Every person, number and address here is
+ * invented.
+ *
+ * Intent: docs/deploy.md, "The operator program": staff put right, on production, the unpaid jobs the
+ * founder approved (balances sent though no handyman confirmed the work finished, a line of work not
+ * done taken off, a deposit refunded, jobs cancelled and carried-over balances voided) without a
+ * signed-in desk session or a hand-built script.
+ */
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { and, eq } from 'drizzle-orm';
+import { createFakeProviders } from '@handy-os/comms/testing';
+import { partyActor } from '@handy-os/contracts';
+import { schema, withBusiness, type BusinessScope } from '@handy-os/db';
+import {
+  createTestDatabase,
+  seedTestBusinesses,
+  type SeededBusinesses,
+  type TestDatabase,
+} from '@handy-os/db/testing';
+import { addIdentifier, createParty } from '@handy-os/identity';
+import {
+  balanceInvoice,
+  createFakeDocumentStore,
+  createFakePaymentProvider,
+  issueInvoice,
+  paidAndNotRefunded,
+  requestOpeningBalances,
+  type FakePaymentProvider,
+} from '@handy-os/money';
+import { carriedOverInvoice, newJob, pay, REPAIR_LINES, TEST } from '@handy-os/money/testing';
+import {
+  OperatorRefusal,
+  parseOperatorArgs,
+  runOperator,
+  type OperatorConfig,
+  type OperatorDeps,
+} from './operator-commands';
+
+let t: TestDatabase;
+let seeded: SeededBusinesses;
+let config: OperatorConfig;
+let business: string[];
+const at = new Date('2026-12-14T10:00:00Z');
+
+beforeAll(async () => {
+  t = await createTestDatabase();
+  seeded = await seedTestBusinesses(t.db);
+  config = {
+    businessId: seeded.first.businessId,
+    businessTradingName: 'Invented Services',
+    staging: false,
+    twilioFromNumber: '+441632960000',
+    resendFromEmail: 'desk@example.invalid',
+  };
+  business = ['--business', config.businessId];
+}, 120_000);
+afterAll(() => t?.close());
+
+const first = <T>(work: (scope: BusinessScope) => Promise<T>) => withBusiness(t.db, seeded.first, work);
+const admin = () => seeded.first.parties.admin;
+
+function liveDeps(payments: FakePaymentProvider = createFakePaymentProvider({ now: () => at })) {
+  const providers = createFakeProviders(`operator-money-${Math.random()}`);
+  const deps: OperatorDeps = {
+    now: at,
+    payments,
+    notices: { providers },
+    invoicePdf: { documents: createFakeDocumentStore(), publicBaseUrl: 'https://api.example.invalid/' },
+    webBaseUrl: 'https://app.example.invalid',
+  };
+  return { deps, payments, providers };
+}
+
+async function operate(args: string[], deps: OperatorDeps = liveDeps().deps) {
+  const lines: string[] = [];
+  const code = await runOperator(t.db, config, parseOperatorArgs(args), (line) => lines.push(line), deps);
+  return { code, text: lines.join('\n') };
+}
+
+/** A job invoiced for a £101 repair with its deposit paid; nobody confirmed the work finished. */
+async function depositPaid() {
+  return first(async (scope) => {
+    const jobId = await newJob(scope, seeded.first);
+    const invoice = await issueInvoice(scope, {
+      jobId,
+      lines: REPAIR_LINES,
+      paymentOption: 'deposit_then_balance',
+      by: TEST,
+    });
+    await pay(scope, invoice.invoiceId, invoice.dueOnAcceptancePence, at);
+    return { jobId, invoiceId: invoice.invoiceId, deposit: invoice.dueOnAcceptancePence };
+  });
+}
+
+const jobRow = (jobId: string) =>
+  first(async (scope) => {
+    const [row] = await scope.tx
+      .select({ stage: schema.jobs.stage })
+      .from(schema.jobs)
+      .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+    return row;
+  });
+
+const eventsOf = (subjectId: string, type: string) =>
+  first((scope) =>
+    scope.tx
+      .select({ actor: schema.events.actor })
+      .from(schema.events)
+      .where(
+        and(
+          eq(schema.events.businessId, scope.businessId),
+          eq(schema.events.subjectId, subjectId),
+          eq(schema.events.type, type),
+        ),
+      ),
+  );
+
+describe('the money commands’ arguments', () => {
+  const job = '018f6c2e-7b4a-7c3d-8e1f-9a0b1c2d3e61';
+  const by = '018f6c2e-7b4a-7c3d-8e1f-9a0b1c2d3e62';
+  it.each([
+    [['balance-present', '--job', job], /needs --by/],
+    [['invoice-line-remove', '--job', job, '--line', '0', '--amount', '93', '--by', by], /--line must be/],
+    [
+      ['invoice-line-remove', '--job', job, '--line', '3', '--amount', '93.5', '--by', by],
+      /--amount must be pounds/,
+    ],
+    [
+      ['job-refund', '--job', job, '--amount', '180', '--reason', 'because', '--by', by],
+      /--reason must be one of/,
+    ],
+    [['job-refund', '--job', job, '--amount', '0', '--reason', 'cancelled', '--by', by], /more than nothing/],
+  ])('refuses %j', (args, message) => {
+    expect(() => parseOperatorArgs([args[0]!, '--business', job, ...args.slice(1)])).toThrow(message);
+  });
+
+  it('reads pounds as pence', () => {
+    expect(
+      parseOperatorArgs([
+        'job-refund',
+        '--business',
+        job,
+        '--job',
+        job,
+        '--amount',
+        '787.50',
+        '--reason',
+        'cancelled',
+        '--by',
+        by,
+      ]),
+    ).toMatchObject({ amountPence: 78_750 });
+  });
+
+  it('refuses a decider who cannot make the decision on the desk, before anything is read', async () => {
+    const job = await depositPaid();
+    await expect(
+      operate(['job-cancel', ...business, '--job', job.jobId, '--by', seeded.first.parties.contractor]),
+    ).rejects.toThrow(OperatorRefusal);
+    expect((await jobRow(job.jobId))?.stage).toBe('accepted');
+  });
+});
+
+describe('balance-present', () => {
+  it('previews, then presents the balance on the named person’s word and sends the invoice', async () => {
+    const job = await depositPaid();
+    const args = ['balance-present', ...business, '--job', job.jobId, '--by', admin()];
+    const preview = await operate(args);
+    expect(preview.code).toBe(0);
+    expect(preview.text).toContain('Nothing was changed');
+    expect((await first((scope) => balanceInvoice(scope, job.invoiceId))).presentedAt).toBeNull();
+
+    const { deps, providers } = liveDeps();
+    const done = await operate([...args, '--confirm'], deps);
+    expect(done.code).toBe(0);
+    expect((await jobRow(job.jobId))?.stage).toBe('done');
+    expect((await first((scope) => balanceInvoice(scope, job.invoiceId))).balancePence).toBe(
+      10_100 - job.deposit,
+    );
+    expect(await eventsOf(job.invoiceId, 'invoice.completion_vouched')).toEqual([
+      { actor: partyActor(admin()) },
+    ]);
+    expect(providers.messaging.sent.length + providers.email.sent.length).toBeGreaterThan(0);
+
+    expect((await operate([...args, '--confirm'])).text).toContain('Nothing to change.');
+  });
+
+  it('refuses where the payment provider is not configured, presenting nothing', async () => {
+    const job = await depositPaid();
+    const { deps } = liveDeps();
+    delete deps.payments;
+    await expect(
+      operate(['balance-present', ...business, '--job', job.jobId, '--by', admin(), '--confirm'], deps),
+    ).rejects.toThrow(/not configured here: payments/);
+    expect((await jobRow(job.jobId))?.stage).toBe('accepted');
+  });
+});
+
+describe('invoice-line-remove', () => {
+  it('previews, then takes the named line off', async () => {
+    const job = await depositPaid();
+    const args = [
+      'invoice-line-remove',
+      ...business,
+      '--job',
+      job.jobId,
+      '--line',
+      '2',
+      '--amount',
+      '15',
+      '--by',
+      admin(),
+    ];
+    expect((await operate(args)).text).toContain('Nothing was changed');
+    expect((await first((scope) => balanceInvoice(scope, job.invoiceId))).totalGrossPence).toBe(10_100);
+
+    expect((await operate([...args, '--confirm'])).code).toBe(0);
+    const view = await first((scope) => balanceInvoice(scope, job.invoiceId));
+    expect(view.totalGrossPence).toBe(8600);
+    expect(view.balancePence).toBe(8600 - job.deposit);
+  });
+});
+
+describe('job-refund', () => {
+  it('refunds through the provider and the ledger together', async () => {
+    const job = await depositPaid();
+    const args = [
+      'job-refund',
+      ...business,
+      '--job',
+      job.jobId,
+      '--amount',
+      '20',
+      '--reason',
+      'goodwill',
+      '--by',
+      admin(),
+    ];
+    expect((await operate(args)).text).toContain('Nothing was changed');
+    expect(await first((scope) => paidAndNotRefunded(scope, job.jobId))).toBe(job.deposit);
+
+    const done = await operate([...args, '--confirm']);
+    expect(done.code).toBe(0);
+    expect(await first((scope) => paidAndNotRefunded(scope, job.jobId))).toBe(job.deposit - 2000);
+  });
+
+  it('answers 1 and keeps the card when the provider does not confirm it', async () => {
+    const job = await depositPaid();
+    const failing = createFakePaymentProvider({ now: () => at });
+    failing.failRefunds('insufficient_funds');
+    const { deps } = liveDeps(failing);
+    const done = await operate(
+      [
+        'job-refund',
+        ...business,
+        '--job',
+        job.jobId,
+        '--amount',
+        '20',
+        '--reason',
+        'goodwill',
+        '--by',
+        admin(),
+        '--confirm',
+      ],
+      deps,
+    );
+    expect(done.code).toBe(1);
+    expect(done.text).toContain('stays on Ben');
+    expect(await first((scope) => paidAndNotRefunded(scope, job.jobId))).toBe(job.deposit);
+  });
+});
+
+describe('job-cancel', () => {
+  it('previews, then cancels and refunds what was paid', async () => {
+    const job = await depositPaid();
+    const args = ['job-cancel', ...business, '--job', job.jobId, '--by', admin()];
+    const preview = await operate(args);
+    expect(preview.text).toContain('Nothing was changed');
+    expect((await jobRow(job.jobId))?.stage).toBe('accepted');
+
+    const done = await operate([...args, '--confirm']);
+    expect(done.code).toBe(0);
+    expect((await jobRow(job.jobId))?.stage).toBe('cancelled');
+    expect(await first((scope) => paidAndNotRefunded(scope, job.jobId))).toBe(0);
+  });
+});
+
+describe('invoice-void', () => {
+  /**
+   * A carried-over balance whose pay link the cutover pass sent, and that link's provider reference.
+   * The seeded customer has withdrawn marketing, which the pass sends no link to, so it is another's.
+   */
+  async function linkedCarryOver(payments: FakePaymentProvider, phone: string) {
+    const opening = await first(async (scope) => {
+      const customer = await createParty(scope, {
+        createdFrom: 'import',
+        displayName: 'Test Carryover',
+        by: TEST,
+      });
+      await addIdentifier(scope, {
+        partyId: customer,
+        address: { kind: 'phone_e164', value: phone },
+        source: 'staff',
+        by: TEST,
+      });
+      return carriedOverInvoice(scope, seeded.first, customer);
+    });
+    await requestOpeningBalances(
+      t.db,
+      seeded.first,
+      { by: TEST, invoiceId: opening.invoiceId, dryRun: false },
+      { provider: payments, at, deliver: async () => {} },
+    );
+    const [invoice] = await first((scope) =>
+      scope.tx
+        .select({ reference: schema.invoices.balanceProviderReference })
+        .from(schema.invoices)
+        .where(
+          and(eq(schema.invoices.businessId, scope.businessId), eq(schema.invoices.id, opening.invoiceId)),
+        ),
+    );
+    if (!invoice?.reference) throw new Error('fixture expects the pay link to be sent');
+    return { ...opening, reference: invoice.reference };
+  }
+  const status = async (invoiceId: string) =>
+    (await first((scope) => balanceInvoice(scope, invoiceId))).status;
+
+  it('withdraws the pay link at the provider, then voids the carried-over balance', async () => {
+    const payments = createFakePaymentProvider({ now: () => at });
+    const opening = await linkedCarryOver(payments, '+447700900462');
+    const args = ['invoice-void', ...business, '--invoice', opening.invoiceId, '--by', admin()];
+
+    const preview = await operate(args, liveDeps(payments).deps);
+    expect(preview.text).toContain('its pay link is withdrawn at the card provider first');
+    expect(await status(opening.invoiceId)).toBe('open');
+    expect((await payments.getPayment(opening.reference))?.status).toBe('pending');
+
+    expect((await operate([...args, '--confirm'], liveDeps(payments).deps)).code).toBe(0);
+    expect(await status(opening.invoiceId)).toBe('void');
+    expect((await payments.getPayment(opening.reference))?.status).toBe('cancelled');
+  });
+
+  it('voids nothing when the customer has paid the link', async () => {
+    const payments = createFakePaymentProvider({ now: () => at });
+    const opening = await linkedCarryOver(payments, '+447700900463');
+    payments.settlePayment(opening.reference, at);
+    await expect(
+      operate(
+        ['invoice-void', ...business, '--invoice', opening.invoiceId, '--by', admin(), '--confirm'],
+        liveDeps(payments).deps,
+      ),
+    ).rejects.toThrow(/has paid its pay link/);
+    expect(await status(opening.invoiceId)).toBe('open');
+  });
+});

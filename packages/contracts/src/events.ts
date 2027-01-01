@@ -100,6 +100,8 @@ import {
   IsoDate,
   LEDGER_ACCOUNTS,
   LEDGER_ENTRY_KINDS,
+  LINE_CATEGORIES,
+  LINE_KINDS,
   PAYMENT_KINDS,
   PAYMENT_OPTIONS,
   PAYOUT_RUN_STATUSES,
@@ -2084,6 +2086,43 @@ export const EVENT_REGISTRY = {
     subject: 'invoices',
     version: 1,
     payload: z.strictObject({ jobId: id, balancePence: Pence, dueOn: IsoDate }),
+  },
+  /**
+   * A person vouched that the work is done in place of the completion check (the handyman's and the
+   * customer's sign-offs and the photos), and the balance was presented on their word. The actor is
+   * that person.
+   */
+  'invoice.completion_vouched': {
+    subject: 'invoices',
+    version: 1,
+    payload: z.strictObject({ jobId: id }),
+  },
+  /**
+   * A person took one line off the invoice before its balance was presented: work sold and not done.
+   * The line as it was charged, then the invoice's new total, VAT and outstanding balance.
+   */
+  'invoice.line_removed': {
+    subject: 'invoices',
+    version: 1,
+    payload: z.strictObject({
+      jobId: id,
+      category: z.enum(LINE_CATEGORIES),
+      kind: z.enum(LINE_KINDS),
+      grossPence: Pence,
+      totalGrossPence: Pence,
+      vatPence: Pence,
+      balancePence: Pence,
+    }),
+  },
+  /**
+   * A person voided an unpaid balance carried over from the old app: nobody owes it. Its opening
+   * entry was reversed in the same transaction; `balancePence` is what stopped being owed, and
+   * `payLinkWithdrawn` says the provider withdrew a pay link the customer held for it first.
+   */
+  'invoice.voided': {
+    subject: 'invoices',
+    version: 1,
+    payload: z.strictObject({ jobId: id, balancePence: Pence.min(1), payLinkWithdrawn: z.boolean() }),
   },
   /**
    * The invoice or a reminder reached the customer on no channel it was meant for. The operator's
