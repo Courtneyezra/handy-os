@@ -3,7 +3,9 @@
  * three homes and the people who write from them, described as the `setup.property` a golden
  * conversation uses, so `buildHousehold` (../conversations/household.ts) puts it on record.
  */
-import type { PropertySetup } from '../conversations/scenario';
+import type { PropertySetup, Writer } from '../conversations/scenario';
+import { HOUSE_TURN_CHECKS } from '../harness/from-bench';
+import type { Replay } from '../harness/save-case';
 
 /** Who a number writes as in the playground's Write as switch. */
 export interface BenchWriter {
@@ -26,9 +28,9 @@ export function benchHousehold(
   const landlord = { name: `Robin Example ${n}`, phone: phone(), email: `robin${n}@example.invalid` };
   const planTenant = { name: `Maya Example ${n}`, phone: phone() };
   const offPlanTenant = { name: `Sam Example ${n}`, phone: phone() };
-  const planHome = `${n}0 Test Road, Beeston, NG9 2AB`;
-  const offPlanHome = `${n}1 Test Road, Beeston, NG9 2AB`;
-  const ownHome = `${n}2 Test Road, Beeston, NG9 2AB`;
+  const planHome = `${n}0 Test Road, Beeston, NG9 1AA`;
+  const offPlanHome = `${n}1 Test Road, Beeston, NG9 1AA`;
+  const ownHome = `${n}2 Test Road, Beeston, NG9 1AA`;
   return {
     setup: {
       landlord,
@@ -93,4 +95,41 @@ export function threadOf<I extends { phone: string; at: string }, O extends { to
       .filter((m) => m.to === `whatsapp:${phone}` || m.to === phone)
       .map((m) => ({ ...m, from: 'handy' as const })),
   ].sort((a, b) => a.at.localeCompare(b.at));
+}
+
+/** The writer a household turn is played as: the landlord, or the tenant of one home. */
+const writerOf = (w: BenchWriter): Writer => (w.role === 'landlord' ? 'landlord' : { tenant: w.home! });
+
+/**
+ * A household chat as the golden case that replays it: the household as `setup.property`, and each
+ * customer turn up to the marked one with the party who wrote it as `as:`, across every thread in the
+ * order they were sent. `markedAt` is when the recorded turn began; what the webhook stored a moment
+ * later still belongs to it.
+ */
+export function householdReplay(
+  setup: PropertySetup,
+  writers: BenchWriter[],
+  said: { phone: string; at: string; body: string }[],
+  marked: { phone: string; at: Date },
+): Replay {
+  const until = marked.at.getTime() + 2_000;
+  const mine = said.filter((m) => writers.some((w) => w.phone === m.phone));
+  const last = mine.filter((m) => m.phone === marked.phone && Date.parse(m.at) <= until).at(-1);
+  if (!last) throw new Error("the marked turn is not one of this household's messages");
+  const turns: { as: Writer; customer: string[]; phone: string }[] = [];
+  for (const m of mine.filter((m) => m.at <= last.at).sort((a, b) => a.at.localeCompare(b.at))) {
+    const before = turns.at(-1);
+    if (before?.phone === m.phone) before.customer.push(m.body);
+    else
+      turns.push({
+        as: writerOf(writers.find((w) => w.phone === m.phone)!),
+        customer: [m.body],
+        phone: m.phone,
+      });
+  }
+  const tenant = setup.homes.flatMap((h) => (h.tenant ? [h.tenant] : []))[0]!;
+  return {
+    setup: { clock: '2026-12-04T10:00:00+00:00', customer: tenant, as: turns[0]!.as, property: setup },
+    turns: turns.map(({ as, customer }) => ({ as, customer, expect: { checks: HOUSE_TURN_CHECKS } })),
+  };
 }
