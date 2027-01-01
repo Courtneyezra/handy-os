@@ -25,6 +25,7 @@ import { can, PermissionDeniedError, type Principal } from '@handy-os/identity';
 import {
   addDays,
   cisReturnFor,
+  completionVouched,
   flagPayDifferingFromAgreed,
   liveAgreedPay,
   leftJobRows,
@@ -208,7 +209,10 @@ async function facts(scope: BusinessScope, jobId: string, now: Date, lock = fals
     .select()
     .from(jobCompletions)
     .where(and(eq(jobCompletions.businessId, scope.businessId), eq(jobCompletions.jobId, jobId)));
-  if (completion?.validationStatus !== 'passed' || !completion.customerSignedAt)
+  // A balance presented on a staff member's word skipped the completion check; the same word stands in
+  // for it, and for the photos, at sign-off.
+  const vouched = invoice ? await completionVouched(scope, invoice.id) : false;
+  if (!vouched && (completion?.validationStatus !== 'passed' || !completion.customerSignedAt))
     blockers.push('completion_not_validated');
   const [photo] = await scope.tx
     .select({ id: documents.id })
@@ -221,7 +225,7 @@ async function facts(scope: BusinessScope, jobId: string, now: Date, lock = fals
       ),
     )
     .limit(1);
-  if (!photo) blockers.push('no_completion_photos');
+  if (!photo && !vouched) blockers.push('no_completion_photos');
   if (!payout && amounts.approvedPayPence === null) blockers.push('approved_pay_missing');
   if (!lead) blockers.push('lead_missing');
   else if (!payout) {

@@ -511,7 +511,8 @@ invoice collection and its stricter opt-out rules are owned by
   default keeps with all its checks) and reversed through the same reversal. Neither closes the job:
   `signOffJob` stays the lead's.
   Payout approval requires validated dual completion, completion photos, full customer payment,
-  approved pay, a lead handyman and checked receipts. The money package's read-only `previewPayout`
+  approved pay, a lead handyman and checked receipts; a balance presented on a staff member's word
+  stands in for the completion and the photos. The money package's read-only `previewPayout`
   checks the same tax, agreement, self-billing and statement facts as approval, so missing paperwork
   blocks the desk action before a payable is posted. `signOffJob` posts that payable and retains
   the property-record closure for a job still at `done`; a job already `closed` can have its
@@ -551,8 +552,10 @@ in the app, the customer agreed a charge outside a quote, or its balance came ov
   without the completion check: no after photo, no sign-offs and no cards holding the job are asked
   for. Everything else is as a finished job's presentation, and `invoice.completion_vouched` records
   who vouched, under them. `balanceToPresent` reads the invoice it would present, under the same
-  rules, writing nothing. The handyman's payout still asks for completion photos
-  (`no_completion_photos`), so a vouched job's pay is approved by hand.
+  rules, writing nothing. The same word stands in for the completion photos at payout sign-off
+  (`completionVouched`, read by `payoutBlockers`), which stays a staff member's approval on the desk:
+  the handyman is paid once the customer has paid the balance, with his tax and statement paperwork
+  checked as for any payout.
 - **A line taken off.** `removeInvoiceLine` takes one line off a job's live invoice, named by its
   place and the amount it charges, before the balance is presented. Totals, VAT and the scheme flag
   are worked again from the lines left; the deposit asked is never more than the new total. It posts

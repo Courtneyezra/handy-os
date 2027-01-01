@@ -57,7 +57,8 @@ export interface ApprovedPayout extends PayoutAmounts {
 
 /**
  * Approve a handyman's payout for a job at sign-off. It falls due only when the job has completion
- * photos and the customer has paid the balance.
+ * photos, or a staff member vouched for the work when its balance was presented, and the customer has
+ * paid the balance.
  *
  * What he is paid is worked here and nowhere else: the Construction Industry Scheme deduction comes
  * off his labour (never his materials) when the job is within the scheme, at the rate of his
@@ -75,7 +76,7 @@ export async function approvePayout(scope: BusinessScope, input: ApprovePayout):
   const { jobId, contractorPartyId } = input;
 
   const [invoice] = await scope.tx
-    .select({ status: invoices.status, cisInScope: invoices.cisInScope })
+    .select({ id: invoices.id, status: invoices.status, cisInScope: invoices.cisInScope })
     .from(invoices)
     .where(
       and(eq(invoices.businessId, scope.businessId), eq(invoices.jobId, jobId), ne(invoices.status, 'void')),
@@ -130,7 +131,7 @@ export async function previewLeftJobPart(
   input: { jobId: string; contractorPartyId: string; labourPence: number; signedOffAt: Date },
 ): Promise<string[]> {
   const [invoice] = await scope.tx
-    .select({ status: invoices.status, cisInScope: invoices.cisInScope })
+    .select({ id: invoices.id, status: invoices.status, cisInScope: invoices.cisInScope })
     .from(invoices)
     .where(
       and(
@@ -236,7 +237,7 @@ export async function writePayout(
 /** Read the exact payable and paperwork gates without posting money or taking read locks. */
 export async function previewPayout(scope: BusinessScope, input: ApprovePayout): Promise<PayoutAmounts> {
   const [invoice] = await scope.tx
-    .select({ status: invoices.status, cisInScope: invoices.cisInScope })
+    .select({ id: invoices.id, status: invoices.status, cisInScope: invoices.cisInScope })
     .from(invoices)
     .where(
       and(
@@ -251,7 +252,7 @@ export async function previewPayout(scope: BusinessScope, input: ApprovePayout):
 async function preparePayout(
   scope: BusinessScope,
   input: ApprovePayout,
-  invoice: { status: typeof invoices.$inferSelect.status; cisInScope: boolean } | undefined,
+  invoice: { id: string; status: typeof invoices.$inferSelect.status; cisInScope: boolean } | undefined,
   /** False for a preview of a released handyman's part, whose eligibility its caller has already read. */
   checkPayee = true,
 ) {
@@ -293,6 +294,7 @@ async function preparePayout(
   const blockers = payoutBlockers({
     invoiceStatus: invoice?.status ?? null,
     completionPhotos: photos?.n ?? 0,
+    completionVouched: invoice ? await completionVouched(scope, invoice.id) : false,
   });
   if (blockers.length || !invoice) throw new PayoutNotDueError(blockers);
 
@@ -326,6 +328,25 @@ async function requireLeftJobPart(
     throw new MoneyRuleError('Ben has decided to pay this handyman nothing for this job');
   if (labourPence > row.totalPence)
     throw new MoneyRuleError(`a part is at most the ${row.totalPence} pence he agreed to take`);
+}
+
+/**
+ * Whether a staff member vouched that the work is done when this invoice's balance was presented
+ * (`invoice.completion_vouched`). Their word stood in for the completion check then, and it stands in
+ * for the completion photos at sign-off: a job presented on it has no photos to wait for. The vouch
+ * belongs to the invoice, so a voided and reissued one carries none.
+ */
+export async function completionVouched(scope: BusinessScope, invoiceId: string): Promise<boolean> {
+  const [found] = await scope.tx
+    .select({ id: events.id })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.idempotencyKey, `invoice.completion_vouched:${invoiceId}`),
+      ),
+    );
+  return Boolean(found);
 }
 
 /** Whether Ben decided to pay the handyman of this assignment nothing for the part he did. */

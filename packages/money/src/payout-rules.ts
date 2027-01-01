@@ -70,17 +70,20 @@ export type PayoutBlocker = (typeof PAYOUT_BLOCKERS)[number];
 
 /**
  * A job is signed off, and its payout due, when there are completion photos and the customer has
- * paid the balance. This answers what is still missing; an empty answer means pay him.
+ * paid the balance. A staff member's vouch that the work is done stands in for the photos. This
+ * answers what is still missing; an empty answer means pay him.
  */
 export function payoutBlockers(job: {
   /** The job's invoice, if it has one. */
   invoiceStatus: InvoiceStatus | null;
   completionPhotos: number;
+  /** A staff member vouched for the work when the invoice's balance was presented. */
+  completionVouched?: boolean;
 }): PayoutBlocker[] {
   const blockers: PayoutBlocker[] = [];
   if (job.invoiceStatus === null || job.invoiceStatus === 'void') blockers.push('no_invoice');
   else if (job.invoiceStatus !== 'paid') blockers.push('balance_unpaid');
-  if (job.completionPhotos < 1) blockers.push('no_completion_photos');
+  if (job.completionPhotos < 1 && !job.completionVouched) blockers.push('no_completion_photos');
   return blockers;
 }
 

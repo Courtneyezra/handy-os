@@ -563,8 +563,10 @@ one is missing.
 
 - `balance-present` stands the person's word in for the completion check: no after photo and no
   sign-offs are asked for, and `invoice.completion_vouched` records who vouched. Its preview names
-  any cards open on Ben's list that would otherwise hold the job. The handyman's payout still needs
-  completion photos, so it is approved by hand.
+  any cards open on Ben's list that would otherwise hold the job. The same word stands in for the
+  completion photos and sign-offs when the handyman's payout is signed off: once the customer has
+  paid the balance, a staff member approves it in the job's Handyman payment section, as for any
+  job.
 - `invoice-line-remove` changes only the invoice: the accepted quote and the handyman's agreed pay
   stay as they were. It is refused once the balance is presented (the customer holds a pay link for
   the whole of it), for the last line, and where what is left would be less than the customer paid.

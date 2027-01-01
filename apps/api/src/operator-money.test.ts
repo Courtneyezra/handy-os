@@ -6,7 +6,8 @@
  * Intent: docs/deploy.md, "The operator program": staff put right, on production, the unpaid jobs the
  * founder approved (balances sent though no handyman confirmed the work finished, a line of work not
  * done taken off, a £25 extra for a second visit added, a deposit refunded, jobs cancelled and
- * carried-over balances voided) without a signed-in desk session or a hand-built script.
+ * carried-over balances voided) without a signed-in desk session or a hand-built script; and the desk
+ * signs off the handyman's pay for a balance presented on a staff member's word once the customer pays.
  */
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -21,7 +22,7 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import { raiseComplaint } from '@handy-os/desk';
-import { addIdentifier, createParty } from '@handy-os/identity';
+import { addIdentifier, createParty, loadPrincipal } from '@handy-os/identity';
 import {
   balanceInvoice,
   completeJob,
@@ -31,10 +32,12 @@ import {
   paidAndNotRefunded,
   pricedLine,
   requestOpeningBalances,
+  setMoneySetting,
   type FakePaymentProvider,
   type PaymentProvider,
 } from '@handy-os/money';
 import { carriedOverInvoice, newJob, pay, REPAIR_LINES, TEST } from '@handy-os/money/testing';
+import { deskJobMoney, signOffFromDesk } from './job-money';
 import {
   OperatorRefusal,
   parseOperatorArgs,
@@ -42,6 +45,7 @@ import {
   type OperatorConfig,
   type OperatorDeps,
 } from './operator-commands';
+import { seedQuoteFixture } from './quote-fixtures';
 
 let t: TestDatabase;
 let seeded: SeededBusinesses;
@@ -333,6 +337,50 @@ describe('balance-present', () => {
     expect(rerun.code).toBe(0);
     expect(outside().messages).toBe(sent);
     expect(await eventsOf(job.invoiceId, 'invoice.balance_presented')).toHaveLength(1);
+  });
+
+  it('lets the desk sign off the handyman’s pay once the customer pays, with no photos or sign-offs', async () => {
+    const fixture = await seedQuoteFixture(t.db, seeded.first, {
+      handyman: seeded.first.parties.contractor,
+      stage: 'accepted',
+    });
+    const invoice = await first(async (scope) => {
+      // The handyman's payment and deduction statement names it, so no payout is approved without it.
+      await setMoneySetting(scope, 'cis.employer_reference', '000/XX00000', TEST);
+      const issued = await issueInvoice(scope, {
+        jobId: fixture.jobId,
+        lines: REPAIR_LINES,
+        paymentOption: 'deposit_then_balance',
+        by: TEST,
+      });
+      await pay(scope, issued.invoiceId, issued.dueOnAcceptancePence, at);
+      return issued;
+    });
+    const presented = await operate([
+      'balance-present',
+      ...business,
+      '--job',
+      fixture.jobId,
+      '--by',
+      admin(),
+      '--confirm',
+    ]);
+    expect(presented.code).toBe(0);
+    const signOff = () =>
+      first(async (scope) => {
+        const principal = await loadPrincipal(scope, admin());
+        return signOffFromDesk(scope, principal!, fixture.jobId, at);
+      });
+    expect((await first((scope) => deskJobMoney(scope, fixture.jobId, at))).blockers).toEqual([
+      'balance_unpaid',
+    ]);
+    await expect(signOff()).rejects.toThrow('payout approval is waiting: balance_unpaid');
+
+    await first((scope) => pay(scope, invoice.invoiceId, invoice.balancePence, at));
+    const signed = await signOff();
+    expect(signed.blockers).toEqual([]);
+    expect(signed.payoutId).toBeTruthy();
+    expect((await jobRow(fixture.jobId))?.stage).toBe('closed');
   });
 
   it('names in its preview the open cards it presents past', async () => {

@@ -1,8 +1,8 @@
 /**
  * The money fixes a staff member makes through the operator program, on their own decision: a balance
- * presented on their word that the work is done, a line taken off an invoice before its balance is
- * presented, a line of agreed work added before it is presented, and a balance carried over from the
- * old app voided.
+ * presented on their word that the work is done, and the handyman paid on that word once the customer
+ * pays; a line taken off an invoice before its balance is presented, a line of agreed work added before
+ * it is presented, and a balance carried over from the old app voided.
  *
  * Intent: packages/money/README.md, "Staff fixes", written for the unpaid jobs the founder approved
  * putting right: seven invoices sent though no handyman confirmed the work finished, one line of work
@@ -31,6 +31,8 @@ import {
   type ProviderStatus,
 } from './index';
 import { accountBalance } from './ledger';
+import { approvePayout } from './payouts';
+import { setMoneySetting } from './settings';
 import { carriedOverInvoice, CARRIED_OVER_PENCE, newJob, pay, TEST } from './test-support';
 import { pricedLine } from './vat';
 
@@ -39,6 +41,8 @@ let seeded: SeededBusinesses;
 beforeAll(async () => {
   t = await createTestDatabase();
   seeded = await seedTestBusinesses(t.db);
+  // The handyman's payment and deduction statement names it, so no payout is approved without it.
+  await first((scope) => setMoneySetting(scope, 'cis.employer_reference', '000/XX00000', TEST));
 });
 afterAll(() => t.close());
 
@@ -105,6 +109,30 @@ describe('presenting a balance on a staff member’s word', () => {
       const vouched = await eventsOf(scope, job.invoiceId, 'invoice.completion_vouched');
       expect(vouched.map((event) => event.actor)).toEqual([admin()]);
     });
+  });
+
+  it('lets the handyman’s payout be approved with no photos once the customer pays the balance', async () => {
+    const job = await first((scope) => depositPaid(scope));
+    await completeJob(t.db, seeded.first, { jobId: job.jobId, by: admin(), vouched: true }, presenting());
+    const signOff = (jobId: string) =>
+      first((scope) =>
+        approvePayout(scope, {
+          jobId,
+          contractorPartyId: seeded.first.parties.contractor,
+          labourPence: 8000,
+          materialsPence: 0,
+          signedOffAt: at,
+          by: admin(),
+        }),
+      );
+    await expect(signOff(job.jobId)).rejects.toMatchObject({ blockers: ['balance_unpaid'] });
+    await first((scope) => pay(scope, job.invoiceId, 15_800 - job.deposit, at));
+    expect((await signOff(job.jobId)).approved).toBe(true);
+
+    // The same job paid in full with nobody's word for the work still waits for its photos.
+    const unvouched = await first((scope) => depositPaid(scope));
+    await first((scope) => pay(scope, unvouched.invoiceId, 15_800 - unvouched.deposit, at));
+    await expect(signOff(unvouched.jobId)).rejects.toMatchObject({ blockers: ['no_completion_photos'] });
   });
 
   it('is refused for anyone but a person, and nothing is presented', async () => {
