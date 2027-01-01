@@ -260,7 +260,7 @@ describe('where a landlord’s confirmed repair stands', () => {
     expect(screen.getByText('You confirmed it. Handy is checking it.')).toBeVisible();
     expect(screen.getByText('Handy is checking it')).toBeVisible();
     expect(screen.queryByText('Done and paid')).toBeNull();
-    expect(screen.queryByRole('link', { name: /Confirm the work|Approve/ })).toBeNull();
+    expect(screen.queryByRole('link', { name: /Confirm the work|Review and approve/ })).toBeNull();
     expect(screen.queryByText(/invoice are kept/)).toBeNull();
   });
 
@@ -335,7 +335,7 @@ describe('the landlord’s frame', () => {
   it('reaches the price page from Approve and signs out from the account menu', async () => {
     const signOut = vi.fn(async () => {});
     renderApp({ session: fakeSignedIn({ signOut }), answers: base, at: '/my-homes' });
-    const approve = await screen.findByRole('link', { name: 'Approve £144' });
+    const approve = await screen.findByRole('link', { name: 'Review and approve £144' });
     expect(approve).toHaveAttribute('href', QUOTE);
     await userEvent.click(screen.getByRole('button', { name: /Priya Example/ }));
     expect(screen.getByRole('link', { name: 'Ask Handy on WhatsApp' })).toHaveAttribute(
@@ -376,7 +376,10 @@ describe('the landlord’s first page', () => {
     const needs = screen.getByRole('region', { name: 'What needs you' });
     expect(needs).toHaveTextContent('Needs your yes');
     expect(needs).toHaveTextContent('Maya can be in Tue 8 Dec, morning');
-    expect(within(needs).getByRole('link', { name: 'Approve £144' })).toHaveAttribute('href', QUOTE);
+    expect(within(needs).getByRole('link', { name: 'Review and approve £144' })).toHaveAttribute(
+      'href',
+      QUOTE,
+    );
     const coming = screen.getByRole('region', { name: 'Coming up' });
     const rows = within(coming).getAllByRole('listitem');
     expect(rows[0]).toHaveTextContent('Wed 9 DecKitchen tap drips');
@@ -397,8 +400,8 @@ describe('the landlord’s first page', () => {
       at: '/my-homes',
     });
     const needs = await screen.findByRole('region', { name: 'What needs you' });
-    expect(within(needs).getByRole('link', { name: 'Approve £144' })).toHaveClass('hs-btn-hy');
-    const next = within(needs).getByRole('link', { name: 'Approve £96' });
+    expect(within(needs).getByRole('link', { name: 'Review and approve £144' })).toHaveClass('hs-btn-hy');
+    const next = within(needs).getByRole('link', { name: 'Review and approve £96' });
     expect(next).toHaveClass('hs-btn-line');
     expect(next).not.toHaveClass('hs-btn-hy');
   });
@@ -428,7 +431,10 @@ describe('a signed-in landlord’s homes', () => {
     renderApp({ answers: base, at: `/my-homes/homes/${HOME}` });
     expect(await screen.findByRole('heading', { level: 1, name: ADDRESS })).toBeVisible();
     const needs = screen.getByRole('region', { name: 'Needs you here' });
-    expect(within(needs).getByRole('link', { name: 'Approve £144' })).toHaveAttribute('href', QUOTE);
+    expect(within(needs).getByRole('link', { name: 'Review and approve £144' })).toHaveAttribute(
+      'href',
+      QUOTE,
+    );
     const repairs = screen.getByRole('region', { name: 'Repairs here' });
     expect(within(repairs).getByRole('heading', { name: 'Kitchen tap drips' })).toBeVisible();
     const papers = screen.getByRole('region', { name: 'Papers' });
@@ -1106,5 +1112,41 @@ describe('the last visit on a landlord’s page', () => {
     const list = await screen.findByRole('list', { name: 'Home visits' });
     expect(within(list).getByText(/Visited/)).toBeInTheDocument();
     expect(within(list).queryByText(/Upkeep/)).not.toBeInTheDocument();
+  });
+});
+
+describe('the limit line on Home and Repairs (HAO-2065 pick 4)', () => {
+  const lineAt = async (at: string, plan: MyPlan | null) => {
+    renderApp({ answers: { ...base, ...(plan ? answer('myPlan', plan) : {}) }, at });
+    return screen.findByRole('heading', { level: 1 });
+  };
+
+  it('reads the saved limits of £150 and £250 and links to Plan', async () => {
+    for (const at of ['/my-homes', '/my-homes/repairs']) {
+      const { unmount } = renderApp({ answers: { ...base, ...answer('myPlan', onPlan) }, at });
+      const line = await screen.findByText(
+        /Repairs up to £150, emergencies up to £250, go ahead without asking you/,
+      );
+      expect(within(line.parentElement!).getByRole('link', { name: 'Change' })).toHaveAttribute(
+        'href',
+        '/my-homes/plan',
+      );
+      unmount();
+    }
+  });
+
+  it('says it asks before every repair when the repair limit is 0', async () => {
+    renderApp({
+      answers: { ...base, ...answer('myPlan', { ...onPlan, spendingLimitPence: 0 }) },
+      at: '/my-homes',
+    });
+    expect(await screen.findByText(/We ask you before every repair/)).toBeVisible();
+    expect(screen.queryByText(/go ahead without asking you/)).toBeNull();
+  });
+
+  it('shows no line to a landlord who is not on the plan', async () => {
+    await lineAt('/my-homes', notJoined);
+    expect(screen.queryByText(/Repairs up to/)).toBeNull();
+    expect(screen.queryByText(/We ask you before every repair/)).toBeNull();
   });
 });

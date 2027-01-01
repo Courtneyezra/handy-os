@@ -843,3 +843,12 @@ a.hs-mine-rowlink:focus-visible {
     transition: none;
   }
 }
+
+.hs-mine-pound {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.hs-mine-pound .hs-field {
+  flex: 1;
+}
