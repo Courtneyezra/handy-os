@@ -1,7 +1,18 @@
+import { z } from 'zod';
 import { DAILY_CAP_GBP, PROJECTED_PENCE } from './run';
 
 // Treat each USD credit as a pound to keep the provider ceiling below the requested GBP cap.
 const providerCapUsd = DAILY_CAP_GBP;
+const cappedKey = z.object({
+  data: z.object({
+    limit: z.number().positive().max(providerCapUsd),
+    limit_reset: z.literal('daily'),
+    limit_remaining: z.number().nonnegative(),
+    include_byok_in_limit: z.literal(true),
+    usage: z.number().nonnegative(),
+    byok_usage: z.number().nonnegative(),
+  }),
+});
 
 export class DemoBudgetRefusal extends Error {}
 
@@ -16,29 +27,12 @@ export function demoSpendMeter(key: string, fetchKey: typeof fetch = fetch): () 
       throw new DemoBudgetRefusal('could not read the OpenRouter key limit');
     });
     if (!response.ok) throw new DemoBudgetRefusal(`OpenRouter key limit check answered ${response.status}`);
-    const body = await response.json().catch(() => null);
-    const {
-      limit,
-      limit_reset: reset,
-      limit_remaining: remaining,
-      include_byok_in_limit: includeByok,
-      usage,
-      byok_usage: byok,
-    } = body?.data ?? {};
-    if (
-      !Number.isFinite(limit) ||
-      limit <= 0 ||
-      limit > providerCapUsd ||
-      reset !== 'daily' ||
-      includeByok !== true ||
-      !Number.isFinite(usage) ||
-      usage < 0 ||
-      !Number.isFinite(byok) ||
-      byok < 0
-    ) {
+    const keyStatus = cappedKey.safeParse(await response.json().catch(() => null));
+    if (!keyStatus.success) {
       throw new DemoBudgetRefusal('OpenRouter needs a daily key limit of $1 or less including BYOK');
     }
-    if (first && (!Number.isFinite(remaining) || remaining * 100 < PROJECTED_PENCE)) {
+    const { limit_remaining: remaining, usage, byok_usage: byok } = keyStatus.data.data;
+    if (first && remaining * 100 < PROJECTED_PENCE) {
       throw new DemoBudgetRefusal('the OpenRouter key has less than one projected demo run left today');
     }
     first = false;

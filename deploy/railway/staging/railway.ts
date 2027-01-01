@@ -24,7 +24,16 @@
  * The Railway CLI evaluates this file with Node alone: it imports `railway/iac` and that one
  * sibling, by its full name.
  */
-import { bucket, defineRailway, github, preserve, project, service, type VariableValue } from 'railway/iac';
+import {
+  bucket,
+  defineRailway,
+  github,
+  preserve,
+  project,
+  ref,
+  service,
+  type VariableValue,
+} from 'railway/iac';
 import { PORTS, RUN, privateUrl, type ServiceName } from '../services.ts';
 
 export const STAGING_ENVIRONMENT = 'staging';
@@ -194,17 +203,17 @@ export default defineRailway((ctx) => {
     deploy: { cronSchedule: '0 7 * * *', numReplicas: 1, restartPolicyType: 'NEVER' },
     env: {
       ...FIXED,
-      DATABASE_URL: api.env.DATABASE_URL,
-      HANDY_PRODUCTION_HOST_MARKER: api.env.HANDY_PRODUCTION_HOST_MARKER,
-      HANDY_STAGING_DATABASE_HOST: api.env.HANDY_STAGING_DATABASE_HOST,
-      HANDY_BUSINESS_ID: api.env.HANDY_BUSINESS_ID,
-      SITE_ADDRESS: api.env.SITE_ADDRESS,
+      DATABASE_URL: ref(api, 'DATABASE_URL'),
+      HANDY_PRODUCTION_HOST_MARKER: ref(api, 'HANDY_PRODUCTION_HOST_MARKER'),
+      HANDY_STAGING_DATABASE_HOST: ref(api, 'HANDY_STAGING_DATABASE_HOST'),
+      HANDY_BUSINESS_ID: ref(api, 'HANDY_BUSINESS_ID'),
+      SITE_ADDRESS: ref(api, 'SITE_ADDRESS'),
       STAGING_DEMO_WEB_HOST: web.env.RAILWAY_PUBLIC_DOMAIN,
-      STRIPE_SECRET_KEY: api.env.STRIPE_SECRET_KEY,
-      CLERK_SECRET_KEY: api.env.CLERK_SECRET_KEY,
-      STAGING_CLERK_CONTRACTOR_SUBJECT: api.env.STAGING_CLERK_CONTRACTOR_SUBJECT,
-      OPENROUTER_API_KEY: worker.env.OPENROUTER_API_KEY,
-      STAGING_DEMO_API_MODEL_KEY: api.env.OPENROUTER_API_KEY,
+      STRIPE_SECRET_KEY: ref(api, 'STRIPE_SECRET_KEY'),
+      CLERK_SECRET_KEY: ref(api, 'CLERK_SECRET_KEY'),
+      STAGING_CLERK_CONTRACTOR_SUBJECT: ref(api, 'STAGING_CLERK_CONTRACTOR_SUBJECT'),
+      OPENROUTER_API_KEY: ref(worker, 'OPENROUTER_API_KEY'),
+      STAGING_DEMO_API_MODEL_KEY: ref(api, 'OPENROUTER_API_KEY'),
       STAGING_DEMO_LOOP: preserve(),
     },
   });
