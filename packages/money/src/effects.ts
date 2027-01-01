@@ -206,6 +206,9 @@ export const refundEffectKey = (request: Pick<RefundRequest, 'idempotencyKey'>) 
 /**
  * Ask the provider to give a job's money back, once for the request's key. Null while it is held with
  * nothing known. `readOnly` and `askAfterInFlight` are the provider's own telling (`confirmHeldRefund`).
+ * `lookFrom` is every payment a lookup reads the refund on, when the one submission may have named
+ * payments the request does not: a refund refused on the payments asked of it may have a part made on
+ * another, and only every part refused ends it.
  */
 export function refundOnce(
   db: Database,
@@ -214,8 +217,9 @@ export function refundOnce(
   request: RefundRequest,
   at: Date,
   by?: Actor,
-  options: { askAfterInFlight?: boolean; readOnly?: boolean } = {},
+  { lookFrom, ...options }: { askAfterInFlight?: boolean; readOnly?: boolean; lookFrom?: string[] } = {},
 ): Promise<ProviderRefund | null> {
+  const looked = lookFrom ? { ...request, paymentReferences: lookFrom } : request;
   return once(db, business, {
     ...options,
     effectKey: refundEffectKey(request),
@@ -225,7 +229,7 @@ export function refundOnce(
     amountPence: request.amountPence,
     provider: payments.name,
     ask: () => payments.refundPayment(request),
-    lookup: payments.findRefund ? () => payments.findRefund!(request) : undefined,
+    lookup: payments.findRefund ? () => payments.findRefund!(looked) : undefined,
     valid: (refund) => refundIsAsked(refund, request.amountPence),
     reply: refundReply,
     rebuild: rebuiltRefund,

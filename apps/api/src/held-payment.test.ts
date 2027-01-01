@@ -83,8 +83,14 @@ let asked: RefundRequest[];
 let looked: RefundRequest[];
 /** While set, the provider answers every refund as pending, as one it has not settled yet. */
 let refundsPending: boolean;
-/** While set, the provider does not answer which payments a refund drew on. */
-let drawsUnknown: boolean;
+/** How the provider answers which refunds drew on a payment: as it holds them, not at all, or without its charge. */
+let drawsRead: 'answers' | 'does not answer' | 'cannot find the charge';
+/**
+ * While set, the refund under its key is split across these payments, each part made or refused, and
+ * the provider answers a lookup from the parts on the payments it is asked about, as Stripe does: every
+ * part refused is a refusal, and a refund made only in part is nothing yet.
+ */
+let split: Map<string, 'made' | 'refused'> | null;
 /**
  * While set, a refund is asked from these payments whatever its request recorded, as a release from
  * before requests kept their payments asks from every payment the job holds.
@@ -128,7 +134,8 @@ beforeEach(async () => {
   asked = [];
   looked = [];
   refundsPending = false;
-  drawsUnknown = false;
+  drawsRead = 'answers';
+  split = null;
   askedFrom = null;
   telling = null;
   const asPending = <T extends { status: string; succeededAt: Date | null }>(refund: T): T =>
@@ -154,11 +161,23 @@ beforeEach(async () => {
     },
     findRefund: async (request) => {
       looked.push(request);
+      if (split) {
+        const parts = (request.paymentReferences ?? []).flatMap((reference) => split!.get(reference) ?? []);
+        if (!parts.length || parts.includes('made')) return null;
+        return {
+          reference: 'fake_re_refused',
+          amountPence: request.amountPence,
+          status: 'failed',
+          failure: 'insufficient_funds',
+          succeededAt: null,
+        };
+      }
       const refund = await fake.findRefund!(request);
       return refund && asPending(refund);
     },
     refundDrewOn: async (request) => {
-      if (drawsUnknown) throw new Error('the provider did not answer');
+      if (drawsRead === 'does not answer') throw new Error('the provider did not answer');
+      if (drawsRead === 'cannot find the charge') return null;
       return fake.refundDrewOn!(request);
     },
     readWebhook: (delivery) => {
@@ -492,10 +511,9 @@ describe('a refund of one held payment, which Ben signs', () => {
     expect(await holds(jobId, 'unallocated_receipts')).toBe(0);
   });
 
-  // The review of HAO-1848 and rule H14: a retry of a refund left pending asks after it from the
-  // payments it was first asked from, and the provider says it drew on the booking payment alone, so the
-  // held payment is still held once the card holding it back has closed: Refund gives it back, and Keep
-  // it held brings its card back.
+  // The review of HAO-1848 and rule H14: a refund left pending was asked from the booking payment alone,
+  // and the provider says it drew on that payment alone, so the held payment is still held once the card
+  // holding it back has closed: Refund gives it back, and Keep it held brings its card back.
   it.each([
     ['Refund', 'refunded', 'refunded'],
     ['Keep it held', 'declined', 'held'],
@@ -508,10 +526,10 @@ describe('a refund of one held payment, which Ben signs', () => {
     expect(await (await resolve(card.id, 'declined')).json()).toMatchObject({ heldPayment: 'held' });
     refundsPending = false;
     expect((await resolve('refund:asked', 'refunded')).status).toBe(200);
-    // The same attempt read back under its key, from the booking payment alone, as it was asked.
+    // Asked from the booking payment alone, and read back under its key on every payment of the job.
     const request = expect.objectContaining({ amountPence: 1500, paymentReferences: [second] });
     expect(asked).toEqual([request]);
-    expect(looked).toEqual([asked[0]]);
+    expect(looked).toEqual([{ ...asked[0], paymentReferences: [second, first] }]);
     const later = await matched(jobId, first, 'later');
 
     const pressed = await resolve(later.id, resolution);
@@ -573,53 +591,75 @@ describe('a refund of one held payment, which Ben signs', () => {
     },
   );
 
-  // The review of HAO-1848: when the provider cannot say which payments a retried refund drew on, the
-  // payments its request recorded do not settle it, and an older request recorded none. Once the card
-  // holding the held payment back has closed, nothing rules out that the refund drew on it.
+  // The review of HAO-1848, on rolling back: an older release sent a refund from more payments than its
+  // request recorded, and the provider made the part on the held payment but refused the part on the
+  // booking payment, so the refund is still in progress. A retry reads it on every paid payment of the
+  // job: it is never taken as refused, and no new key asks for the money again.
+  it('never takes a split refund still in progress as refused, nor asks for it again', async () => {
+    const { jobId, first, second } = await paidTwice();
+    const card = await matched(jobId, first);
+    await askedFor(jobId, 1500);
+    const askedId = await idOf('refund:asked');
+    await inside((scope) =>
+      prepareRefundAttempt(scope, {
+        key: 'refund:asked',
+        id: askedId,
+        reason: 'customer_request',
+        by: TEST,
+        at: clock,
+        amountPence: 1500,
+        paymentReferences: [second],
+      }),
+    );
+    expect(await (await resolve(card.id, 'declined')).json()).toMatchObject({ heldPayment: 'held' });
+    askedFrom = [second, first];
+    refundsPending = true;
+    expect((await resolve('refund:asked', 'refunded')).status).toBe(502);
+    askedFrom = null;
+    refundsPending = false;
+    split = new Map([
+      [first, 'made'],
+      [second, 'refused'],
+    ]);
+
+    expect((await resolve('refund:asked', 'refunded')).status).toBe(502);
+    expect((await resolve('refund:asked', 'refunded')).status).toBe(502);
+
+    expect(asked).toEqual([
+      expect.objectContaining({ amountPence: 1500, paymentReferences: [second, first] }),
+    ]);
+    expect(looked).toEqual([
+      { ...asked[0], paymentReferences: [second, first] },
+      { ...asked[0], paymentReferences: [second, first] },
+    ]);
+    expect(await refunds(jobId)).toEqual([expect.objectContaining({ id: 'refund:asked' })]);
+  });
+
+  // The review of HAO-1848: a refund Ben chose went back while the held payment's card held it off that
+  // payment, and the provider cannot say what that refund drew on, either not answering or not finding the
+  // held payment's charge. That is unknown, never unspent: nothing is asked for the held payment, it
+  // stays held, and its money card comes back to Ben.
   it.each([
-    ['Refund', 'its payments recorded', 'refunded'],
-    ['Keep it held', 'its payments recorded', 'declined'],
-    ['Refund', 'asked before payments were kept', 'refunded'],
-    ['Keep it held', 'asked before payments were kept', 'declined'],
-  ])(
-    'asks nothing and brings back no card when the provider cannot say what a retried refund drew on: %s, %s',
-    async (_, recorded, resolution) => {
-      const { jobId, first, second } = await paidTwice();
+    ['Refund', 'does not answer', 'refunded'],
+    ['Keep it held', 'does not answer', 'declined'],
+    ['Refund', 'cannot find the charge', 'refunded'],
+    ['Keep it held', 'cannot find the charge', 'declined'],
+  ] as const)(
+    'keeps a payment held and brings its card back when the provider cannot say what a refund drew on: %s, the provider %s',
+    async (_, read, resolution) => {
+      const { jobId, first, second, heldPence } = await paidTwice();
       const card = await matched(jobId, first);
       await askedFor(jobId, 1500);
-      const older = recorded === 'asked before payments were kept';
-      if (older) {
-        const askedId = await idOf('refund:asked');
-        // The attempt as the desk recorded one before it kept its payments.
-        await inside((scope) =>
-          prepareRefundAttempt(scope, {
-            key: 'refund:asked',
-            id: askedId,
-            reason: 'customer_request',
-            by: TEST,
-            at: clock,
-            amountPence: 1500,
-          }),
-        );
-      }
-      drawsUnknown = true;
-      refundsPending = true;
-      expect((await resolve('refund:asked', 'refunded')).status).toBe(502);
-      expect(await (await resolve(card.id, 'declined')).json()).toMatchObject({ heldPayment: 'held' });
-      refundsPending = false;
       expect((await resolve('refund:asked', 'refunded')).status).toBe(200);
+      drawsRead = read;
+
+      const pressed = await resolve(card.id, resolution);
+
+      expect(await pressed.json()).toMatchObject({ outcome: 'resolved', heldPayment: 'held' });
       expect(asked).toEqual([expect.objectContaining({ amountPence: 1500, paymentReferences: [second] })]);
-      // The retry asks after it from the payments recorded, or, with none, from those the job holds now.
-      expect(looked).toEqual([older ? { ...asked[0], paymentReferences: [second, first] } : asked[0]]);
-      const later = await matched(jobId, first, 'later');
-
-      const pressed = await resolve(later.id, resolution);
-
-      expect(await pressed.json()).toMatchObject({ outcome: 'resolved', heldPayment: 'gone' });
-      expect(asked).toHaveLength(1);
-      expect(looked).toHaveLength(1);
+      expect(await holds(jobId, 'unallocated_receipts')).toBe(heldPence);
+      expect(await placing(jobId)).toEqual([expect.objectContaining({ amountPence: heldPence })]);
       expect(await refunds(jobId)).toEqual([]);
-      expect(await placing(jobId)).toEqual([]);
     },
   );
 

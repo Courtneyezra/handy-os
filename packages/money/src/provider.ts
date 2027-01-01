@@ -117,14 +117,14 @@ export interface RefundRequest {
   jobId: string;
 }
 
-/** A refund the provider was asked for under its key, read on some of the job's payments. */
+/** Refunds asked of the provider under their keys, read on one of the job's payments. */
 export interface RefundDrawRequest {
   businessId: string;
   jobId: string;
-  /** The key the refund was asked under: its `RefundRequest.idempotencyKey`. */
-  idempotencyKey: string;
-  /** The payments to read it on, by the references the job recorded them under. */
-  paymentReferences: string[];
+  /** The payment to read them on, by the reference the job recorded it under. */
+  paymentReference: string;
+  /** The keys the refunds were asked under: each a `RefundRequest.idempotencyKey`. */
+  idempotencyKeys: string[];
 }
 
 export interface ProviderRefund {
@@ -312,11 +312,13 @@ export interface PaymentProvider {
    */
   findRefund?(request: RefundRequest): Promise<ProviderRefund | null>;
   /**
-   * Which of these payments the refund held under this key drew on, read only: each it took a part of
-   * that refund from that the provider has not refused. This is what the provider was actually asked
-   * for and gave from, whatever the desk recorded of the request. A provider without it cannot say.
+   * Which of these keys hold a refund that drew on this payment, read only, in one read of its charge:
+   * each with a part taken from it that the provider has not refused. This is what the provider was
+   * actually asked for and gave from, whatever the desk recorded of the request. Null when the provider
+   * cannot find the payment's paid charge, which says nothing of what was taken from it. A provider
+   * without it cannot say.
    */
-  refundDrewOn?(request: RefundDrawRequest): Promise<string[]>;
+  refundDrewOn?(request: RefundDrawRequest): Promise<string[] | null>;
   /** Send a handyman his payout. */
   sendPayout(request: TransferRequest): Promise<ProviderTransfer>;
   getPayout(reference: string): Promise<ProviderTransfer | null>;
@@ -776,8 +778,10 @@ export function createFakePaymentProvider(
         : { ...refunds.get(seen)! };
     },
     async refundDrewOn(request) {
-      const drawn = drawnBy.get(refundEffectKey(request)) ?? [];
-      return request.paymentReferences.filter((reference) => drawn.includes(reference));
+      if (payments.get(request.paymentReference)?.status !== 'succeeded') return null;
+      return request.idempotencyKeys.filter((idempotencyKey) =>
+        drawnBy.get(refundEffectKey({ idempotencyKey }))?.includes(request.paymentReference),
+      );
     },
     async refundPayment(request) {
       created.push({ kind: 'refund', effectKey: refundEffectKey(request) });

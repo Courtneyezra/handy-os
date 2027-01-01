@@ -662,9 +662,10 @@ describe('Stripe provider (no network)', () => {
         { id: 'ch_a', paid: true, currency: 'gbp', amount: 8000, amount_refunded: 0 },
         { id: 'ch_b', paid: true, currency: 'gbp', amount: 4000, amount_refunded: 0 },
       ];
+      // `cs_gone` is a payment whose session Stripe holds without a paid charge.
       retrieve.mockImplementation(async (id: string) => ({
         ...session,
-        payment_intent: { latest_charge: charges[id === 'cs_a' ? 0 : 1] },
+        payment_intent: id === 'cs_gone' ? null : { latest_charge: charges[id === 'cs_a' ? 0 : 1] },
       }));
       const metadata: Stripe.Metadata = { attempt: 'attempt-read' };
       const refunds = made.map(
@@ -677,14 +678,15 @@ describe('Stripe provider (no network)', () => {
             failure_reason: refund.status === 'failed' ? 'insufficient_funds' : null,
           }) as Stripe.Refund,
       );
-      sdk.refunds.list = vi.fn().mockImplementation(({ charge }: { charge: string }) => ({
+      const list = vi.fn().mockImplementation(({ charge }: { charge: string }) => ({
         async *[Symbol.asyncIterator]() {
           yield* refunds.filter((refund) => refund.charge === charge);
         },
       }));
+      sdk.refunds.list = list;
       const create = vi.fn();
       sdk.refunds.create = create;
-      return { provider, create };
+      return { provider, create, list };
     };
     const asked = {
       idempotencyKey: 'attempt-read',
@@ -743,22 +745,43 @@ describe('Stripe provider (no network)', () => {
     });
 
     // Intent: HAO-1848's review, on rolling back. Whether a refund spent a held payment is read from
-    // what Stripe holds under the refund's key on that payment's charge, not from what the request
-    // recorded: a part not yet settled drew on its charge, and a part refused did not.
-    it('names the payments a refund under the key drew on, and never refunds', async () => {
-      const { provider, create } = split([
+    // what Stripe holds on that payment's charge, in one read of it for every key: a part not yet
+    // settled drew on it, and a part refused did not.
+    it('names the keys whose refund drew on a payment, in one read of its charge, and never refunds', async () => {
+      const { provider, create, list } = split([
         { charge: 'ch_a', amount: 8000, status: 'pending' },
         { charge: 'ch_b', amount: 2000, status: 'failed' },
       ]);
-      const read = { businessId: asked.businessId, jobId: asked.jobId, idempotencyKey: asked.idempotencyKey };
-      expect(await provider.refundDrewOn!({ ...read, paymentReferences: ['cs_a', 'cs_b'] })).toEqual([
-        'cs_a',
+      const read = {
+        businessId: asked.businessId,
+        jobId: asked.jobId,
+        idempotencyKeys: [asked.idempotencyKey, 'another'],
+      };
+      expect(await provider.refundDrewOn!({ ...read, paymentReference: 'cs_a' })).toEqual([
+        asked.idempotencyKey,
       ]);
-      expect(await provider.refundDrewOn!({ ...read, paymentReferences: ['cs_b'] })).toEqual([]);
-      expect(
-        await provider.refundDrewOn!({ ...read, idempotencyKey: 'another', paymentReferences: ['cs_a'] }),
-      ).toEqual([]);
+      expect(list).toHaveBeenCalledTimes(1);
+      expect(await provider.refundDrewOn!({ ...read, paymentReference: 'cs_b' })).toEqual([]);
       expect(create).not.toHaveBeenCalled();
+    });
+
+    // Intent: HAO-1848's review. A payment whose paid charge Stripe cannot find says nothing of what was
+    // taken from it: it is unknown, never unspent, and a refund with a part that may sit there is not
+    // refused though every part found was.
+    it('says nothing of a payment whose charge it cannot find', async () => {
+      const { provider } = split([{ charge: 'ch_b', amount: 2000, status: 'failed' }]);
+      expect(
+        await provider.refundDrewOn!({
+          businessId: asked.businessId,
+          jobId: asked.jobId,
+          idempotencyKeys: [asked.idempotencyKey],
+          paymentReference: 'cs_gone',
+        }),
+      ).toBeNull();
+      expect(await provider.findRefund!({ ...asked, paymentReferences: ['cs_gone', 'cs_b'] })).toBeNull();
+      expect(await provider.findRefund!({ ...asked, paymentReferences: ['cs_b'] })).toMatchObject({
+        status: 'failed',
+      });
     });
 
     it('finds a saved card’s charge by what it was for, and never charges', async () => {

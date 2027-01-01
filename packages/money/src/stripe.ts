@@ -408,15 +408,33 @@ export function createStripePaymentProvider(options: {
     return charge && charge.paid && charge.currency === 'gbp' ? charge : null;
   };
 
-  /** The paid charges of this job that a refund request draws on: reads only. */
-  const refundCharges = async (request: RefundRequest) => {
+  /**
+   * Every refund on one of this job's payments, in one paginated read of its paid charge: reads only.
+   * Null when its paid charge cannot be found, which says nothing of what was taken from it.
+   */
+  const refundsOn = async (reference: string, job: { businessId: string; jobId: string }) => {
+    const charge = await paidCharge(reference, job);
+    if (!charge) return null;
+    const found: Stripe.Refund[] = [];
+    for await (const refund of stripe.refunds.list({ charge: charge.id, limit: 100 })) found.push(refund);
+    return found;
+  };
+
+  /** The job a refund request is scoped to, once it names its business, ledger key and payments. */
+  const refundScope = (request: RefundRequest) => {
     if (!request.businessId || !request.ledgerKey || !request.paymentReferences?.length)
       throw new Error('Stripe refund requires scoped payment references');
     assertBusiness(request.businessId);
     if (request.currency !== 'GBP') throw new Error('Stripe refunds require GBP');
+    return { businessId: request.businessId, jobId: request.jobId, references: request.paymentReferences };
+  };
+
+  /** The paid charges of this job that a refund request draws on: reads only. */
+  const refundCharges = async (request: RefundRequest) => {
+    const job = refundScope(request);
     const charges: Stripe.Charge[] = [];
-    for (const reference of [...new Set(request.paymentReferences)].sort()) {
-      const charge = await paidCharge(reference, { businessId: request.businessId, jobId: request.jobId });
+    for (const reference of [...new Set(job.references)].sort()) {
+      const charge = await paidCharge(reference, job);
       if (charge) charges.push(charge);
     }
     return charges;
@@ -877,11 +895,14 @@ export function createStripePaymentProvider(options: {
       };
     },
     async findRefund(request) {
-      const charges = await refundCharges(request);
-      const under = await refundsUnder(
-        charges.map((charge) => charge.id),
-        request.idempotencyKey,
-      );
+      const job = refundScope(request);
+      const under: Stripe.Refund[] = [];
+      for (const reference of [...new Set(job.references)].sort()) {
+        const refunds = await refundsOn(reference, job);
+        // A part under the key may sit on a charge it cannot read: nothing is known of the refund yet.
+        if (!refunds) return null;
+        under.push(...refunds.filter((refund) => refund.metadata?.attempt === request.idempotencyKey));
+      }
       const made = under.filter((refund) => !gone(refund));
       // Every part refused is a refusal: nothing went back, and a new try is a new key.
       if (!made.length && under.length)
@@ -911,14 +932,11 @@ export function createStripePaymentProvider(options: {
     },
     async refundDrewOn(request) {
       assertBusiness(request.businessId);
-      const drew: string[] = [];
-      for (const reference of [...new Set(request.paymentReferences)]) {
-        const charge = await paidCharge(reference, request);
-        if (!charge) continue;
-        const under = await refundsUnder([charge.id], request.idempotencyKey);
-        if (under.some((refund) => !gone(refund))) drew.push(reference);
-      }
-      return drew;
+      const refunds = await refundsOn(request.paymentReference, request);
+      if (!refunds) return null;
+      return request.idempotencyKeys.filter((key) =>
+        refunds.some((refund) => refund.metadata?.attempt === key && !gone(refund)),
+      );
     },
     // Contractor payouts require a separate approved Connect onboarding lane.
     async sendPayout() {

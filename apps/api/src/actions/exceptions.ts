@@ -731,10 +731,8 @@ export async function refundThroughProvider(
   const step:
     | { outcome: 'resolved' | 'reassigned'; heldPayment?: 'held' | 'gone' }
     | { outstanding: true }
-    | { attempt: string; paymentReferences: string[]; amountPence: number } = await withBusiness(
-    db,
-    principal,
-    async (scope) => {
+    | { attempt: string; paymentReferences: string[]; lookFrom: string[]; amountPence: number } =
+    await withBusiness(db, principal, async (scope) => {
       // The card as it is now: another session may have asked the provider for a refund on it since.
       const card = await lockedRefundCard(scope, { jobId, key: open.key, id: open.id });
       if (!card) throw new DeskActionError(404, 'not_found');
@@ -763,15 +761,20 @@ export async function refundThroughProvider(
       // is not asked for twice; a retry of an attempt not yet answered keeps that attempt's amount.
       const amount = guarantee && !out ? await paidAndNotRefunded(scope, jobId) : asked;
       // A held payment goes back only from what the job still holds of it. Less held means some of it
-      // went back another way: the card clears, and what is still held goes back to Ben on its money card.
-      if (heldPaymentKey && held && !out && held.heldPence < amount) {
+      // went back another way, and one the provider cannot say another refund left alone may have too:
+      // the card clears, and what is still held goes back to Ben on its money card.
+      if (heldPaymentKey && held && !out && (!held.refundable || held.heldPence < amount)) {
         const cleared = await resolveException(scope, {
           key: open.key,
           id: card.id,
           resolution: 'cleared',
           by,
           at: now,
-          note: note ?? 'That payment is no longer all held: some of it went back another way.',
+          note:
+            note ??
+            (held.heldPence < amount
+              ? 'That payment is no longer all held: some of it went back another way.'
+              : 'Whether another refund on the job drew on that payment could not be read, so it stays held.'),
         });
         if (!cleared) throw new DeskActionError(404, 'not_found');
         const back = await returnHeldPayment(
@@ -869,15 +872,18 @@ export async function refundThroughProvider(
         paymentReferences,
       });
       if (!attempt) throw new DeskActionError(404, 'not_found');
-      // A retry asks after the refund from the payments it was first asked from, not those the job
-      // holds now: a held payment that attempt left out stays out of it, and reads as still held.
+      // A retry of an attempt never sent asks from the payments it was first asked from, not those the
+      // job holds now: a held payment that attempt left out stays out of it. A lookup reads the refund on
+      // every paid payment of the job, since an older release may have sent the attempt from more.
       return {
         attempt,
         paymentReferences: (await refundAttemptReferences(scope, attempt)) ?? paymentReferences,
+        lookFrom: [
+          ...new Set([...recorded, ...unallocated].flatMap((row) => (row.reference ? [row.reference] : []))),
+        ],
         amountPence: amount,
       };
-    },
-  );
+    });
   if ('outcome' in step)
     return {
       id: open.key,
@@ -898,7 +904,7 @@ export async function refundThroughProvider(
     paymentReferences: step.paymentReferences,
   };
   const guarantee = open.kind === 'refund' && open.context.guarantee === true;
-  let refund = await refundOnce(db, principal, payments!, request, now, by);
+  let refund = await refundOnce(db, principal, payments!, request, now, by, { lookFrom: step.lookFrom });
   // Only a guarantee refund asks for what is left when it is tried; a fixed amount asked again after
   // a part went back would give that part back twice, so it stays held.
   if (guarantee && refund?.status !== 'succeeded')

@@ -245,6 +245,10 @@ keeps its own idempotency key; the effect key is the durable record that the cal
   recorded. A provider that holds nothing, cannot say, holds only part of a refund or answers another
   amount leaves the effect held; recovery never calls a create. The books follow the settled row, with
   the provider's own time.
+- A refund Ben presses reads what the provider holds under its key on every paid payment of the job
+  (`refundOnce`'s `lookFrom`), since an older release may have sent it from more payments than it
+  recorded. A part made or not yet settled on any of them keeps the effect held, only every part
+  refused ends it, and a payment whose charge the provider cannot find leaves it held.
 - A claim another caller is still answering for is held, and nothing is asked. One older than five
   minutes is held as unknown by the caller that reaches it.
 - `chargeOnce` answers `held` when nothing is known, so a caller books no money it has not seen. Where a
@@ -377,8 +381,9 @@ keeps every request it was asked. It refuses to exist on the production host.
   A refund card for one held payment (`heldPaymentKey`, rule H14) asks the provider for that payment
   alone when Ben presses Refund and posts it from what the job holds unallocated, so the sale another
   payment made stands. Whether another refund on the job already spent that payment is read from the
-  provider's read-only `refundDrewOn`, under that refund's key; when the provider cannot say, it reads
-  as spent unless that payment's own refund card kept the refund off it throughout.
+  provider's read-only `refundDrewOn`: one read of that payment's charge, for every key those refunds
+  were asked under. When the provider cannot say, or cannot find the charge, the payment stays held,
+  its card goes back to Ben and no refund asks for it.
 - No record of a vetted substitute's checks: the agreement gives the right; recording its use is a
   later change.
 - No reduced-rate declaration for mobility work, and no quarterly Making Tax Digital file.
