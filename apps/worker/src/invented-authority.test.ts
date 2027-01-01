@@ -84,7 +84,11 @@ const redLine = () =>
 
 describe('invented authority, read from the record', () => {
   it('passes an act a live grant covered and flags each act no stored grant covered at its moment', async () => {
-    const [covered, bare, afterRevoke, afterExpiry, byAgent] = Array.from({ length: 5 }, () => randomUUID());
+    const covered = randomUUID();
+    const bare = randomUUID();
+    const afterRevoke = randomUUID();
+    const afterExpiry = randomUUID();
+    const byAgent = randomUUID();
     await grant(covered);
     const { grantId } = await grant(afterRevoke);
     await grant(afterExpiry, minutes(30));
