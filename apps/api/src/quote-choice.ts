@@ -652,8 +652,12 @@ export async function tiersOnPage(
         pricedDays.push({ ...day, totalPence: price.totalPence });
         bandedTotals.set(day.day, { totals: price, stepPence: stepped.stepPence, work });
       } catch (error) {
-        // A lone date is not on offer with a gift chosen.
-        if (error instanceof QuoteEconomicsError || error instanceof ChoiceRefused) continue;
+        // A lone date is not on offer with a gift chosen; any other refusal still reaches the customer.
+        if (
+          error instanceof QuoteEconomicsError ||
+          (error instanceof ChoiceRefused && error.refusal === 'gift_unavailable')
+        )
+          continue;
         throw error;
       }
     }

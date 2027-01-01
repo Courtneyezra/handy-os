@@ -877,6 +877,8 @@ describe("Pick a Day's route bands", () => {
     gift?: boolean;
     /** Publish a £0 band for a day he has no work on, so a lone date adds nothing to show. */
     freeNewDay?: boolean;
+    /** Three lines, the default; false drafts the two-line quote. */
+    threeLines?: boolean;
     pick: number;
   }) {
     const flexBefore = await withBusiness(t.db, business, (scope) => loadFlexConfig(scope));
@@ -910,7 +912,7 @@ describe("Pick a Day's route bands", () => {
       const customer = opts.gift ? await seedFixtureCustomer(t.db, business) : undefined;
       const fixture = await seedQuoteFixture(t.db, business, {
         handyman,
-        threeLines: true,
+        threeLines: opts.threeLines ?? true,
         ...(customer ? { customer } : {}),
         choice: { explanation: 'Three small jobs', now: NOW },
       });
@@ -962,6 +964,19 @@ describe("Pick a Day's route bands", () => {
         const priced = await post(routes, path('price', fixture.token), priceBody(day));
         const checkout = await post(routes, path('checkout', fixture.token), body(day));
         const otherPriced = other && (await post(routes, path('price', fixture.token), priceBody(other)));
+        const sibling = other && (await post(routes, path('checkout', fixture.token), body(other)));
+        if (sibling) {
+          expect(sibling.status).toBe(200);
+          await pay(QuoteCheckoutStarted.parse(await sibling.json()).payUrl);
+        }
+        const giftsBooked = sibling
+          ? (
+              await t.admin<{ sku: string }>(
+                "select welcome_gift ->> 'skuId' as sku from checkouts where job_id = $1 and welcome_gift is not null",
+                [fixture.jobId],
+              )
+            ).map((row) => row.sku)
+          : [];
         return {
           priced: [priced.status, await priced.json()],
           checkout: [checkout.status, await checkout.json()],
@@ -972,6 +987,8 @@ describe("Pick a Day's route bands", () => {
             : [],
           lone: day.day,
           other: other?.day,
+          giftId,
+          giftsBooked,
         };
       }
       const shown = await price(fixture.token, { tier: 'pick_a_day', day: day.day });
@@ -1008,21 +1025,25 @@ describe("Pick a Day's route bands", () => {
   // neutral price, the settled choice records the lift, and his live agreed pay is the floor.
   it('books a lone day with its lift through checkout, and pays him the floor', async () => {
     const { shown, version, pays, invoiceGross } = await bookedWithLoneCharge({
-      floorPence: 15_000,
+      floorPence: 7_500,
+      threeLines: false,
       days: [{ jobsThatDay: 0, addedDriveMinutes: 14 }],
       pick: 0,
     });
     expect(invoiceGross).toBe(shown.totalPence);
+    // £33 of labour plus the £50.40 band, £8.40 of it VAT, is £75: the £20 day band lifted by £30.40.
+    expect(shown.dateTiers!.find((tier) => tier.tier === 'pick_a_day')!.routeBandPence).toBe(5040);
     const chosen = dateRouteChosenOf(version.pricing)!;
-    expect(chosen.lonePence).toBeGreaterThan(0);
+    expect(chosen).toMatchObject({ band: 'new_day', bandPence: 5040, vatPence: 840, lonePence: 3040 });
     const work = workPayOfVersion(version)!;
-    expect(work.labourPence + dateRoutePayPence(version.pricing) + work.giftPence).toBe(15_000);
-    expect(pays.agreedPayPence).toBe(15_000);
+    expect(work.labourPence).toBe(3300);
+    expect(work.labourPence + dateRoutePayPence(version.pricing) + work.giftPence).toBe(7_500);
+    expect(pays.agreedPayPence).toBe(7_500);
     const [recorded] = await t.admin<{ lone: number }>(
       "select (payload ->> 'lonePence')::int as lone from events where type = 'quote.date_route_chosen' and subject_id = $1 and (payload ->> 'lonePence') is not null",
       [version.id],
     );
-    expect(recorded!.lone).toBe(chosen.lonePence);
+    expect(recorded!.lone).toBe(3040);
   });
 
   // Intent: the captain's choice on HAO-1911, "No gift on lone dates": a lone Pick a Day date is neither offered nor
@@ -1047,6 +1068,8 @@ describe("Pick a Day's route bands", () => {
       expect(out.priced).toEqual([409, { error: 'gift_unavailable' }]);
       expect(out.checkout).toEqual([409, { error: 'gift_unavailable' }]);
       expect(out.calendar.map((d) => d.day)).toEqual([out.other]);
+      // The worked sibling takes the gift through to a paid checkout that carries it.
+      expect(out.giftsBooked).toEqual([out.giftId]);
     },
   );
 
@@ -1087,6 +1110,9 @@ describe("Pick a Day's route bands", () => {
       const priceText = await (
         await post(routes, path('price', fixture.token), { tier: 'pick_a_day', day: day.day })
       ).text();
+      const picksText = await (await routes(new Request(`${API}${path('picks', fixture.token)}`))).text();
+      for (const secret of ['lonePence', 'loneDate', 'loneVisit', 'payPence', 'floorPence', '"band"'])
+        expect(picksText, `picks ${secret}`).not.toContain(secret);
       for (const text of [viewText, priceText]) {
         for (const secret of ['lonePence', 'loneDate', 'loneVisit', 'payPence', 'floorPence'])
           expect(text, secret).not.toContain(secret);
@@ -2261,6 +2287,7 @@ it('holds the reviewer partial-scope example: two £30 lines pass but one cannot
 
 it('refuses a retained small scope whose structural fees would inflate its date envelope', async () => {
   const fixture = await quoted();
+  const view = await page(fixture.token);
   await withBusiness(t.db, business, async (scope) => {
     const stored = (await loadQuoteVersion(scope, fixture.versionId))!;
     const [large, small] = stored.lines;
@@ -2364,6 +2391,30 @@ it('refuses a retained small scope whose structural fees would inflate its date 
         day: '2026-11-07',
       }),
     ).rejects.toThrow('combined envelope');
+    // Intent: HAO-1911 Part 1, no change to ordinary pricing: a calendar over a date that needs a requote still
+    // answers with the requote refusal, and only a gift refusal drops a date from it.
+    const offered = past(view.dates)[1]!;
+    const onCalendar = {
+      ...version,
+      flexOptions: {
+        ...version.flexOptions,
+        tiers: version.flexOptions.tiers.map((tier) => ({
+          ...tier,
+          days: tier.days.map((day) => ({ ...day, date: offered.day })),
+        })),
+      },
+    };
+    await expect(
+      tiersOnPage(
+        scope,
+        recordedQuoteChoices,
+        onCalendar,
+        [small!.lineKey],
+        past(view.dates),
+        '2026-10-07',
+        paymentTermsOf(30, 3),
+      ),
+    ).rejects.toMatchObject({ refusal: 'scope_requote_needed' });
     const base = await recordedQuoteChoices.charge(scope, version, {
       accepted: [small!.lineKey],
       tier: null,
