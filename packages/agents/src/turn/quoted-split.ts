@@ -54,7 +54,7 @@ const SENT_RULE_TO = 'read the link with read_quote.';
  */
 const ANSWER_HEAD = 'Answer what they said first. ';
 const PRE_QUOTE_CUTS: readonly (readonly [from: string, to: string])[] = [
-
+  ['Before their quote, when they ask which of two ways', 'so they can pick one there. '],
   [
     'Who supplies a material that depends on our price',
     'never ask who supplies again unless they raise it. ',
