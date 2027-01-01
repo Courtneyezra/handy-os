@@ -634,6 +634,22 @@ it.each([
   },
 );
 
+// A refusal of reminders stands only on words naming a reminder: on any other words it is a stop the
+// model cut down, asked about once as an unsure stop (ruling 277), and no opt-out is written.
+it.each([0.98, 0.6])(
+  'writes no opt-out for "Opt me out please" read as a refusal of reminders at %s, and asks about it as an unsure stop',
+  async (confidence) => {
+    const source = await inbound('whatsapp', 'Opt me out please');
+    await run(readsRefusal(confidence), { caseRouter: true });
+    expect(await consents(source.partyId)).toEqual([]);
+    await withBusiness(db.db, business, async (scope) => {
+      const read = await communicationOf(scope, source.turnId);
+      expect(read).toMatchObject({ verdict: { kind: 'all_contact' }, blocked: false, unsure: true });
+      expect(read!.verdict!.confidence).toBeLessThan(0.9);
+    });
+  },
+);
+
 // HAO-1956 engineering call: a refusal put as a question, or beside anything else, is read by the model
 // like any other message, and nothing is written that the reading did not find: read as none here.
 const readByModel = (client: FakeModelClient, words: string) =>

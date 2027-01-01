@@ -135,7 +135,8 @@ stage has no nudge.
   REMINDERS" included, is read like any other. A reading of a refusal (`marketing_only`), sure or
   unsure, records a marketing-only opt-out marked `reminder.refused` (`recordClassifiedOptOut`), with
   no fixed line to confirm it; a stop, an erasure or a no-calls request beside it is read as that
-  instead. The reading is held to a labelled set of its own, `tools/v1/reminder-refusal-fixtures.json`
+  instead. It stands only on words that name a reminder: on any other words it is asked about once
+  as an unsure stop (`withPreferenceEvidence`). The reading is held to a labelled set of its own, `tools/v1/reminder-refusal-fixtures.json`
   (`pnpm exec tsx tools/v1/communication-eval.ts --live --reminders`): no refusal, stop or no-calls
   request is read as anything that lets the send go, 95% of the messages that ask something and of those
   that ask nothing are read as labelled, and no message that asks nothing is recorded as a stop or a
