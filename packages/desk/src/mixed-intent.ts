@@ -83,7 +83,7 @@ export interface MixedPlan {
   replyKey: string;
 }
 
-const KIND_OF_TOPIC: Partial<Record<TopicKind, CaseKind>> = {
+const KIND_OF_TOPIC: Partial<Record<TopicKind, Exclude<CaseKind, 'done'>>> = {
   enquiry: 'enquiry',
   quote: 'quoted',
   booking: 'booked',
@@ -150,7 +150,7 @@ export function planMixedTurn(input: {
       advances.push({
         topicId: topic.id,
         caseRef: binding.caseRef,
-        skill: SKILL_OF[kind as Exclude<CaseKind, 'done'>],
+        skill: SKILL_OF[kind],
       });
   });
   return { bindings, sideAnswers, advances, holds, replyKey: `mixed:${input.turnId}` };
