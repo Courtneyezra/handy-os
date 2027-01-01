@@ -39,6 +39,12 @@ export async function seedLandlordFixtures(db: Database, business: SeededBusines
     await kept(tom, oak.propertyId, 'sorted', 'Bedroom door sticks');
     await kept(maya, elm.propertyId, 'wish', 'Re-grout the bathroom');
     await kept(tom, oak.propertyId, 'wish', 'Fit a curtain pole in the back bedroom');
-    return { ...landlord, elm: elm.propertyId, oak: oak.propertyId, ash: ash.propertyId };
+    return {
+      ...landlord,
+      elm: elm.propertyId,
+      oak: oak.propertyId,
+      ash: ash.propertyId,
+      seededAt: now.toISOString(),
+    };
   });
 }
