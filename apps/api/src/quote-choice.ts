@@ -59,6 +59,7 @@ import {
   isServiceOptionLine,
   priceServiceOptions,
   daytimeOnly,
+  flexOptionsOf,
   priorityPlaces,
   priorityReachEnds,
   tierDays,
@@ -69,6 +70,7 @@ import {
   serviceOptionsOffered,
   serviceOptionVatRateBps,
   steppedCharge,
+  GiftOnLoneDateError,
   ServiceOptionUnavailableError,
   type PricedServiceOption,
   type QuoteVersionView,
@@ -309,15 +311,17 @@ export async function chargeFor(
   tier: FlexTier | null,
   day: string | null = null,
   slot: DiarySlot | null = null,
+  gift: EconomicsGift | null = null,
 ): Promise<ChargedChoice> {
   try {
-    return await choices.charge(scope, version, { accepted, tier, day, slot });
+    return await choices.charge(scope, version, { accepted, tier, day, slot, gift });
   } catch (error) {
     if (error instanceof CommercialScopeError || error instanceof CommercialEnvelopeError)
       throw new ChoiceRefused('scope_requote_needed');
     if (error instanceof TierUnavailableError) throw new ChoiceRefused('tier_unavailable');
     // A banded Pick a Day day the version holds no band for: the day is no longer on offer.
     if (error instanceof DayUnpricedError) throw new ChoiceRefused('slot_unavailable');
+    if (error instanceof GiftOnLoneDateError) throw new ChoiceRefused('gift_unavailable');
     throw error;
   }
 }
@@ -446,7 +450,7 @@ async function eveningFits(
   context: ChoiceContext,
 ): Promise<boolean> {
   try {
-    const work = await chargeFor(scope, choices, version, accepted, tier, day, 'evening');
+    const work = await chargeFor(scope, choices, version, accepted, tier, day, 'evening', context.gift);
     const added = await chargeOptions(scope, version, accepted, work.lines, options);
     const whole = await stepWhole(scope, version, accepted, work, added, { ...context, probe: true });
     await totalsOf(scope, whole.lines, terms, {
@@ -615,13 +619,28 @@ export async function tiersOnPage(
       string,
       { totals: typeof totals; stepPence: number; work: Awaited<ReturnType<typeof chargeFor>> }
     >();
+    // A lone date goes through the gift check whatever its band, a £0 one included; the public day carries no marker.
+    const loneDates = new Set(
+      flexOptionsOf(version.flexOptions)
+        ?.tiers.find((option) => option.tier === 'pick_a_day')
+        ?.days.flatMap((d) => (d.band?.loneDate ? [d.date] : [])),
+    );
     for (const day of days) {
-      if (rule.tier !== 'pick_a_day' || !day.band?.pence) {
+      if (rule.tier !== 'pick_a_day' || (!day.band?.pence && !loneDates.has(day.day))) {
         pricedDays.push({ ...day, totalPence: totals.totalPence });
         continue;
       }
       try {
-        const work = await chargeFor(scope, choices, version, accepted, rule.tier, day.day);
+        const work = await chargeFor(
+          scope,
+          choices,
+          version,
+          accepted,
+          rule.tier,
+          day.day,
+          null,
+          context.gift,
+        );
         const extra = await chargeOptions(scope, version, accepted, work.lines, options);
         const stepped = await stepWhole(scope, version, accepted, work, extra);
         const price = await totalsOf(scope, stepped.lines, terms, {
@@ -633,7 +652,12 @@ export async function tiersOnPage(
         pricedDays.push({ ...day, totalPence: price.totalPence });
         bandedTotals.set(day.day, { totals: price, stepPence: stepped.stepPence, work });
       } catch (error) {
-        if (error instanceof QuoteEconomicsError) continue;
+        // A lone date is not on offer with a gift chosen; any other refusal still reaches the customer.
+        if (
+          error instanceof QuoteEconomicsError ||
+          (error instanceof ChoiceRefused && error.refusal === 'gift_unavailable')
+        )
+          continue;
         throw error;
       }
     }
@@ -749,6 +773,7 @@ export async function chargeChoice(
     tier === 'pick_a_day' ? (request.day ?? null) : null,
     // The evening costs its own fee, and is sold on Pick a Day and Priority only.
     request.slot === 'evening' ? 'evening' : null,
+    context.gift,
   );
   const added = await chargeOptions(
     scope,

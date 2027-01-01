@@ -2700,6 +2700,8 @@ export const EVENT_REGISTRY = {
       eveningPence: pence.optional(),
       /** The VAT inside the band: his pay takes the band net of it. Absent on a choice recorded before it was kept. */
       vatPence: pence.optional(),
+      /** What a visit alone on the day added to reach the lone-visit floor, inside `bandPence`; absent when nothing was. */
+      lonePence: pence.optional(),
     }),
   },
   'quote.line_material_priced': {

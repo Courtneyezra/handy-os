@@ -339,6 +339,7 @@ export {
   flexTierPrices,
   visitExtraPence,
   routeBandLabel,
+  publicRouteBand,
   routeBandOf,
   tierDiscountLabel,
   tierPremiumLabel,

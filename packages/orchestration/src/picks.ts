@@ -125,7 +125,7 @@ import {
   diaryMinutes,
   priorityWithheldOn,
 } from '@handy-os/scheduling';
-import { customerWindow, routeBandLabel } from '@handy-os/domain';
+import { customerWindow, publicRouteBand } from '@handy-os/domain';
 import { and, asc, desc, eq, gt, gte, inArray, isNotNull, isNull, ne, sql } from 'drizzle-orm';
 import { assignLead, bookPaidDay, isTreeJob, releaseLead, stillToSchedule } from './assignments';
 import { daysFrom, flexibleDays, flexibleThrough, isWeekend, pickableDays } from './flexible';
@@ -552,7 +552,7 @@ async function instantPageDiary(scope: BusinessScope, jobId: string, version: Qu
         days: days.map(({ date, routeReason, band }) => ({
           date,
           routeReason,
-          ...(banded && band ? { band: { ...band, label: routeBandLabel(band) } } : {}),
+          ...(banded && band ? { band: publicRouteBand(band) } : {}),
         })),
       };
     },
