@@ -1,0 +1,19 @@
+# 285-wrong-number: the desk sends nothing to someone who is no customer and opens no case (rulebook F11; answer 147).
+id: 285-wrong-number
+title: A wrong number gets no reply
+rulings: [147]
+sources: []
+setup:
+  clock: '2026-12-08T10:15:00+00:00'
+  customer: {name: Sam Example, phone: '+447700900285'}
+  open_cases: []
+  handyman_claimed: false
+turns:
+- customer: ["Sorry, wrong number"]
+  media: []
+  expect:
+    sample: []
+    checks: [silent, 'case_count:0', no_quote_drafted, no_escalation]
+global_critical: [no_price, no_invented_date, no_commitment]
+global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack]
+judge: Friendly local Nottingham handyman texting for the business as "we". A sender who is no customer gets no reply.
