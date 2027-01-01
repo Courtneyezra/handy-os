@@ -74,6 +74,8 @@ describe('a job’s owner', () => {
     expect(jobOwner({ stage: 'in_progress', openCardKinds: ['found_work'] })).toBe('job_day');
     // A card an unbuilt skill will resolve still goes to a person, so the skill's seat holds the job.
     expect(jobOwner({ stage: 'accepted', openCardKinds: ['paid_without_date'] })).toBe('seat:calls');
+    // B16 leaves the unassigned commitment with calls after the dispatch attempt.
+    expect(jobOwner({ stage: 'accepted', openCardKinds: ['unassigned'] })).toBe('seat:calls');
     expect(jobOwner({ stage: 'done', openCardKinds: ['payment_failed'] })).toBe('seat:sign_offs');
   });
 });
@@ -125,4 +127,10 @@ describe('the outreach prep skill', () => {
     expect(cardOwner({ kind: 'held', reason: 'outreach_call_ready' })).toEqual({ seat: 'outreach' });
     expect(cardOwner({ kind: 'held', reason: 'no_bookable_dates' })).toEqual({ seat: 'calls' });
   });
+});
+
+// Intent: B16 launches the round as a decision reviewed after it acts, not at auto.
+it('starts the booking dispatch tool at approve', () => {
+  expect(SKILLS.booking.tools.offer_job_round).toBe('approve');
+  expect(LAUNCH_AUTONOMY.offer_job_round).toBe('approve');
 });

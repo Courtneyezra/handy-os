@@ -604,7 +604,7 @@ export const QUEUE_REGISTRY = {
   'picks.no_offer_alert': { payload: z.strictObject({ jobId: id }) },
   'picks.offers_close': { payload: z.strictObject({ jobId: id }) },
   'picks.ben_owns': { payload: z.strictObject({ jobId: id }) },
-  /** A paid job still unclaimed 30 minutes after it went up: Ben is alerted. */
+  /** At 30 minutes unclaimed, a first paid post may get one B16 round; otherwise alert Ben. */
   'picks.unclaimed': { payload: z.strictObject({ claimId: id }) },
   /**
    * A flexible job nobody has picked a day for, a few days before its held day: it is booked to the
