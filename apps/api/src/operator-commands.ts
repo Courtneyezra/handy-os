@@ -12,6 +12,11 @@
  *   lines-refile           file the old app's moved-over quote lines to a category and sub-categories by their words
  *   visit-move             a paid visit to a chosen day and a named handyman, as already accepted
  *   offline-job            a job taken outside the app, booked for a handyman with no quote
+ *   balance-present        present a job's balance on a staff member's word that the work is done
+ *   invoice-line-remove    take one line off a job's invoice before its balance is presented
+ *   job-refund             refund money a job received, through the payment provider and the ledger
+ *   job-cancel             the desk's cancel: the job off, its day freed, both told, its money refunded
+ *   invoice-void           void an unpaid balance carried over from the old app
  *   setting-set            one of the settings in operator-settings.ts, through its owner's setter
  *   vat-registration       the business's VAT number, or that it is not registered
  *   legal-entity           the registered name behind the trading name, for invoices and the privacy notice
@@ -27,14 +32,24 @@
  * change goes through the service that owns it, with its event.
  *
  * Whoever runs this is not signed in, so every change is recorded as `system:operator-tool`, never as
- * a person.
+ * a person. The five money commands are the exception: each carries out a named staff member's
+ * decision (`--by`), who must be able to make it on the desk (`approvals.decide`), and is recorded
+ * under that person, through the same services the desk uses. Those that ask the payment provider or
+ * send a message preview by reading, or by a rehearsal that takes the provider's answer as given,
+ * since a provider call cannot be rolled back.
  *
- * Proved by operator.test.ts, and visit-move and offline-job by job-move.test.ts.
+ * Proved by operator.test.ts, visit-move and offline-job by job-move.test.ts, and the money commands by
+ * operator-money.test.ts.
  */
 import { fileLine, type ModelClient } from '@handy-os/agents';
 import {
   DIARY_SLOTS,
   FEED_REACTIONS,
+  REFUND_REASONS,
+  partyActor,
+  quotePagePath,
+  refundAssignee,
+  type RefundReason,
   HANDYMAN_SKILLS,
   HandymanDetails,
   SENDER_CHANNELS,
@@ -48,13 +63,21 @@ import {
   type Role,
   type SenderChannel,
 } from '@handy-os/contracts';
-import { retireSenderIdentity, senderIdentityFor } from '@handy-os/comms';
+import { retireSenderIdentity, senderIdentityFor, type GateDeps } from '@handy-os/comms';
 import { enqueueJob, schema, withBusiness, type BusinessScope, type Database } from '@handy-os/db';
-import { fullPostcodeIn, unresolvedAttributionPreflight } from '@handy-os/desk';
+import {
+  completionHolds,
+  fullPostcodeIn,
+  openException,
+  readRefundLimit,
+  refundedOnJob,
+  unresolvedAttributionPreflight,
+} from '@handy-os/desk';
 import { parseTypedAddress, type TypedAddress } from '@handy-os/domain';
 import {
   assignRole,
   can,
+  type Principal,
   createParty,
   linkLogin,
   loadPrincipal,
@@ -63,17 +86,34 @@ import {
 } from '@handy-os/identity';
 import {
   LEGAL_ENTITY_MAX_LENGTH,
+  MoneyRuleError,
   MoneySettingError,
+  assertRefundable,
+  balanceInvoice,
+  balanceToPresent,
+  completeJob,
+  formatPounds,
+  liveInvoiceId,
   loadVatAccounting,
+  paidAndNotRefunded,
+  removeInvoiceLine,
+  sendBalanceNotices,
   setLegalEntity,
   setVatRegistration,
+  voidOpeningInvoice,
+  type BalanceInvoiceView,
+  type InvoicePdfDelivery,
+  type PaymentProvider,
+  type ProviderStatus,
 } from '@handy-os/money';
 import { and, eq, isNull, ne, sql } from 'drizzle-orm';
 import type { ObjectStore } from '@handy-os/money';
 import {
   FeedError,
+  JobCancelRefusedError,
   OperatorPlacementError,
   addFeedComment,
+  cancelJob,
   importPastJob,
   placeVisit,
   recordOfflineJob,
@@ -82,9 +122,11 @@ import {
   type PastJob,
   type PlacementRefusal,
 } from '@handy-os/orchestration';
-import { importedLinesToRefile, refileImportedLine } from '@handy-os/quoting';
+import { findQuoteLinkForJob, importedLinesToRefile, refileImportedLine } from '@handy-os/quoting';
 import { PlacementRefusedError, isDay, loadJobBooking } from '@handy-os/scheduling';
 import { z } from 'zod';
+import { DeskActionError, raiseJobRefund, refundThroughProvider } from './actions/exceptions';
+import { JobCancelError, cancelDeskJob } from './actions/job-cancel';
 import { HandymanRefusedError, addHandymanForOperator } from './handymen';
 import { OperatorRefusal } from './operator-refusal';
 import { OPERATOR_SETTINGS, settingChange, type SettingChange } from './operator-settings';
@@ -154,7 +196,33 @@ ${OPERATOR_SETTINGS.map((entry) => `        ${entry.key}  (${entry.kind}) ${entr
   offline-job --handyman <party id> --customer <name> --address "<street, town, postcode>"
       --work <words> --day <YYYY-MM-DD> --slot <${DIARY_SLOTS.join('|')}> --minutes <n> [--phone <number>] [--confirm]
       Record a job agreed outside the app as booked for the handyman. No quote, price or invoice, and
-      nothing is sent to the customer: the phone is kept as an access note only.`;
+      nothing is sent to the customer: the phone is kept as an access note only.
+
+The money commands carry out the decision of the staff member named by --by (their party id), who
+must be able to make it on the desk; each change is recorded under them. A preview asks the payment
+provider nothing and sends nothing.
+
+  balance-present --job <job id> --by <party id> [--confirm]
+      Present the balance of a job whose handyman and customer never confirmed it finished, on the
+      named person's word that the work is done: the job moves to done, the payment provider is asked
+      for the balance, and the invoice goes to the customer as a finished job's does.
+  invoice-line-remove --job <job id> --line <n> --amount <pounds> --by <party id>
+      [--confirm --total-before <pounds>]
+      Take line n (as its preview lists them) off the job's invoice before its balance is presented.
+      --amount is what that line charges, as a check that it is the line meant. The confirmed run
+      names the total the preview printed, so running it again takes nothing else off.
+  job-refund --job <job id> --amount <pounds> --reason <${REFUND_REASONS.join('|')}> --by <party id>
+      [--confirm --refunded-before <pounds>]
+      Give back money the job received: the payment provider is asked, and only what it confirms is
+      posted to the ledger. One it does not confirm stays on Ben's list as a refund card. The confirmed
+      run names what the preview printed as refunded before, so running it again refunds nothing twice.
+  job-cancel --job <job id> --by <party id> [--confirm]
+      Cancel a job before its work starts, as the desk does: its day and handyman are released and
+      both told, the customer is told, and what they paid is refunded through the payment provider.
+  invoice-void --invoice <invoice id> --by <party id> [--confirm]
+      Void an unpaid balance carried over from the old app, with nothing paid against it: its pay
+      link, if one was sent, is withdrawn at the payment provider first, then nobody owes it any more
+      and its opening entry is reversed.`;
 
 export type OperatorRequest = { businessId: string } & (
   | { command: 'staff-add'; name: string; role: OperatorRole; clerkUser: string; confirm: boolean }
@@ -191,6 +259,30 @@ export type OperatorRequest = { businessId: string } & (
       phone: string | null;
       confirm: boolean;
     }
+  | { command: 'balance-present'; jobId: string; by: string; confirm: boolean }
+  | {
+      command: 'invoice-line-remove';
+      jobId: string;
+      /** From 1, as the invoice's lines are listed. */
+      line: number;
+      amountPence: number;
+      /** The invoice's total as the preview showed it: a confirmed run must match it. */
+      totalBeforePence: number | null;
+      by: string;
+      confirm: boolean;
+    }
+  | {
+      command: 'job-refund';
+      jobId: string;
+      amountPence: number;
+      reason: RefundReason;
+      /** What the preview showed as refunded on the job already: a confirmed run must match it. */
+      refundedBeforePence: number | null;
+      by: string;
+      confirm: boolean;
+    }
+  | { command: 'job-cancel'; jobId: string; by: string; confirm: boolean }
+  | { command: 'invoice-void'; invoiceId: string; by: string; confirm: boolean }
 );
 
 /** Each command's options: the ones that take a value, and the ones that are a bare switch. */
@@ -219,12 +311,25 @@ const OPTIONS = {
     values: ['--handyman', '--customer', '--address', '--work', '--day', '--slot', '--minutes', '--phone'],
     switches: ['--confirm'],
   },
+  'balance-present': { values: ['--job', '--by'], switches: ['--confirm'] },
+  'invoice-line-remove': {
+    values: ['--job', '--line', '--amount', '--total-before', '--by'],
+    switches: ['--confirm'],
+  },
+  'job-refund': {
+    values: ['--job', '--amount', '--reason', '--refunded-before', '--by'],
+    switches: ['--confirm'],
+  },
+  'job-cancel': { values: ['--job', '--by'], switches: ['--confirm'] },
+  'invoice-void': { values: ['--invoice', '--by'], switches: ['--confirm'] },
 } as const satisfies Record<string, { values: readonly string[]; switches: readonly string[] }>;
 type Command = keyof typeof OPTIONS;
 
 const CLERK_USER = /^user_[A-Za-z0-9_]{1,64}$/;
 /** A UK VAT registration number: nine digits, or twelve for a branch, after an optional GB. */
 const VAT_NUMBER = /^(?:GB)?(\d{9}(?:\d{3})?)$/;
+/** Pounds as typed: whole, or with exactly two places of pence, and no pound sign. */
+const POUNDS = /^(\d{1,7})(?:\.(\d{2}))?$/;
 
 /**
  * Read the arguments into a request, or refuse. Nothing is defaulted: a command with an option
@@ -271,6 +376,15 @@ export function parseOperatorArgs(args: readonly string[]): OperatorRequest {
     if (!(DIARY_SLOTS as readonly string[]).includes(value))
       throw new OperatorRefusal(`--slot must be ${DIARY_SLOTS.join(', ')}`);
     return value as DiarySlot;
+  };
+  const pounds = (option: string, least = 1): number => {
+    const typed = POUNDS.exec(need(option));
+    const amount = typed ? Number(typed[1]) * 100 + Number(typed[2] ?? 0) : -1;
+    if (amount < least)
+      throw new OperatorRefusal(
+        `${option} must be pounds, such as 93 or 93.50${least ? ', more than nothing' : ''}`,
+      );
+    return amount;
   };
   const words = (option: string, max: number): string => {
     const value = need(option).replace(/\s+/g, ' ').trim();
@@ -411,6 +525,54 @@ export function parseOperatorArgs(args: readonly string[]): OperatorRequest {
         confirm,
       };
     }
+    case 'balance-present':
+      return { command: 'balance-present', businessId, jobId: id('--job'), by: id('--by'), confirm };
+    case 'invoice-line-remove': {
+      // A rerun of a removal that went through could take off the next line of the same amount: the
+      // confirmed run names the total the preview showed, which a removal that went through changed.
+      if (confirm && !given.has('--total-before'))
+        throw new OperatorRefusal(
+          'invoice-line-remove --confirm needs --total-before: the invoice total its preview printed',
+        );
+      const line = Number(need('--line'));
+      if (!Number.isInteger(line) || line < 1)
+        throw new OperatorRefusal('--line must be a line number, from 1');
+      return {
+        command: 'invoice-line-remove',
+        businessId,
+        jobId: id('--job'),
+        line,
+        amountPence: pounds('--amount'),
+        totalBeforePence: given.has('--total-before') ? pounds('--total-before') : null,
+        by: id('--by'),
+        confirm,
+      };
+    }
+    case 'job-refund': {
+      // A rerun of a refund that went through would refund again: the confirmed run names what the
+      // preview showed as refunded already, which a refund that went through has changed.
+      if (confirm && !given.has('--refunded-before'))
+        throw new OperatorRefusal(
+          'job-refund --confirm needs --refunded-before: what its preview printed as refunded before',
+        );
+      const reason = need('--reason');
+      if (!(REFUND_REASONS as readonly string[]).includes(reason))
+        throw new OperatorRefusal(`--reason must be one of ${REFUND_REASONS.join(', ')}`);
+      return {
+        command: 'job-refund',
+        businessId,
+        jobId: id('--job'),
+        amountPence: pounds('--amount'),
+        reason: reason as RefundReason,
+        refundedBeforePence: given.has('--refunded-before') ? pounds('--refunded-before', 0) : null,
+        by: id('--by'),
+        confirm,
+      };
+    }
+    case 'job-cancel':
+      return { command: 'job-cancel', businessId, jobId: id('--job'), by: id('--by'), confirm };
+    case 'invoice-void':
+      return { command: 'invoice-void', businessId, invoiceId: id('--invoice'), by: id('--by'), confirm };
   }
 }
 
@@ -1154,6 +1316,12 @@ export interface OperatorDeps {
   /** Saves the preview's decisions. */
   writeFile?: (path: string, text: string) => Promise<void>;
   now?: Date;
+  /** The money commands': the payment provider, the outbound gate and where invoice PDFs are kept. */
+  payments?: PaymentProvider;
+  notices?: GateDeps;
+  invoicePdf?: InvoicePdfDelivery;
+  /** The web app's origin, which a paid balance returns the customer to (their quote page). */
+  webBaseUrl?: string;
 }
 
 const PLACEMENT_WORDS: Record<PlacementRefusal, string> = {
@@ -1271,6 +1439,386 @@ async function offlineJob(
   return true;
 }
 
+/**
+ * The staff member whose decision a money command carries out: a person of this business who can
+ * decide refunds, prices and held work on the desk. Their principal is what the desk's own actions take.
+ */
+async function deciding(
+  scope: BusinessScope,
+  partyId: string,
+): Promise<{ principal: Principal; name: string }> {
+  const principal = await loadPrincipal(scope, partyId);
+  if (!principal || !can(principal, 'approvals.decide'))
+    throw new OperatorRefusal('--by is not a staff member of this business who can decide this on the desk');
+  return { principal, name: await partyName(scope, partyId) };
+}
+
+/** A money rule the service refused by, said as a refusal: nothing was changed. */
+function moneyRefused(error: unknown): never {
+  if (error instanceof MoneyRuleError) throw new OperatorRefusal(error.message);
+  throw error;
+}
+
+/** Run `work` in a business transaction that is always rolled back, and answer what it returned. */
+async function rehearse<T>(
+  db: Database,
+  context: { businessId: string },
+  work: (scope: BusinessScope) => Promise<T>,
+): Promise<T> {
+  class Rehearsed extends Error {
+    constructor(readonly value: T) {
+      super('rehearsed');
+    }
+  }
+  try {
+    await withBusiness(db, context, async (scope) => {
+      throw new Rehearsed(await work(scope));
+    });
+  } catch (error) {
+    if (error instanceof Rehearsed) return error.value;
+    throw error;
+  }
+  throw new Error('unreachable: a rehearsal always rolls back');
+}
+
+const previewed = (say: (line: string) => void): number => {
+  say('Nothing was changed. Run again with --confirm to make this change.');
+  return 0;
+};
+
+/** What the live commands need and this environment may not have. */
+function live<K extends 'payments' | 'notices' | 'invoicePdf'>(
+  deps: OperatorDeps,
+  need: readonly K[],
+): Required<Pick<OperatorDeps, K>> {
+  const missing = need.filter((key) => !deps[key]);
+  if (missing.length) throw new OperatorRefusal(`not configured here: ${missing.join(', ')}`);
+  return deps as Required<Pick<OperatorDeps, K>>;
+}
+
+function sayInvoice(view: BalanceInvoiceView, say: (line: string) => void, marked?: number): void {
+  say(`  invoice ${view.number}, ${view.status}:`);
+  view.lines.forEach((line, i) =>
+    say(
+      `   ${i === marked ? '-' : ' '}${i + 1}. ${line.category}, ${line.kind}: ${formatPounds(line.grossPence)}`,
+    ),
+  );
+  say(
+    `    total ${formatPounds(view.totalGrossPence)}, paid ${formatPounds(view.paidPence)}, balance ${formatPounds(view.balancePence)}`,
+  );
+}
+
+async function jobHeading(scope: BusinessScope, jobId: string): Promise<string> {
+  const [job] = await scope.tx
+    .select({ customerPartyId: schema.jobs.customerPartyId, stage: schema.jobs.stage })
+    .from(schema.jobs)
+    .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+  if (!job) throw new OperatorRefusal('--job is not a job of this business');
+  return `  ${await partyName(scope, job.customerPartyId)}, job ${jobId}, ${job.stage}`;
+}
+
+async function balancePresent(
+  db: Database,
+  request: Extract<OperatorRequest, { command: 'balance-present' }>,
+  deps: OperatorDeps,
+  say: (line: string) => void,
+): Promise<number> {
+  const now = deps.now ?? new Date();
+  const read = await withBusiness(db, request, async (scope) => {
+    const by = await deciding(scope, request.by);
+    const heading = await jobHeading(scope, request.jobId);
+    const view = await balanceToPresent(scope, { jobId: request.jobId, vouched: true }).catch(moneyRefused);
+    const holds = await completionHolds(scope, [request.jobId]);
+    return { by, heading, view, holds: holds.map((card) => card.kind) };
+  });
+  say(read.heading);
+  sayInvoice(read.view, say);
+  const again = read.view.presentedAt !== null;
+  if (again) {
+    // A run that stopped after presenting may not have sent the invoice: the gate sends each notice
+    // once, so handing them to it again sends only what never went.
+    say(`  its balance was presented on ${read.view.presentedAt!.toISOString().slice(0, 10)}`);
+    say('  its invoice is handed to the outbound gate again, which sends nothing it has sent before');
+  }
+  if (!again) {
+    say(
+      `  ${read.by.name} vouches that the work is done, in place of the handyman's and the customer's sign-offs`,
+    );
+    if (read.holds.length)
+      say(`  presented past the cards open on Ben's list that hold it: ${read.holds.join(', ')}`);
+    say(
+      read.view.balancePence > 0
+        ? `  the job moves to done, the payment provider is asked for ${formatPounds(read.view.balancePence)} and the invoice goes to the customer`
+        : '  the job moves to done and the invoice goes to the customer, with nothing left to pay',
+    );
+  }
+  if (!request.confirm) return previewed(say);
+  const { payments, notices, invoicePdf } = live(deps, ['payments', 'notices', 'invoicePdf']);
+  const link = deps.webBaseUrl
+    ? await withBusiness(db, request, (scope) => findQuoteLinkForJob(scope, request.jobId))
+    : null;
+  const presented = await completeJob(
+    db,
+    request,
+    { jobId: request.jobId, by: partyActor(read.by.principal.partyId), vouched: true },
+    {
+      provider: payments,
+      pdf: invoicePdf,
+      at: now,
+      deliver: (outbound) => sendBalanceNotices(db, request, outbound, { ...notices, now: () => now }),
+      ...(link && deps.webBaseUrl
+        ? { returnUrl: `${deps.webBaseUrl.replace(/\/+$/, '')}${quotePagePath(link.token)}?paid=1` }
+        : {}),
+    },
+  ).catch(moneyRefused);
+  say(`  presented: ${formatPounds(presented.balancePence)} due on ${presented.dueOn}`);
+  say(presented.payUrl ? '  its pay link is out' : '  no pay link: nothing is owed');
+  say('Done.');
+  return 0;
+}
+
+async function invoiceLineRemove(
+  scope: BusinessScope,
+  request: Extract<OperatorRequest, { command: 'invoice-line-remove' }>,
+  say: (line: string) => void,
+  now: Date,
+): Promise<boolean> {
+  const by = await deciding(scope, request.by);
+  say(await jobHeading(scope, request.jobId));
+  const invoiceId = await liveInvoiceId(scope, request.jobId);
+  if (!invoiceId) throw new OperatorRefusal('this job has no invoice');
+  const before = await balanceInvoice(scope, invoiceId);
+  sayInvoice(before, say, request.line - 1);
+  if (request.totalBeforePence !== null && request.totalBeforePence !== before.totalGrossPence)
+    throw new OperatorRefusal(
+      `the invoice totals ${formatPounds(before.totalGrossPence)}, not ${formatPounds(request.totalBeforePence)}: run the preview again`,
+    );
+  if (!request.confirm)
+    say(`  to make it, add --confirm --total-before ${(before.totalGrossPence / 100).toFixed(2)}`);
+  await removeInvoiceLine(scope, {
+    jobId: request.jobId,
+    index: request.line - 1,
+    grossPence: request.amountPence,
+    by: partyActor(by.principal.partyId),
+    at: now,
+  }).catch(moneyRefused);
+  say(`  line ${request.line} comes off, by ${by.name}'s decision; then:`);
+  sayInvoice(await balanceInvoice(scope, invoiceId), say);
+  return true;
+}
+
+async function jobRefund(
+  db: Database,
+  request: Extract<OperatorRequest, { command: 'job-refund' }>,
+  deps: OperatorDeps,
+  say: (line: string) => void,
+): Promise<number> {
+  const now = deps.now ?? new Date();
+  const read = await withBusiness(db, request, async (scope) => {
+    const by = await deciding(scope, request.by);
+    const heading = await jobHeading(scope, request.jobId);
+    await assertRefundable(scope, request.jobId, request.amountPence).catch(moneyRefused);
+    return {
+      by,
+      heading,
+      paid: await paidAndNotRefunded(scope, request.jobId),
+      refunded: await refundedOnJob(scope, request.jobId),
+      limit: await readRefundLimit(scope),
+    };
+  });
+  say(read.heading);
+  say(`  paid and not refunded: ${formatPounds(read.paid)}; refunded before: ${formatPounds(read.refunded)}`);
+  if (request.refundedBeforePence !== null && request.refundedBeforePence !== read.refunded)
+    throw new OperatorRefusal(
+      `${formatPounds(read.refunded)} has been refunded on this job, not ${formatPounds(request.refundedBeforePence)}: run the preview again`,
+    );
+  if (request.amountPence > read.paid)
+    throw new OperatorRefusal(
+      `the payment provider holds ${formatPounds(read.paid)} of this job's money, less than ${formatPounds(request.amountPence)}`,
+    );
+  const overLimit =
+    refundAssignee(request.amountPence, read.refunded, read.limit) === 'founder' &&
+    !can(read.by.principal, 'business.manage');
+  say(
+    overLimit
+      ? `  ${formatPounds(request.amountPence)} would take this job past the ${formatPounds(read.limit)} a refund needs no founder for: it goes on the founder's list, not to the provider`
+      : `  ${formatPounds(request.amountPence)} goes back (${request.reason}) by ${read.by.name}'s decision: the payment provider is asked, and only what it confirms is posted`,
+  );
+  if (!request.confirm) {
+    say(`  to make it, add --confirm --refunded-before ${(read.refunded / 100).toFixed(2)}`);
+    return previewed(say);
+  }
+  const { payments } = live(deps, ['payments']);
+  const { principal } = read.by;
+  try {
+    const raised = await raiseRefundCard(db, principal, request, now);
+    const done = await refundThroughProvider(db, principal, raised, request.jobId, request.amountPence, {
+      now,
+      payments,
+      reason: request.reason,
+    });
+    if (done.outcome === 'reassigned') {
+      say("  it is on the founder's list");
+      say('Done.');
+      return 0;
+    }
+    say(`  refunded ${formatPounds(done.refundedPence)}, posted to the ledger`);
+    say('Done.');
+    return 0;
+  } catch (error) {
+    if (!(error instanceof DeskActionError)) throw error;
+    if (error.code === 'refund_failed') {
+      say("  the payment provider did not confirm it: the refund card stays on Ben's list with its reason");
+      return 1;
+    }
+    throw new OperatorRefusal(`the desk refused it: ${error.code}`);
+  }
+}
+
+/** The refund card a desk refund is closed through: raised as the desk raises one, or the open one. */
+async function raiseRefundCard(
+  db: Database,
+  principal: Principal,
+  request: Extract<OperatorRequest, { command: 'job-refund' }>,
+  now: Date,
+) {
+  const raised = await raiseJobRefund(db, principal, request.jobId, request.amountPence, now, request.reason);
+  const card = await withBusiness(db, principal, (scope) => openException(scope, raised.id));
+  if (card?.kind !== 'refund') throw new OperatorRefusal('the refund card could not be read back');
+  return card;
+}
+
+async function jobCancel(
+  db: Database,
+  request: Extract<OperatorRequest, { command: 'job-cancel' }>,
+  deps: OperatorDeps,
+  say: (line: string) => void,
+): Promise<number> {
+  const now = deps.now ?? new Date();
+  // The cancel itself, rolled back: what it releases and gives back is what the confirmed run does.
+  const read = await rehearse(db, request, async (scope) => {
+    const by = await deciding(scope, request.by);
+    const heading = await jobHeading(scope, request.jobId);
+    const cancelled = await cancelJob(scope, { jobId: request.jobId, by: by.principal }, now).catch(
+      (error: unknown) => {
+        if (error instanceof JobCancelRefusedError)
+          throw new OperatorRefusal('its work has started, or it is over or cancelled already');
+        throw error;
+      },
+    );
+    return { by, heading, notice: cancelled.notice };
+  });
+  say(read.heading);
+  const { booked, refundPence } = read.notice;
+  say(booked ? `  booked ${booked.days.join(', ')} ${booked.slot}: released` : '  no day booked');
+  say('  the handyman holding it, if any, is let go and told; the customer is told');
+  say(
+    refundPence
+      ? `  ${formatPounds(refundPence)} paid and not refunded goes back through the payment provider`
+      : '  nothing was paid that has not been refunded',
+  );
+  if (!request.confirm) return previewed(say);
+  const { payments, notices } = live(deps, ['payments', 'notices']);
+  const answer = await cancelDeskJob(db, read.by.principal, request.jobId, now, { notices, payments }).catch(
+    (error: unknown) => {
+      if (error instanceof JobCancelError) throw new OperatorRefusal(`the desk refused it: ${error.code}`);
+      throw error;
+    },
+  );
+  say(`  cancelled by ${read.by.name}`);
+  if (answer.refund === 'on_your_list') {
+    say("  the payment provider did not confirm the refund: its card stays on Ben's list with the reason");
+    return 1;
+  }
+  say(
+    answer.refundPence
+      ? `  refunded ${formatPounds(answer.refundPence)}, posted to the ledger`
+      : '  nothing refunded',
+  );
+  say('Done.');
+  return 0;
+}
+
+async function invoiceVoid(
+  db: Database,
+  request: Extract<OperatorRequest, { command: 'invoice-void' }>,
+  deps: OperatorDeps,
+  say: (line: string) => void,
+): Promise<number> {
+  const now = deps.now ?? new Date();
+  const seen = await withBusiness(db, request, async (scope) => {
+    const by = await deciding(scope, request.by);
+    const [invoice] = await scope.tx
+      .select()
+      .from(schema.invoices)
+      .where(
+        and(eq(schema.invoices.businessId, scope.businessId), eq(schema.invoices.id, request.invoiceId)),
+      );
+    if (!invoice) throw new OperatorRefusal('--invoice is not an invoice of this business');
+    say(await jobHeading(scope, invoice.jobId));
+    sayInvoice(await balanceInvoice(scope, invoice.id), say);
+    return { by, link: invoice.status === 'open' ? invoice.balanceProviderReference : null };
+  });
+  const voidIt = (withdrawn?: { reference: string; status: ProviderStatus }) => (scope: BusinessScope) =>
+    voidOpeningInvoice(scope, {
+      invoiceId: request.invoiceId,
+      by: partyActor(seen.by.principal.partyId),
+      at: now,
+      ...(withdrawn ? { withdrawn } : {}),
+    }).catch(moneyRefused);
+  const voided = (balancePence: number) =>
+    say(
+      `  void by ${seen.by.name}'s decision: ${formatPounds(balancePence)} is no longer owed, and its opening entry is reversed`,
+    );
+
+  // Rehearsed first on every run, taking the provider's withdrawal as given, so a void its rules
+  // refuse is refused before the link is withdrawn: a withdrawn link on an invoice left open could
+  // never be paid, and nothing would make another.
+  const rehearsed = await rehearse(
+    db,
+    request,
+    voidIt(seen.link ? { reference: seen.link, status: 'cancelled' } : undefined),
+  );
+  if (!rehearsed.voided) {
+    say('  it is void already');
+    say('Nothing to change.');
+    return 0;
+  }
+  if (!request.confirm) {
+    if (seen.link)
+      say(
+        '  its pay link is withdrawn at the card provider first; if the customer has paid it, nothing is voided',
+      );
+    voided(rehearsed.balancePence);
+    return previewed(say);
+  }
+
+  let withdrawn: { reference: string; status: ProviderStatus } | undefined;
+  if (seen.link) {
+    const { payments } = live(deps, ['payments']);
+    const answer = await payments.cancelPayment(seen.link);
+    if (answer?.status === 'succeeded')
+      throw new OperatorRefusal(
+        'the customer has paid its pay link: nothing was voided; the payment is recorded when the provider reports it',
+      );
+    if (answer?.status !== 'cancelled' && answer?.status !== 'failed')
+      throw new OperatorRefusal(
+        `the card provider did not withdraw its pay link (${answer?.status ?? 'not found'}): nothing was voided`,
+      );
+    withdrawn = { reference: seen.link, status: answer.status };
+    say('  its pay link is withdrawn');
+  }
+  const done = await withBusiness(db, request, voidIt(withdrawn));
+  if (!done.voided) {
+    say('  it is void already');
+    say('Nothing to change.');
+    return 0;
+  }
+  voided(done.balancePence);
+  say('Done.');
+  return 0;
+}
+
 /** Run one request against the business this environment is configured for. Answers the exit code. */
 export async function runOperator(
   db: Database,
@@ -1366,5 +1914,17 @@ export async function runOperator(
       return change(db, request, say, (scope) => visitMove(scope, request, say, deps.now ?? new Date()));
     case 'offline-job':
       return change(db, request, say, (scope) => offlineJob(scope, request, say, deps.now ?? new Date()));
+    case 'balance-present':
+      return balancePresent(db, request, deps, say);
+    case 'invoice-line-remove':
+      return change(db, request, say, (scope) =>
+        invoiceLineRemove(scope, request, say, deps.now ?? new Date()),
+      );
+    case 'job-refund':
+      return jobRefund(db, request, deps, say);
+    case 'job-cancel':
+      return jobCancel(db, request, deps, say);
+    case 'invoice-void':
+      return invoiceVoid(db, request, deps, say);
   }
 }

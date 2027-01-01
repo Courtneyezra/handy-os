@@ -561,6 +561,118 @@ export async function addInvoiceLines(
   };
 }
 
+export interface RemoveInvoiceLine {
+  jobId: string;
+  /** The line's place in the invoice's lines, from 0. */
+  index: number;
+  /** What that line charges. A different figure is refused, so a line that moved is never taken off. */
+  grossPence: number;
+  by: Actor;
+  at: Date;
+}
+
+export interface RemovedInvoiceLine {
+  invoiceId: string;
+  removed: PricedLine;
+  totalGrossPence: number;
+  vatPence: number;
+  outstandingPence: number;
+}
+
+/**
+ * A person takes one line off a job's invoice before its balance is presented: work that was sold and
+ * not done. The total, the VAT and the scheme flag are worked again from the lines left, and the
+ * deposit the terms asked for is never more than the new total. What the customer paid stays; a total
+ * below it is refused, and one equal to it marks the invoice paid. Nothing is posted: an invoice
+ * reaches the ledger only as its payments do. Once the balance is presented the customer holds a pay
+ * link for the old amount, so it is refused, and so is taking off the last line.
+ */
+export async function removeInvoiceLine(
+  scope: BusinessScope,
+  input: RemoveInvoiceLine,
+): Promise<RemovedInvoiceLine> {
+  if (!isUuid(input.jobId)) throw new NotFoundError('job', String(input.jobId));
+  const [invoice] = await scope.tx
+    .select()
+    .from(invoices)
+    .where(
+      and(
+        eq(invoices.businessId, scope.businessId),
+        eq(invoices.jobId, input.jobId),
+        ne(invoices.status, 'void'),
+      ),
+    )
+    .for('update');
+  if (!invoice) throw new NotFoundError('invoice for job', input.jobId);
+  if (invoice.balancePresentedAt)
+    throw new MoneyRuleError('the balance is presented already, with a pay link for the whole of it');
+  const removed = invoice.lines[input.index];
+  if (!Number.isSafeInteger(input.index) || !removed)
+    throw new MoneyRuleError(
+      `the invoice has ${invoice.lines.length} lines; there is no line ${input.index + 1}`,
+    );
+  if (removed.grossPence !== input.grossPence)
+    throw new MoneyRuleError(
+      `line ${input.index + 1} charges ${removed.grossPence} pence, not ${input.grossPence}`,
+    );
+  const lines = invoice.lines.filter((_, i) => i !== input.index);
+  if (!lines.length) throw new InvalidLinesError('an invoice keeps at least one line');
+  const totals = lineTotals(lines, await loadVatAccounting(scope));
+  const paidPence = await paidSoFar(scope, invoice.id);
+  if (totals.grossPence < paidPence) throw new TotalBelowPaidError(invoice.id, totals.grossPence, paidPence);
+  const outstandingPence = totals.grossPence - paidPence;
+  const nowPaid = outstandingPence === 0 && invoice.status === 'open';
+  await scope.tx
+    .update(invoices)
+    .set({
+      lines,
+      totalGrossPence: totals.grossPence,
+      vatPence: totals.vatPence,
+      cisInScope: jobWithinCis(lines),
+      dueOnAcceptancePence: Math.min(invoice.dueOnAcceptancePence, totals.grossPence),
+      ...(nowPaid ? { status: 'paid' as const } : {}),
+    })
+    .where(and(eq(invoices.businessId, scope.businessId), eq(invoices.id, invoice.id)));
+  // The same removal from the same lines is the same change; a different one has another key.
+  const change = `${invoice.id}:${invoice.lines.length}:${input.index}:${removed.grossPence}`;
+  await appendEvent(scope, {
+    type: 'invoice.line_removed',
+    actor: input.by,
+    subjectId: invoice.id,
+    payload: {
+      jobId: input.jobId,
+      category: removed.category,
+      kind: removed.kind,
+      grossPence: removed.grossPence,
+      totalGrossPence: totals.grossPence,
+      vatPence: totals.vatPence,
+      balancePence: outstandingPence,
+    },
+    idempotencyKey: `invoice.line_removed:${change}`,
+    occurredAt: input.at,
+    jobId: input.jobId,
+    partyId: invoice.customerPartyId,
+  });
+  if (nowPaid)
+    await appendEvent(scope, {
+      type: 'invoice.paid',
+      actor: input.by,
+      subjectId: invoice.id,
+      payload: {},
+      idempotencyKey: `invoice.paid:line_removed:${change}`,
+      occurredAt: input.at,
+      jobId: input.jobId,
+      partyId: invoice.customerPartyId,
+    });
+  return {
+    invoiceId: invoice.id,
+    removed,
+    totalGrossPence: totals.grossPence,
+    vatPence: totals.vatPence,
+    outstandingPence,
+  };
+}
+
 /** Rulings 136, 230, 252: a confirmed move inside 24 hours adds £15 once to the job invoice. */
 export async function addLateDateChangeFee(
   scope: BusinessScope,

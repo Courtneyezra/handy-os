@@ -1,0 +1,276 @@
+/**
+ * The money fixes a staff member makes through the operator program, on their own decision: a balance
+ * presented on their word that the work is done, a line taken off an invoice before its balance is
+ * presented, and a balance carried over from the old app voided.
+ *
+ * Intent: packages/money/README.md, "Staff fixes", written for the unpaid jobs the founder approved
+ * putting right: seven invoices sent though no handyman confirmed the work finished, one line of work
+ * that was not done taken off, and three carried-over balances nobody owes voided.
+ */
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { and, eq } from 'drizzle-orm';
+import { partyActor } from '@handy-os/contracts';
+import { schema, withBusiness, type BusinessScope } from '@handy-os/db';
+import { addIdentifier, createParty } from '@handy-os/identity';
+import {
+  createTestDatabase,
+  seedTestBusinesses,
+  type SeededBusinesses,
+  type TestDatabase,
+} from '@handy-os/db/testing';
+import { completeJob, requestOpeningBalances, voidOpeningInvoice } from './balance';
+import { InvalidLinesError, MoneyRuleError, TotalBelowPaidError } from './errors';
+import { issueInvoice, removeInvoiceLine } from './invoices';
+import {
+  balanceInvoice,
+  createFakeDocumentStore,
+  createFakePaymentProvider,
+  type PaymentProvider,
+  type ProviderStatus,
+} from './index';
+import { accountBalance } from './ledger';
+import { carriedOverInvoice, CARRIED_OVER_PENCE, newJob, pay, TEST } from './test-support';
+import { pricedLine } from './vat';
+
+let t: TestDatabase;
+let seeded: SeededBusinesses;
+beforeAll(async () => {
+  t = await createTestDatabase();
+  seeded = await seedTestBusinesses(t.db);
+});
+afterAll(() => t.close());
+
+const first = <T>(work: (scope: BusinessScope) => Promise<T>) => withBusiness(t.db, seeded.first, work);
+const at = new Date('2026-12-14T10:00:00Z');
+const admin = () => partyActor(seeded.first.parties.admin);
+
+/** A repair with a curtain pole sold alongside it: £50 labour, £15 materials and a £93 pole fitted. */
+const WITH_POLE = [
+  pricedLine('general_repairs', 'labour', 5000),
+  pricedLine('general_repairs', 'materials', 1500),
+  pricedLine('curtain_blind_fitting', 'labour', 9300),
+];
+
+/** A job invoiced and its deposit paid; nobody has confirmed the work finished. */
+async function depositPaid(scope: BusinessScope, lines = WITH_POLE) {
+  const jobId = await newJob(scope, seeded.first);
+  const invoice = await issueInvoice(scope, {
+    jobId,
+    lines,
+    paymentOption: 'deposit_then_balance',
+    by: TEST,
+  });
+  await pay(scope, invoice.invoiceId, invoice.dueOnAcceptancePence, at);
+  return { jobId, invoiceId: invoice.invoiceId, deposit: invoice.dueOnAcceptancePence };
+}
+
+const eventsOf = (scope: BusinessScope, subjectId: string, type: string) =>
+  scope.tx
+    .select()
+    .from(schema.events)
+    .where(
+      and(
+        eq(schema.events.businessId, scope.businessId),
+        eq(schema.events.subjectId, subjectId),
+        eq(schema.events.type, type),
+      ),
+    );
+
+const presenting = () => ({
+  provider: createFakePaymentProvider(),
+  pdf: { documents: createFakeDocumentStore(), publicBaseUrl: 'https://api.example.invalid/' },
+  at,
+  deliver: async () => {},
+});
+
+describe('presenting a balance on a staff member’s word', () => {
+  it('presents a job with no photo and no sign-offs, and records who vouched for it', async () => {
+    const job = await first((scope) => depositPaid(scope));
+    const presented = await completeJob(
+      t.db,
+      seeded.first,
+      { jobId: job.jobId, by: admin(), vouched: true },
+      presenting(),
+    );
+    expect(presented.balancePence).toBe(15_800 - job.deposit);
+    expect(presented.payUrl).toBeTruthy();
+    await first(async (scope) => {
+      const [row] = await scope.tx
+        .select({ stage: schema.jobs.stage })
+        .from(schema.jobs)
+        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, job.jobId)));
+      expect(row?.stage).toBe('done');
+      const vouched = await eventsOf(scope, job.invoiceId, 'invoice.completion_vouched');
+      expect(vouched.map((event) => event.actor)).toEqual([admin()]);
+    });
+  });
+
+  it('is refused for anyone but a person, and nothing is presented', async () => {
+    const job = await first((scope) => depositPaid(scope));
+    await expect(
+      completeJob(t.db, seeded.first, { jobId: job.jobId, by: TEST, vouched: true }, presenting()),
+    ).rejects.toThrow(MoneyRuleError);
+    const view = await first((scope) => balanceInvoice(scope, job.invoiceId));
+    expect(view.presentedAt).toBeNull();
+  });
+});
+
+describe('taking a line off an invoice', () => {
+  it('takes the pole off: the total, the balance and the record follow', async () => {
+    const job = await first((scope) => depositPaid(scope));
+    const removed = await first((scope) =>
+      removeInvoiceLine(scope, { jobId: job.jobId, index: 2, grossPence: 9300, by: admin(), at }),
+    );
+    expect(removed.totalGrossPence).toBe(6500);
+    expect(removed.outstandingPence).toBe(6500 - job.deposit);
+    await first(async (scope) => {
+      const view = await balanceInvoice(scope, job.invoiceId);
+      expect(view.lines.map((line) => line.grossPence)).toEqual([5000, 1500]);
+      expect(view.totalGrossPence).toBe(6500);
+      expect(view.balancePence).toBe(6500 - job.deposit);
+      expect(view.status).toBe('open');
+      const [event] = await eventsOf(scope, job.invoiceId, 'invoice.line_removed');
+      expect(event?.actor).toBe(admin());
+      expect(event?.payload).toMatchObject({
+        category: 'curtain_blind_fitting',
+        kind: 'labour',
+        grossPence: 9300,
+        totalGrossPence: 6500,
+        balancePence: 6500 - job.deposit,
+      });
+    });
+  });
+
+  it('marks the invoice paid when what is left is what the customer has paid', async () => {
+    const job = await first((scope) => depositPaid(scope));
+    await first((scope) => pay(scope, job.invoiceId, 6500 - job.deposit, at));
+    await first((scope) =>
+      removeInvoiceLine(scope, { jobId: job.jobId, index: 2, grossPence: 9300, by: admin(), at }),
+    );
+    await first(async (scope) => {
+      expect((await balanceInvoice(scope, job.invoiceId)).status).toBe('paid');
+      expect(await eventsOf(scope, job.invoiceId, 'invoice.paid')).toHaveLength(1);
+    });
+  });
+
+  it('refuses, changing nothing, a line that is not the one named, the last line, or one paid for', async () => {
+    const job = await first((scope) => depositPaid(scope));
+    const remove = (jobId: string, index: number, grossPence: number) =>
+      first((scope) => removeInvoiceLine(scope, { jobId, index, grossPence, by: admin(), at }));
+    await expect(remove(job.jobId, 2, 9200)).rejects.toThrow(MoneyRuleError);
+    await expect(remove(job.jobId, 3, 9300)).rejects.toThrow(MoneyRuleError);
+    // £80 paid, and £65 would be left once the pole is off.
+    await first((scope) => pay(scope, job.invoiceId, 8000 - job.deposit, at));
+    await expect(remove(job.jobId, 2, 9300)).rejects.toThrow(TotalBelowPaidError);
+    expect((await first((scope) => balanceInvoice(scope, job.invoiceId))).totalGrossPence).toBe(15_800);
+
+    const single = await first((scope) =>
+      depositPaid(scope, [pricedLine('general_repairs', 'labour', 9300)]),
+    );
+    await expect(remove(single.jobId, 0, 9300)).rejects.toThrow(InvalidLinesError);
+  });
+
+  it('refuses once the balance is presented, with a pay link for the old amount', async () => {
+    const job = await first((scope) => depositPaid(scope));
+    await completeJob(t.db, seeded.first, { jobId: job.jobId, by: admin(), vouched: true }, presenting());
+    await expect(
+      first((scope) =>
+        removeInvoiceLine(scope, { jobId: job.jobId, index: 2, grossPence: 9300, by: admin(), at }),
+      ),
+    ).rejects.toThrow(MoneyRuleError);
+  });
+});
+
+describe('voiding a balance carried over from the old app', () => {
+  /** The pay link the cutover pass sends for it, from the provider: its reference. */
+  async function payLinkSent(invoiceId: string, provider: PaymentProvider): Promise<string> {
+    await requestOpeningBalances(
+      t.db,
+      seeded.first,
+      { by: TEST, invoiceId, dryRun: false },
+      { provider, at, deliver: async () => {} },
+    );
+    const [row] = await first((scope) =>
+      scope.tx
+        .select({ reference: schema.invoices.balanceProviderReference })
+        .from(schema.invoices)
+        .where(and(eq(schema.invoices.businessId, scope.businessId), eq(schema.invoices.id, invoiceId))),
+    );
+    if (!row?.reference) throw new Error('fixture expects the pay link to be sent');
+    return row.reference;
+  }
+
+  it('voids it and reverses its opening entry, once', async () => {
+    const opening = await first((scope) => carriedOverInvoice(scope, seeded.first));
+    const voided = await first((scope) =>
+      voidOpeningInvoice(scope, { invoiceId: opening.invoiceId, by: admin(), at }),
+    );
+    expect(voided).toMatchObject({ voided: true, balancePence: CARRIED_OVER_PENCE });
+    await first(async (scope) => {
+      expect((await balanceInvoice(scope, opening.invoiceId)).status).toBe('void');
+      expect(await accountBalance(scope, 'accounts_receivable', { jobId: opening.jobId })).toBe(0);
+      expect(await accountBalance(scope, 'owner_equity', { jobId: opening.jobId })).toBe(0);
+      const [event] = await eventsOf(scope, opening.invoiceId, 'invoice.voided');
+      expect(event?.actor).toBe(admin());
+      expect(event?.payload).toMatchObject({ balancePence: CARRIED_OVER_PENCE, payLinkWithdrawn: false });
+    });
+    const again = await first((scope) =>
+      voidOpeningInvoice(scope, { invoiceId: opening.invoiceId, by: admin(), at }),
+    );
+    expect(again.voided).toBe(false);
+    expect(await first((scope) => accountBalance(scope, 'owner_equity', { jobId: opening.jobId }))).toBe(0);
+  });
+
+  it('waits for the provider to withdraw a pay link the customer holds', async () => {
+    // The seeded customer has withdrawn marketing, which the cutover pass sends no link to.
+    const opening = await first(async (scope) => {
+      const customer = await createParty(scope, {
+        createdFrom: 'import',
+        displayName: 'Test Carryover',
+        by: TEST,
+      });
+      await addIdentifier(scope, {
+        partyId: customer,
+        address: { kind: 'phone_e164', value: '+447700900461' },
+        source: 'staff',
+        by: TEST,
+      });
+      return carriedOverInvoice(scope, seeded.first, customer);
+    });
+    const provider = createFakePaymentProvider();
+    const link = await payLinkSent(opening.invoiceId, provider);
+    const voidIt = (withdrawn?: { reference: string; status: ProviderStatus }) =>
+      first((scope) =>
+        voidOpeningInvoice(scope, {
+          invoiceId: opening.invoiceId,
+          by: admin(),
+          at,
+          ...(withdrawn ? { withdrawn } : {}),
+        }),
+      );
+    await expect(voidIt()).rejects.toThrow(MoneyRuleError);
+    await expect(voidIt({ reference: link, status: 'pending' })).rejects.toThrow(MoneyRuleError);
+    const answer = await provider.cancelPayment(link);
+    if (!answer) throw new Error('the fake provider knows the link it made');
+    await expect(voidIt({ reference: `${link}_other`, status: answer.status })).rejects.toThrow(
+      MoneyRuleError,
+    );
+    expect((await voidIt({ reference: link, status: answer.status })).voided).toBe(true);
+    const [event] = await first((scope) => eventsOf(scope, opening.invoiceId, 'invoice.voided'));
+    expect(event?.payload).toMatchObject({ payLinkWithdrawn: true });
+  });
+
+  it('refuses one with a payment against it, and one Handy OS issued', async () => {
+    const opening = await first((scope) => carriedOverInvoice(scope, seeded.first));
+    await first((scope) => pay(scope, opening.invoiceId, 4000, at));
+    await expect(
+      first((scope) => voidOpeningInvoice(scope, { invoiceId: opening.invoiceId, by: admin(), at })),
+    ).rejects.toThrow(MoneyRuleError);
+
+    const issued = await first((scope) => depositPaid(scope));
+    await expect(
+      first((scope) => voidOpeningInvoice(scope, { invoiceId: issued.invoiceId, by: admin(), at })),
+    ).rejects.toThrow(MoneyRuleError);
+    expect((await first((scope) => balanceInvoice(scope, opening.invoiceId))).status).toBe('open');
+  });
+});
