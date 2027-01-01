@@ -319,6 +319,39 @@ describe('reasoning-led scoping readiness', () => {
     expect(recordedScope(file)?.assessment.decision).toBe('needs_ben');
   });
 
+  // HAO-1988 part quote-readiness: the per-line minima sit behind `quoteReadiness`, off by default.
+  it('holds a plumbing line wider than its category minimum only when quote readiness is on', async () => {
+    const wide: ScopingAssessment = {
+      ...assessment,
+      lines: [{ ...assessment.lines[0]!, minutesLow: 20, minutesHigh: 90 }],
+    };
+    const attempt = async (quoteReadiness: boolean) => {
+      const file = fixture();
+      await scope(file, file.turns[0]!, file.parties[0]!, reading(wide));
+      const result = await quote(
+        file,
+        file.turns.at(-1)!,
+        file.parties[0]!,
+        { intent: 'quote_request', turnKind: 'answer', asks: [] },
+        new FakeModelClient({}),
+        {
+          ...(quoteReadiness ? { quoteReadiness } : {}),
+          lane: {
+            jobIdOf: () => 'job',
+            draft: {
+              draft: async () => {
+                throw new Error('stop after the entry check');
+              },
+            },
+          },
+        },
+      );
+      return { note: result.note };
+    };
+    expect((await attempt(true)).note).toContain('gap line:1:range');
+    expect((await attempt(false)).note).not.toContain('not ready to draft');
+  });
+
   it('reassesses every pre-draft customer turn even when the router selected another lane', async () => {
     const file = fixture();
     await scope(file, file.turns[0]!, file.parties[0]!, reading(assessment));

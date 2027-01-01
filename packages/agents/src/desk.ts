@@ -126,6 +126,7 @@ import {
   newerMessageAnswered,
   questionsOf,
   scopedReady,
+  quoteReadiness,
   recordedScope,
   isTurnOf,
   jobConfirmedOnConversation,
@@ -401,6 +402,11 @@ export interface DeskDeps extends CaseFileDeps {
    * Present, a scoped job with no quote is drafted for the assigned handyman.
    */
   quoting?: QuotingLane;
+  /**
+   * Off by default. On, a case enters quoting only on a versioned readiness pass (per-line category
+   * minima over current sourced scope), and the pass is checked again just before the draft is stored.
+   */
+  quoteReadiness?: boolean;
   finishScopeRead?: (
     file: CaseFile,
     turn: Turn,
@@ -1181,13 +1187,22 @@ export class Desk implements DeskLike {
       : nothingSent;
   }
 
+  private readinessDeps(): { quoteReadiness?: true } {
+    return this.deps.quoteReadiness ? { quoteReadiness: true } : {};
+  }
+
+  /** The case may enter quoting: the desk's own gate, and under `quoteReadiness` the per-line minima too. */
+  private readyToQuote(file: CaseFile): boolean {
+    return this.deps.quoteReadiness ? quoteReadiness(file).verdict === 'pass' : scopedReady(file);
+  }
+
   /**
    * Two quiet hours after "is that everything?" with no reply, draft the quote and send nothing.
    * The worker does not run the clock; a pass that does is the only thing that reaches this.
    */
   private async draftAgedQuote(file: CaseFile): Promise<{ note: string; calls: ModelCallRecord[] } | null> {
     const lane = this.deps.quoting;
-    if (!lane || file.job.quoteRef || !scopedReady(file) || SENT_STAGES.has(file.stage)) return null;
+    if (!lane || file.job.quoteRef || !this.readyToQuote(file) || SENT_STAGES.has(file.stage)) return null;
     if (
       file.job.location &&
       this.deps.scoping?.serviceArea &&
@@ -1211,7 +1226,7 @@ export class Desk implements DeskLike {
         party,
         { intent: 'quote_request', turnKind: 'acknowledgement', asks: [] },
         this.client,
-        { lane, now: this.now, file: this.fileDeps() },
+        { lane, now: this.now, file: this.fileDeps(), ...this.readinessDeps() },
       );
       const failed = result.proposal.holds.find((h) => h.reason === 'draft_failed');
       if (failed)
@@ -5316,13 +5331,14 @@ export class Desk implements DeskLike {
       );
       return false;
     }
-    const wanted = scopedReady(file) && (route.subjects.includes('quoting') || !file.job.quoteRef);
+    const wanted = this.readyToQuote(file) && (route.subjects.includes('quoting') || !file.job.quoteRef);
     if (!wanted || (sent && !route.subjects.includes('quoting'))) return false;
     const result = await quote(file, turn, party, route, client, {
       lane,
       jobId: ctx.jobId,
       now: this.now,
       file: this.fileDeps(),
+      ...this.readinessDeps(),
     });
     calls.push(...result.calls);
     specialists.push(result);
@@ -6027,7 +6043,7 @@ export class Desk implements DeskLike {
       ledgerAsk(file, 'postcode', deps);
       ledgerAsk(file, SAME_ADDRESS_ASKED, deps);
     }
-    if (scopedReady(file) && file.stage === 'scoping')
+    if (this.readyToQuote(file) && file.stage === 'scoping')
       setStage(
         file,
         'ready',
