@@ -75,6 +75,7 @@ describe('journey files', () => {
       'email-enquiry-quoted-by-email',
       'emergency-any-hour',
       'flexible-job-picked',
+      'found-work-on-site',
       'goes-quiet-then-returns',
       'growth-draft-to-paid',
       'handyman-feed',

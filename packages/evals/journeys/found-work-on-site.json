@@ -1,0 +1,285 @@
+{
+  "id": "found-work-on-site",
+  "title": "A handyman finds more work on a booked job: Handy reads his video and prices it, he sends it, the customer answers on their quote link, and the invoice, his pay and the balance follow; gas work is never priced, and a find with no price goes to Ben",
+  "kind": "capability",
+  "tags": [
+    "found-work",
+    "handyman",
+    "invoice"
+  ],
+  "rules": [
+    "W1",
+    "W2",
+    "W4",
+    "W5",
+    "W7"
+  ],
+  "note": "HAO-2070, part 1 of the HandyCam plan (HAO-2059): today's Found Work path (HAO-277, HAO-278) proved on main before HandyCam changes it. Each stage is its own job: a tap repair booked for a Monday morning with its deposit paid, its handyman on his way. The handyman taps I'm here, films what he found with a few words, and Handy reads the video and prices the new work from the quote agent with the price writer. Only he sends it, and the customer answers on their quote link. The models are scripted: the video readings are the real model's, taken from invented footage. The real worker runs the pricing, the two-minute chase and the balance; the commands are the functions the API's routes call.",
+  "persona": {
+    "name": "Rosa Pennant",
+    "about": "A homeowner in Nottingham whose dripping kitchen tap is booked for a Monday morning. She answers what the handyman finds on her quote link and does not write in."
+  },
+  "fixture": "found-work",
+  "stages": [
+    {
+      "id": "accepted-find",
+      "title": "The curtain rails he finds are read, priced, sent and accepted; his pay, the invoice and the end balance all grow by them",
+      "beats": [
+        {
+          "do": "handyman_here"
+        },
+        {
+          "do": "handyman_finds",
+          "show": "curtain-rails",
+          "words": "Two more curtain rails are loose, in the back bedroom and the landing",
+          "checkpoints": [
+            {
+              "id": "find-reported-and-pricing",
+              "title": "The find is with Handy to price: nothing has been asked of the customer and nobody has a card",
+              "rules": [
+                "W1"
+              ],
+              "foundWork": "pricing",
+              "replied": false,
+              "openCards": "none"
+            }
+          ]
+        },
+        {
+          "do": "run",
+          "checkpoints": [
+            {
+              "id": "handy-read-and-price",
+              "title": "Handy's read is in front of him: the new work, the time it adds and his pay change, with no customer price, and nothing has gone to the customer yet",
+              "rules": [
+                "W1",
+                "W7"
+              ],
+              "foundWork": "checking",
+              "handymanSees": [
+                "Refix two curtain rails",
+                "Time on site: 120 minutes more",
+                "Your pay: \\+£"
+              ],
+              "handymanNeverSees": [
+                "customer pays",
+                "Ben is looking"
+              ],
+              "replied": false,
+              "openCards": "none"
+            }
+          ]
+        },
+        {
+          "do": "handyman_sends_find",
+          "checkpoints": [
+            {
+              "id": "customer-asked-once-with-the-link",
+              "title": "Once he has sent it, the customer is asked once, in words that name the extra work, with the link to their quote",
+              "rules": [
+                "W1"
+              ],
+              "foundWork": "proposed",
+              "replied": true,
+              "hasQuoteLink": true,
+              "notDoubleSent": true,
+              "openCards": "none",
+              "says": [
+                "found extra work",
+                "Refix two curtain rails",
+                "Accept or decline it here"
+              ]
+            }
+          ]
+        },
+        {
+          "do": "customer_answers_find",
+          "answer": "accept",
+          "checkpoints": [
+            {
+              "id": "yes-grows-pay-and-invoice",
+              "title": "Their yes keeps the agreed work as quoted, revises his agreed pay and grows the invoice",
+              "rules": [
+                "W2",
+                "W4"
+              ],
+              "foundWork": "accepted",
+              "agreedWorkStands": true,
+              "agreedPayRevised": true,
+              "invoiceGrew": true
+            }
+          ]
+        },
+        {
+          "do": "handyman_finishes",
+          "checkpoints": [
+            {
+              "id": "balance-includes-the-extra",
+              "title": "At the end the balance asked of them is the agreed work and the extra, less what they paid",
+              "rules": [
+                "W4"
+              ],
+              "balanceIncludesExtra": true,
+              "balance": "due",
+              "openCards": "none"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "declined-find",
+      "title": "The customer declines what he found: the agreed work, his pay and the invoice stand as they were",
+      "beats": [
+        {
+          "do": "handyman_here"
+        },
+        {
+          "do": "handyman_finds",
+          "show": "curtain-rails",
+          "words": "Two more curtain rails are loose, in the back bedroom and the landing"
+        },
+        {
+          "do": "run"
+        },
+        {
+          "do": "handyman_sends_find",
+          "checkpoints": [
+            {
+              "id": "asked-on-the-link",
+              "title": "The customer is asked once, with the link to their quote",
+              "rules": [
+                "W1"
+              ],
+              "foundWork": "proposed",
+              "replied": true,
+              "hasQuoteLink": true,
+              "notDoubleSent": true
+            }
+          ]
+        },
+        {
+          "do": "customer_answers_find",
+          "answer": "decline",
+          "checkpoints": [
+            {
+              "id": "no-leaves-agreed-work",
+              "title": "Their no leaves the agreed work, his pay and the invoice as they were, with no card for Ben",
+              "rules": [
+                "W2"
+              ],
+              "foundWork": "declined",
+              "agreedWorkStands": true,
+              "agreedPayRevised": false,
+              "invoiceGrew": false,
+              "openCards": "none"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "gas-on-the-video",
+      "title": "His video names gas work: Handy never prices it, Ben has the card, he is told a Gas Safe registered engineer is needed, and the customer is asked nothing",
+      "beats": [
+        {
+          "do": "handyman_here"
+        },
+        {
+          "do": "handyman_finds",
+          "show": "gas-boiler",
+          "words": "The customer asked me to look at one more thing in the kitchen"
+        },
+        {
+          "do": "run",
+          "checkpoints": [
+            {
+              "id": "gas-goes-to-ben-unpriced",
+              "title": "Ben has the found-work card for gas with no price, he is told it needs a Gas Safe registered engineer, Handy makes no reading of it, and the customer is asked nothing",
+              "rules": [
+                "W5"
+              ],
+              "rulings": [
+                169
+              ],
+              "foundWork": "held",
+              "openCards": "found_work",
+              "benCardShows": [
+                "reason gas",
+                "Handy has no price"
+              ],
+              "benCardNeverShows": [
+                "Handy's price:",
+                "£\\d"
+              ],
+              "handymanSees": [
+                "Gas Safe registered engineer"
+              ],
+              "handymanNeverSees": [
+                "Handy read it as",
+                "Your pay"
+              ],
+              "replied": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "no-price-in-two-minutes",
+      "title": "Handy has no price two minutes after he reports the find: Ben gets the card, and the customer is asked nothing",
+      "beats": [
+        {
+          "do": "handyman_here"
+        },
+        {
+          "do": "handyman_finds",
+          "show": "nothing-priced",
+          "words": "The back door catches on its frame and needs planing"
+        },
+        {
+          "do": "run",
+          "checkpoints": [
+            {
+              "id": "no-card-before-two-minutes",
+              "title": "With no price yet and under two minutes gone, Ben has no card and the customer is asked nothing",
+              "rules": [
+                "W7"
+              ],
+              "foundWork": "pricing",
+              "openCards": "none",
+              "replied": false
+            }
+          ]
+        },
+        {
+          "do": "clock",
+          "minutes": 2
+        },
+        {
+          "do": "run",
+          "checkpoints": [
+            {
+              "id": "ben-has-it-at-two-minutes",
+              "title": "Two minutes on with no price, Ben has the found-work card, the handyman has no figure from Handy, and the customer is asked nothing",
+              "rules": [
+                "W7"
+              ],
+              "foundWork": "pricing",
+              "openCards": "found_work",
+              "benCardShows": [
+                "reason no_price",
+                "Handy has no price"
+              ],
+              "handymanNeverSees": [
+                "Handy read it as",
+                "£\\d"
+              ],
+              "replied": false
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
