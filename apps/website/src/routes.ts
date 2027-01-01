@@ -19,8 +19,11 @@ export interface SiteRoutes {
   legacyOrigin: string;
   /** A path and everything under it that the old app still answers. */
   passthrough: string[];
-  /** A path forwarded inside the website; `prefix` also takes everything under it. */
-  redirects: { from: string; to: string; prefix?: boolean }[];
+  /**
+   * A path forwarded inside the website; `prefix` also takes everything under it. `keepQuery` carries the
+   * query to the new address, for an address ads and search results still send visitors to with campaign tags.
+   */
+  redirects: { from: string; to: string; prefix?: boolean; keepQuery?: boolean }[];
   /** What the web service sends on to the API: only the forms and the public read. */
   api: string[];
   /**
@@ -99,6 +102,9 @@ export function siteRoutes(
       { from: '/landlord', to: '/nottingham', prefix: true },
       { from: '/empty-days', to: '/contractors' },
       { from: '/crews', to: '/contractors' },
+      // Earlier addresses of live pages: a second copy or a 404 holds a search engine on the old address.
+      { from: '/property-managers', to: '/landlords', keepQuery: true },
+      { from: '/video-instant', to: '/video-quote', keepQuery: true },
       // Left behind: the old app's experiments, training, prize wheel, instant price, profiles, pitches.
       ...['/l', '/labs', '/handy', '/pitch'].map((from) => ({ from, to: '/', prefix: true })),
       ...['/dispatch-preview', '/training', '/rewards-terms', '/instant-price'].map((from) => ({

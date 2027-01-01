@@ -93,7 +93,10 @@ export const WEBSITE_TOP_PAGES: readonly string[] = [
   'video-review',
 ];
 
-/** A top-level address that serves another page, by the identity of the page it serves. */
+/**
+ * An old top-level address, now forwarded, by the identity of the page it forwards to: a first touch recorded on it
+ * before the forward still counts for that page.
+ */
 const TOP_PAGE_ALIASES: Readonly<Record<string, string>> = { 'property-managers': 'landlords' };
 
 /** The towns that have a page under `/tree-surgeon`. */
@@ -117,8 +120,8 @@ export const WEBSITE_TREE_TOWN_SLUGS: readonly string[] = [
 ];
 
 /**
- * A visitor's first page, as the identity the website serves it under (the old /property-managers address is the
- * landlords page): `home`, a top-level page,
+ * A visitor's first page, as the identity the website serves it under (the old /property-managers address, now
+ * forwarded, is the landlords page): `home`, a top-level page,
  * `tree-surgeon/<town>`, `<city>`, `<city>/<service>` or `<city>/<service>/<suburb>`. Anything else is
  * null, so a word the visitor typed, or a page the website does not serve, is never carried.
  */
