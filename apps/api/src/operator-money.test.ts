@@ -22,12 +22,14 @@ import {
 import { addIdentifier, createParty } from '@handy-os/identity';
 import {
   balanceInvoice,
+  completeJob,
   createFakeDocumentStore,
   createFakePaymentProvider,
   issueInvoice,
   paidAndNotRefunded,
   requestOpeningBalances,
   type FakePaymentProvider,
+  type PaymentProvider,
 } from '@handy-os/money';
 import { carriedOverInvoice, newJob, pay, REPAIR_LINES, TEST } from '@handy-os/money/testing';
 import {
@@ -61,16 +63,38 @@ afterAll(() => t?.close());
 const first = <T>(work: (scope: BusinessScope) => Promise<T>) => withBusiness(t.db, seeded.first, work);
 const admin = () => seeded.first.parties.admin;
 
+/** The live deps on fakes, with every payment-provider call and every message counted. */
 function liveDeps(payments: FakePaymentProvider = createFakePaymentProvider({ now: () => at })) {
   const providers = createFakeProviders(`operator-money-${Math.random()}`);
+  const calls: string[] = [];
+  const watched: PaymentProvider = {
+    ...payments,
+    requestPayment: (request) => (calls.push('requestPayment'), payments.requestPayment(request)),
+    refundPayment: (request) => (calls.push('refundPayment'), payments.refundPayment(request)),
+    cancelPayment: (reference) => (calls.push('cancelPayment'), payments.cancelPayment(reference)),
+  };
   const deps: OperatorDeps = {
     now: at,
-    payments,
+    payments: watched,
     notices: { providers },
     invoicePdf: { documents: createFakeDocumentStore(), publicBaseUrl: 'https://api.example.invalid/' },
     webBaseUrl: 'https://app.example.invalid',
   };
-  return { deps, payments, providers };
+  const outside = () => ({
+    provider: [...calls],
+    messages: providers.messaging.sent.length + providers.email.sent.length,
+  });
+  return { deps, outside };
+}
+
+/** A preview's run: it must ask the provider nothing and send nothing. */
+async function preview(args: string[]) {
+  const { deps, outside } = liveDeps();
+  const run = await operate(args, deps);
+  expect(run.code).toBe(0);
+  expect(run.text).toContain('Nothing was changed');
+  expect(outside()).toEqual({ provider: [], messages: 0 });
+  return run;
 }
 
 async function operate(args: string[], deps: OperatorDeps = liveDeps().deps) {
@@ -132,6 +156,10 @@ describe('the money commands’ arguments', () => {
       /--reason must be one of/,
     ],
     [['job-refund', '--job', job, '--amount', '0', '--reason', 'cancelled', '--by', by], /more than nothing/],
+    [
+      ['job-refund', '--job', job, '--amount', '20', '--reason', 'goodwill', '--by', by, '--confirm'],
+      /needs --refunded-before/,
+    ],
   ])('refuses %j', (args, message) => {
     expect(() => parseOperatorArgs([args[0]!, '--business', job, ...args.slice(1)])).toThrow(message);
   });
@@ -167,12 +195,10 @@ describe('balance-present', () => {
   it('previews, then presents the balance on the named person’s word and sends the invoice', async () => {
     const job = await depositPaid();
     const args = ['balance-present', ...business, '--job', job.jobId, '--by', admin()];
-    const preview = await operate(args);
-    expect(preview.code).toBe(0);
-    expect(preview.text).toContain('Nothing was changed');
+    await preview(args);
     expect((await first((scope) => balanceInvoice(scope, job.invoiceId))).presentedAt).toBeNull();
 
-    const { deps, providers } = liveDeps();
+    const { deps, outside } = liveDeps();
     const done = await operate([...args, '--confirm'], deps);
     expect(done.code).toBe(0);
     expect((await jobRow(job.jobId))?.stage).toBe('done');
@@ -182,9 +208,36 @@ describe('balance-present', () => {
     expect(await eventsOf(job.invoiceId, 'invoice.completion_vouched')).toEqual([
       { actor: partyActor(admin()) },
     ]);
-    expect(providers.messaging.sent.length + providers.email.sent.length).toBeGreaterThan(0);
+    const sent = outside().messages;
+    expect(sent).toBeGreaterThan(0);
 
-    expect((await operate([...args, '--confirm'])).text).toContain('Nothing to change.');
+    // A rerun, as after a run that stopped before sending: nothing is sent twice.
+    const rerun = await operate([...args, '--confirm'], deps);
+    expect(rerun.code).toBe(0);
+    expect(outside().messages).toBe(sent);
+    expect(await eventsOf(job.invoiceId, 'invoice.balance_presented')).toHaveLength(1);
+  });
+
+  it('sends the invoice that a run stopped after presenting never sent', async () => {
+    const job = await depositPaid();
+    await completeJob(
+      t.db,
+      seeded.first,
+      { jobId: job.jobId, by: partyActor(admin()), vouched: true },
+      {
+        provider: createFakePaymentProvider({ now: () => at }),
+        pdf: { documents: createFakeDocumentStore(), publicBaseUrl: 'https://api.example.invalid/' },
+        at,
+        deliver: async () => {},
+      },
+    );
+    const { deps, outside } = liveDeps();
+    const rerun = await operate(
+      ['balance-present', ...business, '--job', job.jobId, '--by', admin(), '--confirm'],
+      deps,
+    );
+    expect(rerun.code).toBe(0);
+    expect(outside().messages).toBeGreaterThan(0);
   });
 
   it('refuses where the payment provider is not configured, presenting nothing', async () => {
@@ -213,7 +266,7 @@ describe('invoice-line-remove', () => {
       '--by',
       admin(),
     ];
-    expect((await operate(args)).text).toContain('Nothing was changed');
+    await preview(args);
     expect((await first((scope) => balanceInvoice(scope, job.invoiceId))).totalGrossPence).toBe(10_100);
 
     expect((await operate([...args, '--confirm'])).code).toBe(0);
@@ -224,7 +277,7 @@ describe('invoice-line-remove', () => {
 });
 
 describe('job-refund', () => {
-  it('refunds through the provider and the ledger together', async () => {
+  it('refunds through the provider and the ledger together, and a rerun refunds nothing twice', async () => {
     const job = await depositPaid();
     const args = [
       'job-refund',
@@ -238,11 +291,16 @@ describe('job-refund', () => {
       '--by',
       admin(),
     ];
-    expect((await operate(args)).text).toContain('Nothing was changed');
+    expect((await preview(args)).text).toContain('add --confirm --refunded-before 0.00');
     expect(await first((scope) => paidAndNotRefunded(scope, job.jobId))).toBe(job.deposit);
 
-    const done = await operate([...args, '--confirm']);
-    expect(done.code).toBe(0);
+    const confirmed = [...args, '--confirm', '--refunded-before', '0.00'];
+    const { deps, outside } = liveDeps();
+    expect((await operate(confirmed, deps)).code).toBe(0);
+    expect(await first((scope) => paidAndNotRefunded(scope, job.jobId))).toBe(job.deposit - 2000);
+
+    await expect(operate(confirmed, deps)).rejects.toThrow(/£20.00 has been refunded on this job/);
+    expect(outside().provider).toEqual(['refundPayment']);
     expect(await first((scope) => paidAndNotRefunded(scope, job.jobId))).toBe(job.deposit - 2000);
   });
 
@@ -264,6 +322,8 @@ describe('job-refund', () => {
         '--by',
         admin(),
         '--confirm',
+        '--refunded-before',
+        '0',
       ],
       deps,
     );
@@ -277,14 +337,26 @@ describe('job-cancel', () => {
   it('previews, then cancels and refunds what was paid', async () => {
     const job = await depositPaid();
     const args = ['job-cancel', ...business, '--job', job.jobId, '--by', admin()];
-    const preview = await operate(args);
-    expect(preview.text).toContain('Nothing was changed');
+    await preview(args);
     expect((await jobRow(job.jobId))?.stage).toBe('accepted');
 
     const done = await operate([...args, '--confirm']);
     expect(done.code).toBe(0);
     expect((await jobRow(job.jobId))?.stage).toBe('cancelled');
     expect(await first((scope) => paidAndNotRefunded(scope, job.jobId))).toBe(0);
+  });
+
+  it('cancels, and answers 1 with the refund left on Ben’s list, when the provider does not confirm it', async () => {
+    const job = await depositPaid();
+    const failing = createFakePaymentProvider({ now: () => at });
+    failing.failRefunds('insufficient_funds');
+    const done = await operate(
+      ['job-cancel', ...business, '--job', job.jobId, '--by', admin(), '--confirm'],
+      liveDeps(failing).deps,
+    );
+    expect(done.code).toBe(1);
+    expect((await jobRow(job.jobId))?.stage).toBe('cancelled');
+    expect(await first((scope) => paidAndNotRefunded(scope, job.jobId))).toBe(job.deposit);
   });
 });
 
@@ -341,6 +413,23 @@ describe('invoice-void', () => {
     expect((await operate([...args, '--confirm'], liveDeps(payments).deps)).code).toBe(0);
     expect(await status(opening.invoiceId)).toBe('void');
     expect((await payments.getPayment(opening.reference))?.status).toBe('cancelled');
+  });
+
+  it('refuses an invoice Handy OS issued before its pay link is touched', async () => {
+    const job = await depositPaid();
+    const presenting = liveDeps();
+    await operate(
+      ['balance-present', ...business, '--job', job.jobId, '--by', admin(), '--confirm'],
+      presenting.deps,
+    );
+    expect((await first((scope) => balanceInvoice(scope, job.invoiceId))).payUrl).toBeTruthy();
+
+    const { deps, outside } = liveDeps();
+    await expect(
+      operate(['invoice-void', ...business, '--invoice', job.invoiceId, '--by', admin(), '--confirm'], deps),
+    ).rejects.toThrow(/carried over from the old app/);
+    expect(outside().provider).toEqual([]);
+    expect(await status(job.invoiceId)).toBe('open');
   });
 
   it('voids nothing when the customer has paid the link', async () => {

@@ -208,9 +208,11 @@ provider nothing and sends nothing.
   invoice-line-remove --job <job id> --line <n> --amount <pounds> --by <party id> [--confirm]
       Take line n (as balance-present lists them) off the job's invoice before its balance is
       presented. --amount is what that line charges, as a check that it is the line meant.
-  job-refund --job <job id> --amount <pounds> --reason <${REFUND_REASONS.join('|')}> --by <party id> [--confirm]
+  job-refund --job <job id> --amount <pounds> --reason <${REFUND_REASONS.join('|')}> --by <party id>
+      [--confirm --refunded-before <pounds>]
       Give back money the job received: the payment provider is asked, and only what it confirms is
-      posted to the ledger. One it does not confirm stays on Ben's list as a refund card.
+      posted to the ledger. One it does not confirm stays on Ben's list as a refund card. The confirmed
+      run names what the preview printed as refunded before, so running it again refunds nothing twice.
   job-cancel --job <job id> --by <party id> [--confirm]
       Cancel a job before its work starts, as the desk does: its day and handyman are released and
       both told, the customer is told, and what they paid is refunded through the payment provider.
@@ -269,6 +271,8 @@ export type OperatorRequest = { businessId: string } & (
       jobId: string;
       amountPence: number;
       reason: RefundReason;
+      /** What the preview showed as refunded on the job already: a confirmed run must match it. */
+      refundedBeforePence: number | null;
       by: string;
       confirm: boolean;
     }
@@ -304,7 +308,10 @@ const OPTIONS = {
   },
   'balance-present': { values: ['--job', '--by'], switches: ['--confirm'] },
   'invoice-line-remove': { values: ['--job', '--line', '--amount', '--by'], switches: ['--confirm'] },
-  'job-refund': { values: ['--job', '--amount', '--reason', '--by'], switches: ['--confirm'] },
+  'job-refund': {
+    values: ['--job', '--amount', '--reason', '--refunded-before', '--by'],
+    switches: ['--confirm'],
+  },
   'job-cancel': { values: ['--job', '--by'], switches: ['--confirm'] },
   'invoice-void': { values: ['--invoice', '--by'], switches: ['--confirm'] },
 } as const satisfies Record<string, { values: readonly string[]; switches: readonly string[] }>;
@@ -362,11 +369,13 @@ export function parseOperatorArgs(args: readonly string[]): OperatorRequest {
       throw new OperatorRefusal(`--slot must be ${DIARY_SLOTS.join(', ')}`);
     return value as DiarySlot;
   };
-  const pounds = (option: string): number => {
+  const pounds = (option: string, least = 1): number => {
     const typed = POUNDS.exec(need(option));
-    const amount = typed ? Number(typed[1]) * 100 + Number(typed[2] ?? 0) : 0;
-    if (amount < 1)
-      throw new OperatorRefusal(`${option} must be pounds, such as 93 or 93.50, more than nothing`);
+    const amount = typed ? Number(typed[1]) * 100 + Number(typed[2] ?? 0) : -1;
+    if (amount < least)
+      throw new OperatorRefusal(
+        `${option} must be pounds, such as 93 or 93.50${least ? ', more than nothing' : ''}`,
+      );
     return amount;
   };
   const words = (option: string, max: number): string => {
@@ -525,6 +534,12 @@ export function parseOperatorArgs(args: readonly string[]): OperatorRequest {
       };
     }
     case 'job-refund': {
+      // A rerun of a refund that went through would refund again: the confirmed run names what the
+      // preview showed as refunded already, which a refund that went through has changed.
+      if (confirm && !given.has('--refunded-before'))
+        throw new OperatorRefusal(
+          'job-refund --confirm needs --refunded-before: what its preview printed as refunded before',
+        );
       const reason = need('--reason');
       if (!(REFUND_REASONS as readonly string[]).includes(reason))
         throw new OperatorRefusal(`--reason must be one of ${REFUND_REASONS.join(', ')}`);
@@ -534,6 +549,7 @@ export function parseOperatorArgs(args: readonly string[]): OperatorRequest {
         jobId: id('--job'),
         amountPence: pounds('--amount'),
         reason: reason as RefundReason,
+        refundedBeforePence: given.has('--refunded-before') ? pounds('--refunded-before', 0) : null,
         by: id('--by'),
         confirm,
       };
@@ -1501,19 +1517,23 @@ async function balancePresent(
   });
   say(read.heading);
   sayInvoice(read.view, say);
-  if (read.view.presentedAt) {
-    say(`  its balance was presented on ${read.view.presentedAt.toISOString().slice(0, 10)}`);
-    say('Nothing to change.');
-    return 0;
+  const again = read.view.presentedAt !== null;
+  if (again) {
+    // A run that stopped after presenting may not have sent the invoice: the gate sends each notice
+    // once, so handing them to it again sends only what never went.
+    say(`  its balance was presented on ${read.view.presentedAt!.toISOString().slice(0, 10)}`);
+    say('  its invoice is handed to the outbound gate again, which sends nothing it has sent before');
   }
-  say(
-    `  ${read.by.name} vouches that the work is done, in place of the handyman's and the customer's sign-offs`,
-  );
-  say(
-    read.view.balancePence > 0
-      ? `  the job moves to done, the payment provider is asked for ${formatPounds(read.view.balancePence)} and the invoice goes to the customer`
-      : '  the job moves to done and the invoice goes to the customer, with nothing left to pay',
-  );
+  if (!again) {
+    say(
+      `  ${read.by.name} vouches that the work is done, in place of the handyman's and the customer's sign-offs`,
+    );
+    say(
+      read.view.balancePence > 0
+        ? `  the job moves to done, the payment provider is asked for ${formatPounds(read.view.balancePence)} and the invoice goes to the customer`
+        : '  the job moves to done and the invoice goes to the customer, with nothing left to pay',
+    );
+  }
   if (!request.confirm) return previewed(say);
   const { payments, notices, invoicePdf } = live(deps, ['payments', 'notices', 'invoicePdf']);
   const link = deps.webBaseUrl
@@ -1534,7 +1554,7 @@ async function balancePresent(
     },
   ).catch(moneyRefused);
   say(`  presented: ${formatPounds(presented.balancePence)} due on ${presented.dueOn}`);
-  say(presented.payUrl ? '  its pay link is made' : '  no pay link: nothing is owed');
+  say(presented.payUrl ? '  its pay link is out' : '  no pay link: nothing is owed');
   say('Done.');
   return 0;
 }
@@ -1583,6 +1603,10 @@ async function jobRefund(
   });
   say(read.heading);
   say(`  paid and not refunded: ${formatPounds(read.paid)}; refunded before: ${formatPounds(read.refunded)}`);
+  if (request.refundedBeforePence !== null && request.refundedBeforePence !== read.refunded)
+    throw new OperatorRefusal(
+      `${formatPounds(read.refunded)} has been refunded on this job, not ${formatPounds(request.refundedBeforePence)}: run the preview again`,
+    );
   if (request.amountPence > read.paid)
     throw new OperatorRefusal(
       `the payment provider holds ${formatPounds(read.paid)} of this job's money, less than ${formatPounds(request.amountPence)}`,
@@ -1595,7 +1619,10 @@ async function jobRefund(
       ? `  ${formatPounds(request.amountPence)} would take this job past the ${formatPounds(read.limit)} a refund needs no founder for: it goes on the founder's list, not to the provider`
       : `  ${formatPounds(request.amountPence)} goes back (${request.reason}) by ${read.by.name}'s decision: the payment provider is asked, and only what it confirms is posted`,
   );
-  if (!request.confirm) return previewed(say);
+  if (!request.confirm) {
+    say(`  to make it, add --confirm --refunded-before ${(read.refunded / 100).toFixed(2)}`);
+    return previewed(say);
+  }
   const { payments } = live(deps, ['payments']);
   const { principal } = read.by;
   try {
@@ -1719,18 +1746,20 @@ async function invoiceVoid(
       `  void by ${seen.by.name}'s decision: ${formatPounds(balancePence)} is no longer owed, and its opening entry is reversed`,
     );
 
+  // Rehearsed first on every run, taking the provider's withdrawal as given, so a void its rules
+  // refuse is refused before the link is withdrawn: a withdrawn link on an invoice left open could
+  // never be paid, and nothing would make another.
+  const rehearsed = await rehearse(
+    db,
+    request,
+    voidIt(seen.link ? { reference: seen.link, status: 'cancelled' } : undefined),
+  );
+  if (!rehearsed.voided) {
+    say('  it is void already');
+    say('Nothing to change.');
+    return 0;
+  }
   if (!request.confirm) {
-    // The provider is not asked in a preview: the rehearsal takes its withdrawal as given.
-    const rehearsed = await rehearse(
-      db,
-      request,
-      voidIt(seen.link ? { reference: seen.link, status: 'cancelled' } : undefined),
-    );
-    if (!rehearsed.voided) {
-      say('  it is void already');
-      say('Nothing to change.');
-      return 0;
-    }
     if (seen.link)
       say(
         '  its pay link is withdrawn at the card provider first; if the customer has paid it, nothing is voided',
