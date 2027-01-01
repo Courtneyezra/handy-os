@@ -3424,6 +3424,8 @@ describe('a night make-safe visit for a tenant’s emergency', () => {
     return {
       async prepare() {
         goTo(Date.parse(`${night}T21:30:00Z`)); // 10:30pm in the UK
+        // Ben's alert needs a recipient, which no earlier test may be relied on to have set: a case run alone passes.
+        await setTestSetting(t.db, business, 'call.alert_pushover_keys', ['u'.repeat(30)]);
         // Ada is marked a second before Bo, so she is the first asked.
         if (!noOneOnCall) {
           await mark(night, [ada]);
