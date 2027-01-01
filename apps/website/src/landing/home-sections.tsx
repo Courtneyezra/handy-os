@@ -31,7 +31,7 @@ import mould from './images/pain-mould.webp';
 import roof from './images/pain-roof.webp';
 import sander from './images/work-sander.webp';
 import { LatestJobVideo } from './latest-job-video';
-import { GoogleIcon, QuoteLink, Stars, WhatsAppIcon, rated } from './parts';
+import { GoogleIcon, QuoteLink, Stars, WhatsAppIcon, reviewSummary } from './parts';
 import { TeamCarousel } from './team-carousel';
 
 const AMBER_BUTTON = 'bg-amber-400 hover:bg-amber-500 text-slate-900';
@@ -515,7 +515,7 @@ export function OneVisitSection() {
 
               <div className="border-t border-slate-200 pt-4">
                 <div className="flex items-center justify-between mb-2">
-                  <span className="text-slate-600 text-sm">Total Price:</span>
+                  <span className="text-slate-600 text-sm">Example only</span>
                   <span className="text-slate-900 font-bold text-lg">{bundle.total}</span>
                 </div>
                 <div className="flex items-center gap-2 text-green-600 text-sm">
@@ -527,8 +527,26 @@ export function OneVisitSection() {
           ))}
         </div>
 
+        <figure className="max-w-sm mx-auto mb-8 text-center">
+          <figcaption className="mb-3 text-sm text-slate-900 font-semibold">
+            Example only · Inside your quote link
+          </figcaption>
+          <div className="rounded-xl bg-slate-900 text-white p-5">
+            <p className="text-sm text-slate-300">Alex, your quote</p>
+            <p className="text-4xl font-extrabold tabular-nums">£150</p>
+            <p className="mt-2 text-sm">Mount TV, install shelf and hang mirror</p>
+            <div className="mt-4 pt-3 border-t border-white/20 flex flex-wrap justify-between gap-2 text-sm">
+              <span>
+                <strong>£45</strong> deposit today
+              </span>
+              <span>
+                <strong>£105</strong> after the job
+              </span>
+            </div>
+          </div>
+        </figure>
         <div className="text-center">
-          <QuoteLink className="px-10 py-6 bg-slate-900 hover:bg-slate-800 text-white">
+          <QuoteLink className="px-5 sm:px-10 py-6 bg-slate-900 hover:bg-slate-800 text-white">
             Get Multi-Job Quote
           </QuoteLink>
         </div>
@@ -567,15 +585,19 @@ export function FooterSection() {
           </a>
         </div>
 
-        <div className="flex items-center justify-center gap-2 mb-8">
-          <GoogleIcon className="w-5 h-5 text-white" />
-          <div className="flex items-center gap-0.5">
-            <Stars className="w-4 h-4 fill-amber-400 text-amber-400" />
+        {showcase.reviews && (
+          <div className="flex flex-wrap items-center justify-center gap-2 mb-8">
+            <GoogleIcon className="w-5 h-5 text-white" />
+            <div className="flex items-center gap-0.5">
+              <Stars
+                filled={Math.round(showcase.reviews.rating)}
+                empty="w-4 h-4 text-slate-400"
+                className="w-4 h-4 fill-amber-400 text-amber-400"
+              />
+            </div>
+            <span className="text-white font-medium">{reviewSummary(showcase.reviews)}</span>
           </div>
-          <span className="text-white font-medium">
-            {rated(showcase.reviews?.rating, '300+ homeowners served')}
-          </span>
-        </div>
+        )}
 
         <div className="border-t border-white/10 pt-8 flex flex-col sm:flex-row items-center justify-center gap-x-6 gap-y-2">
           <p className="text-white/40 text-sm">

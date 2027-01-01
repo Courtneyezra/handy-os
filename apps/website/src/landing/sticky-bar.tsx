@@ -3,7 +3,7 @@ import { AnimatePresence, m } from 'framer-motion';
 import { MessageCircle, Phone } from 'lucide-react';
 import { useCtaClick, useLanding, whatsappUrl } from './context';
 import ben from './images/ben-estimator.webp';
-import { BUTTON, Stars } from './parts';
+import { BUTTON } from './parts';
 
 /** How far down the page the bar appears. */
 const SHOW_AFTER_PX = 600;
@@ -66,22 +66,12 @@ export function StickyBar() {
           <div className="w-8 h-8 rounded-full overflow-hidden border-2 border-[#7DB00E]">
             <img src={ben} alt="Ben" className="w-full h-full object-cover" />
           </div>
-          <span
-            className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-[#7DB00E] ring-2 ring-slate-900"
-            aria-hidden="true"
-          />
         </div>
         <div className="min-w-0 leading-tight flex-1">
           <p className="text-white text-sm font-bold leading-none truncate">
             Ben <span className="text-[#7DB00E] text-xs font-normal">from {brandName}</span>
           </p>
           <p className="text-[11px] text-slate-400 leading-none mt-1 truncate">Questions? Tap to chat</p>
-        </div>
-        <div className="flex flex-col items-end leading-none shrink-0">
-          <div className="flex gap-0.5 mb-1">
-            <Stars className="w-2.5 h-2.5 text-amber-400 fill-amber-400" />
-          </div>
-          <span className="text-[10px] text-slate-300 font-bold tracking-wide">GOOGLE REVIEWS</span>
         </div>
       </a>
 

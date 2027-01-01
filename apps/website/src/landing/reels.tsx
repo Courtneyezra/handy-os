@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Play, Volume2 } from 'lucide-react';
+import { Play, Volume2, VolumeX } from 'lucide-react';
 import { useLanding } from './context';
 
 interface Reel {
@@ -18,10 +18,15 @@ function ReelCard({ reel, sound, onSound }: { reel: Reel; sound: boolean; onSoun
   const [near, setNear] = useState(false);
   const [onScreen, setOnScreen] = useState(false);
   const [playing, setPlaying] = useState(false);
+  const [reduced, setReduced] = useState(false);
 
   useEffect(() => {
     const el = card.current;
     if (!el) return;
+    const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const update = () => setReduced(motion.matches);
+    update();
+    motion.addEventListener('change', update);
     const loads = new IntersectionObserver(
       (entries) => {
         if (entries.some((entry) => entry.isIntersecting)) setNear(true);
@@ -34,6 +39,7 @@ function ReelCard({ reel, sound, onSound }: { reel: Reel; sound: boolean; onSoun
     loads.observe(el);
     plays.observe(el);
     return () => {
+      motion.removeEventListener('change', update);
       loads.disconnect();
       plays.disconnect();
     };
@@ -49,7 +55,7 @@ function ReelCard({ reel, sound, onSound }: { reel: Reel; sound: boolean; onSoun
       clip.pause();
       return;
     }
-    if (!sound && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if (reduced) return;
     const play = (): void => {
       clip.play().catch(() => {
         // The browser refused to start it by itself: the play button is there for that.
@@ -58,15 +64,15 @@ function ReelCard({ reel, sound, onSound }: { reel: Reel; sound: boolean; onSoun
     if (clip.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) play();
     else clip.addEventListener('canplay', play, { once: true });
     return () => clip.removeEventListener('canplay', play);
-  }, [near, onScreen, sound]);
+  }, [near, onScreen, sound, reduced]);
 
-  const playWithSound = (): void => {
-    onSound(true);
+  const toggleSound = (): void => {
     const clip = video.current;
     if (!clip) return;
-    // Inside the press itself: a browser allows sound only then.
-    clip.muted = false;
-    clip.play().catch(() => onSound(false));
+    // Unmute inside the press, while the browser still grants permission to play audio.
+    clip.muted = sound;
+    onSound(!sound);
+    if (!sound && !reduced && clip.paused) clip.play().catch(() => onSound(false));
   };
 
   return (
@@ -87,34 +93,35 @@ function ReelCard({ reel, sound, onSound }: { reel: Reel; sound: boolean; onSoun
         aria-label={reel.caption}
         className="absolute inset-0 h-full w-full object-cover"
       />
-      {!sound && (
+      {(reduced || !playing) && (
         <button
           type="button"
-          onClick={playWithSound}
-          aria-label="Play with sound"
-          className="group absolute inset-0 flex items-center justify-center"
+          onClick={() => {
+            if (playing) video.current?.pause();
+            else video.current?.play().catch(() => setPlaying(false));
+          }}
+          aria-label={`${playing ? 'Pause' : 'Play'} video: ${reel.caption}`}
+          className="absolute inset-0 flex items-center justify-center"
         >
-          <span
-            className={`absolute inset-0 transition-colors ${playing ? 'bg-transparent' : 'bg-slate-900/25'}`}
-          />
-          <span className="relative flex h-16 w-16 items-center justify-center rounded-full bg-white/95 shadow-xl ring-1 ring-black/5 transition-transform duration-200 group-hover:scale-110 md:h-[72px] md:w-[72px]">
-            <Play className="ml-1 h-7 w-7 fill-[#1D2D3D] text-[#1D2D3D] md:h-8 md:w-8" />
-          </span>
+          {!playing && (
+            <span className="flex h-14 w-14 items-center justify-center rounded-full bg-white/90 text-slate-900 shadow-lg">
+              <Play size={24} strokeWidth={2.4} className="ml-0.5" aria-hidden="true" />
+            </span>
+          )}
         </button>
       )}
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent p-4">
-        <p className="text-sm font-semibold leading-snug text-white">{reel.caption}</p>
-      </div>
-      {sound && (
-        <button
-          type="button"
-          onClick={() => onSound(false)}
-          aria-label="Mute video"
-          className="absolute right-3 top-3 flex h-9 w-9 items-center justify-center rounded-full bg-black/50 text-white backdrop-blur transition-colors hover:bg-black/70"
-        >
-          <Volume2 className="h-4 w-4" />
-        </button>
-      )}
+      <p className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-slate-950/85 via-slate-950/40 to-transparent px-3 pt-10 pb-3 pr-14 text-left text-[13.5px] font-semibold leading-snug text-white">
+        {reel.caption}
+      </p>
+      <button
+        type="button"
+        onClick={toggleSound}
+        aria-label={`${sound ? 'Mute' : 'Turn on sound for'} ${reel.caption}`}
+        aria-pressed={sound}
+        className="absolute right-2.5 bottom-2.5 flex h-10 w-10 items-center justify-center rounded-full bg-slate-900/70 text-white backdrop-blur-sm"
+      >
+        {sound ? <Volume2 size={18} aria-hidden="true" /> : <VolumeX size={18} aria-hidden="true" />}
+      </button>
     </div>
   );
 }
@@ -126,12 +133,14 @@ export function ReelsSection({ intro }: { intro: string }) {
   const reels = (showcase.workGallery ?? []).flatMap((item): Reel[] => {
     if (item.media !== 'video' || !item.real || !item.url) return [];
     // One gallery feeds both cities' pages, so a caption that names the other city says it without one.
-    const caption = item.caption ?? '';
+    const caption = item.caption
+      ?.replace(new RegExp(`(?:\\s+(?:in|near)|\\s*[,·–-])?\\s*\\b${elsewhere}\\b(?:\\s*[:·–-])?`, 'i'), '')
+      .trim();
     return [
       {
         src: item.url,
         poster: item.posterUrl,
-        caption: caption.includes(elsewhere) ? 'On the job, every day' : caption,
+        caption: caption || 'On the job',
       },
     ];
   });
