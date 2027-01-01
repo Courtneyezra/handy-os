@@ -104,8 +104,8 @@ describe('Stripe provider (no network)', () => {
       payment_intent: { latest_charge: { created: now.getTime() / 1000 } },
     };
     /** The link's checkouts as Stripe lists them, by status. */
-    const listing = (sdk: Stripe, byStatus: () => Record<string, object[]>) => {
-      sdk.checkout.sessions.list = vi.fn().mockImplementation((query: { status: string }) => ({
+    const listing = (sdk: Stripe, byStatus: () => Partial<Record<'open' | 'complete', object[]>>) => {
+      sdk.checkout.sessions.list = vi.fn().mockImplementation((query: { status: 'open' | 'complete' }) => ({
         async *[Symbol.asyncIterator]() {
           yield* byStatus()[query.status] ?? [];
         },
