@@ -92,7 +92,7 @@ it('forwards a configured model-layer route for imported WhatsApp photos and vid
     'My kitchen tap is dripping.',
   );
   const store = memoryObjectStore({ durability: 'stored' });
-  const describe = vi.fn(async (input: { path: string; kind: 'image' | 'video' }) => {
+  const describe = vi.fn(async (input: { path: string; kind: 'image' | 'video' | 'audio' }) => {
     expect(await store.get(input.path)).toEqual(input.kind === 'image' ? image : video);
     return {
       ok: true as const,

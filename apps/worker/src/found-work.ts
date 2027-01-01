@@ -10,7 +10,7 @@
  * and so does the clock here: the queue runs one job at a time, so while Handy is still pricing,
  * the chase behind it cannot run.
  */
-import { runQuoteAgent, type DescribeCall, type DescribeResult } from '@handy-os/agents';
+import { recordFromUsage, runQuoteAgent, type DescribeCall, type DescribeResult } from '@handy-os/agents';
 import { alertApprover, type GateDeps } from '@handy-os/comms';
 import { FOUND_WORK_PRICE_WAIT_MS } from '@handy-os/contracts';
 import { schema, withBusiness, type BusinessContext, type Database } from '@handy-os/db';
@@ -68,19 +68,40 @@ export async function priceFoundWorkJob(
   }, waitMs);
   try {
     let said = find.videoWords;
-    if (said === null && find.video && deps.describe) {
+    // A voice note stands where a video would: the same words come out of it, so pricing is one path.
+    const spoken = find.video
+      ? { file: find.video, kind: 'video' as const, what: 'video' }
+      : find.voice
+        ? { file: find.voice, kind: 'audio' as const, what: 'voice note', seconds: find.voice.seconds }
+        : null;
+    if (said === null && spoken && deps.describe) {
       const read = await deps.describe({
-        path: find.video.storageKey,
-        kind: 'video',
+        path: spoken.file.storageKey,
+        kind: spoken.kind,
         mimeType: '',
-        mediaId: find.video.documentId,
+        mediaId: spoken.file.documentId,
         customerContext: find.description,
         purpose: 'found_work',
+        ...(spoken.kind === 'audio' ? { audioSeconds: spoken.seconds } : {}),
       });
-      // The video is what he showed: without it there is nothing to price from.
-      if (!read.ok) throw new Error(`Handy could not read the video of the work: ${read.reason}`);
+      // What he showed or said is what there is to price from: without it there is nothing.
+      if (!read.ok) throw new Error(`Handy could not read the ${spoken.what} of the work: ${read.reason}`);
       said = read.description;
-      const held = await recordVideoWords(db, context, { ...input, words: said }, now);
+      const held = await recordVideoWords(
+        db,
+        context,
+        {
+          ...input,
+          words: said,
+          call: {
+            ...recordFromUsage('vision', read.model, null, read.usage, read.durationMs),
+            ...(read.route ? { route: read.route } : {}),
+            ...(read.reportedModel !== undefined ? { reportedModel: read.reportedModel } : {}),
+            ...(read.audioSeconds ? { audioSeconds: read.audioSeconds } : {}),
+          },
+        },
+        now,
+      );
       if (held) {
         await tellOperator(held, now);
         return 'held';

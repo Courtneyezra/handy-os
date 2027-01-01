@@ -235,8 +235,11 @@ export const SEARCH_PRICE_SYSTEM =
 export interface DescribeCall {
   /** The stored-media key, resolved by the description route handed to the model layer. */
   path: string;
-  /** A paper is a page to read, so a PDF one (`mimeType`) is an `image` here. */
-  kind: 'image' | 'video';
+  /**
+   * A paper is a page to read, so a PDF one (`mimeType`) is an `image` here. `audio` is only a
+   * handyman's voice note of found work (`purpose: 'found_work'`).
+   */
+  kind: 'image' | 'video' | 'audio';
   mimeType: string;
   /** The file itself, when it is not kept in the store: `path` is then only its name. */
   object?: { bytes: Uint8Array; contentType: string };
@@ -250,6 +253,8 @@ export interface DescribeCall {
    * back when the team skill asked for his insurance certificate or Gas Safe card.
    */
   purpose?: 'found_work' | 'paper' | 'room_visit' | 'team_paper';
+  /** The seconds of an `audio` call, as the recorder counted them: what the result is metered by. */
+  audioSeconds?: number;
 }
 
 export type DescribeResult =
@@ -267,6 +272,8 @@ export type DescribeResult =
       route?: ModelRoute;
       reportedModel?: string | null;
       cached?: true;
+      /** An `audio` reading only: the seconds of audio it was given, echoed from the call. */
+      audioSeconds?: number;
     }
   | {
       ok: false;

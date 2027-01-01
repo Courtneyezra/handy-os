@@ -15,7 +15,7 @@ import {
   storeCustomerTurnMedia,
 } from '@handy-os/comms';
 import { QUOTE_PAGE_ROUTES, QuotePageView, systemActor } from '@handy-os/contracts';
-import { withBusiness } from '@handy-os/db';
+import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -143,4 +143,80 @@ it('lists and serves only her own media of this job, never another job’s or an
   }
   // An unknown link serves nothing either.
   expect((await get(mediaPath('not-a-real-link-token', own[0]!))).status).toBe(404);
+});
+
+/**
+ * HAO-2059 part voice-only: the handyman's photos of a change the customer has answered are served
+ * through her link; those of a change still being priced are not, and his voice note never is.
+ */
+it('serves his photos of an answered change, never of one being priced, and never a voice note', async () => {
+  const handyman = await seedFixtureHandyman(t.db, seeded.first, 'Sam Sample', NOW);
+  const fixture = await seedQuoteFixture(t.db, seeded.first, { handyman });
+  const file = async (kind: 'extra_work_photo' | 'extra_work_voice', contentType: string) => {
+    const documentId = randomUUID();
+    const storageKey = `tests/extra-work/${documentId}`;
+    const bytes = kind === 'extra_work_photo' ? image.bytes : Uint8Array.from([9, 9, 9]);
+    await store.put(storageKey, bytes, contentType);
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      await scope.tx.insert(schema.documents).values({
+        id: documentId,
+        businessId: scope.businessId,
+        kind,
+        storageKey,
+        durability: 'stored',
+        retentionClass: 'job_record',
+        jobId: fixture.jobId,
+      });
+      await appendEvent(scope, {
+        type: 'document.recorded',
+        subjectId: documentId,
+        actor: systemActor('test'),
+        payload: { kind },
+        idempotencyKey: `test:${documentId}`,
+        jobId: fixture.jobId,
+      });
+    });
+    return documentId;
+  };
+  const find = (status: 'declined' | 'pricing', photoId: string, voiceId: string) =>
+    withBusiness(t.db, seeded.first, async (scope) => {
+      const id = randomUUID();
+      await scope.tx.insert(schema.extraWork).values({
+        id,
+        businessId: scope.businessId,
+        jobId: fixture.jobId,
+        status,
+        description: 'Loose rail',
+        foundBy: handyman,
+        photoIds: [photoId],
+        voiceId,
+        voiceSeconds: 40,
+        bookedMinutes: 60,
+        ...(status === 'declined'
+          ? { answer: { at: NOW.toISOString(), title: 'Fix a rail', pricePence: 5000, changes: [] } }
+          : {}),
+      });
+      await appendEvent(scope, {
+        type: 'extra.work_found',
+        actor: systemActor('test'),
+        subjectId: id,
+        payload: { jobId: fixture.jobId },
+        idempotencyKey: `test:${id}`,
+        jobId: fixture.jobId,
+      });
+    });
+
+  const priced = await file('extra_work_photo', 'image/jpeg');
+  const answered = await file('extra_work_photo', 'image/jpeg');
+  const voice = await file('extra_work_voice', 'audio/mp4');
+  await find('pricing', priced, voice);
+  expect((await get(mediaPath(fixture.token, priced))).status).toBe(404);
+
+  await find('declined', answered, voice);
+  const served = await get(mediaPath(fixture.token, answered));
+  expect(served.status).toBe(302);
+  expect(
+    await store.readGranted(new URL(served.headers.get('location')!).pathname.split('/').at(-1)!),
+  ).toEqual(image);
+  expect((await get(mediaPath(fixture.token, voice))).status).toBe(404);
 });

@@ -167,6 +167,51 @@ describe('with the setting on', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(/Settings.*Safari.*Camera and Microphone/);
   });
 
+  // HAO-2059 part voice-only: Voice only on the camera screen, a note of up to 3 minutes, photos optional.
+  it('offers Voice only on the camera screen and sends the note with its length as a job file', async () => {
+    const { tracks } = standInCamera();
+    const { calls, path } = renderApp({ at: '/work', answers: on([grout({ step: 'arrived' })]) });
+    await open();
+    expect(await screen.findByLabelText('Camera preview')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Voice only' }));
+    // The camera is let go of, and the note records for the same 3 minutes.
+    for (const track of tracks) expect(track.stop).toHaveBeenCalled();
+    expect(screen.queryByLabelText('Camera preview')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Record voice note' }));
+    expect(screen.getByRole('status')).toHaveTextContent('Recording 0:00 of 3:00');
+    await userEvent.click(screen.getByRole('button', { name: 'Stop recording' }));
+    expect(await screen.findByText('Voice note added')).toBeVisible();
+    await userEvent.click(screen.getByRole('button', { name: 'Get the price' }));
+    await waitFor(() =>
+      expect(bodies(calls, '/extra-work')).toEqual([{ voiceId: DOC, voiceSeconds: expect.any(Number) }]),
+    );
+    expect(bodies(calls, '/extra-work')[0]).not.toHaveProperty('videoId');
+    expect(bodies(calls, '/files')[0]).toMatchObject({ kind: 'extra_work_voice', contentType: 'audio/mp4' });
+    await waitFor(() => expect(path()).toBe(`/jobs/${TAP.jobId}`));
+  });
+
+  it('offers Voice only when the camera is refused, and the note goes through', async () => {
+    standInCamera({ refused: true });
+    const { calls } = renderApp({ at: '/work', answers: on([grout({ step: 'arrived' })]) });
+    await open();
+    expect(await screen.findByRole('alert')).toHaveTextContent(/Camera and Microphone/);
+    await userEvent.click(screen.getByRole('button', { name: 'Voice only' }));
+    // Only the microphone is asked for now, and it is the same stand-in that allows it.
+    standInCamera();
+    await userEvent.click(screen.getByRole('button', { name: 'Record voice note' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Stop recording' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Get the price' }));
+    await waitFor(() => expect(bodies(calls, '/extra-work')).toHaveLength(1));
+  });
+
+  it('leaves a job’s own extra-work page as a video-only find, with no Voice only', async () => {
+    standInCamera();
+    renderApp({ at: `/jobs/${TAP.jobId}`, answers: base({ enabled: false, jobs: [] }) });
+    const day = await screen.findByRole('region', { name: 'On the day' });
+    await userEvent.click(within(day).getByText('Extra or changed work'));
+    expect(within(day).queryByRole('button', { name: 'Voice only' })).toBeNull();
+  });
+
   it('shows no customer price in the menu or the list', async () => {
     renderApp({ at: '/work', answers: on([grout(), shelf()]) });
     await open();
