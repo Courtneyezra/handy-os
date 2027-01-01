@@ -471,8 +471,11 @@ answers null and every caller keeps the order it had; setting `as_built` again i
 - **The day timeline** (`@handy-os/domain` `walkDay`, `insertOrdered`, `src/day-timeline.ts`) walks a
   day in order with the drive from the stop before, a merchant stop, the arrival window the customer
   was told and the real finish of each visit. A new job goes in by ordered insertion, pinned to the
-  half asked for (`window.slot`); a position that moves a paid visit or takes a told visit out of its
-  window is refused. A booked job's told window is read from its newest paid checkout.
+  half asked for (`window.slot`), which it may share with the bookings already there, as the diary
+  does; a position that moves a paid visit or takes a told visit out of its window is refused. A paid
+  visit's start is the one it has among the day's paid visits in order, so the second visit of a shared
+  morning is not read as moved from 09:00. A booked job's told window is read from its newest paid
+  checkout.
 - **Callers through it today.** A claim's day (`holdClaimDay`), a sick-day hand-on (`handOnShutDay`)
   and the quote's dates (`suggestPackedTierDays`, up to ten nearest, each date's band from the best
   eligible handyman for it). The other packer callers in `picks.ts` still read `packerFits`,
