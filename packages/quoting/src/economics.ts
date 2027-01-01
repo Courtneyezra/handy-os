@@ -653,6 +653,8 @@ export async function customerContribution(
     routeBandPence?: number;
     extraLines?: readonly EconomicsLine[];
     gift?: EconomicsGift | null;
+    /** Handy's possible top-up to the lone-visit floor, counted as pay beside the gift's. */
+    topUpPence?: number;
     commitment?: EconomicsCommitment | null;
     /** Judge the price as a fresh one: a failure throws, where a committed agreed price is grandfathered and logged. */
     strict?: boolean;
@@ -717,7 +719,9 @@ export async function customerContribution(
         choice.routeBandPence === undefined
           ? context.committedRoutePayPence
           : routePayForEconomics(costLines, choice.routeBandPence),
-      extraPayPence: giftPayOf(choice.gift, share, context.payRateCard, context.payTiers ?? null),
+      extraPayPence:
+        giftPayOf(choice.gift, share, context.payRateCard, context.payTiers ?? null) +
+        (choice.topUpPence ?? 0),
     },
   );
   if (!basis.passed) {

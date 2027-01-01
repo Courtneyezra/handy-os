@@ -42,6 +42,7 @@ import {
   approveOrEditQuote,
   draftAgentQuote,
   loadQuoteForJob,
+  flexibleSaleAllowed,
   loadQuoteVersion,
   renewQuoteFlexDays,
   payOf,
@@ -1159,6 +1160,69 @@ describe("Pick a Day's route bands", () => {
     expect(chosen.lonePence).toBeUndefined();
     const work = workPayOfVersion(version)!;
     expect(pays.agreedPayPence).toBe(work.labourPence + work.giftPence + 2000 - chosen.vatPence);
+  });
+  // Intent: HAO-1908 Part 4 (captain's answer price_in): with the lone-visit charge on, Let us pick is offered
+  // only when its price still covers Handy's possible top-up to the floor, under both payment options.
+  describe('Let us pick on a small job with the lone-visit charge on (HAO-1908 Part 4)', () => {
+    const TEST = systemActor('test');
+    const setCharge = (on: boolean, floorPence = 7_500) =>
+      withBusiness(t.db, business, async (scope) => {
+        await writeSetting(scope, {
+          key: 'allocation.strategy',
+          value: on ? 'full_days' : 'as_built',
+          by: TEST,
+        });
+        await setLoneVisitSetting(scope, 'routing.lone_visit_floor_pence', floorPence, TEST);
+        await setLoneVisitSetting(scope, 'routing.lone_visit_charge', on, TEST);
+      });
+    afterEach(() => setCharge(false));
+    async function oneHourJob() {
+      const handyman = await seedFixtureHandyman(t.db, business, 'Sam Sample', NOW);
+      const fixture = await seedQuoteFixture(t.db, business, {
+        handyman,
+        tapOnly: true,
+        choice: { explanation: 'The dripping tap.', tapOnly: true, now: NOW },
+      });
+      await suggest(fixture, ['2026-10-09', '2026-10-12']);
+      return fixture;
+    }
+    const sale = async (fixture: QuoteFixture) => {
+      const version = (await withBusiness(t.db, business, (scope) =>
+        loadQuoteVersion(scope, fixture.versionId),
+      ))!;
+      const keys = version.lines.map((line) => line.lineKey);
+      return withBusiness(t.db, business, (scope) => flexibleSaleAllowed(scope, version, keys));
+    };
+    const tiersShown = async (token: string) =>
+      (await page(token)).quote!.dateTiers!.map((tier) => tier.tier);
+
+    it('offers no Let us pick on a one-hour job at the £75 floor, and the page keeps Pick a Day and Priority', async () => {
+      await setCharge(true);
+      const fixture = await oneHourJob();
+      const shown = await tiersShown(fixture.token);
+      expect(shown).toEqual(expect.arrayContaining(['priority', 'pick_a_day']));
+      expect(await sale(fixture)).toBe(false);
+    });
+
+    it('offers it as main does with the charge off', async () => {
+      await setCharge(false);
+      const fixture = await oneHourJob();
+      expect(await sale(fixture)).toBe(true);
+    });
+
+    it('offers it with a top-up that its price still covers, and costs that top-up', async () => {
+      await setCharge(true, 2_500);
+      const fixture = await oneHourJob();
+      expect(await sale(fixture)).toBe(true);
+      await setCharge(true, 5_500);
+      expect(await sale(fixture)).toBe(false);
+    });
+
+    it('offers it, with no top-up to cover, when the work pay already reaches the floor', async () => {
+      await setCharge(true, 1_000);
+      const fixture = await oneHourJob();
+      expect(await sale(fixture)).toBe(true);
+    });
   });
   describe('a lifted lone date judged on live costs (HAO-2056 Part 2)', () => {
     const TEST = systemActor('test');
