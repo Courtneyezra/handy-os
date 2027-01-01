@@ -315,6 +315,7 @@ describe('setting-set', () => {
         JSON.stringify(costs),
         { ...costs, unprofiledHandymanVat: 'not_registered' },
       ],
+      'quoting.send_wait': ['{"minMinutes":2,"maxMinutes":5}', { minMinutes: 2, maxMinutes: 5 }],
       'compliance.retention_enabled': ['true', true],
       'compliance.retention.call_recording_days': ['60', 60],
       'visits.upkeep_score_enabled': ['true', true],
@@ -454,6 +455,8 @@ describe('setting-set', () => {
         }),
         /quoting\.cost_assumptions/,
       ],
+      ['quoting.send_wait', '{"minMinutes":8,"maxMinutes":3}', /minMinutes must not be more than maxMinutes/],
+      ['quoting.send_wait', '{"minMinutes":3,"maxMinutes":61}', /quoting\.send_wait/],
       ['compliance.retention.transcript_days', '0', /1 to 3650/],
       ['compliance.retention.everything_days', '30', /the kinds are/],
       [

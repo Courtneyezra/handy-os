@@ -109,6 +109,8 @@ const DELIVERY: Record<QuoteLinkOutcome, NonNullable<ManualQuoteSent['delivery']
   exhausted: 'undeliverable',
   // With nothing of theirs to name, a question about changing the price is still open: it goes later.
   unread: 'retrying',
+  // Ben's quote is his own approval, which never waits (`quoteSendWaitEnds`); were it to, it goes by itself.
+  waiting: 'retrying',
 };
 
 /**

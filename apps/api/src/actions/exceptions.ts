@@ -639,6 +639,7 @@ async function decideUnsentQuote(
     jobId: approved.jobId,
     ...(delivery.compose ? { compose: delivery.compose } : {}),
     pageStart: instantPageWhen,
+    pressed: true,
   };
   // A used key answers from the record, refusals included, so a later press makes a fresh try: what
   // refused the last one (an opt-out, a person holding the conversation) may have gone since.

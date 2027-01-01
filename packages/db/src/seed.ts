@@ -940,6 +940,13 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       value: { enabled: false, standardPercent: 50, since: null },
       by: SEED,
     });
+    // Off here, so a seeded business sends Handy's price the moment it is made, as the signed journeys
+    // play it; the shipped default waits 3 to 8 minutes, and a test of the wait sets its own.
+    await writeSetting(scope, {
+      key: 'quoting.send_wait',
+      value: { minMinutes: 0, maxMinutes: 0 },
+      by: SEED,
+    });
     const { settingId } = await writeSetting(scope, {
       key: 'matching.offer_timeout_minutes',
       value: 30,

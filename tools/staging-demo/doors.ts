@@ -51,13 +51,17 @@ export function liveDoors(env: LiveEnv): DemoDoors {
   const read = async <T>(query: ReturnType<typeof sql>) =>
     rowsOf<T>(await withBusiness(env.db, { businessId: business }, (scope) => scope.tx.execute(query)));
 
-  async function until<T>(what: string, look: () => Promise<T | null | undefined | false>): Promise<T> {
-    const stop = Date.now() + timeoutMs;
+  async function until<T>(
+    what: string,
+    look: () => Promise<T | null | undefined | false>,
+    limitMs = timeoutMs,
+  ): Promise<T> {
+    const stop = Date.now() + limitMs;
     for (;;) {
       const found = await look();
       if (found) return found;
       if (Date.now() > stop)
-        throw new Stuck(`nothing showed ${what} within ${Math.round(timeoutMs / 1000)} seconds`);
+        throw new Stuck(`nothing showed ${what} within ${Math.round(limitMs / 1000)} seconds`);
       await new Promise((resolve) => setTimeout(resolve, everyMs));
     }
   }
@@ -146,10 +150,16 @@ export function liveDoors(env: LiveEnv): DemoDoors {
       return `job ${row!.job_id} opened`;
     },
     async priced(context) {
-      const [row] = await until('Handy’s price on the job', async () => {
-        const rows = (await jobOfToday(context.startedAt)).filter((r) => r.token);
-        return rows.length ? rows : null;
-      });
+      // The link is made only once the price's send wait is over (`quoting.send_wait`, at most 8
+      // minutes unless the founder lengthened it), so this step allows that wait on top.
+      const [row] = await until(
+        'Handy’s price on the job',
+        async () => {
+          const rows = (await jobOfToday(context.startedAt)).filter((r) => r.token);
+          return rows.length ? rows : null;
+        },
+        timeoutMs + 8 * 60_000,
+      );
       state.token = row!.token!;
       return 'a quote with its link is on the job';
     },

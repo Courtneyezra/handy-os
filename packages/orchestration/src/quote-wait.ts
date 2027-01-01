@@ -3,16 +3,16 @@
  * does not go at once.
  *
  * Handy's price is approved by the system at once (`agent:picks`), on a job a handyman holds or not,
- * and the desk's turn sends it as its own reply, so nothing waits and no line is said (the founder,
- * 26 Nov 2026). Where it has not gone, and no version of the quote has gone to her, the customer is
- * told once, honestly, in the desk's own reply:
+ * and goes 3 to 8 minutes later (`quoting.send_wait`, the captain, 1 Jan 2027), so the desk's turn
+ * that made it says this line and the quote follows. Where it has not gone, and no version of the
+ * quote has gone to her, the customer is told once, honestly, in the desk's own reply:
  *
  *   within_the_hour  working hours, with somebody to offer the job to, and the promised time still
  *                    inside working hours: "We'll have your price over within the hour."
  *   when_open        the promised time does not fit before the day closes, or the business is shut:
  *                    no "within the hour" and no morning (the founder, 24 Nov 2026): the price is
  *                    on its way, with no time promised. Nothing is sent later for it: Handy's own
- *                    link still goes at once, at any hour.
+ *                    link still goes after its few minutes, at any hour.
  *   no_handyman      no handyman fits the job yet: the customer is told we will come back to them,
  *                    nothing more is promised, and the quote goes once somebody fits.
  *   review           a price held for Ben's check (his `quote_review` card): one a tenant would be
@@ -185,8 +185,8 @@ export async function quoteWaitFor(
   if (!input.covered) return { promise: 'no_handyman', line: wait.noHandymanLine };
   // A draft is still to go, and so is Handy's own price, approved by the system, until its link has:
   // where the desk's turn sends it as its own reply (the founder, 26 Nov 2026), this line never goes
-  // beside it (`deliverQuote` in @handy-os/agents' desk turn); it is said only when that send could
-  // not be made on the turn. No line is said once any version of the quote has gone to her.
+  // beside it (`deliverQuote` in @handy-os/agents' desk turn); it is said when that send was not made
+  // on the turn, its few minutes' wait included. No line is said once any version of it has gone to her.
   if (!version || version.jobId !== input.jobId) return null;
   const onItsWay =
     version.status === 'approved' &&

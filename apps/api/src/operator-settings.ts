@@ -38,7 +38,13 @@ import {
   setOfferTimeoutMinutes,
   setQuoteWaitSetting,
 } from '@handy-os/orchestration';
-import { setCostAssumptions, type CostAssumptions } from '@handy-os/quoting';
+import {
+  QuotingSettingError,
+  setCostAssumptions,
+  setQuotingSetting,
+  type CostAssumptions,
+  type QuoteSendWait,
+} from '@handy-os/quoting';
 import { AvailabilitySettingError, setAvailabilitySetting } from '@handy-os/scheduling';
 import { ZodError } from 'zod';
 import { OperatorRefusal } from './operator-refusal';
@@ -229,6 +235,13 @@ export const OPERATOR_SETTINGS: readonly SettingRule[] = [
       const { changed } = await setCostAssumptions(scope, value as CostAssumptions, by);
       return { changed };
     },
+  },
+  {
+    key: 'quoting.send_wait',
+    kind: 'json',
+    about:
+      'how long a price Handy approves itself waits before its link goes, drawn once for each quote version: { "minMinutes", "maxMinutes" }, 0 to 60 ({ 3, 8 }); 0 and 0 send it at once',
+    write: (scope, value, by) => setQuotingSetting(scope, 'quoting.send_wait', value as QuoteSendWait, by),
   },
   {
     key: 'compliance.retention_enabled',
@@ -427,7 +440,8 @@ function refusalOf(key: string, error: unknown): unknown {
     error instanceof QuoteWaitSettingError ||
     error instanceof AvailabilitySettingError ||
     error instanceof StaffHandbackError ||
-    error instanceof RetentionSettingError
+    error instanceof RetentionSettingError ||
+    error instanceof QuotingSettingError
   )
     return new OperatorRefusal(error.message);
   return error;

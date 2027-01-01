@@ -1,10 +1,12 @@
 import { assessSkuAutoSend } from './sku-auto-send';
 import {
   assertQuoteScopeCurrent,
+  PICKS_APPROVER,
   QUOTE_LINK_RETRY_DELAY_MS,
   QuoteInputPendingError,
   StaleQuoteScopeError,
 } from './price-writer';
+import { loadQuoteSendWait } from './quote-agent-settings';
 import { houseRulesOf, SPOKE_RECENTLY_MS, spokeToUs } from './follow-up-record';
 import { loadQuoteVersion, type QuoteVersionView } from './quotes';
 import { instantPriceOf } from './picks';
@@ -64,6 +66,7 @@ import {
   LANDLORD_PRICE_TEMPLATE,
   APPROVED_TEMPLATES,
   greetingFirstName,
+  agentActor,
   partyActor,
   systemActor,
   type Actor,
@@ -410,6 +413,8 @@ export interface DeliverQuoteInput {
   answer?: string | null;
   /** A person asked for it again, or this retries such a send: earlier refusals are passed over. */
   again?: boolean;
+  /** A person pressed Send for it (Ben's Send on an unsent quote): it goes past the send wait. */
+  pressed?: boolean;
   /** The customer turns this reply answers, which do not count as unread (`hasPendingQuoteInput`). */
   answering?: readonly string[];
 }
@@ -682,7 +687,38 @@ async function queueFollowUpsFromLink(
   });
 }
 
-export type QuoteLinkOutcome = 'sent' | 'not_sendable' | 'unread' | 'refused' | 'retry' | 'exhausted';
+/**
+ * `waiting`: the version's send wait has not ended (`quoteSendWaitEnds`); its send is queued for when
+ * it does.
+ */
+export type QuoteLinkOutcome =
+  'sent' | 'not_sendable' | 'unread' | 'waiting' | 'refused' | 'retry' | 'exhausted';
+
+/** The approvers whose prices go with no person pressing Send: Handy's own, and the catalogue's. */
+const SENDS_ITSELF: readonly (Actor | null)[] = [PICKS_APPROVER, agentActor('sku-auto-send')];
+
+/**
+ * When an approved version's link may first go: `quoting.send_wait` after its approval, for a price
+ * that sends itself, so it reaches the customer a few minutes after the desk's reply as a person's
+ * would, not the same second (the captain, 1 Jan 2027). A re-price is a version of its own and waits
+ * its own time. Null where nothing waits: a person approved it (Ben, or a handyman's extra work on
+ * site), whose press already paces it.
+ */
+export async function quoteSendWaitEnds(
+  scope: BusinessScope,
+  version: Pick<QuoteVersionView, 'id' | 'approvedBy' | 'approvedAt'>,
+): Promise<Date | null> {
+  if (!version.approvedAt || !SENDS_ITSELF.includes(version.approvedBy as Actor | null)) return null;
+  const wait = await loadQuoteSendWait(scope);
+  const spanSeconds = (wait.maxMinutes - wait.minMinutes) * 60;
+  // Drawn from the version's id, never at random on each call: the turn that made the price, its
+  // queued send and any later turn each ask, and must agree on when the wait ends with nothing stored.
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < version.id.length; i += 1)
+    hash = Math.imul(hash ^ version.id.charCodeAt(i), 0x01000193);
+  const drawn = spanSeconds ? (hash >>> 0) % (spanSeconds + 1) : 0;
+  return new Date(new Date(version.approvedAt).getTime() + (wait.minMinutes * 60 + drawn) * 1000);
+}
 
 /** What a try leaves behind: the message that went, or the reason the gate last refused one. */
 interface Attempted {
@@ -867,6 +903,26 @@ async function tryQuoteLink(
       );
       return null;
     }
+    // After every reason a version cannot go, so those answer at once, and before its link exists. A
+    // desk turn answering the customer during the wait gets `waiting` too and replies without the
+    // quote. A version replaced during its wait is no longer approved when its send comes round, so
+    // only the newest goes. A person's press, the first or again, is paced by the person.
+    const waitEnds = input.pressed || input.again ? null : await quoteSendWaitEnds(scope, version);
+    const judgedAt = input.now ?? new Date();
+    if (waitEnds && judgedAt < waitEnds) {
+      // Keyed by when it ends, so a wait the founder lengthened since queues its own later send.
+      await enqueueJob(
+        scope,
+        {
+          type: 'quote.send_link',
+          payload: { jobId: input.jobId, quoteId: input.quoteId, versionId: input.versionId },
+          dedupeKey: `quote.send_link:${input.versionId}:wait:${waitEnds.toISOString()}`,
+          runAt: waitEnds,
+        },
+        judgedAt,
+      );
+      return 'waiting' as const;
+    }
     // Validated before creating a durable quote token.
     const origin = await publicSiteOriginOf(scope, input.publicSiteOrigin);
     if (!origin) return null;
@@ -956,7 +1012,7 @@ async function tryQuoteLink(
     };
   });
   if (!prepared) return 'not_sendable';
-  if (prepared === 'unread') return 'unread';
+  if (prepared === 'unread' || prepared === 'waiting') return prepared;
   // A try still with its provider may yet reach her: another, on a channel under its own key, waits.
   // Asked only of a version that can still be sent, so the retry of one that cannot finishes.
   const tries = await withBusiness(db, context, (scope) =>

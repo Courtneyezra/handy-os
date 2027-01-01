@@ -40,6 +40,10 @@
  *   quoting.team         the people the price card shows (`team_photo` documents), in order, each a
  *                        first name and a short role. Empty when unset: the card hides the strip
  *   quoting.videos       the quote page's Wistia videos, shown click to play. Empty when unset
+ *   quoting.send_wait    how long a quote Handy priced and approved itself waits before its link goes:
+ *                        from `minMinutes` to `maxMinutes` after the approval, drawn once for each
+ *                        version (`quoteSendWaitEnds` in deliver-quote.ts). 3 to 8 when unset; 0 to 0
+ *                        sends at once
  *
  * A row that does not hold a valid value is ignored. Settings with defaults fall back to them;
  * an absent or invalid emergency rate leaves emergency quoting unavailable.
@@ -684,6 +688,14 @@ export type FastTrackConfig = z.infer<typeof FastTrackConfigSchema>;
 /** Off, with a 10% premium ready for when it runs. */
 export const DEFAULT_FAST_TRACK_CONFIG: Readonly<FastTrackConfig> = { mode: 'off', premiumBps: 1000 };
 
+export const QuoteSendWaitSchema = z
+  .object({ minMinutes: z.number().int().min(0).max(60), maxMinutes: z.number().int().min(0).max(60) })
+  .strict()
+  .refine((wait) => wait.minMinutes <= wait.maxMinutes, 'minMinutes must not be more than maxMinutes');
+export type QuoteSendWait = z.infer<typeof QuoteSendWaitSchema>;
+/** The captain, 1 Jan 2027: a quote that went the moment it was priced read as a machine's. */
+export const DEFAULT_QUOTE_SEND_WAIT: Readonly<QuoteSendWait> = { minMinutes: 3, maxMinutes: 8 };
+
 export const QUOTE_DRAFTERS = ['engine', 'quote_agent'] as const;
 export type QuoteDrafter = (typeof QUOTE_DRAFTERS)[number];
 
@@ -716,6 +728,7 @@ const QUOTING_SETTINGS = {
   'quoting.evening_fee_pence': z.number().int().min(0).max(10_000),
   // The same for an evening booked as Priority, the late-night rush.
   'quoting.evening_priority_fee_pence': z.number().int().min(0).max(20_000),
+  'quoting.send_wait': QuoteSendWaitSchema,
 } as const;
 export type QuotingSettingKey = keyof typeof QUOTING_SETTINGS;
 export const QUOTING_SETTING_KEYS = Object.keys(QUOTING_SETTINGS) as QuotingSettingKey[];
@@ -853,6 +866,9 @@ export const loadEveningFeePence = async (scope: BusinessScope): Promise<number>
 export const DEFAULT_EVENING_PRIORITY_FEE_PENCE = 12_000;
 export const loadEveningPriorityFeePence = async (scope: BusinessScope): Promise<number> =>
   (await read(scope, 'quoting.evening_priority_fee_pence')) ?? DEFAULT_EVENING_PRIORITY_FEE_PENCE;
+
+export const loadQuoteSendWait = async (scope: BusinessScope): Promise<QuoteSendWait> =>
+  (await read(scope, 'quoting.send_wait')) ?? { ...DEFAULT_QUOTE_SEND_WAIT };
 
 /** Fast-track as it stands: `DEFAULT_FAST_TRACK_CONFIG` (off) when unset or invalid. */
 export const loadFastTrackConfig = async (scope: BusinessScope): Promise<FastTrackConfig> =>
