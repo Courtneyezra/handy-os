@@ -22,8 +22,10 @@ const REFUND_POSTED = `ledger.entry_posted:${customerRefundEntryKey('')}`;
  * provider refunds the charges a refund names in its own order, so the ledger cannot say which charge
  * a refund spent: any refund that named this payment counts as having spent it. A refund names it when
  * it is this payment's own (its held refund card, or a night visit's refund of that checkout), the
- * Handy Guarantee's (every payment on the job), or one Ben chose while no refund card for this payment
- * was open (`heldPaymentsBeingRefunded`). A refund with no recorded request counts as having named it.
+ * Handy Guarantee's (every payment on the job), or one Ben chose unless a refund card for this payment
+ * was open (`heldPaymentsBeingRefunded`) from its request until it posted: a retry reads the job's
+ * payments afresh and records no new request, so a card closed in between no longer rules it out. A
+ * refund with no recorded request counts as having named it.
  */
 async function namedByARefund(
   scope: BusinessScope,
@@ -87,18 +89,19 @@ async function namedByARefund(
     marks
       .filter((mark) => mark.subjectId === subjectId && mark.type === type && mark.seq < before)
       .reduce<number | null>((last, mark) => Math.max(last ?? mark.seq, mark.seq), null);
-  const reservedAt = (seq: number) =>
+  const reservedThrough = (from: number, to: number) =>
     holders.some((holder) => {
       const raised = seqOf(holder.id, 'exception.raised');
       const resolved = seqOf(holder.id, 'exception.resolved');
-      return raised !== null && raised < seq && (resolved === null || resolved > seq);
+      return raised !== null && raised < from && (resolved === null || resolved > to);
     });
   return cards.some((card) => {
     const context = card.context as { heldPaymentKey?: string; guarantee?: boolean };
     if (context.heldPaymentKey) return context.heldPaymentKey === input.paymentKey;
     if (card.kind === 'refund' && context.guarantee === true) return true;
-    const asked = seqOf(card.id, 'exception.refund_requested', postedBy.get(card.id));
-    return asked === null || !reservedAt(asked);
+    const postedAt = postedBy.get(card.id)!;
+    const asked = seqOf(card.id, 'exception.refund_requested', postedAt);
+    return asked === null || !reservedThrough(asked, postedAt);
   });
 }
 

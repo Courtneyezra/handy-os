@@ -467,6 +467,38 @@ describe('a refund of one held payment, which Ben signs', () => {
     expect(await holds(jobId, 'unallocated_receipts')).toBe(0);
   });
 
+  // The review of HAO-1848: a retry of a refund left pending reads the job's payments afresh and records
+  // no new request, so once the card holding the held payment back has closed, the retry may spend it.
+  it.each([
+    ['Refund', 'refunded'],
+    ['Keep it held', 'declined'],
+  ])(
+    'asks nothing and brings back no card for a payment a retried refund may have spent: %s',
+    async (_, resolution) => {
+      const { jobId, first, second } = await paidTwice();
+      const card = await matched(jobId, first);
+      await askedFor(jobId, 1500);
+      refundsPending = true;
+      expect((await resolve('refund:asked', 'refunded')).status).toBe(502);
+      expect(await (await resolve(card.id, 'declined')).json()).toMatchObject({ heldPayment: 'held' });
+      refundsPending = false;
+      expect((await resolve('refund:asked', 'refunded')).status).toBe(200);
+      // The same attempt asked again, this time free to use the held payment.
+      expect(asked).toEqual([
+        expect.objectContaining({ amountPence: 1500, paymentReferences: [second] }),
+        { ...asked[0], paymentReferences: [second, first] },
+      ]);
+      const later = await matched(jobId, first, 'later');
+
+      const pressed = await resolve(later.id, resolution);
+
+      expect(await pressed.json()).toMatchObject({ outcome: 'resolved', heldPayment: 'gone' });
+      expect(asked).toHaveLength(2);
+      expect(await refunds(jobId)).toEqual([]);
+      expect(await placing(jobId)).toEqual([]);
+    },
+  );
+
   it('asks nothing for a payment already given back, though the job holds another', async () => {
     const { jobId, first, third, heldPence } = await paidTwice({ thrice: true });
     const held = await holds(jobId, 'unallocated_receipts');
