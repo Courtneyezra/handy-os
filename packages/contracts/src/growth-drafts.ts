@@ -818,8 +818,8 @@ export const GrowthDraftsView = z.object({
   searchConsoleRefused: z.strictObject({ at: z.iso.datetime() }).nullable().default(null),
   /** Set once, when the monthly spend cap stopped a weekly Maps rank check; again only after a check has run in between. */
   mapsRankCapped: z.strictObject({ at: z.iso.datetime() }).nullable().default(null),
-  /** Set once, when treg stopped a weekly read (the monthly cap, or a refusal only a person can mend); again only after a later stop. */
-  tregStopped: TregStop.nullable().default(null),
+  /** Each distinct way treg stopped a weekly read (the monthly cap, or a refusal only a person can mend), told once, and only while no call has been answered since. */
+  tregStops: z.array(TregStop).default([]),
   /** The latest Maps rank check and the one before it; null until one has been read. */
   mapsRank: GrowthMapsRank.nullable().default(null),
   /** Set once, when the weekly indexing check found something changed: how many listed pages Google has and the pages that left or gained a reason. */

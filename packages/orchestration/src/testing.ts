@@ -370,25 +370,38 @@ export const TEST_MAPS_CENTRE = '52.9548,-1.1581';
 /**
  * A `fetch` that plays DataForSEO's Google Maps standard queue as treg passes it through: `task_post` takes a batch and answers with
  * task ids, `task_get/advanced/<id>` answers with the Maps list `lists` gives for that task's keyword and
- * point, or with a failure when it gives `'fail'`. Answers as treg does: a `task_post` carries the charge
- * (`FAKE_TREG_TASK_COST_MICRO` a task) in `X-Treg-Cost-Micro` and every answer a call id. `reply` may answer
- * any request first, as treg's refusals and failures do. Records every request and every task posted.
+ * point, or with a failure when it gives `'fail'`. Answers as treg does: a `task_post` is billed
+ * `FAKE_TREG_TASK_COST_MICRO` a task in `X-Treg-Cost-Micro`, every answer has a call id, and a call sent with an
+ * `Idempotency-Key` that treg has answered before gets the stored answer again with
+ * `X-Treg-Idempotent-Replay: true`, a bill of 0 and the first bill in `X-Treg-Original-Cost-Micro`, whatever
+ * that answer was, a "not ready yet" included. `pending` makes a task answer "not ready yet" for its first
+ * polls. `reply` may answer any request first, as treg's refusals and failures do, and `dropAfterBilling`
+ * makes the call with that index lose its answer after treg has billed it. A redirect is followed by the
+ * fake's own `fetch` unless the caller asks for `manual`, with every header, as a client that does not guard
+ * its token would. Records every request and every task posted.
  */
 export const FAKE_TREG_TASK_COST_MICRO = 280;
 export function fakeDataForSeo(options: {
   lists: (task: { keyword: string; latitude: number; longitude: number; tag: string }) => string[] | 'fail';
   /** The status the post answers with. */
   post?: number;
+  /** How many polls of each task answer "not ready yet" before it is ready. */
+  pending?: number;
   /** An answer to give instead of the fake's own for this request (`index` counts from 0), or undefined to let it answer. */
   reply?: (url: string, index: number) => Response | undefined;
+  /** Indexes of requests that treg bills and answers, and whose answer then never reaches the caller. */
+  dropAfterBilling?: number[];
 }) {
   const requests: {
     url: string;
     token: string | null;
     idempotencyKey: string | null;
     maxCost: string | null;
+    redirect: string | undefined;
   }[] = [];
   const tasks = new Map<string, { keyword: string; latitude: number; longitude: number; tag: string }>();
+  const polls = new Map<string, number>();
+  const stored = new Map<string, { body: unknown; status: number; cost: number }>();
   const fetchImpl: typeof fetch = async (input, init) => {
     const url = String(input);
     const headers = new Headers(init?.headers);
@@ -398,15 +411,40 @@ export function fakeDataForSeo(options: {
       token: headers.get('x-treg-token'),
       idempotencyKey: headers.get('idempotency-key'),
       maxCost: headers.get('x-treg-route-max-cost'),
+      redirect: init?.redirect,
     });
     const given = options.reply?.(url, index);
-    if (given) return given;
-    const treg = (cost: number) => ({
-      headers: { 'x-treg-cost-micro': String(cost), 'x-treg-call-id': `call-${index + 1}` },
-    });
+    if (given) {
+      const where = given.headers.get('location');
+      if (given.status >= 300 && given.status < 400 && where && init?.redirect !== 'manual')
+        return fetchImpl(where, { ...init, redirect: 'follow' });
+      return given;
+    }
     const base = 'https://treg.to/call/dataforseo/serp/google/maps/';
+    const key = headers.get('idempotency-key');
+    const answer = (body: unknown, cost: number, status = 200) => {
+      const first = key ? stored.get(key) : undefined;
+      if (first)
+        return Response.json(first.body, {
+          status: first.status,
+          headers: {
+            'x-treg-cost-micro': '0',
+            'x-treg-original-cost-micro': String(first.cost),
+            'x-treg-idempotent-replay': 'true',
+            'x-treg-call-id': `call-${index + 1}`,
+          },
+        });
+      if (key) stored.set(key, { body, status, cost });
+      if (options.dropAfterBilling?.includes(index)) throw new TypeError('the connection dropped');
+      return Response.json(body, {
+        status,
+        headers: { 'x-treg-cost-micro': String(cost), 'x-treg-call-id': `call-${index + 1}` },
+      });
+    };
     if (url === `${base}task_post`) {
       if (options.post && options.post !== 200) return Response.json({}, { status: options.post });
+      const first = key ? stored.get(key) : undefined;
+      if (first) return answer(null, 0);
       const batch = JSON.parse(String(init?.body)) as {
         keyword: string;
         location_coordinate: string;
@@ -418,16 +456,20 @@ export function fakeDataForSeo(options: {
         tasks.set(id, { keyword: task.keyword, latitude, longitude, tag: task.tag });
         return { id, status_code: 20100, data: { tag: task.tag } };
       });
-      return Response.json(
-        { status_code: 20000, tasks: made },
-        treg(made.length * FAKE_TREG_TASK_COST_MICRO),
-      );
+      return answer({ status_code: 20000, tasks: made }, made.length * FAKE_TREG_TASK_COST_MICRO);
     }
     if (url.startsWith(`${base}task_get/advanced/`)) {
-      const task = tasks.get(url.slice(`${base}task_get/advanced/`.length));
+      const id = url.slice(`${base}task_get/advanced/`.length);
+      const task = tasks.get(id);
+      const seen = (polls.get(id) ?? 0) + 1;
+      // A stored answer is replayed as it was, whatever the task has become since.
+      const first = key ? stored.get(key) : undefined;
+      if (first) return answer(null, 0);
+      polls.set(id, seen);
+      if (seen <= (options.pending ?? 0)) return answer({ tasks: [{ status_code: 40602, result: null }] }, 0);
       const list = task ? options.lists(task) : 'fail';
-      if (list === 'fail') return Response.json({ tasks: [{ status_code: 50000, result: null }] }, treg(0));
-      return Response.json(
+      if (list === 'fail') return answer({ tasks: [{ status_code: 50000, result: null }] }, 0);
+      return answer(
         {
           tasks: [
             {
@@ -441,7 +483,7 @@ export function fakeDataForSeo(options: {
             },
           ],
         },
-        treg(0),
+        0,
       );
     }
     throw new Error(`the test reached ${url}, which treg's DataForSEO fake does not answer`);

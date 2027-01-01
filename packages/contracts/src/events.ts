@@ -1590,7 +1590,7 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({}),
   },
-  /** A call to treg was answered, not sent for the monthly cap, refused, or failed; the charge is treg's own figure in millionths of a dollar. */
+  /** A call to treg was reserved, answered, not sent for the monthly cap, refused, or failed; the charge is treg's own figure in millionths of a dollar. */
   'treg.call': {
     subject: 'treg_calls',
     version: 1,

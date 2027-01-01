@@ -352,12 +352,10 @@ describe('the founder’s growth drafts', () => {
       reason: 'cap',
     });
     expect(fake.requests).toEqual([]);
-    expect((await view('otherOwner', seeded.second)).tregStopped).toBeNull();
-    expect((await view('owner')).tregStopped).toEqual({
-      at: expect.any(String),
-      reason: 'cap',
-      refusal: null,
-    });
-    expect((await view('owner')).tregStopped).toBeNull();
+    expect((await view('otherOwner', seeded.second)).tregStops).toEqual([]);
+    expect((await view('owner')).tregStops).toEqual([
+      { at: expect.any(String), reason: 'cap', refusal: null, partial: false },
+    ]);
+    expect((await view('owner')).tregStops).toEqual([]);
   });
 });

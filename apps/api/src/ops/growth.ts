@@ -83,7 +83,7 @@ async function viewOf(
     // Told here and marked told in the same transaction, so the founder sees a refused key once.
     searchConsoleRefused: await takeSearchConsoleRefusal(scope, by, now),
     mapsRankCapped: await takeMapsRankCap(scope, by, now),
-    tregStopped: await takeTregStop(scope, by, now),
+    tregStops: await takeTregStop(scope, by, now),
     mapsRank: await latestMapsRank(scope),
     pageIndexing: await takePageIndexingNews(scope, by, now),
   };

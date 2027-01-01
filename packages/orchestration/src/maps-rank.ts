@@ -7,8 +7,9 @@
  * ids only; no search word or point names a person.
  *
  * Every call goes through the one treg caller (`treg.ts`), so its charge counts toward treg's own monthly cap
- * (`growth.treg_cap_usd`) as well as this check's (`growth.maps_rank_cap_usd`, default $2, which stops a run
- * that would pass it; the founder's panel says so once, `takeMapsRankCap`). The profile's place id and the
+ * (`growth.treg_cap_usd`) as well as this check's (`growth.maps_rank_cap_usd`, default $2). This check's cap
+ * counts what treg has billed for this job in the month, a run that posted and never finished included, and
+ * stops a run that would pass it; the founder's panel says so once, `takeMapsRankCap`. The profile's place id and the
  * premises' coordinates are held by the worker alone (`MAPS_RANK_PLACE_ID`, `MAPS_RANK_CENTRE` as
  * "lat,lng"). A search DataForSEO could not answer is left out of the week; a treg failure throws, so the
  * queue tries the week once more with the same keys, and past that the week goes on without this read. A
@@ -33,8 +34,8 @@ import {
   type BusinessScope,
   type Database,
 } from '@handy-os/db';
-import { and, desc, eq, gte, isNull, lt, sql } from 'drizzle-orm';
-import type { TregCaller } from './treg';
+import { and, desc, eq, isNull } from 'drizzle-orm';
+import { freshRequest, tregMonthSpentMicro, type TregCaller } from './treg';
 
 const { mapsRankRuns, mapsRankPoints, settings } = schema;
 
@@ -67,6 +68,7 @@ export interface MapsSearchContext {
   db: Database;
   business: { businessId: string };
   runOn: string;
+  now: Date;
   assertCurrent?: (scope: BusinessScope) => Promise<void>;
 }
 
@@ -120,11 +122,13 @@ export function mapsRankFromEnv(
       const answers = new Map<string, MapsSearchAnswer>(requests.map((r) => [r.tag, null]));
       const pending = new Map<string, string>(); // task id -> tag
       let stopped: 'cap' | 'refused' | null = null;
-      const call = (request: string, path: string, maxCostUsd: number, body?: unknown) =>
+      const call = (request: string, path: string, maxCostUsd: number, body?: unknown, idempotent = true) =>
         treg.call(context.db, context.business, {
           job: 'growth.maps_rank',
           runOn: context.runOn,
           request,
+          idempotent,
+          now: context.now,
           tool: TOOL,
           path: `${API}/${path}`,
           maxCostUsd,
@@ -161,7 +165,15 @@ export function mapsRankFromEnv(
       const deadline = Date.now() + maxWaitMs;
       while (pending.size > 0 && !stopped) {
         for (const [id, tag] of [...pending]) {
-          const got = await call(`task_get:${id}`, `task_get/advanced/${id}`, GET_MAX_COST_USD);
+          // A poll is sent with no key and recorded under its own: treg would answer a repeated key with the
+          // stored "not ready yet" for a day, and the task would never be read.
+          const got = await call(
+            freshRequest(`task_get:${id}`),
+            `task_get/advanced/${id}`,
+            GET_MAX_COST_USD,
+            undefined,
+            false,
+          );
           if (got.kind === 'stopped') {
             stopped = got.reason;
             break;
@@ -240,28 +252,20 @@ export async function runMapsRankRead(
   },
 ): Promise<MapsRankRun> {
   const { config, now, runOn } = options;
-  const month = runOn.slice(0, 7);
-  const nextMonth = new Date(Date.UTC(Number(runOn.slice(0, 4)), Number(runOn.slice(5, 7)), 1))
-    .toISOString()
-    .slice(0, 10);
   const allowed = await withBusiness(db, business, async (scope) => {
     const [existing] = await scope.tx
       .select({ id: mapsRankRuns.id })
       .from(mapsRankRuns)
       .where(and(eq(mapsRankRuns.businessId, scope.businessId), eq(mapsRankRuns.runOn, runOn)));
     if (existing) return 'done' as const;
-    const [spent] = await scope.tx
-      .select({ searches: sql<number>`coalesce(sum(${mapsRankRuns.searches}), 0)::int` })
-      .from(mapsRankRuns)
-      .where(
-        and(
-          eq(mapsRankRuns.businessId, scope.businessId),
-          gte(mapsRankRuns.runOn, `${month}-01`),
-          lt(mapsRankRuns.runOn, nextMonth),
-        ),
-      );
+    // What this month's other weeks have cost treg, batches posted by a run that never finished included; this
+    // week's own calls are left out, as the run is about to make them again.
+    const spentMicro = await tregMonthSpentMicro(scope, now, {
+      job: 'growth.maps_rank',
+      exceptRunOn: runOn,
+    });
     const capMicro = Math.round((await mapsRankCapUsd(scope)) * 1_000_000);
-    const wouldSpend = ((spent?.searches ?? 0) + MAPS_RUN_SEARCHES) * MAPS_SEARCH_COST_MICRO_USD;
+    const wouldSpend = spentMicro + MAPS_RUN_SEARCHES * MAPS_SEARCH_COST_MICRO_USD;
     if (wouldSpend <= capMicro) return 'go' as const;
     await options.assertCurrent?.(scope);
     const [last] = await scope.tx
@@ -310,6 +314,7 @@ export async function runMapsRankRead(
     db,
     business,
     runOn,
+    now,
     ...(options.assertCurrent ? { assertCurrent: options.assertCurrent } : {}),
   });
   const kept: MapsRankPoint[] = [];

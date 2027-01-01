@@ -1099,7 +1099,7 @@ const growthTregCap: Editable<'growth_treg_cap'> = {
       notes: [
         edit.usd === 0
           ? 'No call to treg is sent: the weekly Google Maps rank check stops until you raise this.'
-          : `A call that would take the calendar month's treg spend past $${edit.usd} is not sent, and the growth page says so once. The Maps rank check keeps its own, smaller cap.`,
+          : `Each call is held at its ceiling before it is sent, and one that would take the calendar month's treg spend past $${edit.usd} is not sent; the growth page says so once. A charge counts in the month its call was made. The Maps rank check keeps its own, smaller cap, counted from what treg billed for it.`,
       ],
     };
   },

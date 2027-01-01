@@ -42,8 +42,8 @@ beforeAll(async () => {
 }, 180_000);
 afterAll(() => t.close());
 
-const configOn = (google: ReturnType<typeof fakeDataForSeo>) =>
-  mapsRankFromEnv(env, tregFromEnv(env, google.fetchImpl), { sleep: async () => {}, pollMs: 0 })!;
+const configOn = (google: ReturnType<typeof fakeDataForSeo>, maxWaitMs = 600_000) =>
+  mapsRankFromEnv(env, tregFromEnv(env, google.fetchImpl), { sleep: async () => {}, pollMs: 0, maxWaitMs })!;
 /** The profile is 3rd for "handyman" everywhere, 1st for "carpenter" in the centre column, and nowhere else. */
 const lists = (task: { keyword: string; tag: string }) => {
   const col = Number(task.tag.split(':')[1]);
@@ -90,6 +90,7 @@ describe('the weekly Google Maps rank check', () => {
       token: 'test-treg-key',
       idempotencyKey: 'growth.maps_rank:2027-01-04:task_post:0',
       maxCost: '0.06',
+      redirect: 'manual',
     });
     // Its spend is treg's own charge, and is what the monthly treg cap counts: two posts, 100 and 50 searches.
     expect(
@@ -225,13 +226,13 @@ describe('the monthly spend cap', () => {
   it('defaults to two dollars and takes a new figure through the settings writer', async () => {
     expect(await withBusiness(t.db, seeded.first, (scope) => mapsRankCapUsd(scope))).toBe(2);
     await withBusiness(t.db, seeded.second, (scope) =>
-      setMapsRankCapUsd(scope, 0.15, founder(seeded.second), SUNDAY),
+      setMapsRankCapUsd(scope, 0.1, founder(seeded.second), SUNDAY),
     );
-    expect(await withBusiness(t.db, seeded.second, (scope) => mapsRankCapUsd(scope))).toBe(0.15);
+    expect(await withBusiness(t.db, seeded.second, (scope) => mapsRankCapUsd(scope))).toBe(0.1);
   });
 
   it('stops the run that would pass the cap, sends nothing, and tells the founder once', async () => {
-    // Business two has 149 searches... counted as 150 sent in January; a $0.15 cap holds 250 searches in all.
+    // Treg billed business two $0.042 for January's first run; a run's 150 searches are held at $0.09, past a $0.10 cap.
     const google = fakeDataForSeo({ lists });
     const second = await runMapsRankRead(t.db, seeded.second, {
       config: configOn(google),
@@ -270,9 +271,53 @@ describe('the monthly spend cap', () => {
     const google = fakeDataForSeo({ lists });
     const run = await runMapsRankRead(t.db, seeded.second, {
       config: configOn(google),
-      now: new Date('2027-01-31T18:00:00Z'),
+      now: new Date('2027-02-01T06:00:00Z'),
       runOn: '2027-02-01',
     });
     expect(run).toEqual({ outcome: 'read', points: 150 });
+  });
+});
+
+describe('reading what treg has answered', () => {
+  it('reads a task again until it is ready, never replaying a stored "not ready yet"', async () => {
+    // treg keeps the answer of a call sent with a key for a day, so a keyed poll would be told "not ready" for good.
+    const google = fakeDataForSeo({ lists, pending: 2 });
+    const run = await runMapsRankRead(t.db, seeded.first, {
+      config: configOn(google, 20_000),
+      now: new Date('2027-03-14T18:00:00Z'),
+      runOn: '2027-03-15',
+    });
+    expect(run).toEqual({ outcome: 'read', points: 150 });
+    const polls = google.requests.filter((r) => r.url.includes('/task_get/'));
+    expect(polls).toHaveLength(150 * 3);
+    expect(new Set(polls.map((r) => r.idempotencyKey))).toEqual(new Set([null]));
+    expect(google.requests.find((r) => r.url.endsWith('/task_post'))!.idempotencyKey).toBe(
+      'growth.maps_rank:2027-03-15:task_post:0',
+    );
+  });
+
+  it('counts batches treg billed for a run that never finished toward the Maps cap, not only finished runs', async () => {
+    await withBusiness(t.db, seeded.second, (scope) =>
+      setMapsRankCapUsd(scope, 0.1, founder(seeded.second), SUNDAY),
+    );
+    // The batches are posted and billed ($0.042), then no task can be read, so the run keeps no row.
+    const unread = fakeDataForSeo({ lists: () => 'fail' });
+    expect(
+      await runMapsRankRead(t.db, seeded.second, {
+        config: configOn(unread, 200),
+        now: new Date('2027-05-02T18:00:00Z'),
+        runOn: '2027-05-03',
+      }),
+    ).toEqual({ outcome: 'unavailable' });
+    expect(unread.requests.some((r) => r.url.endsWith('/task_post'))).toBe(true);
+    const next = fakeDataForSeo({ lists });
+    expect(
+      await runMapsRankRead(t.db, seeded.second, {
+        config: configOn(next),
+        now: new Date('2027-05-09T18:00:00Z'),
+        runOn: '2027-05-10',
+      }),
+    ).toEqual({ outcome: 'capped' });
+    expect(next.requests).toEqual([]);
   });
 });

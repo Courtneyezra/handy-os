@@ -5340,12 +5340,15 @@ export const pageIndexingWeeks = pgTable(
 );
 
 /**
- * One call the worker made, or would have made, to treg (HAO-2130): the tool, treg's own charge for it
- * (`X-Treg-Cost-Micro`, millionths of a dollar) and its call id, and what came of it. `capped` was not sent
- * because it would have taken the month past `growth.treg_cap_usd`; `refused` was turned away for a reason
- * a retry cannot mend (`refusal`); `failed` was treg's or the provider's failure and is tried again with
- * the same `idempotency_key`. `shown_at` is when the founder's panel told them a stop; it is set once.
- * `run_on` is the week the job ran for, and the month the charge counts in.
+ * One call the worker made, or would have made, to treg (HAO-2130): the tool, its charge in millionths of a
+ * dollar and its call id, and what came of it. The row is `reserved` at its ceiling (`X-Treg-Route-Max-Cost`)
+ * before the call is sent, so a call in flight counts against `growth.treg_cap_usd`; the answer replaces the
+ * ceiling with treg's own figure (`X-Treg-Cost-Micro`, or on a replay the original bill,
+ * `X-Treg-Original-Cost-Micro`). `capped` was not sent because it would have taken the month past the cap;
+ * `refused` was turned away for a reason a retry cannot mend (`refusal`); `failed` was treg's or the
+ * provider's failure and is tried again under the same `idempotency_key`. A month's spend is the charges
+ * whose row was made in that month (`created_at`), whichever week the job was for; `run_on` is that week.
+ * `shown_at` is when the founder's panel told them a stop; it is set once.
  */
 export const tregCalls = pgTable(
   'treg_calls',
@@ -5361,6 +5364,10 @@ export const tregCalls = pgTable(
     status: integer('status'),
     chargeMicro: integer('charge_micro').notNull().default(0),
     callId: text('call_id'),
+    /** How many times the call has been sent under its key; part of each state change's event key. */
+    attempts: integer('attempts').notNull().default(1),
+    /** A stop that cut a run short: calls of the same job and week had already been sent. */
+    partial: boolean('partial').notNull().default(false),
     shownAt: at('shown_at'),
     createdAt: createdAt(),
   },
@@ -5369,7 +5376,14 @@ export const tregCalls = pgTable(
     oneOf('treg_calls_outcome_check', t.outcome, TREG_OUTCOMES),
     check('treg_calls_charge_check', sql`${t.chargeMicro} >= 0`),
     check('treg_calls_refusal_check', sql`(${t.outcome} = 'refused') = (${t.refusal} is not null)`),
-    uniqueIndex('treg_calls_key_outcome').on(t.businessId, t.idempotencyKey, t.outcome),
+    // One row follows a call's key through reserved, answered, refused or failed; a stop for the cap is its own row.
+    uniqueIndex('treg_calls_key')
+      .on(t.businessId, t.idempotencyKey)
+      .where(sql`${t.outcome} <> 'capped'`),
+    uniqueIndex('treg_calls_key_capped')
+      .on(t.businessId, t.idempotencyKey)
+      .where(sql`${t.outcome} = 'capped'`),
+    check('treg_calls_attempts_check', sql`${t.attempts} >= 1`),
     index('treg_calls_month').on(t.businessId, t.runOn),
   ],
 );
