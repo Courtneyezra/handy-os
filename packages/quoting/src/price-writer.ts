@@ -1113,6 +1113,7 @@ async function writeVersion(scope: BusinessScope, v: VersionToWrite): Promise<vo
       flags: facts.flags,
       vatRateBps:
         v.preservedLines?.find((line) => line.lineKey === facts.lineKey)?.vatRateBps ?? v.vatRateBps,
+      lineKey: facts.lineKey,
     }))
     .filter(
       (_, i) =>
@@ -4560,6 +4561,7 @@ async function priceEdit(
       materials: line.materials,
       flags: plan.lines.find((p) => p.facts.lineKey === line.lineId)?.facts.flags,
       vatRateBps: preservedLines.find((old) => old.lineKey === line.lineId)?.vatRateBps ?? economicsVatRate,
+      lineKey: line.lineId,
     }));
   const grandfathered =
     preservedLines.length > 0 &&

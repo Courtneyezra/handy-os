@@ -53,6 +53,7 @@ import {
   createFakePaymentProvider,
   memoryObjectStore,
   planCharges,
+  removeInvoiceLine,
   setMoneySetting,
   settleCharge,
   signFakeWebhook,
@@ -84,6 +85,7 @@ import {
   confirmProfilePhoto,
   prepareProfilePhoto,
   proposeExtraWork,
+  quotedLinesOf,
   reportProgress,
   prepareJobFile,
   confirmJobFile,
@@ -3355,6 +3357,81 @@ describe('extra work found on site, answered on the quote page', () => {
         [jobId],
       ),
     ).toEqual({ total: after.quote!.totalPence });
+    expect(errors).toEqual([]);
+  });
+
+  // Intent: a line staff took off the invoice is not charged again, so the margin check on extra work
+  // judges the price without it.
+  it('judges extra work on the invoice less a line staff took off', async () => {
+    const { token, jobId, versionId, handyman } = await quoted();
+    const notices = { providers: texting, now: () => now };
+    routes = createQuotePageRoutes({
+      db: t.db,
+      payments,
+      documents,
+      paymentWebhookSecretFor: () => SECRET,
+      publicBaseUrl: `${API}/`,
+      webBaseUrl: WEB,
+      now: () => now,
+      notices,
+      onError: (error) => errors.push(error),
+    });
+    const started = await checkout(token, DEPOSIT);
+    const reference = referenceOf(started.payUrl);
+    payments.settlePayment(reference, minutesOn(4));
+    now = minutesOn(5);
+    expect((await webhook(reference)).status).toBe(200);
+    const taken = await withBusiness(t.db, seeded.first, async (scope) => {
+      const [invoice] = await scope.tx
+        .select({ lines: schema.invoices.lines })
+        .from(schema.invoices)
+        .where(and(eq(schema.invoices.businessId, scope.businessId), eq(schema.invoices.jobId, jobId)));
+      const index = invoice!.lines.length - 1;
+      const removed = await removeInvoiceLine(scope, {
+        jobId,
+        index,
+        grossPence: invoice!.lines[index]!.grossPence,
+        quote: quotedLinesOf((await loadQuoteVersion(scope, versionId))!),
+        by: partyActor(seeded.first.parties.admin),
+        at: now,
+      });
+      expect(removed.quoteLine).not.toBeNull();
+      return removed.removed;
+    });
+    await customerSaidYes(t.db, seeded.first, jobId, new Date('2026-10-06T10:00:00Z'));
+    for (const step of ['on_my_way', 'arrived'] as const)
+      await reportProgress(t.db, seeded.first, { jobId, byPartyId: handyman, step }, notices);
+    const extra = await proposeExtraWork(
+      t.db,
+      seeded.first,
+      {
+        jobId,
+        byPartyId: handyman,
+        line: { title: 'Board over the hole', category: 'general_fixing', minutes: 20 },
+      },
+      { ...notices, quoteLinkUrl: (linkToken) => `${API}${quoteLinkPath(linkToken)}` },
+    );
+    expect(extra.status).toBe('proposed');
+    const offered = (await withBusiness(t.db, seeded.first, async (scope) => {
+      const [version] = await scope.tx
+        .select({ id: schema.quoteVersions.id })
+        .from(schema.quoteVersions)
+        .where(
+          and(
+            eq(schema.quoteVersions.businessId, scope.businessId),
+            eq(schema.quoteVersions.status, 'offered'),
+          ),
+        );
+      return loadQuoteVersion(scope, version!.id);
+    }))!;
+    const judged = (offered.pricing as { economics: { base: { grossPence: number } } }).economics.base;
+    expect((await post(path('acceptExtraWork', token), { extraWorkId: extra.extraWorkId })).status).toBe(200);
+    const invoiced = await one<{ total: number }>(
+      `select total_gross_pence::int as total from invoices where job_id = $1 and status <> 'void'`,
+      [jobId],
+    );
+    expect(judged.grossPence).toBe(invoiced!.total);
+    expect(invoiced!.total).toBe(offered.totalPence - taken.grossPence);
     expect(errors).toEqual([]);
   });
 
