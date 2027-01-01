@@ -742,6 +742,25 @@ describe('Stripe provider (no network)', () => {
       });
     });
 
+    // Intent: HAO-1848's review, on rolling back. Whether a refund spent a held payment is read from
+    // what Stripe holds under the refund's key on that payment's charge, not from what the request
+    // recorded: a part not yet settled drew on its charge, and a part refused did not.
+    it('names the payments a refund under the key drew on, and never refunds', async () => {
+      const { provider, create } = split([
+        { charge: 'ch_a', amount: 8000, status: 'pending' },
+        { charge: 'ch_b', amount: 2000, status: 'failed' },
+      ]);
+      const read = { businessId: asked.businessId, jobId: asked.jobId, idempotencyKey: asked.idempotencyKey };
+      expect(await provider.refundDrewOn!({ ...read, paymentReferences: ['cs_a', 'cs_b'] })).toEqual([
+        'cs_a',
+      ]);
+      expect(await provider.refundDrewOn!({ ...read, paymentReferences: ['cs_b'] })).toEqual([]);
+      expect(
+        await provider.refundDrewOn!({ ...read, idempotencyKey: 'another', paymentReferences: ['cs_a'] }),
+      ).toEqual([]);
+      expect(create).not.toHaveBeenCalled();
+    });
+
     it('finds a saved card’s charge by what it was for, and never charges', async () => {
       const { provider, sdk } = setup();
       const intent = {

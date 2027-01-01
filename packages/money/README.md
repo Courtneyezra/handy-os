@@ -376,7 +376,9 @@ keeps every request it was asked. It refuses to exist on the production host.
   from what the job holds unallocated (`from: 'unallocated'`), so a sale made on the job since stands.
   A refund card for one held payment (`heldPaymentKey`, rule H14) asks the provider for that payment
   alone when Ben presses Refund and posts it from what the job holds unallocated, so the sale another
-  payment made stands.
+  payment made stands. Whether another refund on the job already spent that payment is read from the
+  provider's read-only `refundDrewOn`, under that refund's key; when the provider cannot say, it reads
+  as spent unless that payment's own refund card kept the refund off it throughout.
 - No record of a vetted substitute's checks: the agreement gives the right; recording its use is a
   later change.
 - No reduced-rate declaration for mobility work, and no quarterly Making Tax Digital file.

@@ -82,6 +82,7 @@ import {
   putBackOnFeed,
   raiseIfNothingToBook,
   refuseUncheckedGasCard,
+  askRefundDraws,
   heldPayment,
   heldPaymentsBeingRefunded,
   returnHeldPayment,
@@ -504,6 +505,15 @@ export async function resolveDeskException(
       throw error;
     }
   }
+  // Whether the job's refunds drew on the held payment a refund card would give back, asked of the
+  // provider before the transaction that closes it.
+  const draws =
+    open.kind === 'refund' && open.context.heldPaymentKey && open.jobId
+      ? await askRefundDraws(db, principal, payments, {
+          jobId: open.jobId,
+          paymentKey: open.context.heldPaymentKey,
+        })
+      : undefined;
   const closed = await withBusiness(db, principal, async (scope) => {
     // A refund asked of the provider whose answer never came may still go through, so its card closes
     // only as refunded. Read under the job's lock a refund on it takes, the card is as it is now.
@@ -534,6 +544,7 @@ export async function resolveDeskException(
           paymentKey: open.context.heldPaymentKey,
           amountPence: open.context.amountPence,
           by,
+          ...(draws ? { draws } : {}),
         },
         now,
       );
@@ -711,6 +722,12 @@ export async function refundThroughProvider(
   }: { now: Date; note?: string; payments?: PaymentProvider | null; reason: RefundReason },
 ): Promise<ExceptionActionResult & { refundedPence: number }> {
   const by = partyActor(principal.partyId);
+  // Whether the job's refunds drew on the held payment this card gives back, asked of the provider
+  // before the transaction.
+  const heldKey = open.kind === 'refund' ? open.context.heldPaymentKey : undefined;
+  const draws = heldKey
+    ? await askRefundDraws(db, principal, payments, { jobId, paymentKey: heldKey })
+    : undefined;
   const step:
     | { outcome: 'resolved' | 'reassigned'; heldPayment?: 'held' | 'gone' }
     | { outstanding: true }
@@ -739,7 +756,9 @@ export async function refundThroughProvider(
       }
       const guarantee = card.kind === 'refund' && card.context.guarantee === true;
       const heldPaymentKey = card.kind === 'refund' ? card.context.heldPaymentKey : undefined;
-      const held = heldPaymentKey ? await heldPayment(scope, { jobId, paymentKey: heldPaymentKey }) : null;
+      const held = heldPaymentKey
+        ? await heldPayment(scope, { jobId, paymentKey: heldPaymentKey, ...(draws ? { draws } : {}) })
+        : null;
       // A guarantee refund gives back what is left when it is tried, so money an earlier refund returned
       // is not asked for twice; a retry of an attempt not yet answered keeps that attempt's amount.
       const amount = guarantee && !out ? await paidAndNotRefunded(scope, jobId) : asked;
@@ -757,7 +776,7 @@ export async function refundThroughProvider(
         if (!cleared) throw new DeskActionError(404, 'not_found');
         const back = await returnHeldPayment(
           scope,
-          { jobId, paymentKey: heldPaymentKey, amountPence: amount, by },
+          { jobId, paymentKey: heldPaymentKey, amountPence: amount, by, ...(draws ? { draws } : {}) },
           now,
         );
         return { outcome: 'resolved' as const, heldPayment: back ? ('held' as const) : ('gone' as const) };

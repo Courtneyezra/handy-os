@@ -8,9 +8,9 @@
  * payment, and the provider refunds a payment only up to what that payment took.
  */
 import { isUuid, type Actor } from '@handy-os/contracts';
-import { schema, type BusinessScope } from '@handy-os/db';
+import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
 import { customerRefundEntryKey, raiseUnallocatedPayment } from '@handy-os/desk';
-import { accountBalance } from '@handy-os/money';
+import { accountBalance, type PaymentProvider } from '@handy-os/money';
 import { and, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
 
 const { checkouts, events, exceptions, ledgerPostings } = schema;
@@ -18,20 +18,41 @@ const { checkouts, events, exceptions, ledgerPostings } = schema;
 const REFUND_POSTED = `ledger.entry_posted:${customerRefundEntryKey('')}`;
 
 /**
- * Whether a refund posted on the job since this payment was held may have spent its charge. The
- * provider refunds the charges a refund names in its own order, so the ledger cannot say which charge
- * a refund spent: any refund that named this payment counts as having spent it. A refund names it when
- * it is this payment's own (its held refund card, or a night visit's refund of that checkout), the
- * Handy Guarantee's (every payment on the job), or one Ben chose whose request named this payment's
- * reference (`refundAttemptReferences`: every retry asks from those same payments). A request recorded
- * before its payments were kept names it unless a refund card for this payment was open
- * (`heldPaymentsBeingRefunded`) from that request until it posted, since its retry read the job's
- * payments afresh. A refund with no recorded request counts as having named it.
+ * What the payment provider said of refunds that may have drawn on one held payment: whether each drew
+ * on it, by the attempt key it was asked under (`askRefundDraws`). A refund it could not say of is
+ * absent.
  */
-async function namedByARefund(
+export type RefundDraws = ReadonlyMap<string, boolean>;
+
+async function heldCheckout(scope: BusinessScope, input: { jobId: string; paymentKey: string }) {
+  if (!isUuid(input.paymentKey)) return null;
+  const [checkout] = await scope.tx
+    .select({ reference: checkouts.providerReference, entryId: checkouts.unallocatedEntryId })
+    .from(checkouts)
+    .where(
+      and(
+        eq(checkouts.businessId, scope.businessId),
+        eq(checkouts.id, input.paymentKey),
+        eq(checkouts.jobId, input.jobId),
+      ),
+    );
+  return checkout ?? null;
+}
+
+/**
+ * The refunds posted on the job since this payment was held that may have spent its charge. The
+ * provider refunds the charges a refund names in its own order, so the ledger cannot say which charge
+ * a refund spent. `named` when the record alone says one did: this payment's own refund (its held
+ * refund card, or a night visit's refund of that checkout), or the Handy Guarantee's (every payment on
+ * the job). Otherwise each refund Ben chose, by the attempt it was last asked under before it posted
+ * (null with no recorded request), and whether a refund card for this payment was open
+ * (`heldPaymentsBeingRefunded`) from that request until it posted, so that nothing asked in between
+ * named it.
+ */
+async function refundsSinceHeld(
   scope: BusinessScope,
-  input: { jobId: string; paymentKey: string; reference: string | null; entryId: string },
-): Promise<boolean> {
+  input: { jobId: string; paymentKey: string; entryId: string },
+): Promise<'named' | { attempt: string | null; reserved: boolean }[]> {
   const [held] = await scope.tx
     .select({ seq: events.seq })
     .from(events)
@@ -42,7 +63,7 @@ async function namedByARefund(
         eq(events.subjectId, input.entryId),
       ),
     );
-  if (!held) return true;
+  if (!held) return 'named';
   const posted = await scope.tx
     .select({ seq: events.seq, key: events.idempotencyKey })
     .from(events)
@@ -55,11 +76,11 @@ async function namedByARefund(
         gt(events.seq, held.seq),
       ),
     );
-  if (!posted.length) return false;
+  if (!posted.length) return [];
   const postedBy = new Map(posted.map((row) => [row.key.slice(REFUND_POSTED.length), row.seq]));
-  if (postedBy.has(`night_visit_charge:${input.paymentKey}`)) return true;
+  if (postedBy.has(`night_visit_charge:${input.paymentKey}`)) return 'named';
   const cardIds = [...postedBy.keys()].filter(isUuid);
-  if (!cardIds.length) return false;
+  if (!cardIds.length) return [];
   const cards = await scope.tx
     .select({ id: exceptions.id, kind: exceptions.kind, context: exceptions.context })
     .from(exceptions)
@@ -101,42 +122,100 @@ async function namedByARefund(
       const resolved = seqOf(holder.id, 'exception.resolved');
       return raised !== null && raised < from && (resolved === null || resolved > to);
     });
-  return cards.some((card) => {
+  const chosen: { attempt: string | null; reserved: boolean }[] = [];
+  for (const card of cards) {
     const context = card.context as { heldPaymentKey?: string; guarantee?: boolean };
-    if (context.heldPaymentKey) return context.heldPaymentKey === input.paymentKey;
-    if (card.kind === 'refund' && context.guarantee === true) return true;
+    if (context.heldPaymentKey) {
+      if (context.heldPaymentKey === input.paymentKey) return 'named';
+      continue;
+    }
+    if (card.kind === 'refund' && context.guarantee === true) return 'named';
     const postedAt = postedBy.get(card.id)!;
     const asked = lastOf(card.id, 'exception.refund_requested', postedAt);
-    const named = (asked?.payload as { paymentReferences?: string[] } | undefined)?.paymentReferences;
-    if (named) return input.reference !== null && named.includes(input.reference);
-    return asked === null || !reservedThrough(asked.seq, postedAt);
+    chosen.push({
+      attempt: (asked?.payload as { attempt?: string } | undefined)?.attempt ?? null,
+      reserved: asked !== null && reservedThrough(asked.seq, postedAt),
+    });
+  }
+  return chosen;
+}
+
+/**
+ * Whether a refund posted on the job since this payment was held may have spent its charge
+ * (`refundsSinceHeld`). Of a refund Ben chose, what the provider said it drew on decides (`draws`),
+ * not the payments its request recorded: an older release retrying that request asked from the job's
+ * payments as they were then. One the provider could not say of spent it unless a refund card for this
+ * payment held it back from the request until the refund posted; one with no recorded request spent it.
+ */
+async function namedByARefund(
+  scope: BusinessScope,
+  input: { jobId: string; paymentKey: string; entryId: string; draws?: RefundDraws },
+): Promise<boolean> {
+  const since = await refundsSinceHeld(scope, input);
+  if (since === 'named') return true;
+  return since.some(({ attempt, reserved }) => {
+    const drew = attempt === null ? undefined : input.draws?.get(attempt);
+    return drew ?? (attempt === null || !reserved);
   });
+}
+
+/**
+ * Ask the payment provider which of the refunds Ben chose, posted on the job since this payment was
+ * held, drew on it, each under the key it was asked under (`refundDrewOn`). Outside any transaction:
+ * the record is read first in one of its own, and a refund posted after that read is not in the answer,
+ * so it is read as one the provider could not say of. A provider without `refundDrewOn`, or one that
+ * does not answer, cannot say.
+ */
+export async function askRefundDraws(
+  db: Database,
+  business: BusinessContext,
+  payments: Pick<PaymentProvider, 'refundDrewOn'> | null | undefined,
+  input: { jobId: string; paymentKey: string },
+): Promise<RefundDraws> {
+  const draws = new Map<string, boolean>();
+  if (!payments?.refundDrewOn) return draws;
+  const asking = await withBusiness(db, business, async (scope) => {
+    const checkout = await heldCheckout(scope, input);
+    if (!checkout?.entryId || !checkout.reference) return null;
+    const since = await refundsSinceHeld(scope, { ...input, entryId: checkout.entryId });
+    if (since === 'named') return null;
+    return {
+      reference: checkout.reference,
+      attempts: [...new Set(since.flatMap(({ attempt }) => (attempt ? [attempt] : [])))],
+    };
+  });
+  if (!asking) return draws;
+  for (const attempt of asking.attempts) {
+    try {
+      const drew = await payments.refundDrewOn({
+        businessId: business.businessId,
+        jobId: input.jobId,
+        idempotencyKey: attempt,
+        paymentReferences: [asking.reference],
+      });
+      draws.set(attempt, drew.includes(asking.reference));
+    } catch {
+      // Unanswered, it stays out of `draws`: that refund is read as one the provider could not say of.
+    }
+  }
+  return draws;
 }
 
 /**
  * What of one held payment the job still holds, in pence, and the provider's reference for it: what
  * that payment put on the job's held money, never more than the job holds unallocated now, and nothing
- * once any refund posted since may have spent its charge (`namedByARefund`). A payment only partly
- * spent reads as nothing held, so no refund asks the provider for a charge it may have spent and no
- * money card comes back for money that may be gone. Zero for a payment that is not held on this job.
+ * once any refund posted since may have spent its charge (`namedByARefund`, with what the provider said
+ * of them in `draws`). A payment only partly spent reads as nothing held, so no refund asks the
+ * provider for a charge it may have spent and no money card comes back for money that may be gone.
+ * Zero for a payment that is not held on this job.
  */
 export async function heldPayment(
   scope: BusinessScope,
-  input: { jobId: string; paymentKey: string },
+  input: { jobId: string; paymentKey: string; draws?: RefundDraws },
 ): Promise<{ reference: string | null; heldPence: number }> {
-  if (!isUuid(input.paymentKey)) return { reference: null, heldPence: 0 };
-  const [checkout] = await scope.tx
-    .select({ reference: checkouts.providerReference, entryId: checkouts.unallocatedEntryId })
-    .from(checkouts)
-    .where(
-      and(
-        eq(checkouts.businessId, scope.businessId),
-        eq(checkouts.id, input.paymentKey),
-        eq(checkouts.jobId, input.jobId),
-      ),
-    );
+  const checkout = await heldCheckout(scope, input);
   if (!checkout?.entryId) return { reference: checkout?.reference ?? null, heldPence: 0 };
-  if (await namedByARefund(scope, { ...input, reference: checkout.reference, entryId: checkout.entryId }))
+  if (await namedByARefund(scope, { ...input, entryId: checkout.entryId }))
     return { reference: checkout.reference, heldPence: 0 };
   const [entry] = await scope.tx
     .select({ pence: sql<string>`coalesce(sum(${ledgerPostings.amountPence}), 0)` })
@@ -181,12 +260,13 @@ export async function heldPaymentsBeingRefunded(scope: BusinessScope, jobId: str
 /**
  * A held payment's refund card closed any way but refunded: the payment it would have given back is
  * still held, so its money card comes back to Ben for what is still held of it. Called in the
- * transaction that closed the refund card, after the job's lock. Nothing comes back once that money
- * has gone. Whether a card came back.
+ * transaction that closed the refund card, after the job's lock, with what the provider said of the
+ * job's refunds before it (`askRefundDraws`). Nothing comes back once that money may have gone.
+ * Whether a card came back.
  */
 export async function returnHeldPayment(
   scope: BusinessScope,
-  input: { jobId: string; paymentKey: string; amountPence: number; by: Actor },
+  input: { jobId: string; paymentKey: string; amountPence: number; by: Actor; draws?: RefundDraws },
   now: Date,
 ): Promise<boolean> {
   const { heldPence } = await heldPayment(scope, input);

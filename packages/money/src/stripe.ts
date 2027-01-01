@@ -387,6 +387,27 @@ export function createStripePaymentProvider(options: {
     },
   };
 
+  /** The paid charge of one of this job's payments, by the reference it was recorded under: reads only. */
+  const paidCharge = async (reference: string, job: { businessId: string; jobId: string }) => {
+    let intent: Stripe.PaymentIntent | null;
+    let about: Stripe.Metadata | null;
+    if (isIntent(reference)) {
+      intent = await retrieveIntent(reference);
+      about = intent.metadata;
+    } else {
+      const session = reference.startsWith('plink_')
+        ? await paidLinkSession(reference)
+        : await retrieve(reference);
+      if (!session) return null;
+      intent = typeof session.payment_intent === 'object' ? session.payment_intent : null;
+      about = session.metadata;
+    }
+    if (about?.businessId !== job.businessId || about.jobId !== job.jobId)
+      throw new Error('refund payment belongs to another job');
+    const charge = intent && typeof intent.latest_charge === 'object' ? intent.latest_charge : null;
+    return charge && charge.paid && charge.currency === 'gbp' ? charge : null;
+  };
+
   /** The paid charges of this job that a refund request draws on: reads only. */
   const refundCharges = async (request: RefundRequest) => {
     if (!request.businessId || !request.ledgerKey || !request.paymentReferences?.length)
@@ -395,24 +416,8 @@ export function createStripePaymentProvider(options: {
     if (request.currency !== 'GBP') throw new Error('Stripe refunds require GBP');
     const charges: Stripe.Charge[] = [];
     for (const reference of [...new Set(request.paymentReferences)].sort()) {
-      let intent: Stripe.PaymentIntent | null;
-      let about: Stripe.Metadata | null;
-      if (isIntent(reference)) {
-        intent = await retrieveIntent(reference);
-        about = intent.metadata;
-      } else {
-        const session = reference.startsWith('plink_')
-          ? await paidLinkSession(reference)
-          : await retrieve(reference);
-        if (!session) continue;
-        intent = typeof session.payment_intent === 'object' ? session.payment_intent : null;
-        about = session.metadata;
-      }
-      if (about?.businessId !== request.businessId || about.jobId !== request.jobId)
-        throw new Error('refund payment belongs to another job');
-      const charge = intent && typeof intent.latest_charge === 'object' ? intent.latest_charge : null;
-      if (!charge || !charge.paid || charge.currency !== 'gbp') continue;
-      charges.push(charge);
+      const charge = await paidCharge(reference, { businessId: request.businessId, jobId: request.jobId });
+      if (charge) charges.push(charge);
     }
     return charges;
   };
@@ -903,6 +908,17 @@ export function createStripePaymentProvider(options: {
         failure: null,
         succeededAt: succeeded ? new Date(Math.max(...made.map((refund) => refund.created)) * 1000) : null,
       };
+    },
+    async refundDrewOn(request) {
+      assertBusiness(request.businessId);
+      const drew: string[] = [];
+      for (const reference of [...new Set(request.paymentReferences)]) {
+        const charge = await paidCharge(reference, request);
+        if (!charge) continue;
+        const under = await refundsUnder([charge.id], request.idempotencyKey);
+        if (under.some((refund) => !gone(refund))) drew.push(reference);
+      }
+      return drew;
     },
     // Contractor payouts require a separate approved Connect onboarding lane.
     async sendPayout() {

@@ -117,6 +117,16 @@ export interface RefundRequest {
   jobId: string;
 }
 
+/** A refund the provider was asked for under its key, read on some of the job's payments. */
+export interface RefundDrawRequest {
+  businessId: string;
+  jobId: string;
+  /** The key the refund was asked under: its `RefundRequest.idempotencyKey`. */
+  idempotencyKey: string;
+  /** The payments to read it on, by the references the job recorded them under. */
+  paymentReferences: string[];
+}
+
 export interface ProviderRefund {
   reference: string;
   /** Only `succeeded` is money that has gone back to the customer. */
@@ -301,6 +311,12 @@ export interface PaymentProvider {
    * stays held rather than being made again.
    */
   findRefund?(request: RefundRequest): Promise<ProviderRefund | null>;
+  /**
+   * Which of these payments the refund held under this key drew on, read only: each it took a part of
+   * that refund from that the provider has not refused. This is what the provider was actually asked
+   * for and gave from, whatever the desk recorded of the request. A provider without it cannot say.
+   */
+  refundDrewOn?(request: RefundDrawRequest): Promise<string[]>;
   /** Send a handyman his payout. */
   sendPayout(request: TransferRequest): Promise<ProviderTransfer>;
   getPayout(reference: string): Promise<ProviderTransfer | null>;
@@ -463,6 +479,10 @@ export function createFakePaymentProvider(
   const payments = new Map<string, ProviderPayment>();
   const transfers = new Map<string, ProviderTransfer>();
   const refunds = new Map<string, ProviderRefund>();
+  /** The payments each refund drew on, by its effect key, for `refundDrewOn`. */
+  const drawnBy = new Map<string, string[]>();
+  /** What has been given back of each payment, in pence. */
+  const refundedOf = new Map<string, number>();
   const byKey = new Map<string, string>();
   const checkoutOf = new Map<string, string>();
   const pages = new Map<
@@ -755,6 +775,10 @@ export function createFakePaymentProvider(
           }
         : { ...refunds.get(seen)! };
     },
+    async refundDrewOn(request) {
+      const drawn = drawnBy.get(refundEffectKey(request)) ?? [];
+      return request.paymentReferences.filter((reference) => drawn.includes(reference));
+    },
     async refundPayment(request) {
       created.push({ kind: 'refund', effectKey: refundEffectKey(request) });
       const seen = byKey.get(`refund:${request.idempotencyKey}`);
@@ -771,6 +795,23 @@ export function createFakePaymentProvider(
       if (inPart) madeInPart.set(reference, { pence: refundsInPart!, at: now() });
       refunds.set(reference, refund);
       byKey.set(`refund:${request.idempotencyKey}`, reference);
+      if (!refundsFail) {
+        // It gives back from the paid payments the request names, oldest first, each up to what is left
+        // of it, as a provider splits one refund across a job's charges.
+        const named = new Set(request.paymentReferences ?? []);
+        const drawn: string[] = [];
+        let left = request.amountPence;
+        for (const [paid, payment] of payments) {
+          if (!left) break;
+          if (!named.has(paid) || payment.status !== 'succeeded') continue;
+          const part = Math.min(left, payment.amountPence - (refundedOf.get(paid) ?? 0));
+          if (part <= 0) continue;
+          refundedOf.set(paid, (refundedOf.get(paid) ?? 0) + part);
+          drawn.push(paid);
+          left -= part;
+        }
+        drawnBy.set(refundEffectKey(request), drawn);
+      }
       return { ...refund };
     },
     async sendPayout(request) {

@@ -83,6 +83,13 @@ let asked: RefundRequest[];
 let looked: RefundRequest[];
 /** While set, the provider answers every refund as pending, as one it has not settled yet. */
 let refundsPending: boolean;
+/** While set, the provider does not answer which payments a refund drew on. */
+let drawsUnknown: boolean;
+/**
+ * While set, a refund is asked from these payments whatever its request recorded, as a release from
+ * before requests kept their payments asks from every payment the job holds.
+ */
+let askedFrom: string[] | null;
 /** The refund the provider's next webhook delivery tells of, as settled. */
 let telling: RefundRequest | null;
 let app: ReturnType<typeof createApp>;
@@ -121,12 +128,15 @@ beforeEach(async () => {
   asked = [];
   looked = [];
   refundsPending = false;
+  drawsUnknown = false;
+  askedFrom = null;
   telling = null;
   const asPending = <T extends { status: string; succeededAt: Date | null }>(refund: T): T =>
     refundsPending ? { ...refund, status: 'pending', succeededAt: null } : refund;
   const payments: PaymentProvider = {
     ...fake,
-    refundPayment: async (request) => {
+    refundPayment: async (asking) => {
+      const request = askedFrom ? { ...asking, paymentReferences: askedFrom } : asking;
       asked.push(request);
       // As the provider refuses before sending anything a refund for more than the payments it names took.
       let took = 0;
@@ -146,6 +156,10 @@ beforeEach(async () => {
       looked.push(request);
       const refund = await fake.findRefund!(request);
       return refund && asPending(refund);
+    },
+    refundDrewOn: async (request) => {
+      if (drawsUnknown) throw new Error('the provider did not answer');
+      return fake.refundDrewOn!(request);
     },
     readWebhook: (delivery) => {
       const event = fake.readWebhook(delivery);
@@ -479,8 +493,9 @@ describe('a refund of one held payment, which Ben signs', () => {
   });
 
   // The review of HAO-1848 and rule H14: a retry of a refund left pending asks after it from the
-  // payments it was first asked from, so a held payment that refund left out is still held once the
-  // card holding it back has closed: Refund gives it back, and Keep it held brings its card back.
+  // payments it was first asked from, and the provider says it drew on the booking payment alone, so the
+  // held payment is still held once the card holding it back has closed: Refund gives it back, and Keep
+  // it held brings its card back.
   it.each([
     ['Refund', 'refunded', 'refunded'],
     ['Keep it held', 'declined', 'held'],
@@ -514,20 +529,21 @@ describe('a refund of one held payment, which Ben signs', () => {
     expect(await refunds(jobId)).toEqual([]);
   });
 
-  // The review of HAO-1848: an attempt recorded before its payments were kept says nothing of which it
-  // was asked from, and its retry read the job's payments afresh, so once the card holding the held
-  // payment back has closed, nothing recorded rules out that the refund drew on it.
+  // The review of HAO-1848, on rolling back: a release from before requests kept their payments, retrying
+  // a request this one recorded from the booking payment alone, asks from every payment the job holds
+  // once the card holding the held payment back has closed. The provider gives back from the payment it
+  // took first, the held one, and what it drew on decides, not the payments the request recorded.
   it.each([
     ['Refund', 'refunded'],
     ['Keep it held', 'declined'],
   ])(
-    'asks nothing and brings back no card for a payment an older retried refund may have spent: %s',
+    'asks nothing and brings back no card for a payment an older release’s refund drew on: %s',
     async (_, resolution) => {
       const { jobId, first, second } = await paidTwice();
       const card = await matched(jobId, first);
       await askedFor(jobId, 1500);
       const askedId = await idOf('refund:asked');
-      // The attempt as the desk recorded one before it kept its payments.
+      // Recorded while the held payment's card is open, so from the booking payment alone.
       await inside((scope) =>
         prepareRefundAttempt(scope, {
           key: 'refund:asked',
@@ -536,15 +552,65 @@ describe('a refund of one held payment, which Ben signs', () => {
           by: TEST,
           at: clock,
           amountPence: 1500,
+          paymentReferences: [second],
         }),
       );
+      expect(await (await resolve(card.id, 'declined')).json()).toMatchObject({ heldPayment: 'held' });
+      askedFrom = [second, first];
+      expect((await resolve('refund:asked', 'refunded')).status).toBe(200);
+      askedFrom = null;
+      expect(asked).toEqual([
+        expect.objectContaining({ amountPence: 1500, paymentReferences: [second, first] }),
+      ]);
+      const later = await matched(jobId, first, 'later');
+
+      const pressed = await resolve(later.id, resolution);
+
+      expect(await pressed.json()).toMatchObject({ outcome: 'resolved', heldPayment: 'gone' });
+      expect(asked).toHaveLength(1);
+      expect(await refunds(jobId)).toEqual([]);
+      expect(await placing(jobId)).toEqual([]);
+    },
+  );
+
+  // The review of HAO-1848: when the provider cannot say which payments a retried refund drew on, the
+  // payments its request recorded do not settle it, and an older request recorded none. Once the card
+  // holding the held payment back has closed, nothing rules out that the refund drew on it.
+  it.each([
+    ['Refund', 'its payments recorded', 'refunded'],
+    ['Keep it held', 'its payments recorded', 'declined'],
+    ['Refund', 'asked before payments were kept', 'refunded'],
+    ['Keep it held', 'asked before payments were kept', 'declined'],
+  ])(
+    'asks nothing and brings back no card when the provider cannot say what a retried refund drew on: %s, %s',
+    async (_, recorded, resolution) => {
+      const { jobId, first, second } = await paidTwice();
+      const card = await matched(jobId, first);
+      await askedFor(jobId, 1500);
+      const older = recorded === 'asked before payments were kept';
+      if (older) {
+        const askedId = await idOf('refund:asked');
+        // The attempt as the desk recorded one before it kept its payments.
+        await inside((scope) =>
+          prepareRefundAttempt(scope, {
+            key: 'refund:asked',
+            id: askedId,
+            reason: 'customer_request',
+            by: TEST,
+            at: clock,
+            amountPence: 1500,
+          }),
+        );
+      }
+      drawsUnknown = true;
       refundsPending = true;
       expect((await resolve('refund:asked', 'refunded')).status).toBe(502);
       expect(await (await resolve(card.id, 'declined')).json()).toMatchObject({ heldPayment: 'held' });
       refundsPending = false;
       expect((await resolve('refund:asked', 'refunded')).status).toBe(200);
       expect(asked).toEqual([expect.objectContaining({ amountPence: 1500, paymentReferences: [second] })]);
-      expect(looked).toEqual([{ ...asked[0], paymentReferences: [second, first] }]);
+      // The retry asks after it from the payments recorded, or, with none, from those the job holds now.
+      expect(looked).toEqual([older ? { ...asked[0], paymentReferences: [second, first] } : asked[0]]);
       const later = await matched(jobId, first, 'later');
 
       const pressed = await resolve(later.id, resolution);

@@ -379,7 +379,13 @@ export {
   type UnsentQuoteStanding,
 } from './unsent-quotes';
 export { WATCH_AGENT_ACTOR, WATCH_INTERVAL_MS, watchStuckWork } from './watch';
-export { heldPayment, heldPaymentsBeingRefunded, returnHeldPayment } from './held-refund';
+export {
+  askRefundDraws,
+  heldPayment,
+  heldPaymentsBeingRefunded,
+  returnHeldPayment,
+  type RefundDraws,
+} from './held-refund';
 export {
   addFeedComment,
   feedPostView,
