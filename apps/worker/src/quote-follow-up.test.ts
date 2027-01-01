@@ -24,6 +24,7 @@ import {
   sendMessage,
   setConversationControl,
   attributeTurnToJob,
+  recordClassifiedOptOut,
 } from '@handy-os/comms';
 import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
 import {
@@ -59,8 +60,8 @@ import {
 import { COMMUNICATION_SYSTEM, FakeModelClient, type ModelClient } from '@handy-os/agents';
 import { routerReading } from '@handy-os/agents/testing';
 import { openConversation } from '@handy-os/desk/testing';
-import { PresentationDirectives } from '@handy-os/contracts';
-import { addIdentifier, recordOptOut } from '@handy-os/identity';
+import { PresentationDirectives, REMINDER_OPT_OUT_LINE_KIND } from '@handy-os/contracts';
+import { addIdentifier, recordOptOut, MARKETING_CONSENT_SETTING } from '@handy-os/identity';
 import { createFakePaymentProvider } from '@handy-os/money';
 import { assignByOperator } from '@handy-os/orchestration';
 import {
@@ -76,6 +77,7 @@ import {
   requeueRefusedQuoteLink,
   reviewQuoteScope,
   retryApprovedQuoteLink,
+  setQuotingSetting,
   unbookedQuotesSent,
 } from '@handy-os/quoting';
 import { holdAsBefore, priceTestJob } from '@handy-os/quoting/testing';
@@ -94,10 +96,14 @@ const DAY = 24 * HOUR;
 let t: TestDatabase;
 let business: SeededBusiness;
 let providers: FakeProviders;
+let offerProviders: FakeProviders;
 beforeAll(async () => {
   t = await createTestDatabase();
   business = (await seedTestBusinesses(t.db)).first;
   providers = createFakeProviders();
+  offerProviders = createFakeProviders('offer');
+  // Most tests here time the second follow-up, so the business has it on; the switch's own tests turn it off.
+  await switchSecondFollowUp(true);
 });
 afterAll(() => t.close());
 
@@ -261,8 +267,19 @@ async function newJob(customerPartyId: string) {
   });
 }
 
-/** A job of this customer's, priced through the engine and approved as Handy's price. */
-async function approvedQuote(customerPartyId: string, minutes = 60) {
+/**
+ * A job of this customer's, priced through the engine and approved as Handy's price. The customer was
+ * offered the refusal of reminders when they first wrote, as the desk's first reply does, unless
+ * `offered` is false: a chat begun before the offer existed (HAO-1956). `accepted` leaves the offer
+ * taken by the provider with no delivery reported.
+ */
+async function approvedQuote(
+  customerPartyId: string,
+  minutes = 60,
+  offered: boolean | 'email' | 'accepted' = true,
+) {
+  if (offered)
+    await offerRefusalTo(customerPartyId, offered === 'email' ? 'email' : undefined, offered !== 'accepted');
   const jobId = await newJob(customerPartyId);
   return withBusiness(t.db, business, async (scope) => {
     await priceTestJob(scope, jobId, minutes);
@@ -271,6 +288,68 @@ async function approvedQuote(customerPartyId: string, minutes = 60) {
     if (!(await approveForPicks(scope, versionId, now()))) throw new Error('the quote was not approved');
     return { jobId, versionId, quoteId: quote.quoteId };
   });
+}
+
+/** The business's switch for the second follow-up (HAO-1956): off until it is set. */
+const switchSecondFollowUp = (on: boolean) =>
+  withBusiness(t.db, business, (scope) =>
+    setQuotingSetting(scope, 'quoting.second_follow_up.enabled', on, partyActor(business.parties.operator)),
+  );
+
+/** The offer of the refusal of reminders, in the words proposed for it. */
+const OFFER_LINE =
+  "We may send you a reminder about your quote. If you'd rather we didn't, just reply NO REMINDERS.";
+
+/**
+ * A reply to this customer carrying the fixed line that offers the refusal of reminders, through the
+ * gate as it goes: the record that they were shown it is the sent message itself. No sender carries
+ * the line yet, so the tests send it themselves, as the offer will be recorded once one does.
+ */
+async function offerRefusalTo(partyId: string, on?: 'email', delivered = true) {
+  // On the channel they wrote on, a minute before the quote, through providers of their own (their
+  // own delivery ids, which the table keeps unique) so the
+  // follow-ups' own sends stay the only ones the tests count.
+  const [wrote] = await t.admin<{ channel: 'whatsapp' | 'sms' | 'email' }>(
+    `select turn.channel from turns turn join conversations c on c.business_id=turn.business_id and c.id=turn.conversation_id
+      where c.party_id=$1 and turn.direction='inbound' order by turn.occurred_at desc limit 1`,
+    [partyId],
+  );
+  if (on === 'email')
+    await withBusiness(t.db, business, (scope) =>
+      addIdentifier(scope, {
+        partyId,
+        address: { kind: 'email', value: `alex.${randomUUID().slice(0, 8)}@example.invalid` },
+        source: 'staff',
+        by: systemActor('test'),
+      }),
+    );
+  const earlier = () => new Date(now().getTime() - MINUTE);
+  const sent = await sendMessage(
+    t.db,
+    business,
+    {
+      sender: 'system.case_router',
+      approver: systemActor('case_router'),
+      toPartyId: partyId,
+      channel: on ?? wrote!.channel,
+      body: `Hi, what work do you need?\n\n${OFFER_LINE}`,
+      lines: [{ kind: REMINDER_OPT_OUT_LINE_KIND, text: OFFER_LINE, kbId: null }],
+      preparedThrough: await withBusiness(t.db, business, (scope) => customerInputSequence(scope, partyId)),
+      idempotencyKey: `test:offer:${randomUUID()}`,
+    },
+    { providers: offerProviders, now: earlier },
+  );
+  if (sent.outcome !== 'sent') throw new Error(`the offer: ${JSON.stringify(sent)}`);
+  if (!delivered) return sent;
+  // Only a delivered message counts as the offer shown.
+  const reported = await deliveryReported(
+    t.db,
+    business,
+    { deliveryId: sent.deliveryId!, status: 'delivered' },
+    { providers: offerProviders, now: earlier },
+  );
+  if (reported.outcome !== 'delivered') throw new Error(`the offer's delivery: ${reported.outcome}`);
+  return sent;
 }
 
 const tapDraft = (jobId: string, minutes: number, attempt: string) => ({
@@ -483,6 +562,210 @@ const words = {
   second: (greeting: string, link: string) =>
     `${greeting}, your quote's still there whenever you're ready. Just reply if you need us.\n\n👉 See your quote: ${link}`,
 };
+
+// HAO-1956 engineering call: the second follow-up reads as marketing and shares the first's sender, so it
+// has a switch of its own, and the first check-in goes whatever it says.
+describe('the second follow-up’s own switch (HAO-1956)', () => {
+  it('sends the first check-in and no second follow-up while the business has it off', async () => {
+    const customer = await quotedCustomer();
+    await switchSecondFollowUp(false);
+    try {
+      await runUntil(at(customer.day, '12:00', 6));
+    } finally {
+      await switchSecondFollowUp(true);
+    }
+    expect((await followedUp(customer)).map((row) => [row.step, row.at])).toEqual([
+      ['first', at(customer.day, '12:00')],
+    ]);
+    expect(customer.heard().map((m) => m.body)).toEqual([words.unopened('Hi Alex', customer.link)]);
+  });
+
+  it('stops a queued second follow-up that is switched off after the first has gone', async () => {
+    const customer = await quotedCustomer();
+    await runUntil(at(customer.day, '12:00'));
+    expect((await followedUp(customer)).map((row) => row.step)).toEqual(['first']);
+    await switchSecondFollowUp(false);
+    try {
+      await runUntil(at(customer.day, '12:00', 6));
+    } finally {
+      await switchSecondFollowUp(true);
+    }
+    expect((await followedUp(customer)).map((row) => row.step)).toEqual(['first']);
+  });
+
+  it('stops a second follow-up switched off while the desk is still writing its words', async () => {
+    const customer = await quotedCustomer();
+    const asked = new FakeModelClient({
+      specialist: async ({ n }) => {
+        // The first follow-up is written first; the switch goes off once the second has been found due.
+        if (n === 2) await switchSecondFollowUp(false);
+        return { text: 'Hi Alex, your quote is still there. Just reply if you need us.' };
+      },
+    });
+    writer = asked;
+    try {
+      await runUntil(at(customer.day, '12:00', 6));
+    } finally {
+      await switchSecondFollowUp(true);
+    }
+    expect(asked.calls).toHaveLength(2);
+    expect((await followedUp(customer)).map((row) => row.step)).toEqual(['first']);
+    expect(customer.heard()).toHaveLength(1);
+  });
+});
+
+// HAO-1956 (the captain's route "offer the opt-out when we take the number"): the day-3 reminder and the
+// second follow-up read as marketing, so they go only where the refusal was offered and not taken up.
+describe('the refusal of reminders (HAO-1956)', () => {
+  it('sends the day-3 reminder and the second follow-up to a customer who was offered the refusal and did not take it', async () => {
+    const customer = await quotedCustomer();
+    await configureReminder(true);
+    await runUntil(at(customer.day, '12:00', 6));
+    await configureReminder(false);
+    expect((await followedUp(customer)).map((row) => row.step)).toEqual(['first', 'second', 'day_three']);
+  });
+
+  // HAO-1956 engineering call: the offer counts only where the reminder would go.
+  it('sends no second follow-up or reminder to a customer whose offer was delivered by email when their quote went by WhatsApp', async () => {
+    const customer = await quotedCustomer({ approve: (party) => approvedQuote(party, 60, 'email') });
+    await configureReminder(true);
+    await runUntil(at(customer.day, '12:00', 6));
+    await configureReminder(false);
+    expect((await followedUp(customer)).map((row) => row.step)).toEqual(['first']);
+  });
+
+  it('sends no second follow-up or reminder to a customer whose offer the provider took but never delivered', async () => {
+    const customer = await quotedCustomer({ approve: (party) => approvedQuote(party, 60, 'accepted') });
+    await configureReminder(true);
+    await runUntil(at(customer.day, '12:00', 6));
+    await configureReminder(false);
+    expect((await followedUp(customer)).map((row) => row.step)).toEqual(['first']);
+  });
+
+  it('sends no second follow-up or reminder when the offer went to another of their WhatsApp numbers', async () => {
+    const other = mobile();
+    const customer = await quotedCustomer({
+      approve: async (party) => {
+        const quote = await approvedQuote(party);
+        await withBusiness(t.db, business, (scope) =>
+          addIdentifier(scope, {
+            partyId: party,
+            address: { kind: 'phone_e164', value: other },
+            source: 'staff',
+            by: systemActor('test'),
+          }),
+        );
+        // Writing from it proves the second number last, so the quote and its follow-ups go there.
+        await writesIn(other, 'It is the kitchen tap');
+        return quote;
+      },
+    });
+    await configureReminder(true);
+    await runUntil(at(customer.day, '12:00', 6));
+    await configureReminder(false);
+    const rows = await followedUp(customer);
+    expect(rows.map((row) => row.step)).toEqual(['first']);
+    expect(
+      providers.messaging.sent.filter((m) => m.to === other && m.body.includes(customer.link)),
+    ).not.toEqual([]);
+  });
+
+  it('sends a chat begun before the offer existed only the first follow-up, and no reminder', async () => {
+    const customer = await quotedCustomer({ approve: (party) => approvedQuote(party, 60, false) });
+    await configureReminder(true);
+    await runUntil(at(customer.day, '12:00', 6));
+    await configureReminder(false);
+    expect((await followedUp(customer)).map((row) => row.step)).toEqual(['first']);
+    expect(customer.heard().map((m) => m.body)).toEqual([words.unopened('Hi Alex', customer.link)]);
+  });
+});
+
+describe('a refusal of reminders keeps the first follow-up (HAO-1956)', () => {
+  const refuse = (customer: Customer, turnId: string) =>
+    withBusiness(t.db, business, (scope) =>
+      recordClassifiedOptOut(scope, {
+        partyId: customer.partyId,
+        turnIds: [turnId],
+        kind: 'marketing_only',
+        at: now(),
+      }),
+    );
+
+  it('stops the second follow-up and the day-3 reminder but still sends the first check-in', async () => {
+    const customer = await quotedCustomer();
+    const [asked] = await t.admin<{ id: string }>(
+      `select id from turns where direction = 'inbound' and party_identifier_id in
+         (select id from party_identifiers where party_id = $1)`,
+      [customer.partyId],
+    );
+    await refuse(customer, asked!.id);
+    await configureReminder(true);
+    await runUntil(at(customer.day, '12:00', 6));
+    await configureReminder(false);
+    expect((await followedUp(customer)).map((row) => row.step)).toEqual(['first']);
+    expect(customer.heard().map((m) => m.body)).toEqual([words.unopened('Hi Alex', customer.link)]);
+  });
+
+  it('is not the same as any other marketing withdrawal, which still ends every follow-up', async () => {
+    const customer = await quotedCustomer();
+    await withBusiness(t.db, business, async (scope) => {
+      const [identifier] = await scope.tx
+        .select({ id: schema.partyIdentifiers.id })
+        .from(schema.partyIdentifiers)
+        .where(eq(schema.partyIdentifiers.partyId, customer.partyId));
+      await recordOptOut(scope, {
+        partyId: customer.partyId,
+        identifierId: identifier!.id,
+        scope: 'marketing',
+        by: partyActor(customer.partyId),
+      });
+    });
+    await runUntil(at(customer.day, '12:00', 6));
+    expect(await followedUp(customer)).toEqual([]);
+  });
+
+  it('stops a reminder that a refusal lands on while the desk is still writing its words', async () => {
+    const customer = await quotedCustomer();
+    const [asked] = await t.admin<{ id: string }>(
+      `select id from turns where direction = 'inbound' and party_identifier_id in
+         (select id from party_identifiers where party_id = $1)`,
+      [customer.partyId],
+    );
+    writer = new FakeModelClient({
+      specialist: ({ n }) => {
+        // The first follow-up is asked first; the refusal arrives while the second's words are written.
+        if (n === 2) void refuse(customer, asked!.id);
+        return { text: 'Hi Alex, your quote is still there. Just reply if you need us.' };
+      },
+    });
+    await runUntil(at(customer.day, '12:00', 6));
+    expect((await followedUp(customer)).map((row) => row.step)).not.toContain('second');
+  });
+
+  it('holds the second follow-up and the day-3 reminder to the business’s marketing consent setting', async () => {
+    const customer = await quotedCustomer();
+    await withBusiness(t.db, business, (scope) =>
+      writeSetting(scope, {
+        key: MARKETING_CONSENT_SETTING,
+        value: true,
+        by: partyActor(business.parties.operator),
+        at: now(),
+      }),
+    );
+    await configureReminder(true);
+    await runUntil(at(customer.day, '12:00', 6));
+    await configureReminder(false);
+    await withBusiness(t.db, business, (scope) =>
+      writeSetting(scope, {
+        key: MARKETING_CONSENT_SETTING,
+        value: false,
+        by: partyActor(business.parties.operator),
+        at: now(),
+      }),
+    );
+    expect((await followedUp(customer)).map((row) => row.step)).toEqual(['first']);
+  });
+});
 
 describe('a quote that goes quiet', () => {
   it('is followed up two hours on and at 9 AM next day, and no more without the template', async () => {
@@ -1434,10 +1717,11 @@ describe('a number WhatsApp has refused', () => {
     await configureReminder(true);
     await runUntil(at(customer.day, '12:00', 6));
     await configureReminder(false);
-    expect(channels()).toEqual(['whatsapp', 'sms', 'sms', 'sms']);
+    // The refusal was offered on WhatsApp, which this customer's number has refused, so the second
+    // follow-up by text has no offer delivered to where it would go and stays withheld (HAO-1956).
+    expect(channels()).toEqual(['whatsapp', 'sms', 'sms']);
     expect((await followedUp(customer)).map((row) => [row.step, row.channel, row.at])).toEqual([
       ['first', 'sms', at(customer.day, '12:00')],
-      ['second', 'sms', at(customer.day, '09:00', 1)],
     ]);
     expect(
       await t.admin(
@@ -1486,10 +1770,8 @@ describe('a number WhatsApp has refused', () => {
     expect((await refuse(answer.deliveryId!)).outcome).toBe('fell_back');
     await runUntil(at(customer.day, '12:00', 6));
     await configureReminder(false);
-    expect((await followedUp(customer)).map((row) => [row.step, row.channel])).toEqual([
-      ['first', 'email'],
-      ['second', 'email'],
-    ]);
+    // The offer went to their WhatsApp, not their email, so no second follow-up goes there (HAO-1956).
+    expect((await followedUp(customer)).map((row) => [row.step, row.channel])).toEqual([['first', 'email']]);
   });
 });
 

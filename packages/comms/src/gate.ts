@@ -137,6 +137,7 @@ import { handymanOnLine, maskedNumberOf } from './masked-numbers';
 import { senderIdentityFor } from './sender-identities';
 import {
   isSwitchable,
+  optOutPolicy,
   senderEntry,
   senderSwitchKey,
   type SenderEntry,
@@ -246,6 +247,11 @@ interface MessageContent {
    * fallback, vetoed only by the handyman holding that job).
    */
   postCallFollowup?: boolean;
+  /**
+   * The first quote check-in, a service message a refusal of quote reminders does not bar. Honoured
+   * only for a sender the registry lets pass it (`passesReminderRefusal: 'first_check_in'`).
+   */
+  firstQuoteCheckIn?: boolean;
   mediaReplyRequired?: boolean;
   /**
    * The business's fixed lines the words carry (the gas line, a call offer and its times). Kept
@@ -900,7 +906,14 @@ async function decide(
       },
     );
 
-  const barring = await optOutBarring(scope, message.toPartyId, purpose, entry);
+  const firstQuoteCheckIn =
+    message.firstQuoteCheckIn === true && entry.passesReminderRefusal === 'first_check_in';
+  const barring = await optOutBarring(
+    scope,
+    message.toPartyId,
+    purpose,
+    optOutPolicy(entry, firstQuoteCheckIn),
+  );
   if (barring)
     return refuse(
       'opted_out',
@@ -1131,6 +1144,7 @@ async function decide(
       ...(work ? { scopeVersion: work.scopeVersion } : {}),
       ...(message.quoteVersionId ? { quoteVersionId: message.quoteVersionId } : {}),
       ...(postCallFollowup ? { postCallFollowup: true } : {}),
+      ...(firstQuoteCheckIn ? { firstQuoteCheckIn: true } : {}),
       ...(message.mediaReplyRequired ? { mediaReplyRequired: true } : {}),
       ...(message.answersComplaint ? { answersComplaint: message.answersComplaint } : {}),
       ...(message.claimQuestionFor ? { claimQuestionFor: message.claimQuestionFor } : {}),
@@ -2470,6 +2484,7 @@ interface RecordedSend {
   scopeVersion?: number;
   quoteVersionId?: string;
   postCallFollowup?: boolean;
+  firstQuoteCheckIn?: boolean;
   mediaReplyRequired?: boolean;
   datePicker?: boolean;
   unansweredSince?: string;
@@ -2500,6 +2515,7 @@ async function recordedSend(scope: BusinessScope, turnId: string): Promise<Recor
     scopeVersion: payload?.scopeVersion,
     quoteVersionId: payload?.quoteVersionId,
     postCallFollowup: (recorded?.payload as { postCallFollowup?: boolean } | undefined)?.postCallFollowup,
+    firstQuoteCheckIn: (recorded?.payload as { firstQuoteCheckIn?: boolean } | undefined)?.firstQuoteCheckIn,
     mediaReplyRequired: (recorded?.payload as { mediaReplyRequired?: boolean } | undefined)
       ?.mediaReplyRequired,
     datePicker: (recorded?.payload as { datePicker?: boolean } | undefined)?.datePicker,
@@ -2832,7 +2848,15 @@ async function fallbackCurrent(scope: BusinessScope, plan: Plan): Promise<boolea
     if (contact) conversations.push(contact.conversationId);
     if (contact?.control === 'human' && plan.entry.kind !== 'person' && !plan.entry.passesPersonControl)
       return false;
-    if (await optOutBarring(scope, person, plan.entry.purpose, plan.entry)) return false;
+    if (
+      await optOutBarring(
+        scope,
+        person,
+        plan.entry.purpose,
+        optOutPolicy(plan.entry, recorded.firstQuoteCheckIn),
+      )
+    )
+      return false;
   }
   const [newer] = await scope.tx
     .select({ id: events.id })
@@ -2917,7 +2941,8 @@ async function fallbackPlan(
   // The purpose the turn left with, from its own record: an opt-out since then still bars either.
   if (isSwitchable(entry) && !(await switchedOn(scope, sender as SenderKey))) return null;
   if (entry.kind !== 'person' && (await conversationOf(scope, to.partyId))?.control === 'human') return null;
-  if (await optOutBarring(scope, to.partyId, entry.purpose, entry)) return null;
+  if (await optOutBarring(scope, to.partyId, entry.purpose, optOutPolicy(entry, recorded.firstQuoteCheckIn)))
+    return null;
   const plan: Plan = {
     fallback: true,
     businessId: scope.businessId,

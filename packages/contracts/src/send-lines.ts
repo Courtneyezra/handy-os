@@ -50,5 +50,13 @@ export const STOP_RESUME_QUESTION =
  */
 export const UNSURE_STOP_QUESTION = 'Just to check, did you mean to stop all messages from us?';
 
+/**
+ * The kind a send's fixed line carries when it offers the refusal of quote reminders (PECR reg 22's
+ * soft opt-in, HAO-1956): the record that the offer went. No sender carries it yet, so no customer
+ * counts as offered, and the second quote follow-up and the day-3 reminder, which need the offer,
+ * stay unsent.
+ */
+export const REMINDER_OPT_OUT_LINE_KIND = 'reminder_opt_out';
+
 /** The only words a stop lets through: its one line and its one question (rulings 214 and 277). */
 export const STOP_LINES: readonly string[] = [PREFERENCE_CONFIRMATIONS.all_contact, STOP_RESUME_QUESTION];

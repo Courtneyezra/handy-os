@@ -316,6 +316,7 @@ describe('setting-set', () => {
         { ...costs, unprofiledHandymanVat: 'not_registered' },
       ],
       'quoting.send_wait': ['{"minMinutes":2,"maxMinutes":5}', { minMinutes: 2, maxMinutes: 5 }],
+      'quoting.second_follow_up.enabled': ['true', true],
       'compliance.retention_enabled': ['true', true],
       'compliance.retention.call_recording_days': ['60', 60],
       'visits.upkeep_score_enabled': ['true', true],

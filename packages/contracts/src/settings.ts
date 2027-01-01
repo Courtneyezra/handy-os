@@ -89,6 +89,8 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
   'quoting.fast_track': value('quoting'),
   'quoting.evening_fee_pence': value('quoting'),
   'quoting.evening_priority_fee_pence': value('quoting'),
+  /** Whether the second quote follow-up goes. Off until the business switches it on (HAO-1956). */
+  'quoting.second_follow_up.enabled': flag('quoting'),
 
   'vat.scheme': value('money'),
   'vat.flat_rate_bps': value('money'),
