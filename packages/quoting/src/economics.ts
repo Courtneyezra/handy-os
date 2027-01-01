@@ -27,6 +27,7 @@ import {
   jobWithinCis,
   loadPaymentTerms,
   loadPaidCheckout,
+  routeBandOf,
   type CheckoutRow,
   loadVatAccounting,
   paymentPlan,
@@ -41,6 +42,7 @@ import { loadPricingSettings } from './settings';
 import {
   dateRouteChosenOf,
   dateRoutePayPence,
+  eveningChosenOf,
   giftPayOf,
   handymanPayOf,
   payAtRateCard,
@@ -50,6 +52,7 @@ import {
 } from './pay';
 import type { PricedMaterial } from './engine-types';
 import { flexOptionsOf, type FlexOptions } from './flex-options';
+import { chargeQuoteChoice } from './choice-charge';
 import type { QuoteVersionView } from './quotes';
 
 export const UNPROFILED_HANDYMAN_VAT = ['not_registered', 'registered'] as const;
@@ -288,12 +291,25 @@ export async function loadEconomicsContext(
       feeLines: invoice!.lines.filter((line) => line.kind === 'fee'),
     };
   }
+  // His route pay is the band the paid checkout itself charged: the price record holds whichever checkout opened
+  // last, so a later abandoned checkout's band must not stand in for it. The record's own choice is the fallback
+  // only where the checkout's band cannot be proved.
+  const paidBand = paid
+    ? await routeBandOf(
+        scope,
+        paid.quoteVersionId,
+        paid.id,
+        Math.max(0, ...paid.lines.map((l) => l.vatRateBps)),
+      )
+    : null;
+  const evening = eveningChosenOf(pricing);
+  const paidRoutePay = paidBand
+    ? paidBand.bandPence - paidBand.vatPence + (evening ? evening.feePence - evening.vatPence : 0)
+    : dateRoutePayPence(pricing);
   const profile = partyId ? await getContractorTaxProfile(scope, partyId) : null;
   return {
     paidInvoice,
-    // A route band on the price record is his pay only once its checkout is paid: a cancelled or abandoned checkout
-    // leaves the band there and commits nothing.
-    committedRoutePayPence: paid ? dateRoutePayPence(pricing) : 0,
+    committedRoutePayPence: paid ? paidRoutePay : 0,
     committedGiftPayPence: giftPayOf(
       paid?.welcomeGift,
       sharePercent,
@@ -624,26 +640,25 @@ export async function withheldLiftedDates(
 ): Promise<Set<string>> {
   const tier = flexOptionsOf(version.flexOptions)?.tiers.find((option) => option.tier === 'pick_a_day');
   const lifted = tier?.days.filter((day) => day.band?.lonePence) ?? [];
-  if (!tier || !lifted.length) return new Set();
-  const { settings } = await loadPricingSettings(scope);
-  const share =
-    (version.pricing as { handymanLabourSharePercent?: number }).handymanLabourSharePercent ??
-    settings.handymanLabourSharePercent;
-  const context = await loadEconomicsContext(
-    scope,
-    version.pricing,
-    share,
-    version.jobId,
-    version.id,
-    version.pricedFor,
-  );
-  const lines = version.lines.filter((line) => line.status !== 'declined');
-  const terms = await quotePaymentTerms(scope, version.pricing);
-  return new Set(
-    lifted
-      .filter((day) => !liftedDayFits(context, lines, terms, tier, day.band!.pence))
-      .map((day) => day.date),
-  );
+  const withheld = new Set<string>();
+  const accepted = version.lines.filter((line) => line.status !== 'declined').map((line) => line.lineKey);
+  for (const day of lifted) {
+    // The charge a sale of this day would make, judged as a new sale is: both payment options, no honoured price.
+    const charged = await chargeQuoteChoice(scope, version, { accepted, tier: 'pick_a_day', day: day.date });
+    for (const paymentOption of ['deposit_then_balance', 'pay_in_full'] as const)
+      try {
+        await customerContribution(scope, version, accepted, charged.lines, {
+          paymentOption,
+          routeBandPence: charged.routeBandPence,
+          strict: true,
+          probe: true,
+        });
+      } catch (error) {
+        if (!(error instanceof QuoteEconomicsError)) throw error;
+        withheld.add(day.date);
+      }
+  }
+  return withheld;
 }
 
 function preparedChecks(

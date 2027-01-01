@@ -474,9 +474,9 @@ async function eveningFits(
       accepted,
       options: added.priced,
       routeBandPence: work.routeBandPence + (work.eveningPence ?? 0),
-      ...(work.lonePence && day ? { liftedDay: day } : {}),
       probe: true,
       ...context,
+      ...(work.lonePence && day ? { liftedDay: day, commitment: null } : {}),
     });
     return true;
   } catch (error) {
@@ -665,10 +665,8 @@ export async function tiersOnPage(
           accepted,
           options: extra.priced,
           routeBandPence: work.routeBandPence,
+          // Only the checkout's own retry keeps a lifted date below the floor; the calendar never does.
           ...(work.lonePence ? { liftedDay: day.day } : {}),
-          // A checkout in progress on exactly this lifted price keeps its date on the calendar; no other day's
-          // judgement moves, and a page reading leaves no record of a price it would honour.
-          ...(work.lonePence ? { commitment: context.commitment, probe: true } : {}),
         });
         pricedDays.push({ ...day, totalPence: price.totalPence });
         bandedTotals.set(day.day, { totals: price, stepPence: stepped.stepPence, work });

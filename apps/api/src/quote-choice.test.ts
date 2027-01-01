@@ -58,6 +58,7 @@ import {
   shownPrice,
   steppedCharge,
   loadEconomicsContext,
+  recordDateRouteChoice,
   contributionBasis,
   economicsLinesAtTotal,
 } from '@handy-os/quoting';
@@ -1363,6 +1364,84 @@ describe("Pick a Day's route bands", () => {
       expect(await offers()).toBe(true);
       await costs(500_000);
       expect(await offers()).toBe(false);
+    });
+
+    // Intent: HAO-2056 Part 2, acceptance 4, narrowed by review: only the checkout's own retry keeps an under-floor
+    // lifted date; the exact price and the calendar judge the same date live and leave it off.
+    it('keeps an under-floor lifted date for the checkout retry alone, never the exact price (and so never the calendar it carries)', async () => {
+      const { fixture, lone } = await offered();
+      const started = QuoteCheckoutStarted.parse(await (await checkoutOf(fixture.token, lone)).json());
+      await costs(500_000);
+      const priced = await post(routes, path('price', fixture.token), { tier: 'pick_a_day', day: lone.day });
+      expect([priced.status, await priced.json()]).toEqual([200, { needsConfirmation: true }]);
+      const again = await checkoutOf(fixture.token, lone);
+      expect(QuoteCheckoutStarted.parse(await again.json()).payUrl).toBe(started.payUrl);
+    });
+
+    // Intent: HAO-2056 Part 2, acceptance 3 for the availability notices: the page's day is judged on the charge
+    // a sale would make, under both payment options, so a day the deposit option alone breaks is not open either.
+    it('does not count a lifted date that breaks the floor under one payment option as a day the page offers', async () => {
+      const { fixture, lone } = await offered('lone');
+      await t.admin('SET session_replication_role = replica');
+      await t.admin(
+        `update quote_versions set flex_options = jsonb_set(flex_options, '{tiers}', (select jsonb_agg(x) from jsonb_array_elements(flex_options -> 'tiers') x where x ->> 'tier' = 'pick_a_day')) where id = $1`,
+        [fixture.versionId],
+      );
+      await t.admin('SET session_replication_role = origin');
+      await costs(8_000);
+      const refused = await post(routes, path('checkout', fixture.token), {
+        tier: 'pick_a_day',
+        day: lone.day,
+        slot: lone.slots[0],
+        paymentOption: 'pay_in_full',
+      });
+      expect(await refused.json()).toEqual({ needsConfirmation: true });
+      expect(
+        await withBusiness(t.db, business, (scope) =>
+          dayOnOffer(scope, fixture.jobId, fixture.versionId, NOW),
+        ),
+      ).toBe(false);
+    });
+
+    // Intent: HAO-2056 Part 2, acceptance 5, narrowed by review: the contribution counts the band of the checkout
+    // that paid, never the one a later abandoned checkout left on the price record.
+    it("counts the paid checkout's band, not a later abandoned checkout's", async () => {
+      const { fixture, lone, worked } = await offered();
+      const started = QuoteCheckoutStarted.parse(await (await checkoutOf(fixture.token, lone)).json());
+      await pay(started.payUrl);
+      const routePayOf = () =>
+        withBusiness(t.db, business, async (scope) => {
+          const record = (await loadQuoteForJob(scope, fixture.jobId))!.current!;
+          return (await loadEconomicsContext(scope, record.pricing, 50, record.jobId, record.id))
+            .committedRoutePayPence;
+        });
+      const paidBand = dateRouteChosenOf(
+        (
+          await withBusiness(
+            t.db,
+            business,
+            async (scope) => (await loadQuoteForJob(scope, fixture.jobId))!.current!,
+          )
+        ).pricing,
+      )!;
+      const paidPay = paidBand.bandPence - paidBand.vatPence;
+      expect(await routePayOf()).toBe(paidPay);
+      const workedBand = (await withBusiness(t.db, business, async (scope) =>
+        flexOptionsOf((await loadQuoteVersion(scope, fixture.versionId))!.flexOptions),
+      ))!.tiers
+        .find((tier) => tier.tier === 'pick_a_day')!
+        .days.find((day) => day.date === worked.day)!.band!.pence;
+      expect(workedBand).not.toBe(paidBand.bandPence);
+      await withBusiness(t.db, business, (scope) =>
+        recordDateRouteChoice(scope, {
+          versionId: fixture.versionId,
+          day: worked.day,
+          chargedPence: workedBand,
+          checkoutKey: 'later-abandoned',
+          by: TEST,
+        }),
+      );
+      expect(await routePayOf()).toBe(paidPay);
     });
 
     // Intent: HAO-2056 Part 2, acceptance 5: a date renewed in at a band different from the one an abandoned checkout

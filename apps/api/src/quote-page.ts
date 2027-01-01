@@ -3739,9 +3739,9 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
           accepted,
           options: added.priced,
           routeBandPence: charged.routeBandPence + (charged.eveningPence ?? 0),
-          ...(charged.lonePence && day ? { liftedDay: day } : {}),
           gift,
-          commitment,
+          // Only the checkout's own retry keeps a lifted date below the floor; the exact price never does.
+          ...(charged.lonePence && day ? { liftedDay: day } : { commitment }),
         });
         const booking = await loadJobBooking(scope, standing.jobId);
         const own = booking?.status === 'held' && booking.holdExpiresAt > now ? booking.id : undefined;
