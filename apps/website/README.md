@@ -9,7 +9,8 @@ It imports only `@handy-os/contracts`, for the form routes and the figures a pag
 
 ## The city pages and the landlord offer page
 
-`/nottingham` and `/derby` are the old app's landing pages, kept as they looked. They and the landlord
+`/nottingham` and `/derby` keep the old app's landing layout. The desktop form requests a callback;
+the multi-job prices and the read-only quote extract are examples, not bookable offers. They and the landlord
 offer page at `/landlords` are the parts built from React and Tailwind (`src/landing`): `src/pages/city-landing.ts` draws them into the HTML at build
 time, and one script takes them over in the browser for the form, the tabs, the carousel and the videos.
 Their pictures, fonts and script are served from `/assets`. The number, the brand, the form and the review

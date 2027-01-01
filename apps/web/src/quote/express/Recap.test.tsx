@@ -2,9 +2,9 @@
 import '@testing-library/jest-dom/vitest';
 import '../../test/dom';
 // Intent: HAO-611 piece 10 - on a link's first open, the screen before the quote recaps the real work
-// done for the customer for about two seconds; later opens keep the outline.
+// done for the customer for five seconds after the final check; later opens keep the outline.
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ClockProvider } from '../../lib/clock';
 import { expressView, fakeApi } from './fixtures';
@@ -70,7 +70,7 @@ const recapText = () => screen.getByRole('status').textContent ?? '';
 const HI = () => screen.queryByRole('heading', { name: 'Hi Priya,' });
 
 describe('the screen before a first-opened quote', () => {
-  it('recaps the work from the quote’s record, then shows the quote at about two seconds', async () => {
+  it('recaps the work from the quote’s record, then gives five seconds to read the completed list', async () => {
     show(
       expressView({
         customerMedia: [
@@ -85,22 +85,29 @@ describe('the screen before a first-opened quote', () => {
     expect(recapText()).toContain('Priced from your 2 photos');
     expect(recapText()).toContain('Checked 2 open days');
     expect(HI()).toBeNull();
-    await settle(1_500);
+    await settle(4_800);
     expect(recapText()).toContain('your quote is ready');
     expect(HI()).toBeNull();
-    await settle(1_000);
+    await settle(200);
     expect(HI()).toBeInTheDocument();
   });
 
-  it('keeps the recap about 0.8 seconds after a quote that loads late', async () => {
+  it('does not count the time spent loading a slow quote as reading time', async () => {
     show(expressView(), { firstVisit: true, delay: 2_500 });
     await settle(2_400);
     expect(recapText()).toBe('Opening your quote');
     await settle(200);
     expect(recapText()).toContain('your quote is ready');
-    await settle(500);
+    await settle(4_800);
     expect(recapText()).toContain('your quote is ready');
-    await settle(500);
+    await settle(200);
+    expect(HI()).toBeInTheDocument();
+  });
+
+  it('lets the customer open the quote as soon as the checks appear', async () => {
+    show(expressView(), { firstVisit: true });
+    await settle(100);
+    fireEvent.click(screen.getByRole('button', { name: 'View quote' }));
     expect(HI()).toBeInTheDocument();
   });
 

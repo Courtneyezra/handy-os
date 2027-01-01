@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { Phone } from 'lucide-react';
 import { useCtaClick, useLanding, whatsappUrl } from './context';
-import { GoogleIcon, HandLogo, Stars, WhatsAppIcon, rated } from './parts';
+import { GoogleIcon, HandLogo, Stars, WhatsAppIcon, rated, reviewSummary } from './parts';
 
 const LINKS = [
   { href: '#services', label: 'Services' },
@@ -26,6 +26,7 @@ export function LandingHeader({
 }) {
   const { city, offer, tree, brandName, phoneE164, phoneDisplay, whatsappDigits, showcase } = useLanding();
   const clicked = useCtaClick();
+  const cityPage = !tree && !offer;
   return (
     <header className="sticky top-0 z-50 bg-slate-800 px-4 lg:px-8 py-3">
       <div className="max-w-7xl mx-auto flex items-center justify-between">
@@ -46,12 +47,30 @@ export function LandingHeader({
               </a>
             ))}
           </nav>
-          <div className="flex items-center gap-2 text-white">
-            <GoogleIcon className="w-5 h-5" />
-            <div className="flex items-center gap-0.5">
-              <Stars className="w-4 h-4 fill-amber-400 text-amber-400" />
-            </div>
-            <span className="text-sm font-medium">{rated(showcase.reviews?.rating, unrated)}</span>
+          <div
+            className={
+              cityPage ? 'hidden xl:flex items-center gap-2 text-white' : 'flex items-center gap-2 text-white'
+            }
+          >
+            {(!cityPage || showcase.reviews) && (
+              <>
+                <GoogleIcon className="w-5 h-5" />
+                <div className="flex items-center gap-0.5">
+                  <Stars
+                    filled={cityPage && showcase.reviews ? Math.round(showcase.reviews.rating) : 5}
+                    empty="w-4 h-4 text-slate-400"
+                    className="w-4 h-4 fill-amber-400 text-amber-400"
+                  />
+                </div>
+              </>
+            )}
+            <span className="text-sm font-medium">
+              {cityPage
+                ? showcase.reviews
+                  ? reviewSummary(showcase.reviews)
+                  : unrated
+                : rated(showcase.reviews?.rating, unrated)}
+            </span>
           </div>
         </div>
 

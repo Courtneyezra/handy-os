@@ -29,6 +29,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { MotionConfig } from 'framer-motion';
 import { MessageCircle, ShieldCheck, Zap } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useClock } from '../../lib/clock';
 import { QuoteFailure, type QuoteClient } from '../api';
 import { clockLabel, firstSlot, pounds, whatsappLink } from '../format';
 import { declinedKeys, keepOption, visitLines } from '../eitherOr';
@@ -42,7 +43,6 @@ import {
   OPTION_GONE,
   PriceAdjustments,
   Protection,
-  QuoteTimer,
   REFUSALS,
   Waiting,
 } from '../QuoteCard';
@@ -131,9 +131,22 @@ const PAYMENT_UNDER_WAY =
   'A payment for this quote is already under way, perhaps in another window or tab, so we have not started another. Finish it there, or see its status to cancel it and choose again.';
 
 const WEEKDAY = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', weekday: 'short' });
-/** When the price stops being held, as the customer reads it: "Thu 11:00". */
-const heldUntilWords = (iso: string | null) =>
-  iso ? `${WEEKDAY.format(new Date(iso))} ${clockLabel(iso)}` : null;
+
+/** Refresh at the deadline rather than ticking the entire price card every second. */
+function useHeldUntil(iso: string | null) {
+  const clock = useClock();
+  const [expired, setExpired] = useState<string | null>(null);
+  const until = iso ? Date.parse(iso) : 0;
+  useEffect(() => {
+    const left = until - clock().getTime();
+    if (!iso || !(left > 0)) return;
+    const timer = setTimeout(() => setExpired(iso), left);
+    return () => clearTimeout(timer);
+  }, [iso, until, clock]);
+  return iso && expired !== iso && until > clock().getTime()
+    ? `${WEEKDAY.format(new Date(iso))} ${clockLabel(iso)}`
+    : null;
+}
 
 export interface ExpressPageProps {
   view: QuotePageView;
@@ -339,7 +352,9 @@ export function ExpressPage({
   const noDaysLink = view.business.whatsapp ? whatsappLink(view.business.whatsapp, NO_DAY_MESSAGE) : null;
   const giftOption = offer?.options.find((option) => option.id === gift) ?? null;
   const giftLabel = state.activeGift && giftOption ? giftOption.label : null;
-  const heldUntil = heldUntilWords(view.priceLockedUntil);
+  const heldUntil = useHeldUntil(rangeOnly ? null : view.priceLockedUntil);
+  const holdMessage = heldUntil ? `Price held until ${heldUntil}` : null;
+  const remind = nudge && !open && !(toast && giftLabel);
   // No handyman holds a job sold at the instant price or kept to a guide, so none is named on it.
   const shown = picks ? { ...view, handymanName: null, skin: null } : view;
   const who = shown.handymanName;
@@ -967,12 +982,7 @@ export function ExpressPage({
               </ValueHero>
               <div className="relative z-30 -mt-20 mb-4 px-4">
                 <div className="w-full max-w-lg mx-auto">
-                  <QuoteTimer
-                    lockedUntil={rangeOnly ? null : view.priceLockedUntil}
-                    totalPence={quote.totalPence}
-                    calm={!firstVisit}
-                    corner="var(--ex-corner)"
-                  >
+                  <div className="ex-price-frame">
                     <div className="bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 overflow-hidden shadow-[0_-12px_48px_-8px_rgba(2,6,23,0.9),0_24px_60px_-12px_rgba(0,0,0,0.85)]">
                       <div className="p-6 text-center" role="region" aria-label="Your price">
                         <PresentationLead view={view} quote={quote} tiers={leadTiers} facts={facts} />
@@ -1006,7 +1016,11 @@ export function ExpressPage({
                             {barState.due ? pounds(barState.due.totalPence) : '…'}
                           </div>
                         )}
-                        {/* The insurer's cover, straight under the price. */}
+                        {holdMessage && !remind && !sheet && !view.checkout && (
+                          <time className="ex-hold" dateTime={view.priceLockedUntil ?? undefined}>
+                            {holdMessage}
+                          </time>
+                        )}
                         <CoverBadge trust={view.trust} />
                         {threeWays && (
                           <>
@@ -1110,7 +1124,6 @@ export function ExpressPage({
                             }
                             paused={state.giftPaused}
                             handymanName={who}
-                            heldUntil={heldUntil}
                             onPick={(id) => {
                               setProblem(null);
                               onGiftChange(id);
@@ -1196,7 +1209,7 @@ export function ExpressPage({
                         )}
                       </div>
                     </div>
-                  </QuoteTimer>
+                  </div>
                 </div>
               </div>
               <HandyGuarantee view={view} imageUrl={view.skin?.scenes?.guarantee} offers={offersOnPage} />
@@ -1237,13 +1250,7 @@ export function ExpressPage({
                 handyPrice={handyPrice}
                 busy={pay.isPending}
                 toast={toast && giftLabel ? `Welcome gift added: ${giftLabel}, free` : null}
-                nudge={
-                  nudge && heldUntil
-                    ? giftLabel
-                      ? `Your free job is saved · price held till ${heldUntil}`
-                      : `Price held till ${heldUntil}`
-                    : null
-                }
+                nudge={remind ? holdMessage : null}
                 problem={shownProblem}
                 dayText={noDays ? 'No dates yet' : null}
                 noDays={noDays ? { href: noDaysLink } : null}

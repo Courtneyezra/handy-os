@@ -44,6 +44,10 @@ async function sendForm(place: string): Promise<{ path: string; enquiry: FormEnq
   await person.type(screen.getByLabelText('What needs doing?'), 'The kitchen tap drips');
   await person.type(screen.getByLabelText('Postcode or address'), place);
   await person.type(screen.getByLabelText('Phone number'), '07700 900456');
+  expect(screen.getByRole('heading', { name: 'Request a call back' })).toBeTruthy();
+  for (const field of ['What needs doing?', 'Postcode or address', 'Phone number']) {
+    expect(screen.getByText(field).closest('label')?.control).toBe(screen.getByLabelText(field));
+  }
   await person.click(screen.getByRole('button', { name: 'Request Call Back' }));
   await screen.findByRole('heading', { name: 'Request Received!' });
   expect(sent).toHaveLength(1);
