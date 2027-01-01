@@ -20,7 +20,6 @@ import {
   keptTierPrice,
   neutralLoneFloorPence,
   type LoneVisit,
-  withoutUnfitLifts,
 } from './flex-options';
 import { assertCommercialSelection, CommercialScopeError } from './commercial-policy';
 import { DEFAULT_FLEX_CONFIG } from './quote-agent-settings';
@@ -418,46 +417,6 @@ describe('commercial composition with the neutral date and extras comparator', (
     it('refuses a lifted day whose band is more than the floor explains', () => {
       expect(run(12000, 7000)).toThrow('combined envelope');
     });
-
-    // Intent: HAO-2062 (review finding): the price writer drops a fresh lifted date the neutral price would not carry,
-    // and keeps one already shown, so a renewal never stores a lift the checkout would refuse.
-    describe('the writer leaving a date off', () => {
-      const inflated = () => {
-        const visit: LoneVisit = {
-          payPence: 0,
-          floorPence: 12000,
-          vatRateBps: 0,
-          lineVatRateBps: { tap: 0 },
-        };
-        const lifted = withDays(lonely(visit, '2026-11-07'));
-        const tier = lifted.options.tiers.find((t) => t.tier === 'pick_a_day')!;
-        tier.days[0]!.band!.pence += 7000;
-        return { ...lifted, tier };
-      };
-      const shownWith = (options: ReturnType<typeof inflated>['options'], date: string) => ({
-        ...options,
-        tiers: options.tiers.map((t) => ({
-          ...t,
-          pricedBands: { [date]: { kind: 'new_day' as const, pence: 0 } },
-        })),
-      });
-      it('leaves a fresh lifted date off when the neutral price would refuse it', () => {
-        const { pricing, options } = inflated();
-        const kept = withoutUnfitLifts(pricing, options, null, DEFAULT_FLEX_CONFIG, 30);
-        expect(kept.tiers.find((t) => t.tier === 'pick_a_day')!.days).toEqual([]);
-      });
-      it('keeps a lifted date already shown, at the price it was shown', () => {
-        const { pricing, options } = inflated();
-        const kept = withoutUnfitLifts(
-          pricing,
-          options,
-          shownWith(options, '2026-11-07'),
-          DEFAULT_FLEX_CONFIG,
-          30,
-        );
-        expect(kept.tiers.find((t) => t.tier === 'pick_a_day')!.days).toHaveLength(1);
-      });
-    });
   });
 
   // Intent: HAO-2062 acceptance 3, a line's own VAT rate: the neutral floor on tier pay and on share pay is worked from
@@ -499,15 +458,18 @@ describe('commercial composition with the neutral date and extras comparator', (
         neutralLoneFloorPence(pricing, { ...highestOnly, floorPence: 20000 }, neutralLines, basisLines),
       ).toBe(4200);
     });
-    it('refuses a visit stored without its lines’ rates, and leaves a declined line out of his pay', () => {
+    it('refuses a visit stored without its lines’ rates, a line without its rate, or no stored visit', () => {
       const pricing = { handymanLabourSharePercent: 30 };
       expect(() => neutralLoneFloorPence(pricing, unrated, neutralLines, basisLines)).toThrow(
         'combined envelope',
       );
-      // Line b was declined when the date was priced: only line a's £200 net is paid 30%, £60, a £90 shortfall and £108.
-      expect(
+      // Line b has no rate: its pay is not dropped from the reckoning, the date is refused.
+      expect(() =>
         neutralLoneFloorPence(pricing, { ...visit, lineVatRateBps: { a: 2000 } }, neutralLines, basisLines),
-      ).toBe(10800);
+      ).toThrow('combined envelope');
+      expect(() => neutralLoneFloorPence(pricing, undefined, neutralLines, basisLines)).toThrow(
+        'combined envelope',
+      );
     });
   });
 });

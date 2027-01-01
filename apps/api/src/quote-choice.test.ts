@@ -60,7 +60,7 @@ import {
   contributionBasis,
   economicsLinesAtTotal,
 } from '@handy-os/quoting';
-import { loadJobBooking } from '@handy-os/scheduling';
+import { loadJobBooking, setTypedDay } from '@handy-os/scheduling';
 import { proposeExtraWork, recordEarlyStartRequest, reportProgress } from '@handy-os/orchestration';
 import { customerSaidYes } from '@handy-os/orchestration/testing';
 import { jobPay } from './job-money';
@@ -2756,8 +2756,20 @@ describe('checkout of a lone Pick a Day date of a commercial quote', () => {
       threeLines: true,
       choice: { explanation: 'Three small jobs', now: NOW },
     });
+    // His diary opens Monday to Friday; Saturday 10 October is opened for the weekend case.
+    if (opts.weekend)
+      await withBusiness(t.db, business, (scope) =>
+        setTypedDay(
+          scope,
+          { partyId: handyman, day: '2026-10-10', isAvailable: true, by: systemActor('test') },
+          NOW,
+        ),
+      );
     const view = await page(fixture.token);
-    const day = past(view.dates)[1]!;
+    // The date is a real Saturday or Sunday, or a real weekday, as the case needs.
+    const day = past(view.dates).find(
+      (date) => [0, 6].includes(new Date(`${date.day}T12:00:00Z`).getUTCDay()) === opts.weekend,
+    )!;
     const keys = ['line_1', 'line_2'].slice(0, opts.lines.length);
     // The customer keeps only the lines the case prices.
     const declined = ['line_1', 'line_2', 'line_3'].slice(opts.lines.length);
@@ -2881,16 +2893,16 @@ describe('checkout of a lone Pick a Day date of a commercial quote', () => {
   });
 
   it('takes a lifted weekend date at the neutral price’s own weekend extra, where a weekday date of the same price is refused', async () => {
-    // A £60 line (9 minutes at £400 an hour), 30% of its labour paid to him. The treatment price has no weekend extra:
-    // its far new-day band is £30, lifted £25 to £55 by the floor. The neutral tariff's own Saturday is £30 and £20,
-    // £50, over the £37 floor band his £18 pay leaves. £55 is £5 over £50, inside the £12 envelope; against the
-    // £30 of a weekday the same £55 is £25 over, outside it.
+    // A £60 line (9 minutes at £400 an hour), nothing paid to him. The treatment price has no weekend extra: its far
+    // new-day band is £30, lifted £32 to £62 over a £48 floor. The neutral tariff's own Saturday is £30 and £20, £50,
+    // and £50 is over the £48 floor band, so the neutral price stays at £50: £62 is £12, the envelope's edge, over it.
+    // Against the treatment's own £30 (no weekend extra) the neutral floor of £48 would stand, and £62 is £14 over.
     const band = (weekend: boolean) => () => ({
       kind: 'new_day_far',
-      pence: 5500,
-      lonePence: 2500,
+      pence: 6200,
+      lonePence: 3200,
       loneDate: { weekend, evening: false, visits: 1 },
-      loneVisit: visitOf(5500, { line_1: 0 }, 0),
+      loneVisit: visitOf(4800, { line_1: 0 }, 0),
     });
     const lines = [{ minutes: 9, labourPence: 6000, vatRateBps: 0 }];
     const saturday = await checkedOut({
@@ -2902,7 +2914,7 @@ describe('checkout of a lone Pick a Day date of a commercial quote', () => {
     });
     expect(saturday.priced[0]).toBe(200);
     expect(saturday.checkout[0]).toBe(200);
-    expect((saturday.priced[1] as { totalPence: number }).totalPence).toBe(saturday.total + 5500);
+    expect((saturday.priced[1] as { totalPence: number }).totalPence).toBe(saturday.total + 6200);
     const tuesday = await checkedOut({
       lines,
       hourlyPence: 40000,
