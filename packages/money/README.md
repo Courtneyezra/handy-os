@@ -460,8 +460,8 @@ invoice collection and its stricter opt-out rules are owned by
   id cannot be matched and is held for Ben, not retried. A changed-work notice whose final failure, the one the queue reports when it gives up, was a wait for pay (or a lost lease), with its own acceptance identifiable (its result still unrecorded, or already recorded since) and no answer from the send gate for its message key (a known send is never queued again), is queued again, unchanged and under the same message key, every hour, whether or not Ben's held message was raised yet and whether its amount was recorded before or after the queue gave up; it goes out once with its amount, and the held message then closes. A notice Ben closed, one that failed for another reason, an unmatched older one, one for no accepted change and one already sent are not resumed. A lead with no row keeps the changes the records prove for his tenure (each against the acceptance before it;
   the job's first acceptance has none), recorded as `recovered` results whichever path writes his first row, without altering his current pay.
 
-- The agreed pay is worked out from the approved quote through
-  [`payOf`](../quoting/README.md#the-quote-agents-draft-wp5). Legacy versions preserve their approved
+- The agreed pay is worked out from the approved quote through quoting's one work-pay reckoning (`workPayOfVersion`: labour without receipts or the stored band, plus gift pay) and the route band the checkout charged (see
+  [`payOf`](../quoting/README.md#the-quote-agents-draft-wp5)). Legacy versions preserve their approved
   labour share rather than applying a later pricing setting. Revisions with answered lines retain
   that share through handyman and operator approval, including held extra work; proved by
   `packages/quoting/src/price-writer.test.ts`. Checked day receipts are reimbursed at cost.

@@ -4,7 +4,7 @@
  *
  * A row is written when the job becomes his (`assignLead`) and again when the customer approves a new
  * quote version while he holds it. It is worked out fresh from the job's approved version by that
- * version's own pay rule (quoting's `payOf`, with the pay tiers in packages/domain), plus the route
+ * version's own pay rule (quoting's `workPayOfVersion`, with the pay tiers in packages/domain), plus the route
  * band the booking charged and the welcome gift's pay. Materials are repaid at cost from receipts
  * outside it, and the time a job really took never moves it: nothing is paid by the hour.
  *
@@ -24,15 +24,12 @@ import { appendEvent, DuplicateEventError, schema, uuidOfKey, type BusinessScope
 import { raiseAnomaly } from '@handy-os/desk';
 import {
   dateRoutePayPence,
-  giftPayOf,
   isServiceOptionLine,
   optionsAddedAfterBooking,
   serviceOptionOfLine,
   loadCurrentQuoteVersions,
   loadQuoteVersion,
-  payOf,
-  payRateCardOf,
-  payTiersOf,
+  workPayOfVersion,
   type QuoteVersionView,
 } from '@handy-os/quoting';
 import { and, asc, desc, eq, gt, gte, inArray, isNull, like, lte, max, or, sql } from 'drizzle-orm';
@@ -66,40 +63,12 @@ export function workOutPay(
   routeBand: { bandPence: number; vatPence: number } | null = null,
 ): WorkedOutPay | null {
   if (!version || (version.status !== 'approved' && !preview)) return null;
-  const card = payRateCardOf(version.pricing);
-  const tiers = payTiersOf(version.pricing);
-  const share = (version.pricing as { handymanLabourSharePercent?: unknown } | undefined)
-    ?.handymanLabourSharePercent;
-  if (!card && !tiers && typeof share !== 'number') return null;
+  const work = workPayOfVersion(version, gift);
+  if (!work) return null;
   const versionBandPence = dateRoutePayPence(version.pricing);
-  const routeBandPence = routeBand ? routeBand.bandPence - routeBand.vatPence : versionBandPence;
-  const withoutReceipts = {
-    ...version,
-    lines: version.lines.map((line) => ({ ...line, materials: [] })),
-  } as QuoteVersionView;
-  const labourPence = payOf(withoutReceipts, typeof share === 'number' ? share : 0) - versionBandPence;
-  if (card)
-    return {
-      labourPence,
-      routeBandPence,
-      giftPence: giftPayOf(gift, 0, card),
-      payRule: 'rate_card',
-      payRuleVersion: 0,
-    };
-  if (tiers)
-    return {
-      labourPence,
-      routeBandPence,
-      giftPence: giftPayOf(gift, 0, null, tiers),
-      payRule: 'tiers',
-      payRuleVersion: tiers.version,
-    };
   return {
-    labourPence,
-    routeBandPence,
-    giftPence: giftPayOf(gift, share as number, null),
-    payRule: 'share',
-    payRuleVersion: 0,
+    ...work,
+    routeBandPence: routeBand ? routeBand.bandPence - routeBand.vatPence : versionBandPence,
   };
 }
 

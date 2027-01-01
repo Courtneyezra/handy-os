@@ -17,7 +17,7 @@ import {
   routeBandFor,
   type FlexOption,
 } from './flex-options';
-import { eveningFeeOf } from './pay';
+import { eveningFeeOf, type giftPayOf } from './pay';
 import { instantFeeLinesOf, isFastTrackLine, workRate } from './picks';
 import {
   customerContribution,
@@ -39,6 +39,8 @@ export interface ChargedChoice {
   premiumPence: number;
   /** Pick a Day's route band for the day picked, on the labour lines; 0 otherwise. */
   routeBandPence: number;
+  /** What the lone-visit charge lifted that band by, inside it; absent where nothing was lifted. */
+  lonePence?: number;
   /** The evening visit's fee, the version's own, as its own line; absent or 0 for any other part of the day. */
   eveningPence?: number;
   /** The fast-track booking's own line, on Handy's instant price sold fast-track; absent or 0 otherwise. */
@@ -62,6 +64,14 @@ export class DayUnpricedError extends Error {
   constructor(readonly day: string | null) {
     super(`Pick a Day offers no band for ${day ?? 'no day'}`);
     this.name = 'DayUnpricedError';
+  }
+}
+
+/** A welcome gift was chosen for a lone Pick a Day date: the gift is not offered on one, so his lone floor stays whole. */
+export class GiftOnLoneDateError extends Error {
+  constructor(readonly day: string | null) {
+    super(`a welcome gift is not offered on the lone date ${day ?? ''}`);
+    this.name = 'GiftOnLoneDateError';
   }
 }
 
@@ -91,7 +101,15 @@ export async function chargeQuoteChoice(
     tier,
     day,
     slot,
-  }: { accepted: readonly string[]; tier: FlexTier | null; day?: string | null; slot?: DiarySlot | null },
+    gift,
+  }: {
+    accepted: readonly string[];
+    tier: FlexTier | null;
+    day?: string | null;
+    slot?: DiarySlot | null;
+    /** The welcome gift the customer chose: refused on a lone date. */
+    gift?: Parameters<typeof giftPayOf>[0];
+  },
 ): Promise<ChargedChoice> {
   assertCommercialSelection(version, accepted);
   // The lines kept, priced as if they were the whole quote (the price writer's figures).
@@ -104,7 +122,15 @@ export async function chargeQuoteChoice(
   const work = kept.filter((line) => !isServiceOptionLine(line));
   const emergency = emergencyChargeLines({ ...version, lines: work }, accepted);
   const lines = pricedLinesOfQuote(emergency ?? work);
-  const charged = await chargeWork(scope, version, lines, tier, emergency !== null, day ?? null);
+  const charged = await chargeWork(
+    scope,
+    version,
+    lines,
+    tier,
+    emergency !== null,
+    day ?? null,
+    Boolean(gift),
+  );
   const option = flexOptionsOf(version.flexOptions)?.tiers.find((o) => o.tier === tier);
   const band = option && day ? routeBandFor(option, day) : null;
   assertAcceptedCommercialEnvelope(
@@ -151,6 +177,7 @@ async function chargeWork(
   tier: FlexTier | null,
   emergency: boolean,
   day: string | null,
+  giftSelected: boolean,
 ): Promise<Omit<ChargedChoice, 'workCount'>> {
   const none = { discountPence: 0, premiumPence: 0, routeBandPence: 0 };
   if (tier === null) return { lines, ...none };
@@ -163,8 +190,14 @@ async function chargeWork(
     // no day picked yet (the page's price before the tap) it adds nothing.
     const band = day ? routeBandFor(option, day) : null;
     if (band === 'unpriced') throw new DayUnpricedError(day);
+    if (giftSelected && band?.loneDate) throw new GiftOnLoneDateError(day);
     const routeBandPence = band?.pence ?? 0;
-    return { lines: routeBandPence > 0 ? onLabour(lines, routeBandPence) : lines, ...none, routeBandPence };
+    return {
+      lines: routeBandPence > 0 ? onLabour(lines, routeBandPence) : lines,
+      ...none,
+      routeBandPence,
+      ...(band?.lonePence ? { lonePence: band.lonePence } : {}),
+    };
   }
   const base = sumPence(lines.map((line) => line.grossPence));
   const labourPence = sumPence(lines.filter((line) => line.kind === 'labour').map((line) => line.grossPence));
