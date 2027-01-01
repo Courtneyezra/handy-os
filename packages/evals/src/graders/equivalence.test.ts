@@ -1,8 +1,9 @@
 /**
  * The quote bench's matchers count equivalent wording as a match and keep different work apart
  * (HAO-2009: the live as-built baseline marked equivalent lines omitted and invented). Drafted wording
- * is what the quote agent wrote for the invented quote fixtures in that live run, except the bathroom
- * tap and the curtain poles, which stand for two lines of one quote that name a similar thing.
+ * is what the quote agent wrote for the invented quote fixtures in that run and in the rerun after the
+ * first matching fix, except the bathroom tap and the curtain poles, which stand for two lines of one
+ * quote that name a similar thing.
  */
 import { describe, expect, it } from 'vitest';
 import { loadFixtures } from '../fixtures';
@@ -31,6 +32,7 @@ describe('sameWork', () => {
     ['Replace back door lever handle', 'Replace rear door lever handle'],
     ['Patch and skim hole in plasterboard wall', 'Patch hand-sized hole in plasterboard'],
     ['Assemble customer-supplied flat-pack wardrobe', 'Assemble one customer-supplied wardrobe'],
+    ['Remove old sealant and reseal bath', 'Replace sealant around bath'],
   ])('matches the handyman\'s "%s" and the draft\'s "%s"', (want, got) => {
     expect(sameWork(want, got)).toBe(true);
   });
@@ -46,12 +48,13 @@ describe('sameWork', () => {
     expect(sameWork(a, b)).toBe(false);
   });
 
-  it.each(['Ring battery video doorbell', 'Ring Video Doorbell (battery)'])(
-    'matches the labelled unlisted part "Ring video doorbell" and the drafted "%s"',
-    (got) => {
-      expect(sameWork('Ring video doorbell', got)).toBe(true);
-    },
-  );
+  it.each([
+    'Ring battery video doorbell',
+    'Ring Video Doorbell (battery)',
+    'Ring Video Doorbell, battery powered',
+  ])('matches the labelled unlisted part "Ring video doorbell" and the drafted "%s"', (got) => {
+    expect(sameWork('Ring video doorbell', got)).toBe(true);
+  });
 });
 
 describe('sameAsk', () => {

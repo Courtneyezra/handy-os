@@ -297,21 +297,25 @@ export function termsOf(text: string): string[] {
     .map(fold);
 }
 
+/** Every meaningful term of a text but the job's verbs: everything the text names. */
+function thingsOf(text: string): string[] {
+  return termsOf(text).filter((t) => !ACTIONS.has(t));
+}
+
 /**
- * What a line or a part is, in order, its head last: the terms before its first preposition, less the
- * job's verbs. When that leaves nothing ("Fit on landing"), every term but the verbs.
+ * What a line or a part is, in order, its head last: the terms of its first clause before its first
+ * preposition, less the job's verbs. A comma starts a qualifier, as brackets do ("Ring Video Doorbell,
+ * battery powered"). When that leaves nothing ("Fit on landing"), everything the text names.
  */
 export function workTermsOf(text: string): string[] {
-  const ws = words(text);
+  const clause = text.split(/[,;]/)[0] ?? text;
+  const ws = words(clause);
   const cut = ws.findIndex((w) => PREPOSITIONS.has(w));
-  const pick = (part: string[]) =>
-    part
-      .filter((w) => !PREPOSITIONS.has(w))
-      .filter(meaningful)
-      .map(fold)
-      .filter((t) => !ACTIONS.has(t));
-  const before = pick(cut < 0 ? ws : ws.slice(0, cut));
-  return before.length ? before : pick(ws);
+  const before = (cut < 0 ? ws : ws.slice(0, cut))
+    .filter(meaningful)
+    .map(fold)
+    .filter((t) => !ACTIONS.has(t));
+  return before.length ? before : thingsOf(text);
 }
 
 /** Shared terms over the smaller set: 1 when one side names nothing the other does not. */
@@ -335,17 +339,25 @@ function dice(a: readonly string[], b: readonly string[]): number {
 }
 
 /**
- * The same piece of work, or the same part: near-identical text, or the same head (the thing the work
- * is on, "tap", "handle", "doorbell") with more than half the smaller side's terms shared. "Replace two
- * fence panels" and "Replace one concrete fence post" differ in their head; "kitchen mixer tap" and
- * "bathroom basin tap" share a head but only one of three terms.
+ * The same piece of work, or the same part: near-identical text; the same head (the thing the work is
+ * on, "tap", "handle", "doorbell") with more than half the smaller side's terms shared; or the same
+ * things named, wherever each text puts them ("Replace sealant around bath", "Remove old sealant and
+ * reseal bath"). "Replace two fence panels" and "Replace one concrete fence post" differ in their head;
+ * "kitchen mixer tap" and "bathroom basin tap" share a head but only one of three terms.
  */
 export function sameWork(a: string, b: string): boolean {
   if (similarity(a, b) >= LINE_MATCH_THRESHOLD) return true;
   const ta = workTermsOf(a);
   const tb = workTermsOf(b);
-  if (!ta.length || !tb.length || ta[ta.length - 1] !== tb[tb.length - 1]) return false;
-  return overlap(ta, tb) > 0.5;
+  if (ta.length && tb.length && ta[ta.length - 1] === tb[tb.length - 1] && overlap(ta, tb) > 0.5) return true;
+  return sameSet(thingsOf(a), thingsOf(b));
+}
+
+/** Two term lists naming the same things, and at least one. */
+function sameSet(a: readonly string[], b: readonly string[]): boolean {
+  const sa = new Set(a);
+  const sb = new Set(b);
+  return sa.size > 0 && sa.size === sb.size && [...sa].every((t) => sb.has(t));
 }
 
 /**
