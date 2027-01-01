@@ -10,9 +10,10 @@
  *                 asked of him, and he has `picks.hand_back_minutes` to hand it back. Where the only
  *                 diary with room is a barred handyman's, or a handyman hands it back, it goes up on
  *                 the Feed to claim on that day, and the first eligible handyman whose diary takes
- *                 it gets it. Ben is alerted if nobody has claimed it 30 minutes after it went up
- *                 (`picks.unclaimed`). A checkout that closes unpaid cancels its claim and frees
- *                 the day (`closeInstantCheckout`). A paid day no diary can hold is Ben's, as a job
+ *                 it gets it. At 30 minutes unclaimed, the first paid post can go round once more
+ *                 before Ben is alerted; other posts go straight to Ben (`picks.unclaimed`, B16).
+ *                 A checkout that closes unpaid cancels its claim and frees the day
+ *                 (`closeInstantCheckout`). A paid day no diary can hold is Ben's, as a job
  *                 paid with no date (`paid_without_date`), and nothing goes up to claim; while that
  *                 card is open she may pick another day herself (`./paid-day`). Tree work has
  *                 no such card: it is Ben's placement card (`raiseNoDay`).
@@ -1877,8 +1878,8 @@ export async function dropClaim(
 }
 
 /**
- * A paid job put back up on the Feed on the same day: alerted and timed. One handed back in time goes
- * up as a job just paid for would; any other is urgent and on Ben's list at once.
+ * A hand-back in time is not urgent. The booking round is urgent but leaves Ben's card to its own
+ * clock; manual and dropped reposts flag him at once.
  */
 async function repost(
   scope: BusinessScope,

@@ -22,6 +22,7 @@ import {
   dropClaim,
   instantBookingPaid,
   moveJobToAnotherHandyman,
+  putBackOnFeed,
   startInstantBooking,
   vetHandyman,
 } from '@handy-os/orchestration';
@@ -267,6 +268,8 @@ async function fixture(t: TestDatabase) {
       .filter((send) => /paid job (is up to claim|needs a handyman)/.test(send.body))
       .map((send) => team.find((person) => send.to.endsWith(person.phone))?.name ?? send.to)
       .sort();
+  const reopenDiary = (day: string) =>
+    inside((scope) => setTypedDay(scope, { partyId: team[1]!.id, day, isAvailable: true, by }, now()));
   const noDiaries = (jobId: string, day: string) =>
     inside(async (scope) => {
       for (const person of team)
@@ -295,6 +298,7 @@ async function fixture(t: TestDatabase) {
     claims,
     alertsSince,
     noDiaries,
+    reopenDiary,
   };
 }
 
@@ -435,6 +439,39 @@ it.each(['gate refused', 'never'] as const)(
   },
   180_000,
 );
+
+// Intent: B16 reoffers only the payment's first post, not Ben's own offer on the still-accepted job.
+it('does not reoffer Ben’s manual round after a refused first round', async () => {
+  const t = await createTestDatabase();
+  try {
+    const f = await fixture(t);
+    await f.barHolder();
+    const { jobId, ...job } = await f.quote('Aisha Example');
+    await f.book({ jobId, ...job }, SOLD_DAY);
+    await f.vetOthers(true);
+    await f.noDiaries(jobId, SOLD_DAY);
+    f.advance(30);
+    await f.drain();
+    expect(await f.cards(jobId)).toEqual(['unassigned']);
+    expect(await f.decisions(jobId)).toEqual([]);
+
+    await f.reopenDiary(SOLD_DAY);
+    expect(await f.inside((scope) => putBackOnFeed(scope, { jobId, by: f.by }, f.now()))).toMatchObject({
+      claimId: expect.any(String),
+    });
+    await f.drain();
+    f.advance(30);
+    await f.drain();
+    expect(await f.decisions(jobId)).toEqual([]);
+    expect(await f.claims(jobId)).toEqual([
+      { status: 'cancelled', urgent: false, day: SOLD_DAY },
+      { status: 'open', urgent: true, day: SOLD_DAY },
+    ]);
+    expect(await f.cards(jobId)).toEqual(['unassigned']);
+  } finally {
+    await t.close();
+  }
+}, 180_000);
 
 // Intent: B16 leaves hand-back and desk moves as on main, even with booking autonomy at approve.
 it.each(['hand-back', 'desk move'] as const)(
