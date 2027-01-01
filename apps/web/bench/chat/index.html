@@ -255,6 +255,52 @@
         height: 100%;
         background: #fff;
       }
+      .household {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 16px;
+        padding: 12px 14px;
+        align-items: flex-start;
+      }
+      .phoneframe {
+        flex: none;
+        width: 390px;
+        height: 780px;
+        border: 10px solid #1d2733;
+        border-radius: 36px;
+        overflow: hidden;
+        background: #fff;
+      }
+      .hh-side {
+        flex: 1;
+        min-width: 260px;
+        font-size: 13px;
+      }
+      .repair-steps {
+        padding-left: 1.4em;
+      }
+      .repair-steps .ok {
+        color: #146c2e;
+      }
+      .repair-steps .failed {
+        color: #b3261e;
+      }
+      .repair-steps .waiting {
+        color: #6b7580;
+      }
+      .household-timeline {
+        list-style: none;
+        padding: 0;
+      }
+      .household-timeline li {
+        padding: 3px 0;
+        border-bottom: 1px solid var(--line);
+      }
+      .household-timeline .payment,
+      .household-timeline .booking,
+      .household-timeline .step {
+        background: #fff6e0;
+      }
       .list {
         padding: 10px 14px;
         font-size: 13px;
@@ -668,6 +714,7 @@
           <button role="tab" data-pane="desk" aria-selected="true">Ben's desk</button>
           <button role="tab" data-pane="review" aria-selected="false">Review log</button>
           <button role="tab" data-pane="trace" aria-selected="false">Journey inspector</button>
+          <button role="tab" data-pane="household" aria-selected="false">Household</button>
           <button type="button" id="reload" title="Reload the desk">↻</button>
         </div>
         <div class="pane on" id="pane-desk">
@@ -675,6 +722,31 @@
         </div>
         <div class="pane" id="pane-review">
           <iframe id="reviewFrame" title="Review log" src="about:blank"></iframe>
+        </div>
+        <div class="pane" id="pane-household">
+          <div class="household">
+            <div class="phoneframe">
+              <iframe id="pageFrame" title="The page as its party sees it" src="about:blank"></iframe>
+            </div>
+            <div class="hh-side">
+              <h3>Open as <span id="hhWho">nobody</span></h3>
+              <div id="hhLinks"></div>
+              <h3>Handyman</h3>
+              <div>
+                <button type="button" class="amber" data-handyman="on_my_way">On the way</button>
+                <button type="button" class="amber" data-handyman="arrived">Arrived</button>
+                <button type="button" class="amber" data-handyman="done">Done</button>
+              </div>
+              <h3>Play whole repair</h3>
+              <button type="button" class="amber" id="playRepair">Play whole repair</button>
+              <p id="hhStatus">
+                Write as a tenant, then play the repair from their report to the finished visit.
+              </p>
+              <div id="hhSteps"></div>
+              <h3>Household timeline</h3>
+              <div id="hhTimeline"></div>
+            </div>
+          </div>
         </div>
         <div class="pane" id="pane-trace">
           <div class="list">

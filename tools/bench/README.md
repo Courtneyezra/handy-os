@@ -115,6 +115,30 @@ other numbers since their thread was last open. Writing needs a live model: the 
 households but answers no free chat. The turn view names the party on each turn and its skill (a tenant's
 scoping reads as scoping with tenant context), and shows the landlord skill's tools with their effects.
 
+## Play a property repair
+
+The **Household** tab beside the chat plays a Handy Property repair from the tenant's report to the finished visit
+(HAO-1855, part playground-property-flow). Write as a tenant, then:
+
+- **Open as** lists every page link Handy sent the open party (the landlord's price link, the tenant's day-pick link)
+  and, for a landlord, their own pages: homes, a home and visits. Each opens as the real page in the
+  phone frame beside the chat. A landlord is signed in through the bench's stub (`?as=landlord-<number>`, known to the
+  API for that household only); the price and day-pick pages are opened by the link alone, as for a person holding it.
+  The tenant has no signed-in page.
+- Approving with the plan's saved card books the tenant's day as the price is sent when it is within the landlord's
+  limit; above it, or off the plan, the landlord pays on the fake card provider (`/__bench/pay/…`) on the price page.
+- **Handyman** presses on the way, arrived and done on the booked job through the services his app calls. The tenant is
+  told on the way and arrived and asked how it went; the landlord is asked to confirm the work.
+- **Play whole repair** runs ten steps in order (`REPAIR_STEPS` in [`repair.ts`](repair.ts): report, days, price sent, price
+  page, approve, booked, told, on the way, arrived, done) and stops at the first that fails, naming it. Scripted, the
+  desk is handed the golden repair 284's two tenant turns; live, the same words reach the model. The household's
+  timeline under it lists the payment, the booking, the handyman's steps and each party's messages.
+
+Mark bad on a tenant or landlord turn saves the whole household as `setup.property` and each turn's writer as `as:`
+(`householdReplay` in [`household.ts`](household.ts)); the case plays at the gate tier to the marked turn. The journey
+`landlord-several-properties` stays pending (its door has no scoping steps for three flats' jobs), so three flats in
+one chat can be typed live but not replayed.
+
 ## Mark bad
 
 Each turn card in the journey inspector has Mark bad: it asks what went wrong (required) and what a good

@@ -11,6 +11,7 @@ import { resetSpendMeterForTests } from '@handy-os/agents';
 import { conversationsMain } from '../conversations/cli';
 import type { JourneyInspection } from '../conversations/inspection';
 import { ScenarioFile, SCENARIOS_DIR } from '../conversations/scenario';
+import { benchHousehold, householdReplay } from '../bench/household';
 import { EMAIL, LANDLINE, MOBILE, NAME, ORIGINALS, POSTCODE } from './from-bench.fixtures';
 import {
   buildCase,
@@ -243,6 +244,60 @@ it('plays at the gate tier (scripted models): the ticked skill fails where the d
   }
   const failed = (id: string) =>
     turns(id)[1]!
+      .checks.filter((c) => !c.pass)
+      .map((c) => c.check);
+  expect(failed(bad)).toEqual(['skill:money']);
+  expect(failed(corrected)).toEqual([]);
+}, 300_000);
+
+// HAO-1855, part playground-property-flow, acceptance 6: Mark bad on a tenant's turn saves the household and who wrote each turn, and it plays at the gate tier to the marked turn.
+it("saves a household's turns with setup.property and each turn's as:, and plays them at the gate tier to the marked turn", async () => {
+  const root = place();
+  const scenarios = join(root, 'scenarios');
+  mkdirSync(scenarios);
+  let next = 701;
+  const { setup, writers } = benchHousehold(1, () => `+447700900${next++}`);
+  const tenant = writers[1]!;
+  const said = [
+    {
+      phone: tenant.phone,
+      at: '2026-12-04T10:00:00.000Z',
+      body: "My back door won't close properly, it catches at the bottom.",
+    },
+    { phone: tenant.phone, at: '2026-12-04T10:03:00.000Z', body: "I'm in Tuesday morning." },
+  ];
+  const marked = (skill: string) =>
+    saveCase(
+      mark({
+        turns: said.map((m) => ({ at: at(m.at), messages: [m.body] })),
+        replay: householdReplay(setup, writers, said, { phone: tenant.phone, at: at(said[1]!.at) }),
+        ticks: [{ id: 'wrong_skill', value: skill }],
+      }),
+      scenarios,
+    ).id;
+  const bad = marked('money');
+  const corrected = marked('scoping');
+  const file = parseYaml(readFileSync(join(scenarios, `${bad}.yaml`), 'utf8')) as {
+    setup: { property: { landlord: { name: string }; homes: unknown[] }; as: unknown };
+    turns: { as: unknown }[];
+  };
+  expect(file.setup.property.homes).toHaveLength(3);
+  expect(file.turns.map((t) => t.as)).toEqual([{ tenant: tenant.home }]);
+  let dir = '';
+  await conversationsMain(['--fake', '--dir', scenarios], {
+    guardDir: join(root, 'guard'),
+    outputRoot: root,
+    log: (line) => {
+      dir = /^Report: (.+)\/report\.md$/.exec(line)?.[1] ?? dir;
+    },
+  });
+  const report = JSON.parse(readFileSync(join(dir, 'report.json'), 'utf8')) as {
+    scenarios: { id: string; paths: { turns: { checks: { check: string; pass: boolean }[] }[] }[] }[];
+  };
+  const failed = (id: string) =>
+    report.scenarios
+      .find((s) => s.id === id)!
+      .paths[0]!.turns.at(-1)!
       .checks.filter((c) => !c.pass)
       .map((c) => c.check);
   expect(failed(bad)).toEqual(['skill:money']);

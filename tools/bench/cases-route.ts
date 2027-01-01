@@ -26,9 +26,15 @@ export interface CasesDeps {
    * The recorded chat a request names: a live customer's, or one path of a scripted journey with the
    * numbers of the turns the runner played on it.
    */
-  sourceOf(
-    source: { phone: string } | { journey: string; path: number },
-  ): Promise<{ inspection: JourneyInspection; played?: number[] } | undefined>;
+  sourceOf(source: { phone: string } | { journey: string; path: number }): Promise<
+    | {
+        inspection: JourneyInspection;
+        played?: number[];
+        /** A household chat's replay, read once the marked turn's start is known. */
+        household?: (markedAt: Date) => Replay;
+      }
+    | undefined
+  >;
   /** A live customer sent a photo, video or voice note, which a saved case cannot replay. */
   hasMedia(phone: string): boolean;
   scenariosDir?: string;
@@ -104,9 +110,11 @@ export async function casesRoute(request: Request, deps: CasesDeps): Promise<Res
         (found.played ?? []).slice(0, turn as number),
       );
     }
+    const turns = customerTurnsUpTo(inspection, turn as number);
+    if (found.household) replay = found.household(turns.at(-1)!.at);
     const saved = saveCase(
       {
-        turns: customerTurnsUpTo(inspection, turn as number),
+        turns,
         replay,
         note: body.note,
         goodReply: body.goodReply as string | undefined,

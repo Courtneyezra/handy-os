@@ -26,7 +26,11 @@ export default defineConfig({
             outDir,
             emptyOutDir: true,
             rollupOptions: {
-              input: new URL('../../apps/web/bench/chat/index.html', import.meta.url).pathname,
+              // The chat page, and the real app the desk's links open: price, day pick, recap and the landlord's pages.
+              input: [
+                new URL('../../apps/web/bench/chat/index.html', import.meta.url).pathname,
+                new URL('../../apps/web/bench/index.html', import.meta.url).pathname,
+              ],
             },
           },
         };
