@@ -470,7 +470,7 @@ provider said so. Search, skill and state filters and paging run in the screen; 
 session storage. Proved by `apps/api/src/oversee-work.test.ts`.
 The list also holds one **Outreach run** record (`GET /v1/desk/oversee/outreach`, `apps/api/src/views/oversee-outreach.ts`):
 the eligibility, consent, opt-out and duplicate checks, and what became of the messages (withheld and approved, as recorded from the `outreach.decided` event onward, then sent, delivered on a
-provider's receipt, replied, asked for a call, handed to a call, booked), each count naming how many records back it, and the calls it handed over with their state. Counts read the newest 300 prospects and say so. Prospect names and replies come only with `customers.see_contact`.
+provider's receipt, replied, ready for a call by the desk's stage rule, handed to a call, booked), each count naming how many records back it. It is a read-only trace: it raises no card, adds no Operate item and no workload. Counts read the newest 300 prospects and say so. Prospect names and replies come only with `customers.see_contact`.
 Proved by `apps/api/src/oversee-outreach.test.ts`.
 Its third view is **Loop** (`GET /v1/desk/oversee/loop`, `apps/api/src/views/oversee-loop.ts`): the growth loop's eight
 stages (outreach, enquiry, quote, booking, job, payment, review, repeat), each saying who runs it (a skill, the rules, a

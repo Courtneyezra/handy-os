@@ -15,9 +15,8 @@ Tools, all at approve (acting, with Ben reviewing afterwards; at never they stan
 
 - `add_prospect`: takes up the past customers the day has room for.
 - `message_prospect`: one fixed email, and one follow-up after 5 quiet days. The one gate sends it as
-  marketing, so a person who stopped us or never agreed is refused and the file closes. Each message's
-  approval or withholding is recorded once as `outreach.decided`.
-- `hand_over_call`: a partner or a referral whose latest reply asks to be rung (not one asking for email) becomes a `held` card, reason
+  marketing, so a person who stopped us or never agreed is refused and the file closes.
+- `hand_over_call`: a partner or a referral who answered becomes a `held` card, reason
   `outreach_call_ready`, on the outreach seat. A past customer's reply is an ordinary enquiry the desk
   answers itself and never reaches the seat.
 - `close_prospect`: closed as won (a new job), no_reply (7 days after the follow-up), stopped or

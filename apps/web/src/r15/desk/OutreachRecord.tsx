@@ -1,8 +1,6 @@
 import type { OutreachRecordRef, OverseeOutreach } from '@handy-os/contracts';
 import { LIVE_REFRESH_MS, useRoute } from '../../api/hooks';
 
-const STATE_WORD = { waiting: 'Waiting for a person', taken: 'Taken by a person', closed: 'Logged' } as const;
-
 /** A count with the number of records behind it. */
 function Counted({
   label,
@@ -49,15 +47,6 @@ export function OutreachRecord() {
           <Counted key={f.id} label={f.label} summary={String(f.count)} records={f.records} />
         ))}
       </ul>
-      {view.calls.length ? (
-        <ul className="r15d-ow-steps" aria-label="Calls handed to a person">
-          {view.calls.map((c) => (
-            <li key={c.commitmentId}>
-              <b>Call a prospect</b> · {STATE_WORD[c.state]}
-            </li>
-          ))}
-        </ul>
-      ) : null}
       {view.prospects ? (
         <ul className="r15d-ow-steps" aria-label="Prospects">
           {view.prospects.map((p) => (

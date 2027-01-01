@@ -8,10 +8,9 @@
  *                     customer named is added by a person, `addProspect` in @handy-os/orchestration),
  *                     at most `OUTREACH_TIMING.newPerDay` a day.
  *   message_prospect  one fixed email, and at most one follow-up after `followUpAfterDays` of quiet.
- *   hand_over_call    a prospect whose latest reply asks to be rung, of a kind a call helps (never a
- *                     past customer, whose reply is an ordinary enquiry the desk answers, and never a
- *                     reply that asks for email), becomes a `held` card on the outreach seat. This is
- *                     the only point a person is asked.
+ *   hand_over_call    a prospect who answered, of a kind a call helps (never a past customer, whose
+ *                     reply is an ordinary enquiry the desk answers), becomes a `held` card on the
+ *                     outreach seat. This is the only point a person is asked.
  *   close_prospect    a prospect who opened a job, stayed silent, or cannot be contacted is closed.
  *
  * Code decides each step (`nextOutreachStep`) and the words are fixed lines, so it prices nothing and
@@ -20,11 +19,12 @@
  * event under one actor, which the decision record reads as the skill's with its reason. The clock
  * does nothing until the business switches `outreach.enabled` on.
  */
-import { customerInputSequence, sendMessage, type GateDeps } from '@handy-os/comms';
+import { conversationOf, customerInputSequence, sendMessage, type GateDeps } from '@handy-os/comms';
 import {
   OUTREACH_TIMING,
   nextOutreachStep,
   outreachWords,
+  OUTREACH_CALL_READY_REASON,
   type AutonomyLevel,
   type OutreachCloseReason,
   type OutreachFacts,
@@ -37,12 +37,10 @@ import {
   type BusinessScope,
   type Database,
 } from '@handy-os/db';
-import { autonomyLevel, lockAutonomy } from '@handy-os/desk';
+import { autonomyLevel, lockAutonomy, raiseException } from '@handy-os/desk';
 import {
   findWinBacks,
-  handOverCallToPerson,
   openProspects,
-  type ProspectCursor,
   OUTREACH_ACTOR,
   prospectEmail,
   readOutreachEnabled,
@@ -131,8 +129,7 @@ async function message(
   now: Date,
 ): Promise<Acted> {
   const ready = await withBusiness(db, context, async (scope) => {
-    const level = await standing(scope, 'message_prospect');
-    if (!level) {
+    if (!(await standing(scope, 'message_prospect'))) {
       await recordOutreachDecision(scope, {
         partyId,
         decision: 'message_withheld',
@@ -208,8 +205,27 @@ async function handOverCall(
 ): Promise<Acted> {
   return withBusiness(db, context, async (scope) => {
     if (!(await standing(scope, 'hand_over_call'))) return null;
-    const handed = await handOverCallToPerson(scope, { partyId, at: now });
-    return handed?.handed ? 'handed_over' : null;
+    const conversation = await conversationOf(scope, partyId);
+    if (!conversation) return null;
+    const card = await raiseException(scope, {
+      kind: 'held',
+      reason: OUTREACH_CALL_READY_REASON,
+      key: `outreach_call:${partyId}`,
+      context: { prospectPartyId: partyId },
+      conversationId: conversation.conversationId,
+      by: OUTREACH_ACTOR,
+      at: now,
+    });
+    await appendEvent(scope, {
+      type: 'outreach.call_handed',
+      actor: OUTREACH_ACTOR,
+      subjectId: partyId,
+      partyId,
+      payload: { exceptionId: card.id },
+      idempotencyKey: `outreach.call_handed:${partyId}`,
+      occurredAt: now,
+    });
+    return 'handed_over';
   });
 }
 
@@ -259,23 +275,18 @@ export async function runOutreach(
     pass.failed += 1;
     onError?.(error);
   }
-  // Every open file is visited, a page at a time: a prospect waiting on a reply never hides a newer one.
-  let after: ProspectCursor | undefined;
-  for (;;) {
-    const page = await withBusiness(db, context, (scope) => openProspects(scope, PAGE, after));
-    for (const { partyId } of page) {
-      if (draining()) return pass;
-      try {
-        const acted = await work(db, context, deps, partyId, now);
-        if (acted === 'messaged') pass.messaged += 1;
-        else if (acted === 'handed_over') pass.handedOver += 1;
-        else if (acted === 'closed') pass.closed += 1;
-      } catch (error) {
-        pass.failed += 1;
-        onError?.(error);
-      }
+  const open = await withBusiness(db, context, (scope) => openProspects(scope, PAGE));
+  for (const { partyId } of open) {
+    if (draining()) break;
+    try {
+      const acted = await work(db, context, deps, partyId, now);
+      if (acted === 'messaged') pass.messaged += 1;
+      else if (acted === 'handed_over') pass.handedOver += 1;
+      else if (acted === 'closed') pass.closed += 1;
+    } catch (error) {
+      pass.failed += 1;
+      onError?.(error);
     }
-    if (page.length < PAGE) return pass;
-    after = page.at(-1)!.next;
   }
+  return pass;
 }

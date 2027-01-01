@@ -62,14 +62,6 @@ export const OverseeOutreach = z.strictObject({
       records: z.array(OutreachRecordRef),
     }),
   ),
-  /** The calls the skill handed over, each with the commitment that backs it. */
-  calls: z.array(
-    z.strictObject({
-      partyId: z.uuid(),
-      commitmentId: z.uuid(),
-      state: z.enum(['waiting', 'taken', 'closed']),
-    }),
-  ),
   /** Names and what each prospect wrote: null unless the reader may see contact details. */
   prospects: z
     .array(

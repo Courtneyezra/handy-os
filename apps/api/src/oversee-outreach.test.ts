@@ -23,11 +23,11 @@ import {
   type SeededBusinesses,
   type TestDatabase,
 } from '@handy-os/db/testing';
+import { raiseException } from '@handy-os/desk';
 import { createStubAuthProvider, linkLogin } from '@handy-os/identity';
 import { memoryObjectStore } from '@handy-os/money';
 import {
   addProspect,
-  handOverCallToPerson,
   OUTREACH_ACTOR,
   setOutreachEnabled,
   syncCommitments,
@@ -179,12 +179,30 @@ async function replied(partyId: string, body: string) {
   });
 }
 
-/** The worker's own hand-over, retried: a second call finds the first card and writes nothing. */
+/** The card and event main's worker writes when a prospect's reply makes the file ready for a call. */
 async function handOver(partyId: string) {
   return withBusiness(t.db, seeded.first, async (scope) => {
-    const handed = await handOverCallToPerson(scope, { partyId, at: at(3) });
+    const conversation = await ensureConversation(scope, partyId, OUTREACH_ACTOR);
+    const card = await raiseException(scope, {
+      kind: 'held',
+      reason: 'outreach_call_ready',
+      key: `outreach_call:${partyId}`,
+      context: { prospectPartyId: partyId },
+      conversationId: conversation.conversationId,
+      by: OUTREACH_ACTOR,
+      at: at(3),
+    });
+    await appendEvent(scope, {
+      type: 'outreach.call_handed',
+      actor: OUTREACH_ACTOR,
+      subjectId: partyId,
+      partyId,
+      payload: { exceptionId: card.id },
+      idempotencyKey: `outreach.call_handed:${partyId}`,
+      occurredAt: at(3),
+    });
     await syncCommitments(scope, at(3));
-    return handed;
+    return card.id;
   });
 }
 
@@ -311,47 +329,30 @@ describe('before anyone replies', () => {
   });
 });
 
-describe('what a reply asks for', () => {
-  it('reads the approved example as a call request, and ignores quoted, withdrawn and email-only wording', async () => {
-    const read = async () => (await outreach()).funnel.find((f) => f.id === 'asked_for_call')!.records.length;
-    await replied(prospect.mill, 'Interesting. Could you send some examples of your work by email?');
-    expect(await read()).toBe(0);
-    await replied(
-      prospect.mill,
-      'Thanks.\n\nOn Tue, Handy wrote:\n> Reply and we will call you.\n> Please call me back',
-    );
-    expect(await read()).toBe(0);
-    await replied(prospect.mill, 'Could Ben ring at ten?');
-    expect(await read()).toBe(1);
-    await replied(prospect.mill, 'Sorry, please do not call, email only.');
-    expect(await read()).toBe(0);
-    await replied(prospect.mill, 'Actually, yes, ring me tomorrow.');
-    expect(await read()).toBe(1);
-    await replied(prospect.mill, 'Actually no, do not call me.');
-    expect(await read()).toBe(0);
-  });
-});
-
 describe('a prospect asks to be rung', () => {
-  it('counts exactly one handed-over call for the one who asked, retried once more, and none for the email-only reply', async () => {
+  it('counts the prospect who replied as ready and the one call handed over, and changes no card, send or booking', async () => {
     const sendsBefore = (
       await t.admin<{ n: number }>(`select count(*)::int as n from turns where direction = 'outbound'`)
     )[0]!.n;
     const bookingsBefore = await bookingsCount();
     await replied(prospect.mara, 'Yes please, give me a call tomorrow morning.');
-    const first = await handOver(prospect.mara);
-    const retry = await handOver(prospect.mara);
-    expect(first).toMatchObject({ handed: true });
-    expect(retry).toEqual({ exceptionId: first!.exceptionId, handed: false });
+    const cardsBefore = (await t.admin<{ n: number }>(`select count(*)::int as n from exceptions`))[0]!.n;
+    const view0 = await outreach();
+    expect(funnel(view0, 'asked_for_call').records).toHaveLength(1);
+    expect(funnel(view0, 'calls').count).toBe(0);
+    // Reading the trace raises nothing.
+    expect((await t.admin<{ n: number }>(`select count(*)::int as n from exceptions`))[0]!.n).toBe(
+      cardsBefore,
+    );
+    await handOver(prospect.mara);
     const view = await outreach();
-    expect(funnel(view, 'replied').count).toBe(2);
-    expect(funnel(view, 'asked_for_call').records).toHaveLength(1);
+    expect(funnel(view, 'replied').count).toBe(1);
     expect(funnel(view, 'calls').count).toBe(1);
-    expect(view.calls).toEqual([
-      { partyId: prospect.mara, commitmentId: expect.any(String), state: 'waiting' },
-    ]);
-    expect(await runItem()).toMatchObject({ state: 'needs_person' });
-    // Handing a call over sends nothing and books nothing.
+    expect(view).not.toHaveProperty('calls');
+    expect(await runItem()).toMatchObject({ state: 'running', steps: [] });
+    const work = OverseeWork.parse(await (await call('ben', API_ROUTES.deskOverseeWork.path)).json());
+    expect(work.items.filter((i) => i.kind === 'outreach')).toHaveLength(1);
+    expect(work.needsPerson).toBe(0);
     expect(
       (await t.admin<{ n: number }>(`select count(*)::int as n from turns where direction = 'outbound'`))[0]!
         .n,

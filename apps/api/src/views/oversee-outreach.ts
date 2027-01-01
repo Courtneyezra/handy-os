@@ -239,8 +239,6 @@ export async function overseeOutreach(
       })
     : [];
 
-  const callRows = calls.map((c) => ({ partyId: c.partyId, commitmentId: c.commitmentId, state: c.state }));
-
   return {
     business: scope.businessId,
     enabled: await readOutreachEnabled(scope),
@@ -306,8 +304,12 @@ export async function overseeOutreach(
       ),
       funnelRow(
         'asked_for_call',
-        'Qualified: their latest reply asks to be called',
-        prospects.flatMap((p) => (p.callRequestTurnId ? [ref('turn', p.callRequestTurnId)] : [])),
+        'Ready for a call: a partner or referral replied, by the desk’s stage rule',
+        prospects.flatMap((p) =>
+          ['ready', 'handed_over'].includes(outreachStage(p.facts)) && p.firstReply
+            ? [ref('turn', p.firstReply.turnId)]
+            : [],
+        ),
       ),
       funnelRow(
         'calls',
@@ -320,7 +322,6 @@ export async function overseeOutreach(
         bookingRows.map((b) => ref('booking', b.id)),
       ),
     ],
-    calls: callRows,
     prospects: canSee ? named : null,
   };
 }
@@ -343,15 +344,7 @@ export async function outreachRunItem(scope: BusinessScope): Promise<OverseeWork
     after = page.at(-1)!.next;
   }
   const enabled = await readOutreachEnabled(scope);
-  const calls = await outreachCalls(scope);
-  const live = calls.find((c) => c.state !== 'closed');
-  const state: OverseeWorkItem['state'] = live
-    ? 'needs_person'
-    : open === 0
-      ? 'done'
-      : enabled
-        ? 'running'
-        : 'stopped';
+  const state: OverseeWorkItem['state'] = open === 0 ? 'done' : enabled ? 'running' : 'stopped';
   const last = new Date(seen.last!);
   return {
     id: scope.businessId,
@@ -362,22 +355,14 @@ export async function outreachRunItem(scope: BusinessScope): Promise<OverseeWork
     skill: state === 'done' || state === 'stopped' ? null : 'outreach_prep',
     state,
     lastUpdate: last.toISOString(),
-    nextStep: live
-      ? 'A person rings the prospect who asked to be called'
-      : open
-        ? 'Handy messages or follows up the next prospect'
-        : 'Nothing: every prospect is won, silent, stopped or with a person',
+    nextStep: open
+      ? 'Handy messages or follows up the next prospect'
+      : 'Nothing: every prospect is won, silent, stopped or with a person',
     dueLabel: null,
     closes: 'Every prospect is won, silent, stopped or handed to a call',
     doneBy: `Handy recorded its latest outreach step, ${WHEN.format(last)}`,
-    nextHolder: live ? 'A person at the desk' : open ? 'Handy · outreach prep' : null,
-    steps: calls.map((c) => ({
-      label: 'Call the prospect',
-      holder: c.state === 'taken' ? 'A person at the desk' : 'The outreach seat',
-      state: c.state === 'closed' ? 'Closed' : c.state === 'taken' ? 'Taken' : 'Open',
-      dueLabel: null,
-      closedBy: c.state === 'closed' ? 'The call was recorded on the card' : null,
-    })),
+    nextHolder: open ? 'Handy · outreach prep' : null,
+    steps: [],
     lead: null,
     receipt: null,
   };
