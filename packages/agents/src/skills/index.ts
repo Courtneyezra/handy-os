@@ -13,7 +13,6 @@ import { GROWTH_STAGES } from './growth/stages';
 import { AFTERCARE_STAGES } from './aftercare/stages';
 import { JOB_DAY_STAGES } from './job-day/stages';
 import { LANDLORD_STAGES } from './landlord/stages';
-import { MONEY_STAGES } from './money/stages';
 import { OUTREACH_PREP_STAGES } from './outreach-prep/stages';
 import { QUOTED_STAGES } from './quoted/stages';
 import { SCOPING_STAGES } from './scoping/stages';
@@ -30,7 +29,6 @@ export const SKILL_STAGES = {
   landlord: LANDLORD_STAGES,
   aftercare: AFTERCARE_STAGES,
   watch: WATCH_STAGES,
-  money: MONEY_STAGES,
   growth: GROWTH_STAGES,
   outreach_prep: OUTREACH_PREP_STAGES,
   team: TEAM_STAGES,

@@ -178,18 +178,13 @@ export const SKILLS = {
     },
     seat: 'complaints',
   },
-  /**
-   * The clock wakes it on money that paid for nothing, which it matches to the refund the sign-offs
-   * seat gives (`match_payment`): a refund stays a person's, so the skill hands it over ready and never
-   * asks the provider itself. Its other kinds still need a person (`MONEY_KINDS_WITH_A_PERSON`).
-   */
   money: {
     piece: 5,
-    built: true,
+    built: false,
     stages: [],
     cardKinds: ['unallocated_payment', 'payment_failed', 'payout_failed', 'anomaly', 'receipt_to_check'],
-    wakes: ['clock'],
-    tools: { match_payment: 'approve' },
+    wakes: ['payment', 'clock'],
+    tools: {},
     seat: 'sign_offs',
   },
   /**
@@ -280,7 +275,6 @@ export const RULE_RUN_ACTIONS: readonly string[] = [
   'score_handyman',
   'give_feedback',
   'take_returned_paper',
-  'match_payment',
 ];
 
 /**
@@ -329,33 +323,7 @@ export function cardOwner(card: { kind: ExceptionKind; reason?: string }): Retur
   if (card.kind === 'held' && card.reason === OUTREACH_CALL_READY_REASON)
     return { seat: SKILLS.outreach_prep.seat };
   const owner = cardKindOwner(card.kind);
-  // A money card still open is one the skill has not resolved (it left it for Ben, or has not reached
-  // it yet), so a person holds it; the job goes back to its skill when the card closes.
-  return owner.skill === 'watch' || owner.skill === 'money' ? { seat: SKILLS[owner.skill].seat } : owner;
-}
-
-/**
- * The money skill's card kinds it does not resolve yet: each still reaches a person. A kind leaves this
- * list in the change that lands its resolution.
- */
-export const MONEY_KINDS_WITH_A_PERSON: readonly ExceptionKind[] = [
-  'payment_failed',
-  'payout_failed',
-  'anomaly',
-  'receipt_to_check',
-];
-
-/**
- * The seat a card kind reaches when nothing has resolved it: a seat's own kind, a kind whose skill is
- * not built, or a money kind the skill does not resolve yet. Null for a kind a built skill resolves.
- */
-export function seatReachedBy(kind: ExceptionKind): Seat | null {
-  const owner = cardKindOwner(kind);
-  if (owner.seat) return owner.seat;
-  const skill = SKILLS[owner.skill];
-  if (!skill.built || (owner.skill === 'money' && MONEY_KINDS_WITH_A_PERSON.includes(kind)))
-    return skill.seat;
-  return null;
+  return owner.skill === 'watch' ? { seat: SKILLS.watch.seat } : owner;
 }
 
 /** The `held` card the outreach skill raises when a prospect is ready for a person's call. */
@@ -413,10 +381,10 @@ export type JobOwner = (typeof JOB_OWNERS)[number];
 /**
  * The owner of a live job, or null once it is over. An owner is a record, for Oversee and the 8am
  * brief: it is not the contact lock, not a capability and not authority to charge or change anything;
- * every action still passes `can` and the one-path rules. An open card of a kind a seat keeps, one an
- * unbuilt skill would resolve, or one `cardOwner` leaves with a seat, makes the seat the owner, because
- * a person still takes that card from Ben's pile. Any other card leaves the job with its stage's skill,
- * who the card is for; a stage whose skill is not built belongs to the rules.
+ * every action still passes `can` and the one-path rules. An open card of a kind a seat keeps, or one an
+ * unbuilt skill would resolve, makes the seat the owner, because a person still takes that card
+ * from Ben's pile. Any other card leaves the job with its stage's skill, who the card is for; a
+ * stage whose skill is not built belongs to the rules.
  */
 export function jobOwner(job: { stage: JobStage; openCardKinds: readonly ExceptionKind[] }): JobOwner | null {
   const skill = STAGE_SKILL[job.stage];

@@ -11,7 +11,7 @@ import {
   commitmentSource,
   CALLBACK_REASONS,
   isNoteItem,
-  seatReachedBy,
+  SKILLS,
   type CommitmentDueBasis,
   type CommitmentKind,
   type ExceptionKind,
@@ -80,11 +80,9 @@ async function holderOf(scope: BusinessScope, row: CardRow): Promise<JobOwner> {
     const owner = await jobOwnerOf(scope, row.jobId);
     if (owner) return owner;
   }
-  const kind = row.kind as ExceptionKind;
-  const seat = seatReachedBy(kind);
-  if (seat) return `seat:${seat}`;
-  const owner = cardKindOwner(kind);
-  return owner.skill ?? `seat:${owner.seat}`;
+  const owner = cardKindOwner(row.kind as ExceptionKind);
+  if (owner.seat) return `seat:${owner.seat}`;
+  return SKILLS[owner.skill].built ? owner.skill : `seat:${SKILLS[owner.skill].seat}`;
 }
 
 /** The card is a note: it asks nothing of a person, so it is no commitment. */

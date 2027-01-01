@@ -10,7 +10,6 @@ import {
   EXCEPTION_KINDS,
   LOOP_STAGES,
   OverseeLoop,
-  seatReachedBy,
   SKILLS,
   type ExceptionKind,
   type LoopRunner,
@@ -179,7 +178,10 @@ export async function overseeLoop(
     lastJob: r.last ? { ...line(r.last.jobId), at: r.last.at.toISOString() } : null,
   }));
 
-  const reaching: ExceptionKind[] = EXCEPTION_KINDS.filter((kind) => seatReachedBy(kind) !== null);
+  const reaching: ExceptionKind[] = EXCEPTION_KINDS.filter((kind) => {
+    const owner = cardKindOwner(kind);
+    return owner.seat !== undefined || !SKILLS[owner.skill].built;
+  });
 
   let untouched: OverseeLoop['untouched'] = null;
   if (can(principal, 'business.manage')) {

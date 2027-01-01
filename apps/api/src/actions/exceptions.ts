@@ -518,7 +518,7 @@ export async function resolveDeskException(
     });
     if (card && open.kind === 'held' && open.reason === 'gas_card_check' && open.context.gasCardId)
       await refuseUncheckedGasCard(scope, { cardId: open.context.gasCardId, by }, now);
-    // A payment the money skill matched to this refund is still held when it is not refunded.
+    // The held payment this refund would have given back is still held when it is not refunded.
     if (card && open.kind === 'refund' && open.context.heldPaymentKey && open.jobId)
       await returnHeldPayment(
         scope,
@@ -678,9 +678,9 @@ const REFUND_PARTIAL = 'refund_partial';
  * past £250 (with what it has had back already), when he is not the founder: a refund card moves to
  * the founder, and a complaint becomes a refund card of the founder's. A guarantee refund, for a job
  * the desk cancelled, has no limit: it asks for what is left of what was paid when it is tried, and
- * closes as cleared when nothing is. A refund the money skill matched to a held payment
- * (`heldPaymentKey`) asks the provider for that payment alone and is posted from what the job holds
- * unallocated, never from what it sold. Otherwise the provider is asked; only its confirmation is posted
+ * closes as cleared when nothing is. A refund of one held payment (`heldPaymentKey`) asks the
+ * provider for that payment alone and is posted from what the job holds unallocated, never from what
+ * it sold. Otherwise the provider is asked; only its confirmation is posted
  * to the ledger and closes the card. A refusal, or one still pending or whose answer never came,
  * stays on the card with its reason; a retry asks after the same refund unless the provider refused
  * it. While another card's refund on the job is out unsettled, none is tried and the card says why.

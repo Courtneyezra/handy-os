@@ -7,7 +7,6 @@ import { EXCEPTION_KINDS } from './exceptions';
 import { LAUNCH_AUTONOMY } from './agent-tools';
 import { LEAD_STATES } from './lead-agent';
 import {
-  MONEY_KINDS_WITH_A_PERSON,
   RULE_RUN_ACTIONS,
   SEAT_CARD_KINDS,
   SKILLS,
@@ -16,7 +15,6 @@ import {
   cardKindOwner,
   cardOwner,
   jobOwner,
-  seatReachedBy,
   skillOfState,
 } from './skills';
 import { JOB_STAGES } from './vocabulary';
@@ -61,9 +59,9 @@ describe('a job’s owner', () => {
         skill === null ? null : SKILLS[skill].built ? skill : 'rules',
       );
     }
-    // Booking is not built, so the rules keep an accepted job; a done job is the money skill's.
+    // Booking and money are not built: the rules keep a job there.
     expect(jobOwner({ stage: 'accepted', openCardKinds: [] })).toBe('rules');
-    expect(jobOwner({ stage: 'done', openCardKinds: [] })).toBe('money');
+    expect(jobOwner({ stage: 'done', openCardKinds: [] })).toBe('rules');
     expect(jobOwner({ stage: 'quoted', openCardKinds: [] })).toBe('quoted');
     expect(jobOwner({ stage: 'cancelled', openCardKinds: ['complaint'] })).toBeNull();
   });
@@ -79,32 +77,6 @@ describe('a job’s owner', () => {
     // B16 leaves the unassigned commitment with calls after the dispatch attempt.
     expect(jobOwner({ stage: 'accepted', openCardKinds: ['unassigned'] })).toBe('seat:calls');
     expect(jobOwner({ stage: 'done', openCardKinds: ['payment_failed'] })).toBe('seat:sign_offs');
-  });
-});
-
-describe('the money skill', () => {
-  // Intent: HAO-1848, "land the money skill's resolution of unallocated_payment ... removing each from
-  // MONEY_KINDS_WITH_A_PERSON as it lands ... Each needs its own ... approve-level tool."
-  it('matches held money with one rule-run tool at approve, woken by the clock', () => {
-    expect(SKILLS.money.built).toBe(true);
-    expect(SKILLS.money.wakes).toEqual(['clock']);
-    expect(SKILLS.money.tools).toEqual({ match_payment: 'approve' });
-    expect(LAUNCH_AUTONOMY.match_payment).toBe('approve');
-    expect(RULE_RUN_ACTIONS).toContain('match_payment');
-  });
-
-  it('resolves unallocated payments, and every other money kind still reaches a person', () => {
-    expect([...MONEY_KINDS_WITH_A_PERSON].sort()).toEqual([
-      'anomaly',
-      'payment_failed',
-      'payout_failed',
-      'receipt_to_check',
-    ]);
-    expect(seatReachedBy('unallocated_payment')).toBeNull();
-    for (const kind of MONEY_KINDS_WITH_A_PERSON) expect(seatReachedBy(kind), kind).toBe('sign_offs');
-    // A money card still open is one the skill left, so a person holds the job until it closes.
-    expect(cardOwner({ kind: 'unallocated_payment' })).toEqual({ seat: 'sign_offs' });
-    expect(jobOwner({ stage: 'done', openCardKinds: ['unallocated_payment'] })).toBe('seat:sign_offs');
   });
 });
 

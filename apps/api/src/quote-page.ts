@@ -3276,7 +3276,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
           .where(
             and(eq(schema.exceptions.businessId, businessId), eq(schema.exceptions.id, refund.ledgerKey)),
           );
-        // A held payment the money skill matched goes back from what the job holds, not from what it sold.
+        // A held payment's refund goes back from what the job holds, not from what it sold.
         const held =
           exception?.kind === 'refund' && !!(exception.context as { heldPaymentKey?: string }).heldPaymentKey;
         const result = await refundCustomer(scope, {

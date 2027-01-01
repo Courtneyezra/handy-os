@@ -372,9 +372,9 @@ keeps every request it was asked. It refuses to exist on the production host.
   unallocated and raised to the desk; deciding on it is still a person's, and this refund is how,
   except a night make-safe visit's charge that bought nothing, which orchestration gives back at once
   from what the job holds unallocated (`from: 'unallocated'`), so a sale made on the job since stands.
-  A second payment on a job another payment already paid is matched by the money skill to a refund
-  card Ben signs (rule H14): pressing Refund asks the provider for that payment alone and posts it
-  from what the job holds unallocated, so the sale the first payment made stands.
+  A refund card for one held payment (`heldPaymentKey`, rule H14) asks the provider for that payment
+  alone when Ben presses Refund and posts it from what the job holds unallocated, so the sale another
+  payment made stands.
 - No record of a vetted substitute's checks: the agreement gives the right; recording its use is a
   later change.
 - No reduced-rate declaration for mobility work, and no quarterly Making Tax Digital file.

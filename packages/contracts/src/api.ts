@@ -1206,8 +1206,8 @@ export const RefundException = z.object({
   /** We cancelled the job: the Handy Guarantee gives back what was paid, so it is refunded, never refused. */
   guarantee: z.literal(true).optional(),
   /**
-   * A second payment on a job another payment already paid, matched here by the money skill: it goes
-   * back to that payment alone, and declined, its money card comes back.
+   * A payment held on a job another payment already paid, so it bought nothing (rule H14): it goes back
+   * to that payment alone, and kept held, its money card comes back.
    */
   held: z.literal(true).optional(),
 });

@@ -473,8 +473,8 @@ export const EXCEPTION_CONTEXT = {
     guarantee: z.literal(true).optional(),
     /**
      * The held payment this refund gives back (the `paymentKey` of its `unallocated_payment` card): money
-     * that paid for nothing, matched here by the money skill. It goes back from what the job holds
-     * unallocated, to that payment alone, and a close that is not a refund puts its money card back.
+     * that paid for nothing (rule H14). It goes back from what the job holds unallocated, to that payment
+     * alone, and a close that is not a refund puts its money card back.
      */
     heldPaymentKey: z.string().min(1).max(200).optional(),
   }),

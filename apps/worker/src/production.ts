@@ -60,8 +60,6 @@ import {
   videoForReading,
   watchStuckWork,
   WATCH_INTERVAL_MS,
-  matchHeldPayments,
-  MONEY_INTERVAL_MS,
   watchUnsentQuotes,
   searchConsoleFromEnv,
   mapsRankFromEnv,
@@ -549,18 +547,6 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
       ),
     WATCH_INTERVAL_MS,
   );
-  // The money skill: a second payment on a job already paid goes to Ben as the refund he signs.
-  const money = startDeskLoop(
-    (draining) =>
-      matchHeldPayments(handle.db, context, {
-        draining,
-        onError: (error) => reportFailure({ about: 'money skill' }, error),
-      }).then(
-        () => undefined,
-        (error: unknown) => reportFailure({ about: 'money skill' }, error),
-      ),
-    MONEY_INTERVAL_MS,
-  );
   // The aftercare skill: the check after a job, the ask for a review and the chase of a silent handyman.
   const aftercare = startDeskLoop(
     (draining) =>
@@ -695,7 +681,6 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
     const callCardsStopped = callCards.stop();
     const unsentQuotesStopped = unsentQuotes.stop();
     const stuckWorkStopped = stuckWork.stop();
-    const moneyStopped = money.stop();
     const aftercareStopped = aftercare.stop();
     const outreachStopped = outreach.stop();
     const teamStopped = team.stop();
@@ -723,7 +708,6 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
         callCardsStopped,
         unsentQuotesStopped,
         stuckWorkStopped,
-        moneyStopped,
         aftercareStopped,
         outreachStopped,
         teamStopped,
