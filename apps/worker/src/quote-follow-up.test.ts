@@ -747,6 +747,19 @@ describe('the refusal of reminders (HAO-1956)', () => {
     await runUntil(at(customer.day, '12:00', 6));
     await configureReminder(false);
     expect((await followedUp(customer)).map((row) => row.step)).toEqual(['first', 'second', 'day_three']);
+    // HAO-2015: the second and the reminder go as quote reminders, which the gate sends only to a
+    // channel and address the offer reached, a fallback included; the first check-in is not one.
+    const marked = await t.admin<{ step: string; reminder: boolean | null }>(
+      `select f.payload->>'step' as step, (r.payload->>'quoteReminder')::boolean as reminder from events f
+         join events r on r.business_id=f.business_id and r.subject_id=f.subject_id and r.type='turn.recorded'
+        where f.business_id=$1 and f.job_id=$2 and f.type='quote.followed_up' order by f.seq`,
+      [business.businessId, customer.jobId],
+    );
+    expect(marked).toEqual([
+      { step: 'first', reminder: null },
+      { step: 'second', reminder: true },
+      { step: 'day_three', reminder: true },
+    ]);
   });
 
   // HAO-1956 engineering call: the offer counts only where the reminder would go.
