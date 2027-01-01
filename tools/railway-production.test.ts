@@ -144,8 +144,6 @@ describe('production on Railway', () => {
       WEBSITE_POSTHOG_KEY: 'shared:WEBSITE_POSTHOG_KEY',
       WEBSITE_POSTHOG_HOST: 'https://eu.i.posthog.com',
       WEBSITE_INDEXABLE: 'true',
-      VITE_POSTHOG_KEY: 'shared:WEBSITE_POSTHOG_KEY',
-      VITE_POSTHOG_HOST: 'https://eu.i.posthog.com',
     });
     expect(variables(all.worker!).HANDY_VROOM_URL).toBe('http://vroom.railway.internal:3000');
   });

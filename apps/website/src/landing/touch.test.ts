@@ -31,6 +31,7 @@ const run = (url: string) => {
 
 beforeEach(() => {
   localStorage.clear();
+  document.cookie = 'hs_visits_off=; Max-Age=0; Path=/';
   document.body.innerHTML =
     '<a id="wa" href="https://wa.me/447700900123?text=Hi%2C%20a%20question">WhatsApp</a>' +
     '<a id="bare" href="https://wa.me/447700900123">WhatsApp</a><a id="other" href="https://example.invalid/x">x</a>';
@@ -75,7 +76,7 @@ describe('the first touch script', () => {
   });
 
   it('keeps nothing and adds nothing for a visitor who opted out of visit counting', () => {
-    localStorage.setItem('hs_visits_off', '1');
+    document.cookie = 'hs_visits_off=1; Path=/';
     run('/boiler-repair/leeds?utm_campaign=leeds');
     expect(localStorage.getItem(TOUCH_KEY)).toBeNull();
     expect(press('wa')).toBe('https://wa.me/447700900123?text=Hi%2C%20a%20question');
@@ -128,7 +129,7 @@ describe('the version of a tested page', () => {
 
   it('keeps nothing for a visitor who asked not to be counted', () => {
     tag('home-price-first');
-    localStorage.setItem('hs_visits_off', '1');
+    document.cookie = 'hs_visits_off=1; Path=/';
     run('/');
     expect(localStorage.getItem(TOUCH_KEY)).toBeNull();
   });

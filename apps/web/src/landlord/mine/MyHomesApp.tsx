@@ -7,7 +7,6 @@ import { CustomerPage, Headline, OutlineIcon } from '@handy-os/ui';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useLocation } from 'wouter';
 import { LIVE_REFRESH_MS, refusalOf, usePost, useRoute } from '../../api/hooks';
-import { VisitNote } from '../../analytics/VisitNote';
 import { PrivacyLink } from '../../privacy/PrivacyLink';
 import { whatsappLink } from '../../quote/format';
 import handyMark from '../../assets/handy-mark-large.webp';
@@ -269,7 +268,6 @@ export function MyHomesApp({
     >
       {page}
       {privatePage && <p className="hs-tiny hs-mut">{PRIVATE_WORDS}</p>}
-      <VisitNote />
     </CustomerPage>
   );
 }

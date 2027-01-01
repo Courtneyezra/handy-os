@@ -154,10 +154,8 @@ No rating, review count or review link is written into a page. The pages that ca
 
 ## Visit counting
 
-PostHog counts every page with no banner, sets one cookie to tell one visit from another (the quote page and the app read the same cookie, which links a website visit to a later quote), and records no session. It is not loaded for a
-visitor who chose "Stop counting my visits" in the footer (the choice is kept in this browser and in a cookie, `hs_visits_off`, on the parent domain, which the quote page and the other customer pages read), or who sends Global Privacy Control or Do
-Not Track. The project is on PostHog Cloud EU in Frankfurt. It is on the processor register. The statistics exemption it relies on
-(Data (Use and Access) Act 2025) is for the founder's adviser to confirm.
+PostHog counts every page of this website with no banner, sets one cookie to tell one visit from another, and records no session. Only event capture leaves the page: the library's feature-flag and remote-config requests, surveys, heatmaps and error capture are off (`posthogSettings`, proved by `src/posthog-requests.test.ts`). An address goes without its query and fragment. It is not loaded for a visitor who chose "Stop counting my visits" in the footer or on the privacy page, or who sends Global Privacy Control or Do Not Track; the choice is one cookie, `hs_visits_off`, and PostHog keeps no opt-out state of its own. The quote page, the customer pages and the app count nothing. The project is on PostHog Cloud EU in Frankfurt. It is on the processor register. The statistics exemption it relies on
+(Data (Use and Access) Act 2025) is for the founder's adviser to confirm before the key is set.
 
 ## Not here
 

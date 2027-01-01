@@ -18,7 +18,6 @@ import {
   useQueryClient,
 } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
-import { VisitNote } from '../analytics/VisitNote';
 import { PrivacyLink } from '../privacy/PrivacyLink';
 
 export interface TenantPickAppProps {
@@ -60,7 +59,6 @@ function Frame({ children }: { children: ReactNode }) {
     <CustomerPage>
       {children}
       <PrivacyLink />
-      <VisitNote />
     </CustomerPage>
   );
 }

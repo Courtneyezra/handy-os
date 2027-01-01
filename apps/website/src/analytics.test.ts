@@ -5,7 +5,7 @@
  * cookie on the parent domain that the quote page and the other customer pages read.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { analyticsFooter, analyticsHead, sharedParentDomain } from './analytics';
+import { analyticsFooter, analyticsHead } from './analytics';
 import { readSiteConfig, useSiteConfig } from './config';
 import { renderPrivacy } from './pages/privacy';
 
@@ -26,12 +26,12 @@ const run = (html: string) => {
 };
 const clearCookie = () => {
   document.cookie = 'hs_visits_off=; Max-Age=0; Path=/';
-  document.cookie = 'hs_visits_off=; Max-Age=0; Path=/; Domain=invented.example.com';
 };
 
 beforeEach(() => {
   useSiteConfig(readSiteConfig(ENV));
   localStorage.clear();
+  document.body.innerHTML = '<script></script>';
   clearCookie();
   delete (window as { posthog?: unknown }).posthog;
 });
@@ -47,18 +47,8 @@ describe('where the website counts', () => {
   });
 });
 
-describe('the parent domain of the opt-out cookie', () => {
-  it('is the labels the website and the app share', () => {
-    expect(sharedParentDomain('handyservices.app', 'my.handyservices.app')).toBe('handyservices.app');
-    expect(sharedParentDomain('www.handyservices.app', 'my.handyservices.app')).toBe('handyservices.app');
-  });
-  it('is nothing when they share only a top-level label', () => {
-    expect(sharedParentDomain('site.example.invalid', 'app.other.invalid')).toBeNull();
-  });
-});
-
 describe('Stop counting my visits', () => {
-  it('sets a cookie the customer pages read, then clears it on Count my visits again', () => {
+  it('sets the cookie, then clears it on Count my visits again', () => {
     document.body.innerHTML = analyticsFooter();
     run(analyticsFooter());
     const button = document.querySelector<HTMLButtonElement>('.visit-toggle')!;
@@ -87,13 +77,6 @@ describe('Stop counting my visits', () => {
     toggles[1]!.click();
     expect(document.cookie).not.toContain('hs_visits_off');
     expect(toggles.map((t) => t.textContent)).toEqual(['Stop counting my visits', 'Stop counting my visits']);
-  });
-
-  it('carries a choice an earlier version kept only in this browser into the cookie', () => {
-    localStorage.setItem('hs_visits_off', '1');
-    document.body.innerHTML = analyticsFooter();
-    run(analyticsFooter());
-    expect(document.cookie).toContain('hs_visits_off=1');
   });
 
   it('stops PostHog at the next event when the choice is made after the page loaded', () => {

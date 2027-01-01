@@ -22,7 +22,6 @@ import { isPrivacyPath } from './privacy/path';
 import { quoteTokenOf } from './quote/token';
 import { chooseSession } from './session/choose';
 import { watchForUpdates } from './lib/update';
-import { trackPage } from './analytics/analytics';
 import {
   landlordRecapTokenOf,
   landlordTokenOf,
@@ -68,8 +67,6 @@ const landlordToken = landlordTokenOf(window.location.pathname);
 const reportToken = visitReportTokenOf(window.location.pathname);
 const recapToken = landlordRecapTokenOf(window.location.pathname);
 const tenantPickToken = tenantPickTokenOf(window.location.pathname);
-if (quoteToken || enquiryBusinessId || landlordToken || reportToken || recapToken || tenantPickToken)
-  trackPage(window.location.pathname);
 if (quoteToken) {
   // The quote page loads on its own: its styles and animations never reach the signed-in app.
   void import('./quote/QuoteApp').then(({ QuoteApp }) =>

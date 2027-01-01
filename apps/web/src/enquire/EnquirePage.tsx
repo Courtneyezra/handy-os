@@ -16,7 +16,6 @@ import type { FormEnquiryRequest } from '@handy-os/contracts';
 import { Body, Button, Card, Screen, TopBar } from '@handy-os/ui';
 import { useMutation } from '@tanstack/react-query';
 import { useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { VisitNote } from '../analytics/VisitNote';
 import { PrivacyLink } from '../privacy/PrivacyLink';
 import { EnquiryFailure, type EnquiryClient } from './api';
 
@@ -200,7 +199,6 @@ export function EnquiryPage({ client, message: initialMessage = '' }: EnquiryPag
         )}
         <footer className="hs-tiny hs-mut" style={{ textAlign: 'center' }}>
           <PrivacyLink>How we use your information</PrivacyLink>
-          <VisitNote />
         </footer>
       </Body>
     </Screen>

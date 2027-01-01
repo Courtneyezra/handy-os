@@ -5,7 +5,6 @@
 import { Button, Card, CustomerPage } from '@handy-os/ui';
 import { useMutation } from '@tanstack/react-query';
 import { useId, useState, type ReactNode } from 'react';
-import { VisitNote } from '../analytics/VisitNote';
 import { PrivacyLink } from '../privacy/PrivacyLink';
 import { LandlordLinkFailure, type LandlordLinkClient } from './api';
 
@@ -14,7 +13,6 @@ export function LandlordFrame({ children }: { children: ReactNode }) {
     <CustomerPage>
       {children}
       <PrivacyLink />
-      <VisitNote />
     </CustomerPage>
   );
 }

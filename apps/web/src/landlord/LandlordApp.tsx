@@ -7,7 +7,6 @@ import { useEffect, useMemo, useState } from 'react';
 import { landlordPageOf, type ApiResponse } from '@handy-os/contracts';
 import { Button, Card } from '@handy-os/ui';
 import { useLocation } from 'wouter';
-import { trackPage } from '../analytics/analytics';
 import { createApiClient } from '../api/client';
 import { ApiProvider, createQueryClient, routeKey } from '../api/hooks';
 import { createLandlordLinkClient, LandlordLinkFailure, type LandlordLinkClient } from './api';
@@ -51,9 +50,6 @@ function Session({ token, held, api, client }: LandlordAppProps & { client: Land
     if (token && opened.isSuccess && location.startsWith('/landlord/'))
       navigate(landlordPageOf(window.location.search), { replace: true });
   }, [token, opened.isSuccess, location, navigate]);
-  useEffect(() => {
-    if (location.startsWith('/my-homes')) trackPage(location);
-  }, [location]);
 
   if (shut) return <SendMyLink title={SHUT_TITLES[shut]} client={client} />;
   if (opened.error instanceof LandlordLinkFailure && opened.error.status === 404)
