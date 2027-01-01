@@ -545,6 +545,11 @@ export const SEND_REFUSALS = [
   'empty',
   /** The words carry another person's own number or email address (PRD non-negotiable 6). */
   'personal_contact',
+  /**
+   * A quote reminder sent as marketing to an address the refusal of reminders was never delivered
+   * to, at or before the quote (PECR reg 22's soft opt-in; HAO-2015).
+   */
+  'reminder_not_offered',
 ] as const;
 export type SendRefusal = (typeof SEND_REFUSALS)[number];
 

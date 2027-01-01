@@ -263,6 +263,9 @@ export function isCallOfferLine(line: { kind: string }): boolean {
  *
  * `emergency` is the desk's whole reply to an emergency (ruling 279): the safety line or advice for
  * it and the push to ring us on the business's own number (./safety-lines.ts).
+ *
+ * `reminder_opt_out` is the offer to refuse quote reminders, which the outbound gate puts on a reply
+ * (@handy-os/comms, HAO-2015); the desk never writes it, only records it as gone.
  */
 export interface FixedLine {
   kind:
@@ -277,7 +280,8 @@ export interface FixedLine {
     | 'handyman_preset'
     | 'safety'
     | 'emergency'
-    | 'complaint_with_handyman';
+    | 'complaint_with_handyman'
+    | 'reminder_opt_out';
   text: string;
   kbId: string | null;
 }

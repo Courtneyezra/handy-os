@@ -551,22 +551,76 @@ it('bypasses the model for an exact carrier keyword even with production intake 
   ]);
 });
 
-// The engineering call at the review's last stop: no refusal of reminders is written without the
-// model. A bare NO REMINDERS, with one line break after it or two, is read as any message is, and only
-// that reading may write consent: read as none here, nothing is.
+const reminderRefusals = (partyId: string) =>
+  db.admin("select subject_id from events where type = 'reminder.refused' and party_id = $1", [partyId]);
+
+// HAO-2015: the reply the offer to refuse reminders asks for, NO REMINDERS and nothing else, is that
+// refusal. It is recorded with no model asked, on each channel, with one line break after it or two.
 it.each([
   ['whatsapp', 'NO REMINDERS\n'],
   ['whatsapp', 'NO REMINDERS\n\n'],
   ['sms', 'NO REMINDERS\n'],
-  ['sms', 'NO REMINDERS\n\n'],
+  ['sms', 'No reminders.\n\n'],
   ['email', 'NO REMINDERS\n'],
   ['email', 'NO REMINDERS\n\n'],
-] as const)('has the model read a bare refusal by %s, %j, with no consent written', async (channel, body) => {
-  const source = await inbound(channel, body, undefined, '');
+] as const)(
+  'records a bare refusal by %s, %j, as a refusal of reminders with no model asked',
+  async (channel, body) => {
+    const source = await inbound(channel, body, undefined, '');
+    const client = clientFor('none', 1);
+    await run(client, { caseRouter: true });
+    expect(readByModel(client, body.trim())).toBe(false);
+    expect(await consents(source.partyId)).toEqual([
+      { scope: 'marketing', channel, recorded_from_turn_id: source.turnId },
+    ]);
+    expect(await reminderRefusals(source.partyId)).toHaveLength(1);
+  },
+);
+
+// HAO-2024's note for HAO-2015: an email that says only NO REMINDERS, sent back under our own email's
+// subject, is the same bare refusal.
+it('records a bare refusal emailed back under the subject of our email to them, with no model asked', async () => {
+  const address = `pat.${serial++}@example.invalid`;
+  const emailIn = async (subject: string, text: string) => {
+    const id = randomUUID();
+    providers.email.inbox.set(id, {
+      id,
+      from: address,
+      to: [business.businessEmail],
+      subject,
+      text,
+      html: null,
+      headers: {},
+      messageId: `<${id}@example.invalid>`,
+      attachments: [],
+    });
+    const result = await receiveEmail(db.db, business, { emailId: id }, { email: providers.email, now });
+    if (result.outcome !== 'recorded') throw new Error(result.outcome);
+    return result;
+  };
+  const asked = await emailIn('Dripping tap', 'Can you fix a dripping tap in the kitchen?');
+  const ours = await sendMessage(
+    db.db,
+    business,
+    {
+      sender: 'desk.human_reply',
+      approver: partyActor(business.parties.operator),
+      toPartyId: asked.partyId,
+      channel: 'email',
+      subject: 'Your quote',
+      body: 'Here is your quote for the tap.',
+      idempotencyKey: `test:${randomUUID()}`,
+    },
+    { providers, now },
+  );
+  expect(ours).toMatchObject({ outcome: 'sent', channel: 'email' });
+  const refusal = await emailIn('RE: Your quote', 'NO REMINDERS\n');
   const client = clientFor('none', 1);
   await run(client, { caseRouter: true });
-  expect(readByModel(client, 'NO REMINDERS')).toBe(true);
-  expect(await consents(source.partyId)).toEqual([]);
+  expect(readByModel(client, 'NO REMINDERS')).toBe(false);
+  expect(await consents(asked.partyId)).toEqual([
+    { scope: 'marketing', channel: 'email', recorded_from_turn_id: refusal.turnId },
+  ]);
 });
 
 // Rule A14: the communication model's reading records a refusal of quote reminders as a marketing-only
@@ -591,8 +645,9 @@ const readsRefusal = (confidence: number) =>
     composer: () => composerWrites('No problem, we will not send you reminders.'),
   });
 
+// A bare NO REMINDERS is recorded with no model asked (HAO-2015), so the rows the model reads say more.
 it.each([
-  ['whatsapp', 'NO REMINDERS', '', 0.98],
+  ['whatsapp', 'NO REMINDERS thanks', '', 0.98],
   ['sms', 'No more reminders please', '', 0.98],
   ['email', 'NO REMINDERS', 'Re: Quote update', 0.98],
   ['whatsapp', 'No reminders?', '', 0.6],
@@ -661,6 +716,7 @@ it.each([
   'Do you stop sending reminders?',
   'Can I have no reminders',
   'No more reminders?',
+  'No reminders?',
   'NO REMINDERS？',
 ])('has the model read the question %j, and writes nothing it reads as none', async (body) => {
   const source = await inbound('whatsapp', body);

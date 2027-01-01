@@ -121,28 +121,39 @@ stage has no nudge.
 - The second follow-up and the day-3 reminder read as marketing (PECR reg 22; HAO-1956, rule A14).
   The second shares the first's sender, so it has a switch of its own, `quoting.second_follow_up.enabled`
   (@handy-os/quoting), off until the business sets it true; the day-3 reminder has its own sender's
-  switch. Both also need the refusal of reminders to have been offered when the number was taken: a
-  message to the customer whose fixed lines carry `reminder_opt_out` (`reminderOptOutOffered`,
-  @handy-os/identity), reported delivered to the channel and address the quote went to, or the
-  unticked "Don't send me reminders about my quote" box of a web form that made this customer and
-  that address (`reminderOfferedOnForm`: the form's `enquiry.reminder_choice` names the addresses it
-  offered in `offeredTo`, and only for the day-3 reminder (the second follow-up's words carry no refusal line, HAO-2180), once the enquiry is routed to the job, our acknowledgement of that enquiry (`answersEnquiry` on the send's record) reads delivered to that address, and the customer then wrote after that delivery receipt, by the channel it was delivered on and from that address (an email fallback never qualifies the reserved phone), all in the record's event order; a form never counts
-  for a customer already on record, whose number anyone could have typed, ruling 126). A ticked box
-  on the enquiry the job began from (`reminderRefusedOnEnquiry`, read from the job; a tick holds only the quote its enquiry is routed to) holds both back (without touching a
-  customer's record), and for a customer the form made it is also a marketing-only refusal. No sender
-  carries the offer line yet. They stop for any opt-out and for no marketing consent where
+  switch. Both also need the refusal of reminders to have been offered: a message whose fixed lines
+  carry `reminder_opt_out` (`reminderOptOutOffered`, @handy-os/identity), reported delivered to the
+  channel and address the message they are timed from went to, or, for the day-3 reminder only (the
+  second follow-up's words carry no refusal line, HAO-2180), the unticked "Don't send me reminders
+  about my quote" box of a web form that made this customer and that address
+  (`reminderOfferedOnForm`: the form's `enquiry.reminder_choice` names the addresses it offered in
+  `offeredTo`, once the enquiry is routed to the job, our acknowledgement of that enquiry
+  (`answersEnquiry` on the send's record) reads delivered to that address, and the customer then
+  wrote after that delivery receipt, by the channel it was delivered on and from that address (an
+  email fallback never qualifies the reserved phone), all in the record's event order; a form never
+  counts for a customer already on record, whose number anyone could have typed, ruling 126). A
+  ticked box on the enquiry the job began from (`reminderRefusedOnEnquiry`, read from the job; a tick
+  holds only the quote its enquiry is routed to) holds both back (without touching a customer's
+  record), and for a customer the form made it is also a marketing-only refusal. The gate puts the
+  line on the desk's first reply to each address and on the router's greeting (`reminderOffer`, set
+  by the production worker), and refuses a reminder (`quoteReminder`) at an address that no delivered
+  offer, and for the day-3 reminder no such form, reached, fallbacks included (@handy-os/comms, "The
+  offer to refuse quote reminders"). They stop for any opt-out and for no marketing consent where
   the business asks for it, and `mayStillSend` reads all of it, the switch included, again as the
   message goes. The first follow-up keeps its service treatment: a refusal of reminders (a marketing
   opt-out marked `reminder.refused`) does not stop it, though any other stop does. It goes marked
   `firstQuoteCheckIn`, and the sender registry's `passesReminderRefusal` lets only that mark, and the
   opening invoice's sender, past a refusal at the gate and on a text fallback; the sender's other sends,
   the second follow-up and a landlord's price reminders, are barred by it.
-- No refusal of reminders is written without the communication model: every message, a bare "NO
-  REMINDERS" included, is read like any other. A reading of a refusal (`marketing_only`), sure or
-  unsure, records a marketing-only opt-out marked `reminder.refused` (`recordClassifiedOptOut`), with
-  no fixed line to confirm it; a stop, an erasure or a no-calls request beside it is read as that
-  instead. It stands only on words that name a reminder: on any other words it is asked about once
-  as an unsure stop (`withPreferenceEvidence`). The reading is held to a labelled set of its own,
+- A reply of "NO REMINDERS" and nothing else, the words the offer asks for, is the refusal
+  (`isBareReminderRefusal`, @handy-os/comms): in any case, with at most a full stop or an exclamation
+  mark after it, and by email only with no subject or as a reply under one of ours ("Re: ...").
+  Communication intake takes it as a sure reading of a refusal with no model asked (HAO-2015). Every
+  other message is read like any other. A reading of a refusal (`marketing_only`), sure or unsure,
+  records a marketing-only opt-out marked `reminder.refused` (`recordClassifiedOptOut`), with no fixed
+  line to confirm it; a stop, an erasure or a no-calls request beside it is read as that instead. It
+  stands only on words that name a reminder: on any other words it is asked about once as an unsure
+  stop (`withPreferenceEvidence`). The reading is held to a labelled set of its own,
   `tools/v1/reminder-refusal-fixtures.json`, played by
   `pnpm exec tsx tools/v1/communication-eval.ts --live --reminders`: no refusal, stop or no-calls
   request is read as anything that lets the send go, 95% of the messages that ask something and of

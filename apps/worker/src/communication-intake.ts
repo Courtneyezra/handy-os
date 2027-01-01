@@ -12,6 +12,7 @@ import {
 import {
   conversationControl,
   detectOptOut,
+  isBareReminderRefusal,
   isSpamAddress,
   knownSuppliersOf,
   recordClassifiedOptOut,
@@ -191,7 +192,35 @@ async function classifySingleCommunication(
     const stopChecked =
       !!ours && (ours.status === 'sent' || ours.status === 'delivered') && isUnsureStopReply(ours.body);
     const lastOutbound = ours?.body ?? null;
-    return { row, partyId: from.partyId, listed, contact, turns, jobIds, cases, stopChecked, lastOutbound };
+    // The subjects of our emails on the conversation: a reply to one of them may be a bare refusal.
+    const ourSubjects =
+      row.channel === 'email'
+        ? (
+            await scope.tx
+              .selectDistinct({ subject: schema.turns.subject })
+              .from(schema.turns)
+              .where(
+                and(
+                  eq(schema.turns.businessId, scope.businessId),
+                  eq(schema.turns.conversationId, row.conversationId),
+                  eq(schema.turns.direction, 'outbound'),
+                  eq(schema.turns.channel, 'email'),
+                ),
+              )
+          ).map((sent) => sent.subject)
+        : [];
+    return {
+      row,
+      partyId: from.partyId,
+      listed,
+      contact,
+      turns,
+      jobIds,
+      cases,
+      stopChecked,
+      lastOutbound,
+      ourSubjects,
+    };
   });
   if (!input) return false;
   if (input.prior) return input.prior.blocked;
@@ -213,6 +242,8 @@ async function classifySingleCommunication(
   const exact =
     detectOptOut(turnWords(input.row)) ??
     (input.stopChecked && isBareYes(turnWords(input.row)) ? { scope: 'all' as const } : null);
+  // The reply the offer to refuse reminders asks for is that refusal, with no model asked (HAO-2015).
+  const bareRefusal = !exact && !input.listed && isBareReminderRefusal(input.row, input.ourSubjects);
   // A listed sender's words reach no model (`prefilterTurn`); a stop in so many words still counts.
   if (!exact && input.listed) return false;
   // The messages before this one, so a preference stated there is context, never read again as new.
@@ -224,17 +255,23 @@ async function classifySingleCommunication(
         scopeAmendment: false,
         call: null,
       }
-    : isBareYes(turnWords(input.row))
+    : bareRefusal
       ? {
-          verdict: { kind: 'none', confidence: 1 } as CommunicationVerdict,
+          verdict: { kind: 'marketing_only', confidence: 1 } as CommunicationVerdict,
           scopeAmendment: false,
           call: null,
         }
-      : await classifyCommunication(
-          deps.client,
-          turnWords(input.row),
-          earlier.map((t) => turnWords(t)).join('\n'),
-        );
+      : isBareYes(turnWords(input.row))
+        ? {
+            verdict: { kind: 'none', confidence: 1 } as CommunicationVerdict,
+            scopeAmendment: false,
+            call: null,
+          }
+        : await classifyCommunication(
+            deps.client,
+            turnWords(input.row),
+            earlier.map((t) => turnWords(t)).join('\n'),
+          );
   const read = {
     ...reading,
     verdict: withPreferenceEvidence(
@@ -398,6 +435,7 @@ async function classifySingleCommunication(
         blocked,
         preferenceCurrent,
         exact: !!exact,
+        ...(bareRefusal ? { bareRefusal: true } : {}),
         scopeAmendment: read.scopeAmendment === true,
         ...taken,
         ...(typeof read.call?.costPence === 'number' ? { costPence: read.call.costPence } : {}),
@@ -412,9 +450,11 @@ async function classifySingleCommunication(
               ? 'an unsure stop: the desk asks about it once and answers the rest of the message'
               : quieter
                 ? 'an unsure wish not to be rung is honoured as read'
-                : refusesReminders
-                  ? 'a refusal of quote reminders, recorded as read as a marketing-only opt-out'
-                  : 'communication classification accepted',
+                : bareRefusal
+                  ? 'a bare NO REMINDERS: the refusal of quote reminders, recorded as a marketing-only opt-out'
+                  : refusesReminders
+                    ? 'a refusal of quote reminders, recorded as read as a marketing-only opt-out'
+                    : 'communication classification accepted',
       idempotencyKey: `communication:${turnId}`,
       at: deps.now(),
     });

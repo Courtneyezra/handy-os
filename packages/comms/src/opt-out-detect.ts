@@ -315,3 +315,28 @@ export function isBareAcknowledgement(text: string | null | undefined): boolean 
   if (!(text ?? '').trim()) return false;
   return wordsOf(text).every((word) => THANKS.has(word));
 }
+
+/**
+ * The reply the offer to refuse quote reminders asks for, and nothing else: "NO REMINDERS" in any case,
+ * with at most a full stop or an exclamation mark after it (HAO-2015). It is recorded as the refusal
+ * with no model asked, since the offer's own words (`REMINDER_OPT_OUT_LINE`) name it; anything more,
+ * "No reminders?" included, is read like any other message. An email counts only with no subject or
+ * as a reply ("Re: ...") to one of ours, `replyTo`: a subject of its own may say something more.
+ */
+export function isBareReminderRefusal(
+  message: { subject?: string | null; body: string | null | undefined },
+  replyTo: readonly (string | null)[] = [],
+): boolean {
+  if (!/^\s*no reminders[.!]?\s*$/i.test(message.body ?? '')) return false;
+  const subject = (message.subject ?? '').trim();
+  if (!subject) return true;
+  const unprefixed = (text: string) =>
+    text
+      .replace(/^(?:\s*re\s*:)+/i, '')
+      .trim()
+      .toLowerCase();
+  const theirs = unprefixed(subject);
+  return (
+    theirs !== subject.toLowerCase() && replyTo.some((ours) => !!ours?.trim() && unprefixed(ours) === theirs)
+  );
+}

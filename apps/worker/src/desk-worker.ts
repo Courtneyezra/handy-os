@@ -129,6 +129,12 @@ export interface DeskWorkerDeps {
    */
   caseRouter?: boolean;
   /**
+   * The gate puts the offer to refuse quote reminders on the desk's replies and the router's greeting,
+   * once to each address (HAO-2015). The production worker switches it on; it stays out of
+   * `PRODUCTION_DESK_FLAGS` so the tests that spread those flags keep the bubbles they count.
+   */
+  reminderOffer?: boolean;
+  /**
    * The lead agent (WP3; ./lead-agent.ts) answers each customer turn past the desk's deterministic
    * stops, in place of the desk's own lanes and composer. The production worker switches it on.
    */
@@ -377,6 +383,7 @@ export function deskFor(db: Database, context: BusinessContext, deps: DeskWorker
       now: deps.now,
       assertCurrent: deps.assertCurrent,
       ...(deps.typingFailed ? { log: deps.typingFailed } : {}),
+      ...(deps.reminderOffer ? { reminderOffer: true } : {}),
     }),
     ...(deps.typingIndicator === false
       ? {}
@@ -755,6 +762,9 @@ export async function workDeskQueue(
                         : DEFAULT_FIXED_LINES.escalation_ack),
                 // Its own key beside an emergency's: the which-job question for the same turn follows it.
                 idempotencyKey: `case_${emergencyReply ? 'emergency' : kind}:${turnId}`,
+                ...(deps.reminderOffer && !emergencyReply && kind === 'greeting'
+                  ? { reminderOffer: true }
+                  : {}),
               },
               {
                 providers: deps.providers,

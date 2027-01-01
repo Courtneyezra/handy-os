@@ -1307,6 +1307,20 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({ noReminders: z.boolean(), offeredTo: z.array(id) }),
   },
+  /**
+   * The refusal of quote reminders offered on this outbound turn, to the address it names (HAO-2015).
+   * Its idempotency key is the offer's once-only key for that channel, address and attempt, so the gate
+   * can never offer twice where one offer still stands. Whether it reached them is the turn's to say.
+   */
+  'reminder.offered': {
+    subject: 'turns',
+    version: 1,
+    payload: z.strictObject({
+      identifierId: id,
+      channel: z.enum(['whatsapp', 'sms', 'email']),
+      attempt: z.number().int().nonnegative(),
+    }),
+  },
   'document.recorded': {
     subject: 'documents',
     version: 1,
@@ -1396,6 +1410,11 @@ export const EVENT_REGISTRY = {
       postCallFollowup: z.boolean().optional(),
       /** The first quote check-in, which a refusal of quote reminders does not bar (@handy-os/comms). */
       firstQuoteCheckIn: z.boolean().optional(),
+      /**
+       * A quote reminder: it goes by another channel later only to an address the offer to refuse
+       * reminders reached by then (@handy-os/comms, HAO-2015).
+       */
+      quoteReminder: z.literal(true).optional(),
       mediaReplyRequired: z.boolean().optional(),
       /**
        * A handyman's job-thread reply sent as the answer to this complaint (its first turn). Only such a reply, once

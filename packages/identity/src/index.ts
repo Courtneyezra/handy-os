@@ -91,6 +91,8 @@ export {
   reminderOfferedOnForm,
   reminderOptOutOffered,
   reminderRefusedOnEnquiry,
+  reminderOfferStanding,
+  type ReminderRecipient,
   recordCallConsent,
   newerCallPreference,
   withdrawMarketingConsent,

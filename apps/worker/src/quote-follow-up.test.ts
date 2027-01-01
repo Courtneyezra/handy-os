@@ -61,7 +61,7 @@ import {
 import { COMMUNICATION_SYSTEM, FakeModelClient, type ModelClient } from '@handy-os/agents';
 import { routerReading } from '@handy-os/agents/testing';
 import { openConversation } from '@handy-os/desk/testing';
-import { PresentationDirectives, REMINDER_OPT_OUT_LINE_KIND } from '@handy-os/contracts';
+import { PresentationDirectives } from '@handy-os/contracts';
 import { addIdentifier, recordOptOut, MARKETING_CONSENT_SETTING } from '@handy-os/identity';
 import { createFakePaymentProvider } from '@handy-os/money';
 import { assignByOperator } from '@handy-os/orchestration';
@@ -297,14 +297,9 @@ const switchSecondFollowUp = (on: boolean) =>
     setQuotingSetting(scope, 'quoting.second_follow_up.enabled', on, partyActor(business.parties.operator)),
   );
 
-/** The offer of the refusal of reminders, in the words proposed for it. */
-const OFFER_LINE =
-  "We may send you a reminder about your quote. If you'd rather we didn't, just reply NO REMINDERS.";
-
 /**
- * A reply to this customer carrying the fixed line that offers the refusal of reminders, through the
- * gate as it goes: the record that they were shown it is the sent message itself. No sender carries
- * the line yet, so the tests send it themselves, as the offer will be recorded once one does.
+ * The router's greeting to this customer, which the gate gives the offer of the refusal of reminders
+ * (HAO-2015): the record that they were shown it is the sent message itself.
  */
 async function offerRefusalTo(partyId: string, on?: 'email', delivered = true) {
   // On the channel they wrote on, a minute before the quote, through providers of their own (their
@@ -333,23 +328,31 @@ async function offerRefusalTo(partyId: string, on?: 'email', delivered = true) {
       approver: systemActor('case_router'),
       toPartyId: partyId,
       channel: on ?? wrote!.channel,
-      body: `Hi, what work do you need?\n\n${OFFER_LINE}`,
-      lines: [{ kind: REMINDER_OPT_OUT_LINE_KIND, text: OFFER_LINE, kbId: null }],
+      body: 'Hi, what work do you need?',
+      reminderOffer: true,
       preparedThrough: await withBusiness(t.db, business, (scope) => customerInputSequence(scope, partyId)),
       idempotencyKey: `test:offer:${randomUUID()}`,
     },
     { providers: offerProviders, now: earlier },
   );
   if (sent.outcome !== 'sent') throw new Error(`the offer: ${JSON.stringify(sent)}`);
-  if (!delivered) return sent;
-  // Only a delivered message counts as the offer shown.
-  const reported = await deliveryReported(
-    t.db,
-    business,
-    { deliveryId: sent.deliveryId!, status: 'delivered' },
-    { providers: offerProviders, now: earlier },
-  );
-  if (reported.outcome !== 'delivered') throw new Error(`the offer's delivery: ${reported.outcome}`);
+  // A second quote to the same customer: the offer made with the first is not made again (HAO-2015).
+  if (!sent.offer || !delivered) return sent;
+  // Only a delivered message counts as the offer shown: on WhatsApp, its greeting and the offer's bubble.
+  for (const part of [...offerProviders.messaging.sent, ...offerProviders.email.sent].filter(
+    (m) => m.turnId === sent.turnId,
+  )) {
+    const reported = await deliveryReported(
+      t.db,
+      business,
+      { deliveryId: part.id, status: 'delivered' },
+      { providers: offerProviders, now: earlier },
+    );
+    if (reported.outcome !== 'delivered' && reported.outcome !== 'accepted')
+      throw new Error(`the offer's delivery: ${reported.outcome}`);
+  }
+  const [status] = await t.admin<{ status: string }>('select status from turns where id = $1', [sent.turnId]);
+  if (status?.status !== 'delivered') throw new Error(`the offer's turn is ${status?.status}`);
   return sent;
 }
 

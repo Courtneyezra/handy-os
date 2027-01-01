@@ -317,21 +317,37 @@ export async function optOutBarring(
 
 // ---------------------------------------------------------------- the reminder opt-out offer
 
+/** Where a message goes: its channel and the address record it goes to. */
+export interface ReminderRecipient {
+  channel: 'whatsapp' | 'sms' | 'email';
+  identifierId: string;
+}
+
 /**
- * Whether the customer was shown a way to refuse quote reminders: a message to them that carried the
- * offer's line was reported delivered, never one merely accepted by the provider. A reminder is marketing sent under the soft opt-in,
- * which needs a simple refusal offered when the number was taken (PECR reg 22; HAO-1956), so a party
- * with no such message never gets one. Given where the reminder would go, only a message delivered to
- * that same channel and address counts: an offer the customer saw by email says nothing about their
- * phone. A web form's unticked box is the other offer (`reminderOfferedOnForm`). It reads the gate's own record of the send, so a delivery that
- * fails, or a retried send, changes the answer with the turn and nothing else is kept.
+ * The turn went to an older value of its address record: `replaceIdentifier` keeps the record when a
+ * number or email address changes and writes its new value over the old. Told by the order of the
+ * events, never by clocks, which a provider's timestamp or a test may set apart.
+ */
+const sentBeforeAddressChanged = sql`exists (select 1 from ${events} changed join ${events} sent on sent.business_id = changed.business_id and sent.type = 'turn.recorded' and sent.subject_id = ${turns.id} where changed.business_id = ${turns.businessId} and changed.type = 'party.identifier_changed' and changed.subject_id = ${turns.partyIdentifierId} and changed.seq > sent.seq)`;
+
+const carriesOffer = sql`${turns.lines} @> ${JSON.stringify([{ kind: REMINDER_OPT_OUT_LINE_KIND }])}::jsonb`;
+
+/**
+ * Whether the customer was shown the way to refuse quote reminders at this very address: a message
+ * carrying the offer's line was reported delivered there, never one merely accepted by the provider.
+ * A reminder is marketing sent under the soft opt-in, which needs a simple refusal offered when the
+ * details were taken (PECR reg 22; HAO-1956), so only an offer delivered to the channel and address
+ * the reminder itself goes to counts (HAO-2015): one seen by email says nothing about their phone, and
+ * one sent to a number the record has since changed from says nothing about the new one. A web
+ * form's unticked box is the other offer (`reminderOfferedOnForm`). It reads
+ * the gate's own record of the send, so a delivery that fails, or a retried send, changes the answer
+ * with the turn and nothing else is kept.
  */
 export async function reminderOptOutOffered(
   scope: BusinessScope,
   partyId: string,
-  to?: { channel: Channel; identifierId: string | null },
+  to: ReminderRecipient,
 ): Promise<boolean> {
-  if (to && !to.identifierId) return false;
   const [offered] = await scope.tx
     .select({ id: turns.id })
     .from(turns)
@@ -344,9 +360,11 @@ export async function reminderOptOutOffered(
         eq(turns.businessId, scope.businessId),
         eq(conversations.partyId, partyId),
         eq(turns.direction, 'outbound'),
-        sql`${turns.lines} @> ${JSON.stringify([{ kind: REMINDER_OPT_OUT_LINE_KIND }])}::jsonb`,
+        carriesOffer,
         eq(turns.status, 'delivered'),
-        ...(to ? [eq(turns.channel, to.channel), eq(turns.partyIdentifierId, to.identifierId!)] : []),
+        eq(turns.channel, to.channel),
+        eq(turns.partyIdentifierId, to.identifierId),
+        sql`not ${sentBeforeAddressChanged}`,
       ),
     )
     .limit(1);
@@ -429,6 +447,58 @@ export async function reminderRefusedOnEnquiry(scope: BusinessScope, jobId: stri
        and (e.payload -> 'noReminders') = 'true'::jsonb
      limit 1`)) as unknown as { rows: unknown[] };
   return rows.rows.length > 0;
+}
+
+/**
+ * Where the offer stands at an address, for the gate deciding whether a reply carries it. `standing`
+ * is an offer on its way or arrived there, since the address last changed: a send still pending, taken
+ * by the provider, delivered or of unknown outcome. Only one that failed, or whose reply left for
+ * another channel without it, lets another go. `key` is the once-only key of the next offer there: one
+ * per channel, address value and attempt, so a second claim of it is refused by the event record.
+ */
+export async function reminderOfferStanding(
+  scope: BusinessScope,
+  to: ReminderRecipient,
+): Promise<{ standing: boolean; key: string; attempt: number }> {
+  const [standing] = await scope.tx
+    .select({ id: turns.id })
+    .from(turns)
+    .where(
+      and(
+        eq(turns.businessId, scope.businessId),
+        eq(turns.direction, 'outbound'),
+        eq(turns.channel, to.channel),
+        eq(turns.partyIdentifierId, to.identifierId),
+        carriesOffer,
+        sql`${turns.status} <> 'failed'`,
+        sql`not ${sentBeforeAddressChanged}`,
+      ),
+    )
+    .limit(1);
+  const [changed] = await scope.tx
+    .select({ seq: events.seq })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.type, 'party.identifier_changed'),
+        eq(events.subjectId, to.identifierId),
+      ),
+    )
+    .orderBy(desc(events.seq))
+    .limit(1);
+  const prefix = `reminder.offered:${to.identifierId}:${to.channel}:${changed?.seq ?? 0}:`;
+  const [{ attempts } = { attempts: 0 }] = await scope.tx
+    .select({ attempts: sql<number>`count(*)::int` })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.type, 'reminder.offered'),
+        sql`starts_with(${events.idempotencyKey}, ${prefix})`,
+      ),
+    );
+  return { standing: !!standing, key: `${prefix}${attempts}`, attempt: attempts };
 }
 
 /** Mark a live marketing opt-out as the customer's refusal of reminders, once, when it was just recorded. */
