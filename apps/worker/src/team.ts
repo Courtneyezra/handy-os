@@ -7,11 +7,14 @@
  *   keep_paperwork_status  a working handyman's insurance, Gas Safe card, tax profile and CIS check as
  *                          one status (`paperworkOf`), written when it changes.
  *   ask_for_paperwork      a paper he can send that has ended or is about to: one fixed line, again
- *                          only after `askAgainAfterDays`, and only inside his open WhatsApp window.
+ *                          only after `askAgainAfterDays`.
  *   score_handyman         his quality score from the customers' sign-offs, the complaints passed to
  *                          him and the completion checks of his last 90 days, once he has three jobs.
  *   give_feedback          one fixed line of those counts, when something new has come in and a week
- *                          has passed, inside his open window.
+ *                          has passed.
+ *
+ * Both lines go as free text inside his open WhatsApp window and, once it has shut, only as their
+ * approved template (`TEAM_TEMPLATE_COPY`), which carries the same words.
  *
  * Code decides each step (`nextPaperworkStep`, `nextQualityStep`) and the words are fixed lines. It
  * never decides who works: vetting and matching read the profile as they always did, a score feeds no
@@ -22,16 +25,21 @@
 import {
   customerInputSequence,
   customerWhatsappWindowOpen,
+  resolveApprovedTemplate,
   sendMessage,
   type GateDeps,
 } from '@handy-os/comms';
 import {
+  feedbackVariables,
   feedbackWords,
   nextPaperworkStep,
   nextQualityStep,
+  paperworkAskVariables,
   paperworkAskWords,
   paperworkOf,
   qualityOf,
+  TEAM_FEEDBACK_TEMPLATE,
+  TEAM_PAPERWORK_ASK_TEMPLATE,
   type AgentTool,
   type AutonomyLevel,
 } from '@handy-os/contracts';
@@ -71,12 +79,27 @@ async function standing(scope: BusinessScope, tool: Tool): Promise<AutonomyLevel
 
 export type TeamActed = 'status_kept' | 'asked' | 'scored' | 'feedback_given';
 
+interface Line {
+  body: string;
+  template: { id: string; variables: Record<string, string> };
+}
+
+/**
+ * Whether the line can reach him now: his window is open, or its template is approved. A shut window
+ * with no approved template is not tried, because the gate would refuse and keep that refusal under
+ * the day's key, and the line could not go later that day once he writes in.
+ */
+async function reachable(scope: BusinessScope, partyId: string, line: Line, now: Date): Promise<boolean> {
+  if (await customerWhatsappWindowOpen(scope, partyId, now)) return true;
+  return !!(await resolveApprovedTemplate(scope, line.template, partyId));
+}
+
 async function send(
   db: Database,
   context: BusinessContext,
   deps: { gate: GateDeps },
   partyId: string,
-  body: string,
+  line: Line,
   key: string,
   preparedThrough: number,
   now: Date,
@@ -90,7 +113,8 @@ async function send(
       preparedThrough,
       toPartyId: partyId,
       channel: 'whatsapp',
-      body,
+      body: line.body,
+      closedWindowTemplate: line.template,
       idempotencyKey: key,
     },
     { ...deps.gate, now: () => now },
@@ -139,11 +163,13 @@ async function keepPaperwork(
     const items = read.step.items;
     const ready = await withBusiness(db, context, async (scope) => {
       if (!(await standing(scope, 'ask_for_paperwork'))) return null;
-      if (!(await customerWhatsappWindowOpen(scope, partyId, now))) return null;
-      return {
-        firstName: await teamFirstName(scope, partyId),
-        preparedThrough: await customerInputSequence(scope, partyId),
+      const firstName = await teamFirstName(scope, partyId);
+      const line: Line = {
+        body: paperworkAskWords(firstName, items),
+        template: { id: TEAM_PAPERWORK_ASK_TEMPLATE, variables: paperworkAskVariables(firstName, items) },
       };
+      if (!(await reachable(scope, partyId, line, now))) return null;
+      return { line, preparedThrough: await customerInputSequence(scope, partyId) };
     });
     if (!ready) return acted;
     const gone = await send(
@@ -151,7 +177,7 @@ async function keepPaperwork(
       context,
       deps,
       partyId,
-      paperworkAskWords(ready.firstName, items),
+      ready.line,
       `team:paperwork_ask:${partyId}:${today}`,
       ready.preparedThrough,
       now,
@@ -216,11 +242,13 @@ async function keepQuality(
     }
     const ready = await withBusiness(db, context, async (scope) => {
       if (!(await standing(scope, 'give_feedback'))) return null;
-      if (!(await customerWhatsappWindowOpen(scope, partyId, now))) return null;
-      return {
-        firstName: await teamFirstName(scope, partyId),
-        preparedThrough: await customerInputSequence(scope, partyId),
+      const firstName = await teamFirstName(scope, partyId);
+      const line: Line = {
+        body: feedbackWords(firstName, read.facts),
+        template: { id: TEAM_FEEDBACK_TEMPLATE, variables: feedbackVariables(firstName, read.facts) },
       };
+      if (!(await reachable(scope, partyId, line, now))) return null;
+      return { line, preparedThrough: await customerInputSequence(scope, partyId) };
     });
     if (!ready) return acted;
     const gone = await send(
@@ -228,7 +256,7 @@ async function keepQuality(
       context,
       deps,
       partyId,
-      feedbackWords(ready.firstName, read.facts, band),
+      ready.line,
       `team:feedback:${partyId}:${today}`,
       ready.preparedThrough,
       now,
