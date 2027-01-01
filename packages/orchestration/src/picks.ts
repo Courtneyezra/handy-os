@@ -545,7 +545,7 @@ async function instantPageDiary(scope: BusinessScope, jobId: string, version: Qu
   const landlords = Boolean(job?.tenantPartyId) || (await landlordOwnJobOf(scope, jobId)) !== null;
   const tiers = (landlords ? [] : (flexOptionsOf(version.flexOptions)?.tiers ?? [])).map(
     ({ routeBands, days, ...option }) => {
-      const banded = routeBanded({ routeBands, pricedBands: option.pricedBands });
+      const banded = routeBanded({ routeBands, pricedBands: option.pricedBands, routed: option.routed });
       return {
         ...option,
         ...(banded ? { routeBands } : {}),

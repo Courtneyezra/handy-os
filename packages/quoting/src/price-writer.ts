@@ -639,7 +639,8 @@ async function writeQuoteFlexDays(
           days,
           'labour',
         );
-    const economics = await checkStoredEconomics(scope, version, options, !stored);
+    const shown = new Set(Object.keys(held?.tiers.find((t) => t.tier === 'pick_a_day')?.pricedBands ?? {}));
+    const economics = await checkStoredEconomics(scope, version, options, !stored, undefined, shown);
     if (mode === 'renew' && JSON.stringify(options) === JSON.stringify(stored)) return false;
     await scope.tx
       .update(quoteVersions)
@@ -822,8 +823,10 @@ async function checkStoredEconomics(
   options = flexOptionsOf(version.flexOptions),
   fresh = false,
   finalShare?: number,
+  /** Dates a customer may already have seen priced: the contribution check never leaves one of them off. */
+  shown?: ReadonlySet<string>,
 ) {
-  const economics = await checkCountedEconomics(scope, version, options, fresh, finalShare);
+  const economics = await checkCountedEconomics(scope, version, options, fresh, finalShare, shown);
   const failed = await failedPick(scope, { ...version, flexOptions: options }, finalShare);
   if (failed) {
     if (!economics.grandfathered) throw failed;
@@ -863,6 +866,7 @@ async function checkCountedEconomics(
   options: FlexOptions | null,
   fresh: boolean,
   finalShare?: number,
+  shown?: ReadonlySet<string>,
 ) {
   const { settings } = await loadPricingSettings(scope);
   const pricing = version.pricing as Record<string, unknown>;
@@ -891,6 +895,7 @@ async function checkCountedEconomics(
     options,
     await quotePaymentTerms(scope, pricing),
     fresh,
+    shown,
   );
   const failed = economics.outcomes.find((basis) => !basis.passed);
   economics.grandfathered = grandfathered;

@@ -388,6 +388,8 @@ export async function totalsOf(
     accepted: readonly string[];
     options?: readonly PricedServiceOption[];
     routeBandPence?: number;
+    /** The route band is a lone date's lift to the pay floor: judged on live costs (`customerContribution`). */
+    lifted?: boolean;
     gift?: EconomicsGift | null;
     historical?: boolean;
     commitment?: EconomicsCommitment | null;
@@ -406,6 +408,7 @@ export async function totalsOf(
       commitment: economics.commitment,
       probe: economics.probe,
       routeBandPence: economics.routeBandPence,
+      lifted: economics.lifted,
       gift: economics.gift,
       extraLines: optionEconomicsLines(
         economics.options ?? [],
@@ -458,6 +461,7 @@ async function eveningFits(
       accepted,
       options: added.priced,
       routeBandPence: work.routeBandPence + (work.eveningPence ?? 0),
+      lifted: Boolean(work.lonePence),
       probe: true,
       ...context,
     });
@@ -608,6 +612,7 @@ export async function tiersOnPage(
         accepted,
         options: added.priced,
         routeBandPence: charged.routeBandPence,
+        lifted: Boolean(charged.lonePence),
       });
     } catch (error) {
       if (error instanceof QuoteEconomicsError) continue;
@@ -648,6 +653,10 @@ export async function tiersOnPage(
           accepted,
           options: extra.priced,
           routeBandPence: work.routeBandPence,
+          lifted: Boolean(work.lonePence),
+          // A checkout in progress on exactly this lifted price keeps its date on the calendar; no other day's
+          // judgement moves, and a page reading leaves no record of a price it would honour.
+          ...(work.lonePence ? { commitment: context.commitment, probe: true } : {}),
         });
         pricedDays.push({ ...day, totalPence: price.totalPence });
         bandedTotals.set(day.day, { totals: price, stepPence: stepped.stepPence, work });

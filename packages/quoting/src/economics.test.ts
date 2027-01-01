@@ -191,7 +191,10 @@ describe('final quote economics', () => {
     ).toBe(5500);
   });
 
-  it('carries committed route pay into every newly priced outcome exactly once', async () => {
+  // Intent: the engineering call on HAO-1911, "the final economics path must never count a cancelled or abandoned
+  // checkout's pay": route pay left on the price record counts in no outcome of an unpaid offer, and exactly once
+  // where a checkout was paid.
+  it('leaves a cancelled checkout’s route pay out of every outcome of an unpaid offer, and counts a paid one once', async () => {
     const result = await prepareEconomics(
       { ...context, committedRoutePayPence: 1667 },
       lines,
@@ -199,7 +202,19 @@ describe('final quote economics', () => {
       paymentTermsOf(30, 0),
       true,
     );
-    expect(result.outcomes.map((basis) => basis.agreedContractorPayPence)).toEqual([4667, 4667]);
+    expect(result.outcomes.map((basis) => basis.agreedContractorPayPence)).toEqual([3000, 3000]);
+    const paid = await prepareEconomics(
+      {
+        ...context,
+        committedRoutePayPence: 1667,
+        paidInvoice: { paymentOption: 'deposit_then_balance', receiptsPence: [], feeLines: [] },
+      },
+      lines,
+      null,
+      paymentTermsOf(30, 0),
+      true,
+    );
+    expect(paid.base.agreedContractorPayPence).toBe(4667);
     expect(
       contributionBasis(
         { ...context, committedRoutePayPence: 1667 },
@@ -341,5 +356,64 @@ describe('final quote economics', () => {
     expect(priceLinesAtPriceCard(input, card, LEGACY_RATE_CARD_FACTORS).guardrails.marginCheckPassed).toBe(
       false,
     );
+  });
+});
+
+// Intent: HAO-1908 Part pick-a-day-charge, acceptance 6: a day the lone-visit charge lifted that would break
+// the contribution floor is left off, never offered without the charge; a day with no charge still fails the quote.
+describe('a lone-visit charge that breaks the contribution floor', () => {
+  const day = (date: string, band: { kind: 'new_day'; pence: number; lonePence?: number }) => ({
+    date,
+    routeReason: 'Empty',
+    jobsThatDay: 0,
+    addedDriveMinutes: 20,
+    band,
+  });
+  const offered = (days: ReturnType<typeof day>[]) =>
+    flexOptionsFor(
+      DEFAULT_FLEX_CONFIG,
+      { finalPricePence: 10_000, totalMaterialsWithMarginPence: 0 },
+      30,
+      { pick_a_day: days },
+      'labour',
+    );
+  const pickADay = (options: ReturnType<typeof offered> | null) =>
+    options!.tiers.find((tier) => tier.tier === 'pick_a_day')!;
+
+  it('drops the charged day that fails and keeps the one that passes', async () => {
+    const options = offered([
+      day('2027-03-01', { kind: 'new_day', pence: 3000, lonePence: 1000 }),
+      day('2027-03-02', { kind: 'new_day', pence: 60_000, lonePence: 58_000 }),
+    ]);
+    const result = await prepareEconomics(context, lines, options, paymentTermsOf(30, 5), false);
+    expect(result.outcomes.every((basis) => basis.passed)).toBe(true);
+    expect(pickADay(options).days.map((d) => d.date)).toEqual(['2027-03-01']);
+  });
+
+  // Intent: the engineering call on HAO-1911, "a shortfall on an approved shown date withholds that date from a new
+  // checkout, never only a warning": the date comes off the offered days, the quote still passes, and the price it
+  // was shown at stays on record.
+  it('withholds a shown date that now breaks the floor, and keeps the price it was shown at', async () => {
+    const options = offered([day('2027-03-02', { kind: 'new_day', pence: 60_000, lonePence: 58_000 })]);
+    const tier = pickADay(options);
+    tier.pricedBands = { '2027-03-02': { kind: 'new_day', pence: 60_000, lonePence: 58_000 } };
+    const result = await prepareEconomics(
+      context,
+      lines,
+      options,
+      paymentTermsOf(30, 5),
+      false,
+      new Set(['2027-03-02']),
+    );
+    expect(tier.days).toEqual([]);
+    expect(tier.pricedBands).toEqual({ '2027-03-02': { kind: 'new_day', pence: 60_000, lonePence: 58_000 } });
+    expect(result.outcomes.every((basis) => basis.passed)).toBe(true);
+  });
+
+  it('still fails the quote for a band that breaks the floor with no charge in it', async () => {
+    const options = offered([day('2027-03-01', { kind: 'new_day', pence: 60_000 })]);
+    const result = await prepareEconomics(context, lines, options, paymentTermsOf(30, 5), false);
+    expect(result.outcomes.some((basis) => !basis.passed)).toBe(true);
+    expect(pickADay(options).days).toHaveLength(1);
   });
 });

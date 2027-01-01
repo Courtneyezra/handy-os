@@ -11,7 +11,7 @@ import {
  * quote routes over WP5's records: a quote drafted as the quote agent drafts it, with its explanation
  * and tiers, and an engine draft, which offers no tiers.
  */
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { createFakeProviders } from '@handy-os/comms/testing';
 import {
@@ -1159,6 +1159,128 @@ describe("Pick a Day's route bands", () => {
     expect(chosen.lonePence).toBeUndefined();
     const work = workPayOfVersion(version)!;
     expect(pays.agreedPayPence).toBe(work.labourPence + work.giftPence + 2000 - chosen.vatPence);
+  });
+
+  describe('a lifted lone date judged on live costs (HAO-2056 Part 2)', () => {
+    const TEST = systemActor('test');
+    const costs = (providerFixedPence: number) =>
+      withBusiness(t.db, business, (scope) =>
+        setCostAssumptions(
+          scope,
+          providerFixedPence
+            ? { ...DEFAULT_COST_ASSUMPTIONS, version: 3, providerFixedPence }
+            : DEFAULT_COST_ASSUMPTIONS,
+          TEST,
+        ),
+      );
+    beforeEach(async () => {
+      await withBusiness(t.db, business, async (scope) => {
+        await writeSetting(scope, { key: 'allocation.strategy', value: 'full_days', by: TEST });
+        await setLoneVisitSetting(scope, 'routing.lone_visit_floor_pence', 7_500, TEST);
+        await setLoneVisitSetting(scope, 'routing.lone_visit_charge', true, TEST);
+      });
+    });
+    afterEach(async () => {
+      await costs(0);
+      await withBusiness(t.db, business, async (scope) => {
+        await setLoneVisitSetting(scope, 'routing.lone_visit_charge', false, TEST);
+        await writeSetting(scope, { key: 'allocation.strategy', value: 'as_built', by: TEST });
+      });
+    });
+
+    /** An approved two-line quote offering one lone date (lifted to the floor) and one worked date. */
+    async function offered() {
+      const handyman = await seedFixtureHandyman(t.db, business, 'Sam Sample', NOW);
+      const fixture = await seedQuoteFixture(t.db, business, {
+        handyman,
+        threeLines: false,
+        choice: { explanation: 'Two small jobs', now: NOW },
+      });
+      const open = past((await page(fixture.token)).dates);
+      await offerFlexDays(
+        t.db,
+        business,
+        fixture,
+        {
+          pick_a_day: [
+            { date: open[1]!.day, routeReason: 'Free', jobsThatDay: 0, addedDriveMinutes: 14 },
+            { date: open[2]!.day, routeReason: 'Busy', jobsThatDay: 1, addedDriveMinutes: 10 },
+          ],
+        },
+        NOW,
+      );
+      return { fixture, handyman, lone: open[1]!, worked: open[2]! };
+    }
+    const checkoutOf = (token: string, day: { day: string; slots: string[] }) =>
+      post(routes, path('checkout', token), {
+        tier: 'pick_a_day',
+        day: day.day,
+        slot: day.slots[0],
+        paymentOption: 'deposit_then_balance',
+      });
+    const calendarOf = async (token: string, day: string) =>
+      (await price(token, { tier: 'pick_a_day', day })).dateTiers!.find((tier) => tier.tier === 'pick_a_day')!
+        .days;
+
+    // Intent: HAO-2056 Part 2, acceptance 3: costs rise after a lifted date was shown on an approved version, so
+    // it breaks the floor; the calendar leaves it off, and the exact price and a new checkout refuse it with the
+    // same answer, while the worked date an approved version grandfathers stays.
+    it('leaves a lifted date off the calendar, and refuses it at price and checkout alike, once costs break its floor', async () => {
+      const { fixture, lone, worked } = await offered();
+      expect((await calendarOf(fixture.token, worked.day)).map((d) => d.day)).toEqual([lone.day, worked.day]);
+      await costs(500_000);
+      expect((await calendarOf(fixture.token, worked.day)).map((d) => d.day)).toEqual([worked.day]);
+      const priced = await post(routes, path('price', fixture.token), { tier: 'pick_a_day', day: lone.day });
+      const checkout = await checkoutOf(fixture.token, lone);
+      expect([priced.status, await priced.json()]).toEqual([200, { needsConfirmation: true }]);
+      expect([checkout.status, await checkout.json()]).toEqual([200, { needsConfirmation: true }]);
+      expect(await bookingOf(fixture.jobId)).toBeNull();
+    });
+
+    // Intent: HAO-2056 Part 2, acceptance 4: a checkout already in progress for that date and price is kept and
+    // logged as main keeps a committed price; its payment books the date and his live agreed pay is the floor.
+    it('keeps a checkout in progress for a lifted date when costs rise, logs it, and pays him the floor', async () => {
+      const { fixture, handyman, lone } = await offered();
+      const first = await checkoutOf(fixture.token, lone);
+      expect(first.status).toBe(200);
+      const started = QuoteCheckoutStarted.parse(await first.json());
+      await costs(500_000);
+      const again = await checkoutOf(fixture.token, lone);
+      expect(again.status).toBe(200);
+      expect(QuoteCheckoutStarted.parse(await again.json()).payUrl).toBe(started.payUrl);
+      const [logged] = await t.admin<{ n: string }>(
+        "select count(*) as n from events where type = 'quote.below_floor_honoured' and subject_id = $1",
+        [fixture.versionId],
+      );
+      expect(Number(logged!.n)).toBe(1);
+      await pay(started.payUrl);
+      expect(await bookingOf(fixture.jobId)).toMatchObject({ status: 'confirmed', firstDay: lone.day });
+      const pays = await withBusiness(t.db, business, (scope) => jobPay(scope, handyman, fixture.jobId));
+      expect(pays!.agreedPayPence).toBe(7_500);
+    });
+
+    // Intent: HAO-2056 Part 2, acceptance 5: a date sold at a band different from the one an abandoned checkout was
+    // opened at sells at the band it is sold at, and his pay comes from the paid band alone.
+    it('sells at the band of the date paid after an abandoned checkout at another band, and pays from it alone', async () => {
+      const { fixture, handyman, lone, worked } = await offered();
+      const abandoned = QuoteCheckoutStarted.parse(await (await checkoutOf(fixture.token, lone)).json());
+      expect((await post(routes, path('cancel', fixture.token))).status).toBe(200);
+      const started = QuoteCheckoutStarted.parse(await (await checkoutOf(fixture.token, worked)).json());
+      expect(started.amountPence).toBeLessThan(abandoned.amountPence);
+      await pay(started.payUrl);
+      const version = await withBusiness(
+        t.db,
+        business,
+        async (scope) => (await loadQuoteForJob(scope, fixture.jobId))!.current!,
+      );
+      const chosen = dateRouteChosenOf(version.pricing)!;
+      expect(chosen).toMatchObject({ day: worked.day, band: 'nearby', bandPence: 0 });
+      expect(chosen.lonePence).toBeUndefined();
+      const work = workPayOfVersion(version)!;
+      expect(work.labourPence).toBe(3300);
+      const pays = await withBusiness(t.db, business, (scope) => jobPay(scope, handyman, fixture.jobId));
+      expect(pays!.agreedPayPence).toBe(3300);
+    });
   });
 });
 
