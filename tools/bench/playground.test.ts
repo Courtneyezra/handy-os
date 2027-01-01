@@ -140,6 +140,9 @@ describe('the built page the API serves', () => {
     const page = builtPage(dir, '/chat/')!;
     expect(await page.text()).toBe('<h1>chat</h1>');
     expect(page.headers.get('content-type')).toMatch(/text\/html/);
+    // The bench page opens the Desk in a frame, which the playground does not serve.
+    writeFileSync(join(dir, 'chat', 'desk.html'), '<iframe src="/desk"></iframe>');
+    expect(await builtPage(dir, '/chat/desk.html')!.text()).toBe('<iframe src="about:blank"></iframe>');
     expect(builtPage(dir, '/assets/app.js')!.headers.get('content-type')).toBe('text/javascript');
   });
   it('answers nothing for an API path, a missing file or a path out of the folder', () => {

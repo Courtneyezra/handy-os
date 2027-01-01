@@ -140,7 +140,11 @@ export function builtPage(dir: string, pathname: string): Response | null {
   const root = resolve(dir);
   const file = resolve(root, `.${pathname.endsWith('/') ? `${pathname}index.html` : pathname}`);
   if (!file.startsWith(`${root}${sep}`) || !existsSync(file) || !statSync(file).isFile()) return null;
-  return new Response(readFileSync(file), {
+  const bytes = readFileSync(file);
+  // The bench page loads the Desk in a frame on open; the playground does not serve it, so the frame starts empty.
+  const body =
+    extname(file) === '.html' ? bytes.toString('utf8').replace('src="/desk"', 'src="about:blank"') : bytes;
+  return new Response(body, {
     headers: { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream' },
   });
 }

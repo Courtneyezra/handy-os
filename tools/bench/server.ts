@@ -43,7 +43,7 @@ import {
 import { benchClient, guardedDescribe, guardedTranscribe, type BenchAccounting } from './model-client';
 import { drainBench, startBenchDatabase } from './shutdown';
 import { tracedDeskPass, tracedQueue } from './traced-queue';
-import { journeyScenarios, playScriptedJourney } from './journeys';
+import { JOURNEY_IDS, journeyScenarios, playScriptedJourney } from './journeys';
 import { casesRoute } from './cases-route';
 import type { ScenarioResult } from '../conversations/run';
 import { SCENARIOS_DIR } from '../conversations/scenario';
@@ -633,7 +633,9 @@ const handleBench = async (request: Request): Promise<Response> => {
     }
     if (p === '/__bench/journeys')
       return Response.json({
-        scenarios: journeyScenarios().map((s) => ({ id: s.id, title: 'title' in s ? s.title : s.id })),
+        scenarios: journeyScenarios()
+          .filter((s) => !PLAYGROUND || s.id === JOURNEY_IDS[0])
+          .map((s) => ({ id: s.id, title: 'title' in s ? s.title : s.id })),
         results: [...journeys.values()],
       });
     if (p === '/__bench/journeys/run' && request.method === 'POST') {
@@ -642,7 +644,10 @@ const handleBench = async (request: Request): Promise<Response> => {
       const { id } = (await request.json()) as { id: string };
       journeyRunning = true;
       try {
-        const result = await playScriptedJourney(id);
+        if (PLAYGROUND && id !== JOURNEY_IDS[0])
+          return Response.json({ error: 'only the first journey is in the playground' }, { status: 404 });
+        // The playground opens no database process, so each path plays on an in-memory one.
+        const result = await playScriptedJourney(id, PLAYGROUND ? () => createTestDatabase() : undefined);
         journeys.set(id, result);
         writeFileSync(join(out, 'journeys.json'), JSON.stringify([...journeys.values()], null, 2));
         return Response.json({

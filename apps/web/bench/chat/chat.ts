@@ -1,3 +1,4 @@
+import { limitToPlayground } from './limit';
 import { readMarkForm, renderCases, renderMarkForm, type CaseConfig } from './cases';
 import { renderTimeline, type TimelineRow } from './inspector';
 import { renderTurns, turnsOf, type RecordedInspection } from './turns';
@@ -101,6 +102,8 @@ function bubble(m: Message): string {
   return `<div class="b ${m.from}">${tag}${shown}${linkify(m.body || (m.media ? '' : '(empty)'))}<span class="t">${time(m.at)}${m.from === 'customer' ? ' ✓✓' : ''}</span></div>`;
 }
 
+/** The limits open the inspector once; polling must not pull the person back to it. */
+let limited = false;
 async function refresh() {
   const res = await fetch(`/__bench/state${phone ? `?phone=${encodeURIComponent(phone)}` : ''}`);
   if (!res.ok) return;
@@ -123,6 +126,10 @@ async function refresh() {
     ? `Playground running ${s.playground.ref ?? 'a checkout'} at commit ${s.playground.commit?.slice(0, 9) ?? 'unknown'}${s.playground.modified ? ' with local changes' : ''}. ${note}`
     : note;
   if ($('note').textContent !== shown) $('note').textContent = shown;
+  if (s.playground && !limited) {
+    limited = true;
+    limitToPlayground(document);
+  }
   $('me').textContent = phone;
   const pick = $<HTMLSelectElement>('pick');
   const options = s.customers.map((c) => `<option ${c === phone ? 'selected' : ''}>${c}</option>`).join('');

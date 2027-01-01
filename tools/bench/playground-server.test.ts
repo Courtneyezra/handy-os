@@ -356,6 +356,30 @@ describe('one way to stop', () => {
   }, 600_000);
 });
 
+/** What a database would leave: a postgres among the process's descendants, or a connection from it to anything but its own port. */
+function databaseSigns(pid: number, port: number): string[] {
+  const table = execFileSync('ps', ['-eo', 'pid=,ppid=,args='], { encoding: 'utf8' })
+    .split('\n')
+    .map((line) => /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line))
+    .filter((m): m is RegExpExecArray => m !== null)
+    .map((m) => ({ pid: Number(m[1]), ppid: Number(m[2]), args: m[3]! }));
+  const family = new Set([pid]);
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const p of table)
+      if (family.has(p.ppid) && !family.has(p.pid)) {
+        family.add(p.pid);
+        grew = true;
+      }
+  }
+  const processes = table.filter((p) => family.has(p.pid) && /postgres/.test(p.args)).map((p) => p.args);
+  const connections = execFileSync('ss', ['-tnpH', 'state', 'established'], { encoding: 'utf8' })
+    .split('\n')
+    .filter((line) => [...family].some((member) => line.includes(`pid=${member},`)))
+    .filter((line) => !line.trim().split(/\s+/)[2]!.endsWith(`:${port}`));
+  return [...processes, ...connections];
+}
+
 const ticks = [{ id: 'questions' }];
 const sessions = (port: number, origin: string, host: string) => ({
   post: (path: string, body: unknown) =>
@@ -376,7 +400,22 @@ describe('the scripted case', () => {
       const { scenarios } = JSON.parse((await page.get('/__bench/journeys')).text) as {
         scenarios: { id: string }[];
       };
+      // Only the one case is in the playground; the others belong to a later change.
+      expect(scenarios.map((s) => s.id)).toEqual(['01-two-jobs-has-parts']);
+      const signs: string[][] = [];
+      let finished = false;
+      const sampling = (async () => {
+        while (!finished) {
+          signs.push(databaseSigns(run.child.pid!, port));
+          await new Promise((r) => setTimeout(r, 150));
+        }
+      })();
       const played = await page.post('/__bench/journeys/run', { id: scenarios[0]!.id });
+      finished = true;
+      await sampling;
+      // Sampled while the case played, not after it closed: no database process and no connection out.
+      expect(signs.length).toBeGreaterThan(3);
+      expect(signs.flat()).toEqual([]);
       const result = JSON.parse(played.text) as {
         id: string;
         status: string;
@@ -403,14 +442,6 @@ describe('the scripted case', () => {
       const markedId = (JSON.parse(marked.text) as { id: string }).id;
       saved.push(markedId);
       expect(existsSync(join(casesDir, `${markedId}.yaml`))).toBe(true);
-
-      // No database process, and no connection out of the server: only its own port is served.
-      expect(() => execFileSync('pgrep', ['-P', String(run.child.pid), '-af', 'postgres'])).toThrow();
-      const open = execFileSync('ss', ['-tnpH', 'state', 'established'], { encoding: 'utf8' })
-        .split('\n')
-        .filter((line) => line.includes(`pid=${run.child.pid},`))
-        .filter((line) => !line.trim().split(/\s+/)[2]!.endsWith(`:${port}`));
-      expect(open).toEqual([]);
 
       run.child.kill('SIGTERM');
       expect(await run.exit).toBe(0);
