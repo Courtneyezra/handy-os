@@ -18,6 +18,8 @@ import { EMERGENCY_NOTE_PREFIX, LEAD_FLAG_FACT } from '@handy-os/agents';
 import { clearPaymentFailed, transitionJobStage } from '@handy-os/desk';
 import {
   cancelCheckout,
+  chargeOnce,
+  EffectHeldError,
   openCheckout,
   owedCharge,
   planCharges,
@@ -452,7 +454,7 @@ async function movedToPicked(
   }
 }
 
-/** Safe to repeat: a try cut short charges the same checkout, which the provider takes once. */
+/** Safe to repeat: a try cut short asks after the same checkout's one charge, and never charges again. */
 export async function bookWithinLandlordLimit(
   money: PlanMoney,
   input: { jobId: string; versionId: string },
@@ -468,7 +470,7 @@ export async function bookWithinLandlordLimit(
  * price and not only within their limit, and on their own job the day they picked (`place`) or one
  * left to their tenant (`tenantPicks`). Safe to
  * repeat for the same reason: a second press takes up the checkout the first opened, on the day it
- * holds, and the provider charges its idempotency key once.
+ * holds, and its one charge is asked for once (`chargeOnce`).
  */
 export const approveWithSavedCard = (
   money: PlanMoney,
@@ -495,15 +497,29 @@ async function bookWithSavedCard(
   if (!ready) return 'not_due';
   if (ready === 'slot_unavailable') return ready;
   const { checkout, card } = ready;
-  const result = await cards.charge({
-    idempotencyKey: `landlord-booking:${checkout.id}`,
-    businessId: money.context.businessId,
-    about: { jobId: checkout.jobId, checkoutId: checkout.id },
-    amountPence: checkout.amountPence,
-    currency: 'GBP',
-    card,
-    description: 'Handy Services booking deposit',
-  });
+  const result = await chargeOnce(
+    money.db,
+    money.context,
+    { name: money.provider.name, cards },
+    {
+      idempotencyKey: `landlord-booking:${checkout.id}`,
+      businessId: money.context.businessId,
+      about: { jobId: checkout.jobId, checkoutId: checkout.id },
+      amountPence: checkout.amountPence,
+      currency: 'GBP',
+      card,
+      description: 'Handy Services booking deposit',
+    },
+    now,
+    by,
+  );
+  // Held with its answer unknown: nothing is booked. The queue retries an automatic booking (it throws
+  // so the job stays due); a landlord's press is answered `waiting`, and the next press looks after the
+  // same charge without charging again.
+  if (result.status === 'held') {
+    if (by === BOOKER) throw new EffectHeldError(`charge:landlord-booking:${checkout.id}`);
+    return 'waiting';
+  }
   return withBusiness(money.db, money.context, async (scope) => {
     if (result.status === 'declined') {
       await cancelCheckout(scope, { checkoutId: checkout.id, by }, now);

@@ -638,6 +638,57 @@ describe('money taken for a month no longer owed', () => {
     expect((await held()) - before).toBe(3000);
     await balanced();
   });
+
+  // Intent: HAO-1774 part effect-keys, this slice owns recovering an unwanted plan refund: one whose
+  // answer was lost is held, and the clock reads it back from the provider, never asking twice.
+  it('is given back once when the refund’s answer was lost, found by the clock reading the provider', async () => {
+    const plan = await aPlan(1);
+    const cards = plan.provider.cards;
+    let reachable = false;
+    const provider: FakePaymentProvider = {
+      ...plan.provider,
+      cards: {
+        ...cards,
+        charge: async (request) => {
+          const result = await cards.charge(request);
+          await scoped((scope) => endPlansForErasure(scope, { landlordId: plan.landlordId, by: TEST, now }));
+          return result;
+        },
+        refund: async (request) => {
+          await cards.refund(request);
+          throw new Error('the connection dropped before the refund answered');
+        },
+        findRefund: async (request) => {
+          if (!reachable) throw new Error('the provider could not be reached');
+          return cards.findRefund!(request);
+        },
+      },
+    };
+    const unwanted = () =>
+      scoped((scope) =>
+        scope.tx
+          .select({ state: schema.effectIntents.state, submissions: schema.effectIntents.submissions })
+          .from(schema.effectIntents)
+          .where(
+            and(
+              eq(schema.effectIntents.businessId, scope.businessId),
+              eq(schema.effectIntents.operation, 'refund_unwanted_plan_payment'),
+            ),
+          ),
+      );
+    now = on('2026-11-07');
+    await runLandlordPlanClock({ ...plan.money, provider }, now);
+    expect(await unwanted()).toEqual([{ state: 'submitted_unknown', submissions: 1 }]);
+
+    reachable = true;
+    await runLandlordPlanClock({ ...plan.money, provider }, now);
+    await runLandlordPlanClock({ ...plan.money, provider }, now);
+    expect(await unwanted()).toEqual([{ state: 'confirmed', submissions: 1 }]);
+    expect(plan.provider.cardRefunds()).toEqual([
+      { reference: plan.provider.cardCharges()[1]!.reference, amountPence: 3000 },
+    ]);
+    expect(plan.provider.createCalls().filter((call) => call.kind === 'refund')).toHaveLength(1);
+  });
 });
 
 describe('reminders', () => {

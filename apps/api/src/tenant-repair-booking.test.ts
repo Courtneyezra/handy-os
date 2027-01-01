@@ -1576,7 +1576,9 @@ describe("a plan landlord approving their tenant's repair on the price link", ()
     expect(opened.landlord).toMatchObject({ limitPence: 20_000, withinLimit: true });
   });
 
-  it('charges a retry once when the first press was cut short after its checkout opened', async () => {
+  // The card was charged and the answer lost: the press is held as waiting, and the retry reads that
+  // charge back under its key instead of charging again (HAO-1774 part effect-keys).
+  it('charges once when the first press was cut short after the card was charged, and the retry finds that charge', async () => {
     vi.setSystemTime(NOW);
     const repair = await planned(33);
     const opened = await openedView(repair.token);
@@ -1584,7 +1586,8 @@ describe("a plan landlord approving their tenant's repair on the price link", ()
       ...payments,
       cards: {
         ...payments.cards!,
-        charge: async () => {
+        charge: async (request) => {
+          await payments.cards!.charge(request);
           throw new Error('the connection dropped before the card answered');
         },
       },
@@ -1595,7 +1598,7 @@ describe("a plan landlord approving their tenant's repair on the price link", ()
         { jobId: repair.jobId, versionId: opened.quote!.versionId! },
         new Date(),
       ),
-    ).rejects.toThrow('connection dropped');
+    ).resolves.toBe('waiting');
     expect(await checkoutsOf(repair.jobId)).toHaveLength(1);
 
     expect((await approve(repair.token, opened.quote!.versionId!)).status).toBe(200);

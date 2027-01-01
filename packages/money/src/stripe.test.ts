@@ -505,4 +505,121 @@ describe('Stripe provider (no network)', () => {
       'another job',
     );
   });
+
+  // Intent: HAO-1774 part effect-keys. Recovery of a refund or charge whose answer was lost reads what
+  // Stripe holds under its key and never creates: a refund made only in part is not named (it stays
+  // held), the whole amount is, and every part refused is a refusal.
+  describe('reading what Stripe holds under a key', () => {
+    const split = (made: Array<{ charge: string; amount: number; status: string }>) => {
+      const { provider, sdk, retrieve } = setup();
+      const charges = [
+        { id: 'ch_a', paid: true, currency: 'gbp', amount: 8000, amount_refunded: 0 },
+        { id: 'ch_b', paid: true, currency: 'gbp', amount: 4000, amount_refunded: 0 },
+      ];
+      retrieve.mockImplementation(async (id: string) => ({
+        ...session,
+        payment_intent: { latest_charge: charges[id === 'cs_a' ? 0 : 1] },
+      }));
+      const refunds = made.map(
+        (refund, index) =>
+          ({
+            ...refund,
+            id: `re_${index}`,
+            created: now.getTime() / 1000 + index,
+            metadata: { attempt: 'attempt-read' },
+            failure_reason: refund.status === 'failed' ? 'insufficient_funds' : null,
+          }) as Stripe.Refund,
+      );
+      sdk.refunds.list = vi.fn().mockImplementation(({ charge }: { charge: string }) => ({
+        async *[Symbol.asyncIterator]() {
+          yield* refunds.filter((refund) => refund.charge === charge);
+        },
+      }));
+      const create = vi.fn();
+      sdk.refunds.create = create;
+      return { provider, create };
+    };
+    const asked = {
+      idempotencyKey: 'attempt-read',
+      businessId: request.businessId,
+      jobId: request.jobId,
+      ledgerKey: 'exception-read',
+      amountPence: 10000,
+      currency: 'GBP' as const,
+      paymentReferences: ['cs_a', 'cs_b'],
+    };
+
+    it('names nothing while a split refund is made only in part', async () => {
+      const { provider, create } = split([
+        { charge: 'ch_a', amount: 8000, status: 'succeeded' },
+        { charge: 'ch_b', amount: 2000, status: 'failed' },
+      ]);
+      expect(await provider.findRefund!(asked)).toBeNull();
+      expect(create).not.toHaveBeenCalled();
+    });
+
+    it('names the whole refund once every part is made, at the last part’s time', async () => {
+      const { provider, create } = split([
+        { charge: 'ch_a', amount: 8000, status: 'succeeded' },
+        { charge: 'ch_b', amount: 2000, status: 'succeeded' },
+      ]);
+      expect(await provider.findRefund!(asked)).toEqual({
+        reference: 're_0,re_1',
+        amountPence: 10000,
+        status: 'succeeded',
+        failure: null,
+        succeededAt: new Date(now.getTime() + 1000),
+      });
+      expect(create).not.toHaveBeenCalled();
+    });
+
+    it('names a refusal when every part was refused', async () => {
+      const { provider } = split([{ charge: 'ch_a', amount: 8000, status: 'failed' }]);
+      expect(await provider.findRefund!(asked)).toMatchObject({
+        status: 'failed',
+        amountPence: 10000,
+        failure: 'insufficient_funds',
+      });
+    });
+
+    it('finds a saved card’s charge by what it was for, and never charges', async () => {
+      const { provider, sdk } = setup();
+      const intent = {
+        id: 'pi_saved',
+        status: 'succeeded',
+        created: now.getTime() / 1000,
+        metadata: {
+          businessId: request.businessId,
+          flow: 'saved_card',
+          planId: 'plan-1',
+          chargeId: 'charge-1',
+        },
+        latest_charge: { created: now.getTime() / 1000 },
+      };
+      sdk.paymentIntents.list = vi.fn().mockImplementation(() => ({
+        async *[Symbol.asyncIterator]() {
+          yield intent;
+        },
+      }));
+      const create = vi.fn();
+      sdk.paymentIntents.create = create;
+      const charge = {
+        idempotencyKey: 'plan-charge:charge-1:0:pm_1',
+        businessId: request.businessId,
+        about: { planId: 'plan-1', chargeId: 'charge-1' },
+        amountPence: 3000,
+        currency: 'GBP' as const,
+        card: { customerRef: 'cus_1', methodRef: 'pm_1' },
+        description: 'Handy Services landlord plan',
+      };
+      expect(await provider.cards!.findCharge!(charge)).toMatchObject({
+        status: 'succeeded',
+        reference: 'pi_saved',
+      });
+      expect(
+        await provider.cards!.findCharge!({ ...charge, about: { planId: 'plan-1', chargeId: 'charge-2' } }),
+      ).toBeNull();
+      expect(create).not.toHaveBeenCalled();
+    });
+  });
 });

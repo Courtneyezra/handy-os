@@ -865,7 +865,9 @@ most two test workers. The local fencing seam tests do not establish integrated 
 
 ## Effect keys, overlap and rollback
 
-The effect-key release adds the `effect_intents` table and the code that writes it, and nothing sends under a key yet: the gate's messages stay on the turn reservation and every other effect is sent as before. An older build never reads the table, so running both builds at once, or rolling back, changes no send. The table and its rows stay as they are on a rollback; migrations do not run backwards.
+The effect-key release adds the `effect_intents` table and the code that writes it. The gate's messages stay on the turn reservation. Saved-card charges and refunds send under a key; the release that does so adds the nullable `provider_settled_at` column, which an older build never reads.
+
+An older API or worker ignores the table: it records no intent and sends as it always did. That is safe at the provider, because every Stripe create keeps the idempotency key the older build used (`<business>:<key>`), and a refund keeps its `attempt` metadata and a saved-card charge its `checkoutId` or `chargeId`, which both builds look for before creating. During the overlap an effect sent by both builds reaches the provider under one key and is made once, and the newer build's recovery only reads what the provider holds (`findCharge`, `findRefund`). On a rollback the held rows stay as they are, and the newer build, once back, finds the provider's answer on its next look. No backfill is needed: an effect with no row is recorded when it is next asked, and a refund the provider's webhook tells of that no row holds is recorded from the provider's own word. Migrations do not run backwards.
 
 ## Rollback
 
