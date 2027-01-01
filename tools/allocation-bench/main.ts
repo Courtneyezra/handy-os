@@ -21,8 +21,16 @@ const flag = (name: string): string[] => args.flatMap((a, i) => (a === `--${name
 const file =
   args.find((a, i) => !a.startsWith('--') && !args[i - 1]?.startsWith('--')) ??
   new URL('./scenarios/invented-month.json', import.meta.url).pathname;
-const seeds = Number(flag('seeds')[0] ?? 3);
-const firstSeed = Number(flag('first-seed')[0] ?? 1);
+/** A count or a seed given on the command line: a whole number of at least one, never a blank or a guess. */
+function wholeFlag(name: string, fallback: number): number {
+  const text = flag(name)[0];
+  const value = text === undefined ? fallback : Number(text);
+  if (!Number.isInteger(value) || value < 1)
+    throw new Error(`--${name} must be a whole number of at least 1, not "${text}"`);
+  return value;
+}
+const seeds = wholeFlag('seeds', 3);
+const firstSeed = wholeFlag('first-seed', 1);
 const [roads] = flag('roads');
 const only = flag('only')[0]?.split(',');
 const variants: Variant[] = [

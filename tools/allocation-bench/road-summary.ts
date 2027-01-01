@@ -1,47 +1,35 @@
 /**
- * `tsx tools/allocation-bench/road-summary.ts <out.json> <bench.log>...` reads the lines
- * `pnpm bench:allocation --roads` printed, one log per variant played in a process of its own, and
- * writes the scorecards to `out.json` and a table of the road-times gate (README.md, "Engine step
- * gates") to stdout and to the run's summary on GitHub.
+ * `tsx tools/allocation-bench/road-summary.ts <out.json> --scenarios busy-month,quiet-month --seeds 10 <bench.log>...`
+ * reads the lines `pnpm bench:allocation --roads` printed, one log per variant and part played in a
+ * process of its own, and writes the scorecards to `out.json` and a table of the road-times gate
+ * (README.md, "Engine step gates") to stdout and to the run's summary on GitHub.
  *
- * It fails when `as_built_roads` scored anything other than `as_built` on any seed, or asked the
- * table at all: switched off, the road-times step must play exactly as today's rules. Each variant is
- * played in its own process because a seed's scores can still depend on the seeds played before it in
- * the same process; two processes that play the same seeds in the same order meet the same months.
+ * It fails unless every month named was played on seeds 1 to `--seeds` by every variant compared,
+ * once each, and the lines meet the rest of `gateFailures` (road-gate.ts). Each variant is played in
+ * its own process because a seed's scores can still depend on the seeds played before it in the same
+ * process; two processes that play the same seeds in the same order meet the same months.
  */
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
-import { isDeepStrictEqual } from 'node:util';
+import { gateFailures, readPlayed, SHOWN, type Played } from './road-gate';
 import { scorecard, type Scorecard } from './scorecard';
-import type { Scores } from './score';
 
-interface Played {
-  scenario: string;
-  variant: string;
-  seed: number;
-  scoredOn: string;
-  roadTableAsks: number;
-  scores: Scores;
-}
-
-const [out, ...logs] = process.argv.slice(2);
+const args = process.argv.slice(2);
+const valueOf = (name: string) => {
+  const at = args.indexOf(`--${name}`);
+  return at < 0 ? undefined : args.splice(at, 2)[1];
+};
+const scenarios = valueOf('scenarios')?.split(',').filter(Boolean) ?? [];
+const seeds = Number(valueOf('seeds'));
+const [out, ...logs] = args;
 if (!out || logs.length === 0) {
-  console.error('usage: tsx tools/allocation-bench/road-summary.ts <out.json> <bench.log>...');
+  console.error(
+    'usage: tsx tools/allocation-bench/road-summary.ts <out.json> --scenarios a,b --seeds n <bench.log>...',
+  );
   process.exit(2);
 }
 
-const played: Played[] = logs.flatMap((log) =>
-  readFileSync(log, 'utf8')
-    .split('\n')
-    .filter((line) => line.startsWith('{'))
-    .map((line) => JSON.parse(line) as Partial<Played>)
-    .filter(
-      (line): line is Played =>
-        typeof line.variant === 'string' && typeof line.seed === 'number' && !!line.scores,
-    ),
-);
+const played: Played[] = logs.flatMap((log) => readPlayed(readFileSync(log, 'utf8')));
 
-/** The variants the road-times step is judged on: today's rules, switched off, the packer alone, and the step. */
-const SHOWN = ['as_built', 'as_built_roads', 'full_days', 'road_times'] as const;
 /** The step's own scores, then the counts no step may worsen, then the one it must not raise; lower is better in each. */
 const GATE: ReadonlyArray<{ key: string; read: 'mean' | 'total' }> = [
   { key: 'lateUnannounced', read: 'total' },
@@ -60,41 +48,14 @@ const GATE: ReadonlyArray<{ key: string; read: 'mean' | 'total' }> = [
   { key: 'sameDayTurnedAway', read: 'total' },
 ];
 
-const failures: string[] = [];
+const failures = gateFailures(played, { scenarios, seeds });
 const cards: Scorecard[] = [];
 const lines: string[] = [];
-for (const scenario of [...new Set(played.map((p) => p.scenario))]) {
+for (const scenario of failures.length ? [] : scenarios) {
   const of = (variant: string) =>
     played.filter((p) => p.scenario === scenario && p.variant === variant).sort((a, b) => a.seed - b.seed);
-  for (const p of played.filter((p) => p.scenario === scenario))
-    if (p.scoredOn !== 'road table')
-      failures.push(`${scenario} ${p.variant} seed ${p.seed} was scored on ${p.scoredOn}`);
-
-  const off = of('as_built_roads');
-  const today = of('as_built');
-  if (!off.length || !today.length)
-    failures.push(`${scenario}: as_built and as_built_roads must both be played`);
-  if (off.map((p) => p.seed).join() !== today.map((p) => p.seed).join())
-    failures.push(`${scenario}: as_built and as_built_roads played different seeds`);
-  for (const p of off) {
-    if (p.roadTableAsks !== 0)
-      failures.push(`${scenario} as_built_roads seed ${p.seed} asked the table ${p.roadTableAsks} times`);
-    const same = today.find((t) => t.seed === p.seed);
-    if (same && !isDeepStrictEqual(same.scores, p.scores)) {
-      const keys = Object.keys(p.scores).filter(
-        (key) =>
-          !isDeepStrictEqual(
-            (same.scores as unknown as Record<string, unknown>)[key],
-            (p.scores as unknown as Record<string, unknown>)[key],
-          ),
-      );
-      failures.push(`${scenario} seed ${p.seed}: as_built_roads scored ${keys.join(', ')} unlike as_built`);
-    }
-  }
-
-  const shown = SHOWN.filter((variant) => of(variant).length);
   const card = Object.fromEntries(
-    shown.map((variant) => [
+    SHOWN.map((variant) => [
       variant,
       scorecard(
         scenario,
@@ -105,16 +66,16 @@ for (const scenario of [...new Set(played.map((p) => p.scenario))]) {
   );
   cards.push(...Object.values(card));
   const value = (variant: string, key: string, read: 'mean' | 'total') => card[variant]?.[read][key] ?? null;
-  const seeds = of(shown[0]!).map((p) => p.seed);
   lines.push(
-    `### ${scenario}: seeds ${seeds.join(', ')}, every variant driven on the road table`,
+    `### ${scenario}: seeds 1 to ${seeds}, every variant driven on the road table`,
     '',
-    `Road-table requests: ${shown.map((v) => `${v} ${of(v).reduce((sum, p) => sum + p.roadTableAsks, 0)}`).join(', ')}.`,
+    `Road-table requests: ${SHOWN.map((v) => `${v} ${of(v).reduce((sum, p) => sum + p.roadTableAsks, 0)}`).join(', ')}.`,
+    `Quotes priced on days VROOM placed on road times: ${SHOWN.map((v) => `${v} ${of(v).reduce((sum, p) => sum + p.roadReads, 0)}`).join(', ')}.`,
     '',
-    `| Score | ${shown.join(' | ')} | road_times against full_days |`,
-    `| --- | ${shown.map(() => '---:').join(' | ')} | --- |`,
+    `| Score | ${SHOWN.join(' | ')} | road_times against full_days |`,
+    `| --- | ${SHOWN.map(() => '---:').join(' | ')} | --- |`,
     ...GATE.map(({ key, read }) => {
-      const cells = shown.map((variant) => String(value(variant, key, read) ?? '–'));
+      const cells = SHOWN.map((variant) => String(value(variant, key, read) ?? '–'));
       const step = value('road_times', key, read);
       const packer = value('full_days', key, read);
       const against =
@@ -127,7 +88,11 @@ for (const scenario of [...new Set(played.map((p) => p.scenario))]) {
 
 if (failures.length) lines.push('### Failed', '', ...failures.map((failure) => `- ${failure}`), '');
 else
-  lines.push('as_built_roads scored exactly as as_built on every seed and never asked the road table.', '');
+  lines.push(
+    'Every month was played on every seed by every variant once; as_built_roads scored exactly as as_built ' +
+      'and never asked the road table; road_times priced quotes on days VROOM placed on road times on every seed.',
+    '',
+  );
 const text = lines.join('\n');
 console.log(text);
 if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${text}\n`);

@@ -109,8 +109,10 @@ to the estimate is allowed. `--only a,b` plays only the variants named.
 
 The Road table workflow (`.github/workflows/road-table.yml`) plays both months this way, seeds 1 to
 10 of each variant in two jobs of their own, split the same way for every variant, and
-`road-summary.ts` puts the logs together into one table of the road-times gate and fails if
-`as_built_roads` differs from `as_built` on any seed.
+`road-summary.ts` puts the logs together into one table of the road-times gate (`road-gate.ts`). It
+fails unless every month was played on seeds 1 to 10 by every variant once, `as_built_roads` scored
+exactly as `as_built` and never asked the table, and `road_times` priced quotes on days the sidecar
+placed on road times on every seed.
 
 ## Baseline
 

@@ -161,7 +161,7 @@ jobs:
           retention-days: 30
 
   summary:
-    name: road-times scores, and the switched-off variant equal to as_built
+    name: road-times scores, every seed played, and the switched-off variant equal to as_built
     needs: bench
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
@@ -177,7 +177,12 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           pattern: bench-*
-      - run: pnpm exec tsx tools/allocation-bench/road-summary.ts road-scorecards.json bench-*/bench.log
+      # Every month on seeds 1 to twice a part's seeds, by every variant, once each, or the summary fails.
+      - run: >-
+          pnpm exec tsx tools/allocation-bench/road-summary.ts road-scorecards.json
+          --scenarios busy-month,quiet-month --seeds $(( 2 * SEEDS )) bench-*/bench.log
+        env:
+          SEEDS: ${{ inputs.seeds || '5' }}
       - if: always()
         uses: actions/upload-artifact@v4
         with:
