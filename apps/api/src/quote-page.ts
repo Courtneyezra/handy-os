@@ -315,6 +315,7 @@ import {
   raiseRepairHomeGone,
   recordedServiceOptions,
   namesAnotherGuaranteePeriod,
+  refuseUnderFloorLoneDate,
 } from '@handy-os/quoting';
 import {
   landlordOwnJobOf,
@@ -2090,6 +2091,15 @@ async function startCheckout(
       sameCharge(inProgress.lines as PricedLine[], choice.charged.lines);
     if (!same) throw new CheckoutRefused('payment_in_progress');
   }
+  if (choice.charged.lonePence && choice.places[0]) {
+    const refusal = await refuseUnderFloorLoneDate(
+      scope,
+      choice.version,
+      choice.accepted,
+      choice.places[0].day,
+    );
+    if (refusal) throw refusal;
+  }
   const checkedEconomics = await customerContribution(
     scope,
     choice.version,
@@ -2100,7 +2110,6 @@ async function startCheckout(
       commitment: inProgress?.payUrl && inProgress.expiresAt > now ? inProgress : null,
       // The evening fee goes on to the handyman as a route band does, so the floor counts it as pay.
       routeBandPence: choice.charged.routeBandPence + (choice.charged.eveningPence ?? 0),
-      ...(choice.charged.lonePence ? { strict: true } : {}),
       gift,
       extraLines: optionEconomicsLines(
         choice.options,
@@ -3733,13 +3742,16 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
           charged.lines,
           (await serviceOptionsOffered(scope, version)).map((o) => o.option),
         );
+        if (charged.lonePence && day) {
+          const refusal = await refuseUnderFloorLoneDate(scope, version, accepted, day);
+          if (refusal) throw refusal;
+        }
         const whole = await stepWhole(scope, version, accepted, charged, added, { gift, commitment });
         const totals = await totalsOf(scope, whole.lines, await quotePaymentTerms(scope, version.pricing), {
           version,
           accepted,
           options: added.priced,
           routeBandPence: charged.routeBandPence + (charged.eveningPence ?? 0),
-          ...(charged.lonePence ? { strict: true } : {}),
           gift,
           commitment,
         });
