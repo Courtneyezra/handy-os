@@ -139,6 +139,8 @@ const unknownKind = (type: string) => new Error(`${type} is not in the queue voc
 const RECOVERABLE_DISCARDS = [
   'inbound.message.retry',
   'case.draft_retry',
+  'booking.paid_day_ask',
+  'booking.paid_day_fallback',
 ] as const satisfies readonly QueueJobType[];
 
 /** Added to a discarded job's error as its dead handler commits, so it runs once. */
