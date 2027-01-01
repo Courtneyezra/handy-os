@@ -2153,8 +2153,9 @@ export const EVENT_REGISTRY = {
     }),
   },
   /**
-   * The customer accepted extra work, so this invoice now carries the accepted quote. The balance
-   * is the new outstanding amount. One invoice row; this is not a second invoice.
+   * The invoice now charges more: the customer accepted extra work, so it carries the accepted quote;
+   * a fee was added; or a person added a line of work the customer agreed to (the actor is that
+   * person). The balance is the new outstanding amount. One invoice row; this is not a second invoice.
    */
   'invoice.extended': {
     subject: 'invoices',

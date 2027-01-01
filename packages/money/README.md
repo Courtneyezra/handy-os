@@ -542,8 +542,8 @@ invoice collection and its stricter opt-out rules are owned by
 
 ## Staff fixes
 
-Three changes a staff member decides for a job the ordinary path cannot finish: no handyman closed it
-in the app, or its balance came over from the old app. Each takes the person as its actor (a
+Four changes a staff member decides for a job the ordinary path cannot finish: no handyman closed it
+in the app, the customer agreed a charge outside a quote, or its balance came over from the old app. Each takes the person as its actor (a
 `party:` actor, never a system one), and the operator program's money commands are their one caller
 ([docs/deploy.md](../../docs/deploy.md#money-fixes)). Proved by `src/staff-fixes.test.ts`.
 
@@ -559,6 +559,14 @@ in the app, or its balance came over from the old app. Each takes the person as 
   nothing, since an invoice reaches the ledger only as it is paid, and leaves the accepted quote and
   the handyman's agreed pay as they were. Refused once the balance is presented, for the last line,
   and where the new total would be less than what was paid; a total equal to it marks the invoice paid.
+- **A line added.** `addInvoiceLine` adds one line of work the customer agreed to (a second visit,
+  say) to a job's live invoice before the balance is presented: labour or materials in one of
+  `WORK_LINE_CATEGORIES`, never a fee, at the highest VAT rate the invoice already charges. Totals,
+  VAT and the scheme flag are worked again, an invoice paid in full opens again, and it is recorded
+  as `invoice.extended` under the person. Like a removal it posts nothing and leaves the accepted
+  quote and the handyman's agreed pay as they were; refused once the balance is presented. An
+  extra-work quote accepted later (`extendInvoice`) prices the invoice again from that quote and
+  keeps only its fees, so it does not carry a line added here.
 - **A carried-over balance voided.** `voidOpeningInvoice` voids an unpaid opening invoice (one the
   cutover import made) and reverses its opening entry, `debit owner_equity / credit
 accounts_receivable`, in the same transaction, so it leaves the operator's list and its reminders

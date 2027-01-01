@@ -9,7 +9,8 @@ each with the test or journey that proves it.
 `src/operator.ts` is built into the image as `dist/operator.js`: the one-off commands a deployed
 business needs that no screen does (the first owner and operator, the settings with no screen, the
 VAT registration, retiring a sender, the cutover's read-only attribution preflight, and the money
-fixes a staff member decides on a job no handyman closed in the app). How to run
+fixes a staff member decides on a job no handyman closed in the app or a charge agreed outside a
+quote). How to run
 it, and the settings it writes, are in [docs/deploy.md](../../docs/deploy.md#the-operator-program).
 
 | Rule                                                                                                                                                                                             | Where                                                                                | Proved by                                                    |
@@ -26,6 +27,7 @@ it, and the settings it writes, are in [docs/deploy.md](../../docs/deploy.md#the
 | A refund the payment provider does not confirm is not posted: its card stays on Ben's list and the command exits 1                                                                               | `src/operator-commands.ts` `jobRefund`, `jobCancel`                                  | `src/operator-money.test.ts` "job-refund"                    |
 | A confirmed refund names what its preview showed as refunded before, so a rerun of one that went through is refused                                                                              | `src/operator-commands.ts` `parseOperatorArgs`, `jobRefund`                          | `src/operator-money.test.ts` "job-refund"                    |
 | A confirmed line removal names the total its preview showed, so a rerun of one that went through takes nothing else off                                                                          | `src/operator-commands.ts` `parseOperatorArgs`, `invoiceLineRemove`                  | `src/operator-money.test.ts` "invoice-line-remove"           |
+| A confirmed line addition names the total its preview showed, so a rerun of one that went through adds nothing                                                                                   | `src/operator-commands.ts` `parseOperatorArgs`, `invoiceLineAdd`                     | `src/operator-money.test.ts` "invoice-line-add"              |
 | A balance run again once presented hands its invoice to the gate again, which sends only what never went                                                                                         | `src/operator-commands.ts` `balancePresent`                                          | `src/operator-money.test.ts` "balance-present"               |
 | A carried-over balance is voided only once the provider has withdrawn its pay link, and a void its rules refuse is refused before the link is touched; one the customer paid first is not voided | `src/operator-commands.ts` `invoiceVoid`                                             | `src/operator-money.test.ts` "invoice-void"                  |
 | The program is in the bundle and refuses to run with no arguments                                                                                                                                | `tools/bundle-server.mjs`                                                            | `tools/bundle-server.test.ts`                                |

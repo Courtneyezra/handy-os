@@ -15,6 +15,7 @@
  *   offline-job            a job taken outside the app, booked for a handyman with no quote
  *   balance-present        present a job's balance on a staff member's word that the work is done
  *   invoice-line-remove    take one line off a job's invoice before its balance is presented
+ *   invoice-line-add       add one line of work to a job's invoice before its balance is presented
  *   job-refund             refund money a job received, through the payment provider and the ledger
  *   job-cancel             the desk's cancel: the job off, its day freed, both told, its money refunded
  *   invoice-void           void an unpaid balance carried over from the old app
@@ -33,7 +34,7 @@
  * change goes through the service that owns it, with its event.
  *
  * Whoever runs this is not signed in, so every change is recorded as `system:operator-tool`, never as
- * a person. The five money commands are the exception: each carries out a named staff member's
+ * a person. The money commands are the exception: each carries out a named staff member's
  * decision (`--by`), who must be able to make it on the desk (`approvals.decide`), and is recorded
  * under that person, through the same services the desk uses. Those that ask the payment provider or
  * send a message preview by reading, or by a rehearsal that takes the provider's answer as given,
@@ -51,6 +52,7 @@ import {
   quotePagePath,
   refundAssignee,
   type RefundReason,
+  LINE_KINDS,
   HANDYMAN_SKILLS,
   HandymanDetails,
   SENDER_CHANNELS,
@@ -62,6 +64,8 @@ import {
   joinPath,
   systemActor,
   type DiarySlot,
+  type LineCategory,
+  type LineKind,
   type ProductionConfig,
   type Role,
   type SenderChannel,
@@ -92,6 +96,8 @@ import {
   LEGAL_ENTITY_MAX_LENGTH,
   MoneyRuleError,
   MoneySettingError,
+  WORK_LINE_CATEGORIES,
+  addInvoiceLine,
   assertRefundable,
   balanceInvoice,
   balanceToPresent,
@@ -225,6 +231,12 @@ provider nothing and sends nothing.
       Take line n (as its preview lists them) off the job's invoice before its balance is presented.
       --amount is what that line charges, as a check that it is the line meant. The confirmed run
       names the total the preview printed, so running it again takes nothing else off.
+  invoice-line-add --job <job id> --category <category> --kind <labour|materials> --amount <pounds>
+      --by <party id> [--confirm --total-before <pounds>]
+      Add a line of work the customer agreed to (a second visit, say) to the job's invoice before its
+      balance is presented, at the invoice's own VAT rate. Nothing is sent: the customer sees it on
+      the balance invoice. The confirmed run names the total the preview printed, so running it again
+      adds nothing. The categories: ${WORK_LINE_CATEGORIES.join(', ')}
   job-refund --job <job id> --amount <pounds> --reason <${REFUND_REASONS.join('|')}> --by <party id>
       [--confirm --refunded-before <pounds>]
       Give back money the job received: the payment provider is asked, and only what it confirms is
@@ -292,6 +304,17 @@ export type OperatorRequest = { businessId: string } & (
       confirm: boolean;
     }
   | {
+      command: 'invoice-line-add';
+      jobId: string;
+      category: LineCategory;
+      kind: Exclude<LineKind, 'fee'>;
+      amountPence: number;
+      /** The invoice's total as the preview showed it: a confirmed run must match it. */
+      totalBeforePence: number | null;
+      by: string;
+      confirm: boolean;
+    }
+  | {
       command: 'job-refund';
       jobId: string;
       amountPence: number;
@@ -335,6 +358,10 @@ const OPTIONS = {
   'balance-present': { values: ['--job', '--by'], switches: ['--confirm'] },
   'invoice-line-remove': {
     values: ['--job', '--line', '--amount', '--total-before', '--by'],
+    switches: ['--confirm'],
+  },
+  'invoice-line-add': {
+    values: ['--job', '--category', '--kind', '--amount', '--total-before', '--by'],
     switches: ['--confirm'],
   },
   'job-refund': {
@@ -575,6 +602,31 @@ export function parseOperatorArgs(args: readonly string[]): OperatorRequest {
         businessId,
         jobId: id('--job'),
         line,
+        amountPence: pounds('--amount'),
+        totalBeforePence: given.has('--total-before') ? pounds('--total-before') : null,
+        by: id('--by'),
+        confirm,
+      };
+    }
+    case 'invoice-line-add': {
+      // A rerun of an addition that went through would add the line again: the confirmed run names
+      // the total the preview showed, which an addition that went through changed.
+      if (confirm && !given.has('--total-before'))
+        throw new OperatorRefusal(
+          'invoice-line-add --confirm needs --total-before: the invoice total its preview printed',
+        );
+      const category = need('--category');
+      if (!(WORK_LINE_CATEGORIES as readonly string[]).includes(category))
+        throw new OperatorRefusal(`--category must be one of ${WORK_LINE_CATEGORIES.join(', ')}`);
+      const kind = need('--kind');
+      if (kind === 'fee' || !(LINE_KINDS as readonly string[]).includes(kind))
+        throw new OperatorRefusal('--kind must be labour or materials');
+      return {
+        command: 'invoice-line-add',
+        businessId,
+        jobId: id('--job'),
+        category: category as LineCategory,
+        kind: kind as Exclude<LineKind, 'fee'>,
         amountPence: pounds('--amount'),
         totalBeforePence: given.has('--total-before') ? pounds('--total-before') : null,
         by: id('--by'),
@@ -1543,11 +1595,16 @@ function live<K extends 'payments' | 'notices' | 'invoicePdf'>(
   return deps as Required<Pick<OperatorDeps, K>>;
 }
 
-function sayInvoice(view: BalanceInvoiceView, say: (line: string) => void, marked?: number): void {
+/** The invoice's lines, with the one `marked` signed: `-` as it comes off, `+` as it goes on. */
+function sayInvoice(
+  view: BalanceInvoiceView,
+  say: (line: string) => void,
+  marked?: { index: number; sign: '-' | '+' },
+): void {
   say(`  invoice ${view.number}, ${view.status}:`);
   view.lines.forEach((line, i) =>
     say(
-      `   ${i === marked ? '-' : ' '}${i + 1}. ${line.category}, ${line.kind}: ${formatPounds(line.grossPence)}`,
+      `   ${i === marked?.index ? marked.sign : ' '}${i + 1}. ${line.category}, ${line.kind}: ${formatPounds(line.grossPence)}`,
     ),
   );
   say(
@@ -1635,7 +1692,7 @@ async function invoiceLineRemove(
   const invoiceId = await liveInvoiceId(scope, request.jobId);
   if (!invoiceId) throw new OperatorRefusal('this job has no invoice');
   const before = await balanceInvoice(scope, invoiceId);
-  sayInvoice(before, say, request.line - 1);
+  sayInvoice(before, say, { index: request.line - 1, sign: '-' });
   if (request.totalBeforePence !== null && request.totalBeforePence !== before.totalGrossPence)
     throw new OperatorRefusal(
       `the invoice totals ${formatPounds(before.totalGrossPence)}, not ${formatPounds(request.totalBeforePence)}: run the preview again`,
@@ -1651,6 +1708,39 @@ async function invoiceLineRemove(
   }).catch(moneyRefused);
   say(`  line ${request.line} comes off, by ${by.name}'s decision; then:`);
   sayInvoice(await balanceInvoice(scope, invoiceId), say);
+  return true;
+}
+
+async function invoiceLineAdd(
+  scope: BusinessScope,
+  request: Extract<OperatorRequest, { command: 'invoice-line-add' }>,
+  say: (line: string) => void,
+  now: Date,
+): Promise<boolean> {
+  const by = await deciding(scope, request.by);
+  say(await jobHeading(scope, request.jobId));
+  const invoiceId = await liveInvoiceId(scope, request.jobId);
+  if (!invoiceId) throw new OperatorRefusal('this job has no invoice');
+  const before = await balanceInvoice(scope, invoiceId);
+  sayInvoice(before, say);
+  if (request.totalBeforePence !== null && request.totalBeforePence !== before.totalGrossPence)
+    throw new OperatorRefusal(
+      `the invoice totals ${formatPounds(before.totalGrossPence)}, not ${formatPounds(request.totalBeforePence)}: run the preview again`,
+    );
+  if (!request.confirm)
+    say(`  to make it, add --confirm --total-before ${(before.totalGrossPence / 100).toFixed(2)}`);
+  await addInvoiceLine(scope, {
+    jobId: request.jobId,
+    category: request.category,
+    kind: request.kind,
+    grossPence: request.amountPence,
+    by: partyActor(by.principal.partyId),
+    at: now,
+  }).catch(moneyRefused);
+  say(`  a line of ${formatPounds(request.amountPence)} goes on, by ${by.name}'s decision; then:`);
+  const after = await balanceInvoice(scope, invoiceId);
+  sayInvoice(after, say, { index: after.lines.length - 1, sign: '+' });
+  say('  nothing is sent: the customer sees it on the balance invoice');
   return true;
 }
 
@@ -2020,6 +2110,8 @@ export async function runOperator(
       return change(db, request, say, (scope) =>
         invoiceLineRemove(scope, request, say, deps.now ?? new Date()),
       );
+    case 'invoice-line-add':
+      return change(db, request, say, (scope) => invoiceLineAdd(scope, request, say, deps.now ?? new Date()));
     case 'job-refund':
       return jobRefund(db, request, deps, say);
     case 'job-cancel':

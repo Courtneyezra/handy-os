@@ -5,8 +5,8 @@
  *
  * Intent: docs/deploy.md, "The operator program": staff put right, on production, the unpaid jobs the
  * founder approved (balances sent though no handyman confirmed the work finished, a line of work not
- * done taken off, a deposit refunded, jobs cancelled and carried-over balances voided) without a
- * signed-in desk session or a hand-built script.
+ * done taken off, a £25 extra for a second visit added, a deposit refunded, jobs cancelled and
+ * carried-over balances voided) without a signed-in desk session or a hand-built script.
  */
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -167,6 +167,55 @@ describe('the money commands’ arguments', () => {
       ['invoice-line-remove', '--job', job, '--line', '3', '--amount', '93', '--by', by, '--confirm'],
       /needs --total-before/,
     ],
+    [
+      [
+        'invoice-line-add',
+        '--job',
+        job,
+        '--category',
+        'general_repairs',
+        '--kind',
+        'fee',
+        '--amount',
+        '25',
+        '--by',
+        by,
+      ],
+      /--kind must be labour or materials/,
+    ],
+    [
+      [
+        'invoice-line-add',
+        '--job',
+        job,
+        '--category',
+        'evening_fee',
+        '--kind',
+        'labour',
+        '--amount',
+        '25',
+        '--by',
+        by,
+      ],
+      /--category must be one of/,
+    ],
+    [
+      [
+        'invoice-line-add',
+        '--job',
+        job,
+        '--category',
+        'general_repairs',
+        '--kind',
+        'labour',
+        '--amount',
+        '25',
+        '--by',
+        by,
+        '--confirm',
+      ],
+      /needs --total-before/,
+    ],
   ])('refuses %j', (args, message) => {
     expect(() => parseOperatorArgs([args[0]!, '--business', job, ...args.slice(1)])).toThrow(message);
   });
@@ -296,6 +345,42 @@ describe('invoice-line-remove', () => {
 
     await expect(operate(confirmed)).rejects.toThrow(/the invoice totals £65.00, not £115.00/);
     expect((await first((scope) => balanceInvoice(scope, job.invoiceId))).totalGrossPence).toBe(6500);
+  });
+});
+
+describe('invoice-line-add', () => {
+  it('previews, then adds the agreed line, and a rerun adds nothing', async () => {
+    const job = await depositPaid();
+    const args = [
+      'invoice-line-add',
+      ...business,
+      '--job',
+      job.jobId,
+      '--category',
+      'general_repairs',
+      '--kind',
+      'labour',
+      '--amount',
+      '25',
+      '--by',
+      admin(),
+    ];
+    const previewed = await preview(args);
+    expect(previewed.text).toContain('add --confirm --total-before 101.00');
+    expect(previewed.text).toContain('+3. general_repairs, labour: £25.00');
+    expect((await first((scope) => balanceInvoice(scope, job.invoiceId))).totalGrossPence).toBe(10_100);
+
+    const confirmed = [...args, '--confirm', '--total-before', '101.00'];
+    const { deps, outside } = liveDeps();
+    expect((await operate(confirmed, deps)).code).toBe(0);
+    const view = await first((scope) => balanceInvoice(scope, job.invoiceId));
+    expect(view.totalGrossPence).toBe(12_600);
+    expect(view.balancePence).toBe(12_600 - job.deposit);
+    expect(await eventsOf(job.invoiceId, 'invoice.extended')).toEqual([{ actor: partyActor(admin()) }]);
+    expect(outside()).toEqual({ provider: [], messages: 0 });
+
+    await expect(operate(confirmed)).rejects.toThrow(/the invoice totals £126.00, not £101.00/);
+    expect((await first((scope) => balanceInvoice(scope, job.invoiceId))).totalGrossPence).toBe(12_600);
   });
 });
 

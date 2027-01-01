@@ -2,10 +2,13 @@ import { jobPostcodeOf } from '@handy-os/desk';
 import { randomUUID } from 'node:crypto';
 import {
   DATE_CHANGE_FEE_PENCE,
+  LINE_CATEGORIES,
   PAYMENT_OPTIONS,
   PricedLine,
   isUuid,
   type Actor,
+  type LineCategory,
+  type LineKind,
   type PaymentKind,
   type PaymentOption,
 } from '@handy-os/contracts';
@@ -667,6 +670,117 @@ export async function removeInvoiceLine(
   return {
     invoiceId: invoice.id,
     removed,
+    totalGrossPence: totals.grossPence,
+    vatPence: totals.vatPence,
+    outstandingPence,
+  };
+}
+
+/** The categories of a fee: each is added, and read back, by its own rule, never by a person's hand. */
+const FEE_CATEGORIES: ReadonlySet<LineCategory> = new Set([
+  'reschedule_fee',
+  'fast_track_fee',
+  'fixed_price_cover_fee',
+  'evening_fee',
+  'window_refund',
+]);
+
+/** The categories of work, which a line a person adds may name. */
+export const WORK_LINE_CATEGORIES: readonly LineCategory[] = LINE_CATEGORIES.filter(
+  (category) => !FEE_CATEGORIES.has(category),
+);
+
+export interface AddInvoiceLine {
+  jobId: string;
+  category: LineCategory;
+  kind: LineKind;
+  /** What the line charges, VAT included. */
+  grossPence: number;
+  by: Actor;
+  at: Date;
+}
+
+export interface AddedInvoiceLine {
+  invoiceId: string;
+  added: PricedLine;
+  totalGrossPence: number;
+  vatPence: number;
+  outstandingPence: number;
+}
+
+/**
+ * A person adds one line of work to a job's invoice before its balance is presented: a charge the
+ * customer agreed to outside a quote, such as a second visit. It is sold at the highest VAT rate the
+ * invoice already charges, as more of the same work. The total, the VAT and the scheme flag are
+ * worked again, and an invoice paid in full opens again for what is now owed. Nothing is posted: an
+ * invoice reaches the ledger only as its payments do. The accepted quote and the handyman's agreed pay
+ * stay as they were. Refused once the balance is presented, since the customer holds a pay link for
+ * the old amount, and for a fee, which only its own rule adds.
+ */
+export async function addInvoiceLine(scope: BusinessScope, input: AddInvoiceLine): Promise<AddedInvoiceLine> {
+  if (!isUuid(input.jobId)) throw new NotFoundError('job', String(input.jobId));
+  // A fee line prints as the fee its category names, or as a late date change (invoice-pdf.ts).
+  if (input.kind === 'fee' || FEE_CATEGORIES.has(input.category))
+    throw new MoneyRuleError('a line added by hand is labour or materials for the work, never a fee');
+  const grossPence = pence(input.grossPence, 'the line');
+  if (grossPence < 1) throw new MoneyRuleError('a line added charges something');
+  const [invoice] = await scope.tx
+    .select()
+    .from(invoices)
+    .where(
+      and(
+        eq(invoices.businessId, scope.businessId),
+        eq(invoices.jobId, input.jobId),
+        ne(invoices.status, 'void'),
+      ),
+    )
+    .for('update');
+  if (!invoice) throw new NotFoundError('invoice for job', input.jobId);
+  if (invoice.balancePresentedAt)
+    throw new MoneyRuleError('the balance is presented already, with a pay link for the old amount');
+  const top = invoice.lines.reduce((a, b) => (b.vatRateBps > a.vatRateBps ? b : a), invoice.lines[0]!);
+  const added: PricedLine = {
+    category: input.category,
+    kind: input.kind,
+    grossPence,
+    vatRate: top.vatRate,
+    vatRateBps: top.vatRateBps,
+  };
+  const lines = [...invoice.lines, added];
+  const totals = lineTotals(lines, await loadVatAccounting(scope));
+  const outstandingPence = totals.grossPence - (await paidSoFar(scope, invoice.id));
+  const cisInScope = jobWithinCis(lines);
+  await scope.tx
+    .update(invoices)
+    .set({
+      lines,
+      totalGrossPence: totals.grossPence,
+      vatPence: totals.vatPence,
+      cisInScope,
+      ...(invoice.status === 'paid' ? { status: 'open' as const } : {}),
+    })
+    .where(and(eq(invoices.businessId, scope.businessId), eq(invoices.id, invoice.id)));
+  // The same line added to the same lines is the same change; another one has another key.
+  const change = `${invoice.id}:${invoice.lines.length}:${added.category}:${added.kind}:${grossPence}`;
+  await appendEvent(scope, {
+    type: 'invoice.extended',
+    actor: input.by,
+    subjectId: invoice.id,
+    payload: {
+      jobId: input.jobId,
+      totalGrossPence: totals.grossPence,
+      vatPence: totals.vatPence,
+      balancePence: outstandingPence,
+      cisInScope,
+    },
+    idempotencyKey: `invoice.extended:line_added:${change}`,
+    occurredAt: input.at,
+    jobId: input.jobId,
+    partyId: invoice.customerPartyId,
+  });
+  return {
+    invoiceId: invoice.id,
+    added,
     totalGrossPence: totals.grossPence,
     vatPence: totals.vatPence,
     outstandingPence,
