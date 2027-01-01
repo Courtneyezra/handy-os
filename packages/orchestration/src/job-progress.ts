@@ -47,7 +47,7 @@ import {
 import { raiseBelowPaid, resolveException, transitionJobStage } from '@handy-os/desk';
 import { completionGate, formatPence } from '@handy-os/domain';
 import { can, loadPrincipal, PermissionDeniedError } from '@handy-os/identity';
-import { extendInvoice, invoiceBalance, invoiceBeyondQuotePence } from '@handy-os/money';
+import { extendInvoice, invoiceAgainstQuotePence, invoiceBalance, type QuotedLine } from '@handy-os/money';
 import {
   acceptOfferedWithin,
   approveOrEditQuote,
@@ -826,11 +826,11 @@ async function offerOf(
     videoId: row.videoId ?? null,
     otherWorkChanged: kept.some((line) => before.get(line.lineKey)?.minutes !== line.minutes),
     version: offered,
-    // All in: the invoice keeps its fee lines (the evening fee, a window credit, a late fee) and any line staff added outside the quote, which the quote's own total does not carry; the paid page's balance reads the same sum.
+    // All in: the invoice keeps its fee lines (the evening fee, a window credit, a late fee) and any line staff added outside the quote, which the quote's own total does not carry, and keeps off a line staff took off, which it does; the paid page's balance reads the same sum.
     totalPence:
       offered.totalPence -
       (await endedWindowPence(scope, jobId, offered)) +
-      (await invoiceBeyondQuotePence(scope, jobId)),
+      (await invoiceAgainstQuotePence(scope, jobId, quotedLinesOf(offered))),
     later: place?.kind === 'later' ? { day: place.day, slot: place.slot } : null,
     noDay: place === null,
   };
@@ -921,6 +921,19 @@ export interface PaidJobMoney {
   extended: QuoteVersionView | null;
 }
 
+/** A version's lines the customer has not declined, as money prices them. */
+const quotedLinesOf = (version: QuoteVersionView): QuotedLine[] =>
+  version.lines
+    .filter((line) => line.status !== 'declined')
+    .map((line) => ({
+      category: line.category,
+      labourPence: line.labourPence,
+      materialsPence: line.materialsPence,
+      adjustmentPence: line.adjustmentPence,
+      vatRateBps: line.vatRateBps,
+      option: serviceOptionOfLine(line) ?? undefined,
+    }));
+
 /** What a version still counts for a paid arrival window the customer has since given up for an evening. */
 async function endedWindowPence(
   scope: BusinessScope,
@@ -946,7 +959,8 @@ async function endedWindowPence(
 /**
  * A paid job's money as the customer's quote page and the desk both state it: what her invoice comes
  * to, what she has paid against it and what is left. Once she has accepted extra work it is the job's
- * approved version, with the fees and staff-added lines already on the invoice, less what she has paid.
+ * approved version, with the fees and staff-added lines already on the invoice and without the lines
+ * staff took off it, less what she has paid.
  */
 export async function paidJobMoney(
   scope: BusinessScope,
@@ -957,7 +971,9 @@ export async function paidJobMoney(
   // A window a move into an evening ended is off the invoice, so a version still carrying it at its sold price is short of it.
   const endedWindow = extended ? await endedWindowPence(scope, input.jobId, extended) : 0;
   const totalPence = extended
-    ? extended.totalPence - endedWindow + (await invoiceBeyondQuotePence(scope, input.jobId))
+    ? extended.totalPence -
+      endedWindow +
+      (await invoiceAgainstQuotePence(scope, input.jobId, quotedLinesOf(extended)))
     : invoice.totalGrossPence;
   return {
     totalPence,
@@ -1452,16 +1468,7 @@ export async function acceptExtraWork(
     );
     await extendInvoice(scope, {
       jobId: input.jobId,
-      lines: offered.lines
-        .filter((line) => line.status !== 'declined')
-        .map((line) => ({
-          category: line.category,
-          labourPence: line.labourPence,
-          materialsPence: line.materialsPence,
-          adjustmentPence: line.adjustmentPence,
-          vatRateBps: line.vatRateBps,
-          option: serviceOptionOfLine(line) ?? undefined,
-        })),
+      lines: quotedLinesOf(offered),
       totalPence: offered.totalPence,
       by: actor,
       extraWorkId: open.id,

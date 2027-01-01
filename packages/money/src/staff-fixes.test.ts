@@ -26,7 +26,7 @@ import { InvalidLinesError, MoneyRuleError, TotalBelowPaidError } from './errors
 import {
   addInvoiceLine,
   extendInvoice,
-  invoiceBeyondQuotePence,
+  invoiceAgainstQuotePence,
   issueInvoice,
   removeInvoiceLine,
 } from './invoices';
@@ -64,6 +64,30 @@ const WITH_POLE = [
   pricedLine('general_repairs', 'materials', 1500),
   pricedLine('curtain_blind_fitting', 'labour', 9300),
 ];
+
+/** The job's quote with a shelf the handyman found on site, which the customer accepted: £198. */
+const WITH_SHELF: QuotedLine[] = [
+  {
+    category: 'general_fixing',
+    labourPence: 5000,
+    materialsPence: 1500,
+    adjustmentPence: 0,
+    vatRateBps: 2000,
+  },
+  { category: 'curtain_blinds', labourPence: 9300, materialsPence: 0, adjustmentPence: 0, vatRateBps: 2000 },
+  { category: 'shelving', labourPence: 4000, materialsPence: 0, adjustmentPence: 0, vatRateBps: 2000 },
+];
+
+const acceptExtraWork = (jobId: string, lines = WITH_SHELF) =>
+  first((scope) =>
+    extendInvoice(scope, {
+      jobId,
+      lines,
+      totalPence: lines.reduce((sum, line) => sum + line.labourPence + line.materialsPence, 0),
+      by: TEST,
+      extraWorkId: randomUUID(),
+    }),
+  );
 
 /** A job invoiced and its deposit paid; nobody has confirmed the work finished. */
 async function depositPaid(scope: BusinessScope, lines = WITH_POLE) {
@@ -217,6 +241,64 @@ describe('taking a line off an invoice', () => {
       ),
     ).rejects.toThrow(MoneyRuleError);
   });
+
+  // Intent: a line staff took off is work not done; accepting extra work later must not charge it again.
+  it('keeps the pole off when the customer later accepts extra work on a quote that still holds it', async () => {
+    const job = await first((scope) => depositPaid(scope));
+    await first((scope) =>
+      removeInvoiceLine(scope, { jobId: job.jobId, index: 2, grossPence: 9300, by: admin(), at }),
+    );
+    const extended = await acceptExtraWork(job.jobId);
+    expect(extended?.totalGrossPence).toBe(19_800 - 9300);
+    await first(async (scope) => {
+      const view = await balanceInvoice(scope, job.invoiceId);
+      expect(view.lines.map((line) => [line.category, line.grossPence])).toEqual([
+        ['general_repairs', 5000],
+        ['general_repairs', 1500],
+        ['general_repairs', 4000],
+      ]);
+      // What the customer's page and the desk take off the quote's total, as the invoice charges it.
+      expect(await invoiceAgainstQuotePence(scope, job.jobId, WITH_SHELF)).toBe(-9300);
+    });
+  });
+
+  it('takes nothing more off when the extra work drops the pole itself', async () => {
+    const job = await first((scope) => depositPaid(scope));
+    await first((scope) =>
+      removeInvoiceLine(scope, { jobId: job.jobId, index: 2, grossPence: 9300, by: admin(), at }),
+    );
+    const withoutPole = WITH_SHELF.filter((line) => line.category !== 'curtain_blinds');
+    expect((await acceptExtraWork(job.jobId, withoutPole))?.totalGrossPence).toBe(10_500);
+  });
+
+  it('does not read a line staff added and took off again as a line of the quote', async () => {
+    const job = await first((scope) => depositPaid(scope));
+    await first((scope) =>
+      addInvoiceLine(scope, {
+        jobId: job.jobId,
+        category: 'general_repairs',
+        kind: 'labour',
+        grossPence: 2500,
+        by: admin(),
+        at,
+      }),
+    );
+    await first((scope) =>
+      removeInvoiceLine(scope, { jobId: job.jobId, index: 3, grossPence: 2500, by: admin(), at }),
+    );
+    // The shelf is general repairs labour too, and nearer £25 than the repair's £50 labour.
+    expect((await acceptExtraWork(job.jobId))?.totalGrossPence).toBe(19_800);
+  });
+
+  it('refuses, changing nothing, extra work that would leave no line of the quote once the pole is off', async () => {
+    const job = await first((scope) => depositPaid(scope));
+    await first((scope) =>
+      removeInvoiceLine(scope, { jobId: job.jobId, index: 2, grossPence: 9300, by: admin(), at }),
+    );
+    const onlyPole = WITH_SHELF.filter((line) => line.category === 'curtain_blinds');
+    await expect(acceptExtraWork(job.jobId, onlyPole)).rejects.toThrow(InvalidLinesError);
+    expect((await first((scope) => balanceInvoice(scope, job.invoiceId))).totalGrossPence).toBe(6500);
+  });
 });
 
 describe('adding a line to an invoice', () => {
@@ -243,39 +325,13 @@ describe('adding a line to an invoice', () => {
   it('keeps the added line when the customer later accepts extra work', async () => {
     const job = await first((scope) => depositPaid(scope));
     await first((scope) => addInvoiceLine(scope, { jobId: job.jobId, ...secondVisit, by: admin(), at }));
-    // The job's quote with a shelf the handyman found on site, which the customer accepted: £198.
-    const accepted: QuotedLine[] = [
-      {
-        category: 'general_fixing',
-        labourPence: 5000,
-        materialsPence: 1500,
-        adjustmentPence: 0,
-        vatRateBps: 2000,
-      },
-      {
-        category: 'curtain_blinds',
-        labourPence: 9300,
-        materialsPence: 0,
-        adjustmentPence: 0,
-        vatRateBps: 2000,
-      },
-      { category: 'shelving', labourPence: 4000, materialsPence: 0, adjustmentPence: 0, vatRateBps: 2000 },
-    ];
-    const extended = await first((scope) =>
-      extendInvoice(scope, {
-        jobId: job.jobId,
-        lines: accepted,
-        totalPence: 19_800,
-        by: TEST,
-        extraWorkId: randomUUID(),
-      }),
-    );
+    const extended = await acceptExtraWork(job.jobId);
     expect(extended?.totalGrossPence).toBe(19_800 + 2500);
     await first(async (scope) => {
       const view = await balanceInvoice(scope, job.invoiceId);
       expect(view.lines.at(-1)).toMatchObject(pricedLine('general_repairs', 'labour', 2500));
       // What the customer's page and the desk add to the quote's total, as the invoice charges it.
-      expect(await invoiceBeyondQuotePence(scope, job.jobId)).toBe(2500);
+      expect(await invoiceAgainstQuotePence(scope, job.jobId, WITH_SHELF)).toBe(2500);
     });
   });
 

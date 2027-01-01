@@ -2208,16 +2208,20 @@ export const EVENT_REGISTRY = {
   },
   /**
    * A person took one line off the invoice before its balance was presented: work sold and not done.
-   * The line as it was charged, then the invoice's new total, VAT and outstanding balance.
+   * The line as it was charged, then the invoice's new total, VAT and outstanding balance. Accepted
+   * extra work reads these to keep the line off when it prices the invoice again from the quote.
+   * Version 2 added `outsideQuote`, set when the line was one staff had added outside the quote; a
+   * version 1 event does not say, and is read as a line of the quote.
    */
   'invoice.line_removed': {
     subject: 'invoices',
-    version: 1,
+    version: 2,
     payload: z.strictObject({
       jobId: id,
       category: z.enum(LINE_CATEGORIES),
       kind: z.enum(LINE_KINDS),
       grossPence: Pence,
+      outsideQuote: z.literal(true).optional(),
       totalGrossPence: Pence,
       vatPence: Pence,
       balancePence: Pence,

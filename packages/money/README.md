@@ -562,6 +562,12 @@ in the app, the customer agreed a charge outside a quote, or its balance came ov
   nothing, since an invoice reaches the ledger only as it is paid, and leaves the accepted quote and
   the handyman's agreed pay as they were. Refused once the balance is presented, for the last line,
   and where the new total would be less than what was paid; a total equal to it marks the invoice paid.
+  `invoice.line_removed` records the line as it was charged, marked `outsideQuote` when it was one
+  staff had added. An extra-work quote accepted later (`extendInvoice`) leaves a line of the quote
+  that staff took off off the invoice (`chargedAgainstInvoice`): with no name shared between a quote's
+  line and the invoice's, it is found again by its category and kind, and taken off only while the
+  quote carries more lines of that work than the invoice does, so a line the extra work dropped
+  itself is not taken off twice.
 - **A line added.** `addInvoiceLine` adds one line of work the customer agreed to (a second visit,
   say) to a job's live invoice before the balance is presented: labour or materials in one of
   `WORK_LINE_CATEGORIES`, never a fee, at the highest VAT rate the invoice already charges. Totals,
@@ -569,8 +575,8 @@ in the app, the customer agreed a charge outside a quote, or its balance came ov
   as `invoice.extended` under the person. Like a removal it posts nothing and leaves the accepted
   quote and the handyman's agreed pay as they were; refused once the balance is presented. The line
   is marked `outsideQuote`, so an extra-work quote accepted later (`extendInvoice`), which prices the
-  invoice again from that quote, keeps it as it keeps fees; `invoiceBeyondQuotePence` counts both
-  when the customer's page and the desk state the invoice from the quote.
+  invoice again from that quote, keeps it as it keeps fees. `invoiceAgainstQuotePence` counts both,
+  less the lines taken off, when the customer's page and the desk state the invoice from the quote.
 - **A carried-over balance voided.** `voidOpeningInvoice` voids an unpaid opening invoice (one the
   cutover import made) and reverses its opening entry, `debit owner_equity / credit
 accounts_receivable`, in the same transaction, so it leaves the operator's list and its reminders
