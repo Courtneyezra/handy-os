@@ -120,9 +120,9 @@ it('drives a day believed at ten-minute legs on its forty-minute roads: both vis
 });
 
 // Intent (the road-times step, STRATEGY.md booking engine step 6): on the road table each day is
-// scored as the app itself planned it, in its visit order and on the drives it believed, not re-sorted
-// into booking order.
-it('walks a day in the order the app planned, on the drives it believed, against the real roads', () => {
+// scored on the handyman's Day as the app returned it, its order, starts, durations and drives, with
+// no clock rebuilt from the part's opening and no re-sorting into booking order.
+it("walks a day on the app's own Day: its order, its start times and its drives, against the real roads", () => {
   const first = { latitude: 52.97, longitude: -1.12 };
   const second = { latitude: 52.93, longitude: -1.18 };
   const keys = [home, first, second].map(placeKey);
@@ -145,9 +145,13 @@ it('walks a day in the order the app planned, on the drives it believed, against
       { ...visit('am', 1, 9_000), place: second },
     ],
     homes: { Ash: home },
+    readouts: {},
     itineraries: {
       'Ash\n2027-03-01': {
-        order: [1, 0],
+        stops: [
+          { jobIndex: 1, startMinute: 11 * 60, durationMinutes: 60, driveMinutesBefore: 0 },
+          { jobIndex: 0, startMinute: 12 * 60 + 50, durationMinutes: 60, driveMinutesBefore: 35 },
+        ],
         legs: keys.flatMap((from) =>
           keys.flatMap((to): Array<[string, string, number]> =>
             from === to ? [] : [[from, to, from === keys[2] && to === keys[1] ? 35 : 10]],
@@ -158,12 +162,14 @@ it('walks a day in the order the app planned, on the drives it believed, against
     vroomReads: 0,
     roadReads: 0,
   };
-  // The app visits job 1 first, believing the drive on to job 0 takes 35 minutes and every other 10:
-  // leave 08:50, job 1 09:00 to 10:00, job 0 at 10:35. That road really takes 40, so job 0 is reached
-  // at 10:40, five minutes behind, too few to be a late nobody was told of; 10 + 40 + 10 = 60 minutes
-  // driven for two jobs. Believed at 10 minutes, job 0 would be 30 late; in booking order, 30 driven.
-  const real: Drive = (from, to) => (placeKey(from) === keys[2] && placeKey(to) === keys[1] ? 40 : 10);
+  // The Day has job 1 at 11:00 for an hour, then job 0 at 12:50 after a 35-minute drive: leave home
+  // 10:50, job 1 11:00 to 12:00, set off at 12:15 as the Day says. That road really takes 55, so job 0
+  // is reached at 13:10, past the morning's 13:00 and 20 minutes behind the Day with nobody told;
+  // 10 + 55 + 10 = 75 minutes driven for two jobs. In booking order, or from a 09:00 start, or setting
+  // off at 12:00 as job 1 ends, nobody is late.
+  const real: Drive = (from, to) => (placeKey(from) === keys[2] && placeKey(to) === keys[1] ? 55 : 10);
   const scores = score(outcome, { start: '2027-03-01', weeks: 4 }, { planned: null, real });
-  expect(scores.lateUnannounced).toBe(0);
-  expect(scores['driveMinutesPerJob@1']).toBe(30);
+  expect(scores['lateArrivals@1']).toBe(1);
+  expect(scores.lateUnannounced).toBe(1);
+  expect(scores['driveMinutesPerJob@1']).toBe(37.5);
 });

@@ -6,8 +6,8 @@
  * estimate, walked in booking order, as the bench has always read them. With one (`--roads`, our own
  * OSRM image), every variant's days really run on the table's road times, asked at each place's own
  * coordinates, so a variant booked on the estimate meets the roads it did not see. The belief is then
- * the app's own: each day in the order the app plans it, and each drive as the app's own reader gives
- * it under the variant's strategy (the play reads both; `Itinerary` in score.ts).
+ * the app's own: each day as the handyman's Day returned it, and each drive as the app's own reader
+ * gives it under the variant's strategy (the play reads both; `Itinerary` in score.ts).
  */
 import { estimateTravelTime } from '@handy-os/orchestration';
 import type { LatLng } from '@handy-os/scheduling';

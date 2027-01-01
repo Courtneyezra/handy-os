@@ -6,7 +6,16 @@
  * with one each day is believed as the app itself planned it (`Itinerary`).
  */
 import type { LatLng } from '@handy-os/scheduling';
-import { legsDrive, PEAKS, SLOT_HOURS, walkDay, type Drive, type WalkSlot } from './day-walk';
+import {
+  legsDrive,
+  PEAKS,
+  SLOT_HOURS,
+  walkBelieved,
+  type DayBelief,
+  type Drive,
+  type PlannedStop,
+  type WalkSlot,
+} from './day-walk';
 import type { MoneyReadout } from './readout';
 import { addDays, weekdayOf } from './scenario';
 
@@ -129,8 +138,11 @@ export const noChanges = (): DayChanges => ({
 
 /** One handyman's day as the app itself plans it, read while the month played on a road table. */
 export interface Itinerary {
-  /** Job indexes in the order the handyman's Day showed them; null when it never showed this day. */
-  order: number[] | null;
+  /**
+   * The handyman's Day for this day as the app returned it (`planFor`); null when it never showed this
+   * day, showed it only in part, or held other stops.
+   */
+  stops: PlannedStop[] | null;
   /** `[from, to, minutes]` between the handyman's home and the visits' places (`placeKey`), from the app's own drive reader. */
   legs: Array<[string, string, number]>;
 }
@@ -243,12 +255,6 @@ export interface ScoreDrives {
   real: Drive;
 }
 
-/** One day's belief: its itinerary's drives and order when it has one, else `planned` in booking order. */
-interface DayBelief {
-  planned: Drive;
-  order?: readonly number[];
-}
-
 /** One handyman's day driven as it is believed to run: its real drive, and the arrivals past the part told. */
 export function driveDay(
   home: LatLng,
@@ -258,13 +264,12 @@ export function driveDay(
   belief: DayBelief,
 ) {
   const weekday = ![0, 6].includes(weekdayOf(visits[0]!.day));
-  const { driven, late } = walkDay(
+  const { driven, late } = walkBelieved(
     home,
     visits,
-    belief.planned,
+    belief,
     (from, to, departs) =>
       real(from, to) * (weekday && PEAKS.some(([a, b]) => departs >= a && departs < b) ? factor : 1),
-    belief.order,
   );
   return { driven, late };
 }
@@ -286,7 +291,7 @@ export function score(
   const beliefs = new Map(
     [...days.keys()].map((key): [string, DayBelief] => {
       const plan = outcome.itineraries[key];
-      if (plan) return [key, { planned: legsDrive(plan.legs), order: plan.order ?? undefined }];
+      if (plan) return [key, { planned: legsDrive(plan.legs), stops: plan.stops }];
       if (!drives.planned)
         throw new Error(`the day ${key.replace('\n', ' ')} has no itinerary to be believed on`);
       return [key, { planned: drives.planned }];
@@ -324,8 +329,7 @@ export function score(
   // The real day at no traffic: where a customer is kept waiting past the part told, or he runs late.
   const walked = [...days].flatMap(([key, visits]) => {
     const belief = beliefs.get(key)!;
-    return walkDay(outcome.homes[visits[0]!.handyman]!, visits, belief.planned, drives.real, belief.order)
-      .walked;
+    return walkBelieved(outcome.homes[visits[0]!.handyman]!, visits, belief, drives.real).walked;
   });
   const lateJobs = new Set(
     walked.filter((w) => w.arrival > SLOT_HOURS[w.visit.slot][1]).map((w) => w.visit.jobIndex),
