@@ -191,7 +191,7 @@ export const SKILLS = {
    * The team skill keeps handymen's paperwork as a status and scores their quality from the record
    * (HAO-1113 piece 6). The plan gives it no card kind from Ben's pile: availability's weekly question
    * stays a rule of its own, and a paper that ends is a status and a fixed ask, never a card. It reads
-   * no chat stage; the clock wakes it.
+   * no chat stage; the clock wakes it, and so does a photo a handyman sends back after an ask.
    */
   team: {
     piece: 6,
@@ -204,6 +204,7 @@ export const SKILLS = {
       ask_for_paperwork: 'approve',
       score_handyman: 'approve',
       give_feedback: 'approve',
+      take_returned_paper: 'approve',
     },
     seat: 'sign_offs',
   },
@@ -273,6 +274,7 @@ export const RULE_RUN_ACTIONS: readonly string[] = [
   'ask_for_paperwork',
   'score_handyman',
   'give_feedback',
+  'take_returned_paper',
 ];
 
 /**
@@ -454,11 +456,13 @@ export const CLOCK_EFFECTS = [
     reason: 'prospect_ready',
   },
   { type: 'outreach.closed', actor: 'system:outreach', skill: 'outreach_prep', reason: 'prospect_closed' },
-  // The team skill's own actor writes only these four: its reasons are the keys of TEAM_REASONS.
+  // The team skill's own actor writes only these six: its reasons are the keys of TEAM_REASONS.
   { type: 'team.paperwork_status', actor: 'system:team', skill: 'team', reason: 'paperwork_checked' },
   { type: 'team.paperwork_asked', actor: 'system:team', skill: 'team', reason: 'paperwork_asked' },
   { type: 'team.quality_scored', actor: 'system:team', skill: 'team', reason: 'quality_scored' },
   { type: 'team.feedback_given', actor: 'system:team', skill: 'team', reason: 'feedback_given' },
+  { type: 'team.paper_read', actor: 'system:team', skill: 'team', reason: 'paper_read' },
+  { type: 'team.insurance_taken', actor: 'system:team', skill: 'team', reason: 'insurance_taken' },
 ] as const satisfies readonly {
   type: string;
   actor: string;
@@ -565,6 +569,7 @@ export const RULE_SKILL = {
   'availability.nudge_run': 'team',
   'availability.nudge': 'team',
   'availability.week_confirmed': 'team',
+  'team.paper_returned': 'team',
   'checkout.expire': 'money',
   'checkout.cancel_payment': 'money',
   'invoice.present': 'money',

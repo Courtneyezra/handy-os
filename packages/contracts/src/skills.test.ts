@@ -136,7 +136,8 @@ it('starts the booking dispatch tool at approve', () => {
 });
 
 describe('the team skill', () => {
-  // Intent: HAO-1113 piece 6 and HAO-1128's ticked journeys: paperwork kept as a status, feedback and a quality score.
+  // Intent: HAO-1113 piece 6 and HAO-1128's ticked journeys: paperwork kept as a status, feedback and a quality
+  // score; and HAO-2039: a paper a handyman sends back is read.
   it('starts every new tool at approve, runs as a rule and takes no card kind from Ben', () => {
     expect(SKILLS.team.built).toBe(true);
     expect(SKILLS.team.cardKinds).toEqual([]);
@@ -145,6 +146,7 @@ describe('the team skill', () => {
       'ask_for_paperwork',
       'score_handyman',
       'give_feedback',
+      'take_returned_paper',
     ] as const) {
       expect(SKILLS.team.tools[tool]).toBe('approve');
       expect(LAUNCH_AUTONOMY[tool]).toBe('approve');

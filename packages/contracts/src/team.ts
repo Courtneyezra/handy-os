@@ -49,6 +49,9 @@ export const TEAM_REASONS = {
   quality_scored: 'a working handyman has enough completed jobs and his score is a week or more old',
   feedback_given:
     'customers or the completion check said something new about his jobs since his last feedback',
+  paper_read: 'he sent a photo back after he was asked for a paper, and it was read once',
+  insurance_taken:
+    'a photo he sent back read as an insurance certificate in his name ending later than the one on file',
 } as const;
 export type TeamReason = keyof typeof TEAM_REASONS;
 

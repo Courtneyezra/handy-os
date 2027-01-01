@@ -137,6 +137,7 @@ import { SCOPED_OPERATION_PATTERN } from './scoped-grants';
 import { GROWTH_DRAFT_KINDS } from './growth-drafts';
 import { OUTREACH_CLOSE_REASONS, OUTREACH_DECISIONS, OUTREACH_KINDS } from './outreach';
 import { PAPERWORK_ITEMS, PAPERWORK_STATES, QUALITY_BANDS } from './team';
+import { RETURNED_PAPER_OUTCOMES } from './team-paper';
 import { SEARCH_CONSOLE_STATES } from './search-console';
 import type { Actor } from './actors';
 
@@ -432,6 +433,26 @@ export const EVENT_REGISTRY = {
     subject: 'parties',
     version: 1,
     payload: z.strictObject({ score: z.number().int().min(0).max(100) }),
+  },
+  /**
+   * A photo a handyman sent back after an ask, read once, on its document: what kind of paper it read
+   * as and what code made of it. Never the name, the licence number or anything else printed on it.
+   */
+  'team.paper_read': {
+    subject: 'documents',
+    version: 1,
+    payload: z.strictObject({
+      partyId: id,
+      paper: z.enum(['insurance', 'gas_safe', 'other']),
+      side: z.enum(['front', 'back']).nullable(),
+      outcome: z.enum(RETURNED_PAPER_OUTCOMES),
+    }),
+  },
+  /** The insured-until day on his profile moved to what a certificate he sent back shows (`documentId`). */
+  'team.insurance_taken': {
+    subject: 'contractor_profiles',
+    version: 1,
+    payload: z.strictObject({ partyId: id, insuredUntil: day, documentId: id }),
   },
   'party.identifier_added': {
     subject: 'party_identifiers',
