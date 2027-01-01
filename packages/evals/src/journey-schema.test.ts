@@ -91,6 +91,8 @@ describe('journey files', () => {
       'old-stop-new-enquiry',
       'price-haggle',
       'question-on-the-quote-turn',
+      'quote-from-site-gas-work',
+      'quote-from-site',
       'quote-revision',
       'quote-to-booking',
       'quoted-chat-closes-after-30-days',

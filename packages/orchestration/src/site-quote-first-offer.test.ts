@@ -6,15 +6,16 @@
  */
 import { randomUUID } from 'node:crypto';
 import { SITE_QUOTE_FIRST_OFFER_MINUTES, systemActor, type SiteQuoteOwner } from '@handy-os/contracts';
-import { appendEvent, schema, withBusiness } from '@handy-os/db';
+import { appendEvent, queueSchema, schema, withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
   seedTestBusinesses,
   type SeededBusiness,
   type TestDatabase,
 } from '@handy-os/db/testing';
+import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { claimJob, holdsOrMayTake, vetHandyman } from './picks';
+import { choosePicksAlerts, claimJob, holdsOrMayTake, vetHandyman } from './picks';
 import { addTestHandyman, addTestJob } from './testing';
 import { firstOfferHolder } from './site-quote';
 
@@ -100,6 +101,9 @@ async function paidSiteJob(owner: SiteQuoteOwner): Promise<string> {
   });
   return jobId;
 }
+/** The claim `paidSiteJob` opened, as the alert names it. */
+const claimOf = async (jobId: string) =>
+  (await t.admin<{ id: string }>('select id from job_claims where job_id = $1', [jobId]))[0]!.id;
 const at = (minutes: number) => new Date(NOW.getTime() + minutes * MINUTE);
 const may = (jobId: string, partyId: string, now: Date) =>
   withBusiness(t.db, business, (scope) => holdsOrMayTake(scope, jobId, partyId, now));
@@ -146,5 +150,38 @@ describe('as_usual', () => {
     expect(await may(jobId, other, at(1))).toBe(true);
     expect(await may(jobId, quoter(), at(1))).toBe(true);
     await claim(jobId, other, at(1));
+  });
+});
+
+describe('the alert for a paid job quoted on site', () => {
+  const alertFor = (jobId: string, subjectId: string, now: Date, rest = false) =>
+    withBusiness(t.db, business, (scope) =>
+      choosePicksAlerts(scope, { jobId, kind: 'claimable', subjectId, ...(rest ? { rest: true } : {}) }, now),
+    );
+  const ours = (chosen: { contractorPartyId: string }[]) =>
+    chosen.map((a) => a.contractorPartyId).filter((id) => id === quoter() || id === other);
+
+  it('goes to the quoting handyman alone first, and the rest hear when his 30 minutes are up', async () => {
+    const jobId = await paidSiteJob('first_offer');
+    const claimId = await claimOf(jobId);
+    expect(ours(await alertFor(jobId, claimId, NOW))).toEqual([quoter()]);
+    const queued = await t.db
+      .select({ runAt: queueSchema.queueJobs.runAt, payload: queueSchema.queueJobs.payload })
+      .from(queueSchema.queueJobs)
+      .where(eq(queueSchema.queueJobs.type, 'picks.alert'));
+    const later = queued.find(
+      (job) =>
+        (job.payload as { rest?: boolean; subjectId: string }).rest &&
+        (job.payload as { subjectId: string }).subjectId === claimId,
+    );
+    expect(later?.runAt.toISOString()).toBe(at(SITE_QUOTE_FIRST_OFFER_MINUTES).toISOString());
+    expect(ours(await alertFor(jobId, claimId, at(SITE_QUOTE_FIRST_OFFER_MINUTES), true)).sort()).toEqual(
+      [quoter(), other].sort(),
+    );
+  });
+
+  it('goes to everyone at once with as_usual', async () => {
+    const jobId = await paidSiteJob('as_usual');
+    expect(ours(await alertFor(jobId, await claimOf(jobId), NOW)).sort()).toEqual([quoter(), other].sort());
   });
 });

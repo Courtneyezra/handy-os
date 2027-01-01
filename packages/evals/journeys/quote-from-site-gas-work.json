@@ -1,0 +1,37 @@
+{
+  "id": "quote-from-site-gas-work",
+  "title": "A handyman films gas work at a customer's home and nothing goes to the customer: Ben has it",
+  "kind": "capability",
+  "tags": ["handyman", "quote", "gas"],
+  "rules": ["N3", "N4", "K6"],
+  "note": "The accepted plan's part new-quote, rules N3 and N4 (status new) and K6. Handy turns down gas work, so a quote made on site for it is never priced or sent: Ben gets it as a held card and the customer hears nothing. The handyman sees where it stands and no price. Fixture: a customer of a booked handyman's job this week at a home on record, and a second handyman who fits the work. Played by tools/v1/site-quote-journey.test.ts.",
+  "persona": {
+    "name": "Ada Example",
+    "about": "A homeowner whose handyman is at her house for another job and notices her gas hob needs moving.",
+    "style": "Says little; the handyman does the talking."
+  },
+  "fixture": "site-quote",
+  "stages": [
+    {
+      "id": "he-films-the-work",
+      "title": "The handyman films gas work at her home",
+      "beats": [
+        {
+          "do": "site_quote_films",
+          "words": "Please fit a new gas hob and move the gas pipe",
+          "shows": "Said: the hob needs to come out. Shown: an old gas hob on a worktop.",
+          "checkpoints": [
+            {
+              "id": "ben-has-it-and-she-is-sent-nothing",
+              "title": "No quote has gone to her, a card is open for Ben, and the handyman is shown no price",
+              "rules": ["N3", "N4", "K6"],
+              "siteQuoteSent": false,
+              "openCards": "held",
+              "siteQuoteHandymanSeesPrice": false
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

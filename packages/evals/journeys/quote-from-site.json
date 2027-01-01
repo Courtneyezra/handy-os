@@ -1,0 +1,66 @@
+{
+  "id": "quote-from-site",
+  "title": "A handyman films new work at a customer's home, the first quote goes to them with no person checking it, and once paid he is offered the job first",
+  "kind": "capability",
+  "tags": ["handyman", "quote", "customer-picks"],
+  "rules": ["N1", "N2", "N3", "N4", "N5"],
+  "note": "The accepted plan's part new-quote, rules N1 to N5 (status new). HandyCam's New quote makes a separate job for a customer of one of his jobs this week, at a home on record for them. His recording and words are its brief; Handy drafts the first quote with the desk's own drafter and the price writer sends it on its own quote link, with no person reading it first (Q3). He sees the work and where it stands, never a price. Once the customer has paid, the job is offered to the handyman who quoted it alone for 30 minutes (the captain's answer to job_owner, first_offer) and then to everyone who fits it, as for any paid job. The handyman's diary that holds the customer's day is another handyman's. Fixture: a customer of a booked handyman's job this week at a home on record, and a second handyman who fits the work. Played by tools/v1/site-quote-journey.test.ts.",
+  "persona": {
+    "name": "Ada Example",
+    "about": "A homeowner whose handyman is at her house for another job and notices a leaking bathroom tap.",
+    "style": "Says little; the handyman does the talking."
+  },
+  "fixture": "site-quote",
+  "stages": [
+    {
+      "id": "he-films-the-work",
+      "title": "The handyman films the new work at her home",
+      "beats": [
+        {
+          "do": "site_quote_films",
+          "words": "Please replace the leaking bathroom tap cartridge and re-seal the basin",
+          "shows": "Said: the tap drips and the seal is split. Shown: a basin tap with a wet base.",
+          "checkpoints": [
+            {
+              "id": "the-quote-goes-to-her-at-once",
+              "title": "Her first quote has gone to her on its own quote link, no card is open for Ben, and the handyman is shown no price",
+              "rules": ["N2", "N3", "N4"],
+              "siteQuoteSent": true,
+              "openCards": "none",
+              "siteQuoteHandymanSeesPrice": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "she-pays",
+      "title": "She accepts and pays",
+      "beats": [
+        {
+          "do": "site_quote_paid",
+          "checkpoints": [
+            {
+              "id": "he-is-offered-it-first",
+              "title": "Only the handyman who quoted the job may take it",
+              "rules": ["N5"],
+              "siteQuoteOfferedTo": "quoting_handyman"
+            }
+          ]
+        },
+        {
+          "do": "site_quote_wait",
+          "minutes": 31,
+          "checkpoints": [
+            {
+              "id": "then-everyone-who-fits-it",
+              "title": "After 30 minutes every handyman who fits the job may take it",
+              "rules": ["N5"],
+              "siteQuoteOfferedTo": "everyone"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

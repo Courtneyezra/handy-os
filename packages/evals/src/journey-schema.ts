@@ -325,6 +325,12 @@ export interface Checkpoint {
   growthPaidUnderOffer?: number;
   /** The words of every draft the beat produced pass the content checks and never mention AI (true). */
   growthWordsClean?: boolean;
+  /** The quote a handyman made on site has gone to the customer on its own quote link (true), or nothing has (false), after the beat. */
+  siteQuoteSent?: boolean;
+  /** What the handyman who made the quote on site is shown of it carries a price or a total (true) or none (false). */
+  siteQuoteHandymanSeesPrice?: boolean;
+  /** Who may take the paid job right now: the handyman who quoted it alone, everyone who fits it, or nobody yet. */
+  siteQuoteOfferedTo?: 'quoting_handyman' | 'everyone' | 'nobody';
   /** The aftercare skill's recorded actions (`check_in_after_job`, `ask_for_review`, `chase_handyman`, `hand_complaint_to_seat`) so far, sorted and comma-joined, or none. */
   aftercareActed?: string;
   /** The team skill's recorded tools so far, sorted and comma-joined, or none. */
@@ -618,6 +624,12 @@ export type Beat =
   | (BeatBase & { do: 'growth_founder_approves'; draft: 'page' | 'offer' })
   /** A customer from the offer books and pays a job: it reaches `invoice.paid` under the offer. */
   | (BeatBase & { do: 'growth_offer_job_paid' })
+  /** A handyman with a customer films the new work they want and sends it; `shows` is what the recording says and shows. */
+  | (BeatBase & { do: 'site_quote_films'; words: string; shows: string })
+  /** The customer accepts the quote made on site and pays, the day they pick falling in another handyman's diary. */
+  | (BeatBase & { do: 'site_quote_paid' })
+  /** Time passes after the job went up for claim: the queue's clocks run through `minutes`. */
+  | (BeatBase & { do: 'site_quote_wait'; minutes: number })
   /** Every handyman's diary shuts the day a paid, unclaimed job holds, so no diary can keep it (a paid job with no day). */
   | (BeatBase & { do: 'diaries_shut' })
   /** The paid customer picks the first day her price page offers for a job with no day. */
@@ -647,6 +659,9 @@ export type Beat =
 
 /** The Ask the desk beats, played by that fixture's door only. */
 export const ASK_BEATS = ['ben_asks'] as const;
+
+/** HandyCam's New quote beats, played by the site-quote fixture's door only. */
+export const SITE_QUOTE_BEATS = ['site_quote_films', 'site_quote_paid', 'site_quote_wait'] as const;
 
 /** The growth skill's beats (HAO-1300), played by that fixture's door only. */
 export const GROWTH_BEATS = ['growth_wake', 'growth_founder_approves', 'growth_offer_job_paid'] as const;
@@ -786,6 +801,8 @@ export const JOURNEY_FIXTURES = [
   'growth',
   /** The business's seeded handyman, fully papered, with no jobs completed and his WhatsApp window shut: the team skill's clock. */
   'team',
+  /** A customer of a booked handyman's job this week, at a home on record, and a second handyman who fits the work: HandyCam's New quote. */
+  'site-quote',
   /**
    * A finished job whose deposit is paid and whose balance invoice, with its link to pay, has just
    * reached the customer, unpaid; the desk's chat with them is on the job.
@@ -856,6 +873,7 @@ export const BEAT_KINDS: readonly BeatKind[] = [
   ...NIGHT_BEATS,
   ...ASK_BEATS,
   ...GROWTH_BEATS,
+  ...SITE_QUOTE_BEATS,
   ...BOOKING_BEATS,
   ...FOUND_BEATS,
   ...TEAM_BEATS,
@@ -910,6 +928,7 @@ export const REPLYING_BEATS: readonly BeatKind[] = [
   ...NIGHT_BEATS,
   ...ASK_BEATS,
   ...GROWTH_BEATS,
+  ...SITE_QUOTE_BEATS,
   ...BOOKING_BEATS,
   ...FOUND_BEATS,
   ...TEAM_BEATS,
@@ -1092,6 +1111,9 @@ const FIELDS_OF_CHECKPOINT = new Set<keyof Checkpoint>([
   'growthLive',
   'growthPaidUnderOffer',
   'growthWordsClean',
+  'siteQuoteSent',
+  'siteQuoteHandymanSeesPrice',
+  'siteQuoteOfferedTo',
   'aftercareActed',
   'bookingActed',
   'teamActed',
@@ -1478,6 +1500,15 @@ export function validateJourney(j: unknown, mediaDir?: string | readonly string[
         (!Number.isInteger(b.daysLater) || b.daysLater < 0)
       )
         problems.push(`${bat}: team_wake daysLater must be a whole number from 0`);
+      if ((SITE_QUOTE_BEATS as readonly string[]).includes(b.do) && k.fixture !== 'site-quote')
+        problems.push(`${bat}: ${b.do} is played by the site-quote fixture only`);
+      if (
+        b.do === 'site_quote_films' &&
+        (typeof b.words !== 'string' || !b.words.trim() || typeof b.shows !== 'string' || !b.shows.trim())
+      )
+        problems.push(`${bat}: site_quote_films needs the words he says and what the recording shows`);
+      if (b.do === 'site_quote_wait' && (!Number.isInteger(b.minutes) || b.minutes < 1))
+        problems.push(`${bat}: site_quote_wait needs whole minutes from 1`);
       if (b.do === 'growth_founder_approves' && !['page', 'offer'].includes(b.draft))
         problems.push(`${bat}: growth_founder_approves names the draft kind, page or offer`);
       if (b.do === 'ben_asks' && (typeof b.text !== 'string' || !b.text.trim()))
@@ -1758,6 +1789,14 @@ export function validateJourney(j: unknown, mediaDir?: string | readonly string[
             problems.push(`${cat}: growthPaidUnderOffer must be a whole number from 0`);
           if (c.growthWordsClean !== undefined && typeof c.growthWordsClean !== 'boolean')
             problems.push(`${cat}: growthWordsClean must be true or false`);
+          for (const f of ['siteQuoteSent', 'siteQuoteHandymanSeesPrice'] as const)
+            if (c[f] !== undefined && typeof c[f] !== 'boolean')
+              problems.push(`${cat}: ${f} must be true or false`);
+          if (
+            c.siteQuoteOfferedTo !== undefined &&
+            !['quoting_handyman', 'everyone', 'nobody'].includes(c.siteQuoteOfferedTo)
+          )
+            problems.push(`${cat}: siteQuoteOfferedTo must be quoting_handyman, everyone or nobody`);
           if (c.openHold !== undefined && (typeof c.openHold !== 'string' || !c.openHold.trim()))
             problems.push(`${cat}: openHold names a held reason or none`);
           if (c.watchCleared !== undefined && (!Number.isInteger(c.watchCleared) || c.watchCleared < 0))

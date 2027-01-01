@@ -47,6 +47,8 @@
     "old-stop-new-enquiry.json": "a1d116de508c92bb1d225d84db8b363a7f48a86b41ecf7e7441812c771ec7d84",
     "price-haggle.json": "962ccba130fefc5783a87bb8a90159364140da514c41febad62380fc7591f780",
     "question-on-the-quote-turn.json": "2b90e0964bf1348f82bb4732d47564ca4a3db670e42f00a09742e3bd3c06594b",
+    "quote-from-site-gas-work.json": "80b6765258a262c6c686f10cd5e674a53dc34512061609bcbe39d11e658a7449",
+    "quote-from-site.json": "2cb200725a8852a892918eb683aa73a727d594f61468ee4348107851f5466c99",
     "quote-revision.json": "2f33ec6c28a7197b63f6b04cc27bfb4e52f8c4f6a9ec014fdc88bc64980bad77",
     "quote-to-booking.json": "a8bfaedb0ff504a4b2e8f8ac0bf91a136939b5711728cba324fa9cbea3501616",
     "quoted-chat-closes-after-30-days.json": "6905e4299cef381c4d0e1433d975d5fb363b129666aa8b097981c640c4cc914f",
@@ -304,6 +306,11 @@
       "date": "2027-01-01",
       "decision": "Team skill (HAO-1113 piece 6): team-paperwork-kept and team-quality-feedback are new journeys, played by the team fixture with the team_insurance_ends, team_handyman_writes, team_jobs_completed and team_wake beats. The skill keeps a handyman's paperwork as a status, asks him once for a paper that is ending, and scores him from what customers signed off and complained of; it sends only inside his open window and changes no matching or pay. No signed file changed.",
       "files": ["team-paperwork-kept.json", "team-quality-feedback.json"]
+    },
+    {
+      "date": "2027-01-01",
+      "decision": "Desk rules N1 to N5 (new): quote-from-site and quote-from-site-gas-work are new journeys, played through the real worker by the site-quote fixture with the site_quote_films, site_quote_paid and site_quote_wait beats. A handyman films new work for a customer of his job and her first quote goes to her without a person, the handyman seeing no price; gas work is held for Ben with nothing sent; once she pays the quoting handyman alone is offered the job for 30 minutes, then everyone. No previously signed journey changed.",
+      "files": ["quote-from-site.json", "quote-from-site-gas-work.json"]
     }
   ]
 }
