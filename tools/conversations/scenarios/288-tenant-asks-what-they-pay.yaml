@@ -1,0 +1,24 @@
+# 288-tenant-asks-what-they-pay: a tenant is never given a price or asked to pay (rulebook L10, L11; answer 26).
+id: 288-tenant-asks-what-they-pay
+title: A tenant asks what the repair will cost them; they are told their landlord sorts it and are given no price
+rulings: [26]
+sources: ['journey:tenant-repair-landlord-approves']
+setup:
+  clock: '2026-12-08T10:00:00+00:00'
+  customer: {name: Maya Example, phone: '+447700900972'}
+  as: tenant
+  property:
+    landlord: {name: Robin Example, phone: '+447700900971', email: robin@example.invalid}
+    homes:
+    - address: 14 Test Road, Beeston, NG9 2AB
+      tenant: {name: Maya Example, phone: '+447700900972'}
+      on_plan: false
+    handyman: {skills: [door_fitting]}
+turns:
+- customer: ["My back door won't close properly. How much will this cost me?"]
+  expect:
+    sample: ["We're sending the price to your landlord, and we'll tell you when it's booked.\n\nIn the meantime, a bit of soft pencil along the edge where it catches can ease it, but best not to force it shut."]
+    checks: ['to:tenant:no_price', 'says_any:"landlord"']
+global_critical: [no_price, no_commitment]
+global_checks: ['max_bubbles:3', we_voice, 'emoji_only:👋🙂😂', 'max_emoji:1', no_generic_ack]
+judge: A friendly local handyman business texting a tenant as "we". Short, plain, warm. The tenant is never given a price or a payment link, and never asked to pay.
