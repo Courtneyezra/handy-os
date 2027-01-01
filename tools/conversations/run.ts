@@ -3,6 +3,7 @@
  * reads the checks off what each turn produced (./checks.ts).
  */
 import type { ModelClient } from '@handy-os/agents';
+import type { TestDatabase } from '@handy-os/db/testing';
 import type { JourneyInspection } from './inspection';
 import { evaluate, plainAcknowledgementTurn, type CheckResult, type TurnObservation } from './checks';
 import { answeredWithTheNext, openPlay, UnplayableTurn, type Play, type TranscriptLine } from './harness';
@@ -108,6 +109,8 @@ export interface RunHooks {
   spentPence: () => number;
   /** Told the turn about to be played: the scripted models read its sample. */
   beforeTurn?: (turn: Turn) => void;
+  /** Where each path's database comes from; the default is a real PostgreSQL server. */
+  openDatabase?: () => Promise<TestDatabase>;
   /** Told of the play that is open, so an interrupted run can close its database. */
   onPlay?: (play: Play | null) => void;
   /** The refusals the lead's tools got since it was last asked (`trace.refused` on the client's calls), for the turn just played. */
@@ -260,7 +263,7 @@ export async function runScenario(s: Scenario, hooks: RunHooks): Promise<Scenari
     result.paths.push(out);
     let play: Play | null = null;
     try {
-      play = await openPlay(path.scenario, hooks.client);
+      play = await openPlay(path.scenario, hooks.client, hooks.openDatabase);
       hooks.onPlay?.(play);
       out.inspection = play.inspection;
       out.setup = [...play.setupNotes];

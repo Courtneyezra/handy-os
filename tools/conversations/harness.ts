@@ -62,7 +62,7 @@ import { withBusiness } from '@handy-os/db';
 import {
   realPostgres,
   seedTestBusinesses,
-  type RealPostgres,
+  type TestDatabase,
   type SeededBusiness,
 } from '@handy-os/db/testing';
 import {
@@ -212,11 +212,15 @@ export interface Play {
   close(): Promise<void>;
 }
 
-export async function openPlay(scenario: Scenario, client: ModelClient): Promise<Play> {
+export async function openPlay(
+  scenario: Scenario,
+  client: ModelClient,
+  open: () => Promise<TestDatabase> = () => realPostgres('handy_conversations'),
+): Promise<Play> {
   let clock = historyStart(scenario);
   const now = () => new Date(clock);
   const phone = scenario.setup.customer.phone;
-  const database: RealPostgres = await realPostgres('handy_conversations');
+  const database = await open();
   try {
     return await preparePlay(scenario, client, database, now, (ms) => (clock += ms), phone);
   } catch (error) {
@@ -228,7 +232,7 @@ export async function openPlay(scenario: Scenario, client: ModelClient): Promise
 async function preparePlay(
   scenario: Scenario,
   client: ModelClient,
-  database: RealPostgres,
+  database: TestDatabase,
   now: () => Date,
   advance: (ms: number) => void,
   phone: string,

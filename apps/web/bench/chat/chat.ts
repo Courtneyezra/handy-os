@@ -1,3 +1,4 @@
+import { limitToPlayground } from './limit';
 import { readMarkForm, renderCases, renderMarkForm, type CaseConfig } from './cases';
 import { renderTimeline, type TimelineRow } from './inspector';
 import { renderTurns, turnsOf, type RecordedInspection } from './turns';
@@ -32,6 +33,7 @@ interface State {
   media?: { describing: boolean; transcribing?: boolean };
   timeline: TimelineRow[];
   mode: 'scripted' | 'live';
+  playground: { commit: string | null; ref: string | null; modified: boolean } | null;
   inspection: RecordedInspection & {
     customer: string;
     coverage: { complete: boolean; droppedSpans: number };
@@ -100,6 +102,8 @@ function bubble(m: Message): string {
   return `<div class="b ${m.from}">${tag}${shown}${linkify(m.body || (m.media ? '' : '(empty)'))}<span class="t">${time(m.at)}${m.from === 'customer' ? ' ✓✓' : ''}</span></div>`;
 }
 
+/** Known from the served page before any state arrives: the playground serves neither the Desk nor free chat. */
+const playground = document.documentElement.dataset.playground === '1';
 async function refresh() {
   const res = await fetch(`/__bench/state${phone ? `?phone=${encodeURIComponent(phone)}` : ''}`);
   if (!res.ok) return;
@@ -118,7 +122,10 @@ async function refresh() {
       ? 'Voice notes are transcribed by the product (Deepgram; spends from the budget).'
       : 'Voice notes are not transcribed here (no Deepgram key), so the customer is asked to type it out.'
   }`;
-  if ($('note').textContent !== note) $('note').textContent = note;
+  const shown = s.playground
+    ? `Playground running ${s.playground.ref ?? 'a checkout'} at commit ${s.playground.commit?.slice(0, 9) ?? 'unknown'}${s.playground.modified ? ' with local changes' : ''}. ${note}`
+    : note;
+  if ($('note').textContent !== shown) $('note').textContent = shown;
   $('me').textContent = phone;
   const pick = $<HTMLSelectElement>('pick');
   const options = s.customers.map((c) => `<option ${c === phone ? 'selected' : ''}>${c}</option>`).join('');
@@ -198,6 +205,7 @@ async function refresh() {
 }
 
 async function send(body: string, media?: { base64: string; contentType: string }) {
+  if (playground) return;
   $<HTMLButtonElement>('send').disabled = true;
   try {
     await fetch('/__bench/send', {
@@ -347,7 +355,8 @@ for (const tab of document.querySelectorAll<HTMLButtonElement>('[role=tab]'))
       t.setAttribute('aria-selected', String(t === tab));
     for (const p of document.querySelectorAll<HTMLElement>('.pane'))
       p.classList.toggle('on', p.id === `pane-${tab.dataset.pane}`);
-    if (tab.dataset.pane === 'review') $<HTMLIFrameElement>('reviewFrame').src = '/desk/review';
+    if (tab.dataset.pane === 'review' && !playground)
+      $<HTMLIFrameElement>('reviewFrame').src = '/desk/review';
   });
 $('reload').addEventListener('click', () => {
   const desk = $<HTMLIFrameElement>('deskFrame');
@@ -490,3 +499,5 @@ $('trace').addEventListener('click', (e) => {
     },
   );
 });
+
+if (playground) limitToPlayground(document);

@@ -49,7 +49,7 @@ from production's `HANDY_POSTCODE_LOCATIONS` is: no handyman fits the job, the p
 and the customer is told "We'll come back to you".
 
 `BENCH_PERSIST=1` keeps the synthetic database, objects, chat, complete trace history and inspection
-checkpoints under ignored `eval-results/bench-data`. Give each bench its own `BENCH_DATA_DIR`.
+checkpoints. The playground never sets it.
 See [collector retention](../../packages/telemetry/README.md#collector-retention) for coverage limits.
 Older persisted sessions that predate trace persistence cannot recover old spans.
 Keep exports before discarding the local data directory.
@@ -61,6 +61,44 @@ including their inspection evidence, as artifacts. CI makes no live call for the
 
 For real conversations, use Ben's compact
 [conversation explanation view](../../apps/web/README.md#conversation-explanations).
+
+## The playground
+
+`pnpm bench:playground [--port 4396]` runs the bench as a private playground in the
+foreground, on `http://127.0.0.1:<port>/chat/` and nowhere else. The page names the branch and commit it
+runs, and says when the checkout has local changes. It runs the checkout it is started from, as it stands: nothing is checked out, reset or cleaned, so a
+saved case is never touched. Reaching it from another device is not built.
+
+It plays scripted and stub providers only. No model key reaches it, and the server refuses to start while any live
+provider is configured, naming it ([`playground.ts`](playground.ts) `liveProviderIn`). Live paid turns are a
+separate, later change.
+
+It is one process: the launcher builds the page once from the checkout (`vite build`) into its own folder,
+then becomes the bench server, which serves the page on the same port. The folder, `eval-results/playground`
+by default, holds the built page and run output. It keeps no database: the server runs on an in-memory one in its own process, so no database process or
+connection is opened and nothing is kept between runs. The scripted journeys run from the page with their
+inspection. Mark bad saves a case as a plain file in `<folder>/cases`, which a restart on the same folder lists.
+
+- **One playground per computer** comes from an operating-system file lock (`flock`, so Linux) on one fixed
+  per-user file, `~/.handy-playground.lock`. `playground.sh` takes it before anything else exists, so a
+  refused launch (exit 75, silent) creates no folder, and then runs the launcher in the same
+  process, so the server itself holds the lock until it exits, whatever port or folder a second launch
+  names. No marker from a parent is trusted. The server also binds its port exclusively (`claimPort`)
+  before it touches any data.
+- **Owned output**: the playground creates its folder and marks it (`claimFolder`). It refuses, and never
+  clears, an existing folder without the mark, one that is or holds the checkout, or one holding a link,
+  so the build's emptying of its own `web` folder can reach nothing else.
+- **Loopback only**: the server refuses a `BENCH_HOST` other than `127.0.0.1`, and answers only its own Host
+  and, for changes, its own Origin (`reachRefusal`).
+- **Only invented contacts** are stored: webhooks, forms and staff writers check the same `+447700900xxx` list with
+  no emails, and **New customer** hands out numbers from that range only.
+- **Shutdown** drops the process's own database. There is no wrapper: SIGTERM or SIGINT
+  reaches the server, which stops taking requests, answers the ones it admitted (a connection with
+  an unfinished answer is kept, and one still open after 5 minutes is ended), runs the drain, closes the
+  database and exits 0. It is a foreground process: Ctrl-C is the one way to stop it, through that drain. It also stops itself after 2 hours with
+  no request that does something (the page's own polling does not count).
+- **No credential** reaches it: the launcher starts every process (page build, server) with a few
+  shell variables and the bench settings only (`playgroundEnv`), and the scripted server loads no key file.
 
 ## Mark bad
 
