@@ -3,8 +3,14 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createFakeProviders } from '@handy-os/comms/testing';
 import { eq } from 'drizzle-orm';
-import { QUOTE_PAGE_ROUTES, QuotePageView, arrivalWindowStartsIn, systemActor } from '@handy-os/contracts';
-import { appendEvent, schema, withBusiness } from '@handy-os/db';
+import {
+  QUOTE_PAGE_ROUTES,
+  QuotePageView,
+  arrivalWindowStartsIn,
+  exceptionKey,
+  systemActor,
+} from '@handy-os/contracts';
+import { appendEvent, enqueueJob, schema, withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -16,6 +22,7 @@ import {
   createCaseFile,
   recordCustomerPicture,
   recordPresentation,
+  resolveException,
   saveQuotePresentation,
 } from '@handy-os/desk';
 import { openConversation } from '@handy-os/desk/testing';
@@ -34,6 +41,7 @@ import {
 } from '@handy-os/quoting';
 import {
   dayOnOffer,
+  paidDayAskDied,
   feedPostView,
   postJobToFeed,
   releaseLead,
@@ -1098,6 +1106,48 @@ describe('moving a paid booking between daytime and evening', () => {
     }
   });
 
+  /**
+   * A customer pays in full for a morning with a two-hour arrival window while another customer's
+   * payment takes that morning first, so hers lands with no day and Ben's card for a paid job with no
+   * date is open. The page's clock is left 25 minutes on; the caller sets it back.
+   */
+  async function paidWindowWithNoDay() {
+    const fixture = await quoted(true);
+    await setOutFor(fixture, ['business_premises', 'It is for my shop.']);
+    await withBusiness(t.db, business, (scope) => postJobToFeed(scope, fixture.jobId, NOW));
+    const offered = (await view(fixture.token)).quote!.dateTiers.find((tier) => tier.tier === 'pick_a_day')!;
+    const day = offered.days.find((candidate) => candidate.slots.includes('am'))!;
+    const ask = { day: day.day, slot: 'am', paymentOption: 'pay_in_full' } as const;
+    const firstAnswer = await send('checkout', fixture.token, {
+      ...ask,
+      options: ['arrival_window'],
+      arrivalWindow: arrivalWindowStartsIn('am')[0],
+    });
+    expect(firstAnswer.status).toBe(200);
+    const first = (await firstAnswer.json()) as { payUrl: string };
+    const referenceOf = (url: string) => url.split('/').at(-1)!;
+    clock = new Date(NOW.getTime() + 21 * 60_000);
+    const other = await quoted(true);
+    const quickAnswer = await send('checkout', other.token, {
+      ...ask,
+      paymentOption: 'deposit_then_balance',
+    });
+    expect(quickAnswer.status).toBe(200);
+    const quick = (await quickAnswer.json()) as { payUrl: string };
+    payments.settlePayment(referenceOf(quick.payUrl), new Date(NOW.getTime() + 22 * 60_000));
+    clock = new Date(NOW.getTime() + 23 * 60_000);
+    expect((await settleWebhook(referenceOf(quick.payUrl))).status).toBe(200);
+    payments.settlePayment(referenceOf(first.payUrl), new Date(NOW.getTime() + 19.5 * 60_000));
+    clock = new Date(NOW.getTime() + 25 * 60_000);
+    expect((await settleWebhook(referenceOf(first.payUrl))).status).toBe(200);
+    expect(
+      await t.admin(`select 1 from bookings where job_id = $1 and status = 'confirmed'`, [fixture.jobId]),
+    ).toEqual([]);
+    return fixture;
+  }
+  const windowLine = (invoice: { lines: { option?: string; grossPence: number }[] }) =>
+    invoice.lines.filter((line) => line.option === 'arrival_window');
+
   // The captain, 16 Dec 2026: a paid two-hour window is daytime-only, so an evening ends it with the
   // customer's agreement, on this route as on a change of date. Paid in full, the window was discounted
   // with every other line: it is that amount, found by its option, that comes off.
@@ -1106,55 +1156,11 @@ describe('moving a paid booking between daytime and evening', () => {
       await withBusiness(t.db, business, (scope) =>
         setQuotingSetting(scope, 'quoting.evening_fee_pence', fee, TEST),
       );
-      const fixture = await quoted(true);
-      await setOutFor(fixture, ['business_premises', 'It is for my shop.']);
-      await withBusiness(t.db, business, (scope) => postJobToFeed(scope, fixture.jobId, NOW));
-      const offered = (await view(fixture.token)).quote!.dateTiers.find(
-        (tier) => tier.tier === 'pick_a_day',
-      )!;
-      const day = offered.days.find((candidate) => candidate.slots.includes('am'))!;
-      const webhook = async (reference: string) => {
-        const delivery = payments.webhookFor(reference, SECRET, clock);
-        return routes(
-          new Request(`${API}/webhooks/payments/${business.businessId}`, {
-            method: 'POST',
-            body: delivery.rawBody,
-            headers: { 'content-type': 'application/json', [PAYMENT_SIGNATURE_HEADER]: delivery.signature },
-          }),
-        );
-      };
-      const ask = { day: day.day, slot: 'am', paymentOption: 'pay_in_full' } as const;
-      const firstAnswer = await send('checkout', fixture.token, {
-        ...ask,
-        options: ['arrival_window'],
-        arrivalWindow: arrivalWindowStartsIn('am')[0],
-      });
-      expect(firstAnswer.status).toBe(200);
-      const first = (await firstAnswer.json()) as { payUrl: string };
-      const referenceOf = (url: string) => url.split('/').at(-1)!;
+      let jobId: string | undefined;
       try {
-        clock = new Date(NOW.getTime() + 21 * 60_000);
-        const other = await quoted(true);
-        const quickAnswer = await send('checkout', other.token, {
-          ...ask,
-          paymentOption: 'deposit_then_balance',
-        });
-        expect(quickAnswer.status).toBe(200);
-        const quick = (await quickAnswer.json()) as { payUrl: string };
-        payments.settlePayment(referenceOf(quick.payUrl), new Date(NOW.getTime() + 22 * 60_000));
-        clock = new Date(NOW.getTime() + 23 * 60_000);
-        expect((await webhook(referenceOf(quick.payUrl))).status).toBe(200);
-        payments.settlePayment(referenceOf(first.payUrl), new Date(NOW.getTime() + 19.5 * 60_000));
-        clock = new Date(NOW.getTime() + 25 * 60_000);
-        expect((await webhook(referenceOf(first.payUrl))).status).toBe(200);
-        // Her day went to the other payment: Ben's card for a paid job with no date is open.
-        expect(
-          await t.admin(`select 1 from bookings where job_id = $1 and status = 'confirmed'`, [fixture.jobId]),
-        ).toEqual([]);
-
+        const fixture = await paidWindowWithNoDay();
+        jobId = fixture.jobId;
         const paid = await lines(fixture.jobId);
-        const windowLine = (invoice: { lines: { option?: string; grossPence: number }[] }) =>
-          invoice.lines.filter((line) => line.option === 'arrival_window');
         // Paid in full, the £15 window carries its share of the discount.
         expect(windowLine(paid).map((line) => line.grossPence)).toEqual([1455]);
         expect(await feedExtras(fixture.jobId)).toEqual(['arrival_window']);
@@ -1187,12 +1193,91 @@ describe('moving a paid booking between daytime and evening', () => {
         expect(await feedExtras(fixture.jobId)).toEqual([]);
       } finally {
         clock = NOW;
-        await freeDiary(fixture.jobId);
+        if (jobId) await freeDiary(jobId);
         await withBusiness(t.db, business, (scope) =>
           setQuotingSetting(scope, 'quoting.evening_fee_pence', EVENING_FEE, TEST),
         );
       }
     });
+
+  // Intent (HAO-2060): the booking skill's ask for a paid day (B15) tells her a day costs nothing more.
+  // A release rolled back to from one that asks keeps that link free: it opens her picker and neither
+  // Ben's card from the queued ask nor her pick adds an evening's fee or ends her paid window.
+  it('keeps a picker link the skill promised free from charging or ending her window after a rollback', async () => {
+    let jobId: string | undefined;
+    try {
+      const fixture = await paidWindowWithNoDay();
+      jobId = fixture.jobId;
+      const paid = await lines(fixture.jobId);
+      const evening = (await view(fixture.token)).dates.find((date) => date.slots.includes('evening'))!;
+      // The later release asks her instead of raising Ben's card, under the key it queues the ask with.
+      await withBusiness(t.db, business, (scope) =>
+        resolveException(scope, {
+          key: exceptionKey.paidWithoutDate(fixture.jobId),
+          resolution: 'cleared',
+          by: TEST,
+          at: clock,
+        }),
+      );
+      expect((await view(fixture.token)).pickDay).toBeUndefined();
+      const lost = await t.admin<{ id: string }>(
+        `select id from bookings where job_id = $1 and not offer_hold`,
+        [fixture.jobId],
+      );
+      expect(lost).toHaveLength(1);
+      const ask = { jobId: fixture.jobId, visit: lost[0]!.id };
+      await withBusiness(t.db, business, (scope) =>
+        enqueueJob(
+          scope,
+          {
+            type: 'booking.paid_day_ask',
+            payload: ask,
+            dedupeKey: `booking.paid_day_ask:${ask.jobId}:${ask.visit}`,
+          },
+          clock,
+        ),
+      );
+
+      // Rolled back: she opens her link, then this release's worker takes the ask as Ben's card.
+      const opened = await view(fixture.token);
+      expect(await withBusiness(t.db, business, (scope) => paidDayAskDied(scope, ask, clock))).toBe(true);
+      const carded = await view(fixture.token);
+      for (const page of [opened, carded]) {
+        expect([page.pickDay, page.pickDayEvening]).toEqual([true, undefined]);
+        expect(page.dates.length).toBeGreaterThan(0);
+        expect(page.dates.filter((date) => date.slots.includes('evening'))).toEqual([]);
+      }
+
+      // The evening her ordinary picker offered is not booked, even at its fee and her window.
+      const refused = await send('pickDay', fixture.token, {
+        day: evening.day,
+        slot: 'evening',
+        acceptedEveningPence: EVENING_FEE,
+        acceptedWindowPence: windowLine(paid)[0]!.grossPence,
+      });
+      expect([refused.status, await refused.json()]).toEqual([409, { error: 'slot_unavailable' }]);
+      const morning = carded.dates.find((date) => date.slots.includes('am'))!;
+      const picked = await send('pickDay', fixture.token, { day: morning.day, slot: 'am' });
+      expect(picked.status).toBe(200);
+      expect(QuotePageView.parse(await picked.json()).booking).toMatchObject({
+        days: [morning.day],
+        slot: 'am',
+      });
+      expect(await lines(fixture.jobId)).toEqual(paid);
+      expect(
+        await t.admin(`select arrival->>'kind' as kind from checkouts where job_id = $1`, [fixture.jobId]),
+      ).toEqual([{ kind: 'window' }]);
+      expect(await refundCards(fixture.jobId)).toEqual([]);
+      expect(
+        await t.admin(`select 1 from exceptions where public_key = $1 and resolved_at is null`, [
+          exceptionKey.paidWithoutDate(fixture.jobId),
+        ]),
+      ).toEqual([]);
+    } finally {
+      clock = NOW;
+      if (jobId) await freeDiary(jobId);
+    }
+  });
 });
 
 const MORNING = '2026-10-14';
