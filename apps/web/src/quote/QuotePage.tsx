@@ -1406,20 +1406,22 @@ function ExtraWork({
             <WorkVideo url={extra.videoUrl} label={`${name}’s video of the work`} />
           ) : null,
           notes: (
-            <div className="r15p-card">
-              <p>
-                <b>Fixed price, VAT included.</b> The new total is what you pay for the whole job.
-              </p>
-              <p>{whenWords}</p>
-              <p>
-                Your {pounds(paid)} deposit stands. If you say yes, the balance when the work is done becomes{' '}
-                {pounds(balanceIfYes)}.
-              </p>
+            <>
+              <div className="r15p-card">
+                <p>
+                  <b>Fixed price, VAT included.</b> The new total is what you pay for the whole job.
+                </p>
+                <p>{whenWords}</p>
+                <p>
+                  Your {pounds(paid)} deposit stands. If you say yes, the balance when the work is done
+                  becomes {pounds(balanceIfYes)}.
+                </p>
+              </div>
               <details className="r15p-scope">
                 <summary>What is included</summary>
                 <div className={`${QUOTE_CARD} mt-3`}>{scope}</div>
               </details>
-            </div>
+            </>
           ),
           after: (
             <>

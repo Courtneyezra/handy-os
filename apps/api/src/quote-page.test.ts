@@ -3652,6 +3652,8 @@ describe('extra work found on site, answered on the quote page', () => {
   });
 
   it('refuses extra work that comes below what was paid, and puts it to Ben once', async () => {
+    // With the payer page switched on, the refusal is the same one.
+    await withBusiness(t.db, seeded.first, (scope) => setHandycamEnabled(scope, true, TEST));
     const { token, jobId, handyman } = await quoted();
     const notices = { providers: texting, now: () => now };
     const started = await checkout(token, { ...DEPOSIT, paymentOption: 'pay_in_full' });
@@ -3710,6 +3712,7 @@ describe('extra work found on site, answered on the quote page', () => {
     expect(sent.status).toBe('proposed');
     const before = await page(token);
     expect(before.extraWork?.extraWorkId).toBe(found.extraWorkId);
+    expect(before.extraWork?.payerPage).toBe(true);
     expect(before.extraWork!.totalPence).toBeLessThan(before.booking!.paidPence);
     const offered = await one<{ id: string }>(`select quote_version_id as id from extra_work where id = $1`, [
       found.extraWorkId,

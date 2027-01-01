@@ -237,6 +237,14 @@ const EXTRA_WORK_SHOTS: Shot[] = [
     tall: true,
   },
   {
+    name: 'quote-extra-ask-scope',
+    path: (f) => `/quote/${f.quote.token}`,
+    answers: { [anyQuote]: () => onSiteChange(), [anyOpen]: () => onSiteChange() },
+    open: ['What is included'],
+    expect: 'New total',
+    tall: true,
+  },
+  {
     name: 'quote-extra-approved',
     path: (f) => `/quote/${f.quote.token}`,
     answers: {

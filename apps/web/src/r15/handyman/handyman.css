@@ -334,6 +334,12 @@
   font-size: 13px;
   color: #5b6580;
 }
+.r15p-scope {
+  border: 1px solid var(--slate-200);
+  border-radius: 18px;
+  padding: 0 18px 14px;
+  box-shadow: 0 6px 24px rgb(27 42 74 / 8%);
+}
 .r15p-scope summary::before {
   content: '▸';
   display: inline-block;
