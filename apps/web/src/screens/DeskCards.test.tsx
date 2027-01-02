@@ -601,6 +601,26 @@ describe('the cards that need Ben, one layout each', () => {
     expect(buttons(card)).not.toContain('Close, it is placed');
   });
 
+  // Intent: HAO-1848, the captain's refund choice with its fallback to matching only: "Ben gets a card
+  // to match an extra payment to its job, but no new refund or close controls."
+  it('a second payment on a job already paid: matched to its job, with no refund or close of its own', async () => {
+    open([
+      {
+        ...base,
+        id: `unallocated_payment:${uuid(8)}`,
+        kind: 'unallocated_payment',
+        amountPence: 4900,
+        paidTwice: true,
+      },
+    ]);
+    const card = await settled(['Arrived: Tue 6 Oct, 9:30', 'Second payment: £49.00']);
+    expect(label(card)).toBe('Paid twice');
+    expect(decision(card)).toBe('Priya paid twice');
+    expect(buttons(card)).toContain('Open the job');
+    expect(buttons(card)).toContain('Close, it is placed');
+    expect(buttons(card).filter((name) => /refund/i.test(name))).toEqual([]);
+  });
+
   it('money that is wrong: the new total against what was paid, write or settle', async () => {
     open([
       { ...base, id: `below_paid:${uuid(2)}`, kind: 'below_paid', proposedTotalPence: 3000, paidPence: 4900 },

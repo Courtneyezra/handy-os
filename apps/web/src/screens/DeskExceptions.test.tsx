@@ -1294,6 +1294,31 @@ describe('the exceptions queue', () => {
     expect(card).not.toHaveTextContent('It needs placing');
   });
 
+  // Intent: HAO-1848, the captain's refund choice with its fallback to matching only: "Customers get
+  // refunds the way they do today." The card says where the money came from and points Ben to the job.
+  it('says a second payment on a job already paid bought nothing, and that it goes back from the job', async () => {
+    const item: ExceptionItem = {
+      id: 'unallocated_payment:paid-twice:job-7',
+      kind: 'unallocated_payment',
+      job: job(7, { title: 'Re-grout the bathroom tiles' }),
+      customerName: 'Test Customer',
+      since: minutesAgo(8),
+      urgency: 70,
+      assignee: 'desk',
+      amountPence: 2_500,
+      paidTwice: true,
+    };
+    renderApp({ answers: { ...ME, ...answer('deskExceptions', { items: [item] }) } });
+    const [card] = await findCards();
+    expect(card).toHaveTextContent(
+      '£25.00 arrived for this job after another payment had already paid it, so it bought nothing. It is held, not on the invoice.',
+    );
+    expect(card).toHaveTextContent(
+      'To give it back, refund it from the job as any refund goes, then close this card.',
+    );
+    expect(card).not.toHaveTextContent('is not on a job yet');
+  });
+
   it('opens a quote outside the limits on its own screen', async () => {
     renderApp({ answers: { ...ME, ...answer('deskExceptions', { items: [outside] }) } });
     expect(await screen.findByRole('link', { name: 'Open and decide' })).toHaveAttribute(

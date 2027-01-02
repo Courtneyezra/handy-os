@@ -591,6 +591,17 @@ plan's emergency limit.
 
 Proved in `apps/worker/src/tenant-repair.test.ts` (the night make-safe describe).
 
+## A second payment on a paid job (`money-match.ts`)
+
+Money that arrives for a checkout that no longer stood is held unallocated on its job, and Ben gets a money
+card (`packages/money`'s checkout lane). When another payment already paid that job, `paidTwice` tells the
+desk's view so, and the card says "Paid twice" (rule H14): the held money bought nothing. Ben gives it back
+from the job the way any refund goes, then closes the card. The match is read when the card is shown and
+written nowhere; it raises no refund, asks the payment provider nothing and adds no control. It is left
+unsaid for money held for a quote whose scope changed, a cancelled job, a night visit, a job nothing else
+paid, a job already refunded or with a refund or complaint open, and less held than the card names.
+Proved in `apps/api/src/paid-twice.test.ts`.
+
 ## Gas Safe cards (`gas-card.ts`)
 
 A handyman sends their licence number and both sides of their card from the app's Me tab, or, once the team

@@ -89,6 +89,7 @@ export {
   type LandlordApproval,
   type LandlordBooking,
 } from './landlord-booking';
+export { paidTwice, type HeldPaymentCard } from './money-match';
 export {
   acceptNightVisit,
   makeNightVisitSafe,

@@ -267,7 +267,7 @@ export function faceLabel(item: ExceptionItem): string {
     case 'refund':
       return item.guarantee ? 'We cancelled: refund owed' : 'Refund asked for';
     case 'unallocated_payment':
-      return item.returned ? 'Scope to check' : 'Money with no job';
+      return item.returned ? 'Scope to check' : item.paidTwice ? 'Paid twice' : 'Money with no job';
     case 'paid_without_date':
       return 'Paid, no day';
     case 'receipt_to_check':
@@ -516,10 +516,10 @@ export function faceOf(item: ExceptionItem, data: CardData, happened: ReactNode)
         };
       return {
         ...base,
-        decision: 'Where does this money go?',
+        decision: item.paidTwice ? `${payer} paid twice` : 'Where does this money go?',
         facts: [
           { label: 'Arrived', value: dayTimeLabel(item.since) },
-          { label: 'Amount', value: poundsLabel(item.amountPence) },
+          { label: item.paidTwice ? 'Second payment' : 'Amount', value: poundsLabel(item.amountPence) },
         ],
         panels: item.job ? job : undefined,
         way: page('Open the job', fullJob),

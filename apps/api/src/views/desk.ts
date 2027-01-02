@@ -64,6 +64,7 @@ import { and, count, desc, eq, inArray, isNotNull, isNull, like, lt, max, ne, sq
 import {
   foundWorkForOperator,
   isTreeJob,
+  paidTwice,
   readUnsentQuotes,
   signDocumentRead,
   type FoundWorkForOperator,
@@ -478,6 +479,11 @@ export const storedExceptions: ExceptionSource = async (scope, now) => {
       (await accountBalance(scope, 'unallocated_receipts', { jobId: row.jobId })) <= 0
     )
       returned.add(row.jobId);
+  // A second payment on a job another payment already paid, matched to that job when the card is read.
+  const twice = new Set<string>();
+  for (const row of open)
+    if (row.kind === 'unallocated_payment' && (await paidTwice(scope, { jobId: row.jobId, ...row.context })))
+      twice.add(row.id);
   // A refund out with the provider, its answer not yet known, is asked after again for its own amount,
   // and nothing closes its card: shown as one that may still go back.
   const asking = new Map<string, number>();
@@ -582,6 +588,7 @@ export const storedExceptions: ExceptionSource = async (scope, now) => {
           refunded,
           owed,
           returned,
+          twice,
           asking,
           payoutById,
         );
@@ -602,6 +609,7 @@ export const storedExceptions: ExceptionSource = async (scope, now) => {
               refunded,
               owed,
               returned,
+              twice,
               asking,
               payoutById,
               completion,
@@ -781,6 +789,7 @@ function toItem(
   refunded: ReadonlyMap<string, number>,
   owed: ReadonlyMap<string, number>,
   returned: ReadonlySet<string>,
+  twice: ReadonlySet<string>,
   asking: ReadonlyMap<string, number>,
   payoutById: ReadonlyMap<string, { netPence: number; partyId: string }>,
   completion?: typeof jobCompletions.$inferSelect,
@@ -853,6 +862,7 @@ function toItem(
         amountPence: row.context.amountPence,
         ...(row.context.needsScopeReview ? { needsScopeReview: true as const } : {}),
         ...(row.jobId && returned.has(row.jobId) ? { returned: true as const } : {}),
+        ...(twice.has(row.id) ? { paidTwice: true as const } : {}),
       };
     case 'paid_without_date':
       return { ...shared, kind: 'paid_without_date' };
