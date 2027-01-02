@@ -5,8 +5,9 @@
  *
  * Intent: docs/deploy.md, "The operator program": staff put right, on production, the unpaid jobs the
  * founder approved (balances sent though no handyman confirmed the work finished, a line of work not
- * done taken off, a deposit refunded, jobs cancelled and carried-over balances voided) without a
- * signed-in desk session or a hand-built script.
+ * done taken off, a £25 extra for a second visit added, a deposit refunded, jobs cancelled and
+ * carried-over balances voided) without a signed-in desk session or a hand-built script; and the desk
+ * signs off the handyman's pay for a balance presented on a staff member's word once the customer pays.
  */
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -21,7 +22,7 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import { raiseComplaint } from '@handy-os/desk';
-import { addIdentifier, createParty } from '@handy-os/identity';
+import { addIdentifier, createParty, loadPrincipal } from '@handy-os/identity';
 import {
   balanceInvoice,
   completeJob,
@@ -31,10 +32,12 @@ import {
   paidAndNotRefunded,
   pricedLine,
   requestOpeningBalances,
+  setMoneySetting,
   type FakePaymentProvider,
   type PaymentProvider,
 } from '@handy-os/money';
 import { carriedOverInvoice, newJob, pay, REPAIR_LINES, TEST } from '@handy-os/money/testing';
+import { deskJobMoney, signOffFromDesk } from './job-money';
 import {
   OperatorRefusal,
   parseOperatorArgs,
@@ -42,6 +45,7 @@ import {
   type OperatorConfig,
   type OperatorDeps,
 } from './operator-commands';
+import { seedQuoteFixture } from './quote-fixtures';
 
 let t: TestDatabase;
 let seeded: SeededBusinesses;
@@ -65,6 +69,8 @@ afterAll(() => t?.close());
 
 const first = <T>(work: (scope: BusinessScope) => Promise<T>) => withBusiness(t.db, seeded.first, work);
 const admin = () => seeded.first.parties.admin;
+/** The founder, whose sign-in opens the shell the program runs in. */
+const owner = () => seeded.first.parties.owner;
 
 /** The live deps on fakes, with every payment-provider call and every message counted. */
 function liveDeps(payments: FakePaymentProvider = createFakePaymentProvider({ now: () => at })) {
@@ -130,6 +136,21 @@ const jobRow = (jobId: string) =>
     return row;
   });
 
+/** What the program recorded of the refunds and cancels it made on a job. */
+const runsOn = (jobId: string) =>
+  first((scope) =>
+    scope.tx
+      .select({ actor: schema.events.actor, payload: schema.events.payload })
+      .from(schema.events)
+      .where(
+        and(
+          eq(schema.events.businessId, scope.businessId),
+          eq(schema.events.subjectId, jobId),
+          eq(schema.events.type, 'job.money_fix_run'),
+        ),
+      ),
+  );
+
 const eventsOf = (subjectId: string, type: string) =>
   first((scope) =>
     scope.tx
@@ -160,11 +181,74 @@ describe('the money commands’ arguments', () => {
     ],
     [['job-refund', '--job', job, '--amount', '0', '--reason', 'cancelled', '--by', by], /more than nothing/],
     [
-      ['job-refund', '--job', job, '--amount', '20', '--reason', 'goodwill', '--by', by, '--confirm'],
+      [
+        'job-refund',
+        '--job',
+        job,
+        '--amount',
+        '20',
+        '--reason',
+        'goodwill',
+        '--by',
+        by,
+        '--ran-by',
+        by,
+        '--confirm',
+      ],
       /needs --refunded-before/,
     ],
+    [['job-cancel', '--job', job, '--by', by], /needs --ran-by/],
     [
       ['invoice-line-remove', '--job', job, '--line', '3', '--amount', '93', '--by', by, '--confirm'],
+      /needs --total-before/,
+    ],
+    [
+      [
+        'invoice-line-add',
+        '--job',
+        job,
+        '--category',
+        'general_repairs',
+        '--kind',
+        'fee',
+        '--amount',
+        '25',
+        '--by',
+        by,
+      ],
+      /--kind must be labour or materials/,
+    ],
+    [
+      [
+        'invoice-line-add',
+        '--job',
+        job,
+        '--category',
+        'evening_fee',
+        '--kind',
+        'labour',
+        '--amount',
+        '25',
+        '--by',
+        by,
+      ],
+      /--category must be one of/,
+    ],
+    [
+      [
+        'invoice-line-add',
+        '--job',
+        job,
+        '--category',
+        'general_repairs',
+        '--kind',
+        'labour',
+        '--amount',
+        '25',
+        '--by',
+        by,
+        '--confirm',
+      ],
       /needs --total-before/,
     ],
   ])('refuses %j', (args, message) => {
@@ -185,16 +269,46 @@ describe('the money commands’ arguments', () => {
         'cancelled',
         '--by',
         by,
+        '--ran-by',
+        by,
       ]),
     ).toMatchObject({ amountPence: 78_750 });
   });
 
   it('refuses a decider who cannot make the decision on the desk, before anything is read', async () => {
     const job = await depositPaid();
-    await expect(
-      operate(['job-cancel', ...business, '--job', job.jobId, '--by', seeded.first.parties.contractor]),
-    ).rejects.toThrow(OperatorRefusal);
+    const refused = operate([
+      'job-cancel',
+      ...business,
+      '--job',
+      job.jobId,
+      '--by',
+      seeded.first.parties.contractor,
+      '--ran-by',
+      owner(),
+    ]);
+    await expect(refused).rejects.toThrow(OperatorRefusal);
+    await expect(refused).rejects.toThrow(/--by is not a staff member/);
     expect((await jobRow(job.jobId))?.stage).toBe('accepted');
+  });
+
+  it('refuses a runner who is not staff of this business, before anything is read', async () => {
+    const job = await depositPaid();
+    await expect(
+      operate([
+        'job-cancel',
+        ...business,
+        '--job',
+        job.jobId,
+        '--by',
+        admin(),
+        '--ran-by',
+        seeded.first.parties.customer,
+        '--confirm',
+      ]),
+    ).rejects.toThrow(/--ran-by is not a staff member/);
+    expect((await jobRow(job.jobId))?.stage).toBe('accepted');
+    expect(await runsOn(job.jobId)).toEqual([]);
   });
 });
 
@@ -223,6 +337,50 @@ describe('balance-present', () => {
     expect(rerun.code).toBe(0);
     expect(outside().messages).toBe(sent);
     expect(await eventsOf(job.invoiceId, 'invoice.balance_presented')).toHaveLength(1);
+  });
+
+  it('lets the desk sign off the handyman’s pay once the customer pays, with no photos or sign-offs', async () => {
+    const fixture = await seedQuoteFixture(t.db, seeded.first, {
+      handyman: seeded.first.parties.contractor,
+      stage: 'accepted',
+    });
+    const invoice = await first(async (scope) => {
+      // The handyman's payment and deduction statement names it, so no payout is approved without it.
+      await setMoneySetting(scope, 'cis.employer_reference', '000/XX00000', TEST);
+      const issued = await issueInvoice(scope, {
+        jobId: fixture.jobId,
+        lines: REPAIR_LINES,
+        paymentOption: 'deposit_then_balance',
+        by: TEST,
+      });
+      await pay(scope, issued.invoiceId, issued.dueOnAcceptancePence, at);
+      return issued;
+    });
+    const presented = await operate([
+      'balance-present',
+      ...business,
+      '--job',
+      fixture.jobId,
+      '--by',
+      admin(),
+      '--confirm',
+    ]);
+    expect(presented.code).toBe(0);
+    const signOff = () =>
+      first(async (scope) => {
+        const principal = await loadPrincipal(scope, admin());
+        return signOffFromDesk(scope, principal!, fixture.jobId, at);
+      });
+    expect((await first((scope) => deskJobMoney(scope, fixture.jobId, at))).blockers).toEqual([
+      'balance_unpaid',
+    ]);
+    await expect(signOff()).rejects.toThrow('payout approval is waiting: balance_unpaid');
+
+    await first((scope) => pay(scope, invoice.invoiceId, invoice.balancePence, at));
+    const signed = await signOff();
+    expect(signed.blockers).toEqual([]);
+    expect(signed.payoutId).toBeTruthy();
+    expect((await jobRow(fixture.jobId))?.stage).toBe('closed');
   });
 
   it('names in its preview the open cards it presents past', async () => {
@@ -299,6 +457,42 @@ describe('invoice-line-remove', () => {
   });
 });
 
+describe('invoice-line-add', () => {
+  it('previews, then adds the agreed line, and a rerun adds nothing', async () => {
+    const job = await depositPaid();
+    const args = [
+      'invoice-line-add',
+      ...business,
+      '--job',
+      job.jobId,
+      '--category',
+      'general_repairs',
+      '--kind',
+      'labour',
+      '--amount',
+      '25',
+      '--by',
+      admin(),
+    ];
+    const previewed = await preview(args);
+    expect(previewed.text).toContain('add --confirm --total-before 101.00');
+    expect(previewed.text).toContain('+3. general_repairs, labour: £25.00');
+    expect((await first((scope) => balanceInvoice(scope, job.invoiceId))).totalGrossPence).toBe(10_100);
+
+    const confirmed = [...args, '--confirm', '--total-before', '101.00'];
+    const { deps, outside } = liveDeps();
+    expect((await operate(confirmed, deps)).code).toBe(0);
+    const view = await first((scope) => balanceInvoice(scope, job.invoiceId));
+    expect(view.totalGrossPence).toBe(12_600);
+    expect(view.balancePence).toBe(12_600 - job.deposit);
+    expect(await eventsOf(job.invoiceId, 'invoice.extended')).toEqual([{ actor: partyActor(admin()) }]);
+    expect(outside()).toEqual({ provider: [], messages: 0 });
+
+    await expect(operate(confirmed)).rejects.toThrow(/the invoice totals £126.00, not £101.00/);
+    expect((await first((scope) => balanceInvoice(scope, job.invoiceId))).totalGrossPence).toBe(12_600);
+  });
+});
+
 describe('job-refund', () => {
   it('refunds through the provider and the ledger together, and a rerun refunds nothing twice', async () => {
     const job = await depositPaid();
@@ -313,18 +507,29 @@ describe('job-refund', () => {
       'goodwill',
       '--by',
       admin(),
+      '--ran-by',
+      owner(),
     ];
     expect((await preview(args)).text).toContain('add --confirm --refunded-before 0.00');
     expect(await first((scope) => paidAndNotRefunded(scope, job.jobId))).toBe(job.deposit);
+    expect(await runsOn(job.jobId)).toEqual([]);
 
     const confirmed = [...args, '--confirm', '--refunded-before', '0.00'];
     const { deps, outside } = liveDeps();
     expect((await operate(confirmed, deps)).code).toBe(0);
     expect(await first((scope) => paidAndNotRefunded(scope, job.jobId))).toBe(job.deposit - 2000);
+    const made = [
+      {
+        actor: 'system:operator-tool',
+        payload: { command: 'job-refund', decidedBy: admin(), ranBy: owner(), amountPence: 2000 },
+      },
+    ];
+    expect(await runsOn(job.jobId)).toEqual(made);
 
     await expect(operate(confirmed, deps)).rejects.toThrow(/£20.00 has been refunded on this job/);
     expect(outside().provider).toEqual(['refundPayment']);
     expect(await first((scope) => paidAndNotRefunded(scope, job.jobId))).toBe(job.deposit - 2000);
+    expect(await runsOn(job.jobId)).toEqual(made);
   });
 
   it('answers 1 and keeps the card when the provider does not confirm it', async () => {
@@ -332,41 +537,55 @@ describe('job-refund', () => {
     const failing = createFakePaymentProvider({ now: () => at });
     failing.failRefunds('insufficient_funds');
     const { deps } = liveDeps(failing);
-    const done = await operate(
-      [
-        'job-refund',
-        ...business,
-        '--job',
-        job.jobId,
-        '--amount',
-        '20',
-        '--reason',
-        'goodwill',
-        '--by',
-        admin(),
-        '--confirm',
-        '--refunded-before',
-        '0',
-      ],
-      deps,
-    );
+    const args = [
+      'job-refund',
+      ...business,
+      '--job',
+      job.jobId,
+      '--amount',
+      '20',
+      '--reason',
+      'goodwill',
+      '--by',
+      admin(),
+      '--ran-by',
+      owner(),
+      '--confirm',
+      '--refunded-before',
+      '0',
+    ];
+    const done = await operate(args, deps);
     expect(done.code).toBe(1);
     expect(done.text).toContain('stays on Ben');
     expect(await first((scope) => paidAndNotRefunded(scope, job.jobId))).toBe(job.deposit);
+    // Recorded before the provider was asked, so a refund it refused is on record as asked for.
+    const asked = [{ command: 'job-refund', decidedBy: admin(), ranBy: owner(), amountPence: 2000 }];
+    expect((await runsOn(job.jobId)).map((run) => run.payload)).toEqual(asked);
+
+    // Tried again by the same people with the same figures: the one record stands.
+    expect((await operate(args, deps)).code).toBe(1);
+    expect((await runsOn(job.jobId)).map((run) => run.payload)).toEqual(asked);
   });
 });
 
 describe('job-cancel', () => {
   it('previews, then cancels and refunds what was paid', async () => {
     const job = await depositPaid();
-    const args = ['job-cancel', ...business, '--job', job.jobId, '--by', admin()];
+    const args = ['job-cancel', ...business, '--job', job.jobId, '--by', admin(), '--ran-by', owner()];
     await preview(args);
     expect((await jobRow(job.jobId))?.stage).toBe('accepted');
+    expect(await runsOn(job.jobId)).toEqual([]);
 
     const done = await operate([...args, '--confirm']);
     expect(done.code).toBe(0);
     expect((await jobRow(job.jobId))?.stage).toBe('cancelled');
     expect(await first((scope) => paidAndNotRefunded(scope, job.jobId))).toBe(0);
+    expect(await runsOn(job.jobId)).toEqual([
+      {
+        actor: 'system:operator-tool',
+        payload: { command: 'job-cancel', decidedBy: admin(), ranBy: owner(), amountPence: job.deposit },
+      },
+    ]);
   });
 
   it('cancels, and answers 1 with the refund left on Ben’s list, when the provider does not confirm it', async () => {
@@ -374,7 +593,7 @@ describe('job-cancel', () => {
     const failing = createFakePaymentProvider({ now: () => at });
     failing.failRefunds('insufficient_funds');
     const done = await operate(
-      ['job-cancel', ...business, '--job', job.jobId, '--by', admin(), '--confirm'],
+      ['job-cancel', ...business, '--job', job.jobId, '--by', admin(), '--ran-by', owner(), '--confirm'],
       liveDeps(failing).deps,
     );
     expect(done.code).toBe(1);
