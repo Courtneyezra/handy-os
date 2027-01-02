@@ -1,17 +1,18 @@
 /**
  * A quote made on site for a customer whose data has been erased (HAO-2144 engineering call): the form
  * writes nothing when opened, so one opened before the erasure still finds the customer erased when it is
- * sent, and no job, note or card is made for them. An embedded Postgres; everyone is invented.
+ * sent, and no job, note or card is made for them. A submit that meets an erasure under way waits for its
+ * locks and then refuses. A private real PostgreSQL, for two connections; everyone is invented.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { systemActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import { and, eq } from 'drizzle-orm';
 import {
-  createTestDatabase,
+  realPostgres,
   seedTestBusinesses,
+  type RealPostgres,
   type SeededBusiness,
-  type TestDatabase,
 } from '@handy-os/db/testing';
 import { recordImportedBooking } from '@handy-os/scheduling';
 import { assignLead, sendSiteQuote, setHandycamEnabled } from '@handy-os/orchestration';
@@ -20,11 +21,11 @@ import { addTestJob, markTestJobScheduled } from '@handy-os/orchestration/testin
 const TEST = systemActor('test');
 const NOW = new Date('2026-10-07T08:30:00Z');
 
-let t: TestDatabase;
+let t: RealPostgres;
 let business: SeededBusiness;
 
 beforeAll(async () => {
-  t = await createTestDatabase();
+  t = await realPostgres('site_quote_erasure');
   business = (await seedTestBusinesses(t.db)).first;
   await withBusiness(t.db, business, (scope) => setHandycamEnabled(scope, true, TEST));
 });
@@ -32,11 +33,35 @@ afterAll(async () => {
   await t.close();
 });
 
-describe('New quote for an erased customer', () => {
-  it('refuses the submit and makes no job, note or card', async () => {
+const count = async (table: string) =>
+  Number(
+    (
+      await t.admin<{ n: string }>(`select count(*) as n from ${table} where business_id = $1`, [
+        business.businessId,
+      ])
+    )[0]?.n,
+  );
+
+/** Resolves once some backend is blocked on a lock, so the test never guesses how long to wait. */
+async function untilSomeoneWaitsOnALock() {
+  for (let tries = 0; tries < 200; tries++) {
+    const [row] = await t.admin<{ n: string }>(
+      `select count(*) as n from pg_stat_activity where wait_event_type = 'Lock' and datname = current_database()`,
+    );
+    if (Number(row?.n) > 0) return;
+    await new Promise((done) => setTimeout(done, 25));
+  }
+  throw new Error('the submit never waited on the erasure');
+}
+
+describe('New quote while the customer is being erased', () => {
+  // HAO-2144's last protected finding: the submit takes the customer's jobs and party row in the order an
+  // erasure does, so it waits for one under way and then finds the customer erased, or it is refused.
+  it('waits for the erasure to finish, then refuses and writes no note, job or card', async () => {
     const handyman = business.parties.contractor;
+    const customer = business.parties.customer;
     const from = await addTestJob(t.db, business, {
-      customerPartyId: business.parties.customer,
+      customerPartyId: customer,
       skills: [],
       postcode: 'NG1 2BB',
       title: 'Fix a tap',
@@ -50,49 +75,66 @@ describe('New quote for an erased customer', () => {
       await assignLead(scope, { jobId: from, contractorPartyId: handyman, by: TEST }, NOW);
       await markTestJobScheduled(scope, from);
     });
-    const count = async (table: string) =>
-      Number(
-        (
-          await t.admin<{ n: string }>(`select count(*) as n from ${table} where business_id = $1`, [
-            business.businessId,
-          ])
-        )[0]?.n,
-      );
-    // The form is open now; nothing has been written.
-    const jobsBefore = await count('jobs');
-    const quotesBefore = await count('site_quotes');
+    const before = {
+      jobs: await count('jobs'),
+      notes: await count('site_quotes'),
+      cards: await count('exceptions'),
+    };
 
-    // Erasure itself refuses a customer with work in hand, so the flag it sets is written directly: the
-    // submit must stand on the customer's own record, not on the booking it was listed from.
-    await withBusiness(t.db, business, async (scope) => {
+    // Connection one: the erasure's own locks (jobs, then the party row), its change and its event, held
+    // open until the submit on connection two is waiting. Real erasure refuses a customer with a booked
+    // job, which is the only kind New quote lists, so its step is written out here.
+    let release!: () => void;
+    let held!: () => void;
+    const holding = new Promise<void>((done) => (held = done));
+    const erasing = withBusiness(t.db, business, async (scope) => {
+      await scope.tx
+        .select({ id: schema.jobs.id })
+        .from(schema.jobs)
+        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.customerPartyId, customer)))
+        .orderBy(schema.jobs.id)
+        .for('update');
+      await scope.tx
+        .select({ id: schema.parties.id })
+        .from(schema.parties)
+        .where(and(eq(schema.parties.businessId, scope.businessId), eq(schema.parties.id, customer)))
+        .for('update');
       await scope.tx
         .update(schema.parties)
         .set({ erasedAt: NOW })
-        .where(
-          and(
-            eq(schema.parties.businessId, scope.businessId),
-            eq(schema.parties.id, business.parties.customer),
-          ),
-        );
+        .where(and(eq(schema.parties.businessId, scope.businessId), eq(schema.parties.id, customer)));
       await appendEvent(scope, {
         type: 'party.erased',
         actor: TEST,
-        subjectId: business.parties.customer,
+        subjectId: customer,
         payload: { reason: 'erasure' },
-        idempotencyKey: `party.erased:${business.parties.customer}`,
-        partyId: business.parties.customer,
+        idempotencyKey: `party.erased:${customer}`,
+        partyId: customer,
       });
+      held();
+      await new Promise<void>((done) => (release = done));
     });
+    await holding;
 
-    await expect(
-      sendSiteQuote(
-        t.db,
-        business,
-        { fromJobId: from, byPartyId: handyman, description: 'Fix the tap' },
-        NOW,
-      ),
-    ).rejects.toThrow(/not_found/);
-    expect(await count('jobs')).toBe(jobsBefore);
-    expect(await count('site_quotes')).toBe(quotesBefore);
+    // Connection two: the submit, from a form opened before the erasure.
+    const submitting = sendSiteQuote(
+      t.db,
+      business,
+      { fromJobId: from, byPartyId: handyman, description: 'Fix the tap' },
+      NOW,
+    ).then(
+      () => 'written',
+      (error: unknown) => (error instanceof Error ? error.message : String(error)),
+    );
+    await untilSomeoneWaitsOnALock();
+    release();
+    await erasing;
+
+    expect(await submitting).toMatch(/not_found/);
+    expect({
+      jobs: await count('jobs'),
+      notes: await count('site_quotes'),
+      cards: await count('exceptions'),
+    }).toEqual(before);
   });
 });

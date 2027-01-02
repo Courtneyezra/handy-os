@@ -22,7 +22,7 @@ import {
 import { namesAsbestos, namesGasWork, raiseException, serviceAddressOf } from '@handy-os/desk';
 import { can, loadPrincipal, PermissionDeniedError } from '@handy-os/identity';
 import { addDays, ukDay } from '@handy-os/scheduling';
-import { and, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import { JobCommandError } from './job-progress';
 import { readHandycamEnabled } from './settings';
 
@@ -135,17 +135,38 @@ export async function sendSiteQuote(
     if (!(await readHandycamEnabled(scope))) throw new JobCommandError('not_found');
     const description = input.description.trim();
     if (!description) throw new JobCommandError('not_found');
+    if (!isUuid(input.fromJobId)) throw new JobCommandError('not_found');
+    const [from] = await scope.tx
+      .select({ customerPartyId: jobs.customerPartyId })
+      .from(jobs)
+      .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, input.fromJobId)));
+    if (!from) throw new JobCommandError('not_found');
+    // An erasure of this customer locks their jobs and then their party row (compliance's eligibility).
+    // Taking the same locks in the same order makes a submit wait for an erasure under way instead of
+    // reading the customer as live, and never deadlock with it. Everything below is read under them.
+    await scope.tx
+      .select({ id: jobs.id })
+      .from(jobs)
+      .where(
+        and(
+          eq(jobs.businessId, scope.businessId),
+          or(eq(jobs.customerPartyId, from.customerPartyId), eq(jobs.tenantPartyId, from.customerPartyId)),
+        ),
+      )
+      .orderBy(jobs.id)
+      .for('update');
+    const [party] = await scope.tx
+      .select({ erasedAt: parties.erasedAt })
+      .from(parties)
+      .where(and(eq(parties.businessId, scope.businessId), eq(parties.id, from.customerPartyId)))
+      .for('update');
+    if (!party || party.erasedAt) throw new JobCommandError('not_found');
     const customer = await customerJobOf(scope, input.byPartyId, input.fromJobId, now);
     if (!customer) throw new JobCommandError('not_found');
     // Two taps at once wait here for each other, so the second finds the first's job and makes none.
     await scope.tx.execute(
       sql`select pg_advisory_xact_lock(hashtext(${`site_quote:${scope.businessId}:${input.byPartyId}:${customer.customerPartyId}:${customer.propertyId}`}))`,
     );
-    const [party] = await scope.tx
-      .select({ erasedAt: parties.erasedAt })
-      .from(parties)
-      .where(and(eq(parties.businessId, scope.businessId), eq(parties.id, customer.customerPartyId)));
-    if (!party || party.erasedAt) throw new JobCommandError('not_found');
     const [again] = await scope.tx
       .select({ id: siteQuotes.id, jobId: siteQuotes.jobId })
       .from(siteQuotes)
