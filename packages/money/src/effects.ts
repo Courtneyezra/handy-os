@@ -211,7 +211,9 @@ export const refundEffectKey = (request: Pick<RefundRequest, 'idempotencyKey'>) 
  * it may have a part made on another, and only every part refused ends it. With it, a key nobody here
  * has claimed is claimed only once the provider answers that it holds no part under the key on any of
  * them (`refundAsked`): a release from before effect keys asked the provider itself, with no row here.
- * Any part, or no answer, leaves it unsent and held.
+ * When it holds one, nothing is sent and that refund is read as the provider's own telling is: every
+ * part refused, or the whole amount made, is recorded from that read, and anything else, or no
+ * answer, leaves it unsent and held.
  */
 export async function refundOnce(
   db: Database,
@@ -222,18 +224,9 @@ export async function refundOnce(
   by?: Actor,
   { lookFrom, ...options }: { askAfterInFlight?: boolean; readOnly?: boolean; lookFrom?: string[] } = {},
 ): Promise<ProviderRefund | null> {
-  const effectKey = refundEffectKey(request);
   const looked = lookFrom ? { ...request, paymentReferences: lookFrom } : request;
-  if (lookFrom && !options.readOnly) {
-    const row = await withBusiness(db, business, (scope) => readEffect(scope, effectKey));
-    if (!row || row.state === 'intent') {
-      const asked = payments.refundAsked ? await payments.refundAsked(looked).catch(() => null) : null;
-      if (asked !== false) return null;
-    }
-  }
-  return once(db, business, {
-    ...options,
-    effectKey,
+  const refund: Once<ProviderRefund> = {
+    effectKey: refundEffectKey(request),
     kind: 'refund',
     operation: 'refund_payment',
     subjectRef: `job:${request.jobId}`,
@@ -241,12 +234,28 @@ export async function refundOnce(
     provider: payments.name,
     ask: () => payments.refundPayment(request),
     lookup: payments.findRefund ? () => payments.findRefund!(looked) : undefined,
-    valid: (refund) => refundIsAsked(refund, request.amountPence),
+    valid: (answer) => refundIsAsked(answer, request.amountPence),
     reply: refundReply,
     rebuild: rebuiltRefund,
     at,
     by,
-  });
+  };
+  if (lookFrom && !options.readOnly) {
+    const row = await withBusiness(db, business, (scope) => readEffect(scope, refund.effectKey));
+    if (!row || row.state === 'intent') {
+      const asked = payments.refundAsked ? await payments.refundAsked(looked).catch(() => null) : null;
+      if (asked === null) return null;
+      // Read as the provider's own telling, a lookup that fails would throw; a press stays held instead.
+      const lookup = refund.lookup;
+      if (asked)
+        return once(db, business, {
+          ...refund,
+          readOnly: true,
+          lookup: lookup && (() => lookup().catch(() => null)),
+        });
+    }
+  }
+  return once(db, business, { ...refund, ...options });
 }
 
 /**

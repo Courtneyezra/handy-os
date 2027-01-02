@@ -938,7 +938,22 @@ most two test workers. The local fencing seam tests do not establish integrated 
 
 The effect-key release adds the `effect_intents` table and the code that writes it. The gate's messages stay on the turn reservation. Saved-card charges and refunds send under a key; the release that does so adds the nullable `provider_settled_at` column, which an older build never reads.
 
-An older API or worker ignores the table: it records no intent and sends as it always did. That is safe at the provider, because every Stripe create keeps the idempotency key the older build used (`<business>:<key>`), and a refund keeps its `attempt` metadata and a saved-card charge its `checkoutId` or `chargeId`, which both builds look for before creating. During the overlap an effect sent by both builds reaches the provider under one key and is made once, and the newer build's recovery only reads what the provider holds (`findCharge`, `findRefund`). A refund press on the newer build claims a key with no row only once the provider holds no part under it on any paid payment of the job (`refundAsked`), since an older build may have asked it from more payments than the newer one would; any part, or no answer, sends nothing. On a rollback the held rows stay as they are, and the newer build, once back, finds the provider's answer on its next look. No backfill is needed: an effect with no row is recorded when it is next asked, and a refund the provider's webhook tells of that no row holds is recorded from the provider's own word. Migrations do not run backwards.
+An older API or worker ignores the table: it records no intent and sends as it always did. Every Stripe create keeps the idempotency key the older build used (`<business>:<key>`), and a refund keeps its `attempt` metadata and a saved-card charge its `checkoutId` or `chargeId`, which both builds look for before creating, and the newer build's recovery only reads what the provider holds (`findCharge`, `findRefund`). A refund is made once by both builds only while both ask it from the same payments. The release that refunds a held payment from its own card asks from fewer, so an older build beside it could make a part on a charge this one never names: it reaches production only after the effect-key release serves production and no older build is left ([Before the held payment refund release](#before-the-held-payment-refund-release)). A refund press on a key no row holds reads every paid charge of the job under it first (`refundAsked`) and sends nothing while the provider holds any part there. A complete read that finds every part refused records the refusal, so Ben can try again under a new key, and one that finds the whole amount made books it as refunded; anything else stays held. On a rollback the held rows stay as they are, and the newer build, once back, finds the provider's answer on its next look. No backfill is needed: an effect with no row is recorded when it is next asked, and a refund the provider's webhook tells of that no row holds is recorded from the provider's own word. Migrations do not run backwards.
+
+### Before the held payment refund release
+
+A required step. The release that refunds one held payment from its own refund card (`heldPaymentKey`, rule H14) deploys on its merge, as every release does, so it merges only once the effect-key release (`feat(money): recover charges and refunds at the provider by their effect key`, `6a8a50374` on `main`) serves production and no API or worker from before it is left. Check both with this read, which changes nothing and needs no yes:
+
+```
+railway deployment list --service api --environment production
+railway deployment list --service worker --environment production
+git merge-base --is-ancestor 6a8a50374 <commit>   # for each service's running deployment
+```
+
+- Each service's running deployment, the newest marked `SUCCESS`, is built from a commit that contains the effect-key release: `git merge-base` exits 0 for it.
+- Every older deployment of `api` and `worker` reads `REMOVED`: no build from before the effect-key release is still serving, so none can still send a refund with no effect key.
+
+If either does not hold, the merge waits. A refund an older build already sent with no effect key is read on its card's next press, as [above](#effect-keys-overlap-and-rollback) says.
 
 ## Rollback
 
@@ -948,7 +963,7 @@ In Railway, open the service's deployments, find the last good one and choose **
 
 ### Never roll the API back past held payment refunds
 
-Once the release that refunds one held payment from its own refund card (`heldPaymentKey`, rule H14) is live, never roll `api` back to a release before it, and so never roll the release back past it: fix forward instead. An older API asks a refund from every payment the job holds, a held payment another card is giving back among them, and records no effect key. The newer build reads such a refund only by asking the provider, and a first press that finds any part of it sends nothing and leaves the card with Ben, so each refund the older API sent stays with Ben by hand, and one it sent from a held payment spends money the job still shows as held.
+Once the release that refunds one held payment from its own refund card (`heldPaymentKey`, rule H14) is live, never roll `api` back to a release before it, and so never roll the release back past it: fix forward instead. An older API asks a refund from every payment the job holds, a held payment another card is giving back among them, and records no effect key. The newer build reads such a refund only by asking the provider: a first press that finds any part of it sends nothing, records it once a complete read finds every part refused or the whole amount made, and otherwise leaves the card with Ben. One it sent from a held payment spends money the job still shows as held.
 
 For a rollback across the claim-fencing release, stop patched consumers before starting old ones.
 Leave the nullable claim column in place; no data rollback or lease/token reset is needed. Older

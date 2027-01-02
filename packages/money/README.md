@@ -252,7 +252,11 @@ keeps its own idempotency key; the effect key is the durable record that the cal
 - A release from before effect keys asked the provider itself and kept no row here. So a press claims
   a key nobody here has claimed only once the provider answers that it holds no part under it, made,
   not yet settled or refused, on any paid payment of the job (`refundAsked`). Any part, or no answer,
-  sends nothing, and the card stays with Ben as a refund that may have gone back.
+  sends nothing. That refund is then read as the provider's own telling is: a complete read that finds
+  every part refused records the refusal, so Ben can try again under a new key, and one that finds the
+  whole amount made books it as refunded. Anything else leaves the card with Ben as a refund that may
+  have gone back. This release deploys only after the effect-key release serves production
+  (`docs/deploy.md`, "Before the held payment refund release").
 - A claim another caller is still answering for is held, and nothing is asked. One older than five
   minutes is held as unknown by the caller that reaches it.
 - `chargeOnce` answers `held` when nothing is known, so a caller books no money it has not seen. Where a
