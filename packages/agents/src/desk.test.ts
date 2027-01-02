@@ -1102,6 +1102,27 @@ describe('the call offer (rulings 250, 258, 259)', () => {
     expect(result.received).not.toContain(CALL_IN_CHAT_LINE);
   });
 
+  // HAO-1988 part scoping-staff-call: the route is taken once, on an accepted offer, only while switched on.
+  it.each([
+    [true, 'accepted_offer'],
+    [false, undefined],
+  ])('with the staff-call route %s, a yes to the offer records %s once', async (on, trigger) => {
+    const ringNow = vi.fn(async () => ({ ok: true as const, bridgeId: 'route-call' }));
+    const door = offerDoor(
+      { callOffer: callFirst({ ringNow }), now: () => NOW, ...(on ? { scopingCallRoute: true } : {}) },
+      { 'Yes please': 'now' },
+    );
+    const first = await door.message({ from: DRAMA_PHONE, text: 'My kitchen tap drips' });
+    recordOffer(first.file, { at: NOW, turnId: null, nowOffered: true });
+    door.store.put(first.file);
+    const { file } = await door.message({ from: DRAMA_PHONE, text: 'Yes please' });
+    expect(ringNow).toHaveBeenCalledTimes(1);
+    expect(file.scopingCall?.trigger).toBe(trigger);
+    const routedAt = file.scopingCall?.turnId;
+    const again = await door.message({ from: DRAMA_PHONE, text: 'Yes please' });
+    expect(again.file.scopingCall?.turnId).toBe(routedAt);
+  });
+
   // HAO-952 part 7: "we don't book times" is said once, and only to a customer who names a time.
   it('says the no-times line once, and owes the callback when no time was named', async () => {
     const ringNow = vi.fn(async () => ({ ok: true as const, bridgeId: 'must-not-ring' }));

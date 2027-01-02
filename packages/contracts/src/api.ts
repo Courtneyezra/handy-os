@@ -1431,6 +1431,8 @@ export const HeldException = z.object({
   callThread: z
     .array(z.object({ from: z.enum(['customer', 'us']), at: z.string(), text: z.string() }))
     .optional(),
+  /** On a `call_thread` card: the one thing the quote gate still needs, when scoping took the staff-call route (HAO-1988). */
+  callGap: z.object({ key: z.string().min(1), detail: z.string().min(1) }).optional(),
   /** On a `call_thread` card: the call we placed is waiting for Ready, and Ring me now rings the office for it. */
   callWaiting: z.object({ bridgeId: id }).optional(),
   leadFlagNotes: z.array(z.string()).optional(),

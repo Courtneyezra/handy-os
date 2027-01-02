@@ -268,6 +268,24 @@ export const storedExceptions: ExceptionSource = async (scope, now) => {
     if (row.kind !== 'held' || row.reason !== 'call_thread' || !row.conversationId) continue;
     callThreads.set(row.key, await chatSoFar(scope, row.conversationId, row.raisedAt));
   }
+  // Where scoping took the staff-call route, the one gap the quote gate named: beside the chat, for whoever rings.
+  const callGaps = new Map<string, { key: string; detail: string }>();
+  for (const row of open) {
+    if (row.kind !== 'held' || row.reason !== 'call_thread' || !row.conversationId) continue;
+    const [file] = await scope.tx
+      .select({
+        gap: sql<{ key: string; detail: string } | null>`${schema.caseFiles.record}->'scopingCall'->'gap'`,
+      })
+      .from(schema.caseFiles)
+      .where(
+        and(
+          eq(schema.caseFiles.businessId, scope.businessId),
+          eq(schema.caseFiles.conversationId, row.conversationId),
+        ),
+      )
+      .limit(1);
+    if (file?.gap) callGaps.set(row.key, file.gap);
+  }
   // A call-thread card whose call still waits for Ready offers Ring me now.
   const callWaiting = new Map<string, { bridgeId: string }>();
   for (const row of open) {
@@ -590,6 +608,7 @@ export const storedExceptions: ExceptionSource = async (scope, now) => {
             ...(nightVideos.get(item.id) ? { nightVisitVideo: nightVideos.get(item.id) } : {}),
             ...(callWords.get(item.id) ? { callWords: callWords.get(item.id) } : {}),
             ...(callThreads.get(item.id) ? { callThread: callThreads.get(item.id) } : {}),
+            ...(callGaps.has(item.id) ? { callGap: callGaps.get(item.id) } : {}),
             ...(callWaiting.has(item.id) ? { callWaiting: callWaiting.get(item.id) } : {}),
             ...(visits.get(item.id) ? { visit: visits.get(item.id) } : {}),
             ...(unsentQuotes.get(item.id) ? { unsentQuote: unsentQuotes.get(item.id) } : {}),
