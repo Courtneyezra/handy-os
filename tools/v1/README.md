@@ -15,12 +15,16 @@ Existing catalogue doors retain job-pack projection, manual quote, photo/video i
 handoff, accepted contact/review, approved/held alerts, reasoning-led scoping, STOP, rescheduling,
 extra work, completion and rebooking coverage. No signed journey is changed by this package.
 
-`effect-journeys.test.ts` plays Revision 15's money case C42 through the same API and worker: a job
-booked and paid on the quote page, a complaint raised on it and a callback booked on its chat, then
-Ben's refund press whose provider answer is lost, a worker restart that runs its own sweep and queue,
-and the provider's signed refund webhook, twice. After every beat it reads the refund's effect key,
-the provider's creates and reads counted apart, the business's open commitments, and the red lines
-`duplicated effect` and `unrecoverable promise` ([the evals guide](../../packages/evals/README.md)).
+`effect-journeys.test.ts` plays Revision 15's money cases C42 and F42-emergency through the same API
+and worker. C42: a job booked and paid on the quote page, a complaint raised on it and a callback
+booked on its chat, then Ben's refund press whose provider answer is lost, a worker restart that runs
+its own sweep and queue on the same fake provider, and the provider's signed refund webhook, twice.
+F42-emergency: a tenant's night emergency at a plan home, Ada's accept on the handyman's night visit
+route stopped before or after the provider took the landlord's card, the worker's queue running the
+visit's clocks, and either her next press or the provider's signed receipts of the charge. After every
+beat it reads the effect key, the provider's creates and reads about the job or the card under any
+key, the promises it made, the ledger's refunds, and the red lines `duplicated effect` and
+`unrecoverable promise` ([the evals guide](../../packages/evals/README.md)).
 
 ## Real PostgreSQL overlap
 

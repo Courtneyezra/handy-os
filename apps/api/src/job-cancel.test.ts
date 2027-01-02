@@ -986,7 +986,9 @@ describe('Ben cancels a booked job before its work starts', () => {
     expect(done).toMatchObject({ state: 'confirmed', submissions: 1 });
     expect(done!.provider_reference).toMatch(/^fake_re_/);
     // The cancel asked the provider for the refund once; Ben's press only read it back.
-    expect(fake.createCalls()).toEqual([{ kind: 'refund', effectKey: done!.effect_key }]);
+    expect(fake.createCalls()).toEqual([
+      { kind: 'refund', effectKey: done!.effect_key, about: `job:${job.jobId}` },
+    ]);
     expect(
       duplicatedEffect(
         (await effects()).map((row) => ({

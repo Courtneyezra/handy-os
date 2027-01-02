@@ -3,7 +3,7 @@
   "title": "F42-emergency-before-submit - the process running Ada's press stops after claiming the night visit's charge and before the provider is asked: her next press only looks, finds nothing and sends her with Ben holding the unknown charge, and the card is never charged",
   "kind": "regression",
   "tags": ["night", "make-safe", "money", "effect-keys", "restart"],
-  "fixture": "night-make-safe",
+  "fixture": "night-effects",
   "persona": {
     "name": "Maya Example",
     "about": "An invented tenant reporting a danger-now emergency late on a weeknight. Their landlord, an invented person, is on Handy's landlord plan with this home, and the founder has set the emergency rate."
@@ -80,7 +80,7 @@
           "checkpoints": [
             {
               "id": "press-only-looks",
-              "title": "Her next press holds the stale claim as unknown and only looks: the provider holds nothing, so nothing is sent, and she is sent with Ben holding the unknown charge",
+              "title": "Her next press on the night visit route holds the stale claim as unknown and only looks: the provider holds nothing, so nothing is sent, and she is sent with Ben holding the unknown charge",
               "nightVisit": "accepted",
               "chargedPence": 0,
               "effect": {
@@ -90,7 +90,8 @@
                 "reads": 1,
                 "onBensQueue": true,
                 "providerRef": "null"
-              }
+              },
+              "nightLead": "Ada"
             }
           ]
         },
@@ -100,7 +101,7 @@
           "checkpoints": [
             {
               "id": "never-sent-after",
-              "title": "An hour on, the charge is still held with Ben and was never sent: the provider was not asked to create it",
+              "title": "An hour on, the charge is still held with Ben and was never sent, the visit is still Ada's, and Ben's card on it is still on the record: the provider was not asked to create it",
               "nightVisit": "accepted",
               "chargedPence": 0,
               "effect": {
@@ -109,12 +110,13 @@
                 "creates": 0,
                 "onBensQueue": true,
                 "providerRef": "null"
-              }
+              },
+              "nightLead": "Ada"
             }
           ]
         }
       ]
     }
   ],
-  "note": "Revision 15's case F42-emergency-before-submit, played on main's night visit through the worker's night door (apps/worker/src/tenant-repair.test.ts): the emergency charge is the night make-safe visit's charge of the landlord's saved card, at main's emergency rate, under its one effect key. The case revokes the charge's grant between the claim and the submit and expects no submission after the restart; main issues no scoped grant yet, so the revoke step is not played and the grant version is not read. The half that holds without one is played: the claim left by the stopped press is held as unknown by the next press, which only reads what the provider holds under the key, so nothing is ever sent, and the visit is not left untaken for want of the provider's answer (the captain's rule of 2 Jan 2027): Ada is sent and Ben's card holds the unknown charge. The case's recovery and its receipt are one step on main, the next press reading the provider."
+  "note": "Revision 15's case F42-emergency-before-submit, played on main's night visit through the API and the worker (tools/v1/effect-journeys.test.ts): Ada presses accept on the handyman's night visit route and the worker's queue runs the visit's clocks: the emergency charge is the night make-safe visit's charge of the landlord's saved card, at main's emergency rate, under its one effect key. The case revokes the charge's grant between the claim and the submit and expects no submission after the restart; main issues no scoped grant yet, so the revoke step is not played and the grant version is not read. The half that holds without one is played: the claim left by the stopped press is held as unknown by the next press, which only reads what the provider holds under the key, so nothing is ever sent, and the visit is not left untaken for want of the provider's answer (the captain's rule of 2 Jan 2027): Ada is sent and Ben's card holds the unknown charge. The case's recovery and its receipt are one step on main, the next press reading the provider."
 }

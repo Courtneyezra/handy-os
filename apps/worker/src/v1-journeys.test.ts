@@ -281,7 +281,10 @@ describe('the V1 journeys on the stub door', { concurrent: false }, () => {
       journey.fixture !== 'quote-choice' &&
       journey.fixture !== 'tenant-repair' &&
       journey.fixture !== 'night-make-safe' &&
-      journey.fixture !== 'ask-the-desk',
+      journey.fixture !== 'ask-the-desk' &&
+      // Played through both the API and the worker, in tools/v1/effect-journeys.test.ts.
+      journey.fixture !== 'effect-keys' &&
+      journey.fixture !== 'night-effects',
   );
 
   it('covers the journeys the desk can run and leaves the rest pending', () => {

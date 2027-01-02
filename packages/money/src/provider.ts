@@ -306,6 +306,17 @@ export interface PaymentProvider {
   getPayout(reference: string): Promise<ProviderTransfer | null>;
 }
 
+/**
+ * One call the fake provider received, by the effect key it came under and what it was about whatever
+ * the key: `card:<customer>` for a saved card's charge, `payment:<reference>` for a refund of one, and
+ * `job:<id>` for a job's refund.
+ */
+export interface ProviderCall {
+  kind: 'charge' | 'refund';
+  effectKey: string;
+  about: string;
+}
+
 /** The fake provider, with the controls a test uses to play the customer and the bank. */
 export interface FakePaymentProvider extends PaymentProvider {
   readonly cards: SavedCards;
@@ -323,9 +334,14 @@ export interface FakePaymentProvider extends PaymentProvider {
    * Every time the provider was asked to take or give back money, in order, repeats under one key
    * included, named by the effect key the money owner sends it under. Reading what it holds is not one.
    */
-  createCalls(): { kind: 'charge' | 'refund'; effectKey: string }[];
-  /** Every time the provider was asked what it holds for a charge or a refund, in order, by effect key. */
-  readCalls(): { kind: 'charge' | 'refund'; effectKey: string }[];
+  createCalls(): ProviderCall[];
+  /** Every time the provider was asked what it holds for a charge or a refund, in order. */
+  readCalls(): ProviderCall[];
+  /**
+   * The webhook a real provider posts once the job refund asked under this key has gone back, signed
+   * with the business's secret and carrying the request it was asked with, as Stripe's refund metadata does.
+   */
+  refundWebhookFor(idempotencyKey: string, secret: string, at?: Date): { rawBody: string; signature: string };
   /** The customer pays. Refused after the payment's expiry, as a real provider refuses it. */
   settlePayment(reference: string, at: Date): ProviderPayment;
   /** The provider reports the fee it kept on a payment, as Stripe does with the charge. */
@@ -392,7 +408,8 @@ function readFakeWebhook(delivery: WebhookDelivery): PaymentEvent | 'ignored' | 
   } catch {
     return 'ignored';
   }
-  const { id, type, reference, amountPence, occurredAt, checkoutId, declineReason } = body ?? {};
+  const { id, type, reference, amountPence, occurredAt, checkoutId, declineReason, refundRequest } =
+    body ?? {};
   const at = typeof occurredAt === 'string' ? new Date(occurredAt) : null;
   if (
     typeof id !== 'string' ||
@@ -402,6 +419,7 @@ function readFakeWebhook(delivery: WebhookDelivery): PaymentEvent | 'ignored' | 
       type !== 'payment.expired' &&
       type !== 'payment.declined' &&
       type !== 'payment.fee_ready' &&
+      type !== 'payment.refunded' &&
       type !== 'card.page_completed') ||
     typeof reference !== 'string' ||
     !reference ||
@@ -414,12 +432,35 @@ function readFakeWebhook(delivery: WebhookDelivery): PaymentEvent | 'ignored' | 
   )
     return 'ignored';
   const event: PaymentEvent = { id, type, reference, amountPence, occurredAt: at };
+  if (type === 'payment.refunded') {
+    const request = refundRequestOf(refundRequest);
+    return request ? { ...event, businessId: request.businessId!, refundRequest: request } : 'ignored';
+  }
   if (type !== 'payment.declined')
     return typeof checkoutId === 'string' && checkoutId ? { ...event, checkoutId } : event;
   const reason = CARD_DECLINE_REASONS.find((known) => known === declineReason);
   return typeof checkoutId === 'string' && reason
     ? { ...event, checkoutId, declineReason: reason }
     : 'ignored';
+}
+
+/** The refund request a refund's webhook carries, when it names all the ledger path needs; as Stripe's reader checks it. */
+function refundRequestOf(value: unknown): RefundRequest | null {
+  const request = value as Partial<RefundRequest> | null;
+  const named = (text: unknown) => typeof text === 'string' && text.length > 0;
+  return request &&
+    named(request.businessId) &&
+    named(request.jobId) &&
+    named(request.ledgerKey) &&
+    named(request.idempotencyKey) &&
+    request.currency === 'GBP' &&
+    Array.isArray(request.paymentReferences) &&
+    request.paymentReferences.length > 0 &&
+    request.paymentReferences.every(named) &&
+    Number.isSafeInteger(request.amountPence) &&
+    request.amountPence! > 0
+    ? (request as RefundRequest)
+    : null;
 }
 
 /** One sequence for every fake in the process, as a real provider's references never repeat. */
@@ -487,8 +528,10 @@ export function createFakePaymentProvider(
   let refundsInPart: number | null = null;
   /** What a refund made only in part gave back, by the refund's reference. */
   const madeInPart = new Map<string, { pence: number; at: Date }>();
-  const created: { kind: 'charge' | 'refund'; effectKey: string }[] = [];
-  const read: { kind: 'charge' | 'refund'; effectKey: string }[] = [];
+  const created: ProviderCall[] = [];
+  const read: ProviderCall[] = [];
+  /** What each job refund was asked with, by the refund's reference, for its webhook. */
+  const refundRequests = new Map<string, RefundRequest>();
   /** What each saved-card charge answered, by its key, declines included, for `findCharge`. */
   const chargeAnswers = new Map<string, CardChargeResult>();
 
@@ -554,7 +597,11 @@ export function createFakePaymentProvider(
       };
     },
     async charge(request) {
-      created.push({ kind: 'charge', effectKey: chargeEffectKey(request) });
+      created.push({
+        kind: 'charge',
+        effectKey: chargeEffectKey(request),
+        about: `card:${request.card.customerRef}`,
+      });
       const sameThing = JSON.stringify(request.about);
       const taken = charges.find((charge) => JSON.stringify(charge.about) === sameThing);
       if (taken) return { status: 'succeeded', reference: taken.reference, at: taken.at };
@@ -585,7 +632,11 @@ export function createFakePaymentProvider(
       return { status: 'succeeded', reference, at };
     },
     async findCharge(request) {
-      read.push({ kind: 'charge', effectKey: chargeEffectKey(request) });
+      read.push({
+        kind: 'charge',
+        effectKey: chargeEffectKey(request),
+        about: `card:${request.card.customerRef}`,
+      });
       const sameThing = JSON.stringify(request.about);
       const taken = charges.find((charge) => JSON.stringify(charge.about) === sameThing);
       if (taken) return { status: 'succeeded', reference: taken.reference, at: taken.at };
@@ -593,12 +644,20 @@ export function createFakePaymentProvider(
       return answer ? { ...answer } : null;
     },
     async findRefund(request) {
-      read.push({ kind: 'refund', effectKey: cardRefundEffectKey(request) });
+      read.push({
+        kind: 'refund',
+        effectKey: cardRefundEffectKey(request),
+        about: `payment:${request.reference}`,
+      });
       const seen = byKey.get(`refund:${request.idempotencyKey}`);
       return seen ? { ...refunds.get(seen)! } : null;
     },
     async refund(request) {
-      created.push({ kind: 'refund', effectKey: cardRefundEffectKey(request) });
+      created.push({
+        kind: 'refund',
+        effectKey: cardRefundEffectKey(request),
+        about: `payment:${request.reference}`,
+      });
       const seen = byKey.get(`refund:${request.idempotencyKey}`);
       if (seen) return { ...refunds.get(seen)! };
       const reference = `fake_re_${++sequence}`;
@@ -732,6 +791,21 @@ export function createFakePaymentProvider(
       });
       return { rawBody, signature: signFakeWebhook(secret, rawBody, at) };
     },
+    refundWebhookFor(idempotencyKey, secret, at = now()) {
+      const reference = byKey.get(`refund:${idempotencyKey}`);
+      const refund = reference ? refunds.get(reference) : undefined;
+      if (!reference || refund?.status !== 'succeeded')
+        throw new Error(`no refund has gone back under ${idempotencyKey}: a provider tells of one made`);
+      const rawBody = JSON.stringify({
+        id: `fake_evt_${reference}_refunded`,
+        type: 'payment.refunded',
+        reference,
+        amountPence: refund.amountPence,
+        occurredAt: (refund.succeededAt ?? at).toISOString(),
+        refundRequest: refundRequests.get(reference),
+      });
+      return { rawBody, signature: signFakeWebhook(secret, rawBody, at) };
+    },
     expiryWebhookFor(reference, secret, at = now()) {
       const payment = known(reference);
       if (payment.status === 'pending') update(reference, { status: 'cancelled' });
@@ -748,7 +822,7 @@ export function createFakePaymentProvider(
       return { rawBody, signature: signFakeWebhook(secret, rawBody, at) };
     },
     async findRefund(request) {
-      read.push({ kind: 'refund', effectKey: refundEffectKey(request) });
+      read.push({ kind: 'refund', effectKey: refundEffectKey(request), about: `job:${request.jobId}` });
       const seen = byKey.get(`refund:${request.idempotencyKey}`);
       if (!seen) return null;
       const made = madeInPart.get(seen);
@@ -763,7 +837,7 @@ export function createFakePaymentProvider(
         : { ...refunds.get(seen)! };
     },
     async refundPayment(request) {
-      created.push({ kind: 'refund', effectKey: refundEffectKey(request) });
+      created.push({ kind: 'refund', effectKey: refundEffectKey(request), about: `job:${request.jobId}` });
       const seen = byKey.get(`refund:${request.idempotencyKey}`);
       if (seen) return { ...refunds.get(seen)! };
       const reference = `fake_re_${++sequence}`;
@@ -777,6 +851,7 @@ export function createFakePaymentProvider(
       };
       if (inPart) madeInPart.set(reference, { pence: refundsInPart!, at: now() });
       refunds.set(reference, refund);
+      refundRequests.set(reference, { ...request });
       byKey.set(`refund:${request.idempotencyKey}`, reference);
       return { ...refund };
     },

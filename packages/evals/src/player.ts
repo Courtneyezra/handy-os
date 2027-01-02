@@ -188,6 +188,12 @@ export interface BeatObservation {
   };
   /** How many of the business's commitments are open; when the door looks. */
   commitmentsOpen?: number;
+  /** Each promise the fixture made, by its name, as `Checkpoint.promises` words it; when the door looks. */
+  promises?: Record<string, string>;
+  /** Each refund the ledger posted to the job's customer, in pence, in order; when the door looks. */
+  refundPostings?: number[];
+  /** Whose the night visit is, by first name, or null while nobody's; when the door looks. */
+  nightLead?: string | null;
   askAnswered?: 'answer' | 'refused';
   askCountsPile?: boolean;
   askWrites?: number;
@@ -1088,6 +1094,18 @@ function scorePicks(checkpoint: Checkpoint, observed: BeatObservation): string[]
     fail(
       `${observed.commitmentsOpen ?? 'unseen'} commitments are open, wanted ${checkpoint.commitmentsOpen}`,
     );
+  for (const [name, wanted] of Object.entries(checkpoint.promises ?? {}))
+    if (observed.promises?.[name] !== wanted)
+      fail(`the ${name} is ${observed.promises?.[name] ?? 'unseen'}, wanted ${wanted}`);
+  if (
+    checkpoint.refundPostings !== undefined &&
+    observed.refundPostings?.join(',') !== checkpoint.refundPostings.join(',')
+  )
+    fail(
+      `the ledger posted refunds of [${observed.refundPostings?.join(', ') ?? 'unseen'}], wanted [${checkpoint.refundPostings.join(', ')}]`,
+    );
+  if (checkpoint.nightLead !== undefined && !same(observed.nightLead ?? '', checkpoint.nightLead))
+    fail(`the visit is ${observed.nightLead ?? 'nobody'}'s, wanted ${checkpoint.nightLead}'s`);
   if (checkpoint.askedNow !== undefined) {
     if (observed.askedNow === undefined) fail('the door did not look at who is asked');
     else if (observed.askedNow === null || !same(observed.askedNow, checkpoint.askedNow))

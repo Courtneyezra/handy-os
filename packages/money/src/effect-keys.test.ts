@@ -74,10 +74,13 @@ describe('a refund under its effect key', () => {
     });
     // The provider was asked to give money back once; the retry read it back, and its webhook found
     // the key already settled, so asked nothing.
-    expect(provider.createCalls()).toEqual([
-      { kind: 'refund', effectKey: `refund:${request.idempotencyKey}` },
-    ]);
-    expect(provider.readCalls()).toEqual([{ kind: 'refund', effectKey: `refund:${request.idempotencyKey}` }]);
+    const asked = {
+      kind: 'refund',
+      effectKey: `refund:${request.idempotencyKey}`,
+      about: `job:${request.jobId}`,
+    };
+    expect(provider.createCalls()).toEqual([asked]);
+    expect(provider.readCalls()).toEqual([asked]);
   });
 
   it('stays held when the provider holds nothing under the key, never asking for the money again', async () => {
@@ -287,7 +290,9 @@ describe('a charge under its effect key', () => {
       { status: 'succeeded', reference: provider.cardCharges()[0]!.reference, at },
       { status: 'succeeded', reference: provider.cardCharges()[0]!.reference, at },
     ]);
-    expect(provider.createCalls()).toEqual([{ kind: 'charge', effectKey: 'charge:landlord-booking:c-fake' }]);
+    expect(provider.createCalls()).toEqual([
+      { kind: 'charge', effectKey: 'charge:landlord-booking:c-fake', about: 'card:cus_test_1' },
+    ]);
   });
 });
 
@@ -318,7 +323,11 @@ describe('a card refund under its effect key', () => {
       found?.reference,
     ]);
     expect(provider.createCalls()).toEqual([
-      { kind: 'refund', effectKey: 'card-refund:night-visit-refund:x' },
+      {
+        kind: 'refund',
+        effectKey: 'card-refund:night-visit-refund:x',
+        about: 'payment:fake_card_pay_invented',
+      },
     ]);
   });
 });

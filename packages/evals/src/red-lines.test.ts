@@ -13,7 +13,8 @@
  *
  * Intent: Revision 15 case C42, through HAO-1783's split: the red line `unrecoverable promise` fails a
  * promise open before a beat that is gone after it, or still open with neither a clock nor a holder.
- * tools/v1/effect-journeys.test.ts and the night door read the promises from a real commitment record.
+ * Both doors in tools/v1/effect-journeys.test.ts, the C42 one and the F42-emergency night one, read the
+ * promises from a real commitment record after every beat.
  */
 import { BEN_SHORT_LIST } from '@handy-os/contracts';
 import fs from 'node:fs';

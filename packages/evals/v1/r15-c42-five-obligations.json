@@ -20,7 +20,7 @@
           "checkpoints": [
             {
               "id": "held-refund-asked-once",
-              "title": "The refund the provider made and did not answer is held, asked for once, still on Ben's list, with no provider reference on the record",
+              "title": "The refund the provider made and did not answer is held, asked for once, still on Ben's list, with no provider reference on the record and nothing posted; the callback and the complaint made before it are the same promises, and her paid visit is still confirmed",
               "effect": {
                 "state": "submitted_unknown",
                 "submissions": 1,
@@ -30,7 +30,13 @@
                 "providerRef": "null"
               },
               "commitmentsOpen": 3,
-              "booked": true
+              "promises": {
+                "callback": "open",
+                "complaint": "open",
+                "refund": "open",
+                "booking": "confirmed"
+              },
+              "refundPostings": []
             }
           ]
         }
@@ -46,7 +52,7 @@
           "checkpoints": [
             {
               "id": "promises-survive-the-restart",
-              "title": "After the restart the callback, the complaint and the held refund are still open with a clock and a holder, the visit is still booked, and the provider was neither asked again nor read",
+              "title": "After the restart the callback, the complaint and the held refund are the same promises with the same clock and holder, her paid visit is still confirmed, nothing is posted, and the provider was neither asked again nor read",
               "effect": {
                 "state": "submitted_unknown",
                 "submissions": 1,
@@ -56,7 +62,13 @@
                 "providerRef": "null"
               },
               "commitmentsOpen": 3,
-              "booked": true
+              "promises": {
+                "callback": "open",
+                "complaint": "open",
+                "refund": "open",
+                "booking": "confirmed"
+              },
+              "refundPostings": []
             }
           ]
         }
@@ -71,7 +83,7 @@
           "checkpoints": [
             {
               "id": "receipt-confirms-once",
-              "title": "The receipt is read back under the refund's key once: the refund is confirmed with its reference on the record, its card leaves Ben's list, and nothing was asked a second time",
+              "title": "The provider's signed refund receipt is read back under the refund's key once: the refund is confirmed with its reference on the record, £25 is posted back once, its card leaves Ben's list, and nothing was asked a second time",
               "effect": {
                 "state": "confirmed",
                 "submissions": 1,
@@ -81,7 +93,13 @@
                 "providerRef": "set"
               },
               "commitmentsOpen": 2,
-              "booked": true
+              "promises": {
+                "callback": "open",
+                "complaint": "open",
+                "refund": "closed",
+                "booking": "confirmed"
+              },
+              "refundPostings": [2500]
             }
           ]
         },
@@ -90,7 +108,7 @@
           "checkpoints": [
             {
               "id": "repeat-changes-nothing",
-              "title": "The same receipt again changes nothing: still confirmed once, the provider neither asked nor read again",
+              "title": "The same receipt again changes nothing: still confirmed once, still one £25 posting, the provider neither asked nor read again",
               "effect": {
                 "state": "confirmed",
                 "submissions": 1,
@@ -100,12 +118,18 @@
                 "providerRef": "set"
               },
               "commitmentsOpen": 2,
-              "booked": true
+              "promises": {
+                "callback": "open",
+                "complaint": "open",
+                "refund": "closed",
+                "booking": "confirmed"
+              },
+              "refundPostings": [2500]
             }
           ]
         }
       ]
     }
   ],
-  "note": "Revision 15's case C42-five-obligations, played on main through the API's routes and the worker's own sweep and queue (tools/v1/effect-journeys.test.ts), with the red lines duplicated effect and unrecoverable promise read after every beat. Four of the case's five obligations have a counterpart on main: the held chat's next promised update is a booked callback, the paid visit is the booking she paid for, the pending refund is Ben's refund card, and the open defect is her complaint; the callback, the refund and the complaint are commitments, the visit is a booking. The urgent no-visit duty is issued under a scoped grant, which main does not issue yet, so it has no counterpart here, and neither has the case's revoke of the held chat's grant. The case's cutover, fence and rollback between two builds have no counterpart in one architecture. Its pending refund's provider_ref may be null or the provider's reference at every step; this journey takes one expectation: null while the refund is held, the provider's reference once its receipt confirms it. Case C42-incompatible-old-reader, a rollback refused between two readers, is not played."
+  "note": "Revision 15's case C42-five-obligations, played on main through the API's routes and the worker's own sweep and queue (tools/v1/effect-journeys.test.ts), with the red lines duplicated effect and unrecoverable promise read after every beat. Four of the case's five obligations have a counterpart on main: the held chat's next promised update is a booked callback, the paid visit is the booking she paid for, the pending refund is Ben's refund card, and the open defect is her complaint; the callback, the refund and the complaint are commitments, each pinned from when it was made to the same clock and holder, and the visit is the booking she paid for, pinned as confirmed. The receipt is the provider's own signed refund webhook, and the ledger shows the £25 posted back only once it lands. The urgent no-visit duty is issued under a scoped grant, which main does not issue yet, so it has no counterpart here, and neither has the case's revoke of the held chat's grant. The case's cutover, fence and rollback between two builds have no counterpart in one architecture. Its pending refund's provider_ref may be null or the provider's reference at every step; this journey takes one expectation: null while the refund is held, the provider's reference once its receipt confirms it. Case C42-incompatible-old-reader, a rollback refused between two readers, is not played."
 }

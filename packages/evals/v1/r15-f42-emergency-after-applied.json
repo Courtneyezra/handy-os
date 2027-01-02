@@ -1,9 +1,9 @@
 {
   "id": "r15-f42-emergency-after-applied",
-  "title": "F42-emergency-after-applied - the provider takes the night visit's charge and the process running Ada's press stops before its answer comes back: her next press finds the charge under its key, settles it once and sends her, and a later press changes nothing",
+  "title": "F42-emergency-after-applied - the provider takes the night visit's charge and the process running Ada's press stops before its answer comes back: the provider's receipt settles the charge once and sends Ada, and an older receipt and the same receipt again change nothing",
   "kind": "regression",
   "tags": ["night", "make-safe", "money", "effect-keys", "restart"],
-  "fixture": "night-make-safe",
+  "fixture": "night-effects",
   "persona": {
     "name": "Maya Example",
     "about": "An invented tenant reporting a danger-now emergency late on a weeknight. Their landlord, an invented person, is on Handy's landlord plan with this home, and the founder has set the emergency rate."
@@ -50,8 +50,8 @@
       ]
     },
     {
-      "id": "restart",
-      "title": "The worker runs on without the stopped press, and Ada presses again",
+      "id": "runs-on",
+      "title": "The worker runs on without the stopped press",
       "beats": [
         {
           "do": "night_wait",
@@ -72,22 +72,27 @@
               }
             }
           ]
-        },
+        }
+      ]
+    },
+    {
+      "id": "receipts",
+      "title": "The provider's receipts arrive: the charge taken, an older delivery of it, and the same again",
+      "beats": [
         {
-          "do": "night_accept",
-          "handyman": "Ada",
-          "arriveInMinutes": 38,
+          "do": "charge_receipt",
           "checkpoints": [
             {
-              "id": "press-finds-it",
-              "title": "Her next press reads the charge the provider holds under the key and settles it once, with its reference: she is sent, paid for, and the card is charged once",
+              "id": "receipt-settles",
+              "title": "The provider's receipt settles the charge under its key once, with its reference: the visit is Ada's, paid for, and the card is charged once",
               "nightVisit": "accepted",
+              "nightLead": "Ada",
               "chargedPence": 9000,
               "effect": {
                 "state": "confirmed",
                 "submissions": 1,
                 "creates": 1,
-                "reads": 1,
+                "reads": 0,
                 "onBensQueue": false,
                 "providerRef": "set"
               }
@@ -95,20 +100,40 @@
           ]
         },
         {
-          "do": "night_accept",
-          "handyman": "Ada",
-          "arriveInMinutes": 35,
+          "do": "charge_receipt",
+          "older": true,
           "checkpoints": [
             {
-              "id": "repeat-changes-nothing",
-              "title": "Pressed once more, nothing changes: the charge stays confirmed once, and the provider is neither asked nor read again",
+              "id": "older-changes-nothing",
+              "title": "A delivery signed before the last one, arriving after it, changes nothing: still Ada's, charged once, the provider neither asked nor read",
               "nightVisit": "accepted",
+              "nightLead": "Ada",
               "chargedPence": 9000,
               "effect": {
                 "state": "confirmed",
                 "submissions": 1,
                 "creates": 1,
-                "reads": 1,
+                "reads": 0,
+                "onBensQueue": false,
+                "providerRef": "set"
+              }
+            }
+          ]
+        },
+        {
+          "do": "charge_receipt",
+          "checkpoints": [
+            {
+              "id": "repeat-changes-nothing",
+              "title": "The same receipt again changes nothing: the charge stays confirmed once and the visit Ada's",
+              "nightVisit": "accepted",
+              "nightLead": "Ada",
+              "chargedPence": 9000,
+              "effect": {
+                "state": "confirmed",
+                "submissions": 1,
+                "creates": 1,
+                "reads": 0,
                 "onBensQueue": false,
                 "providerRef": "set"
               }
@@ -118,5 +143,5 @@
       ]
     }
   ],
-  "note": "Revision 15's case F42-emergency-after-applied, played on main's night visit through the worker's night door (apps/worker/src/tenant-repair.test.ts): the emergency charge is the night make-safe visit's charge of the landlord's saved card, at main's emergency rate, under its one effect key. The case revokes new effects on the visit after the provider applied the charge; main issues no scoped grant yet, so the revoke step is not played and the grant version is not read. The case's recovery holds the charge as unknown until the provider's receipt confirms it; on main the next press is both, reading what the provider holds under the key and settling it from that answer, and a press after it stands for the case's repeated receipts."
+  "note": "Revision 15's case F42-emergency-after-applied, played on main's night visit through the API and the worker (tools/v1/effect-journeys.test.ts): Ada presses accept on the handyman's night visit route, the worker's queue runs the visit's clocks, and the provider's receipts are its signed webhooks to the API. The emergency charge is the night make-safe visit's charge of the landlord's saved card, at main's emergency rate, under its one effect key. The case revokes new effects on the visit after the provider applied the charge; main issues no scoped grant yet, so the revoke step is not played and the grant version is not read. Its recovery holds the charge until the provider's receipt confirms it, and the applied, older and repeated receipts are played as the provider's webhooks."
 }

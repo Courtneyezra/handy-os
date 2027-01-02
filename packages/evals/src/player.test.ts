@@ -998,4 +998,24 @@ describe('read the call, the failed draft and the seeded quote from the door', (
     expect(score({ commitmentsOpen: 3 }, { commitmentsOpen: 2 })).toMatch(/2 commitments are open, wanted 3/);
     expect(score({ commitmentsOpen: 0 }, {})).toMatch(/unseen commitments are open/);
   });
+
+  // Revision 15 C42, as the proof read of its port asked: each promise is pinned by name rather than by
+  // a total another could stand in for, the refund by its ledger postings, and the night visit by its lead.
+  it('holds each named promise, the refund postings and the night visit lead to what the journey says', () => {
+    const want = { promises: { callback: 'open', booking: 'confirmed' } };
+    expect(score(want, { promises: { callback: 'open', booking: 'confirmed', complaint: 'open' } })).toBe('');
+    expect(score(want, { promises: { callback: 'moved', booking: 'confirmed' } })).toMatch(
+      /the callback is moved, wanted open/,
+    );
+    expect(score(want, { promises: { callback: 'open' } })).toMatch(
+      /the booking is unseen, wanted confirmed/,
+    );
+    expect(score({ refundPostings: [] }, { refundPostings: [] })).toBe('');
+    expect(score({ refundPostings: [2500] }, { refundPostings: [2500, 2500] })).toMatch(
+      /posted refunds of \[2500, 2500\], wanted \[2500\]/,
+    );
+    expect(score({ refundPostings: [] }, {})).toMatch(/posted refunds of \[unseen\]/);
+    expect(score({ nightLead: 'Ada' }, { nightLead: 'ada' })).toBe('');
+    expect(score({ nightLead: 'Ada' }, { nightLead: null })).toMatch(/the visit is nobody's, wanted Ada's/);
+  });
 });

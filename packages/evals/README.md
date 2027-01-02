@@ -131,17 +131,24 @@ the ordinary visit, a lost worker, a plan limit of nothing), adding `night_cance
 `noOneOnCall` and `planLimitPence`; it reads the charges from the payment provider and the asks from the handymen's
 messages, and after every beat it reads the red line `inventedAuthority` (`src/red-lines.ts`) over the acts recorded
 that need a scoped grant, commitments closed by anyone but the commitments sweep or the seed, and the grants as
-stored, and `duplicatedEffect` over the visit's charges. Its `night_accept` card `never_sent` or `answer_lost` stops the
-process running the press for good, before the provider is asked or after it took the money, for Revision 15's
-F42 emergency cases, which read the visit's charge through the `effect` checkpoint; their revoke step waits for
-scoped grants. The refusal and the failed access wait as `Night visit: ` pending until the night visit has those steps.
+stored. The refusal and the failed access wait as `Night visit: ` pending until the night visit has those steps.
 The fixture `effect-keys` is a job its customer booked and paid for on the quote page, with a complaint open on it and
 a callback booked on their chat; `tools/v1/effect-journeys.test.ts` builds it through the API and plays Revision 15's
 case C42 on it through `refund_press` (Ben raises and presses a refund through the API, the provider's answer lost with
 `answerLost`), `worker_restart` (the clock moves on, and the worker's own sweep of owners and commitments and its queue
-run) and `refund_receipt` (the provider's signed webhook tells of the refund), scored by `effect` and `commitmentsOpen`,
-with the red lines `duplicatedEffect` and `unrecoverablePromise` read after every beat. Revision 15's F42 callback,
-booking and defect cases are messages, which have no effect key yet, and are not played.
+run on the same fake provider and channels) and `refund_receipt` (the provider's own signed refund webhook, carrying the
+request it was asked with), scored by `effect`, `commitmentsOpen`, `promises` (the callback, the complaint and the
+refund each pinned to the clock and holder it was made with, and the paid booking by its status) and `refundPostings`.
+The fixture `night-effects` is the night visit of `night-make-safe`, opened by the night make-safe opener the worker's
+booking step calls; the same file plays Revision 15's F42 emergency cases on it through `night_report`, `night_wait`,
+`night_accept` (Ada's press on the handyman's night visit route, whose card `never_sent` or `answer_lost` stops the
+process running it for good, before the provider is asked or after it took the money) and `charge_receipt` (the
+provider's signed webhook of the charge it took; `older` is signed a minute before the last), scored by `nightVisit`,
+`askedNow`, `nightLead`, `notAlerted`, `chargedPence` and `effect`; their revoke step waits for scoped grants. Both doors
+count the provider's creates and reads by what they were about (the job, or the landlord's card) whatever key they came
+under, a call under another key reading as `duplicatedEffect`, and read the red lines `duplicatedEffect` and
+`unrecoverablePromise` after every beat, the night door `inventedAuthority` too. Revision 15's F42 callback, booking and
+defect cases are messages, which have no effect key yet, and are not played.
 The fixture `found-work` is a tap repair booked for a Monday with its deposit paid and its handyman on his way, one job for each stage;
 `apps/worker/src/found-work-journeys.test.ts` builds it and plays the signed journey `found-work-on-site` on it through the
 `handyman_here`, `handyman_finds`, `handyman_sends_find`, `customer_answers_find` and `handyman_finishes` beats and the `foundWork`,
@@ -214,6 +221,9 @@ operator, saw and when, and nothing else:
 | `callback`                                                     | of the booked callback: `open`, `atAgreedTime`, `closedByLastCall` (the bridge closed it as the last call ended), `followUpDueSeconds`, `followUpRangWithinSeconds` or `followUpRang: false`, `followUpsQueued`, `callsPlaced`, `bookedInJourney`; seconds count from when the missed call was placed                                                                            |
 | `effect`                                                       | of the charge or refund the journey is about, from the effect record and the provider: `state`, `submissions`, `creates` and `reads` (the provider asked to make it, and asked what it holds, counted apart), `onBensQueue`, `providerRef` (`null` or `set`)                                                                                                                     |
 | `commitmentsOpen`                                              | so many of the business's commitments are open                                                                                                                                                                                                                                                                                                                                   |
+| `promises`                                                     | each promise the fixture made, by the name its door gives it: a commitment `open` with the clock and holder it was made with, `moved`, `closed` or `gone`; a booking by its status or `gone`; `none` before it is made                                                                                                                                                           |
+| `refundPostings`                                               | the refunds the ledger has posted back to the job's customer, in pence, in order                                                                                                                                                                                                                                                                                                 |
+| `nightLead`                                                    | the handyman the night visit belongs to, by first name, once taken                                                                                                                                                                                                                                                                                                               |
 | -------------------------------------------                    | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------                                                                                                                                                                                               |
 | `handymanSeesDraft`                                            | the handyman the job is with, or offered to, can open its draft quote waiting for his approval (WP5)                                                                                                                                                                                                                                                                             |
 | `dateOptions`                                                  | the tiers (`pick_a_day`, `flex`, `relax`) the draft offers, each with at least one suggested day and its route reason (WP5)                                                                                                                                                                                                                                                      |
@@ -235,7 +245,7 @@ operator, saw and when, and nothing else:
 | `alerted`, `notAlerted`                                        | the handymen, by first name, sent (or not sent) a WhatsApp alert about the job on the beat                                                                                                                                                                                                                                                                                       |
 
 A beat that shows the customer nothing may carry a checkpoint made only of the record checks above
-(from `modelCallsFailed` to `commitmentsOpen`). A journey may carry `preflight`: the harness's date-sensitive
+(from `modelCallsFailed` to `nightLead`). A journey may carry `preflight`: the harness's date-sensitive
 setup, checked before the door is touched (`preflightHarnessDate`); one that `rejects` is refused as a
 setup failure and plays nothing. `start.seed.standingQuote` (`approved` or `accepted`) has the desk price
 and approve the customer's quote, and the customer accept it, before the first beat.

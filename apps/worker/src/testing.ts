@@ -2,7 +2,7 @@
 import type { GrowthDrafter } from '@handy-os/contracts';
 import { createFakeProviders } from '@handy-os/comms/testing';
 import type { Database } from '@handy-os/db';
-import { createFakePaymentProvider } from '@handy-os/money';
+import { createFakePaymentProvider, type PaymentProvider } from '@handy-os/money';
 import { queueHandlers } from './handlers';
 import { createWorker } from './queue';
 
@@ -12,9 +12,18 @@ export { sweepOwnersThenCommitments } from './job-owners';
 /**
  * Run every job that is due at `clock`, through the production handlers and the real queue, with fake
  * providers and the given drafter for the growth skill. A job a handler queues for now runs in the same call.
+ * A caller that watches what the providers were asked passes its own, so a restarted worker asks the same ones.
  */
-export async function runDueQueue(db: Database, input: { clock: () => Date; growthDrafter?: GrowthDrafter }) {
-  const providers = createFakeProviders();
+export async function runDueQueue(
+  db: Database,
+  input: {
+    clock: () => Date;
+    growthDrafter?: GrowthDrafter;
+    providers?: ReturnType<typeof createFakeProviders>;
+    payments?: PaymentProvider;
+  },
+) {
+  const providers = input.providers ?? createFakeProviders();
   return createWorker({
     db,
     clock: input.clock,
@@ -22,7 +31,7 @@ export async function runDueQueue(db: Database, input: { clock: () => Date; grow
       db,
       providers,
       comms: { providers, now: input.clock },
-      payments: createFakePaymentProvider(),
+      payments: input.payments ?? createFakePaymentProvider(),
       clock: input.clock,
       ...(input.growthDrafter ? { growthDrafter: input.growthDrafter } : {}),
     }),

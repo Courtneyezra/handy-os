@@ -316,6 +316,16 @@ export interface Checkpoint {
   };
   /** How many of the business's commitments are open after the beat. */
   commitmentsOpen?: number;
+  /**
+   * The promises the fixture made, by the name its door gives each, as they stand after the beat: a
+   * commitment `open` with the due time and holder it was made with, `moved`, `closed` or `gone`; a
+   * booking by its status (`confirmed`, `held`, `released`) or `gone`; `none` before it is made.
+   */
+  promises?: Record<string, string>;
+  /** What the ledger has posted as refunded to the job's customer, each posting in pence, in order. */
+  refundPostings?: number[];
+  /** The handyman the night visit belongs to, by first name, once taken. */
+  nightLead?: string;
   /** The handyman the visit is offered to, by first name, right now. */
   askedNow?: string;
   /** What the beat's handyman is paid on the job is the pay share of Handy's price, or of his own offered price. */
@@ -634,6 +644,11 @@ export type Beat =
   /** The payment provider's signed webhook tells of the refund Ben last pressed for, as made. */
   | (BeatBase & { do: 'refund_receipt' })
   /**
+   * The payment provider's signed webhook tells of the night visit's charge as taken; `older` is a
+   * delivery signed before the last one that arrives after it.
+   */
+  | (BeatBase & { do: 'charge_receipt'; older?: boolean })
+  /**
    * `afterMinutes` later, the repair's booking step, which has already run, is claimed again by a fresh
    * worker, as when the one that ran it was lost before it could mark it done.
    */
@@ -734,10 +749,15 @@ export const NIGHT_BEATS = [
   'night_cancel',
   'night_restart',
 ] as const;
-/** How the landlord's card answers a night visit's charge, when a journey says. */
+/**
+ * How the landlord's card answers a night visit's charge, when a journey says: `never_sent` and
+ * `answer_lost` are the press whose process stops, played by the night-effects fixture only.
+ */
 export const NIGHT_CARD_ANSWERS = ['declined', 'pending', 'never_sent', 'answer_lost'] as const;
-/** The effect-key beats, played by that fixture's door only. */
-export const EFFECT_BEATS = ['refund_press', 'worker_restart', 'refund_receipt'] as const;
+/** The night beats the night-effects fixture's door plays, beside its charge receipt. */
+const NIGHT_EFFECTS_BEATS: readonly string[] = ['night_report', 'night_accept', 'night_wait'];
+/** The effect-key beats: the charge receipt the night-effects fixture's, the rest the effect-keys fixture's. */
+export const EFFECT_BEATS = ['refund_press', 'worker_restart', 'refund_receipt', 'charge_receipt'] as const;
 /** The steps of a night visit a checkpoint may name. */
 export const NIGHT_VISIT_STEPS = ['offered', 'with_ben', 'accepted', 'reached', 'safe', 'off'] as const;
 
@@ -832,6 +852,11 @@ export const JOURNEY_FIXTURES = [
    * callback booked on their chat, and a payment provider whose answer to a refund can be lost.
    */
   'effect-keys',
+  /**
+   * A tenant's danger-now emergency at a home on its landlord's plan, the night visit open and offered
+   * to Ada with Bo next, played through the handyman's night visit routes and the provider's webhook.
+   */
+  'night-effects',
 ] as const;
 export type JourneyFixture = (typeof JOURNEY_FIXTURES)[number];
 
@@ -915,6 +940,9 @@ const RECORD_ONLY_CHECKS: readonly string[] = [
   'callback',
   'effect',
   'commitmentsOpen',
+  'promises',
+  'refundPostings',
+  'nightLead',
 ];
 
 /** Beats after which the customer may have received something, and so may carry checkpoints about a reply. */
@@ -1125,6 +1153,9 @@ const FIELDS_OF_CHECKPOINT = new Set<keyof Checkpoint>([
   'chargedPence',
   'effect',
   'commitmentsOpen',
+  'promises',
+  'refundPostings',
+  'nightLead',
   'askedNow',
   'askAnswered',
   'askCountsPile',
@@ -1511,10 +1542,26 @@ export function validateJourney(j: unknown, mediaDir?: string | readonly string[
         problems.push(`${bat}: ${b.do} names the handyman by his first name`);
       if (b.do === 'night_safe' && b.video !== undefined && typeof b.video !== 'boolean')
         problems.push(`${bat}: night_safe video must be true or false`);
-      if ((NIGHT_BEATS as readonly string[]).includes(b.do) && k.fixture !== 'night-make-safe')
-        problems.push(`${bat}: ${b.do} is played by the night-make-safe fixture only`);
-      if ((EFFECT_BEATS as readonly string[]).includes(b.do) && k.fixture !== 'effect-keys')
-        problems.push(`${bat}: ${b.do} is played by the effect-keys fixture only`);
+      if (
+        (NIGHT_BEATS as readonly string[]).includes(b.do) &&
+        k.fixture !== 'night-make-safe' &&
+        !(k.fixture === 'night-effects' && NIGHT_EFFECTS_BEATS.includes(b.do))
+      )
+        problems.push(
+          `${bat}: ${b.do} is played by the night-make-safe fixture${NIGHT_EFFECTS_BEATS.includes(b.do) ? ' and the night-effects one' : ''} only`,
+        );
+      const effectsFixture = b.do === 'charge_receipt' ? 'night-effects' : 'effect-keys';
+      if ((EFFECT_BEATS as readonly string[]).includes(b.do) && k.fixture !== effectsFixture)
+        problems.push(`${bat}: ${b.do} is played by the ${effectsFixture} fixture only`);
+      if (b.do === 'night_accept' && b.card !== undefined) {
+        const stops = b.card === 'never_sent' || b.card === 'answer_lost';
+        if (stops !== (k.fixture === 'night-effects'))
+          problems.push(
+            `${bat}: a ${b.card} card is played by the ${stops ? 'night-effects' : 'night-make-safe'} fixture only`,
+          );
+      }
+      if (b.do === 'charge_receipt' && b.older !== undefined && typeof b.older !== 'boolean')
+        problems.push(`${bat}: charge_receipt older must be true or false`);
       if (b.do === 'refund_press') {
         if (!Number.isInteger(b.amountPence) || b.amountPence < 1)
           problems.push(`${bat}: refund_press needs whole amountPence from 1`);
@@ -1821,6 +1868,23 @@ export function validateJourney(j: unknown, mediaDir?: string | readonly string[
             (!Number.isInteger(c.commitmentsOpen) || c.commitmentsOpen < 0)
           )
             problems.push(`${cat}: commitmentsOpen must be a whole number from 0`);
+          if (
+            c.promises !== undefined &&
+            (!c.promises ||
+              typeof c.promises !== 'object' ||
+              Array.isArray(c.promises) ||
+              !Object.keys(c.promises).length ||
+              !Object.values(c.promises).every((v) => typeof v === 'string' && v.trim()))
+          )
+            problems.push(`${cat}: promises names each promise with the state it is in`);
+          if (
+            c.refundPostings !== undefined &&
+            (!Array.isArray(c.refundPostings) ||
+              !c.refundPostings.every((v: unknown) => Number.isInteger(v) && (v as number) >= 1))
+          )
+            problems.push(`${cat}: refundPostings lists whole pence from 1`);
+          if (c.nightLead !== undefined && (typeof c.nightLead !== 'string' || !c.nightLead.trim()))
+            problems.push(`${cat}: nightLead names the handyman by his first name`);
           if (c.askedNow !== undefined && (typeof c.askedNow !== 'string' || !c.askedNow.trim()))
             problems.push(`${cat}: askedNow names the handyman by his first name`);
           if (c.askAnswered !== undefined && !['answer', 'refused'].includes(c.askAnswered))
