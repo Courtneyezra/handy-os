@@ -1090,4 +1090,7 @@ off until both variables are set on the **worker only**; the API never has them.
 Create the service account in a Google Cloud project with the Search Console API enabled, add its address under
 Settings, Users and permissions in Search Console as a restricted user, and set both variables on the production
 worker alone with `railway variables` (a production variable needs a person's yes). A weekly read runs on Sunday evening,
-before Monday's growth wake. When Google refuses the key the founder's panel says so once; nothing else changes.
+before Monday's growth wake; a quarter of an hour later its own job, `growth.page_indexing`, checks which of the website's
+sitemap pages Google has (URL Inspection, same key, read-only; at most 300 addresses and two minutes). The check reads the public website's own sitemap, so the worker also needs `WEBSITE_ADDRESS`, the
+website's bare host (`handyservices.app`), never the app's `SITE_ADDRESS`; without it the check is off and the performance
+read is unchanged. When Google refuses the key the founder's panel says so once; nothing else changes.

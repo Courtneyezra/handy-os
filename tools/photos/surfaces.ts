@@ -433,6 +433,18 @@ const GROWTH_PAGE_DRAFTS = GrowthDraftsView.parse({
     },
   ],
 });
+// The week's indexing news, told above the draft: Google has some of the website's listed pages, and two are named.
+const GROWTH_INDEXING_DRAFTS = GrowthDraftsView.parse({
+  ...GROWTH_PAGE_DRAFTS,
+  pageIndexing: {
+    listed: 47,
+    inGoogle: 31,
+    pages: [
+      { path: '/nottingham/fencing', change: 'new_reason', reason: 'not_fetched' },
+      { path: '/landlords', change: 'left_index', reason: 'site_noindex' },
+    ],
+  },
+});
 const GROWTH_DRAFT_SHOT: Partial<Shot> = {
   person: 'owner',
   path: () => '/founder',
@@ -745,6 +757,12 @@ export const SURFACES: Record<string, Shot[]> = {
   // The growth drafts panel alone, so its pictures can be retaken without the rest of the founder's screens.
   'founder-growth': [
     { ...GROWTH_DRAFT_SHOT, name: 'growth-drafts-open' } as Shot,
+    {
+      ...GROWTH_DRAFT_SHOT,
+      name: 'growth-drafts-indexing',
+      answers: { ...GROWTH_DRAFT_SHOT.answers, [API_ROUTES.growthDrafts.path]: GROWTH_INDEXING_DRAFTS },
+      open: ['2 pages to look at'],
+    } as Shot,
     {
       ...GROWTH_DRAFT_SHOT,
       name: 'growth-drafts-previewed',

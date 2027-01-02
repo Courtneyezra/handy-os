@@ -88,6 +88,7 @@ import {
   clearGrowthPreview,
   lapseGrowthDraft,
   runGrowthWeek,
+  runPageIndexing,
   runSearchConsoleRead,
   runMapsRankRead,
   type MapsRankConfig,
@@ -205,6 +206,10 @@ export interface HandlerDependencies {
   searchConsole?: SearchConsole | null;
   /** The weekly Google Maps rank check; null when it is off (no key, or staging). */
   mapsRank?: MapsRankConfig | null;
+  /** Fires when the worker begins to shut down; the weekly indexing check stops its requests at once. */
+  shutdown?: AbortSignal;
+  /** The live website's address and the fetch that reads it, for the weekly indexing check. */
+  website?: { origin: string; fetchImpl?: typeof fetch } | null;
 }
 
 export function queueHandlers({
@@ -232,6 +237,8 @@ export function queueHandlers({
   screwfix = null,
   searchConsole = null,
   mapsRank = null,
+  shutdown,
+  website = null,
 }: HandlerDependencies): QueueHandlers {
   return {
     'lead.nudges.start': async (work, now) => {
@@ -905,6 +912,21 @@ export function queueHandlers({
           config: mapsRank,
           now,
           runOn: work.payload.runOn,
+          ...(work.claim ? { assertCurrent: (scope) => work.claim!.assertCurrent(scope) } : {}),
+        },
+      );
+    },
+    'growth.page_indexing': async (work, now) => {
+      if (!searchConsole || !website) return { outcome: 'skipped' as const };
+      return runPageIndexing(
+        db,
+        { businessId: work.businessId },
+        {
+          client: searchConsole,
+          now,
+          runOn: work.payload.runOn,
+          pages: website,
+          ...(shutdown ? { signal: shutdown } : {}),
           ...(work.claim ? { assertCurrent: (scope) => work.claim!.assertCurrent(scope) } : {}),
         },
       );

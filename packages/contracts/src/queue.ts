@@ -686,6 +686,12 @@ export const QUEUE_REGISTRY = {
    */
   'growth.maps_rank': { payload: z.strictObject({ runOn: z.iso.date() }), maxAttempts: 2 },
   'growth.search_console': { payload: z.strictObject({ runOn: z.iso.date() }), maxAttempts: 3 },
+  /**
+   * The weekly indexing check, named for the Monday of the Search Console read it follows: which sitemap
+   * pages Google has. Its own job, so a slow Google never holds the Search Console read; bounded in
+   * addresses and time. Report-only; with no key, no website address, or on staging, it checks nothing.
+   */
+  'growth.page_indexing': { payload: z.strictObject({ runOn: z.iso.date() }), maxAttempts: 2 },
   /** A growth draft's fourteen days are up: it lapses unless the founder answered it. Queued at the draft's deadline. */
   'growth.draft_lapse': { payload: z.strictObject({ draftId: id }) },
   /** A founder's preview link has expired: the unsaved words kept for it are deleted. Queued at the link's expiry. */

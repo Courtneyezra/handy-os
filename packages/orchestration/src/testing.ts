@@ -335,6 +335,8 @@ export function fakeGoogle(options: {
   token?: number;
   /** The status the analytics endpoint answers with. */
   analytics?: number;
+  /** URL Inspection's answer by address: an index status, or the status code it fails with. Any other address is indexed. */
+  inspections?: Record<string, InspectionStatus | number>;
 }) {
   const requests: { url: string; authorization: string | null; body: string }[] = [];
   const fetchImpl: typeof fetch = async (input, init) => {
@@ -349,6 +351,13 @@ export function fakeGoogle(options: {
       return options.analytics && options.analytics !== 200
         ? Response.json({ error: { code: options.analytics } }, { status: options.analytics })
         : Response.json(options.answer ?? RECORDED_SEARCH_ANALYTICS);
+    if (url === 'https://searchconsole.googleapis.com/v1/urlInspection/index:inspect') {
+      const inspected = (JSON.parse(String(init?.body)) as { inspectionUrl: string }).inspectionUrl;
+      const answer = options.inspections?.[inspected] ?? INSPECTED_AND_LISTED;
+      return typeof answer === 'number'
+        ? Response.json({ error: { code: answer } }, { status: answer })
+        : Response.json({ inspectionResult: { indexStatusResult: answer } });
+    }
     throw new Error(`the test reached ${url}, which Google's fake does not answer`);
   };
   return { fetchImpl, requests };
@@ -411,6 +420,50 @@ export function fakeDataForSeo(options: {
     throw new Error(`the test reached ${url}, which treg's DataForSEO fake does not answer`);
   };
   return { fetchImpl, requests, tasks };
+}
+
+export interface InspectionStatus {
+  verdict: string;
+  coverageState?: string;
+  lastCrawlTime?: string;
+  googleCanonical?: string;
+  userCanonical?: string;
+}
+export const INSPECTED_AND_LISTED: InspectionStatus = {
+  verdict: 'PASS',
+  coverageState: 'Submitted and indexed',
+  lastCrawlTime: '2026-12-09T10:00:00Z',
+};
+
+/**
+ * An invented website: a sitemap of its pages and what each page answers. A page answers a normal 200 with a
+ * canonical to itself unless the case says otherwise.
+ */
+export function fakeWebsite(
+  origin: string,
+  pages: Record<string, { status?: number; headers?: Record<string, string>; html?: string }>,
+  robots = 'User-agent: *\nAllow: /\n',
+) {
+  const requests: string[] = [];
+  const fetchImpl: typeof fetch = async (input) => {
+    const url = String(input);
+    requests.push(url);
+    if (url === `${origin}/sitemap.xml`)
+      return new Response(
+        `<?xml version="1.0"?><urlset>${Object.keys(pages)
+          .map((path) => `<url><loc>${origin}${path}</loc></url>`)
+          .join('')}</urlset>`,
+      );
+    if (url === `${origin}/robots.txt`) return new Response(robots);
+    const path = url.slice(origin.length) || '/';
+    const page = url.startsWith(origin) ? pages[path] : undefined;
+    if (!page) throw new Error(`the test reached ${url}, which the fake website does not have`);
+    return new Response(
+      page.html ?? `<html><head><link rel="canonical" href="${url}"></head><body>page</body></html>`,
+      { status: page.status ?? 200, headers: page.headers ?? {} },
+    );
+  };
+  return { fetchImpl, requests };
 }
 
 /** An invented service account key: a throwaway RSA key made for the test, naming no real account. */

@@ -1089,6 +1089,7 @@ describe('the figures that choose a page', () => {
     upcomingOffers: [],
     searchConsole: null,
     mapsRank: null,
+    pageIndexing: null,
     verdicts: [],
     room: [],
     ...patch,

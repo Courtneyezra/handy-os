@@ -23,6 +23,7 @@ const waiting: GrowthDraftsView = {
   searchConsoleRefused: null,
   mapsRankCapped: null,
   mapsRank: null,
+  pageIndexing: null,
   jobs: [{ jobId: job(1).jobId, title: 'Hang a door' }],
   waiting: [
     {
@@ -188,6 +189,53 @@ describe('Waiting for your yes', () => {
     expect(await within(panel).findByRole('alert')).toHaveTextContent(
       /monthly spend cap on the Google Maps rank check/,
     );
+  });
+
+  it('says how many listed pages Google has and names each page that left or gained a reason, as the site’s fault or Google’s', async () => {
+    renderApp({
+      answers: {
+        ...answer('me', meAs('owner', 'Test Owner')),
+        ...answer('founderView', emptyFounderView()),
+        ...answer('growthDrafts', {
+          ...waiting,
+          waiting: [],
+          pageIndexing: {
+            listed: 47,
+            inGoogle: 31,
+            pages: [
+              { path: '/nottingham/fencing', change: 'new_reason', reason: 'not_fetched' },
+              { path: '/landlords', change: 'left_index', reason: 'site_noindex' },
+            ],
+          },
+        }),
+      },
+    });
+    const panel = await screen.findByRole('region', { name: 'Waiting for your yes' });
+    const news = await within(panel).findByRole('status', { name: 'Google listing' });
+    expect(news).toHaveTextContent('Google has 31 of the 47 pages your website lists.');
+    expect(
+      within(news).getByText(
+        /\/nottingham\/fencing is not in Google: Google has found it but has not fetched it yet \(Google's side\)\./,
+      ),
+    ).toBeInTheDocument();
+    expect(
+      within(news).getByText(
+        /\/landlords left Google: the page itself tells Google not to list it \(the site's fault\)\./,
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('shows no indexing line when nothing changed', async () => {
+    renderApp({
+      answers: {
+        ...answer('me', meAs('owner', 'Test Owner')),
+        ...answer('founderView', emptyFounderView()),
+        ...answer('growthDrafts', { ...waiting, waiting: [] }),
+      },
+    });
+    const panel = await screen.findByRole('region', { name: 'Waiting for your yes' });
+    expect(await within(panel).findByText('No page or offer is waiting for you.')).toBeInTheDocument();
+    expect(within(panel).queryByRole('status', { name: 'Google listing' })).not.toBeInTheDocument();
   });
 
   it('approves, changes then approves, and rejects only with a reason', async () => {

@@ -2234,6 +2234,28 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       createdAt: growthDraftAt,
     });
     await record('maps_rank.point', mapsPointId, { rank: 6 });
+    const indexedPageId = randomUUID();
+    await tx.insert(s.pageIndexingReads).values({
+      id: indexedPageId,
+      businessId,
+      runOn: '2026-10-05',
+      host: 'site',
+      path: '/',
+      inGoogle: true,
+      coverageState: 'Submitted and indexed',
+      createdAt: growthDraftAt,
+    });
+    await record('page_indexing.inspected', indexedPageId, { host: 'site', inGoogle: true });
+    const indexedWeekId = randomUUID();
+    await tx.insert(s.pageIndexingWeeks).values({
+      id: indexedWeekId,
+      businessId,
+      runOn: '2026-10-05',
+      news: { listed: 1, inGoogle: 1, pages: [] },
+      shownAt: growthDraftAt,
+      createdAt: growthDraftAt,
+    });
+    await record('page_indexing.kept', indexedWeekId, { listed: 1, inGoogle: 1 });
     const offerHoldId = randomUUID();
     const pickOfferedAt = new Date('2026-10-03T10:00:00Z');
     await tx.insert(s.bookings).values({

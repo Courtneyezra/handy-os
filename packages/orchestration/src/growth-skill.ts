@@ -66,6 +66,7 @@ import {
 } from '@handy-os/scheduling';
 import { and, desc, eq, gte, inArray, lt, sql } from 'drizzle-orm';
 import { latestMapsRank } from './maps-rank';
+import { latestPageIndexing } from './page-indexing';
 import { latestSearchConsole } from './search-console';
 import {
   GrowthDraftRefusedError,
@@ -430,6 +431,7 @@ export async function readGrowth(
       .map(line),
     searchConsole: await latestSearchConsole(scope),
     mapsRank: await latestMapsRank(scope),
+    pageIndexing: await latestPageIndexing(scope),
     verdicts: options.verdicts === false ? [] : await recentVerdicts(scope),
     room: roomOf(eligible),
   };
