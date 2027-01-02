@@ -1,4 +1,3 @@
-import type { ReactNode } from 'react';
 /**
  * Props of the Revision 15 handyman screens (HAO-1755, part handyman-screens). They follow the band
  * kit's obligation fields (subjects, accountable role, due, next action, closing evidence). The
