@@ -622,6 +622,7 @@ export * from './page-records';
 export * from './search-console';
 export * from './maps-rank';
 export * from './page-indexing';
+export * from './treg';
 export {
   handOnShutDay,
   heldPlaceIds,

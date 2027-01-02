@@ -10,6 +10,7 @@ import {
   callRuleWords,
   emojiRuleWords,
   FOUNDER_SETTING_CAPABILITY,
+  TREG_DEFAULT_CAP_USD,
   FOUNDER_SETTING_GROUPS,
   type Capability,
   FOUNDER_SETTINGS,
@@ -171,6 +172,9 @@ async function statements(
         stored.get('growth.drafting') === true
           ? 'On: the agent drafts a page and an offer each week for your yes'
           : 'Off: nothing is drafted until you switch it on',
+    },
+    growth_treg_cap: {
+      summary: `At most $${stored.get('growth.treg_cap_usd') ?? TREG_DEFAULT_CAP_USD} a month on calls through the treg caller, which the Maps rank check is not one of; a call that would pass it is not sent`,
     },
     review_link: {
       summary: reviewUrl

@@ -42,6 +42,8 @@ import {
   readReviewUrl,
   reviewWords,
   setGrowthDrafting,
+  setTregCapUsd,
+  tregCapUsd,
   setReviewUrl,
 } from '@handy-os/orchestration';
 import {
@@ -1085,6 +1087,28 @@ const growthDrafts: Editable<'growth_drafts'> = {
   },
 };
 
+const growthTregCap: Editable<'growth_treg_cap'> = {
+  async current(scope) {
+    return { usd: await tregCapUsd(scope) };
+  },
+  check: () => [],
+  changes: (before, after) =>
+    changed('Monthly cap on calls through the treg caller', `$${before.usd}`, `$${after.usd}`),
+  async effects(_scope, edit) {
+    return {
+      quotes: [],
+      notes: [
+        edit.usd === 0
+          ? 'No call through the treg caller is sent until you raise this. The Maps rank check is not one of them and keeps its own cap.'
+          : `Each call is held at its ceiling before it is sent, and one that would take the calendar month's treg spend past $${edit.usd} is not sent; the growth page says so until you have seen it. A charge counts in the month its call is sent, and a call whose answer was lost counts at its most and is not sent again. The Maps rank check is not one of these calls and keeps its own cap.`,
+      ],
+    };
+  },
+  async apply(scope, edit, by) {
+    await setTregCapUsd(scope, edit.usd, by, new Date());
+  },
+};
+
 const reviewLink: Editable<'review_link'> = {
   async current(scope) {
     return { url: (await readReviewUrl(scope)) ?? '' };
@@ -1132,6 +1156,7 @@ const EDITABLE: { [K in FounderSettingEditId]: Editable<K> } = {
   call_offer: callOffer,
   quote_call: quoteCall,
   growth_drafts: growthDrafts,
+  growth_treg_cap: growthTregCap,
   ring_line: ringLine,
   review_link: reviewLink,
 };

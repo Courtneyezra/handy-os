@@ -16,6 +16,7 @@ import {
   type PageIndexingNews,
   type GrowthDraftInput,
   type GrowthDraftsView,
+  type TregStop,
   type GrowthDraftView,
   type OfferDraftViewFields,
   type PageRecordView,
@@ -508,6 +509,41 @@ function DraftingNote() {
 const cellWords = (rank: number | null) => (rank === null ? 'not in the list' : `number ${rank}`);
 
 /**
+ * What a stop of treg's reads meant for the founder, said of the day it happened: the panel lists a stop until
+ * it is shown, so one can be weeks old and is never worded as happening now. A run cut short says some reads had gone.
+ */
+function tregStopWords(stop: TregStop): string {
+  const on = new Date(stop.at).toLocaleDateString('en-GB', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
+  const cut = stop.partial
+    ? ', part-way through that week’s reads, so some were sent and the rest were not'
+    : '';
+  if (stop.reason === 'uncertain')
+    return `On ${on} a call to treg got no answer${cut}, so the agent could not tell whether it was billed. It was counted at its most for that month, was not sent again by itself, and that week’s reads stopped. Check the treg account.`;
+  if (stop.reason === 'cap')
+    return `On ${on} the monthly cap on calls through the treg caller stopped the agent${
+      stop.partial ? cut : ', so nothing was sent to treg that week'
+    }. Raise the cap in Founder settings if more should be read.`;
+  switch (stop.refusal) {
+    case 'unauthorized':
+      return `On ${on} treg refused the key the agent reads with${cut}; its reads stopped until a working key is added.`;
+    case 'insufficient_balance':
+    case 'funds_required':
+      return `On ${on} treg had no balance left for the agent’s reads${cut}; they stopped until you add funds to the treg account.`;
+    case 'route_max_cost':
+      return `On ${on} treg would have charged more for a read than the ceiling the agent sets${cut}; that read was not made.`;
+    case 'member_spend_cap_reached':
+      return `On ${on} the agent’s daily spend limit on treg was reached${cut}; its reads stopped until the limit resets or a treg admin raises it.`;
+    default:
+      return `On ${on} treg refused the agent’s reads${cut}.`;
+  }
+}
+
+/**
  * Where the Business Profile ranks in the Google Maps list at each point of the grid around the premises,
  * one small grid for each search, north at the top. A change is named only for a search where a rank moved.
  */
@@ -597,6 +633,25 @@ export function GrowthDrafts({ waiting }: { waiting: number }) {
   useEffect(() => {
     if (cappedTold) setCappedAt(cappedTold);
   }, [cappedTold]);
+  // The server lists each kind of stop until the panel says it has shown it; it is held here while the panel is open.
+  const [tregStops, setTregStops] = useState<TregStop[]>([]);
+  const tregTold = view?.tregStops;
+  const shown = usePost('growthTregStopsShown', {}, []);
+  const sent = useRef(new Set<string>());
+  useEffect(() => {
+    if (!tregTold?.length) return;
+    setTregStops((held) => [
+      ...held.filter((h) => !tregTold.some((t) => t.reason === h.reason && t.refusal === h.refusal)),
+      ...tregTold,
+    ]);
+  }, [tregTold]);
+  // Only after a stop is drawn is it marked told, so a page that failed to draw it shows it again.
+  useEffect(() => {
+    const fresh = tregStops.flatMap((stop) => stop.ids).filter((id) => !sent.current.has(id));
+    if (fresh.length === 0) return;
+    for (const id of fresh) sent.current.add(id);
+    shown.mutate({ ids: fresh }, { onError: () => fresh.forEach((id) => sent.current.delete(id)) });
+  }, [tregStops, shown]);
   const told = view?.searchConsoleRefused?.at;
   useEffect(() => {
     if (told) setRefusedAt(told);
@@ -626,6 +681,11 @@ export function GrowthDrafts({ waiting }: { waiting: number }) {
           nothing. Raise the cap to read Maps again this month.
         </p>
       ) : null}
+      {tregStops.map((stop) => (
+        <p role="alert" key={`${stop.reason}:${stop.refusal ?? ''}`}>
+          {tregStopWords(stop)}
+        </p>
+      ))}
       {view?.mapsRank ? <MapsRank read={view.mapsRank} /> : null}
       {indexing ? <IndexingNews news={indexing} /> : null}
       {waiting === 0 ? (

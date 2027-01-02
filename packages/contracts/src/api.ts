@@ -18,6 +18,7 @@ import {
   standardQuotePresentation,
 } from './customer-picture';
 import { ARRIVAL_WINDOW_STARTS } from './arrival';
+import { TregCapUsd } from './treg';
 import { MeasuringAgentEdit, MeasuringAgentView } from './measuring-agent';
 import { CustomerPriceEdit, CustomerPriceView } from './customer-price';
 import {
@@ -2505,6 +2506,8 @@ export const FOUNDER_SETTING_EDITS = {
   quote_call: z.strictObject({ enabled: HOUSE_RULE_SETTINGS['calls.quote_call_line'] }),
   /** Whether the weekly run drafts pages and offers for the founder's yes. */
   growth_drafts: z.strictObject({ enabled: z.boolean() }),
+  /** The most a month of treg calls may cost, in US dollars. */
+  growth_treg_cap: z.strictObject({ usd: TregCapUsd }),
   ring_line: z.strictObject({ pence: HOUSE_RULE_SETTINGS['calls.ring_line_pence'] }),
   /** Where the aftercare skill sends a happy customer to review the business; empty stands the ask down. */
   review_link: z.strictObject({ url: z.string().max(300) }),
