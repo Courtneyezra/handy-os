@@ -5007,6 +5007,8 @@ export class Desk implements DeskLike {
       answers?: string[];
       datePicker?: boolean;
       unansweredSince?: string;
+      /** The web form enquiry turn this send acknowledges. */
+      answersEnquiry?: string;
       /** An approved template in place of free words, when the window is shut (the lead agent's). */
       template?: { id: string; variables: Record<string, string> } | null;
     },
@@ -5105,6 +5107,7 @@ export class Desk implements DeskLike {
       answers?: string[];
       datePicker?: boolean;
       unansweredSince?: string;
+      answersEnquiry?: string;
       /** An approved template in place of free words, when the window is shut (the lead agent's). */
       template?: { id: string; variables: Record<string, string> } | null;
       /** The customer's WhatsApp message this reply answers: the gate shows typing against it between bubbles. */
@@ -5138,6 +5141,7 @@ export class Desk implements DeskLike {
           .map((source) => source.id),
         ...(input.datePicker ? { datePicker: true } : {}),
         ...(input.unansweredSince ? { unansweredSince: input.unansweredSince } : {}),
+        ...(input.answersEnquiry ? { answersEnquiry: input.answersEnquiry } : {}),
         ...(input.typingFor ? { typingFor: input.typingFor } : {}),
         approver: DESK_APPROVER,
         toPartyId: party.personId,

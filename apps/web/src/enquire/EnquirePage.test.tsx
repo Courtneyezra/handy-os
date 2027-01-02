@@ -142,4 +142,41 @@ describe('the web form', () => {
     });
     expect(sent[1]).not.toHaveProperty('phone');
   });
+
+  // HAO-1956: the refusal of reminders is offered where the number is taken.
+  it.each([
+    ['left unticked', false],
+    ['ticked', true],
+  ])('shows the reminder box unticked under the phone number and sends it %s as %s', async (_, ticked) => {
+    const user = userEvent.setup();
+    const sent: FormEnquiryRequest[] = [];
+    const client: EnquiryClient = {
+      submit: async (request) => {
+        sent.push(request);
+        return { ok: true };
+      },
+    };
+    render(
+      <Holder>
+        <EnquiryPage client={client} />
+      </Holder>,
+    );
+    const box = screen.getByRole('checkbox', { name: "Don't send me reminders about my quote" });
+    expect(box).not.toBeChecked();
+    const phone = screen.getByLabelText('Phone');
+    expect(phone.compareDocumentPosition(box) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(
+      box.compareDocumentPosition(screen.getByLabelText('Email')) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(screen.getByText(/remind you about your quote, unless you tick the box/)).toBeInTheDocument();
+
+    await user.type(phone, PHONE);
+    await user.type(screen.getByLabelText('Postcode'), 'NG11 8DR');
+    await user.type(screen.getByLabelText('What needs doing'), 'Box in the pipes');
+    if (ticked) await user.click(box);
+    await user.click(screen.getByRole('button', { name: 'Send' }));
+    await screen.findByRole('status');
+    expect(sent).toHaveLength(1);
+    expect(sent[0]?.noReminders).toBe(ticked);
+  });
 });

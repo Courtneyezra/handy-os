@@ -20,6 +20,7 @@ import {
   keepInboundForRetry,
   sendDeskMessage,
   receiveEmail,
+  receiveForm,
   receiveMessage,
   sendMessage,
   setConversationControl,
@@ -352,6 +353,70 @@ async function offerRefusalTo(partyId: string, on?: 'email', delivered = true) {
   return sent;
 }
 
+/** The desk's reply to a web enquiry, through the gate as any message goes, on the number the form gave. */
+async function weAnswerTheEnquiry(
+  partyId: string,
+  enquiryTurnId: string,
+  reads: 'delivered' | 'accepted' | 'failed' | 'other' | 'byEmail' = 'delivered',
+) {
+  await configureReminder(true);
+  if (reads === 'byEmail')
+    await withBusiness(t.db, business, (scope) =>
+      addIdentifier(scope, {
+        partyId,
+        address: { kind: 'email', value: `alex.${randomUUID().slice(0, 8)}@example.invalid` },
+        source: 'staff',
+        by: systemActor('test'),
+      }),
+    );
+  const sent = await sendMessage(
+    t.db,
+    business,
+    {
+      // The desk's own sender, whose words may go by email when WhatsApp does not carry them.
+      sender: reads === 'byEmail' ? 'system.case_router' : 'desk.human_reply',
+      approver: reads === 'byEmail' ? systemActor('case_router') : partyActor(business.parties.operator),
+      toPartyId: partyId,
+      channel: 'whatsapp',
+      // A customer the form made has never written on WhatsApp, so the desk's first reply is the web enquiry's approved template.
+      body: 'Hi Alex, thanks for getting in touch.',
+      template: { id: 'web_enquiry_ack_no_call_v1', variables: { '1': 'Alex', '2': 'a dripping tap' } },
+      // A reply that does not name the enquiry acknowledges nothing, however it is received.
+      ...(reads === 'other' ? {} : { answersEnquiry: enquiryTurnId }),
+      preparedThrough: await withBusiness(t.db, business, (scope) => customerInputSequence(scope, partyId)),
+      idempotencyKey: `test:enquiry-reply:${randomUUID()}`,
+    },
+    { providers: offerProviders, now },
+  );
+  if (sent.outcome !== 'sent') throw new Error(`the reply to the enquiry: ${JSON.stringify(sent)}`);
+  // Only a reply that reads delivered was seen; a reservation or a failed send shows nothing.
+  if (reads === 'accepted') return;
+  if (reads === 'byEmail') {
+    // The number is not on WhatsApp: the same acknowledgement goes by email and it is the email that is delivered.
+    const moved = await deliveryReported(
+      t.db,
+      business,
+      { deliveryId: sent.deliveryId!, status: 'failed', code: 63024 },
+      { providers: offerProviders, now },
+    );
+    if (moved.outcome !== 'fell_back') throw new Error(`the fallback: ${JSON.stringify(moved)}`);
+    await deliveryReported(
+      t.db,
+      business,
+      { deliveryId: moved.deliveryId, status: 'delivered' },
+      { providers: offerProviders, now },
+    );
+    return;
+  }
+  const report = reads === 'other' ? 'delivered' : reads;
+  await deliveryReported(
+    t.db,
+    business,
+    { deliveryId: sent.deliveryId!, status: report, ...(report === 'failed' ? { code: 30008 } : {}) },
+    { providers: offerProviders, now },
+  );
+}
+
 const tapDraft = (jobId: string, minutes: number, attempt: string) => ({
   jobId,
   pricedForPartyId: business.parties.contractor,
@@ -424,6 +489,13 @@ async function quotedCustomer(
     approve?: typeof approvedQuote;
     /** Messages they send after the first, before the quote. */
     also?: string[];
+    /** The web form they used, before or after they first write: its reminder box, and whether they were on record already. */
+    form?: {
+      noReminders: boolean;
+      knownFirst?: boolean;
+      reply?: boolean | 'accepted' | 'failed' | 'other' | 'byEmail';
+      lateTick?: boolean;
+    };
     compose?: Parameters<typeof deliver>[1];
   } = {},
 ) {
@@ -431,18 +503,67 @@ async function quotedCustomer(
   const quotedAt = at(day, options.time ?? '10:00');
   clock = quotedAt.getTime() - 5 * MINUTE;
   const phone = mobile();
+  const formTurns = new Set<string>();
+  const sendForm = async (submissionId: string = randomUUID(), noReminders = options.form!.noReminders) => {
+    const form = await receiveForm(
+      t.db,
+      business,
+      {
+        submissionId,
+        name: options.name ?? 'Alex Example',
+        phone,
+        message: 'Can you fix a dripping tap?',
+        noReminders,
+      },
+      { now },
+    );
+    if (form.outcome !== 'recorded' && form.outcome !== 'duplicate')
+      throw new Error(`the form was ${form.outcome}`);
+    if (form.outcome === 'recorded') formTurns.add(form.turnId);
+    return form;
+  };
+  if (options.form && !options.form.knownFirst) {
+    clock = quotedAt.getTime() - 8 * MINUTE;
+    const submissionId = randomUUID();
+    const form = await sendForm(submissionId);
+    if (form.outcome !== 'recorded') throw new Error('the form was not recorded');
+    // A lost answer: the customer ticks the box and sends the same submission again.
+    if (options.form.lateTick) await sendForm(submissionId, true);
+    // The desk answers the enquiry, and then they write back from the number.
+    if (options.form.reply !== false) {
+      clock += MINUTE;
+      await weAnswerTheEnquiry(
+        form.partyId,
+        form.turnId,
+        options.form.reply === true || options.form.reply === undefined ? 'delivered' : options.form.reply,
+      );
+    }
+    clock = quotedAt.getTime() - 6 * MINUTE;
+  }
   const arrived = await writesIn(phone, 'Can you fix a dripping tap?', options.name);
+  if (options.form?.knownFirst) {
+    const submissionId = randomUUID();
+    await sendForm(submissionId);
+    if (options.form.lateTick) await sendForm(submissionId, true);
+  }
   for (const more of options.also ?? []) await writesIn(phone, more, options.name);
   clock = quotedAt.getTime();
   const quote = await (options.approve ?? approvedQuote)(arrived.partyId);
   const sent = await deliver(quote, options.compose);
   // A running worker takes the delivery's other work (the Feed post and its clocks) at once.
   await queuePass();
+  // The desk routes the enquiry to the job it quoted.
+  await withBusiness(t.db, business, async (scope) => {
+    for (const turnId of formTurns)
+      await attributeTurnToJob(scope, { turnId, jobId: quote.jobId, by: systemActor('test') });
+  });
   const before = providers.messaging.sent.filter((m) => m.to === phone).length;
   return {
     day,
     phone,
     partyId: arrived.partyId,
+    /** Another enquiry from the same number, sent after the quote went. */
+    sendLaterForm: (noReminders: boolean) => sendForm(undefined, noReminders),
     ...quote,
     ...sent,
     /** The follow-ups they were sent: what carries the link again, in words or on the reminder. */
@@ -2638,4 +2759,96 @@ describe('a quoted customer who waited while Ben held the chat', () => {
     },
     JOURNEY_TIMEOUT,
   );
+});
+
+// HAO-1997 (last in the file: a form turn waits on the desk queue, which the later journeys need empty): the web form's unticked box counts as the offer, at the address it made, once proved.
+describe('the reminder box on the web form (HAO-1997)', () => {
+  const steps = async (customer: Customer) => {
+    await configureReminder(true);
+    await runUntil(at(customer.day, '12:00', 6));
+    await configureReminder(false);
+    return (await followedUp(customer)).map((row) => row.step);
+  };
+  const withForm = (
+    form: {
+      noReminders: boolean;
+      knownFirst?: boolean;
+      lateTick?: boolean;
+      reply?: boolean | 'accepted' | 'failed' | 'other' | 'byEmail';
+    },
+    offered: boolean | 'email' = false,
+  ) => quotedCustomer({ form, approve: (party) => approvedQuote(party, 60, offered) });
+
+  it('sends the day-3 reminder, and not the second follow-up whose words carry no refusal, to a new customer whose form showed the box unticked', async () => {
+    expect(await steps(await withForm({ noReminders: false }))).toEqual(['first', 'day_three']);
+  });
+
+  it('sends only the first follow-up to a new customer who ticked the box', async () => {
+    expect(await steps(await withForm({ noReminders: true }))).toEqual(['first']);
+  });
+
+  it('sends only the first follow-up when a message arrives from the number that nobody asked for', async () => {
+    expect(await steps(await withForm({ noReminders: false, reply: false }))).toEqual(['first']);
+  });
+
+  it.each(['accepted', 'failed', 'other', 'byEmail'] as const)(
+    'sends only the first follow-up when our reply to the enquiry reads %s, not a delivered acknowledgement of it',
+    async (reply) => {
+      expect(await steps(await withForm({ noReminders: false, reply }))).toEqual(['first']);
+    },
+  );
+
+  it('honours the tick of a customer whose unticked enquiry was recorded but whose answer was lost', async () => {
+    expect(await steps(await withForm({ noReminders: false, lateTick: true }))).toEqual(['first']);
+  });
+
+  it('counts no form for a customer already on record, whose number anyone could have typed', async () => {
+    expect(await steps(await withForm({ noReminders: false, knownFirst: true }))).toEqual(['first']);
+  });
+
+  it('holds back the reminders of a customer on record who ticked the box on their enquiry, though a reply offered it', async () => {
+    expect(await steps(await withForm({ noReminders: true, knownFirst: true }, true))).toEqual(['first']);
+  });
+
+  it('honours a tick sent again on a customer on record whose first, unticked answer was lost', async () => {
+    expect(
+      await steps(await withForm({ noReminders: false, knownFirst: true, lateTick: true }, true)),
+    ).toEqual(['first']);
+  });
+
+  it('keeps sending to a customer on record whose form left the box unticked and who was offered it in a reply', async () => {
+    expect(await steps(await withForm({ noReminders: false, knownFirst: true }, true))).toEqual([
+      'first',
+      'second',
+      'day_three',
+    ]);
+  });
+
+  it('keeps a quote’s tick when a later unticked enquiry and a reply to it restart its follow-ups', async () => {
+    const customer = await withForm({ noReminders: true, knownFirst: true }, true);
+    const later = await customer.sendLaterForm(false);
+    if (later.outcome !== 'recorded') throw new Error('the later form was not recorded');
+    // The desk's reply to that later enquiry is what a restarted schedule is timed from.
+    const reply = await sendMessage(
+      t.db,
+      business,
+      {
+        sender: 'desk.human_reply',
+        approver: partyActor(business.parties.operator),
+        toPartyId: customer.partyId,
+        channel: 'whatsapp',
+        body: 'Thanks, we have your second message too.',
+        preparedThrough: await withBusiness(t.db, business, (scope) =>
+          customerInputSequence(scope, customer.partyId),
+        ),
+        idempotencyKey: `test:later-reply:${randomUUID()}`,
+      },
+      { providers: offerProviders, now },
+    );
+    if (reply.outcome !== 'sent') throw new Error(`the reply: ${JSON.stringify(reply)}`);
+    await withBusiness(t.db, business, (scope) =>
+      requeueQuoteFollowUps(scope, { jobId: customer.jobId, anchorTurnId: reply.turnId }, now()),
+    );
+    expect(await steps(customer)).toEqual(['first']);
+  });
 });

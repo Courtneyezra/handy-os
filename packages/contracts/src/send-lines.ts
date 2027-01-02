@@ -52,11 +52,18 @@ export const UNSURE_STOP_QUESTION = 'Just to check, did you mean to stop all mes
 
 /**
  * The kind a send's fixed line carries when it offers the refusal of quote reminders (PECR reg 22's
- * soft opt-in, HAO-1956): the record that the offer went. No sender carries it yet, so no customer
- * counts as offered, and the second quote follow-up and the day-3 reminder, which need the offer,
- * stay unsent.
+ * soft opt-in, HAO-1956): the record that the offer went. No reply carries it yet, so the only
+ * customers counted as offered are those whose web form showed the unticked box (HAO-1997), and only
+ * the day-3 reminder goes to them: the second quote follow-up carries no refusal line (HAO-2180) and stays unsent.
  */
 export const REMINDER_OPT_OUT_LINE_KIND = 'reminder_opt_out';
+
+/** The note beside a quote form's Send button: what the details are used for, the reminder included. */
+export const REMINDER_USE_NOTE =
+  'We use what you send to reply, do the job and remind you about your quote, unless you tick the box.';
+
+/** The label of the unticked box that offers the same refusal on the web forms. */
+export const REMINDER_OPT_OUT_LABEL = "Don't send me reminders about my quote";
 
 /** The only words a stop lets through: its one line and its one question (rulings 214 and 277). */
 export const STOP_LINES: readonly string[] = [PREFERENCE_CONFIRMATIONS.all_contact, STOP_RESUME_QUESTION];

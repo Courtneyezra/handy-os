@@ -9,7 +9,16 @@ import { partyActor, systemActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import { listOpenExceptions, readCommunicationRecovery, resolveException } from '@handy-os/desk';
 import { eq } from 'drizzle-orm';
-import { optOutBarring, recordMarketingConsent, hasMarketingConsent, recordOptOut } from '@handy-os/identity';
+import {
+  optOutBarring,
+  recordMarketingConsent,
+  hasMarketingConsent,
+  recordOptOut,
+  optOutsExceptReminderRefusals,
+  optOutsOfParty,
+  reminderOfferedOnForm,
+  reminderRefusedOnEnquiry,
+} from '@handy-os/identity';
 import {
   createTestDatabase,
   failure,
@@ -20,7 +29,8 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import { deskEmailFor } from './conversations';
-import { sendMessage } from './gate';
+import { attributeTurnToJob } from './live-jobs';
+import { deliveryReported, sendMessage } from './gate';
 import { inboundDocumentIds, inboundUnopened, MAX_CUSTOMER_MEDIA_BYTES } from './inbound-media';
 import { recordClassifiedOptOut } from './classified-opt-out';
 import { parseMailbox } from './prefilter';
@@ -1147,6 +1157,305 @@ describe('the web form', () => {
   });
   const submit = (enquiry: ReturnType<typeof form>, business: SeededBusiness = seeded.first) =>
     receiveForm(t.db, business, enquiry, { now });
+
+  // HAO-1956, as the captain settled it: a form's address proves no one (ruling 126), so the box's
+  // answer stays on the enquiry and never reaches an existing customer's record.
+  describe('the reminder box', () => {
+    const emailIdentifier = async (partyId: string) =>
+      (
+        await t.admin<{ id: string; value: string }>(
+          `select id, value from party_identifiers where party_id = $1 and kind = 'email'`,
+          [partyId],
+        )
+      )[0]!;
+    const stateOf = async (partyId: string) =>
+      withBusiness(t.db, seeded.first, async (scope) => {
+        const all = await optOutsOfParty(scope, partyId);
+        return {
+          optOuts: all.map((o) => o.scope),
+          refusals: all.length - (await optOutsExceptReminderRefusals(scope, partyId)).length,
+        };
+      });
+    /** A job the desk opened for this customer, after everything recorded so far. */
+    const openJobFor = async (partyId: string, jobId: string = randomUUID(), routeTurnId?: string) =>
+      withBusiness(t.db, seeded.first, async (scope) => {
+        const objectiveId = randomUUID();
+        const by = systemActor('test');
+        await scope.tx.insert(schema.objectives).values({
+          id: objectiveId,
+          businessId: scope.businessId,
+          title: 'Fix a dripping tap',
+          requestedByPartyId: partyId,
+        });
+        await appendEvent(scope, {
+          type: 'objective.created',
+          subjectId: objectiveId,
+          payload: {},
+          actor: by,
+          idempotencyKey: `test:${objectiveId}`,
+        });
+        await scope.tx.insert(schema.jobs).values({
+          id: jobId,
+          businessId: scope.businessId,
+          objectiveId,
+          customerPartyId: partyId,
+          stage: 'scoping',
+          scope: { summary: 'Fix a dripping tap' },
+        });
+        await appendEvent(scope, {
+          type: 'job.created',
+          subjectId: jobId,
+          payload: { objectiveId, stage: 'scoping' },
+          actor: by,
+          idempotencyKey: `test:${jobId}`,
+        });
+        if (routeTurnId) await attributeTurnToJob(scope, { turnId: routeTurnId, jobId, by });
+        return jobId;
+      });
+    /**
+     * Whether the form counts as the offer at the customer's email address. `answered` has us reply to the
+     * enquiry there and the customer write back from it; `unasked` has them write with no reply from us.
+     */
+    const offeredOnForm = async (
+      partyId: string,
+      formTurnId: string,
+      how: 'answered' | 'other' | 'reserved' | 'failed' | 'early' | 'unasked' | 'none',
+      routed = true,
+    ) => {
+      const address = await emailIdentifier(partyId);
+      // One job per enquiry: a second look at the same enquiry reads the job it was already routed to.
+      const [routedTo] = await t.admin<{ job_id: string | null }>(`select job_id from turns where id = $1`, [
+        formTurnId,
+      ]);
+      const jobId = routedTo?.job_id ?? randomUUID();
+      if (!routedTo?.job_id || !routed) await openJobFor(partyId, jobId, routed ? formTurnId : undefined);
+      let pending: string | undefined;
+      if (
+        how === 'answered' ||
+        how === 'other' ||
+        how === 'reserved' ||
+        how === 'failed' ||
+        how === 'early'
+      ) {
+        const reply = await sendMessage(
+          t.db,
+          seeded.first,
+          {
+            preparedThrough: await withBusiness(t.db, seeded.first, (scope) =>
+              customerInputSequence(scope, partyId),
+            ),
+            sender: 'desk.human_reply',
+            approver: partyActor(seeded.first.parties.operator),
+            toPartyId: partyId,
+            channel: 'email',
+            body: 'Thanks, what is the postcode?',
+            // Only the send that names the enquiry acknowledges it; `other` is a reply to something else.
+            ...(how === 'other' ? {} : { answersEnquiry: formTurnId }),
+            idempotencyKey: `test:${randomUUID()}`,
+          },
+          { providers, now },
+        );
+        if (reply.outcome !== 'sent') throw new Error(`the reply: ${JSON.stringify(reply)}`);
+        // Only a reply that reads delivered was seen: a reservation or a failed send is no acknowledgement.
+        pending = how === 'early' ? (reply.deliveryId ?? undefined) : undefined;
+        if (how !== 'reserved' && how !== 'early')
+          await deliveryReported(
+            t.db,
+            seeded.first,
+            {
+              deliveryId: reply.deliveryId!,
+              status: how === 'failed' ? 'failed' : 'delivered',
+              code: how === 'failed' ? 30008 : null,
+            },
+            { providers, now },
+          );
+      }
+      if (how !== 'none') {
+        const id = randomUUID();
+        providers.email.inbox.set(id, {
+          id,
+          from: address.value,
+          to: [seeded.first.businessEmail],
+          subject: 'Re: your enquiry',
+          text: 'It is 7 Example Road.',
+          html: null,
+          headers: {},
+          messageId: `<${id}@mail.example.invalid>`,
+          attachments: [],
+        });
+        await receiveEmail(t.db, seeded.first, { emailId: id }, { email: providers.email, now });
+      }
+      // A receipt that reads delivered only after the customer wrote proves nothing about that message.
+      if (pending)
+        await deliveryReported(
+          t.db,
+          seeded.first,
+          { deliveryId: pending, status: 'delivered' },
+          { providers, now },
+        );
+      return withBusiness(t.db, seeded.first, (scope) =>
+        reminderOfferedOnForm(scope, partyId, { identifierId: address.id }, jobId),
+      );
+    };
+    const choiceOn = async (turnId: string) =>
+      (
+        await t.admin<{ payload: { noReminders: boolean } }>(
+          `select payload from events where subject_id = $1 and type = 'enquiry.reminder_choice'`,
+          [turnId],
+        )
+      ).map((row) => row.payload.noReminders);
+
+    it('counts an unticked box as the offer to the new customer it made, once a message from the number has proved it', async () => {
+      const result = await submit({ ...form(), noReminders: false });
+      if (result.outcome !== 'recorded') throw new Error(result.outcome);
+      expect(await choiceOn(result.turnId)).toEqual([false]);
+      expect(await stateOf(result.partyId)).toEqual({ optOuts: [], refusals: 0 });
+      expect(await offeredOnForm(result.partyId, result.turnId, 'none')).toBe(false);
+      expect(await offeredOnForm(result.partyId, result.turnId, 'unasked')).toBe(false);
+      expect(await offeredOnForm(result.partyId, result.turnId, 'answered')).toBe(true);
+    });
+
+    it.each(['reserved', 'failed'] as const)(
+      'counts no offer when our reply to the enquiry reads %s and not delivered',
+      async (how) => {
+        const result = await submit({ ...form(), noReminders: false });
+        if (result.outcome !== 'recorded') throw new Error(result.outcome);
+        expect(await offeredOnForm(result.partyId, result.turnId, how)).toBe(false);
+      },
+    );
+
+    it('counts no offer when the customer wrote before the acknowledgement was delivered, only after its reservation', async () => {
+      const result = await submit({ ...form(), noReminders: false });
+      if (result.outcome !== 'recorded') throw new Error(result.outcome);
+      expect(await offeredOnForm(result.partyId, result.turnId, 'early')).toBe(false);
+    });
+
+    it('counts no offer for a reply to another send, though the customer wrote back and it was delivered', async () => {
+      const result = await submit({ ...form(), noReminders: false });
+      if (result.outcome !== 'recorded') throw new Error(result.outcome);
+      expect(await offeredOnForm(result.partyId, result.turnId, 'other')).toBe(false);
+    });
+
+    it('counts no offer for a customer with no form turn, such as one a landlord made', async () => {
+      const landlordMade = await openJobFor(seeded.first.parties.contractor);
+      const none = await withBusiness(t.db, seeded.first, (scope) =>
+        reminderOfferedOnForm(
+          scope,
+          seeded.first.parties.contractor,
+          { identifierId: randomUUID() },
+          landlordMade,
+        ),
+      );
+      expect(none).toBe(false);
+    });
+
+    it('holds back only the quote carrying the ticked enquiry, never one opened first or after, nor one it was never routed to', async () => {
+      const enquiry = form();
+      const earlier = await submit(enquiry);
+      if (earlier.outcome !== 'recorded') throw new Error(earlier.outcome);
+      const openedFirst = await openJobFor(earlier.partyId);
+      const ticked = await submit({ ...enquiry, submissionId: randomUUID(), noReminders: true });
+      if (ticked.outcome !== 'recorded') throw new Error(ticked.outcome);
+      expect(ticked.partyId).toBe(earlier.partyId);
+      const refused = (jobId: string) =>
+        withBusiness(t.db, seeded.first, (scope) => reminderRefusedOnEnquiry(scope, jobId));
+      const unrouted = await openJobFor(earlier.partyId);
+      // Not routed to any quote yet: nothing is held or released by the order jobs were made in.
+      expect([await refused(openedFirst), await refused(unrouted)]).toEqual([false, false]);
+      const carrying = await openJobFor(earlier.partyId, randomUUID(), ticked.turnId);
+      const after = await openJobFor(earlier.partyId);
+      expect([await refused(carrying), await refused(openedFirst), await refused(after)]).toEqual([
+        true,
+        false,
+        false,
+      ]);
+    });
+
+    it('writes no refusal for an existing customer another form made when an enquiry without the box is sent again ticked', async () => {
+      const enquiry = form();
+      const first = await submit(enquiry);
+      if (first.outcome !== 'recorded') throw new Error(first.outcome);
+      const second = { ...enquiry, submissionId: randomUUID() };
+      const recorded = await submit(second);
+      if (recorded.outcome !== 'recorded') throw new Error(recorded.outcome);
+      expect(recorded).toMatchObject({ partyId: first.partyId, newParty: false });
+      expect(await submit({ ...second, noReminders: true })).toMatchObject({ outcome: 'duplicate' });
+      expect(await choiceOn(recorded.turnId)).toEqual([true]);
+      expect(await stateOf(first.partyId)).toEqual({ optOuts: [], refusals: 0 });
+    });
+
+    it('makes a new customer who ticked it a marketing-only refusal, marked as the reminder refusal, and no offer', async () => {
+      const result = await submit({ ...form(), noReminders: true });
+      if (result.outcome !== 'recorded') throw new Error(result.outcome);
+      expect(await choiceOn(result.turnId)).toEqual([true]);
+      expect(await stateOf(result.partyId)).toEqual({ optOuts: ['marketing'], refusals: 1 });
+      expect(await offeredOnForm(result.partyId, result.turnId, 'answered')).toBe(false);
+    });
+
+    it.each([true, false])(
+      'leaves an existing customer whose phone matches untouched, and unoffered, when the box says %s',
+      async (noReminders) => {
+        const enquiry = form();
+        const known = await submit(enquiry);
+        if (known.outcome !== 'recorded') throw new Error(known.outcome);
+        const again = await submit({ ...enquiry, submissionId: randomUUID(), noReminders });
+        if (again.outcome !== 'recorded') throw new Error(again.outcome);
+        expect(again).toMatchObject({ partyId: known.partyId, newParty: false });
+        expect(await choiceOn(again.turnId)).toEqual([noReminders]);
+        expect(await stateOf(known.partyId)).toEqual({ optOuts: [], refusals: 0 });
+        expect(await offeredOnForm(known.partyId, known.turnId, 'answered')).toBe(false);
+      },
+    );
+
+    it('keeps the tick of a customer whose unticked submission was recorded but answered in a lost response, once and with no second enquiry', async () => {
+      const enquiry = { ...form(), noReminders: false };
+      const recorded = await submit(enquiry);
+      if (recorded.outcome !== 'recorded') throw new Error(recorded.outcome);
+      expect(await submit({ ...enquiry, noReminders: true })).toMatchObject({ outcome: 'duplicate' });
+      expect(await submit({ ...enquiry, noReminders: true })).toMatchObject({ outcome: 'duplicate' });
+      expect(await choiceOn(recorded.turnId)).toEqual([false, true]);
+      expect(await stateOf(recorded.partyId)).toEqual({ optOuts: ['marketing'], refusals: 1 });
+      expect(await offeredOnForm(recorded.partyId, recorded.turnId, 'answered')).toBe(false);
+      const [counted] = await t.admin<{ count: string }>(
+        `select count(*) from turns where business_id = $1 and channel = 'form' and delivery_id = $2`,
+        [seeded.first.businessId, enquiry.submissionId],
+      );
+      expect(Number(counted?.count)).toBe(1);
+    });
+
+    it('keeps the tick on its own enquiry, and writes no customer-wide refusal, when an older route sent the enquiry without the field and then ticked it', async () => {
+      const enquiry = form();
+      const recorded = await submit(enquiry);
+      if (recorded.outcome !== 'recorded') throw new Error(recorded.outcome);
+      expect(await choiceOn(recorded.turnId)).toEqual([]);
+      expect(await submit({ ...enquiry, noReminders: true })).toMatchObject({ outcome: 'duplicate' });
+      expect(await choiceOn(recorded.turnId)).toEqual([true]);
+      expect(await stateOf(recorded.partyId)).toEqual({ optOuts: [], refusals: 0 });
+    });
+
+    it('counts no offer when the enquiry was never routed to the quoted job', async () => {
+      const result = await submit({ ...form(), noReminders: false });
+      if (result.outcome !== 'recorded') throw new Error(result.outcome);
+      expect(await offeredOnForm(result.partyId, result.turnId, 'answered', false)).toBe(false);
+    });
+
+    it('never lifts a tick that was kept when the same submission is sent again unticked', async () => {
+      const enquiry = { ...form(), noReminders: true };
+      const recorded = await submit(enquiry);
+      if (recorded.outcome !== 'recorded') throw new Error(recorded.outcome);
+      await submit({ ...enquiry, noReminders: false });
+      expect(await choiceOn(recorded.turnId)).toEqual([true]);
+      expect(await stateOf(recorded.partyId)).toEqual({ optOuts: ['marketing'], refusals: 1 });
+    });
+
+    it('keeps nothing from a form that never showed the box', async () => {
+      const result = await submit(form());
+      if (result.outcome !== 'recorded') throw new Error(result.outcome);
+      expect(await choiceOn(result.turnId)).toEqual([]);
+      expect(await stateOf(result.partyId)).toEqual({ optOuts: [], refusals: 0 });
+      expect(await offeredOnForm(result.partyId, result.turnId, 'answered')).toBe(false);
+    });
+  });
 
   it('records a new person with the phone as E.164 and the email lower case, both unproven, and the job as a turn', async () => {
     const enquiry = form();

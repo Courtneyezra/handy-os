@@ -323,7 +323,7 @@ export async function optOutBarring(
  * which needs a simple refusal offered when the number was taken (PECR reg 22; HAO-1956), so a party
  * with no such message never gets one. Given where the reminder would go, only a message delivered to
  * that same channel and address counts: an offer the customer saw by email says nothing about their
- * phone. It reads the gate's own record of the send, so a delivery that
+ * phone. A web form's unticked box is the other offer (`reminderOfferedOnForm`). It reads the gate's own record of the send, so a delivery that
  * fails, or a retried send, changes the answer with the turn and nothing else is kept.
  */
 export async function reminderOptOutOffered(
@@ -351,6 +351,84 @@ export async function reminderOptOutOffered(
     )
     .limit(1);
   return !!offered;
+}
+
+/**
+ * Whether a web form's enquiry showed this customer the refusal, unticked, at the address a reminder
+ * would go to (HAO-1997). A form's address proves no one (ruling 126), so the offer counts only through
+ * explicit links, and where one is missing it is off: the form itself made the customer and the address
+ * (`offeredTo` on its `enquiry.reminder_choice`), the enquiry turn is routed to this job (`turns.job_id`),
+ * our acknowledgement of that very enquiry (`answersEnquiry` on the send's record) reads delivered to that
+ * address, and the customer then wrote after that delivery receipt (never after the reservation), on the channel
+ * the delivery went by and from the address it was reserved to, so after a fallback to email the reserved phone
+ * never qualifies. A reply to any other send, a call, a message nobody asked for, and a customer already on
+ * record all prove nothing.
+ */
+export async function reminderOfferedOnForm(
+  scope: BusinessScope,
+  partyId: string,
+  to: { identifierId: string | null },
+  jobId: string,
+): Promise<boolean> {
+  if (!to.identifierId) return false;
+  const rows = (await scope.tx.execute(sql`
+    select e.id
+      from events e
+      join turns f on f.business_id = e.business_id and f.id = e.subject_id and f.channel = 'form'
+     where e.business_id = ${scope.businessId}
+       and e.type = 'enquiry.reminder_choice'
+       and e.party_id = ${partyId}
+       and f.job_id = ${jobId}
+       and (e.payload -> 'noReminders') = 'false'::jsonb
+       and (e.payload -> 'offeredTo') @> ${JSON.stringify([to.identifierId])}::jsonb
+       and not exists (
+         select 1 from events x
+          where x.business_id = e.business_id and x.subject_id = e.subject_id
+            and x.type = 'enquiry.reminder_choice' and (x.payload -> 'noReminders') = 'true'::jsonb)
+       and exists (
+         select 1
+           from turns o
+           join events orr on orr.business_id = o.business_id and orr.subject_id = o.id and orr.type = 'turn.recorded'
+           join events d on d.business_id = o.business_id and d.subject_id = o.id and d.type = 'turn.delivered'
+          where o.business_id = f.business_id
+            and o.conversation_id = f.conversation_id
+            and o.direction = 'outbound'
+            and o.status = 'delivered'
+            and o.party_identifier_id = ${to.identifierId}
+            and (o.job_id = ${jobId} or o.job_id is null)
+            and (orr.payload ->> 'answersEnquiry') = f.id::text
+            and exists (
+              select 1
+                from turns i
+                join events ir on ir.business_id = i.business_id and ir.subject_id = i.id and ir.type = 'turn.recorded'
+               where i.business_id = o.business_id
+                 and i.direction = 'inbound'
+                 and i.party_identifier_id = o.party_identifier_id
+                 and i.channel = d.payload ->> 'channel'
+                 and (i.job_id = ${jobId} or i.job_id is null)
+                 and ir.seq > d.seq))
+     limit 1`)) as unknown as { rows: unknown[] };
+  return rows.rows.length > 0;
+}
+
+/**
+ * Whether the customer ticked the refusal on the enquiry this job's quote carries: a tick on the form
+ * turn routed to this job (`turns.job_id`). A tick on an enquiry routed nowhere holds back no quote, so
+ * no quote is held or released by creation order, and another enquiry's tick or a later unticked form
+ * leaves it alone.
+ */
+export async function reminderRefusedOnEnquiry(scope: BusinessScope, jobId: string): Promise<boolean> {
+  const rows = (await scope.tx.execute(sql`
+    select 1
+      from turns f
+      join events e on e.business_id = f.business_id and e.subject_id = f.id
+                   and e.type = 'enquiry.reminder_choice'
+     where f.business_id = ${scope.businessId}
+       and f.channel = 'form'
+       and f.job_id = ${jobId}
+       and (e.payload -> 'noReminders') = 'true'::jsonb
+     limit 1`)) as unknown as { rows: unknown[] };
+  return rows.rows.length > 0;
 }
 
 /** Mark a live marketing opt-out as the customer's refusal of reminders, once, when it was just recorded. */

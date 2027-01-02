@@ -44,7 +44,9 @@ import {
   marketingNeedsConsent,
   optOutsExceptReminderRefusals,
   optOutsOfParty,
+  reminderOfferedOnForm,
   reminderOptOutOffered,
+  reminderRefusedOnEnquiry,
 } from '@handy-os/identity';
 import {
   BEFORE_BOOKING,
@@ -205,20 +207,33 @@ export async function sendQuoteFollowUp(
 }
 
 /**
+ * Whether the second follow-up's words end with a way to refuse reminders. They do not: until they do,
+ * only a delivered offer line releases that step, and a web form's box releases the day-3 reminder alone.
+ */
+const SECOND_FOLLOW_UP_WORDS_CARRY_REFUSAL = false;
+
+/**
  * Whether the customer's wishes and the business's switch still let this step go. Any stop ends the
  * first follow-up as ever, except a refusal of reminders, which it leaves alone (HAO-1956). The second
  * follow-up and the day-3 reminder read as marketing. The second goes only while the business has it
  * switched on (`quoting.second_follow_up.enabled`): it shares the first's sender, so that sender's
  * switch cannot hold it back alone. The day-3 reminder has a sender of its own, which the gate
- * switches. Both also need the refusal to have been offered, in a message delivered to the address
- * the quote went to (an offer seen on another channel or number says nothing about this one), and
- * consent where the business asks for it. Read at the send boundary again, so a refusal or a switch
+ * switches. Both also need the refusal to have been offered to the address the quote went to: in a
+ * delivered message that carried it, or in the unticked box of the routed web form that made this
+ * customer and that address, once that enquiry was really answered. The second follow-up's own words
+ * carry no refusal, so only the delivered line releases it until they do (HAO-2180). A box ticked on
+ * the enquiry this job began from holds both back, and so does consent where the business asks for it.
+ * Read at the send boundary again, so a refusal or a switch
  * turned off while the words are written wins.
  */
 async function mayStillSend(
   scope: BusinessScope,
   partyId: string,
-  { step, anchorTurnId }: Pick<QueueWork<'quote.follow_up'>['payload'], 'step' | 'anchorTurnId'>,
+  {
+    step,
+    anchorTurnId,
+    jobId,
+  }: Pick<QueueWork<'quote.follow_up'>['payload'], 'step' | 'anchorTurnId' | 'jobId'>,
 ): Promise<boolean> {
   if (step === 'second' && !(await loadSecondFollowUpEnabled(scope))) return false;
   const stops = (
@@ -232,7 +247,13 @@ async function mayStillSend(
     .select({ channel: turns.channel, identifierId: turns.partyIdentifierId })
     .from(turns)
     .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, anchorTurnId)));
-  if (!quoteSent || !(await reminderOptOutOffered(scope, partyId, quoteSent))) return false;
+  if (!quoteSent) return false;
+  if (await reminderRefusedOnEnquiry(scope, jobId)) return false;
+  const byLine = await reminderOptOutOffered(scope, partyId, quoteSent);
+  const byForm = !byLine && (await reminderOfferedOnForm(scope, partyId, quoteSent, jobId));
+  if (!byLine && !byForm) return false;
+  // A form's box is the offer, but the second follow-up's own words carry no refusal yet (HAO-2180).
+  if (step === 'second' && !byLine && !SECOND_FOLLOW_UP_WORDS_CARRY_REFUSAL) return false;
   return !(await marketingNeedsConsent(scope)) || (await hasMarketingConsent(scope, partyId));
 }
 
@@ -440,7 +461,7 @@ async function followUpDue(
   // A chat handed back after this schedule's own clock began is timed again from that handback.
   if (await handedBackSince(scope, anchor.conversationId, payload, anchor.at)) return null;
 
-  if (!(await mayStillSend(scope, partyId, { step, anchorTurnId }))) return null;
+  if (!(await mayStillSend(scope, partyId, { step, anchorTurnId, jobId }))) return null;
   const conversation = await conversationOf(scope, partyId);
   if (conversation?.control === 'human' || conversation?.humanHoldsThread) return null;
   // The gate's own reading of a handyman holding the thread, so a quote given back to the desk is followed up.

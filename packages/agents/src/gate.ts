@@ -57,6 +57,8 @@ export interface GateMessage {
   typingFor?: string;
   datePicker?: boolean;
   unansweredSince?: string;
+  /** The web form enquiry turn this send acknowledges. */
+  answersEnquiry?: string;
   jobId?: string;
   /** An approved template and its variables, in place of free words outside the window (`body` is its filled text). */
   template?: { id: string; variables: Record<string, string> };

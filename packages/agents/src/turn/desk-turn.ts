@@ -330,6 +330,8 @@ export interface DeskHooks {
     bubbles: RenderedBubble[];
     key: string;
     unansweredSince?: string;
+    /** The web form enquiry turn this send acknowledges. */
+    answersEnquiry?: string;
     template: { id: string; variables: Record<string, string> } | null;
   }): Promise<
     | { ok: true; turnId: string; channel: ReplyChannel; bubbles: RenderedBubble[] }
@@ -2077,6 +2079,7 @@ async function leadTurn(
       bubbles,
       key,
       ...(hooks.nudge ? { unansweredSince: hooks.nudge.fromTurnId } : {}),
+      ...(turn.kind === 'form' ? { answersEnquiry: turn.id } : {}),
       template,
     });
     if (!sent.ok) {
