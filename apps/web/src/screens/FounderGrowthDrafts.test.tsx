@@ -23,6 +23,7 @@ const waiting: GrowthDraftsView = {
   max: 3,
   searchConsoleRefused: null,
   mapsRankCapped: null,
+  adScanMetaEmpty: null,
   tregStops: [],
   mapsRank: null,
   pageIndexing: null,
