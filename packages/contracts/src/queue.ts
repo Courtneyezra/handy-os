@@ -688,7 +688,7 @@ export const QUEUE_REGISTRY = {
   /**
    * The weekly PostHog visits read, named for the Monday of the growth wake it comes before: the last 28 days'
    * visitors and visits by landing page, campaign and page-test version. Read-only; with no key, on staging,
-   * or when PostHog fails, nothing is told and the rest of the week runs; a refused key is named in that week's growth report.
+   * or when PostHog fails, nothing is told and the rest of the week runs; a refused key is kept only as the week's `posthog.read` event (state refused).
    */
   'growth.posthog': { payload: z.strictObject({ runOn: z.iso.date() }), maxAttempts: 3 },
   /** A growth draft's fourteen days are up: it lapses unless the founder answered it. Queued at the draft's deadline. */

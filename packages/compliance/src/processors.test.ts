@@ -25,6 +25,13 @@ describe('the processor register', () => {
     expect(row).toMatch(/reads weekly figures back/);
   });
 
+  it('claims no click capture anywhere in the PostHog wording, in the data or the page (the website counts pageviews only)', () => {
+    const posthog = PROCESSORS.find((p) => p.id === 'posthog')!;
+    const row = rows.find((line) => line.startsWith('| PostHog'))!;
+    for (const wording of [JSON.stringify(posthog), row])
+      expect(wording).not.toMatch(/click|\btaps?\b|button/i);
+  });
+
   it('names the processors WP11 requires, each with a no-training answer', () => {
     for (const id of ['twilio', 'deepgram', 'langfuse', 'stripe', 'bank_provider'])
       expect(PROCESSORS.some((p) => p.id === id)).toBe(true);

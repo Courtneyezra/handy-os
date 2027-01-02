@@ -470,34 +470,6 @@ describe('improving a page before drafting a new one', () => {
     ).toEqual([{ payload: { page: 'nottingham/fencing', visits: 300, enquiries: 0 } }]);
   });
 
-  it('carries PostHog’s refusal as one line in that week’s report, drafting on or off', async () => {
-    const business = seeded.second;
-    await readFor(business, '2027-01-04', 'refused', []);
-    const line = /PostHog refused the read key this week/;
-    const off = await runGrowthWeek(t.db, business, {
-      now: new Date('2027-01-04T07:00:00Z'),
-      runOn: '2027-01-04',
-      drafter: drafter().made,
-    });
-    expect(off.skipped.filter((text) => line.test(text))).toHaveLength(1);
-    await withBusiness(t.db, business, (scope) =>
-      setGrowthDrafting(scope, true, partyActor(business.parties.owner), MONDAY),
-    );
-    const on = await runGrowthWeek(t.db, business, {
-      now: new Date('2027-01-04T07:00:00Z'),
-      runOn: '2027-01-04',
-      drafter: drafter().made,
-    });
-    expect(on.skipped.filter((text) => line.test(text))).toHaveLength(1);
-    // A week whose read was good carries no such line.
-    const good = await runGrowthWeek(t.db, business, {
-      now: new Date('2026-12-28T07:00:00Z'),
-      runOn: '2026-12-28',
-      drafter: drafter().made,
-    });
-    expect(good.skipped.filter((text) => line.test(text))).toEqual([]);
-  });
-
   it('gives no rate for a key with no visits, at the read, though it has a paid job', async () => {
     const business = seeded.second;
     await readFor(business, '2027-01-11', 'read', [row({ page: 'derby/plasterer', visits: 0, visitors: 0 })]);

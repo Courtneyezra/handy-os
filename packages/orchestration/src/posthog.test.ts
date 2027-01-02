@@ -1,19 +1,18 @@
 /**
  * Intent: HAO-2145's growth-posthog-read part. A weekly read calls the saved PostHog Endpoint once per
  * week with a read-only key and keeps figures (no visitor id) by landing page, campaign and page-test
- * version; a key PostHog refuses is kept and named in the week's growth report, not retried; any other failure
+ * version; a key PostHog refuses is kept as a durable event, not retried; any other failure
  * throws so the queue retries; and one business's figures never reach another's. PostHog is a recorded
  * answer behind a fake `fetch`: no live call is made.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
   seedTestBusinesses,
   type SeededBusinesses,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { postHogFromEnv, postHogRefusedFor, postHogWindow, runPostHogRead } from './index';
+import { postHogFromEnv, postHogWindow, runPostHogRead } from './index';
 import { fakePostHog } from './testing';
 
 const SUNDAY_EVENING = new Date('2026-12-13T18:00:00Z');
@@ -124,14 +123,20 @@ describe('the weekly PostHog read', () => {
     expect(await figuresOf(seeded.second, '2026-12-14')).toEqual([]);
   });
 
-  const refusedFor = (business: SeededBusinesses['first'], runOn: string) =>
-    withBusiness(t.db, business, (scope) => postHogRefusedFor(scope, runOn));
+  /** The state the week's durable `posthog.read` event records, null when the week has no such event. */
+  const eventState = async (business: SeededBusinesses['first'], runOn: string) =>
+    (
+      await t.admin<{ state: string }>(
+        `select payload->>'state' as state from events where business_id = $1 and type = 'posthog.read' and idempotency_key = $2`,
+        [business.businessId, `posthog.read:${runOn}`],
+      )
+    )[0]?.state ?? null;
 
   it.each([
     [401, 'first'],
     [403, 'second'],
   ] as const)(
-    'keeps a key PostHog refuses with %i and does not throw, so the week’s report can say so',
+    'keeps a key PostHog refuses with %i and does not throw, and records it as a durable event',
     async (status, which) => {
       const business = seeded[which];
       const run = await runPostHogRead(t.db, business, {
@@ -141,21 +146,20 @@ describe('the weekly PostHog read', () => {
       });
       expect(run).toEqual({ outcome: 'refused' });
       expect(await figuresOf(business, '2026-12-21')).toMatchObject([{ state: 'refused', figures: [] }]);
-      expect(await refusedFor(business, '2026-12-21')).toBe(true);
+      expect(await eventState(business, '2026-12-21')).toBe('refused');
       // Only that week: a good read the week before says nothing of a refusal.
-      expect(await refusedFor(business, '2026-12-14')).toBe(false);
+      expect(await eventState(business, '2026-12-14')).not.toBe('refused');
     },
   );
 
-  it('says a week was not refused when its read is good or missing, and another business’s refusal is not its own', async () => {
-    expect(await refusedFor(seeded.first, '2026-12-14')).toBe(false);
-    expect(await refusedFor(seeded.first, '2030-01-01')).toBe(false);
+  it('keeps a refusal to the business whose key was refused', async () => {
     await runPostHogRead(t.db, seeded.second, {
       client: clientOn(fakePostHog({ status: 403 })),
       now: new Date('2026-12-27T18:00:00Z'),
       runOn: '2026-12-28',
     });
-    expect(await refusedFor(seeded.first, '2026-12-28')).toBe(false);
+    expect(await eventState(seeded.second, '2026-12-28')).toBe('refused');
+    expect(await eventState(seeded.first, '2026-12-28')).toBeNull();
   });
 
   it('throws on a failure that is not a refusal, so the queue tries again, and keeps nothing', async () => {

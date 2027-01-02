@@ -1071,7 +1071,7 @@ off until the key and the project are set on the **worker only**; the API never 
 | `POSTHOG_PROJECT_ID`       | The project's number, as it appears in its address.                                                                                       |
 
 The key is only ever sent to `https://eu.posthog.com`, the cloud Handy's project is on; leave `POSTHOG_APP_HOST` unset (any other host turns the read off).
-Save the SQL Endpoint `handy_growth_visits` in the project first: one row per landing page, which is the first page of a session (its earliest pageview; a later page of the session is never counted as a landing page),
+Save the SQL Endpoint `handy_growth_visits` in the project first: one row per landing page, which is the first page of a session (its earliest pageview; a later page of the session is never counted as a landing page, and the page, campaign and version all come from that one pageview through one `argMin` over a tuple, never from a later one),
 `utm_source`, `utm_medium`, `utm_campaign` and `page_test_version` over the UK days from `{variables.date_from}` to
 `{variables.date_to}` inclusive (both string variables, `YYYY-MM-DD`), with columns
 `page_path`, `utm_source`, `utm_medium`, `utm_campaign`, `page_test_version`, `visitors` and `visits`; every column is needed. Button taps are not read: pageviews carry none. The Endpoint's query, kept here so it can be saved again (its property names follow what the website captures; the live check
@@ -1079,11 +1079,11 @@ confirms them and the dates against the real figures). The limit is 501, one abo
 
 ```sql
 SELECT
-  page_path,
-  utm_source,
-  utm_medium,
-  utm_campaign,
-  page_test_version,
+  tupleElement(landing, 1) AS page_path,
+  tupleElement(landing, 2) AS utm_source,
+  tupleElement(landing, 3) AS utm_medium,
+  tupleElement(landing, 4) AS utm_campaign,
+  tupleElement(landing, 5) AS page_test_version,
   count(DISTINCT person_id) AS visitors,
   count() AS visits
 FROM (
@@ -1091,11 +1091,16 @@ FROM (
     properties.$session_id AS session_id,
     any(person_id) AS person_id,
     min(timestamp) AS started_at,
-    argMin(properties.$pathname, timestamp) AS page_path,
-    argMin(properties.utm_source, timestamp) AS utm_source,
-    argMin(properties.utm_medium, timestamp) AS utm_medium,
-    argMin(properties.utm_campaign, timestamp) AS utm_campaign,
-    argMin(properties.page_test_version, timestamp) AS page_test_version
+    argMin(
+      tuple(
+        properties.$pathname,
+        properties.utm_source,
+        properties.utm_medium,
+        properties.utm_campaign,
+        properties.page_test_version
+      ),
+      timestamp
+    ) AS landing
   FROM events
   WHERE event = '$pageview'
     AND properties.$session_id IS NOT NULL
@@ -1110,7 +1115,7 @@ LIMIT 501
 ```
 
 Set the two variables on the production worker alone with
-`railway variables` (a production variable needs a person's yes). When PostHog refuses the key the week's growth report says so in one line; nothing else changes.
+`railway variables` (a production variable needs a person's yes). When PostHog refuses the key the week's `posthog.read` event records it as refused and nothing else changes: no report or screen says so, because the weekly run's report is not stored.
 
 ## Search Console read
 

@@ -620,7 +620,7 @@ the website's (`websiteCampaignKey`) and a version that is not a page test's bec
 count that is not a number, or 501 rows (the Endpoint's own limit, one above the 500 kept, so a full answer means rows were cut off), fails the read. A page the website writes noindex keeps its key. One row a week in `posthog_reads`. With no key, on
 staging, or when PostHog fails nothing is told: a failure (including a missing Endpoint, 404) throws so the queue
 retries and, past its attempts, the week has no read, while the Search Console read and the week's drafts run as
-before. A refused key (401 or 403) is kept as a `refused` read and named in one line of that week's growth report, read from the week's `posthog.read` event (`postHogRefusedFor`), drafting on or off; nothing is added to the founder's panel. `read_growth` returns `visits` for the latest good read: by page, campaign (`source/medium/campaign`) and
+before. A refused key (401 or 403) is kept as a `refused` read and recorded in the week's `posthog.read` event (state `refused`); the weekly run's report is not stored anywhere the founder reads, so no line says so and nothing is added to the founder's panel. `read_growth` returns `visits` for the latest good read: by page, campaign (`source/medium/campaign`) and
 page-test version, each with visitors, visits, `taps: null` (pageviews carry no button taps, so taps are unavailable, never zero), and the record's enquiries (jobs begun) and paid jobs on the same
 first-touch keys over the read's own window, and paid jobs per 100 visits. Code decides first: `pagesToImprove` names a
 city's own page (or one beneath it) with 100 visits or more and fewer than two enquiries per hundred visits, from the

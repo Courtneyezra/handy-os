@@ -82,7 +82,7 @@ import {
 } from '@handy-os/scheduling';
 import { and, desc, eq, gte, inArray, lt, sql } from 'drizzle-orm';
 import { latestSearchConsole } from './search-console';
-import { latestVisits, postHogRefusedFor, publishedPagePaths, type RecordCounts } from './posthog';
+import { latestVisits, publishedPagePaths, type RecordCounts } from './posthog';
 import {
   GrowthDraftRefusedError,
   lockGrowth,
@@ -859,14 +859,14 @@ export async function runGrowthWeek(
   const { now, runOn, drafter } = input;
   const plan = await withBusiness(db, business, (scope) => planGrowthWeek(scope, now, runOn));
   if (!plan)
-    // Switched off: nothing is drafted or worded, but the week's proposal and PostHog's refusal are still on the record.
+    // Switched off: nothing is drafted or worded, but the week's proposal is still on the record.
     return withBusiness(db, business, async (scope) => {
       await lockGrowth(scope);
       await input.assertCurrent?.(scope);
       const visits = await latestVisits(scope, (window) => recordCounts(scope, window));
       const improve = pagesToImprove({ visits }, runOn);
       if (improve.length) await recordImprovements(scope, improve, runOn, now);
-      return { status: 'off' as const, drafted: [], improve, skipped: await refusalLine(scope, runOn) };
+      return { status: 'off' as const, drafted: [], improve, skipped: [] };
     });
   const pageWords = plan.page ? await drafter.draftPage(plan.page.brief) : null;
   const offerWords = plan.offer ? await drafter.draftOffer(plan.offer.brief) : null;
@@ -881,7 +881,7 @@ export async function runGrowthWeek(
       status: 'ran',
       drafted: [],
       improve: plan.improve,
-      skipped: [...plan.skipped, ...(await refusalLine(scope, runOn))],
+      skipped: [...plan.skipped],
     };
     if (!(await growthDraftingOn(scope)))
       return { status: 'off', drafted: [], improve: plan.improve, skipped: report.skipped };
@@ -950,13 +950,6 @@ export async function runGrowthWeek(
     }
     return report;
   });
-}
-
-/** The one line the week's report carries when PostHog refused the key, so the founder hears of it there. */
-async function refusalLine(scope: BusinessScope, runOn: string): Promise<string[]> {
-  return (await postHogRefusedFor(scope, runOn))
-    ? ['PostHog refused the read key this week, so the visit counts are missing until a working key is added']
-    : [];
 }
 
 async function recordImprovements(

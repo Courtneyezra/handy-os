@@ -14,8 +14,13 @@ import {
   type SeededBusinesses,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { lapseGrowthDrafts, postHogFromEnv, setGrowthDrafting } from '@handy-os/orchestration';
-import { fakePostHog } from '@handy-os/orchestration/testing';
+import {
+  lapseGrowthDrafts,
+  postHogFromEnv,
+  searchConsoleFromEnv,
+  setGrowthDrafting,
+} from '@handy-os/orchestration';
+import { fakeGoogle, fakePostHog, testServiceAccount } from '@handy-os/orchestration/testing';
 import { setStandingDay } from '@handy-os/scheduling';
 import { runDueQueue } from './testing';
 
@@ -175,38 +180,61 @@ describe('the growth weekly wake on the worker', () => {
   });
 
   // HAO-2145 (HAO-2156): a failing PostHog never stops the week's growth run, drafting on, through the real queue.
-  it('drafts the week when the PostHog read fails in the same queue run, and the failed read waits to be retried', async () => {
+  it('drafts the week after the PostHog read fails in the same queue run, with Search Console read beside it', async () => {
     clock = new Date(MONDAY.getTime() + 42 * 86_400_000);
     await switchTo(true);
     const before = await drafts(seeded.first.businessId);
     const posthog = fakePostHog({ status: 503 });
+    const google = fakeGoogle({});
     const client = postHogFromEnv(
       { POSTHOG_PERSONAL_API_KEY: 'phx_test_key_not_real', POSTHOG_PROJECT_ID: '424242' },
       posthog.fetchImpl,
     )!;
+    const searchConsole = searchConsoleFromEnv(
+      {
+        SEARCH_CONSOLE_SERVICE_ACCOUNT: testServiceAccount(),
+        SEARCH_CONSOLE_SITE: 'sc-domain:handy.example.invalid',
+      },
+      google.fetchImpl,
+    )!;
+    // How many PostHog calls had already failed when the drafter was first asked: the failure comes first.
+    const failedBeforeDrafting: number[] = [];
+    const watching: GrowthDrafter = {
+      ...drafter,
+      draftPage: (brief) => {
+        failedBeforeDrafting.push(posthog.requests.length);
+        return drafter.draftPage(brief);
+      },
+    };
     await vouch();
-    for (const [type, key] of [
-      ['growth.posthog', 'test:2027-01-25:posthog'],
-      ['growth.weekly', 'test:2027-01-25:weekly'],
+    // Queued in the order the week runs them: the two reads a day early, the wake last.
+    for (const [type, key, runAt] of [
+      ['growth.posthog', 'test:2027-01-25:posthog', new Date(clock.getTime() - 2_000)],
+      ['growth.search_console', 'test:2027-01-25:search', new Date(clock.getTime() - 1_000)],
+      ['growth.weekly', 'test:2027-01-25:weekly', clock],
     ] as const)
       await withBusiness(t.db, seeded.first, (scope) =>
-        enqueueJob(scope, { type, payload: { runOn: '2027-01-25' }, dedupeKey: key, runAt: clock }, clock),
+        enqueueJob(scope, { type, payload: { runOn: '2027-01-25' }, dedupeKey: key, runAt }, clock),
       );
     await runDueQueue(t.db, {
       clock: () => clock,
-      growthDrafter: drafter,
+      growthDrafter: watching,
       postHog: { client, businessId: seeded.first.businessId },
+      searchConsole,
     });
-    const status = async (key: string) =>
+    const job = async (key: string) =>
       (
-        await t.admin<{ status: string; attempts: number }>(
-          `select status, attempts from queue.jobs where business_id = $1 and dedupe_key = $2`,
+        await t.admin<{ status: string; attempts: number; last_error: string | null }>(
+          `select status, attempts, last_error from queue.jobs where business_id = $1 and dedupe_key = $2`,
           [seeded.first.businessId, key],
         )
-      )[0];
-    expect(posthog.requests).toHaveLength(1);
-    expect(await status('test:2027-01-25:posthog')).toEqual({ status: 'pending', attempts: 1 });
-    expect(await status('test:2027-01-25:weekly')).toEqual({ status: 'done', attempts: 1 });
+      )[0]!;
+    const failed = await job('test:2027-01-25:posthog');
+    expect(failed).toMatchObject({ status: 'pending', attempts: 1 });
+    expect(failed.last_error).toMatch(/503/);
+    expect(failedBeforeDrafting).toEqual([1]);
+    expect(await job('test:2027-01-25:search')).toMatchObject({ status: 'done' });
+    expect(await job('test:2027-01-25:weekly')).toMatchObject({ status: 'done', attempts: 1 });
     expect(await drafts(seeded.first.businessId)).toBe(before + 1);
   });
 });
