@@ -1,0 +1,18 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "jsx": "react-jsx",
+    "types": ["node"]
+  },
+  "include": [
+    "src/jsdom.d.ts",
+    "src/analytics.test.ts",
+    "src/launch.test.tsx",
+    "src/visits-client.ts",
+    "src/visits.test.ts",
+    "src/visits.ts",
+    "../../tools/website-visits/visits.spec.ts"
+  ],
+  "exclude": []
+}
