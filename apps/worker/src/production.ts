@@ -160,8 +160,9 @@ export function workerComposition(
   // Staging counts nothing and reads nothing from the live website's Search Console, key or no key.
   const searchConsole = config.stagingAllowlist ? null : searchConsoleFromEnv(env, fetchImpl);
   const mapsRank = config.stagingAllowlist ? null : mapsRankFromEnv(env, fetchImpl);
-  // Only the worker sends to treg, and never on staging.
-  const treg = config.stagingAllowlist ? null : tregFromEnv(env, fetchImpl);
+  // Only the worker sends to treg, never on staging, and only once GROWTH_AD_SCAN=on is set on the production
+  // worker: the caller ships off until the conditions at HAO-2206's stop are met.
+  const treg = config.stagingAllowlist || env.GROWTH_AD_SCAN !== 'on' ? null : tregFromEnv(env, fetchImpl);
   const twilio = { accountSid: config.twilioAccountSid, authToken: config.twilioAuthToken, ...fetched };
   const messaging = createTwilioProvider({
     ...twilio,
