@@ -435,8 +435,6 @@ describe('the lone-visit charge on a stored quote', () => {
     await switchTo(false);
     const versionId = await renewedWith([day(DAYS[2]!, 0, 12)]);
     expect(await bandOf(versionId, DAYS[2]!)).toEqual({ kind: 'new_day', pence: 2000 });
-    // Only that lift is skipped: the calendar keeps the dates it had.
-    expect((await pickADay(versionId)).days.map((d) => d.date)).toEqual([DAYS[0], DAYS[2]]);
   });
 
   it('charges nothing while the packer is off, whatever the switch says', async () => {
@@ -513,5 +511,7 @@ describe('the lone-visit charge on a stored quote', () => {
     await t.admin('SET session_replication_role = origin');
     expect(await renew(versionId, [day(DAYS[0]!, 2, 4), day(DAYS[2]!, 0, 12)])).toBe(true);
     expect(await bandOf(versionId, DAYS[2]!)).toEqual({ kind: 'new_day', pence: 2000 });
+    // The stored offer (not the customer page) keeps the date it already had beside the unlifted one.
+    expect((await pickADay(versionId)).days.map((d) => d.date)).toEqual([DAYS[0], DAYS[2]]);
   });
 });
