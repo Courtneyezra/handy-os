@@ -354,7 +354,7 @@ async function offerRefusalTo(partyId: string, on?: 'email', delivered = true) {
 }
 
 /** The desk's reply to a web enquiry, through the gate as any message goes, on the number the form gave. */
-async function weAnswerTheEnquiry(partyId: string) {
+async function weAnswerTheEnquiry(partyId: string, reads: 'delivered' | 'accepted' | 'failed' = 'delivered') {
   await configureReminder(true);
   const sent = await sendMessage(
     t.db,
@@ -373,6 +373,14 @@ async function weAnswerTheEnquiry(partyId: string) {
     { providers: offerProviders, now },
   );
   if (sent.outcome !== 'sent') throw new Error(`the reply to the enquiry: ${JSON.stringify(sent)}`);
+  // Only a reply that reads delivered was seen; a reservation or a failed send shows nothing.
+  if (reads === 'accepted') return;
+  await deliveryReported(
+    t.db,
+    business,
+    { deliveryId: sent.deliveryId!, status: reads, ...(reads === 'failed' ? { code: 30008 } : {}) },
+    { providers: offerProviders, now },
+  );
 }
 
 const tapDraft = (jobId: string, minutes: number, attempt: string) => ({
@@ -448,7 +456,12 @@ async function quotedCustomer(
     /** Messages they send after the first, before the quote. */
     also?: string[];
     /** The web form they used, before or after they first write: its reminder box, and whether they were on record already. */
-    form?: { noReminders: boolean; knownFirst?: boolean; reply?: boolean; lateTick?: boolean };
+    form?: {
+      noReminders: boolean;
+      knownFirst?: boolean;
+      reply?: boolean | 'accepted' | 'failed';
+      lateTick?: boolean;
+    };
     compose?: Parameters<typeof deliver>[1];
   } = {},
 ) {
@@ -485,7 +498,10 @@ async function quotedCustomer(
     // The desk answers the enquiry, and then they write back from the number.
     if (options.form.reply !== false) {
       clock += MINUTE;
-      await weAnswerTheEnquiry(form.partyId);
+      await weAnswerTheEnquiry(
+        form.partyId,
+        options.form.reply === true || options.form.reply === undefined ? 'delivered' : options.form.reply,
+      );
     }
     clock = quotedAt.getTime() - 6 * MINUTE;
   }
@@ -2719,7 +2735,7 @@ describe('the reminder box on the web form (HAO-1997)', () => {
     return (await followedUp(customer)).map((row) => row.step);
   };
   const withForm = (
-    form: { noReminders: boolean; knownFirst?: boolean },
+    form: { noReminders: boolean; knownFirst?: boolean; reply?: boolean | 'accepted' | 'failed' },
     offered: boolean | 'email' = false,
   ) => quotedCustomer({ form, approve: (party) => approvedQuote(party, 60, offered) });
 
@@ -2734,6 +2750,13 @@ describe('the reminder box on the web form (HAO-1997)', () => {
   it('sends only the first follow-up when a message arrives from the number that nobody asked for', async () => {
     expect(await steps(await withForm({ noReminders: false, reply: false }))).toEqual(['first']);
   });
+
+  it.each(['accepted', 'failed'] as const)(
+    'sends only the first follow-up when our reply to the enquiry reads %s, never delivered',
+    async (reply) => {
+      expect(await steps(await withForm({ noReminders: false, reply }))).toEqual(['first']);
+    },
+  );
 
   it('honours the tick of a customer whose unticked enquiry was recorded but whose answer was lost', async () => {
     expect(await steps(await withForm({ noReminders: false, lateTick: true }))).toEqual(['first']);

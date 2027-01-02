@@ -358,7 +358,7 @@ export async function reminderOptOutOffered(
  * would go to (HAO-1997). A form's address proves no one (ruling 126), so the offer counts only where
  * the form itself made the customer and the address (`offeredTo`) and the enquiry was routed to this
  * job (its turn is on the job), and only once the enquiry has really been answered: a reply to that
- * address recorded after the enquiry (and, where an automated one names what it was prepared through, with the enquiry in view), and then a text or email from the same address after that
+ * address that reads delivered (an outbound reservation or a failed send shows nothing), recorded after the enquiry (and, where an automated one names what it was prepared through, with the enquiry in view), and then a text or email from the same address after that
  * reply. Order is the event record's own sequence, never a clock. A call, or a message nobody asked
  * for, proves nothing about who filled the form in, and a customer already on record is never
  * counted by a form.
@@ -392,6 +392,7 @@ export async function reminderOfferedOnForm(
           where o.business_id = f.business_id
             and o.conversation_id = f.conversation_id
             and o.direction = 'outbound'
+            and o.status = 'delivered'
             and o.party_identifier_id = ${to.identifierId}
             and (o.job_id = ${jobId} or o.job_id is null)
             and orr.seq > fr.seq
@@ -412,8 +413,9 @@ export async function reminderOfferedOnForm(
 
 /**
  * Whether the customer ticked the refusal on the enquiry this job's quote answers: a tick on a form
- * turn routed to this job, or on one not routed anywhere yet, so an enquiry the desk has not placed
- * still holds the reminders back. A form routed to another job, and a later unticked form, leave it alone.
+ * turn routed to this job, or on one not routed anywhere yet whose quote this job is, meaning the first
+ * job of the customer created after that enquiry was recorded. A tick never holds back another quote
+ * of the customer, a form routed to another job, or a later unticked form's.
  */
 export async function reminderRefusedOnEnquiry(scope: BusinessScope, jobId: string): Promise<boolean> {
   const rows = await scope.tx.execute(sql`
@@ -421,12 +423,24 @@ export async function reminderRefusedOnEnquiry(scope: BusinessScope, jobId: stri
       from jobs j
       join conversations c on c.business_id = j.business_id and c.party_id = j.customer_party_id
       join turns f on f.business_id = c.business_id and f.conversation_id = c.id and f.channel = 'form'
+      join events fr on fr.business_id = f.business_id and fr.subject_id = f.id and fr.type = 'turn.recorded'
       join events e on e.business_id = f.business_id and e.subject_id = f.id
                    and e.type = 'enquiry.reminder_choice'
      where j.business_id = ${scope.businessId}
        and j.id = ${jobId}
        and (e.payload -> 'noReminders') = 'true'::jsonb
-       and (f.job_id = j.id or f.job_id is null)
+       and (
+         f.job_id = j.id
+         or (f.job_id is null
+             and j.id = (
+               select j2.id
+                 from jobs j2
+                 join events jc on jc.business_id = j2.business_id and jc.subject_id = j2.id and jc.type = 'job.created'
+                where j2.business_id = j.business_id
+                  and j2.customer_party_id = j.customer_party_id
+                  and jc.seq > fr.seq
+                order by jc.seq
+                limit 1)))
      limit 1`);
   return rows.rows.length > 0;
 }
