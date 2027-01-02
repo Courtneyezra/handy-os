@@ -2188,8 +2188,8 @@ async function startCheckout(
     if (olderPageRequest) {
       await recordEarlyStartRequest(scope, { jobId: standing.jobId, how: 'older_page', by }, now);
     }
-    // A Let us pick's retry never overwrites the receipt its sale wrote.
-    if (!choice.charged.flexible)
+    // A retry of a Let us pick opened with the charge on never overwrites the receipt its sale wrote.
+    if (!inProgress.terms.letUsPick)
       await recordCheckoutEconomics(scope, {
         versionId: version.id,
         jobId: standing.jobId,
@@ -2303,6 +2303,7 @@ async function startCheckout(
         terms: {
           ...checkedEconomics.terms,
           tier: choice.tier,
+          ...(choice.charged.letUsPick ? { letUsPick: true as const } : {}),
           price: {
             tier: choice.tier,
             discountPence: choice.charged.discountPence,
@@ -3850,7 +3851,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
           accepted,
           options: added.priced,
           routeBandPence: charged.routeBandPence + (charged.eveningPence ?? 0),
-          letUsPick: charged.letUsPick,
+          letUsPick: whole.letUsPick,
           gift,
           commitment,
         });

@@ -4068,6 +4068,8 @@ export interface CheckoutTerms {
   tier?: FlexTier | null;
   /** What the checkout agreed beyond its lines, as charged: a reopened payment shows exactly this. */
   price?: SavedCheckoutPrice;
+  /** Opened as a Let us pick with the lone-visit charge on: a retry resumes from these lines whatever the switch says. */
+  letUsPick?: true;
 }
 
 /**
