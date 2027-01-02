@@ -181,7 +181,7 @@ function apiFor(
   });
   const business = seeded.first;
   return {
-    post: (path: string, body: unknown, token?: string) =>
+    post: async (path: string, body: unknown, token?: string) =>
       app.request(`${API}${path}`, {
         method: 'POST',
         body: JSON.stringify(body),
@@ -354,10 +354,12 @@ function effectDoor(): JourneyDoor {
         .at(-1)!;
       fake.settlePayment(paymentReference, clock);
       await webhook(fake.webhookFor(paymentReference, SECRET, clock));
-      [{ id: bookingId }] = await t.admin<{ id: string }>(
+      const [paidVisit] = await t.admin<{ id: string }>(
         `select id from bookings where business_id = $1 and job_id = $2 and status = 'confirmed'`,
         [business.businessId, jobId],
       );
+      if (!paidVisit) throw new Error('the paid visit is not booked');
+      bookingId = paidVisit.id;
       // The open defect: her complaint about the job, on Ben's list.
       const complaint = await post(API_ROUTES.raiseJobComplaint.path.replace(':jobId', jobId), {});
       expect(complaint.status, 'the complaint is raised').toBe(200);
