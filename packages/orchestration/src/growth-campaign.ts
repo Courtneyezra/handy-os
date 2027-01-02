@@ -228,7 +228,15 @@ export async function runCampaignBrief(
   const month = runOn.slice(0, 7);
   if (!drafter.draftCampaign) return { status: 'off', drafted: [], skipped: [] };
 
-  const plan = await withBusiness(db, business, async (scope) => {
+  type Plan =
+    | { skipped: string[] }
+    | {
+        skipped?: undefined;
+        angles: Angle[];
+        rivals: { advertiser: string; words: string }[];
+        turnedDown: string[];
+      };
+  const plan = await withBusiness<Plan | null>(db, business, async (scope) => {
     if (!(await growthDraftingOn(scope))) return null;
     if (await alreadyDrafted(scope, month)) return { skipped: ['campaign: already drafted this month'] };
     if ((await readWaitingGrowthDrafts(scope, now)).length >= MAX_WAITING_GROWTH_DRAFTS)
@@ -249,7 +257,7 @@ export async function runCampaignBrief(
     };
   });
   if (!plan) return { status: 'off', drafted: [], skipped: [] };
-  if ('skipped' in plan) return { status: 'ran', drafted: [], skipped: plan.skipped };
+  if (plan.skipped) return { status: 'ran', drafted: [], skipped: plan.skipped };
 
   const words = await drafter.draftCampaign({
     month,
