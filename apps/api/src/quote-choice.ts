@@ -614,7 +614,7 @@ export async function tiersOnPage(
       context,
     );
     if (rule.premium && days.length === 0 && !today) continue;
-    const charged = await choices.charge(scope, version, { accepted, tier: rule.tier });
+    const charged = await choices.charge(scope, version, { accepted, tier: rule.tier, gift: context.gift });
     const added = await chargeOptions(scope, version, accepted, charged.lines, options);
     const whole = await stepWhole(scope, version, accepted, charged, added);
     let stepPence = whole.stepPence;

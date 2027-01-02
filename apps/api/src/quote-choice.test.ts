@@ -13,6 +13,7 @@ import {
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
+import type { WelcomeGiftGrant } from '@handy-os/contracts';
 import { createFakeProviders } from '@handy-os/comms/testing';
 import {
   EARLY_START_REQUEST,
@@ -994,6 +995,8 @@ describe("Pick a Day's route bands", () => {
           other: other?.day,
           giftId,
           giftsBooked,
+          fixture,
+          handyman,
         };
       }
       const shown = await price(fixture.token, { tier: 'pick_a_day', day: day.day });
@@ -1180,10 +1183,13 @@ describe("Pick a Day's route bands", () => {
         await setLoneVisitSetting(scope, 'routing.lone_visit_charge', on, TEST);
       });
     afterEach(() => setCharge(false));
-    async function oneHourJob() {
+    /** Handy's own price (nobody holds the job) unless `named`: the legacy offer a named handyman holds. */
+    async function oneHourJob(named = false, tapMinutes?: number) {
       const handyman = await seedFixtureHandyman(t.db, business, 'Sam Sample', NOW);
       const fixture = await seedQuoteFixture(t.db, business, {
         handyman,
+        lead: named,
+        ...(tapMinutes ? { tapMinutes } : {}),
         tapOnly: true,
         choice: { explanation: 'The dripping tap.', tapOnly: true, now: NOW },
       });
@@ -1202,7 +1208,7 @@ describe("Pick a Day's route bands", () => {
 
     const relaxPrice = (token: string) => post(routes, path('price', token), { tier: 'relax' });
     const relaxCheckout = (token: string) =>
-      post(routes, path('checkout', token), { tier: 'relax', paymentOption: 'deposit_then_balance' });
+      post(routes, path('bookInstant', token), { tier: 'relax', paymentOption: 'deposit_then_balance' });
     const offered = async (token: string) => {
       const priced = await relaxPrice(token);
       return {
@@ -1216,11 +1222,16 @@ describe("Pick a Day's route bands", () => {
       const fixture = await oneHourJob();
       const { tiers, price } = await offered(fixture.token);
       expect(tiers).not.toContain('relax');
-      expect(tiers).toEqual(expect.arrayContaining(['priority', 'pick_a_day']));
       expect(price).toEqual({ needsConfirmation: true });
+      // Handy's own price is booked through the instant route, which answers an economics refusal as a changed quote.
       const checkout = await relaxCheckout(fixture.token);
-      expect(await checkout.json()).toEqual({ needsConfirmation: true });
+      expect([checkout.status, await checkout.json()]).toEqual([409, { error: 'quote_changed' }]);
       expect(await sale(fixture)).toBe(false);
+      // Every other way the page offers stays, as with the charge off.
+      await setCharge(false);
+      expect(await (await relaxCheckout(fixture.token)).json()).not.toEqual({ error: 'quote_changed' });
+      expect(tiers).toEqual((await tiersShown(fixture.token)).filter((tier) => tier !== 'relax'));
+      expect(tiers).toContain('pick_a_day');
     });
 
     it('offers it as main does with the charge off', async () => {
@@ -1228,6 +1239,35 @@ describe("Pick a Day's route bands", () => {
       const fixture = await oneHourJob();
       expect((await tiersShown(fixture.token)).includes('relax')).toBe(true);
       expect(await sale(fixture)).toBe(true);
+      expect((await offered(fixture.token)).price).toMatchObject({ dateTiers: expect.any(Array) });
+    });
+
+    // Intent: the captain's plan for HAO-1908 Part 4: legacy Relax on a job a named handyman holds is out of scope,
+    // the new cost never applies there.
+    it('leaves Let us pick on a named handyman’s job as main has it', async () => {
+      await setCharge(true);
+      const fixture = await oneHourJob(true);
+      expect(await tiersShown(fixture.token)).toContain('relax');
+      expect(await sale(fixture)).toBe(true);
+      expect((await offered(fixture.token)).price).toMatchObject({ dateTiers: expect.any(Array) });
+    });
+
+    it('keeps Let us pick offered, with no top-up, on a job that already pays £75', async () => {
+      await setCharge(true);
+      const fixture = await oneHourJob(false, 480);
+      const version = (await withBusiness(t.db, business, (scope) =>
+        loadQuoteVersion(scope, fixture.versionId),
+      ))!;
+      const kept = keptLinesPriced(
+        version,
+        version.lines.map((line) => line.lineKey),
+      );
+      expect(workPayOfVersion(version)!.labourPence).toBeGreaterThanOrEqual(7_500);
+      expect(await withBusiness(t.db, business, (scope) => letUsPickTopUpPence(scope, version, kept))).toBe(
+        0,
+      );
+      expect(await sale(fixture)).toBe(true);
+      expect(await tiersShown(fixture.token)).toContain('relax');
       expect((await offered(fixture.token)).price).toMatchObject({ dateTiers: expect.any(Array) });
     });
 
@@ -1294,19 +1334,96 @@ describe("Pick a Day's route bands", () => {
       await setLoneVisitSetting(scope, 'routing.lone_visit_charge', true, TEST);
     });
     try {
+      // The paid job now has its lead, so the sale is costed on an identical job still on Handy's price.
+      const twinHandyman = await seedFixtureHandyman(t.db, business, 'Sam Sample', NOW);
+      const twinFixture = await seedQuoteFixture(t.db, business, {
+        handyman: twinHandyman,
+        lead: false,
+        threeLines: false,
+        choice: { explanation: 'Two small jobs', now: NOW },
+      });
+      const twin = (await withBusiness(t.db, business, (scope) =>
+        loadQuoteVersion(scope, twinFixture.versionId),
+      ))!;
       const topUp = await withBusiness(t.db, business, (scope) =>
         letUsPickTopUpPence(
           scope,
-          version,
+          twin,
           keptLinesPriced(
-            version,
-            version.lines.map((line) => line.lineKey),
+            twin,
+            twin.lines.map((line) => line.lineKey),
           ),
         ),
       );
       const paidWork = pays.agreedPayPence - dateRoutePayPence(version.pricing);
       expect(paidWork).toBe(3_300);
       expect(topUp).toBe(7_500 - paidWork);
+    } finally {
+      await withBusiness(t.db, business, async (scope) => {
+        await setLoneVisitSetting(scope, 'routing.lone_visit_charge', false, TEST);
+        await writeSetting(scope, { key: 'allocation.strategy', value: 'as_built', by: TEST });
+      });
+    }
+  });
+
+  // Intent: HAO-1908 Part 4 (the captain's call on HAO-2181): the top-up of a Let us pick with a welcome gift is the
+  // floor less the labour and the gift on the paid agreed-pay row of an identical job that took the gift.
+  it('costs the top-up net of the paid gift, read from the paid agreed-pay row', async () => {
+    const out = (await bookedWithLoneCharge({
+      floorPence: 7_500,
+      days: [
+        { jobsThatDay: 0, addedDriveMinutes: 14 },
+        { jobsThatDay: 1, addedDriveMinutes: 10 },
+      ],
+      gift: true,
+      pick: 0,
+    })) as Exclude<Awaited<ReturnType<typeof bookedWithLoneCharge>>, { shown: unknown }>;
+    expect(out.giftsBooked).toEqual([out.giftId]);
+    const [paid] = await t.admin<{ gift: WelcomeGiftGrant }>(
+      "select welcome_gift as gift from checkouts where job_id = $1 and status = 'paid' and welcome_gift is not null",
+      [out.fixture.jobId],
+    );
+    const version = (await withBusiness(t.db, business, (scope) =>
+      loadQuoteVersion(scope, out.fixture.versionId),
+    ))!;
+    const pays = await withBusiness(t.db, business, (scope) =>
+      jobPay(scope, out.handyman, out.fixture.jobId),
+    );
+    const paidWork = pays!.agreedPayPence - dateRoutePayPence(version.pricing);
+    const gift = paid!.gift;
+    const twinHandyman = await seedFixtureHandyman(t.db, business, 'Sam Sample', NOW);
+    const twinFixture = await seedQuoteFixture(t.db, business, {
+      handyman: twinHandyman,
+      lead: false,
+      threeLines: true,
+      choice: { explanation: 'Three small jobs', now: NOW },
+    });
+    const twin = (await withBusiness(t.db, business, (scope) =>
+      loadQuoteVersion(scope, twinFixture.versionId),
+    ))!;
+    const kept = keptLinesPriced(
+      twin,
+      twin.lines.map((line) => line.lineKey),
+    );
+    const TEST = systemActor('test');
+    await withBusiness(t.db, business, async (scope) => {
+      await writeSetting(scope, { key: 'allocation.strategy', value: 'full_days', by: TEST });
+      await setLoneVisitSetting(scope, 'routing.lone_visit_floor_pence', 7_500, TEST);
+      await setLoneVisitSetting(scope, 'routing.lone_visit_charge', true, TEST);
+    });
+    try {
+      const topUp = await withBusiness(t.db, business, (scope) =>
+        letUsPickTopUpPence(scope, twin, kept, gift),
+      );
+      const without = await withBusiness(t.db, business, (scope) => letUsPickTopUpPence(scope, twin, kept));
+      expect(workPayOfVersion(twin, gift)!.giftPence).toBeGreaterThan(0);
+      expect(topUp).toBe(Math.max(0, 7_500 - paidWork));
+      expect(topUp).toBeLessThan(without!);
+      // The charge itself carries that cost, so the tier list, offer and checkout that take it read the same number.
+      const charged = await withBusiness(t.db, business, (scope) =>
+        chargeQuoteChoice(scope, twin, { accepted: twin.lines.map((l) => l.lineKey), tier: 'relax', gift }),
+      );
+      expect(charged.topUpPence).toBe(topUp);
     } finally {
       await withBusiness(t.db, business, async (scope) => {
         await setLoneVisitSetting(scope, 'routing.lone_visit_charge', false, TEST);
@@ -1336,6 +1453,7 @@ describe("Pick a Day's route bands", () => {
       const handyman = await seedFixtureHandyman(t.db, business, 'Sam Sample', NOW);
       const fixture = await seedQuoteFixture(t.db, business, {
         handyman,
+        lead: false,
         tapOnly: true,
         choice: { explanation: 'The dripping tap.', tapOnly: true, now: NOW },
       });
@@ -1368,11 +1486,13 @@ describe("Pick a Day's route bands", () => {
       const sale = await withBusiness(t.db, business, (scope) => flexibleSaleAllowed(scope, version, keys));
       expect(sale).toBe(false);
       const passing = split!.deposit ? 'deposit_then_balance' : 'pay_in_full';
-      const checkout = await post(routes, path('checkout', fixture.token), {
-        tier: 'relax',
-        paymentOption: passing,
-      });
-      expect(await checkout.json()).toEqual({ needsConfirmation: true });
+      const book = async () =>
+        post(routes, path('bookInstant', fixture.token), { tier: 'relax', paymentOption: passing });
+      const refused = await book();
+      expect([refused.status, await refused.json()]).toEqual([409, { error: 'quote_changed' }]);
+      // Control: where both options pass the same request is not refused as a changed quote.
+      await fixedFee(0);
+      expect(await (await book()).json()).not.toEqual({ error: 'quote_changed' });
     } finally {
       await withBusiness(t.db, business, async (scope) => {
         await setCostAssumptions(scope, DEFAULT_COST_ASSUMPTIONS, TEST);
@@ -1477,6 +1597,47 @@ describe("Pick a Day's route bands", () => {
       const started = QuoteCheckoutStarted.parse(await (await checkoutOf(fixture.token, lone)).json());
       await costs(500_000);
       const again = await checkoutOf(fixture.token, lone);
+      expect(QuoteCheckoutStarted.parse(await again.json()).payUrl).toBe(started.payUrl);
+    });
+
+    // Intent: the captain's call on HAO-2181: a retry of an unchanged payment compares the charge it saved before any
+    // £50-step re-evaluation, so costs that move after the payment opened never turn it into a different price.
+    it('retries a payment that took no step as the same payment once today’s costs would take the step', async () => {
+      await withBusiness(t.db, business, (scope) =>
+        setLoneVisitSetting(scope, 'routing.lone_visit_charge', false, TEST),
+      );
+      const { fixture, worked } = await offered();
+      const version = (await withBusiness(t.db, business, (scope) =>
+        loadQuoteVersion(scope, fixture.versionId),
+      ))!;
+      const keys = version.lines.map((line) => line.lineKey);
+      const stepTaken = () =>
+        withBusiness(t.db, business, async (scope) => {
+          const charged = await chargeQuoteChoice(scope, version, {
+            accepted: keys,
+            tier: 'pick_a_day',
+            day: worked.day,
+          });
+          const { stepPence } = await steppedCharge(scope, version, keys, charged.lines, charged.workCount, {
+            routeBandPence: charged.routeBandPence,
+          });
+          return stepPence > 0;
+        });
+      let hi = -1;
+      for (const fee of [0, 100, 200, 400, 800, 1_600, 3_200, 6_400, 12_800]) {
+        await costs(fee);
+        if (!(await stepTaken())) {
+          hi = fee;
+          break;
+        }
+      }
+      expect(hi, 'a fee at which the £50 step is refused').toBeGreaterThan(0);
+      await costs(0);
+      expect(await stepTaken(), 'the step is taken at the default costs').toBe(true);
+      await costs(hi);
+      const started = QuoteCheckoutStarted.parse(await (await checkoutOf(fixture.token, worked)).json());
+      await costs(0);
+      const again = await checkoutOf(fixture.token, worked);
       expect(QuoteCheckoutStarted.parse(await again.json()).payUrl).toBe(started.payUrl);
     });
 
