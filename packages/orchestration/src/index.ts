@@ -647,5 +647,4 @@ export {
   sendSiteQuoteToBen,
   siteQuoteOf,
   siteQuoteToPrice,
-  type SiteQuoteToPrice,
 } from './site-quote';

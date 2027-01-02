@@ -217,7 +217,7 @@ export async function postExtraWork(
   );
 }
 
-/** HandyCam's New quote: a new job for the customer of this job of his, ready for his recording. */
+/** HandyCam's New quote: a new job for the customer of this job of his, ready for his words. */
 export async function postSiteQuoteStart(
   deps: CommandDeps,
   principal: Principal,
