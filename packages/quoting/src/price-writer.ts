@@ -139,6 +139,7 @@ import {
 import {
   closeCheckoutsOfVersion,
   IMPORTED_FLAG,
+  linesTakenOffByHand,
   noteReplacedPaidVersion,
   optionPurchaseCause,
   reviseAgreedPay,
@@ -4215,7 +4216,7 @@ async function priceEdit(
       'Answered lines cannot be removed or have their materials changed. Add the extra work as a new line.',
     ]);
   const [paid] = await scope.tx
-    .select({ lines: invoices.lines, arrival: checkouts.arrival })
+    .select({ invoiceId: invoices.id, lines: invoices.lines, arrival: checkouts.arrival })
     .from(checkouts)
     .innerJoin(
       invoices,
@@ -4229,6 +4230,9 @@ async function priceEdit(
       ),
     );
   if (paid) {
+    const takenOff = new Set(
+      (await linesTakenOffByHand(scope, paid.invoiceId)).map((part) => `${part.lineKey}:${part.kind}`),
+    );
     let position = 0;
     for (const line of answered) {
       if (line.status === 'declined') continue;
@@ -4241,7 +4245,12 @@ async function priceEdit(
         line.linePence = 0;
         continue;
       }
-      const count = pricedLinesOfQuote([line]).length;
+      // A part staff took off by hand has no invoice line, so reading on would price this line with the
+      // next one's; it is charged nothing here, and the margin check and the invoice, which leave it off
+      // by its key, take nothing more off.
+      const count = pricedLinesOfQuote([line]).filter(
+        (part) => !takenOff.has(`${line.lineKey}:${part.kind}`),
+      ).length;
       const charged = paid.lines.slice(position, position + count);
       const gross = charged.reduce((sum, part) => sum + part.grossPence, 0);
       line.materialsPence = charged
