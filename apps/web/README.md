@@ -30,6 +30,13 @@ tracker and the web form:
   `jobExtraWorkSend`, `jobExtraWorkNotRight` and `jobExtraWorkReplies`, unchanged. A find Handy never
   prices (gas, asbestos) keeps Found Work's words, for their safety steps. With the setting off the
   bar and the job day, Found Work included, are as they were.
+  The same setting changes the
+  customer's side of a find: the quote link's extra-work section (`quote/QuotePage.tsx`, `ExtraWork`) is
+  drawn as the payer's approval page (`r15/handyman/PayerApprovalPage.tsx`) when the quote view's
+  `extraWork.payerPage` is set. It lists the agreed, changed, new and taken-off lines, the new total
+  beside the old, the fixed price with VAT, the deposit off the balance and the video, in the earlier
+  quote page's look and with no mention of AI. Approve and Keep the original are today's accept and
+  decline routes. With the setting off the dark section shows as before.
 - **The job card** (`screens/feed/JobCard.tsx`), the Feed's post for such a job. One card of fixed
   height: the photo or video fills it (`CardMedia.tsx`; a job with none says so over a drawn plan,
   never a blank) and the rest floats over it. A sheet rests low at one height, and a tap on the

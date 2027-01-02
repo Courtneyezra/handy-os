@@ -142,7 +142,7 @@ export interface PayerLine {
   detail?: string;
   /** A formatted amount, such as "£84.00". */
   price: string;
-  kind: 'agreed' | 'new' | 'removed';
+  kind: 'agreed' | 'new' | 'changed' | 'removed';
 }
 
 export interface PayerApprovalProps {
@@ -156,4 +156,26 @@ export interface PayerApprovalProps {
   outcome: 'ask' | 'approved' | 'declined';
   /** Who looks after the job, shown as a name; no mention of how the price was reached. */
   contact: string;
+  /**
+   * What the quote link adds to draw its extra-work section as this page. All optional: without them
+   * the page is the static screen the preview host shows.
+   */
+  live?: {
+    /** The section's accessible name; the page is drawn as a section, never a second main. */
+    label: string;
+    onApprove: () => void;
+    onDecline: () => void;
+    /** An answer is being sent: both buttons wait. */
+    busy: boolean;
+    /** Approving cannot be done as things stand; declining still can. */
+    approveBlocked?: boolean;
+    approveLabel: string;
+    declineLabel: string;
+    /** The handyman's video of the work, drawn under the greeting. */
+    media?: ReactNode;
+    /** Fixed price, VAT, deposit and balance, drawn between the total and the buttons. */
+    notes?: ReactNode;
+    /** Drawn under the buttons: a question link, or an error. */
+    after?: ReactNode;
+  };
 }

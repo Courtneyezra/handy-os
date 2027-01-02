@@ -81,7 +81,9 @@ async function shoot(browser: Browser, info: TestInfo, shot: Shot, fixture: Fixt
     page.on('requestfinished', (request) => pending.delete(request));
     page.on('requestfailed', (request) => pending.delete(request));
     for (const [address, json] of Object.entries(shot.answers ?? {}))
-      await page.route(`**${address}`, (route) => route.fulfill({ json }));
+      await page.route(`**${address}`, (route) =>
+        route.fulfill({ json: typeof json === 'function' ? json() : json }),
+      );
     for (const [address, path] of Object.entries(shot.pictures ?? {}))
       await page.route(`**${address}`, (route) => route.fulfill({ path }));
     for (const [address, change] of Object.entries(shot.changes ?? {}))
@@ -101,6 +103,7 @@ async function shoot(browser: Browser, info: TestInfo, shot: Shot, fixture: Fixt
         .or(page.getByRole('menuitem', { name, exact: true }))
         .first()
         .click();
+    if (shot.expect) await page.getByText(shot.expect).first().waitFor({ state: 'visible' });
     for (const words of shot.open ?? []) await page.locator('summary', { hasText: words }).first().click();
     // A press or a fold can ask for more (Oversee's Team record reads its own route once opened); the page
     // is measured for the picture only after that answer is drawn, or the picture is cut at the old height.
