@@ -1,10 +1,9 @@
 /**
- * Intent (HAO-876 Part 4, the captain's Approve and build; the review's reduced scope): `placeTwoVisits`
- * answers whether a job no single handyman can do, and no team day serves, is bookable as two visits on
- * two days in the part of the day the customer agreed, and how: the lead's half, the partner's day and
- * half, the order, and a drying wait of at least the time the work needs, all read from each handyman's
- * real hours. Nothing books, quotes or offers it yet, and it is switched off until the captain turns it
- * on. Invented handymen, jobs and places; a tiler or plasterer and an electrician.
+ * Intent (HAO-876 Part 4, narrowed to a foundation): `twoVisitCandidates` lists the halves two visits could
+ * take for a job no single handyman can do and no team day serves, read from each handyman's real hours,
+ * the tenant's recorded halves and a late hand-back's bar, and certifies none of them. It is switched off
+ * until the captain turns it on, and nothing books, quotes or offers it. Invented handymen, jobs and
+ * places; a tiler and an electrician.
  * Dates: Tuesday 6 October 2026 is today; Thursday 8 October is the day the customer buys.
  */
 import { randomUUID } from 'node:crypto';
@@ -19,12 +18,12 @@ import {
 } from '@handy-os/db/testing';
 import { createFakeModel, draftEstimateUnsent, draftTestQuote } from '@handy-os/quoting/testing';
 import { overrideInstantPrice } from '@handy-os/quoting';
-import { confirmBooking, holdSlot, setStandingDay, setTypedDay } from '@handy-os/scheduling';
+import { holdSlot, setStandingDay, setTypedDay } from '@handy-os/scheduling';
 import { eq } from 'drizzle-orm';
 import { startInstantBooking, vetHandyman } from './picks';
-import { leadHalvesFor, placeTwoVisits, twoVisitsSold } from './two-visits';
+import { leadHalvesFor, twoVisitCandidates, twoVisitsSold } from './two-visits';
 import { setAllocationSetting } from './settings';
-import { addTestHandyman, addTestJob, milesNorth } from './testing';
+import { addTestHandyman, addTestJob } from './testing';
 
 let t: TestDatabase;
 let seeded: SeededBusinesses;
@@ -126,13 +125,22 @@ async function twoLineJob(
 
 const place = (jobId: string, at: { day?: string; sold?: DiarySlot; minutes?: number } = {}) =>
   inFirst((scope) =>
-    placeTwoVisits(scope, jobId, { day: THURSDAY, sold: 'full_day', minutes: 360, ...at }, NOW),
+    twoVisitCandidates(scope, jobId, { day: THURSDAY, sold: 'full_day', minutes: 360, ...at }, NOW),
   );
 
-const booked = async (jobId: string, at?: Parameters<typeof place>[1]) => {
-  const placed = await place(jobId, at);
-  if (!placed.bookable) throw new Error(`not bookable: ${placed.reason}`);
-  return placed;
+const refused = (refusal: string) => ({ certified: false, refusal });
+
+/** The candidates of a day that has some, with the partner halves of the lead's first half as `day slot`. */
+const found = async (jobId: string, at?: Parameters<typeof place>[1]) => {
+  const candidates = await place(jobId, at);
+  if (candidates.refusal !== null) throw new Error(`no candidates: ${candidates.refusal}`);
+  const [first] = candidates.leads;
+  return {
+    ...candidates,
+    lead: first!.lead,
+    partners: first!.partners,
+    partnerHalves: first!.partners.map(({ partner }) => `${partner.day} ${partner.slot}`),
+  };
 };
 
 /** The hours a handyman works on a weekday, in place of the standing 09:00 to 18:00. */
@@ -201,106 +209,38 @@ const barred = async (partyId: string) => {
   });
 };
 
-/** A recorded task of the job, for a trade. */
-const taskOf = (jobId: string, trade: string) =>
-  inFirst(async (scope) => {
-    const id = randomUUID();
-    await scope.tx.insert(schema.tasks).values({
-      id,
-      businessId: scope.businessId,
-      jobId,
-      title: `Invented ${trade} task`,
-      trade,
-      requiredSkills: [],
-      capability: 'human',
-      estimatedMinutes: 60,
-    });
-    await appendEvent(scope, {
-      type: 'task.created',
-      actor: BY,
-      subjectId: id,
-      payload: { jobId },
-      idempotencyKey: `two-visits-test:task:${id}`,
-      jobId,
-    });
-    return id;
-  });
-
-/** `taskId` cannot start until `dependsOnTaskId` is done. */
-const dependsOn = (jobId: string, taskId: string, dependsOnTaskId: string) =>
-  inFirst(async (scope) => {
-    const id = randomUUID();
-    await scope.tx
-      .insert(schema.taskDependencies)
-      .values({ id, businessId: scope.businessId, taskId, dependsOnTaskId });
-    await appendEvent(scope, {
-      type: 'task.dependency_added',
-      actor: BY,
-      subjectId: id,
-      payload: { taskId, dependsOnTaskId },
-      idempotencyKey: `two-visits-test:dependency:${id}`,
-      jobId,
-    });
-  });
-
 describe('two visits', () => {
-  it('places nothing while the switch is off, as team days alone do', async () => {
+  it('offers no candidates while the switch is off, as team days alone do', async () => {
     await setting('allocation.team_days', 'only_when_needed');
     await vetted(['tiling'], LEAD_DAYS);
     await vetted(['electrical'], [5]);
     const jobId = await twoLineJob({ category: 'tiling', subcategories: ['tile_repairs'] });
 
-    expect(await place(jobId)).toEqual({ bookable: false, reason: 'switch_off' });
+    expect(await place(jobId)).toEqual(refused('switch_off'));
   });
 
-  it('puts the lead on the day and the partner on a half of their own when they share no day', async () => {
+  it('offers the lead’s day and a half of the partner’s own when they share no day', async () => {
     await twoVisitsOn();
     const tiler = await vetted(['tiling'], LEAD_DAYS);
     const electrician = await vetted(['electrical'], [5]);
     const jobId = await twoLineJob({ category: 'tiling', subcategories: ['tile_repairs'] });
 
-    const placed = await booked(jobId);
+    const candidates = await found(jobId);
 
-    expect(placed.plan).toMatchObject({ leadPartyId: tiler, partnerPartyId: electrician });
-    expect(placed).toMatchObject({
-      first: 'lead',
-      lead: { day: THURSDAY, slot: 'full_day' },
-      partner: { day: FRIDAY, slot: 'am' },
-    });
+    expect(candidates.plan).toMatchObject({ leadPartyId: tiler, partnerPartyId: electrician });
+    expect(candidates).toMatchObject({ certified: false, lead: { day: THURSDAY, slot: 'full_day' } });
+    expect(candidates.partnerHalves).toContain(`${FRIDAY} am`);
   });
 
-  it('puts the partner on the day before when nothing needs to dry and that is the only day they have', async () => {
+  it('offers the partner’s day before, as hours before the lead’s finish, when that is the only day they have', async () => {
     await twoVisitsOn();
     await vetted(['tiling'], [4]);
     await vetted(['electrical'], [3]);
     const jobId = await twoLineJob({ category: 'tiling', subcategories: ['tile_repairs'] });
 
-    expect(await booked(jobId)).toMatchObject({ first: 'partner', partner: { day: WEDNESDAY } });
-  });
-
-  it('takes the partner’s fuller day over the nearer one, beside the work they already have', async () => {
-    await twoVisitsOn();
-    await vetted(['tiling'], [4]);
-    const electrician = await vetted(['electrical'], [2, 5]);
-    // A morning's work on Tuesday 13 October, which packs a second visit beside it; Friday 9 is nearer and empty.
-    const other = await twoLineJob({ category: 'electrical_minor', subcategories: [] });
-    await inFirst((scope) =>
-      holdSlot(
-        scope,
-        {
-          jobId: other,
-          contractorPartyId: electrician,
-          day: TUESDAY_AFTER,
-          slot: 'am',
-          minutes: 120,
-          by: BY,
-        },
-        NOW,
-      ),
-    );
-    const jobId = await twoLineJob({ category: 'tiling', subcategories: ['tile_repairs'] });
-
-    expect(await booked(jobId)).toMatchObject({ partner: { day: TUESDAY_AFTER } });
+    const candidates = await found(jobId);
+    expect(candidates.partnerHalves.slice(0, 2)).toEqual([`${WEDNESDAY} am`, `${WEDNESDAY} pm`]);
+    expect(candidates.partners[0]!.hoursFromLeadFinish).toBeLessThan(0);
   });
 
   it('leaves the job to a team day while the partner is free on a day the lead is', async () => {
@@ -309,7 +249,7 @@ describe('two visits', () => {
     await vetted(['electrical']);
     const jobId = await twoLineJob({ category: 'tiling', subcategories: ['tile_repairs'] });
 
-    expect(await place(jobId)).toEqual({ bookable: false, reason: 'team_day_open' });
+    expect(await place(jobId)).toEqual(refused('team_day_open'));
   });
 
   it('is ruled out by a team day anywhere in the customer’s window, not only on the same day', async () => {
@@ -319,7 +259,7 @@ describe('two visits', () => {
     await vetted(['electrical'], [5]);
     const jobId = await twoLineJob({ category: 'tiling', subcategories: ['tile_repairs'] });
 
-    expect(await place(jobId, { day: THURSDAY })).toEqual({ bookable: false, reason: 'team_day_open' });
+    expect(await place(jobId, { day: THURSDAY })).toEqual(refused('team_day_open'));
   });
 
   it('counts a team day only on the days the tenant gave, and places two visits on those', async () => {
@@ -329,7 +269,7 @@ describe('two visits', () => {
     const jobId = await twoLineJob({ category: 'tiling', subcategories: ['tile_repairs'] });
 
     // Both share Wednesday, a team day, so with no days given Thursday is not two visits'.
-    expect(await place(jobId)).toEqual({ bookable: false, reason: 'team_day_open' });
+    expect(await place(jobId)).toEqual(refused('team_day_open'));
 
     await tenantGave(jobId, [
       { day: THURSDAY, slot: null },
@@ -337,21 +277,21 @@ describe('two visits', () => {
     ]);
 
     // The tenant did not give Wednesday, so it is no team day of hers.
-    expect(await booked(jobId)).toMatchObject({ lead: { day: THURSDAY }, partner: { day: FRIDAY } });
+    expect((await found(jobId)).partnerHalves).toContain(`${FRIDAY} am`);
     // A day the tenant did not give is not bookable, whatever the diaries hold.
-    expect(await place(jobId, { day: WEDNESDAY })).toEqual({ bookable: false, reason: 'not_offered' });
+    expect(await place(jobId, { day: WEDNESDAY })).toEqual(refused('not_offered'));
   });
 
-  it('takes the partner’s first free half later in the week when the days between are not theirs', async () => {
+  it('offers the partner’s free half later in the week when the days between are not theirs', async () => {
     await twoVisitsOn();
     await vetted(['tiling'], [4]);
     await vetted(['electrical'], [2]);
     const jobId = await twoLineJob({ category: 'tiling', subcategories: ['tile_repairs'] });
 
-    expect(await booked(jobId)).toMatchObject({ partner: { day: TUESDAY_AFTER, slot: 'am' } });
+    expect((await found(jobId)).partnerHalves[0]).toBe(`${TUESDAY_AFTER} am`);
   });
 
-  it('places nothing when the partner has no free half within a week of the lead’s day', async () => {
+  it('offers nothing when the partner has no free half within a week of the lead’s day', async () => {
     await twoVisitsOn();
     await vetted(['tiling'], [4]);
     const electrician = await vetted(['electrical'], [2]);
@@ -359,7 +299,7 @@ describe('two visits', () => {
     await closed(electrician, [TUESDAY_AFTER]);
     const jobId = await twoLineJob({ category: 'tiling', subcategories: ['tile_repairs'] });
 
-    expect(await place(jobId)).toEqual({ bookable: false, reason: 'no_partner_half' });
+    expect(await place(jobId)).toEqual(refused('no_partner_half'));
   });
 
   it('ends at the customer’s done-by date for both visits, the window’s two-day minimum included', async () => {
@@ -382,58 +322,14 @@ describe('two visits', () => {
 
     // The partner's first day is Monday the 12th, after the Friday the customer asked for.
     await timeframe({ urgency: 'by_date', byDate: FRIDAY, label: 'invented deadline' });
-    expect(await place(jobId)).toEqual({ bookable: false, reason: 'no_partner_half' });
+    expect(await place(jobId)).toEqual(refused('no_partner_half'));
 
     // Wednesday is earlier than the window's two-day minimum reaches; the deadline ends it, Thursday is after.
     await timeframe({ urgency: 'by_date', byDate: WEDNESDAY, label: 'invented deadline' });
-    expect(await place(jobId)).toEqual({ bookable: false, reason: 'outside_window' });
+    expect(await place(jobId)).toEqual(refused('outside_window'));
 
     await timeframe(null);
-    expect(await booked(jobId)).toMatchObject({ partner: { day: MONDAY } });
-  });
-
-  it('waits the hours a skim coat needs to dry from the lead’s finish before the partner’s visit', async () => {
-    await twoVisitsOn();
-    await vetted(['plastering'], [4]);
-    await vetted(['electrical'], [1, 5]);
-    const jobId = await twoLineJob({ category: 'plastering', subcategories: ['plaster_skim'] });
-
-    // A skim dries 72 hours: Thursday's five hours end at 15:00, so Friday is too soon and Monday 09:00 is 90 hours on.
-    const placed = await booked(jobId);
-
-    expect(placed).toMatchObject({ first: 'lead', partner: { day: MONDAY, slot: 'am' } });
-    expect(placed.waitHours).toBeGreaterThanOrEqual(72);
-  });
-
-  it('counts the drying wait from where the lead’s work really ends, lunch hour and all', async () => {
-    await twoVisitsOn();
-    await vetted(['tiling'], [4]);
-    await vetted(['electrical'], [5, 1]);
-    // Tile adhesive dries 24 hours. Thursday's five hours from 09:00 end at 15:00, after the 13:00 to 14:00
-    // lunch gap, so Friday's 14:00 afternoon is only 23 hours on and Monday is the first half that waits enough.
-    const jobId = await twoLineJob({ category: 'tiling', subcategories: ['tile_floors'] });
-
-    const placed = await booked(jobId);
-
-    expect(placed).toMatchObject({ partner: { day: MONDAY, slot: 'am' } });
-    expect(placed.waitHours).toBeGreaterThanOrEqual(24);
-  });
-
-  it('takes a half that starts at or after the drying hours and passes one before them', async () => {
-    await twoVisitsOn();
-    await vetted(['tiling'], [4]);
-    await vetted(['electrical'], [5]);
-    // Four hours of tiling end at 13:00 on Thursday: Friday 09:00 is 20 hours on, Friday 14:00 is 25.
-    const jobId = await twoLineJob(
-      { category: 'tiling', subcategories: ['tile_floors'] },
-      { category: 'electrical_minor', subcategories: [] },
-      240,
-    );
-
-    const placed = await booked(jobId);
-
-    expect(placed).toMatchObject({ partner: { day: FRIDAY, slot: 'pm' } });
-    expect(placed.waitHours).toBeCloseTo(25, 5);
+    expect((await found(jobId)).partnerHalves[0]).toBe(`${MONDAY} am`);
   });
 
   it('reads each handyman’s real hours, not the standard day, for the finish and the start', async () => {
@@ -445,29 +341,11 @@ describe('two visits', () => {
     await worksHours(tiler, 4, '08:00', '17:00');
     const jobId = await twoLineJob({ category: 'tiling', subcategories: ['tile_floors'] });
 
-    const placed = await booked(jobId);
+    const placed = await found(jobId);
 
     expect(placed.lead.start.toISOString()).toBe('2026-10-08T07:00:00.000Z');
     expect(placed.lead.finish.toISOString()).toBe('2026-10-08T12:00:00.000Z');
-    expect(placed).toMatchObject({ partner: { day: FRIDAY, slot: 'pm' } });
-  });
-
-  it('sends the partner first when their work must dry before the lead’s, done by the lead’s start', async () => {
-    await twoVisitsOn();
-    const electrician = await vetted(['electrical'], [4]);
-    await vetted(['plastering'], [5]);
-    const jobId = await twoLineJob(
-      { category: 'electrical_minor', subcategories: [] },
-      { category: 'plastering', subcategories: ['plaster_skim'] },
-    );
-
-    // A skim needs 72 hours before the electrician's 09:00 Thursday: the partner's Friday 9 October morning
-    // ends in time for Thursday the 15th, and Friday 16 October is after the lead's day.
-    const placed = await booked(jobId, { day: '2026-10-15' });
-
-    expect(placed.plan.leadPartyId).toBe(electrician);
-    expect(placed).toMatchObject({ first: 'partner', partner: { day: FRIDAY, slot: 'am' } });
-    expect(placed.waitHours).toBeGreaterThanOrEqual(72);
+    expect(placed.partnerHalves).toContain(`${FRIDAY} pm`);
   });
 
   it('tries every part of the day the lead may take for the part sold, and none for a part it has not', async () => {
@@ -482,29 +360,21 @@ describe('two visits', () => {
       180,
     );
 
-    expect(await booked(jobId)).toMatchObject({ lead: { day: THURSDAY, slot: 'pm' } });
+    expect((await found(jobId)).lead).toMatchObject({ day: THURSDAY, slot: 'pm' });
     // A morning the customer agreed is not one the lead has.
-    expect(await place(jobId, { sold: 'am', minutes: 240 })).toEqual({
-      bookable: false,
-      reason: 'no_lead_half',
-    });
+    expect(await place(jobId, { sold: 'am', minutes: 240 })).toEqual(refused('no_lead_half'));
   });
 
-  it('tries the next lead when the first is barred after a late hand-back, and refuses when every lead is', async () => {
+  it('offers no half of a lead barred after a late hand-back', async () => {
     await twoVisitsOn();
-    await vetted(['tiling'], [4]);
-    await vetted(['tiling'], [4]);
+    const tiler = await vetted(['tiling'], [4]);
     await vetted(['electrical'], [5]);
     const jobId = await twoLineJob({ category: 'tiling', subcategories: ['tile_repairs'] });
+    expect((await found(jobId)).lead).toMatchObject({ day: THURSDAY });
 
-    const first = (await booked(jobId)).plan.leadPartyId;
-    await barred(first);
-    const next = await booked(jobId);
+    await barred(tiler);
 
-    expect(next.plan.leadPartyId).not.toBe(first);
-    await barred(next.plan.leadPartyId);
-    // The electrician could lead on a day of their own, but not on the Thursday the customer bought.
-    expect(await place(jobId)).toMatchObject({ bookable: false });
+    expect(await place(jobId)).toEqual(refused('no_lead_half'));
   });
 
   it('reads the tenant’s recorded halves as they are: a morning given is a morning taken, never the day', async () => {
@@ -522,120 +392,22 @@ describe('two visits', () => {
       { day: THURSDAY, slot: 'am' },
       { day: FRIDAY, slot: 'am' },
     ]);
-    expect(await booked(jobId)).toMatchObject({
-      lead: { day: THURSDAY, slot: 'am' },
-      partner: { day: FRIDAY, slot: 'am' },
-    });
+    const mornings = await found(jobId);
+    expect(mornings.lead).toMatchObject({ day: THURSDAY, slot: 'am' });
+    expect(mornings.partnerHalves).toEqual([`${FRIDAY} am`]);
     // Thursday afternoon alone: the lead's work is a half, so it takes that half, not the morning.
     await tenantGave(jobId, [
       { day: THURSDAY, slot: 'pm' },
       { day: FRIDAY, slot: null },
     ]);
-    expect(await booked(jobId)).toMatchObject({ lead: { day: THURSDAY, slot: 'pm' } });
+    expect((await found(jobId)).lead).toMatchObject({ day: THURSDAY, slot: 'pm' });
     // Thursday morning alone but more than a half's work: the whole day is not the tenant's to give.
     const long = await twoLineJob({ category: 'tiling', subcategories: ['tile_repairs'] });
     await tenantGave(long, [
       { day: THURSDAY, slot: 'am' },
       { day: FRIDAY, slot: null },
     ]);
-    expect(await place(long)).toEqual({ bookable: false, reason: 'not_offered' });
-  });
-
-  it('keeps a recorded task order between the visits, and refuses one it cannot place', async () => {
-    await twoVisitsOn();
-    await vetted(['tiling'], [4]);
-    await vetted(['electrical'], [3, 5]);
-    const jobId = await twoLineJob({ category: 'tiling', subcategories: ['tile_repairs'] });
-
-    // Nothing recorded: the partner's earlier day, Wednesday, goes first, the nearer-and-earlier of two.
-    expect(await booked(jobId)).toMatchObject({ first: 'partner', partner: { day: WEDNESDAY } });
-
-    // The wiring cannot be done until the tiling is: the partner comes after the lead.
-    const tiling = await taskOf(jobId, 'tiling');
-    const wiring = await taskOf(jobId, 'electrical');
-    await dependsOn(jobId, wiring, tiling);
-    expect(await booked(jobId)).toMatchObject({ first: 'lead', partner: { day: FRIDAY } });
-
-    // And the tiling cannot start until the wiring is done: both ways, so no order can be kept.
-    await dependsOn(jobId, tiling, wiring);
-    expect(await place(jobId)).toEqual({ bookable: false, reason: 'dependency_unclear' });
-  });
-
-  it('offers the partner only halves the packer accepts: a day of work far away is no place for the visit', async () => {
-    await twoVisitsOn();
-    await setting('allocation.strategy', 'full_days');
-    await vetted(['tiling'], [4]);
-    const electrician = await vetted(['electrical'], [5]);
-    // Friday holds two hours a morning and an afternoon, forty miles north: too far to drive between.
-    for (const slot of ['am', 'pm'] as const) {
-      const far = await addTestJob(t.db, seeded.first, {
-        customerPartyId: seeded.first.parties.customer,
-        skills: [],
-        minutes: 120,
-        location: milesNorth(40),
-        postcode: 'S1 1AA',
-      });
-      await inFirst(async (scope) => {
-        const id = randomUUID();
-        await scope.tx.insert(schema.assignments).values({
-          id,
-          businessId: scope.businessId,
-          jobId: far,
-          contractorPartyId: electrician,
-          offerId: null,
-          role: 'lead',
-          assignedAt: NOW,
-        });
-        await appendEvent(scope, {
-          type: 'assignment.made',
-          actor: BY,
-          subjectId: id,
-          payload: { jobId: far, contractorPartyId: electrician, role: 'lead' },
-          idempotencyKey: `two-visits-test:assignment:${id}`,
-          occurredAt: NOW,
-          jobId: far,
-          partyId: electrician,
-        });
-        const held = await holdSlot(
-          scope,
-          { jobId: far, contractorPartyId: electrician, day: FRIDAY, slot, minutes: 120, by: BY },
-          NOW,
-        );
-        await confirmBooking(scope, { bookingId: held.bookingId, by: BY }, NOW);
-      });
-    }
-    const jobId = await twoLineJob({ category: 'tiling', subcategories: ['tile_repairs'] });
-
-    expect(await place(jobId)).toEqual({ bookable: false, reason: 'no_partner_half' });
-  });
-
-  it('never states a drying wait longer than the gap, when the partner’s half already holds work', async () => {
-    await twoVisitsOn();
-    const electrician = await vetted(['electrical'], [4]);
-    await worksHours(electrician, 4, '10:00', '18:00');
-    const plasterer = await vetted(['plastering'], [1]);
-    const lead = '2026-10-15';
-    const jobId = await twoLineJob(
-      { category: 'electrical_minor', subcategories: [] },
-      { category: 'plastering', subcategories: ['plaster_skim'] },
-    );
-
-    // A skim dries 72 hours: an empty Monday morning ends at 10:00 and the lead starts at 10:00 on Thursday.
-    const empty = await booked(jobId, { day: lead });
-    expect(empty).toMatchObject({ first: 'partner', partner: { day: '2026-10-12', slot: 'am' } });
-    expect(empty.dryingHours).toBe(72);
-    expect(empty.waitHours).toBe(72);
-
-    // An hour of other work that morning can push the skim to 11:00: the gap would be 71 hours, so no.
-    const other = await twoLineJob({ category: 'plastering', subcategories: ['plaster_patch'] });
-    await inFirst((scope) =>
-      holdSlot(
-        scope,
-        { jobId: other, contractorPartyId: plasterer, day: '2026-10-12', slot: 'am', minutes: 60, by: BY },
-        NOW,
-      ),
-    );
-    expect(await place(jobId, { day: lead })).toEqual({ bookable: false, reason: 'no_partner_half' });
+    expect(await place(long)).toEqual(refused('not_offered'));
   });
 
   it('gives the lead the half the customer agreed and only whole or half parts the lead has open', () => {

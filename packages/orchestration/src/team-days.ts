@@ -52,9 +52,6 @@ export interface TeamSplitPlan extends TeamSplit {
   leadDryingHours: number;
   /** The same for the partner's lines. */
   partnerDryingHours: number;
-  /** The trades of the lead's lines and of the partner's, to tell which visit a recorded task belongs to. */
-  leadSkills: string[];
-  partnerSkills: string[];
 }
 
 /**
@@ -73,14 +70,12 @@ export async function teamPlansFor(
 
 /**
  * The ways two handymen could share this job when no single one can do it in the customer's time frame,
- * whether on one day (team days) or on two (`placeTwoVisits`), with neither setting asked.
+ * whether on one day (team days) or on two (`twoVisitCandidates`), with neither setting asked.
  */
 export async function sharedPlansFor(
   scope: BusinessScope,
   jobId: string,
   now: Date,
-  /** Asked of each split's lead before the splits weighed are cut: a lead who cannot be held must not use one up. */
-  leadUsable?: (leadPartyId: string) => Promise<boolean>,
 ): Promise<TeamSplitPlan[] | null> {
   const { lines, candidates } = await teamCandidates(scope, jobId, now);
   if (!lines.length) return null;
@@ -93,12 +88,7 @@ export async function sharedPlansFor(
   if (await singleCanDo(scope, jobId, lines, candidates, now)) return null;
   const byId = new Map(lines.map((line) => [line.id, line]));
   const plans: TeamSplitPlan[] = [];
-  const weighed: typeof splits = [];
-  for (const split of splits) {
-    if (weighed.length === SPLITS_WEIGHED) break;
-    if (!leadUsable || (await leadUsable(split.leadPartyId))) weighed.push(split);
-  }
-  for (const split of weighed) {
+  for (const split of splits.slice(0, SPLITS_WEIGHED)) {
     const own: NeededLine[] = split.partnerLineIds.map((id) => byId.get(id)!);
     const rest = lines.filter((line) => !split.partnerLineIds.includes(line.id));
     const partnerDiaryMinutes = await diaryMinutes(scope, onSiteMinutes(own), own);
@@ -110,8 +100,6 @@ export async function sharedPlansFor(
       leadDiaryMinutes: Math.max(leadDiaryMinutes, 1),
       leadDryingHours: dryingHoursOf(rest.flatMap((line) => line.subcategories)),
       partnerDryingHours: dryingHoursOf(own.flatMap((line) => line.subcategories)),
-      leadSkills: [...new Set(rest.map((line) => line.skill))],
-      partnerSkills: [...new Set(own.map((line) => line.skill))],
     });
   }
   return plans.length ? plans : null;
