@@ -223,7 +223,11 @@ export async function sendQuoteFollowUp(
 async function mayStillSend(
   scope: BusinessScope,
   partyId: string,
-  { step, anchorTurnId, jobId }: Pick<QueueWork<'quote.follow_up'>['payload'], 'step' | 'anchorTurnId' | 'jobId'>,
+  {
+    step,
+    anchorTurnId,
+    jobId,
+  }: Pick<QueueWork<'quote.follow_up'>['payload'], 'step' | 'anchorTurnId' | 'jobId'>,
 ): Promise<boolean> {
   if (step === 'second' && !(await loadSecondFollowUpEnabled(scope))) return false;
   const stops = (

@@ -473,13 +473,11 @@ async function quotedCustomer(
       throw new Error(`the form was ${form.outcome}`);
     return form;
   };
-  let formTurn: { partyId: string; turnId: string } | null = null;
   if (options.form && !options.form.knownFirst) {
     clock = quotedAt.getTime() - 8 * MINUTE;
     const submissionId = randomUUID();
     const form = await sendForm(submissionId);
     if (form.outcome !== 'recorded') throw new Error('the form was not recorded');
-    formTurn = form;
     // A lost answer: the customer ticks the box and sends the same submission again.
     if (options.form.lateTick) await sendForm(submissionId, true);
     // The desk answers the enquiry, and then they write back from the number.
@@ -491,7 +489,7 @@ async function quotedCustomer(
   }
   const arrived = await writesIn(phone, 'Can you fix a dripping tap?', options.name);
   if (options.form?.knownFirst) {
-    formTurn = (await sendForm()) as typeof formTurn;
+    await sendForm();
     if (options.form.lateTick) await sendForm(undefined, true);
   }
   for (const more of options.also ?? []) await writesIn(phone, more, options.name);
