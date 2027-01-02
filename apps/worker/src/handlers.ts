@@ -93,7 +93,6 @@ import {
   runMapsRankRead,
   type MapsRankConfig,
   holdSiteQuoteForBen,
-  markSiteQuoteSent,
   type SearchConsole,
 } from '@handy-os/orchestration';
 import {
@@ -448,12 +447,6 @@ export function queueHandlers({
       );
       if (outcome === 'retry' || outcome === 'exhausted')
         throw new Error(`the quote link has not gone (${unsentOn(work, outcome)})`);
-      if (outcome === 'sent')
-        await markSiteQuoteSent(
-          db,
-          { businessId: work.businessId },
-          { jobId: work.payload.jobId, quoteVersionId: work.payload.versionId },
-        );
       return outcome;
     },
     'quote.follow_up': (work, now) => {

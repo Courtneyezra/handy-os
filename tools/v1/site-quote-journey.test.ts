@@ -1,10 +1,10 @@
 /**
- * Intent: the accepted plan's part new-quote, acceptance 2 to 6: the signed journeys quote-from-site and
- * quote-from-site-gas-work, played through the real routes' record and the real worker. A handyman
+ * Intent: the accepted plan's part new-quote, cut to a draft held for Ben (HAO-2144 stop): the signed
+ * journeys quote-from-site and quote-from-site-gas-work, played through the real worker. A handyman
  * films new work at a customer's home, the worker reads it and drafts the first quote with the desk's
- * drafter, the price writer sends it on its own quote link through the gate with no person checking it
- * (gas work goes to Ben instead, nothing sent), and once the customer has paid the job is offered to the
- * quoting handyman alone for 30 minutes. The models are scripted: they word what the code chose.
+ * drafter, and the price writer holds it for Ben (gas work goes to Ben unpriced). On every path no
+ * message reaches the customer and no quote link is queued, however long the sweep runs. The models
+ * are scripted: they word what the code chose.
  */
 import { createHash } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -20,29 +20,18 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import { loadJourneys, playJourney, type BeatObservation, type JourneyDoor } from '@handy-os/evals';
-import { openCheckout, paymentTermsOf } from '@handy-os/money';
-import { REPAIR_LINES } from '@handy-os/money/testing';
 import {
   assignLead,
-  attachClaimCheckout,
   confirmJobFile,
-  holdsOrMayTake,
-  instantBookingPaid,
   memoryObjectStore,
   openSiteQuote,
   prepareJobFile,
   reportSiteQuote,
   setHandycamEnabled,
-  startInstantBooking,
-  vetHandyman,
+  watchUnsentQuotes,
 } from '@handy-os/orchestration';
-import {
-  addTestHandyman,
-  addTestJob,
-  markTestJobScheduled,
-  milesNorth,
-} from '@handy-os/orchestration/testing';
-import { loadQuoteForJob, overrideInstantPrice } from '@handy-os/quoting';
+import { addTestJob, markTestJobScheduled, milesNorth } from '@handy-os/orchestration/testing';
+import { loadQuoteForJob } from '@handy-os/quoting';
 import { recordImportedBooking } from '@handy-os/scheduling';
 import { runDueQueue } from '@handy-os/worker/testing';
 
@@ -50,7 +39,6 @@ const TEST = systemActor('test');
 /** Wednesday 7 October 2026, 09:30 in the UK. */
 const START = new Date('2026-10-07T08:30:00Z');
 /** A Friday, when the second handyman works near the customer and the quoting handyman does not. */
-const FRIDAY = '2026-10-09';
 const HOME = milesNorth(6);
 const MINUTE = 60_000;
 
@@ -75,7 +63,6 @@ const ANSWER: QuoteAgentOutput = {
 let t: TestDatabase;
 let business: SeededBusiness;
 let providers: FakeProviders;
-let other = '';
 let clock = START;
 let booked = 0;
 const store = memoryObjectStore();
@@ -85,16 +72,6 @@ beforeAll(async () => {
   t = await createTestDatabase();
   business = (await seedTestBusinesses(t.db)).first;
   await withBusiness(t.db, business, (scope) => setHandycamEnabled(scope, true, TEST));
-  other = await addTestHandyman(t.db, business, {
-    skills: ['plumbing'],
-    base: HOME,
-    radiusMiles: 20,
-    now: START,
-    displayName: 'Nearer Handyman',
-  });
-  await withBusiness(t.db, business, (scope) =>
-    vetHandyman(scope, { partyId: other, approved: true, insuredUntil: '2027-11-01', by: TEST }, START),
-  );
 }, 300_000);
 afterAll(() => t.close());
 
@@ -184,26 +161,26 @@ function door(): JourneyDoor {
     const [row] = await t.admin<{ status: string }>('select status from site_quotes where id = $1', [
       siteQuoteId,
     ]);
+    const queued = await t.admin(
+      "select id from queue.jobs where business_id = $1 and type like 'quote.%' and payload::text like $2",
+      [business.businessId, `%${jobId}%`],
+    );
     const cards = await t.admin<{ kind: string }>(
       'select distinct kind from exceptions where business_id = $1 and job_id = $2 and resolved_at is null order by kind',
       [business.businessId, jobId],
     );
-    const mayTake = await withBusiness(t.db, business, async (scope) => ({
-      quoter: await holdsOrMayTake(scope, jobId, quoter(), clock),
-      other: await holdsOrMayTake(scope, jobId, other, clock),
-    }));
     return {
       received: [],
       channel: null,
       template: null,
       openCards: cards.map((card) => card.kind).join(',') || 'none',
+      // Every way a quote could reach her: a message, a queued link, or a version no person released.
       siteQuoteSent:
-        row?.status === 'sent' &&
-        quote?.current?.status === 'approved' &&
-        providers.messaging.sent.some((message) => /\/q\//.test(message.body)),
-      siteQuoteHandymanSeesPrice: /pence|price|£/i.test(JSON.stringify(view)),
-      siteQuoteOfferedTo:
-        mayTake.quoter && mayTake.other ? 'everyone' : mayTake.quoter ? 'quoting_handyman' : 'nobody',
+        providers.messaging.sent.some((message) => /\/q\//.test(message.body)) ||
+        queued.length > 0 ||
+        ['approved', 'offered', 'accepted'].includes(quote?.current?.status ?? 'draft'),
+      siteQuoteStanding: row?.status,
+      siteQuoteHandymanSeesPrice: /pence|price|£/i.test(JSON.stringify({ ...view, status: '' })),
     } as unknown as BeatObservation;
   };
   return {
@@ -226,41 +203,9 @@ function door(): JourneyDoor {
           clock,
         );
         await run();
-        // The quote link waits up to eight minutes behind the price (quoting.send_wait), so the customer's first message is not early.
-        clock = new Date(clock.getTime() + 10 * MINUTE);
-        await run();
-      } else if (beat.do === 'site_quote_paid') {
-        const quote = await withBusiness(t.db, business, (scope) => loadQuoteForJob(scope, jobId));
-        const versionId = quote!.current!.id;
-        const checkoutId = await withBusiness(t.db, business, async (scope) => {
-          await overrideInstantPrice(scope, { jobId, instant: true, by: TEST }, clock);
-          const { claimId } = await startInstantBooking(
-            scope,
-            { jobId, day: FRIDAY, slot: 'am', by: TEST, holdMinutes: 60, quoteVersionId: versionId },
-            clock,
-          );
-          const { checkout } = await openCheckout(
-            scope,
-            {
-              jobId,
-              quoteVersionId: versionId,
-              lines: REPAIR_LINES,
-              bookingId: null,
-              paymentOption: 'pay_in_full',
-              expiresAt: new Date(clock.getTime() + 3_600_000),
-              terms: paymentTermsOf(30, 5),
-              by: TEST,
-            },
-            clock,
-          );
-          await attachClaimCheckout(scope, { claimId, checkoutId: checkout.id, by: TEST }, clock);
-          return checkout.id;
-        });
-        await withBusiness(t.db, business, (scope) =>
-          instantBookingPaid(scope, { jobId, checkoutId }, clock),
-        );
       } else if (beat.do === 'site_quote_wait') {
         clock = new Date(clock.getTime() + beat.minutes * MINUTE);
+        await watchUnsentQuotes(t.db, business, { now: clock });
         await run();
       } else throw new Error(`the site-quote door does not play ${beat.do}`);
       return observe();

@@ -11,10 +11,9 @@ const POLL_MS = 5_000;
 
 const STANDING = {
   filming: 'Waiting for your recording.',
-  pricing: 'Handy is pricing the work. It goes to the customer as soon as it is ready.',
-  priced: 'Handy has priced it. The link is on its way to the customer, and it has not gone yet.',
-  sent: 'The quote has gone to the customer on their quote link.',
-  with_ben: 'Ben has this one. Nothing has gone to the customer yet.',
+  pricing: 'Handy is pricing the work.',
+  priced: 'Handy has priced it. Ben reads it before anything goes to the customer.',
+  with_ben: 'Ben has this one. Nothing has gone to the customer.',
 } as const;
 
 export function SiteQuote({ jobId }: { jobId: string }) {
@@ -38,18 +37,6 @@ export function SiteQuote({ jobId }: { jobId: string }) {
           ))}
         </ul>
       )}
-      {data.offer === 'offered_to_you' && (
-        <p role="status">
-          They have paid. The job is yours to take first
-          {data.offerEndsAt
-            ? `, until ${new Date(data.offerEndsAt).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/London' })}`
-            : ''}
-          , then it goes out to the other handymen.
-        </p>
-      )}
-      {data.offer === 'posted' && <p role="status">They have paid. The job is on the Feed.</p>}
-      {data.offer === 'yours' && <p role="status">They have paid and the job is yours.</p>}
-      {data.offer === 'taken' && <p role="status">They have paid. Another handyman took the job.</p>}
       <Link href="/day">Back to today</Link>
     </section>
   );

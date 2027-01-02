@@ -1,10 +1,9 @@
 /**
  * A quote made on site, HandyCam's New quote (`docs/desk-rulebook.md` S1 to S6; the accepted plan's
  * part new-quote, acceptance 1 to 5): the handyman films a customer's new work at their home, Handy
- * drafts the job's first quote with the desk's drafter and the price writer sends it on its own link;
- * Ben has it, with no quote sent, only for gas, asbestos, tree work, a question to clarify or a price
- * Handy will not send. The captain's answer on who is offered the job once paid: the quoting handyman
- * first for 30 minutes (`first_offer`), then every handyman as for any paid job. An embedded Postgres,
+ * drafts the job's first quote with the desk's drafter and the price writer holds it for Ben, who sends
+ * it through the desk's Send; nothing reaches the customer otherwise. Ben has it unpriced for gas,
+ * asbestos, tree work, a question to clarify or a price Handy will not hold. An embedded Postgres,
  * a scripted model and the real worker function; everyone is invented.
  */
 import { createHash, randomUUID } from 'node:crypto';
@@ -30,7 +29,7 @@ import {
   watchUnsentQuotes,
 } from '@handy-os/orchestration';
 import { addTestJob, markTestJobScheduled } from '@handy-os/orchestration/testing';
-import { loadQuoteForJob } from '@handy-os/quoting';
+import { loadQuoteForJob, releaseHeldPrice } from '@handy-os/quoting';
 import { createFakePaymentProvider } from '@handy-os/money';
 import { recordImportedBooking } from '@handy-os/scheduling';
 import { queueHandlers } from './handlers';
@@ -175,6 +174,19 @@ const cards = (jobId: string) =>
     jobId,
   ]);
 
+/** Nothing left for the customer: no quote link or other quote job queued, and a later sweep approves nothing. */
+const neverSentToCustomer = async (jobId: string) => {
+  await watchUnsentQuotes(t.db, business, { now: new Date(NOW.getTime() + 3 * 60 * 60_000) });
+  const quote = await withBusiness(t.db, business, (scope) => loadQuoteForJob(scope, jobId));
+  expect(quote?.current?.status).toBe('draft');
+  expect(
+    await t.admin(
+      "select type from queue.jobs where business_id = $1 and type like 'quote.%' and payload::text like $2",
+      [business.businessId, `%${jobId}%`],
+    ),
+  ).toEqual([]);
+};
+
 describe('New quote through the worker', () => {
   it('makes a separate job for the same customer and home, and prices it from his film and words', async () => {
     const made = await filmed();
@@ -193,7 +205,7 @@ describe('New quote through the worker', () => {
     expect(asked).toContain(VIDEO_READ);
     expect(asked).toContain(PHOTO_READ);
     const quote = await withBusiness(t.db, business, (scope) => loadQuoteForJob(scope, made.jobId));
-    expect(quote?.current?.status).toBe('approved');
+    expect(quote?.current?.status).toBe('draft');
     expect(quote?.current?.lines.map((line) => line.description)).toEqual([
       'Replace the bathroom tap cartridge and re-seal',
     ]);
@@ -203,9 +215,10 @@ describe('New quote through the worker', () => {
       [made.jobId, made.from],
     );
     expect(job).toEqual({ same_customer: true, same_home: true });
-    // Priced is not sent: the link goes on its own job, and only its delivery says sent.
     expect((await statusOf(made.jobId)).status).toBe('priced');
-    expect(await cards(made.jobId)).toEqual([]);
+    // Ben has it as a held price, and only his Send can release it.
+    expect(await cards(made.jobId)).toEqual([{ reason: 'quote_review' }]);
+    await neverSentToCustomer(made.jobId);
     // A repeat finds nothing left to price.
     expect(await price(made.siteQuoteId, client)).toBe('skipped');
     expect(client.calls).toHaveLength(1);
@@ -255,30 +268,35 @@ describe('what goes to Ben, and nothing sent', () => {
   });
 });
 
-describe('a draft held for Ben stays unsent', () => {
-  // Review finding 1 (HAO-2144): the ordinary quote watch approves any old draft, Ben's included.
-  it('is not sent by the ordinary quote watch, and no message or link job is queued', async () => {
+describe('a quote Ben holds stays unsent until he sends it', () => {
+  // HAO-2144 stop: New quote sends nothing to the customer; the desk's own Send is the only way out.
+  it('is not sent by the ordinary quote watch when it waits on a question, and no message or link job is queued', async () => {
     const made = await filmed();
     const unsure: QuoteAgentOutput = {
       ...ANSWER,
       open_questions: [{ question: 'Is the basin ceramic or steel?', impact: 'high', field: null }],
     };
     expect(await price(made.siteQuoteId, new FakeModelClient({ specialist: () => unsure }))).toBe('held');
-    const drafted = await withBusiness(t.db, business, (scope) => loadQuoteForJob(scope, made.jobId));
-    expect(drafted?.current?.status).toBe('draft');
-
-    const later = new Date(NOW.getTime() + 3 * 60 * 60_000);
-    await watchUnsentQuotes(t.db, business, { now: later });
-
-    const after = await withBusiness(t.db, business, (scope) => loadQuoteForJob(scope, made.jobId));
-    expect(after?.current?.status).toBe('draft');
     expect(await statusOf(made.jobId)).toMatchObject({ status: 'with_ben' });
-    expect(
-      await t.admin(
-        "select type from queue.jobs where business_id = $1 and type like 'quote.%' and payload::text like $2",
-        [business.businessId, `%${made.jobId}%`],
-      ),
-    ).toEqual([]);
+    await neverSentToCustomer(made.jobId);
+  });
+
+  it("goes out through the desk's Send, by Ben, and by nothing else", async () => {
+    const made = await filmed();
+    await price(made.siteQuoteId, new FakeModelClient({ specialist: () => ANSWER }));
+    await neverSentToCustomer(made.jobId);
+    const version = await withBusiness(t.db, business, (scope) => loadQuoteForJob(scope, made.jobId));
+    await releaseHeldPrice(
+      t.db,
+      business,
+      { versionId: version!.current!.id, byPartyId: business.parties.operator },
+      NOW,
+    );
+    const sent = await t.admin(
+      "select type from queue.jobs where business_id = $1 and type = 'quote.send_link' and payload::text like $2",
+      [business.businessId, `%${made.jobId}%`],
+    );
+    expect(sent).toHaveLength(1);
   });
 });
 

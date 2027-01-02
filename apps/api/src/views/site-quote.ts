@@ -1,12 +1,11 @@
 /**
  * A quote a handyman made on site, as he sees it: whose it is, where it stands and what Handy made of
- * the work. Never a price or a total. Once it is paid, where the job really stands: offered to him first,
- * up for claim, taken by him or taken by another.
+ * the work. Never a price or a total.
  */
 import type { SiteQuoteView } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { serviceAddressOf } from '@handy-os/desk';
-import { firstOfferHolder, jobIsUpForClaim, leadOf, siteQuoteOf } from '@handy-os/orchestration';
+import { siteQuoteOf } from '@handy-os/orchestration';
 import { loadQuoteForJob } from '@handy-os/quoting';
 import { and, eq } from 'drizzle-orm';
 
@@ -14,7 +13,6 @@ export async function handymanSiteQuote(
   scope: BusinessScope,
   partyId: string,
   jobId: string,
-  now: Date = new Date(),
 ): Promise<SiteQuoteView | null> {
   const row = await siteQuoteOf(scope, jobId, partyId);
   if (!row) return null;
@@ -32,17 +30,6 @@ export async function handymanSiteQuote(
     : [];
   const address = await serviceAddressOf(scope, jobId);
   const quote = await loadQuoteForJob(scope, jobId);
-  const first = await firstOfferHolder(scope, jobId, now);
-  const lead = await leadOf(scope, jobId);
-  const offer: SiteQuoteView['offer'] = lead
-    ? lead === partyId
-      ? 'yours'
-      : 'taken'
-    : first
-      ? 'offered_to_you'
-      : (await jobIsUpForClaim(scope, jobId))
-        ? 'posted'
-        : 'none';
   return {
     jobId,
     siteQuoteId: row.id,
@@ -55,7 +42,5 @@ export async function handymanSiteQuote(
     work: (quote?.current?.lines ?? [])
       .filter((line) => line.status !== 'declined')
       .map((line) => line.description),
-    offer,
-    offerEndsAt: offer === 'offered_to_you' && first ? first.endsAt.toISOString() : null,
   };
 }

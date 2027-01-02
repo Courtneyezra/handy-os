@@ -2446,7 +2446,6 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       jobId,
       fromJobId: jobId,
       byPartyId: parties.contractor,
-      owner: 'first_offer',
     });
     await record('site_quote.opened', siteQuoteId, { jobId, fromJobId: jobId }, { jobId });
 

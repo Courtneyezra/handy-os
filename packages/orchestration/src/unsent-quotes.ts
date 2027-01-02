@@ -567,7 +567,7 @@ export async function watchUnsentQuotes(
       (await openRows(scope)).filter((card) => card.kind === 'outside_guardrails').map((card) => card.jobId),
     );
     const rows = await scope.tx
-      .select({ versionId: quoteVersions.id, jobId: quotes.jobId, pricing: quoteVersions.pricing })
+      .select({ versionId: quoteVersions.id, jobId: quotes.jobId })
       .from(quoteVersions)
       .innerJoin(
         quotes,
@@ -584,22 +584,7 @@ export async function watchUnsentQuotes(
         ),
       )
       .orderBy(asc(quoteVersions.createdAt), asc(quoteVersions.id));
-    // A quote made on site that Ben has is his to price: the draft of Handy's own that he did not make stays.
-    const withBen = new Set(
-      (
-        await scope.tx
-          .select({ jobId: schema.siteQuotes.jobId })
-          .from(schema.siteQuotes)
-          .where(
-            and(eq(schema.siteQuotes.businessId, scope.businessId), eq(schema.siteQuotes.status, 'with_ben')),
-          )
-      ).map((row) => row.jobId),
-    );
-    return rows.filter(
-      (row) =>
-        !awaitingDecision.has(row.jobId) &&
-        !(withBen.has(row.jobId) && !(row.pricing as { manualPreviewKey?: unknown }).manualPreviewKey),
-    );
+    return rows.filter((row) => !awaitingDecision.has(row.jobId));
   });
   let sent = 0;
   const failed = new Set<string>();

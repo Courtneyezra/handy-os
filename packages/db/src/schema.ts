@@ -105,7 +105,6 @@ import {
   EXTRA_WORK_STATUSES,
   FOUND_WORK_BEN_REASONS,
   SITE_QUOTE_BEN_REASONS,
-  SITE_QUOTE_OWNERS,
   SITE_QUOTE_STATUSES,
   IDENTIFIER_KINDS,
   INVOICE_STATUSES,
@@ -3158,8 +3157,6 @@ export const siteQuotes = pgTable(
     /** The handyman who is with the customer. */
     byPartyId: uuid('by_party_id').notNull(),
     status: text('status', { enum: SITE_QUOTE_STATUSES }).notNull().default('filming'),
-    /** Who is offered the job once it is paid, as the business had it set when the quote began. */
-    owner: text('owner', { enum: SITE_QUOTE_OWNERS }).notNull(),
     description: text('description'),
     videoId: uuid('video_id'),
     photoIds: jsonb('photo_ids').$type<string[]>().notNull().default([]),
@@ -3175,7 +3172,6 @@ export const siteQuotes = pgTable(
     within('site_quotes_by_party_fk', [t.businessId, t.byPartyId], [parties.businessId, parties.id]),
     uniqueIndex('site_quotes_job_key').on(t.businessId, t.jobId),
     oneOf('site_quotes_status_check', t.status, SITE_QUOTE_STATUSES),
-    oneOf('site_quotes_owner_check', t.owner, SITE_QUOTE_OWNERS),
     oneOf('site_quotes_ben_reason_check', t.benReason, SITE_QUOTE_BEN_REASONS),
   ],
 );

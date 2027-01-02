@@ -1013,8 +1013,7 @@ describe("the customer's words on the job's own records", () => {
         jobId: history.jobId,
         fromJobId: history.jobId,
         byPartyId: seeded.first.parties.contractor,
-        status: 'sent',
-        owner: 'as_usual',
+        status: 'priced',
         description: typed,
         videoWords: heard,
       });
@@ -1036,7 +1035,41 @@ describe("the customer's words on the job's own records", () => {
       'select description, video_words, status from site_quotes where job_id = $1',
       [history.jobId],
     );
-    expect(row).toEqual({ description: ERASED_WORDS, video_words: ERASED_WORDS, status: 'sent' });
+    expect(row).toEqual({ description: ERASED_WORDS, video_words: ERASED_WORDS, status: 'priced' });
+  });
+
+  // Review finding 3 (HAO-2144): a quote still being priced when the customer is erased must not be read on.
+  it('takes a quote made on site that is still being priced out of pricing, with its words gone', async () => {
+    const { files, history, by } = await withJobRecords(62);
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      const siteQuoteId = randomUUID();
+      await scope.tx.insert(schema.siteQuotes).values({
+        id: siteQuoteId,
+        businessId: scope.businessId,
+        jobId: history.jobId,
+        fromJobId: history.jobId,
+        byPartyId: seeded.first.parties.contractor,
+        status: 'pricing',
+        description: 'Fit a new letterbox and re-hang the front door',
+      });
+      await appendEvent(scope, {
+        type: 'site_quote.opened',
+        actor: by,
+        subjectId: siteQuoteId,
+        payload: { jobId: history.jobId, fromJobId: history.jobId },
+        idempotencyKey: `words:site_quote:${siteQuoteId}`,
+        jobId: history.jobId,
+      });
+    });
+
+    const ask = { partyId: history.partyId, verifiedBy: 'call_back' as const, by, now };
+    expect(await eraseParty(t.db, seeded.first, ask, { files })).toMatchObject({ outcome: 'erased' });
+
+    const [row] = await t.admin<{ description: string; status: string }>(
+      'select description, status from site_quotes where job_id = $1',
+      [history.jobId],
+    );
+    expect(row).toEqual({ description: ERASED_WORDS, status: 'with_ben' });
   });
 
   it('leaves a completion with nothing of theirs on it alone', async () => {

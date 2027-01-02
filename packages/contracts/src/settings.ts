@@ -215,8 +215,6 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
   'outreach.enabled': flag('orchestration'),
   // Off until the captain switches it on: HandyCam's centre button in the handyman app. On in staging.
   'handyman.handycam': flag('orchestration'),
-  // The captain's answer (job_owner): who is offered a job a handyman quoted on site, once it is paid.
-  'handyman.site_quote_owner': value('orchestration'),
   'compliance.marketing_requires_consent': flag('identity'),
   // Off until every running build reads scoped grants: no grant is issued while it is off.
   'identity.scoped_grants': flag('identity'),

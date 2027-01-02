@@ -4,16 +4,13 @@
  * quote. Adding to the job he is on stays Amend job (./found-work).
  *
  * He films it, saying what is wanted, with words and photos if he likes, and never gives a time, a
- * part or a price. The worker reads the recording (`site_quote.price`), drafts the quote with the drafter
- * the desk uses (`quoting.drafter`) and the price writer stores and sends it on its own quote link
- * through the one gate. Ben gets it, with no quote sent, only where gas work or asbestos is named, it
- * is tree work (K9), it still has a question to clarify or the price writer holds it (Q3). The
- * handyman sees the work and where it stands, never a price.
- *
- * Once it is paid, `handyman.site_quote_owner` decides who is offered the job: `first_offer`, the
- * quoting handyman first for `SITE_QUOTE_FIRST_OFFER_MINUTES` and then every eligible handyman as for
- * any paid job; `as_usual`, everyone at once. The window is read from the record, never a clock of its own
- * (`firstOfferHolder`).
+ * part or a price. The worker reads the recording (`site_quote.price`) and drafts the quote with the drafter the desk
+ * uses (`quoting.drafter`). The draft is then held for Ben under the shared review hold
+ * (`holdPricedSiteQuote`): nothing is sent to the customer from here, and Ben sends it through the
+ * desk's own Send, which refuses gas and asbestos. Ben also gets it, unpriced, where gas work or asbestos
+ * is named, it is tree work (K9), it still has a question to clarify or Handy could not price it (Q3).
+ * The handyman sees the work and where it stands, never a price. The statuses are `filming`, `pricing`,
+ * `priced` (drafted and held for Ben) and `with_ben`; none says sent.
  */
 import { randomUUID } from 'node:crypto';
 import {
@@ -21,7 +18,6 @@ import {
   isUuid,
   partyActor,
   SITE_QUOTE_CUSTOMER_DAYS,
-  SITE_QUOTE_FIRST_OFFER_MINUTES,
   systemActor,
   type SiteQuoteBenReason,
   type SiteQuoteStatus,
@@ -39,12 +35,12 @@ import { namesAsbestos, namesGasWork, raiseException, serviceAddressOf, treeWork
 import { can, loadPrincipal, PermissionDeniedError } from '@handy-os/identity';
 import { holdSiteQuoteDraft, loadQuoteForJob } from '@handy-os/quoting';
 import { addDays, ukDay } from '@handy-os/scheduling';
-import { and, asc, eq, inArray, isNotNull, isNull, lte, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import { requireMedia } from './found-work';
 import { JobCommandError, lockJob } from './job-progress';
-import { readHandycamEnabled, readSiteQuoteOwner } from './settings';
+import { readHandycamEnabled } from './settings';
 
-const { assignments, bookings, jobClaims, jobs, objectives, siteQuotes } = schema;
+const { assignments, bookings, jobs, objectives, siteQuotes } = schema;
 
 const SITE_QUOTE = systemActor('site_quote');
 
@@ -214,7 +210,6 @@ export async function openSiteQuote(
       jobId,
       fromJobId: input.fromJobId,
       byPartyId: input.byPartyId,
-      owner: await readSiteQuoteOwner(scope),
     });
     await appendEvent(scope, {
       type: 'site_quote.opened',
@@ -453,109 +448,37 @@ export async function holdSiteQuoteForBen(
   });
 }
 
-/** Handy priced the quote and the price writer approved it: its link goes to the customer next, not yet. */
-export async function markSiteQuotePriced(
+/**
+ * Handy drafted the quote: the draft is held for Ben under the shared review hold, with his held-price
+ * card, and the site quote reads `priced`. Nothing is sent; only Ben's Send releases it.
+ */
+export async function holdPricedSiteQuote(
   db: Database,
   context: BusinessContext,
-  input: { siteQuoteId: string; quoteVersionId: string },
-): Promise<void> {
-  await withBusiness(db, context, async (scope) => {
+  input: { siteQuoteId: string },
+  now: Date = new Date(),
+): Promise<boolean> {
+  return withBusiness(db, context, async (scope) => {
     const [row] = await scope.tx
+      .select()
+      .from(siteQuotes)
+      .where(and(eq(siteQuotes.businessId, scope.businessId), eq(siteQuotes.id, input.siteQuoteId)));
+    if (row?.status !== 'pricing') return false;
+    const drafted = (await loadQuoteForJob(scope, row.jobId))?.current;
+    if (!drafted || !['draft', 'revision'].includes(drafted.status)) return false;
+    await holdSiteQuoteDraft(scope, drafted.id, null, now, { card: true });
+    await scope.tx
       .update(siteQuotes)
       .set({ status: 'priced' satisfies SiteQuoteStatus })
-      .where(
-        and(
-          eq(siteQuotes.businessId, scope.businessId),
-          eq(siteQuotes.id, input.siteQuoteId),
-          eq(siteQuotes.status, 'pricing'),
-        ),
-      )
-      .returning({ id: siteQuotes.id, jobId: siteQuotes.jobId });
-    if (!row) return;
+      .where(and(eq(siteQuotes.businessId, scope.businessId), eq(siteQuotes.id, row.id)));
     await appendEvent(scope, {
       type: 'site_quote.priced',
       actor: SITE_QUOTE,
       subjectId: row.id,
-      payload: { jobId: row.jobId, quoteVersionId: input.quoteVersionId },
+      payload: { jobId: row.jobId, quoteVersionId: drafted.id },
       idempotencyKey: `site_quote.priced:${row.id}`,
       jobId: row.jobId,
     });
+    return true;
   });
-}
-
-/** The link to the job's first quote reached the customer: the only point at which a site quote is sent. */
-export async function markSiteQuoteSent(
-  db: Database,
-  context: BusinessContext,
-  input: { jobId: string; quoteVersionId: string },
-): Promise<void> {
-  await withBusiness(db, context, async (scope) => {
-    const [row] = await scope.tx
-      .update(siteQuotes)
-      .set({ status: 'sent' satisfies SiteQuoteStatus })
-      .where(
-        and(
-          eq(siteQuotes.businessId, scope.businessId),
-          eq(siteQuotes.jobId, input.jobId),
-          eq(siteQuotes.status, 'priced'),
-        ),
-      )
-      .returning({ id: siteQuotes.id, jobId: siteQuotes.jobId });
-    if (!row) return;
-    await appendEvent(scope, {
-      type: 'site_quote.sent',
-      actor: SITE_QUOTE,
-      subjectId: row.id,
-      payload: { jobId: row.jobId, quoteVersionId: input.quoteVersionId },
-      idempotencyKey: `site_quote.sent:${row.id}`,
-      jobId: row.jobId,
-    });
-  });
-}
-
-/** Whether the job is up for claim right now: a claim of it is open. */
-export async function jobIsUpForClaim(scope: BusinessScope, jobId: string): Promise<boolean> {
-  const [open] = await scope.tx
-    .select({ id: jobClaims.id })
-    .from(jobClaims)
-    .where(
-      and(
-        eq(jobClaims.businessId, scope.businessId),
-        eq(jobClaims.jobId, jobId),
-        eq(jobClaims.status, 'open'),
-      ),
-    )
-    .limit(1);
-  return !!open;
-}
-
-/**
- * The quoting handyman while his first offer stands: the job's owner is `first_offer`, it is paid and
- * up to claim, and less than `SITE_QUOTE_FIRST_OFFER_MINUTES` have passed since it first went up.
- * Null on any other job, with `as_usual`, once the window has closed and where a lead holds the job.
- */
-export async function firstOfferHolder(
-  scope: BusinessScope,
-  jobId: string,
-  now: Date,
-): Promise<{ partyId: string; endsAt: Date } | null> {
-  const row = await siteQuoteOf(scope, jobId);
-  if (row?.owner !== 'first_offer') return null;
-  const claims = await scope.tx
-    .select({ openedAt: jobClaims.openedAt, status: jobClaims.status })
-    .from(jobClaims)
-    .where(
-      and(
-        eq(jobClaims.businessId, scope.businessId),
-        eq(jobClaims.jobId, jobId),
-        isNotNull(jobClaims.openedAt),
-        lte(jobClaims.openedAt, now),
-      ),
-    )
-    .orderBy(asc(jobClaims.openedAt));
-  // Offered only while the job is still up for claim: taken, dropped or cancelled, nobody is offered it.
-  const first = claims[0];
-  if (!first?.openedAt || !claims.some((claim) => claim.status === 'open')) return null;
-  const endsAt = new Date(first.openedAt.getTime() + SITE_QUOTE_FIRST_OFFER_MINUTES * 60_000);
-  return now < endsAt ? { partyId: row.byPartyId, endsAt } : null;
 }

@@ -228,7 +228,7 @@ export interface BeatObservation {
   growthWordsClean?: boolean;
   siteQuoteSent?: boolean;
   siteQuoteHandymanSeesPrice?: boolean;
-  siteQuoteOfferedTo?: 'quoting_handyman' | 'everyone' | 'nobody';
+  siteQuoteStanding?: 'priced' | 'with_ben';
 }
 
 /** The customer's price page as they see it. `shown` is every word it shows them, one per line. */
@@ -776,7 +776,7 @@ export function scoreCheckpoint(
     'growthWordsClean',
     'siteQuoteSent',
     'siteQuoteHandymanSeesPrice',
-    'siteQuoteOfferedTo',
+    'siteQuoteStanding',
   ] as const) {
     if (checkpoint[key] === undefined) continue;
     if (observed[key] === undefined) fail(`the door did not look at ${key}`);

@@ -271,6 +271,7 @@ const {
   quoteVersions,
   quoteLines,
   quoteLineMaterials,
+  siteQuotes,
 } = schema;
 
 /** The actor a draft names: the engine. It drafts; it never approves. */
@@ -4992,6 +4993,9 @@ export async function approveForPicks(
   if (!current) return false;
   if (current.status === 'approved') return current.approvedBy === PICKS_APPROVER;
   if (current.status !== 'draft' || current.clarification != null) return false;
+  // A quote a handyman made on site goes to the customer only when a person passes it: no automatic
+  // approval, the unsent-quote watch's included, sends it. Ben's Send records who released it.
+  if (!reviewOf(current.pricing)?.releasedBy && (await isSiteQuoteJob(scope, current.jobId))) return false;
   await assertQuoteScopeCurrent(scope, current);
   const { tenants, ended } = await clearForPicks(scope, current, now);
   if (!ended && awaitsRelease(current)) return false;
@@ -5064,14 +5068,16 @@ async function holdRestartedDraft(scope: BusinessScope, versionId: string, now: 
 
 /**
  * A quote made on site that Ben has: its draft waits for a person whatever the watch or the price
- * writer would do, and \`evidence\` (gas or asbestos) stays on the version so no Send releases it. It raises
- * no card of its own: the site quote's card is the one Ben has.
+ * writer would do, and `evidence` (gas or asbestos) stays on the version so no Send releases it. It raises
+ * no card of its own unless `card` is set: a priced draft has no other card, so Ben's held-price card
+ * is raised; an unpriced one has the site quote's own.
  */
 export async function holdSiteQuoteDraft(
   scope: BusinessScope,
   versionId: string,
   evidence: 'gas' | 'asbestos' | null,
   now: Date,
+  options: { card?: boolean } = {},
 ) {
   const version = await loadQuoteVersion(scope, versionId);
   if (!version || !['draft', 'revision'].includes(version.status)) return;
@@ -5094,6 +5100,16 @@ export async function holdSiteQuoteDraft(
     idempotencyKey: `quote.version_held_for_review:${version.id}`,
     occurredAt: now,
   });
+  if (options.card)
+    await raiseException(scope, {
+      kind: 'held',
+      reason: 'quote_review',
+      jobId: version.jobId,
+      key: exceptionKey.quoteReview(version.jobId),
+      context: { review: { quoteVersionId: version.id, reasons: ['site_quote'] } },
+      by: PICKS_APPROVER,
+      at: now,
+    });
 }
 
 /**
@@ -5107,6 +5123,15 @@ export async function endReviewHold(scope: BusinessScope, versionId: string, now
   const version = await loadQuoteVersion(scope, versionId);
   if (version?.status !== 'draft') return null;
   return (await clearForPicks(scope, version, now)).ended;
+}
+
+async function isSiteQuoteJob(scope: BusinessScope, jobId: string): Promise<boolean> {
+  const [row] = await scope.tx
+    .select({ id: siteQuotes.id })
+    .from(siteQuotes)
+    .where(and(eq(siteQuotes.businessId, scope.businessId), eq(siteQuotes.jobId, jobId)))
+    .limit(1);
+  return !!row;
 }
 
 /** `endReviewHold` of a standing draft, saying too whether a tenant would still be sent its price. */

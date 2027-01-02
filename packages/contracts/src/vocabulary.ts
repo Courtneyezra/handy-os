@@ -136,27 +136,19 @@ export type FoundWorkBenReason = (typeof FOUND_WORK_BEN_REASONS)[number];
 
 /**
  * A quote a handyman makes from site for a customer he is with (HandyCam's New quote): a separate job
- * with its own first quote. `filming` waits for his recording; `pricing` for Handy; `priced` is approved and
- * its link not yet gone; `sent` is with the customer; `with_ben` is Ben's and nothing has been sent.
+ * with its own first quote. `filming` waits for his recording; `pricing` for Handy; `priced` is drafted and held for
+ * Ben, who sends it; `with_ben` is Ben's unpriced. None says it reached the customer: Handy sends nothing.
  */
-export const SITE_QUOTE_STATUSES = ['filming', 'pricing', 'priced', 'sent', 'with_ben'] as const;
+export const SITE_QUOTE_STATUSES = ['filming', 'pricing', 'priced', 'with_ben'] as const;
 export type SiteQuoteStatus = (typeof SITE_QUOTE_STATUSES)[number];
 
 /**
- * Why a quote made on site is Ben's with no quote sent: Handy never prices `gas` work or `asbestos`;
+ * Why a quote made on site is Ben's unpriced: Handy never prices `gas` work or `asbestos`;
  * it is `tree_work` (K9); the draft still has a `clarify` question (Q3); or the price is `outside` the
  * pricing limits or a tenant's home the landlord would not pay for (Q3), which the price writer holds.
  */
 export const SITE_QUOTE_BEN_REASONS = ['gas', 'asbestos', 'tree_work', 'clarify', 'outside'] as const;
 export type SiteQuoteBenReason = (typeof SITE_QUOTE_BEN_REASONS)[number];
-
-/**
- * Who is offered a job he quoted on site once it is paid: `first_offer`, the quoting handyman first for
- * `SITE_QUOTE_FIRST_OFFER_MINUTES`, then posted as usual; `as_usual`, posted like any paid job.
- */
-export const SITE_QUOTE_OWNERS = ['first_offer', 'as_usual'] as const;
-export type SiteQuoteOwner = (typeof SITE_QUOTE_OWNERS)[number];
-export const SITE_QUOTE_FIRST_OFFER_MINUTES = 30;
 
 /** The days ahead, with today, whose jobs' customers New quote lists. */
 export const SITE_QUOTE_CUSTOMER_DAYS = 7;

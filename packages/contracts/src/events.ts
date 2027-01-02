@@ -3222,14 +3222,8 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({ jobId: id }),
   },
-  /** Handy priced the first quote and the price writer approved it; its link has not gone yet. */
+  /** Handy drafted the first quote and it is held for Ben: nothing is sent to the customer. */
   'site_quote.priced': {
-    subject: 'site_quotes',
-    version: 1,
-    payload: z.strictObject({ jobId: id, quoteVersionId: id }),
-  },
-  /** The link to Handy's first quote reached the customer. */
-  'site_quote.sent': {
     subject: 'site_quotes',
     version: 1,
     payload: z.strictObject({ jobId: id, quoteVersionId: id }),

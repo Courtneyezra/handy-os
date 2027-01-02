@@ -325,12 +325,12 @@ export interface Checkpoint {
   growthPaidUnderOffer?: number;
   /** The words of every draft the beat produced pass the content checks and never mention AI (true). */
   growthWordsClean?: boolean;
-  /** The quote a handyman made on site has gone to the customer on its own quote link (true), or nothing has (false), after the beat. */
+  /** Anything of the quote a handyman made on site has reached the customer or stands queued for them (true), or nothing has (false), after the beat. */
   siteQuoteSent?: boolean;
   /** What the handyman who made the quote on site is shown of it carries a price or a total (true) or none (false). */
   siteQuoteHandymanSeesPrice?: boolean;
-  /** Who may take the paid job right now: the handyman who quoted it alone, everyone who fits it, or nobody yet. */
-  siteQuoteOfferedTo?: 'quoting_handyman' | 'everyone' | 'nobody';
+  /** Where the quote made on site stands: `priced` (drafted and held for Ben) or `with_ben` (unpriced). */
+  siteQuoteStanding?: 'priced' | 'with_ben';
   /** The aftercare skill's recorded actions (`check_in_after_job`, `ask_for_review`, `chase_handyman`, `hand_complaint_to_seat`) so far, sorted and comma-joined, or none. */
   aftercareActed?: string;
   /** The team skill's recorded tools so far, sorted and comma-joined, or none. */
@@ -626,9 +626,7 @@ export type Beat =
   | (BeatBase & { do: 'growth_offer_job_paid' })
   /** A handyman with a customer films the new work they want and sends it; `shows` is what the recording says and shows. */
   | (BeatBase & { do: 'site_quote_films'; words: string; shows: string })
-  /** The customer accepts the quote made on site and pays, the day they pick falling in another handyman's diary. */
-  | (BeatBase & { do: 'site_quote_paid' })
-  /** Time passes after the job went up for claim: the queue's clocks run through `minutes`. */
+  /** Time passes: the queue's clocks and the unsent-quote sweep run through `minutes`. */
   | (BeatBase & { do: 'site_quote_wait'; minutes: number })
   /** Every handyman's diary shuts the day a paid, unclaimed job holds, so no diary can keep it (a paid job with no day). */
   | (BeatBase & { do: 'diaries_shut' })
@@ -661,7 +659,7 @@ export type Beat =
 export const ASK_BEATS = ['ben_asks'] as const;
 
 /** HandyCam's New quote beats, played by the site-quote fixture's door only. */
-export const SITE_QUOTE_BEATS = ['site_quote_films', 'site_quote_paid', 'site_quote_wait'] as const;
+export const SITE_QUOTE_BEATS = ['site_quote_films', 'site_quote_wait'] as const;
 
 /** The growth skill's beats (HAO-1300), played by that fixture's door only. */
 export const GROWTH_BEATS = ['growth_wake', 'growth_founder_approves', 'growth_offer_job_paid'] as const;
@@ -801,7 +799,7 @@ export const JOURNEY_FIXTURES = [
   'growth',
   /** The business's seeded handyman, fully papered, with no jobs completed and his WhatsApp window shut: the team skill's clock. */
   'team',
-  /** A customer of a booked handyman's job this week, at a home on record, and a second handyman who fits the work: HandyCam's New quote. */
+  /** A customer of a booked handyman's job this week, at a home on record: HandyCam's New quote. */
   'site-quote',
   /**
    * A finished job whose deposit is paid and whose balance invoice, with its link to pay, has just
@@ -1113,7 +1111,7 @@ const FIELDS_OF_CHECKPOINT = new Set<keyof Checkpoint>([
   'growthWordsClean',
   'siteQuoteSent',
   'siteQuoteHandymanSeesPrice',
-  'siteQuoteOfferedTo',
+  'siteQuoteStanding',
   'aftercareActed',
   'bookingActed',
   'teamActed',
@@ -1792,11 +1790,8 @@ export function validateJourney(j: unknown, mediaDir?: string | readonly string[
           for (const f of ['siteQuoteSent', 'siteQuoteHandymanSeesPrice'] as const)
             if (c[f] !== undefined && typeof c[f] !== 'boolean')
               problems.push(`${cat}: ${f} must be true or false`);
-          if (
-            c.siteQuoteOfferedTo !== undefined &&
-            !['quoting_handyman', 'everyone', 'nobody'].includes(c.siteQuoteOfferedTo)
-          )
-            problems.push(`${cat}: siteQuoteOfferedTo must be quoting_handyman, everyone or nobody`);
+          if (c.siteQuoteStanding !== undefined && !['priced', 'with_ben'].includes(c.siteQuoteStanding))
+            problems.push(`${cat}: siteQuoteStanding must be priced or with_ben`);
           if (c.openHold !== undefined && (typeof c.openHold !== 'string' || !c.openHold.trim()))
             problems.push(`${cat}: openHold names a held reason or none`);
           if (c.watchCleared !== undefined && (!Number.isInteger(c.watchCleared) || c.watchCleared < 0))

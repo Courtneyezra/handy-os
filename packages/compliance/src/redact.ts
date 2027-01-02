@@ -467,6 +467,8 @@ export async function redactObjectiveTitle(
  * A quote made on site loses the raw capture text: what the handyman typed and what Handy read off
  * his recording, which describe the customer's home and what they want done. Its recording and
  * photos are extra-work files and follow the kept-files rule; its quote's prose goes with the quote.
+ * One still being filmed or priced goes to Ben with nothing more read, so the worker neither reads the
+ * recording nor writes words back after the erasure.
  */
 export async function redactSiteQuoteWords(
   scope: BusinessScope,
@@ -475,16 +477,22 @@ export async function redactSiteQuoteWords(
 ): Promise<boolean> {
   const mine = and(eq(siteQuotes.businessId, scope.businessId), eq(siteQuotes.id, siteQuoteId));
   const [row] = await scope.tx
-    .select({ description: siteQuotes.description, videoWords: siteQuotes.videoWords })
+    .select({
+      description: siteQuotes.description,
+      videoWords: siteQuotes.videoWords,
+      status: siteQuotes.status,
+    })
     .from(siteQuotes)
     .where(mine)
     .for('update');
-  if (!row || (!isWords(row.description) && !isWords(row.videoWords))) return false;
+  const inFlight = row?.status === 'filming' || row?.status === 'pricing';
+  if (!row || (!inFlight && !isWords(row.description) && !isWords(row.videoWords))) return false;
   await scope.tx
     .update(siteQuotes)
     .set({
       description: row.description == null ? null : ERASED_WORDS,
       videoWords: row.videoWords == null ? null : ERASED_WORDS,
+      ...(inFlight ? { status: 'with_ben' as const, benReason: 'outside' as const } : {}),
     })
     .where(mine);
   await record(scope, 'site_quote.redacted', siteQuoteId, how, true);

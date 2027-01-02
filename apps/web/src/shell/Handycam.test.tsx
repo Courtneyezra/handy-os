@@ -96,8 +96,6 @@ const siteBase = (customers: HandycamCustomer[]) => ({
       address: '2 Test Street, Nottingham, NG1 2BB',
       status: 'pricing',
       work: [],
-      offer: 'none',
-      offerEndsAt: null,
     },
     { jobId: MADE.jobId },
   ),
