@@ -256,8 +256,9 @@ keeps its own idempotency key; the effect key is the durable record that the cal
   every part refused records the refusal, so Ben can try again under a new key, and one that finds the
   whole amount made books it as refunded, on the day the provider made it. Anything else leaves the
   card with Ben as a refund that may have gone back. This release is offered for merging only once
-  `pnpm production:serves --contains 6a8a50374` shows the effect-key release serving production with
-  no older API or worker left (`docs/deploy.md`, "Before the held payment refund release").
+  `pnpm production:serves --contains 6a8a50374` shows one deployment of the effect-key release, or a
+  later one, serving each of production's API and worker with no older one left (`docs/deploy.md`,
+  "Before the held payment refund release").
 - A claim another caller is still answering for is held, and nothing is asked. One older than five
   minutes is held as unknown by the caller that reaches it.
 - `chargeOnce` answers `held` when nothing is known, so a caller books no money it has not seen. Where a

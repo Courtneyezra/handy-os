@@ -3,9 +3,9 @@
  * and no API or worker from before it can still run or drain (docs/deploy.md, "Before the held payment
  * refund release"). It is run before the merge is offered, so it must fail closed: every
  * deployment that can still run or drain is built from a commit that contains the release, one that
- * failed to start, was removed or was skipped counts as gone, a deployment built from the release has
- * an instance running, no other deployment has an instance that is not torn down, and anything it
- * cannot read, place or see fails it.
+ * failed to start, was removed or was skipped counts as gone, exactly one deployment built from the
+ * release has instances that are not torn down, one of them running, and the check names it, no other
+ * deployment has an instance that is not torn down, and anything it cannot read, place or see fails it.
  */
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -140,21 +140,20 @@ function fakeGit(history: Record<string, string[]> = HISTORY) {
 const check = (railway: (args: string[]) => Answer, git = fakeGit()) =>
   checkProduction({ railway, git, contains: RELEASE.slice(0, 9) });
 
+/** What the check says of a service one deployment serves alone, of `live` of `listed` that can still run. */
+const servesAlone = (service: string, serving: Deployment, live: number, listed: number) =>
+  `${service}: deployment ${serving.id} (built from ${String(serving.meta?.commitHash).slice(0, 10)}) is the one serving deployment: it has an instance running, and no other deployment has one that can run. ${live} of ${listed} listed can still run or drain, each built from a commit that contains c8ec2c1a7e.`;
+
 describe('the production release check', () => {
   it('passes once the release serves and everything older was removed, failed to start or was skipped', () => {
-    const { railway, calls } = fakeRailway({
-      api: served(),
-      worker: [deployment('WAITING', NEWER), ...served()],
-    });
+    const [api, worker] = [served(), [deployment('WAITING', NEWER), ...served()]];
+    const { railway, calls } = fakeRailway({ api, worker });
 
     const result = check(railway);
 
     expect(result).toEqual({
       ok: true,
-      lines: [
-        'api: 1 of 4 listed can still run or drain, each built from a commit that contains c8ec2c1a7e; only such a deployment has an instance running.',
-        'worker: 2 of 5 listed can still run or drain, each built from a commit that contains c8ec2c1a7e; only such a deployment has an instance running.',
-      ],
+      lines: [servesAlone('api', api[0]!, 1, 4), servesAlone('worker', worker[1]!, 2, 5)],
     });
     expect(calls).toEqual([
       ['status', '--project', 'handy-os-production', '--environment', 'production', '--json'],
@@ -175,15 +174,15 @@ describe('the production release check', () => {
   });
 
   it('fails while an older build still serves and the release waits, naming the older deployment', () => {
-    const api = waiting();
-    const { railway } = fakeRailway({ api, worker: served() });
+    const [api, worker] = [waiting(), served()];
+    const { railway } = fakeRailway({ api, worker });
 
     const result = check(railway);
 
     expect(result.ok).toBe(false);
     expect(result.lines).toEqual([
       `api: deployment ${api[1]!.id} (SUCCESS, built from 57593a0b7d) can still run or drain, and its commit is older than c8ec2c1a7e.`,
-      'worker: 1 of 4 listed can still run or drain, each built from a commit that contains c8ec2c1a7e; only such a deployment has an instance running.',
+      servesAlone('worker', worker[0]!, 1, 4),
     ]);
   });
 
@@ -211,9 +210,10 @@ describe('the production release check', () => {
   });
 
   it('fails when nothing serves, though nothing older can run', () => {
+    const worker = served();
     const { railway } = fakeRailway({
       api: [deployment('DEPLOYING', RELEASE), deployment('CRASHED', NEWER)],
-      worker: served(),
+      worker,
     });
 
     const result = check(railway);
@@ -221,7 +221,7 @@ describe('the production release check', () => {
     expect(result.ok).toBe(false);
     expect(result.lines).toEqual([
       'api: no deployment is serving: none reads SUCCESS.',
-      'worker: 1 of 4 listed can still run or drain, each built from a commit that contains c8ec2c1a7e; only such a deployment has an instance running.',
+      servesAlone('worker', worker[0]!, 1, 4),
     ]);
   });
 
@@ -280,8 +280,40 @@ describe('the production release check', () => {
     expect(result.ok).toBe(false);
     expect(result.lines).toEqual([
       'api: no deployment built from a commit that contains c8ec2c1a7e has a running instance.',
-      'worker: 1 of 4 listed can still run or drain, each built from a commit that contains c8ec2c1a7e; only such a deployment has an instance running.',
+      servesAlone('worker', worker[0]!, 1, 4),
     ]);
+  });
+
+  it('fails while two deployments built from the release both have instances that can run, naming each', () => {
+    // A newer deploy of main started beside the release's deployment before the release's was torn down.
+    const [api, worker] = [[deployment('SUCCESS', NEWER), ...served()], served()];
+    const { railway } = fakeRailway(
+      { api, worker },
+      statusOf({ api: activeOf(api), worker: activeOf(worker) }, { [api[1]!.id]: ['RUNNING', 'REMOVED'] }),
+    );
+
+    const result = check(railway);
+
+    expect(result.ok).toBe(false);
+    expect(result.lines).toEqual([
+      `api: 2 deployments built from a commit that contains c8ec2c1a7e have instances that can run (${api[0]!.id}: RUNNING; ${api[1]!.id}: RUNNING), so no one deployment serves it.`,
+      servesAlone('worker', worker[0]!, 1, 4),
+    ]);
+  });
+
+  it('names the one deployment of the release left running once the other has every instance torn down', () => {
+    const [api, worker] = [[deployment('SUCCESS', NEWER), ...served()], served()];
+    const { railway } = fakeRailway(
+      { api, worker },
+      statusOf({ api: activeOf(api), worker: activeOf(worker) }, { [api[1]!.id]: ['REMOVED'] }),
+    );
+
+    const result = check(railway);
+
+    expect(result).toEqual({
+      ok: true,
+      lines: [servesAlone('api', api[0]!, 2, 5), servesAlone('worker', worker[0]!, 1, 4)],
+    });
   });
 
   it('fails while an older deployment the listing reads as removed still runs an instance beside the release', () => {
@@ -299,7 +331,7 @@ describe('the production release check', () => {
 
     expect(result.ok).toBe(false);
     expect(result.lines).toEqual([
-      'api: 1 of 4 listed can still run or drain, each built from a commit that contains c8ec2c1a7e; only such a deployment has an instance running.',
+      servesAlone('api', api[0]!, 1, 4),
       `worker: deployment ${removed.id} (REMOVED) still has an instance that can run (RUNNING), and it is not a serving deployment built from a commit that contains c8ec2c1a7e.`,
     ]);
   });
@@ -421,10 +453,12 @@ describe('the production release command', () => {
       );
     };
 
-    const passed = run(release, [deployment('SUCCESS', after), deployment('REMOVED', release)]);
+    const serving = deployment('SUCCESS', after);
+    const passed = run(release, [serving, deployment('REMOVED', release)]);
     expect(passed.status).toBe(0);
-    expect(passed.stdout).toContain('api: 1 of 2 listed can still run or drain');
-    expect(passed.stdout).toContain('only such a deployment has an instance running.');
+    expect(passed.stdout).toContain(
+      `api: deployment ${serving.id} (built from ${after.slice(0, 10)}) is the one serving deployment: it has an instance running, and no other deployment has one that can run. 1 of 2 listed can still run or drain, each built from a commit that contains ${release.slice(0, 10)}.`,
+    );
 
     const older = deployment('SUCCESS', release);
     const failed = run(after, [deployment('WAITING', after), older]);

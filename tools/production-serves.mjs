@@ -1,10 +1,11 @@
-// Checks, reading only, that production's API and worker serve a given release and nothing older
-// (docs/deploy.md, "Before the held payment refund release"). It fails closed: a listing it cannot
-// read, a deployment that can still run whose commit it cannot place, no deployment serving, a
-// deployment Railway counts active that the listing does not show, a serving deployment with no
-// running instance, and an instance of any other deployment that is not torn down each fail it. It runs
-// Railway's deployment list and status, and git's merge-base; Node's own modules only, so it installs
-// nothing. It reads one moment: nothing it reads stops a deployment starting later.
+// Checks, reading only, that production's API and worker are each served by one deployment, built from
+// a commit that contains a given release, and by nothing else (docs/deploy.md, "Before the held payment
+// refund release"), and names that deployment. It fails closed: a listing it cannot read, a deployment
+// that can still run whose commit it cannot place, no deployment serving, a deployment Railway counts
+// active that the listing does not show, a serving deployment with no running instance, an instance of
+// any other deployment that is not torn down, and two deployments of the release with such instances
+// each fail it. It runs Railway's deployment list and status, and git's merge-base; Node's own modules
+// only, so it installs nothing. It reads one moment: nothing it reads stops a deployment starting later.
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import process from 'node:process';
@@ -162,7 +163,7 @@ export function checkProduction({ railway, git, contains, project = PROJECT }) {
     }
     const faults = lines.length;
     const live = deployments.filter((deployment) => !INACTIVE.has(deployment.status));
-    const qualifying = new Set();
+    const qualifying = new Map();
     for (const deployment of live) {
       const named = `${service}: deployment ${deployment.id} (${deployment.status}`;
       if (!deployment.commit || !COMMIT.test(deployment.commit)) {
@@ -174,7 +175,7 @@ export function checkProduction({ railway, git, contains, project = PROJECT }) {
       if (placed === 1) fail(`${built}, and its commit is older than ${short(base)}.`);
       else if (placed !== 0)
         fail(`${built}, and its commit is not in this checkout: fetch main, then check again.`);
-      else if (deployment.status === 'SUCCESS') qualifying.add(deployment.id);
+      else if (deployment.status === 'SUCCESS') qualifying.set(deployment.id, deployment.commit);
     }
     if (!live.some((deployment) => deployment.status === 'SUCCESS'))
       fail(`${service}: no deployment is serving: none reads SUCCESS.`);
@@ -188,27 +189,31 @@ export function checkProduction({ railway, git, contains, project = PROJECT }) {
         );
       // A deployment's status says what Railway means it to do; its instances say what is running.
       // A release that reads SUCCESS may not have started, and one that reads REMOVED may still drain.
+      let serving;
       if (counted && qualifying.size > 0) {
-        const running = counted.filter(
-          (item) => qualifying.has(item.id) && item.instances.includes('RUNNING'),
-        );
-        if (running.length === 0)
+        const up = counted
+          .map((item) => ({ ...item, up: item.instances.filter((instance) => instance !== TORN_DOWN) }))
+          .filter((item) => item.up.length > 0);
+        for (const item of up.filter((entry) => !qualifying.has(entry.id)))
+          fail(
+            `${service}: deployment ${item.id} (${item.status}) still has an instance that can run (${item.up.join(', ')}), and it is not a serving deployment built from a commit that contains ${short(base)}.`,
+          );
+        const ours = up.filter((entry) => qualifying.has(entry.id));
+        if (ours.length > 1)
+          fail(
+            `${service}: ${ours.length} deployments built from a commit that contains ${short(base)} have instances that can run (${ours.map((item) => `${item.id}: ${item.up.join(', ')}`).join('; ')}), so no one deployment serves it.`,
+          );
+        else if (!ours[0]?.instances.includes('RUNNING'))
           fail(
             `${service}: no deployment built from a commit that contains ${short(base)} has a running instance.`,
           );
-        for (const item of counted.filter((entry) => !qualifying.has(entry.id))) {
-          const up = item.instances.filter((instance) => instance !== TORN_DOWN);
-          if (up.length > 0)
-            fail(
-              `${service}: deployment ${item.id} (${item.status}) still has an instance that can run (${up.join(', ')}), and it is not a serving deployment built from a commit that contains ${short(base)}.`,
-            );
-        }
+        else serving = ours[0];
       }
+      if (serving && lines.length === faults)
+        lines.push(
+          `${service}: deployment ${serving.id} (built from ${short(qualifying.get(serving.id))}) is the one serving deployment: it has an instance running, and no other deployment has one that can run. ${live.length} of ${deployments.length} listed can still run or drain, each built from a commit that contains ${short(base)}.`,
+        );
     }
-    if (lines.length === faults && active)
-      lines.push(
-        `${service}: ${live.length} of ${deployments.length} listed can still run or drain, each built from a commit that contains ${short(base)}; only such a deployment has an instance running.`,
-      );
   }
   return { ok, lines };
 }

@@ -951,8 +951,7 @@ pnpm production:serves --contains 6a8a50374
 It lists the `api` and `worker` deployments in production with `railway deployment list --json` and reads which of them Railway counts active, with their instances, from `railway status --json` (the production project, `handy-os-production`, unless `--project` names another). It exits 0 only when:
 
 - every deployment that can still run or drain is built from a commit that contains `6a8a50374` (`git merge-base --is-ancestor`). A deployment counts as gone only when it reads `REMOVED`, `FAILED` (it failed to build or start) or `SKIPPED` (it was never built); any other status, one the check does not know included, can still run;
-- each service has a deployment serving, one that reads `SUCCESS`, built from such a commit, with an instance `RUNNING`;
-- no other deployment Railway counts active for the service has an instance that is not `REMOVED`, whatever the deployment itself reads: a removed deployment can still be draining;
+- each service has exactly one deployment with instances that are not `REMOVED`, and the check names it: it reads `SUCCESS`, is built from such a commit and has an instance `RUNNING`. Two such deployments fail it, as when a newer deploy of `main` started before the release's deployment was torn down, and so does any other deployment Railway counts active with an instance that is not `REMOVED`, whatever the deployment itself reads: a removed deployment can still be draining;
 - every deployment Railway counts active for the service is among those listed. Railway lists only a service's newest hundred deployments, so an active one older than that fails the check rather than going unread.
 
 A listing or status it cannot read, a deployment that names no commit, or a commit this checkout does not hold fails it too. If it fails, the merge waits.
