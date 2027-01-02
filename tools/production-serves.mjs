@@ -1,9 +1,10 @@
-// Checks, reading only, that every production API and worker deployment that can still run or drain is
-// built from a commit that contains a given release (docs/deploy.md, "Before the held payment refund
-// release"). It fails closed: a listing it cannot read, a deployment that can still run whose commit
-// it cannot place, no deployment serving, and a deployment Railway counts active that the listing does
-// not show each fail it. It runs Railway's deployment list and status, and git's merge-base; Node's
-// own modules only, so it installs nothing.
+// Checks, reading only, that production's API and worker serve a given release and nothing older
+// (docs/deploy.md, "Before the held payment refund release"). It fails closed: a listing it cannot
+// read, a deployment that can still run whose commit it cannot place, no deployment serving, a
+// deployment Railway counts active that the listing does not show, a serving deployment with no
+// running instance, and an instance of any other deployment that is not torn down each fail it. It runs
+// Railway's deployment list and status, and git's merge-base; Node's own modules only, so it installs
+// nothing. It is a readiness check: the refund claim, which an older build cannot write, is the barrier.
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import process from 'node:process';
@@ -22,6 +23,8 @@ export const LIMIT = 1000;
  * start, or skipped before it was built. Any other status, one this check does not know included, can.
  */
 export const INACTIVE = new Set(['REMOVED', 'FAILED', 'SKIPPED']);
+/** The one status Railway gives an instance it has torn down. An instance in any other can run or drain. */
+export const TORN_DOWN = 'REMOVED';
 const COMMIT = /^[0-9a-f]{40}$/;
 
 export function listArgs(service, project) {
@@ -71,25 +74,35 @@ export function parseList(stdout) {
 }
 
 /**
- * The ids of the deployments Railway counts active for each service in production, from the status
- * subcommand's JSON answer (railwayapp/cli, src/gql/queries/strings/EnvironmentInstances.graphql), or
- * undefined when it is not that.
+ * The deployments Railway counts active for each service in production, each with its instances'
+ * statuses, from the status subcommand's JSON answer (railwayapp/cli,
+ * src/gql/queries/strings/EnvironmentInstances.graphql), or undefined when it is not that.
  */
 export function parseActive(stdout) {
   const environments = parse(stdout)?.environments?.edges;
   if (!Array.isArray(environments)) return undefined;
   const production = environments.filter((edge) => edge?.node?.name === ENVIRONMENT);
   if (production.length !== 1) return undefined;
-  const instances = production[0].node.serviceInstances?.edges;
-  if (!Array.isArray(instances)) return undefined;
+  const services = production[0].node.serviceInstances?.edges;
+  if (!Array.isArray(services)) return undefined;
+  const text = (value) => typeof value === 'string' && value !== '';
+  const read = (item) =>
+    text(item?.id) &&
+    text(item.status) &&
+    Array.isArray(item.instances) &&
+    item.instances.every((instance) => text(instance?.status));
   const active = new Map();
-  for (const edge of instances) {
+  for (const edge of services) {
     const { serviceName, activeDeployments } = edge?.node ?? {};
     if (typeof serviceName !== 'string' || !Array.isArray(activeDeployments)) return undefined;
-    if (!activeDeployments.every((item) => typeof item?.id === 'string' && item.id !== '')) return undefined;
+    if (!activeDeployments.every(read)) return undefined;
     active.set(
       serviceName,
-      activeDeployments.map((item) => item.id),
+      activeDeployments.map((item) => ({
+        id: item.id,
+        status: item.status,
+        instances: item.instances.map((instance) => instance.status),
+      })),
     );
   }
   return active;
@@ -103,10 +116,10 @@ const firstLine = (text) =>
 const short = (commit) => commit.slice(0, 10);
 
 /**
- * Lists production's API and worker deployments and places each one that can still run or drain
- * against the release. `railway(args)` and `git(args)` run those command lines and answer
- * `{ status, stdout, stderr }`. Answers the lines to print and whether the release serves production
- * with nothing older left.
+ * Lists production's API and worker deployments, places each one that can still run or drain against
+ * the release, and reads which deployments have instances running. `railway(args)` and `git(args)` run
+ * those command lines and answer `{ status, stdout, stderr }`. Answers the lines to print and whether
+ * a deployment built from the release runs each service with nothing older left.
  *
  * @param {{
  *   railway: (args: string[]) => { status: number | null; stdout: string; stderr: string };
@@ -149,6 +162,7 @@ export function checkProduction({ railway, git, contains, project = PROJECT }) {
     }
     const faults = lines.length;
     const live = deployments.filter((deployment) => !INACTIVE.has(deployment.status));
+    const qualifying = new Set();
     for (const deployment of live) {
       const named = `${service}: deployment ${deployment.id} (${deployment.status}`;
       if (!deployment.commit || !COMMIT.test(deployment.commit)) {
@@ -160,6 +174,7 @@ export function checkProduction({ railway, git, contains, project = PROJECT }) {
       if (placed === 1) fail(`${built}, and its commit is older than ${short(base)}.`);
       else if (placed !== 0)
         fail(`${built}, and its commit is not in this checkout: fetch main, then check again.`);
+      else if (deployment.status === 'SUCCESS') qualifying.add(deployment.id);
     }
     if (!live.some((deployment) => deployment.status === 'SUCCESS'))
       fail(`${service}: no deployment is serving: none reads SUCCESS.`);
@@ -167,14 +182,32 @@ export function checkProduction({ railway, git, contains, project = PROJECT }) {
       const listed = new Set(deployments.map((deployment) => deployment.id));
       const counted = active.get(service);
       if (!counted) fail(`${service}: Railway's status names no such service in ${ENVIRONMENT}.`);
-      for (const id of (counted ?? []).filter((item) => !listed.has(item)))
+      for (const { id } of (counted ?? []).filter((item) => !listed.has(item.id)))
         fail(
           `${service}: deployment ${id} is active and older than the ${deployments.length} listed, so it was not checked.`,
         );
+      // A deployment's status says what Railway means it to do; its instances say what is running.
+      // A release that reads SUCCESS may not have started, and one that reads REMOVED may still drain.
+      if (counted && qualifying.size > 0) {
+        const running = counted.filter(
+          (item) => qualifying.has(item.id) && item.instances.includes('RUNNING'),
+        );
+        if (running.length === 0)
+          fail(
+            `${service}: no deployment built from a commit that contains ${short(base)} has a running instance.`,
+          );
+        for (const item of counted.filter((entry) => !qualifying.has(entry.id))) {
+          const up = item.instances.filter((instance) => instance !== TORN_DOWN);
+          if (up.length > 0)
+            fail(
+              `${service}: deployment ${item.id} (${item.status}) still has an instance that can run (${up.join(', ')}), and it is not a serving deployment built from a commit that contains ${short(base)}.`,
+            );
+        }
+      }
     }
     if (lines.length === faults && active)
       lines.push(
-        `${service}: ${live.length} of ${deployments.length} listed can still run or drain, each built from a commit that contains ${short(base)}.`,
+        `${service}: ${live.length} of ${deployments.length} listed can still run or drain, each built from a commit that contains ${short(base)}; only such a deployment has an instance running.`,
       );
   }
   return { ok, lines };
