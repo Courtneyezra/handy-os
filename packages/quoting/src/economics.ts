@@ -154,6 +154,8 @@ export interface EconomicsChoice {
   paymentOption: PaymentOption;
   routePayPence?: number;
   extraPayPence?: number;
+  /** The labour pay a handyman agreed, own prices and time included: it replaces the rate worked from `costLines`. */
+  labourPayPence?: number;
 }
 export class QuoteEconomicsError extends Error {
   constructor(
@@ -363,12 +365,21 @@ export function contributionBasis(context: EconomicsContext, choice: EconomicsCh
     netSalesPence: sales.netSalesPence,
     ...context.assumptions,
   });
+  const receiptMaterialsPence = choice.costLines.reduce(
+    (sum, line) =>
+      sum + line.materials.reduce((n, m) => n + (m.receiptDocumentId ? m.quantity * m.unitCostPence : 0), 0),
+    0,
+  );
   const agreedContractorPayPence =
-    (context.payRateCard
-      ? payAtRateCard(choice.costLines, context.payRateCard)
-      : context.payTiers
-        ? payAtTiers(choice.costLines, context.payTiers)
-        : handymanPayOf(choice.costLines, context.sharePercent)) +
+    (choice.labourPayPence !== undefined
+      ? // A settled agreement's labour pays no receipts: the receipts of the same work are repaid on top, as the
+        // estimated pay below already includes them.
+        choice.labourPayPence + receiptMaterialsPence
+      : context.payRateCard
+        ? payAtRateCard(choice.costLines, context.payRateCard)
+        : context.payTiers
+          ? payAtTiers(choice.costLines, context.payTiers)
+          : handymanPayOf(choice.costLines, context.sharePercent)) +
     (context.committedRoutePayPence ?? 0) +
     (context.committedGiftPayPence ?? 0) +
     (choice.routePayPence ?? 0) +
@@ -381,11 +392,6 @@ export function contributionBasis(context: EconomicsContext, choice: EconomicsCh
         (n, m) => n + (m.receiptDocumentId || m.customerSupplies ? 0 : m.quantity * m.unitCostPence),
         0,
       ),
-    0,
-  );
-  const receiptMaterialsPence = choice.costLines.reduce(
-    (sum, line) =>
-      sum + line.materials.reduce((n, m) => n + (m.receiptDocumentId ? m.quantity * m.unitCostPence : 0), 0),
     0,
   );
   const contractorCost = contractorContributionCost(
@@ -681,6 +687,14 @@ export async function customerContribution(
     routeBandPence?: number;
     extraLines?: readonly EconomicsLine[];
     gift?: EconomicsGift | null;
+    /** Handy's own top-up of the handyman's pay (a lone visit's floor): a cost the price must still cover. */
+    topUpPence?: number;
+    /** The route pay already agreed with the handyman, net of VAT: it replaces the version's own record, which a later date choice can rewrite. */
+    settledRoutePayPence?: number;
+    /** The labour pay already agreed with the handyman: it replaces the pay worked out from the version's lines. */
+    settledLabourPence?: number;
+    /** Cost the visit as this handyman's, over the one the version was priced for: whose day was confirmed, with his own tax position. */
+    contractorPartyId?: string;
     commitment?: EconomicsCommitment | null;
     /** Judge the price as a fresh one: a failure throws, where a committed agreed price is grandfathered and logged. */
     strict?: boolean;
@@ -726,7 +740,7 @@ export async function customerContribution(
     share,
     version.jobId,
     version.id,
-    version.pricedFor,
+    choice.contractorPartyId ? `party:${choice.contractorPartyId}` : version.pricedFor,
     committed,
   );
   const costLines = [
@@ -741,11 +755,16 @@ export async function customerContribution(
       chargedLines,
       terms,
       paymentOption: choice.paymentOption,
+      ...(choice.settledLabourPence !== undefined ? { labourPayPence: choice.settledLabourPence } : {}),
       routePayPence:
-        choice.routeBandPence === undefined
-          ? context.committedRoutePayPence
-          : routePayForEconomics(costLines, choice.routeBandPence),
-      extraPayPence: giftPayOf(choice.gift, share, context.payRateCard, context.payTiers ?? null),
+        choice.settledRoutePayPence !== undefined
+          ? choice.settledRoutePayPence
+          : choice.routeBandPence === undefined
+            ? context.committedRoutePayPence
+            : routePayForEconomics(costLines, choice.routeBandPence),
+      extraPayPence:
+        giftPayOf(choice.gift, share, context.payRateCard, context.payTiers ?? null) +
+        (choice.topUpPence ?? 0),
     },
   );
   if (!basis.passed) {

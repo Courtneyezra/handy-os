@@ -148,6 +148,7 @@ function recording(on: Partial<QueueHandlers> = {}) {
     'growth.maps_rank': note,
     'growth.page_indexing': note,
     'materials.import': note,
+    'lone_pay.recheck': note,
     'gas_card.renewal': note,
     'team.paper_returned': note,
     'home_paper.notice': note,

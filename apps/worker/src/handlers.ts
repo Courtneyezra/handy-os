@@ -93,6 +93,7 @@ import {
   runMapsRankRead,
   type MapsRankConfig,
   type SearchConsole,
+  recheckLonePay,
 } from '@handy-os/orchestration';
 import {
   retryBookingConfirmation,
@@ -566,6 +567,10 @@ export function queueHandlers({
         throw new Error(`the booking confirmation has not gone (${unsentOn(work, outcome)})`);
       return outcome;
     },
+    'lone_pay.recheck': (work, now) =>
+      withBusiness(db, { businessId: work.businessId }, (scope) =>
+        recheckLonePay(scope, { jobId: work.payload.jobId, now }),
+      ),
     'availability.nudge_run': (work, now) =>
       runWeekNudges(db, { businessId: work.businessId }, work.payload.day, now),
     'availability.nudge': async (work, now) => {

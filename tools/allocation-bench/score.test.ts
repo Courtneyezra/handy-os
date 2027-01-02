@@ -1,6 +1,7 @@
 /** Intent: HAO-876's plan asks the bench to score £ per handyman day, lone visits and drive minutes per job. */
 import { expect, it } from 'vitest';
 import { placeKey, type Drive } from './day-walk';
+import type { MoneyReadout } from './readout';
 import { noChanges, score, type Outcome, type Visit } from './score';
 
 const home = { latitude: 52.95, longitude: -1.15 };
@@ -172,4 +173,32 @@ it("walks a day on the app's own Day: its order, its start times and its drives,
   expect(scores['lateArrivals@1']).toBe(1);
   expect(scores.lateUnannounced).toBe(1);
   expect(scores['driveMinutesPerJob@1']).toBe(37.5);
+});
+
+it('scores the lone top-ups of the live jobs in whole pence, never rounded to the pound', () => {
+  // HAO-1908 acceptance 9: a 1,234p and a 567p top-up are £18.01, not £18.
+  const readout = (topUpPence: number) => ({ agreed: { topUpPence } }) as unknown as MoneyReadout;
+  const outcome: Outcome = {
+    enquiries: 2,
+    booked: 2,
+    nobodyCouldTake: [],
+    heldForBen: [],
+    noDayInWindow: 0,
+    paidWithoutHandyman: 0,
+    daysToFirstDate: [],
+    movedAfterSickness: 0,
+    movedByCustomer: 0,
+    handedBackLate: 0,
+    problems: [],
+    unplacedJobs: [],
+    changes: noChanges(),
+    visits: [visit('am', 0, 12_000), visit('pm', 1, 9_000)],
+    homes: { Ash: home },
+    readouts: { 0: readout(1234), 1: readout(567) },
+    itineraries: {},
+    vroomReads: 0,
+    unverifiedRoadTraces: [],
+  };
+  const drives = { planned: () => 10, real: () => 10 };
+  expect(score(outcome, { start: '2027-03-01', weeks: 4 }, drives).loneTopUpsPounds).toBe(18.01);
 });

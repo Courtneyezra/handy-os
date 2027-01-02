@@ -205,8 +205,8 @@ export async function placeVisit(
         bookingId: placed.bookingId,
         day,
         slot,
-        flexThrough: null,
-        excludedDays: null,
+        // The sale's own terms (flexThrough, excludedDays) stay: they record what the customer bought,
+        // which the lone-pay recheck reads, and the Feed's claim keeps them the same way.
         // They have accepted it: there is no hour left to hand it back without penalty.
         handBackUntil: null,
       },

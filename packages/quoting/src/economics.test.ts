@@ -214,6 +214,17 @@ describe('final quote economics', () => {
     ).toBe(5500);
   });
 
+  it('repays the receipts of the work on top of a settled agreement’s labour, which pays none', () => {
+    // The agreed-pay row's labour excludes receipts (packages/money/src/agreed-pay.ts), so a grant's margin
+    // check adds the 500p receipt once: 3000p labour and 500p receipt are 3500p of contractor cost, as priced.
+    const costLines = [
+      { ...lines[0]!, materials: [{ quantity: 1, unitCostPence: 500, receiptDocumentId: 'test-receipt' }] },
+    ];
+    const settled = contributionBasis(context, { ...choice(8000), costLines, labourPayPence: 3000 });
+    expect(settled.costs.contractorPayPence).toBe(3500);
+    expect(settled.agreedContractorPayPence).toBe(3500);
+  });
+
   it('carries committed route pay into every newly priced outcome exactly once', async () => {
     const result = await prepareEconomics(
       { ...context, committedRoutePayPence: 1667 },

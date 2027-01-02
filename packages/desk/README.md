@@ -162,7 +162,7 @@ helper in `src/exceptions.ts`, with ids, closed words and pence only on the card
   goes through. Proved by `src/exceptions.test.ts` and `apps/api/src/quote-page.test.ts` ("gives the
   date back when the payment fails…").
 - `anomaly` (`raiseAnomaly`): a rule over the job's money broke (`ANOMALY_CHECKS`). The checks run in
-  `@handy-os/money` (`checkJobMoney`).
+  `@handy-os/money` (`checkJobMoney`). Two are raised elsewhere and are Ben's to read, not the job's to wait for, so they hold neither completion nor the invoice: `agreed_band_unproven` (agreed pay) and `lone_top_up_refused` (the worker's lone-pay recheck, when the price cannot carry the floor; a later recheck that grants it clears the card).
 
 Refund authority uses the business limit read by [`readRefundLimit`](src/refund-limit.ts).
 It compares the requested amount plus earlier refunds on the job with that limit; above it, the

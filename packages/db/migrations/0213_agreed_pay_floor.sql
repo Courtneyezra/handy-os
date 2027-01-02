@@ -1,0 +1,3 @@
+ALTER TABLE "agreed_pay" DROP CONSTRAINT "agreed_pay_pence_check";--> statement-breakpoint
+ALTER TABLE "agreed_pay" ADD COLUMN "floor_pence" integer DEFAULT 0 NOT NULL;--> statement-breakpoint
+ALTER TABLE "agreed_pay" ADD CONSTRAINT "agreed_pay_pence_check" CHECK ("agreed_pay"."labour_pence" >= 0 and "agreed_pay"."route_band_pence" >= 0 and "agreed_pay"."gift_pence" >= 0 and "agreed_pay"."floor_pence" >= 0 and "agreed_pay"."pay_rule_version" >= 0 and "agreed_pay"."revision" >= 1);

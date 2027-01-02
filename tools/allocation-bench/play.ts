@@ -759,6 +759,7 @@ export async function playMonth(input: {
         async () => {
           if (!(await still())) return;
           job.benMoves = false;
+          const movedFrom = await leadOf(jobId);
           const moved = await asHandyman(
             'Ben',
             'deskMoveJob',
@@ -768,7 +769,7 @@ export async function playMonth(input: {
           if (!moved.ok) return refused('Ben move', moved);
           changes.benMoves += 1;
           await runClocks(now);
-          if (job.benMoveTo === 'handyman') watchFeed(jobId);
+          if (job.benMoveTo === 'handyman') watchFeed(jobId, movedFrom ?? undefined);
           else if (await moveDay(jobId)) await afterBooking(jobId);
         },
         'customer',
@@ -845,9 +846,11 @@ export async function playMonth(input: {
   }
 
   /** While a paid job waits to be claimed, each handyman may tap it some hours later. */
-  function watchFeed(jobId: string): void {
+  /** Every handyman taps the Feed's post but one the desk moved the job away from, who is not offered it back. */
+  function watchFeed(jobId: string, movedFrom?: string): void {
     const { job } = booked.get(jobId)!;
     scenario.handymen.forEach((handyman) => {
+      if (handyman.name === movedFrom) return;
       const next = draws(scenario.name, seed, 'tap', job.index, handyman.name);
       if (next() >= scenario.events.feedTap) return;
       schedule(new Date(now + (1 + next() * 30) * HOUR), () => tap(handyman.name, jobId));

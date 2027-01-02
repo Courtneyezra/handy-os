@@ -2355,6 +2355,8 @@ export const EVENT_REGISTRY = {
       labourPence: Pence,
       routeBandPence: Pence,
       giftPence: Pence,
+      /** The floor Handy granted the assignment (a lone Let us pick visit), when it has one: his top-up is this less labour and gift. */
+      floorPence: Pence.optional(),
       changePence: z.number().int(),
       /** The acceptance this agreement followed (extra work's version, an option addition): the notice of it reads this change. */
       causeId: id.optional(),

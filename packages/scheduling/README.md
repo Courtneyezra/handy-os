@@ -285,3 +285,10 @@ diary and shuts none, so it never meets the clash rules. Nothing here alerts any
 make-safe workflow reads it through `onCallCoverAt`: out of hours (`isOutOfHours`: the night, a weekend
 day, an England bank holiday) it answers with that night's marks, and on a weekend or bank-holiday daytime
 with the marks of the night that begins that day. Ben's 8am brief names who is on call tonight.
+
+## Booking events
+
+`booking.confirmed`, `booking.moved`, `booking.handyman_changed` and `booking.released` are appended only by
+`appendBookingEvent` (`src/booking-events.ts`); the lint refuses them elsewhere. While `routing.lone_visit_charge` is
+on, it queues the job's `lone_pay.recheck` (orchestration's `recheckLonePay`) in the same transaction, keyed by the
+event's own idempotency key. Proved by `src/booking-events.test.ts`.
