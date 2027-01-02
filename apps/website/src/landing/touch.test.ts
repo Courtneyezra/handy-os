@@ -156,9 +156,9 @@ describe('visit counting', () => {
     document.head.innerHTML = '<meta name="hs-page-version" content="service-price-first">';
     const page = (properties: Record<string, string>) =>
       beforeSend({ event: '$pageview', properties } as unknown as CaptureResult);
-    expect(page({})).toMatchObject({ properties: { page_test_version: 'service-price-first' } });
+    expect(page({})!.properties.page_test_version).toBe('service-price-first');
     document.head.innerHTML = '';
-    expect(page({})).toEqual({ event: '$pageview', properties: {} });
+    expect(page({})!.properties).not.toHaveProperty('page_test_version');
   });
 
   it('loads PostHog on the live site and never on a staging build that was given its key', () => {

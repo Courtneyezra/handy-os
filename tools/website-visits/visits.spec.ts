@@ -62,7 +62,8 @@ async function serve(live: boolean): Promise<Served> {
     let file = join(dir, path);
     if (existsSync(file) && statSync(file).isDirectory()) file = join(file, 'index.html');
     if (!existsSync(file)) {
-      response.writeHead(404).end();
+      // The service answers an unknown address with the website's own not-found page.
+      response.writeHead(404, { 'content-type': 'text/html' }).end(readFileSync(join(dir, '404.html')));
       return;
     }
     response
@@ -170,7 +171,8 @@ test('a visit sends one page view to the EU cloud, with no address detail, and n
   expect(text).not.toContain('x%40example');
   expect(text).not.toContain('#private');
   expect(events[0]!.properties.$current_url).toBe(`${live.origin}/privacy`);
-  expect(events[0]!.properties.$session_entry_url).toBe(`${live.origin}/privacy`);
+  expect(events[0]!.properties).not.toHaveProperty('$session_entry_url');
+  expect(events[0]!.properties.$referrer).toBe('$direct');
   // The only address that left is the EU ingestion host's event path.
   for (const url of seen.left) {
     expect(url.host, url.href).toBe(INGEST_HOST);
@@ -208,6 +210,42 @@ test('after Stop counting my visits nothing leaves, and Count my visits again br
   await expect(page.locator('.visit-toggle').first()).toHaveText('Stop counting my visits');
   await page.goto(`${live.origin}/`);
   await counted(seen, page);
+  await context.close();
+});
+
+test('a visitor who opted out on an earlier visit is not counted on return, before any script loads', async ({
+  browser,
+}) => {
+  const context = await browser.newContext({ userAgent: VISITOR_AGENT });
+  await context.addInitScript(ordinaryBrowser);
+  await context.addCookies([
+    { name: 'hs_visits_off', value: '1', url: live.origin, expires: Math.floor(Date.now() / 1000) + 86_400 },
+  ]);
+  const seen = watch(context, live.origin);
+  const page = await context.newPage();
+  for (const path of ['/', '/privacy', '/nottingham']) {
+    await page.goto(`${live.origin}${path}`);
+    await page.waitForTimeout(1500);
+  }
+  expect(seen.left.map((u) => u.href)).toEqual([]);
+  expect(seen.all.filter((u) => u.includes('/assets/visits-'))).toEqual([]);
+  await context.close();
+});
+
+test('a page that does not exist is counted under one fixed path, never the address that was typed', async ({
+  browser,
+}) => {
+  const context = await browser.newContext({ userAgent: VISITOR_AGENT });
+  await context.addInitScript(ordinaryBrowser);
+  const seen = watch(context, live.origin);
+  const page = await context.newPage();
+  await page.goto(`${live.origin}/quote/TOKEN-abc123?utm_source=mail&gclid=g1#frag`);
+  await counted(seen, page);
+  await page.waitForTimeout(1500);
+  const text = JSON.stringify(seen.sent.flatMap((s) => s.events));
+  for (const leaked of ['TOKEN-abc123', 'utm_source', 'gclid', 'frag', 'mail'])
+    expect(text).not.toContain(leaked);
+  expect(seen.sent.flatMap((s) => s.events).map((e) => e.properties.$pathname)).toEqual(['/404']);
   await context.close();
 });
 

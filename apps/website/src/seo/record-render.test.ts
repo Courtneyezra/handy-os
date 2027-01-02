@@ -81,7 +81,7 @@ describe('a drawn record', () => {
 describe('a founder’s preview', () => {
   it('counts no visit and carries no attribution script, where the live page counts and carries both', () => {
     const live = renderPageRecord(fields('Beeston'))!.html;
-    expect(live).toContain('posthog.init("phc_invented"');
+    expect(live).toContain('window.hsVisits={"key":"phc_invented"');
     const preview = renderPageRecord(fields('Beeston'), { preview: true })!.html;
     expect(preview).not.toContain('posthog');
     expect(preview).not.toContain('hs-touch');
@@ -272,7 +272,7 @@ describe('a record that cannot be drawn', () => {
     } finally {
       configureSite(ENV);
     }
-    expect(renderPageRecord(fields('Beeston'))!.html).toContain('posthog.init("phc_invented"');
+    expect(renderPageRecord(fields('Beeston'))!.html).toContain('window.hsVisits={"key":"phc_invented"');
   });
 
   it('is not drawn when its own words are thin, or its city is not one the website lists', () => {

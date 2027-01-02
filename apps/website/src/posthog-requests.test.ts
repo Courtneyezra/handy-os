@@ -6,7 +6,7 @@
  * request it makes is recorded, and only event capture may leave.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { settings } from './visits';
+import { settings, start, type VisitsHooks } from './visits';
 
 const requests: string[] = [];
 const record = (input: unknown) => {
@@ -55,11 +55,10 @@ describe('what the website lets PostHog send', () => {
     const { default: posthog } = await import('posthog-js/dist/module.no-external');
     const sent: (string | undefined)[] = [];
     const counted = settings('https://eu.i.posthog.com');
-    posthog.init('phc_invented', {
-      ...counted,
+    const given: VisitsHooks = { key: 'phc_invented', host: 'https://eu.i.posthog.com' };
+    start(posthog, given, {
       before_send: (event) => {
-        const kept =
-          counted.before_send && !Array.isArray(counted.before_send) ? counted.before_send(event) : event;
+        const kept = (counted.before_send as (e: typeof event) => typeof event)(event);
         if (kept) sent.push(kept.event);
         return kept;
       },
@@ -67,8 +66,13 @@ describe('what the website lets PostHog send', () => {
     posthog.capture('landing_view');
     posthog.capture('$autocapture');
     posthog.capture('$pageleave');
-    await new Promise((resolve) => setTimeout(resolve, 3500));
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    const before = requests.length;
+    given.optOut!();
+    posthog.capture('$pageview');
+    await new Promise((resolve) => setTimeout(resolve, 2000));
     expect(sent).toEqual(['$pageview']);
+    expect(requests.length, 'a page view captured after the library opt-out was sent').toBe(before);
     expect(requests.length).toBeGreaterThan(0);
     for (const url of requests) {
       const { host, pathname } = new URL(url);

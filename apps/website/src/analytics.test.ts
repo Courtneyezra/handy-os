@@ -90,22 +90,75 @@ describe('Stop counting my visits', () => {
     expect(view()).toBeNull();
   });
 
-  it('sends page views only, and keeps no query or fragment in any address the library adds', () => {
-    const send = (event: string, properties: Record<string, unknown>) =>
-      beforeSend({ event, properties } as unknown as CaptureResult);
+  // HAO-2160: a page view is rebuilt from an allowlist, so nothing the visitor arrived with can leave.
+  it('builds each page view afresh: the page declares its address and no campaign, entry address or set-once field leaves', () => {
+    document.head.innerHTML =
+      '<link rel="canonical" href="https://invented.example.com/boiler-repair/leeds">';
+    Object.defineProperty(document, 'referrer', {
+      value: 'https://search.example.invalid/results/q?email=x#frag',
+      configurable: true,
+    });
+    const send = (event: string, properties: Record<string, unknown>, rest: object = {}) =>
+      beforeSend({ event, properties, ...rest } as unknown as CaptureResult);
     expect(send('$autocapture', {})).toBeNull();
     expect(send('landing_view', {})).toBeNull();
     expect(send('$pageleave', {})).toBeNull();
-    const kept = send('$pageview', {
-      $current_url: 'https://invented.example.com/a?email=x#top',
-      $session_entry_url: 'https://invented.example.com/b?q=1',
-      $referrer: 'https://other.example.invalid/c?d=1#e',
-    })!;
-    expect(kept.properties).toEqual({
-      $current_url: 'https://invented.example.com/a',
-      $session_entry_url: 'https://invented.example.com/b',
-      $referrer: 'https://other.example.invalid/c',
+    const kept = send(
+      '$pageview',
+      {
+        token: 'phc_invented',
+        distinct_id: 'id-1',
+        $session_id: 's-1',
+        $browser: 'Chrome',
+        $current_url: 'https://invented.example.com/a?email=x#top',
+        $pathname: '/a',
+        $session_entry_url: 'https://invented.example.com/b?q=1',
+        $session_entry_pathname: '/b',
+        $session_entry_referrer: 'https://x.example.invalid/?t=1',
+        $prev_pageview_pathname: '/c',
+        $referrer: 'https://x.example.invalid/p?t=1',
+        utm_source: 'mail',
+        gclid: 'g1',
+        title: 'Invented | page',
+        email: 'x@example.invalid',
+      },
+      { $set_once: { $initial_utm_source: 'mail' }, $set: { a: 1 }, uuid: 'u-1' },
+    )!;
+    expect(kept).toEqual({
+      uuid: 'u-1',
+      event: '$pageview',
+      properties: {
+        token: 'phc_invented',
+        distinct_id: 'id-1',
+        $session_id: 's-1',
+        $browser: 'Chrome',
+        $host: 'invented.example.com',
+        $pathname: '/boiler-repair/leeds',
+        $current_url: 'https://invented.example.com/boiler-repair/leeds',
+        $referrer: 'https://search.example.invalid',
+      },
     });
+  });
+
+  it('sends one fixed path from a page that declares none, and the fixed error path from the not-found page', () => {
+    const view = () => beforeSend({ event: '$pageview', properties: {} } as unknown as CaptureResult)!;
+    expect(view().properties.$pathname).toBe('/other');
+    document.head.innerHTML = `<link rel="canonical" href="${new URL('/404', location.origin)}">`;
+    expect(view().properties.$pathname).toBe('/404');
+  });
+
+  it('calls the library opt-out when Stop is pressed and its opt-in when counting comes back', () => {
+    const calls: string[] = [];
+    (window as unknown as { hsVisits: object }).hsVisits = {
+      optOut: () => calls.push('out'),
+      optIn: () => calls.push('in'),
+    };
+    document.body.innerHTML = analyticsFooter();
+    run(analyticsFooter());
+    const button = document.querySelector<HTMLButtonElement>('.visit-toggle')!;
+    button.click();
+    button.click();
+    expect(calls).toEqual(['out', 'in']);
   });
 
   it('stops a page view for a browser signal even with no cookie', () => {
