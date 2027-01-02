@@ -175,15 +175,16 @@ Every refund closed as `refunded` records why on `exception.resolved` (`refundRe
 `REFUND_REASONS`): the reason Ben names, or else the card's own (a complaint's is `complaint`; a
 refund card was raised with one, `customer_request` when the conversation raised it). The attempt,
 its reason and its amount are recorded before the provider is called, twice: as the card's refund
-claim (`refund_claim`, `REFUND_CLAIM`) and as `refundAttempt` in the card's context, which a release
-from before the claim reads and writes. Pending retries and both synchronous and webhook completion
-use the first reason recorded for that attempt, in either place: an attempt that release recorded is
-read as this release's own and asked under the same key, and that release sees this one's attempt
-out, with its reason (`apps/api/src/held-payment.test.ts`, "a refund while a release from before the
-refund claim still runs"). The attempt's
-`exception.refund_requested` also keeps the provider references of the payments it was asked from, and
-a retry of an attempt never sent asks from those same payments (`refundAttemptReferences`). Its first
-send, and a lookup of a pending one, read every paid payment of the job. Whether it spent a held payment is read from the
+claim (`refund_claim`, `REFUND_CLAIM`), with the provider references of the payments it asks from,
+and as `refundAttempt` in the card's context (`REFUND_ATTEMPT`, without them), which a release from
+before the claim reads and writes. Pending retries and both synchronous and webhook completion use
+the first reason recorded for that attempt, in either place, and that release sees this one's attempt
+out, with its reason. A retry asks from exactly the payments its claim names, never those the job
+holds now (`refundOut`). An attempt that release recorded has no claim and names no payments, so a
+press here asks the provider nothing under it and the card stays open with its reason, for that
+release or the provider's word on it to settle (`apps/api/src/held-payment.test.ts`, "a refund while
+a release from before the refund claim still runs"). A first send, and a lookup of a pending one,
+read every paid payment of the job. Whether it spent a held payment is read from the
 provider, not from these (`askRefundDraws` in
 `@handy-os/orchestration`, proved by `apps/api/src/held-payment.test.ts`). A definitive
 provider refusal permits a new attempt and reason. Proved by

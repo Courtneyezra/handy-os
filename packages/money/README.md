@@ -248,7 +248,9 @@ keeps its own idempotency key; the effect key is the durable record that the cal
 - A refund Ben presses reads what the provider holds under its key on every paid payment of the job
   (`refundOnce`'s `lookFrom`), since an older release may have sent it from more payments than it
   recorded. A part made or not yet settled on any of them keeps the effect held, only every part
-  refused ends it, and a payment whose charge the provider cannot find leaves it held.
+  refused ends it, and a payment whose charge the provider cannot find leaves it held. A press asks
+  nothing under an attempt a release from before the refund claim recorded, which names no payments
+  (`packages/desk/README.md`).
 - A release from before effect keys asked the provider itself and kept no row here. So a press claims
   a key nobody here has claimed only once the provider answers that it holds no part under it, made,
   not yet settled or refused, on any paid payment of the job (`refundAsked`). Any part, or no answer,

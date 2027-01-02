@@ -42,7 +42,6 @@ import {
   REFUND_PENDING,
   lockedRefundCard,
   prepareRefundAttempt,
-  refundAttemptReferences,
   refundedOnJob,
   refundOut,
   refundOutstandingOnJob,
@@ -702,9 +701,10 @@ const REFUND_PARTIAL = 'refund_partial';
  * provider for that payment alone and is posted from what the job holds unallocated, never from what
  * it sold. Otherwise the provider is asked; only its confirmation is posted
  * to the ledger and closes the card. A refusal, or one still pending or whose answer never came,
- * stays on the card with its reason; a retry asks after the same refund unless the provider refused
- * it. While another card's refund on the job is out unsettled, none is tried and the card says why.
- * A guarantee refund the provider made only in part, and will make no more of, has what went back
+ * stays on the card with its reason; a retry asks after the same refund, from the payments its claim
+ * names, unless the provider refused it. One a release from before the claim recorded is not asked
+ * after here. While another card's refund on the job is out unsettled, none is tried and the card says
+ * why. A guarantee refund the provider made only in part, and will make no more of, has what went back
  * posted, and the rest is asked for once, as a new refund of what is left (`settlePartialRefund`).
  * `refundedPence` is what the provider confirmed it gave back now.
  */
@@ -731,6 +731,7 @@ export async function refundThroughProvider(
   const step:
     | { outcome: 'resolved' | 'reassigned'; heldPayment?: 'held' | 'gone' }
     | { outstanding: true }
+    | { unnamed: true }
     | { attempt: string; paymentReferences: string[]; lookFrom: string[]; amountPence: number } =
     await withBusiness(db, principal, async (scope) => {
       // The card as it is now: another session may have asked the provider for a refund on it since.
@@ -861,6 +862,11 @@ export async function refundThroughProvider(
         ? [{ reference: held.reference }]
         : [...recorded, ...unallocated.filter((row) => !reserved.has(row.id))];
       if (held && !held.reference) throw new DeskActionError(400, 'bad_request');
+      // An attempt a release from before the refund claim recorded names no payments. That release asks
+      // it from the payments the job held when it looked, and may ask again; asked here from any others
+      // under the same key, one refund could be split across two sets of payments. Nothing is asked
+      // under it here: that release, or the provider's word on it, settles it.
+      if (out && !out.paymentReferences) return { unnamed: true as const };
       const paymentReferences = [...new Set(from.flatMap((row) => (row.reference ? [row.reference] : [])))];
       const attempt = await prepareRefundAttempt(scope, {
         key: open.key,
@@ -872,13 +878,13 @@ export async function refundThroughProvider(
         paymentReferences,
       });
       if (!attempt) throw new DeskActionError(404, 'not_found');
-      // A retry of an attempt never sent asks from the payments it was first asked from, not those the
-      // job holds now: a held payment that attempt left out stays out of it. A first send and a lookup
-      // read the refund on every paid payment of the job, since an older release may have sent the
-      // attempt from more, with no effect key here (`refundOnce`'s `lookFrom`).
+      // A retry asks from exactly the payments its attempt's claim names, never those the job holds now:
+      // a held payment that attempt left out stays out of it. A first send and a lookup read the refund
+      // on every paid payment of the job, since an older release may have sent the attempt from more,
+      // with no effect key here (`refundOnce`'s `lookFrom`).
       return {
         attempt,
-        paymentReferences: (await refundAttemptReferences(scope, attempt)) ?? paymentReferences,
+        paymentReferences: out?.paymentReferences ?? paymentReferences,
         lookFrom: [
           ...new Set([...recorded, ...unallocated].flatMap((row) => (row.reference ? [row.reference] : []))),
         ],
@@ -892,8 +898,9 @@ export async function refundThroughProvider(
       refundedPence: 0,
       ...(step.heldPayment ? { heldPayment: step.heldPayment } : {}),
     };
-  // The card carries why: Ben refunds it once the earlier refund on the job is settled.
-  if ('outstanding' in step) throw new DeskActionError(502, 'refund_failed');
+  // The card carries why: Ben refunds it once the earlier refund on the job is settled. One whose
+  // attempt names no payments stays as that release left it, its refund out and its reason kept.
+  if ('outstanding' in step || 'unnamed' in step) throw new DeskActionError(502, 'refund_failed');
 
   const request = {
     idempotencyKey: step.attempt,

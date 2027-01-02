@@ -46,6 +46,7 @@ describe('a late answer to an older refund attempt', () => {
         by: BY,
         at,
         amountPence: 1_000,
+        paymentReferences: ['fake_card_pay_1'],
       };
       const answer = (tried: string, reason: string) =>
         noteRefundFailed(scope, {

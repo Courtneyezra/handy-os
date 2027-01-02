@@ -64,7 +64,7 @@ import {
 } from '@handy-os/money';
 import { addCompletionPhoto, addValidatedCompletion, pay } from '@handy-os/money/testing';
 import { TEST_CENTRE } from '@handy-os/orchestration/testing';
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, isNotNull, isNull } from 'drizzle-orm';
 import { z } from 'zod';
 import { createApp } from './app';
 import { seedFixtureCustomer, seedFixtureHandyman, seedQuoteFixture } from './quote-fixtures';
@@ -260,14 +260,16 @@ const tell = async (reference: string) => {
 /**
  * A job she paid for twice: she pays with half a minute of the page's window to spare, the provider's
  * news of it is slow, and once the window has passed she pays again. The second payment books the job;
- * the first, told of after it, is held unallocated on the job. With `thrice`, she also opened a third
- * checkout between the two and let its window pass, and the provider took that payment too, told of
- * after the booking: it is held as well, unless `tellThird` is false, when the test tells of it itself.
+ * the first, told of after it, is held unallocated on the job, unless `tellFirst` is false, when the
+ * test tells of it itself. With `thrice`, she also opened a third checkout between the two and let its
+ * window pass, and the provider took that payment too, told of after the booking: it is held as well,
+ * unless `tellThird` is false.
  */
 async function paidTwice({
   thrice = false,
+  tellFirst = true,
   tellThird = true,
-}: { thrice?: boolean; tellThird?: boolean } = {}) {
+}: { thrice?: boolean; tellFirst?: boolean; tellThird?: boolean } = {}) {
   const sam = await seedFixtureHandyman(t.db, seeded.first, 'Sam Sample', NOW);
   const customer = await seedFixtureCustomer(t.db, seeded.first, 'Cara Customer');
   const fixture = await seedQuoteFixture(t.db, seeded.first, { handyman: sam, customer });
@@ -294,7 +296,7 @@ async function paidTwice({
   const second = await start();
   fake.settlePayment(second, clock);
   expect(await tell(second)).toMatchObject({ outcome: 'booked' });
-  expect(await tell(first)).toMatchObject({ outcome: 'unallocated' });
+  if (tellFirst) expect(await tell(first)).toMatchObject({ outcome: 'unallocated' });
   if (third && tellThird) expect(await paidLate(third)).toMatchObject({ outcome: 'unallocated' });
   return { jobId: fixture.jobId, first, second, third, heldPence: firstPaid.amountPence };
 }
@@ -661,10 +663,10 @@ describe('a refund of one held payment, which Ben signs', () => {
   });
 
   /**
-   * A job paid twice whose held payment's card is open, and a refund Ben chose on it that a release from
-   * before effect keys asked the provider for itself: its attempt recorded without its payments, then
-   * the provider asked from every payment the job held, with no effect key, and its answer never came.
-   * The press here would ask from the booking payment alone. The provider makes it at `madeAt`, when given.
+   * A job paid twice whose held payment's card is open, and a refund Ben chose on it, whose attempt this
+   * release recorded from the booking payment alone and a release from before effect keys then asked
+   * the provider for itself, from every payment the job held, with no effect key, and its answer never
+   * came. The provider makes it at `madeAt`, when given.
    */
   const olderReleaseAsked = async (refusal: string | null, madeAt?: Date) => {
     const { jobId, first, second } = await paidTwice();
@@ -679,6 +681,7 @@ describe('a refund of one held payment, which Ben signs', () => {
         by: TEST,
         at: clock,
         amountPence: 1500,
+        paymentReferences: [second],
       }),
     ))!;
     const older = {
@@ -1049,6 +1052,38 @@ const olderReleaseRecords = async (
   };
 };
 
+/**
+ * The payments a release from before the refund claim asks a refund from, looked up as it looks them up
+ * on every press: every payment the job recorded, and every checkout held unallocated on it.
+ */
+const olderReleaseLooksUp = (jobId: string) =>
+  inside(async (scope) => {
+    const recorded = await scope.tx
+      .select({ reference: schema.payments.providerReference })
+      .from(schema.payments)
+      .where(
+        and(
+          eq(schema.payments.businessId, scope.businessId),
+          eq(schema.payments.jobId, jobId),
+          eq(schema.payments.provider, payments.name),
+        ),
+      );
+    const unallocated = await scope.tx
+      .select({ reference: schema.checkouts.providerReference })
+      .from(schema.checkouts)
+      .where(
+        and(
+          eq(schema.checkouts.businessId, scope.businessId),
+          eq(schema.checkouts.jobId, jobId),
+          eq(schema.checkouts.provider, payments.name),
+          isNotNull(schema.checkouts.unallocatedEntryId),
+        ),
+      );
+    return [
+      ...new Set([...recorded, ...unallocated].flatMap((row) => (row.reference ? [row.reference] : []))),
+    ];
+  });
+
 /** What that release books of a refund the provider made, under the card's ledger key, as this one does. */
 const olderReleaseBooks = (
   request: RefundRequest,
@@ -1110,25 +1145,30 @@ const goodwill = (jobId: string, amountPence: number) =>
 
 // The review of HAO-1848, on the cutover: a release from before the refund claim may still run or drain
 // beside this one. It reads and writes a card's refund attempt in the card's context, so this release
-// writes the attempt there as well as in its claim, and asks the provider under the same key.
+// writes the attempt there as well as in its claim, which alone names the payments it asks from.
 describe('a refund while a release from before the refund claim still runs', () => {
+  // The first mate's call at that review: an attempt that release recorded names no payments, so a press
+  // here asks the provider nothing under it, even once the job holds a payment that release never looked
+  // up, and that release's own send refunds it once.
   it.each([
     ['before it claims the effect key', false],
     ['at the provider, once it has claimed the effect key', true],
   ])(
-    "asks the provider once when that release's press is held past its commit, %s",
+    "asks nothing under that release's attempt held past its commit %s, though another payment arrived since",
     async (_, atProvider) => {
-      const { jobId, first, second } = await paidTwice();
+      const { jobId, first, second } = await paidTwice({ tellFirst: false });
       await askedFor(jobId, 1500);
       const cardId = await idOf('refund:asked');
-      // That release records a goodwill refund on the card and commits, and its send is held.
-      const request = await olderReleaseRecords('refund:asked', 'goodwill', [second, first]);
-      let reached!: () => void;
-      let release!: () => void;
-      const sending = new Promise<void>((resolve) => (reached = resolve));
-      const gate = new Promise<void>((resolve) => (release = resolve));
-      const olderSend = () =>
-        refundOnce(
+      // That release records a goodwill refund on the card, from the payments it looks up, and commits.
+      const request = await olderReleaseRecords('refund:asked', 'goodwill', await olderReleaseLooksUp(jobId));
+      expect(request.paymentReferences).toEqual([second]);
+      let release = () => {};
+      let held: ReturnType<typeof refundOnce> | null = null;
+      if (atProvider) {
+        let reached!: () => void;
+        const sending = new Promise<void>((resolve) => (reached = resolve));
+        const gate = new Promise<void>((resolve) => (release = resolve));
+        held = refundOnce(
           t.db,
           seeded.first,
           {
@@ -1143,27 +1183,42 @@ describe('a refund while a release from before the refund claim still runs', () 
           clock,
           TEST,
         );
-
-      if (atProvider) {
-        const held = olderSend();
         await sending;
-        // Ben presses Refund here meanwhile: the key is out with the provider, so nothing is sent.
-        expect((await resolve('refund:asked', 'refunded')).status).toBe(502);
-        expect(asked).toEqual([]);
-        release();
-        const made = await held;
-        expect(made).toMatchObject({ status: 'succeeded', amountPence: 1500 });
-        expect(await olderReleaseBooks(request, made!)).toMatchObject({ recorded: true });
-        telling = request;
-        expect(await tell(first)).toEqual({ ok: true, outcome: 'already_refunded' });
-      } else {
-        // Ben presses Refund here first: it asks under that release's attempt, as that release would.
-        expect((await resolve('refund:asked', 'refunded')).status).toBe(200);
-        release();
-        const made = await olderSend();
-        expect(made).toMatchObject({ status: 'succeeded', amountPence: 1500 });
-        expect(await olderReleaseBooks(request, made!)).toMatchObject({ recorded: false });
       }
+      // Her first payment, told of late, is held on the job: that release would look up both now.
+      expect(await tell(first)).toMatchObject({ outcome: 'unallocated' });
+      expect(await olderReleaseLooksUp(jobId)).toEqual([second, first]);
+
+      // Ben presses Refund here meanwhile: the provider is asked nothing, not even a read, and the card
+      // stays open as that release left it, its attempt and reason kept.
+      const card = () =>
+        t.admin('select resolved_at, context, refund_claim from exceptions where id = $1', [cardId]);
+      const left = await card();
+      expect((await resolve('refund:asked', 'refunded')).status).toBe(502);
+      expect({ asked, checked, looked }).toEqual({ asked: [], checked: [], looked: [] });
+      expect(await card()).toEqual(left);
+      expect(await olderReleaseReads(cardId)).toEqual({ out: { amountPence: 1500 }, reason: 'goodwill' });
+
+      // That release's send goes on, and gives back from the booking payment alone, once.
+      release();
+      const made = await (held ?? refundOnce(t.db, seeded.first, payments, request, clock, TEST));
+      expect(made).toMatchObject({ status: 'succeeded', amountPence: 1500 });
+      expect(asked).toEqual([request]);
+      const drewOn = (paymentReference: string) =>
+        fake.refundDrewOn!({
+          businessId: seeded.first.businessId,
+          jobId,
+          paymentReference,
+          idempotencyKeys: [request.idempotencyKey],
+        });
+      expect({ booking: await drewOn(second), late: await drewOn(first) }).toEqual({
+        booking: [request.idempotencyKey],
+        late: [],
+      });
+      expect(await olderReleaseBooks(request, made!)).toMatchObject({ recorded: true });
+      // The provider's word reaches this release, which books nothing more and closes the card.
+      telling = request;
+      expect(await tell(first)).toEqual({ ok: true, outcome: 'already_refunded' });
 
       expect(asked).toEqual([request]);
       expect(await inside((scope) => refundedOnJob(scope, jobId))).toBe(1500);
@@ -1171,6 +1226,37 @@ describe('a refund while a release from before the refund claim still runs', () 
       expect(await closedAs(cardId)).toEqual({ resolution: 'refunded', reason: 'goodwill' });
     },
   );
+
+  // The first mate's call at that review: an attempt this release recorded names its payments, and a
+  // retry asks from exactly those, never from the payments the job holds now.
+  it("asks a retry of this release's attempt from exactly the payments its claim names, though another payment arrived since", async () => {
+    const { jobId, first, second } = await paidTwice({ tellFirst: false });
+    await askedFor(jobId, 1500);
+    const cardId = await idOf('refund:asked');
+    // A press recorded its attempt from the booking payment, the one the job held, and stopped there.
+    await inside((scope) =>
+      prepareRefundAttempt(scope, {
+        key: 'refund:asked',
+        id: cardId,
+        reason: 'customer_request',
+        by: TEST,
+        at: clock,
+        amountPence: 1500,
+        paymentReferences: [second],
+      }),
+    );
+    expect(await tell(first)).toMatchObject({ outcome: 'unallocated' });
+
+    expect((await resolve('refund:asked', 'refunded')).status).toBe(200);
+
+    expect(asked).toEqual([
+      expect.objectContaining({
+        idempotencyKey: `refund:${cardId}:0`,
+        amountPence: 1500,
+        paymentReferences: [second],
+      }),
+    ]);
+  });
 
   it("asks nothing when that release hears of this release's refund from the provider, and books it once", async () => {
     const { jobId, second, first } = await paidTwice();
@@ -1262,7 +1348,7 @@ describe('a refund while a release from before the refund claim still runs', () 
     expect(await closedAs(cardId)).toEqual({ resolution: null, reason: null });
   });
 
-  it("writes this release's attempt as the card's claim and in its context, and asks once", async () => {
+  it("writes this release's attempt as the card's claim, with its payments, and in its context, and asks once", async () => {
     const { jobId, first, second } = await paidTwice();
     await askedFor(jobId, 1500);
     const cardId = await idOf('refund:asked');
@@ -1282,6 +1368,9 @@ describe('a refund while a release from before the refund claim still runs', () 
       'select refund_claim as claim, context from exceptions where id = $1',
       [cardId],
     );
-    expect(card).toEqual({ claim: attempt, context: { amountPence: 1500, refundAttempt: attempt } });
+    expect(card).toEqual({
+      claim: { ...attempt, paymentReferences: [second, first] },
+      context: { amountPence: 1500, refundAttempt: attempt },
+    });
   });
 });

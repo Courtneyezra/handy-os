@@ -376,17 +376,26 @@ const minutes = z.number().int().min(0);
 const pence = z.number().int().min(0);
 const reasonWord = z.string().regex(EXCEPTION_REASON);
 /**
- * The refund last asked of the provider on a refund or complaint card, under its idempotency key.
- * `amountPence` is what it asked for, so a retry while its answer has not come asks for that again;
- * absent on one asked before it was kept. Written twice: as the card's claim, in its own
- * `refund_claim` column, and as `refundAttempt` in its context, which a release from before the claim
- * reads to see a refund out and the reason it was asked for, and writes when it asks for one
- * (docs/deploy.md, "Before the held payment refund release").
+ * The refund last asked of the provider on a refund or complaint card, under its idempotency key, as
+ * `refundAttempt` in the card's context. `amountPence` is what it asked for, so a retry while its answer
+ * has not come asks for that again; absent on one asked before it was kept. A release from before the
+ * refund claim reads it to see a refund out and the reason it was asked for, and writes it when it asks
+ * for one, strictly: a key it does not know fails its read of the card.
  */
-export const REFUND_CLAIM = z.strictObject({
+export const REFUND_ATTEMPT = z.strictObject({
   key: z.string(),
   reason: z.enum(REFUND_REASONS),
   amountPence: pence.optional(),
+});
+export type RefundAttempt = z.infer<typeof REFUND_ATTEMPT>;
+/**
+ * The card's claim on the same attempt, in its own `refund_claim` column, with the provider references
+ * of the payments it asks from, which every retry of it asks from again. Written with the context copy
+ * (docs/deploy.md, "Before the held payment refund release"). An attempt with no claim under its key
+ * was recorded by a release from before the claim, and names no payments to ask from.
+ */
+export const REFUND_CLAIM = REFUND_ATTEMPT.extend({
+  paymentReferences: z.array(z.string().min(1).max(255)),
 });
 export type RefundClaim = z.infer<typeof REFUND_CLAIM>;
 
@@ -460,11 +469,11 @@ export const EXCEPTION_CONTEXT = {
   complaint: z.strictObject({
     refundFailed: reasonWord.optional(),
     pendingPence: pence.optional(),
-    refundAttempt: REFUND_CLAIM.optional(),
+    refundAttempt: REFUND_ATTEMPT.optional(),
   }),
   refund: z.strictObject({
     amountPence: pence,
-    refundAttempt: REFUND_CLAIM.optional(),
+    refundAttempt: REFUND_ATTEMPT.optional(),
     refundFailed: reasonWord.optional(),
     pendingPence: pence.optional(),
     /**

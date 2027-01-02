@@ -42,8 +42,8 @@ import {
   raiseLateNoDay,
   raiseComplaint,
   openException,
-  prepareRefundAttempt,
   raiseNoBookableDates,
+  refundAttemptKey,
   setRefundLimit,
   transitionJobStage,
 } from '@handy-os/desk';
@@ -1112,30 +1112,34 @@ describe('Ben cancels a booked job before its work starts', () => {
 
   // Intent: HAO-453 review, a complaint's refund asked before attempts kept their amount, whose answer
   // never came, names no amount to check a press against: a press past Ben's limit is refused rather
-  // than sent under it or handed to the founder, and one within it asks after that same refund.
-  it('holds a complaint’s unanswered refund that kept no amount: past his limit it is refused, within it the same refund is asked after', async () => {
+  // than sent under it or handed to the founder. HAO-1848's review: such an attempt names no payments
+  // either, so a press within the limit asks nothing under it, and the card keeps it and its reason.
+  it('holds a complaint’s unanswered refund that kept no amount: past his limit it is refused, within it nothing is asked', async () => {
     const job = await booked();
     const part = 1_000;
     await inside((scope) => setRefundLimit(scope, { pence: part, by: TEST }));
     const subjectId = randomUUID();
     const key = exceptionKey.complaint(subjectId);
     await inside((scope) => raiseComplaint(scope, { jobId: job.jobId, subjectId, by: TEST }));
-    // The attempt as the desk recorded one before it kept the amount: its key and reason alone.
+    // The attempt as the desk recorded one before it kept the amount: its key and reason alone, in the
+    // card's context, with its event.
     const attempt = await inside(async (scope) => {
       const card = (await openException(scope, key))!;
-      const prepared = (await prepareRefundAttempt(scope, {
-        key,
-        id: card.id,
-        reason: 'complaint',
-        by: TEST,
-        at: clock,
-        amountPence: part,
-      }))!;
+      const recorded = await refundAttemptKey(scope, card.id);
       await scope.tx
         .update(schema.exceptions)
-        .set({ context: { ...card.context, refundAttempt: { key: prepared, reason: 'complaint' } } })
+        .set({ context: { ...card.context, refundAttempt: { key: recorded, reason: 'complaint' } } })
         .where(and(eq(schema.exceptions.businessId, scope.businessId), eq(schema.exceptions.id, card.id)));
-      return prepared;
+      await appendEvent(scope, {
+        type: 'exception.refund_requested',
+        actor: TEST,
+        subjectId: card.id,
+        payload: { attempt: recorded, refundReason: 'complaint' },
+        idempotencyKey: `exception.refund_requested:${recorded}`,
+        occurredAt: clock,
+        jobId: job.jobId,
+      });
+      return recorded;
     });
     const refundIt = (amountPence: number) =>
       app.request(`${API}${API_ROUTES.resolveException.path.replace(':exceptionId', key)}`, {
@@ -1150,10 +1154,16 @@ describe('Ben cancels a booked job before its work starts', () => {
     expect(await refundCards(job.jobId)).toEqual([]);
     expect(await openCards(job.jobId)).toEqual([{ kind: 'complaint', reason: 'complaint' }]);
 
-    expect((await refundIt(part)).status).toBe(200);
-    expect(asked).toEqual([expect.objectContaining({ idempotencyKey: attempt, amountPence: part })]);
-    expect(await clearing(job.jobId)).toEqual({ taken: job.paidPence, givenBack: part });
-    expect(await openCards(job.jobId)).toEqual([]);
+    const within = await refundIt(part);
+    expect([within.status, await within.json()]).toEqual([502, { error: 'refund_failed' }]);
+    expect(asked).toEqual([]);
+    expect(await clearing(job.jobId)).toEqual({ taken: job.paidPence, givenBack: 0 });
+    expect(await openCards(job.jobId)).toEqual([{ kind: 'complaint', reason: 'complaint' }]);
+    expect(
+      await t.admin(`select context->'refundAttempt' as attempt from exceptions where public_key = $1`, [
+        key,
+      ]),
+    ).toEqual([{ attempt: { key: attempt, reason: 'complaint' } }]);
   });
 
   // Intent: HAO-1774 part effect-keys, only the caller that claims a refund's key asks the provider. It

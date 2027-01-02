@@ -23,6 +23,7 @@ import {
   ESCALATION_URGENCY,
   EXCEPTION_CONTEXT,
   EXCEPTION_REASON,
+  REFUND_ATTEMPT,
   REFUND_CLAIM,
   REFUND_REASONS,
   ESCALATIONS,
@@ -42,6 +43,7 @@ import {
   type ExceptionResolution,
   type AnomalyCheck,
   type FailedPaymentStage,
+  type RefundAttempt,
   type RefundClaim,
   type RefundReason,
   type Escalation,
@@ -271,14 +273,20 @@ const toOpen = <K extends ExceptionKind>(row: {
 
 /**
  * The refund attempts recorded on a refund or complaint card, newest first: `refundAttempt` in its
- * context, which a release from before the claim reads and writes, then its claim. Both releases write
- * the context copy on every attempt and that release writes nothing else, so the claim is never the
- * newer; it is the one record on a card whose context holds none.
+ * context, which a release from before the claim reads and writes, then its claim, with the payments
+ * it asks from. Both releases write the context copy on every attempt and that release writes nothing
+ * else, so the claim is never the newer; it is the one record on a card whose context holds none.
  */
-const recordedAttempts = (row: { refundClaim: unknown; context: unknown }): RefundClaim[] =>
-  [(row.context as { refundAttempt?: unknown } | null)?.refundAttempt, row.refundClaim].flatMap((attempt) =>
-    attempt == null ? [] : [REFUND_CLAIM.parse(attempt)],
-  );
+const recordedAttempts = (row: {
+  refundClaim: unknown;
+  context: unknown;
+}): (RefundAttempt & Partial<Pick<RefundClaim, 'paymentReferences'>>)[] => {
+  const inContext = (row.context as { refundAttempt?: unknown } | null)?.refundAttempt;
+  return [
+    ...(inContext == null ? [] : [REFUND_ATTEMPT.parse(inContext)]),
+    ...(row.refundClaim == null ? [] : [REFUND_CLAIM.parse(row.refundClaim)]),
+  ];
+};
 
 /**
  * Raise an exception. An open row with the same key is returned as it stands: a retried command
@@ -782,28 +790,33 @@ export async function refundOutstandingOnJob(
 /**
  * The refund out with the provider on this card whose outcome is not known: one it may still confirm,
  * or one asked for whose answer was never recorded (an attempt key moves on only once the provider
- * refused it). A retry asks after that same refund, for `amountPence`; that is undefined only for a
- * complaint's attempt asked before attempts kept their amount, which nobody can now check. Null when
- * none is out.
+ * refused it). A retry asks after that same refund, for `amountPence`, from `paymentReferences`, the
+ * payments its claim names. `amountPence` is undefined only for a complaint's attempt asked before
+ * attempts kept their amount, which nobody can now check; `paymentReferences` is null for an attempt a
+ * release from before the claim recorded, which names none. Null when none is out.
  */
 export async function refundOut(
   scope: BusinessScope,
   card: OpenException<'complaint' | 'refund'>,
-): Promise<{ amountPence: number | undefined } | null> {
-  const { pendingPence } = card.context;
-  if (pendingPence !== undefined) return { amountPence: pendingPence };
+): Promise<{ amountPence: number | undefined; paymentReferences: string[] | null } | null> {
   const [row] = await scope.tx
     .select({ refundClaim: exceptions.refundClaim })
     .from(exceptions)
     .where(and(eq(exceptions.businessId, scope.businessId), eq(exceptions.id, card.id)));
   const current = await refundAttemptKey(scope, card.id);
-  const attempt = recordedAttempts({ refundClaim: row?.refundClaim, context: card.context }).find(
+  const attempts = recordedAttempts({ refundClaim: row?.refundClaim, context: card.context }).filter(
     (recorded) => recorded.key === current,
   );
+  const paymentReferences =
+    attempts.find((recorded) => recorded.paymentReferences)?.paymentReferences ?? null;
+  const { pendingPence } = card.context;
+  if (pendingPence !== undefined) return { amountPence: pendingPence, paymentReferences };
+  const [attempt] = attempts;
   if (!attempt) return null;
   // A refund card's own amount was what any attempt on it asked, until attempts kept theirs.
   return {
     amountPence: attempt.amountPence ?? (card.kind === 'refund' ? card.context.amountPence : undefined),
+    paymentReferences,
   };
 }
 
@@ -825,13 +838,12 @@ export async function lockedRefundCard(
 
 /**
  * Record the refund about to be asked of the provider on this card (`id`), under its attempt key, with
- * the amount it asks for and the payments it may be given back from (`paymentReferences`): as the
- * card's claim and as `refundAttempt` in its context, where a release from before the claim sees a
- * refund out and its reason. An attempt either release recorded under the current key is asked again
- * as it stands, writing nothing: both key an attempt alike, so the provider makes one refund however
- * many ask under it. A new attempt on a refund card may carry a new amount: a guarantee refund gives
- * back what is left when it is tried. A retry of the same attempt keeps its amount and its payments, as
- * the provider's key does (`refundAttemptReferences`). Null once that card is closed.
+ * the amount it asks for: as the card's claim, with the payments it may be given back from
+ * (`paymentReferences`), and as `refundAttempt` in its context, where a release from before the claim
+ * sees a refund out and its reason. An attempt either release recorded under the current key is left
+ * as it stands, writing nothing, and its key answered: a retry keeps that attempt's amount and its
+ * payments (`refundOut`). A new attempt on a refund card may carry a new amount: a guarantee refund
+ * gives back what is left when it is tried. Null once that card is closed.
  */
 export async function prepareRefundAttempt(
   scope: BusinessScope,
@@ -842,7 +854,7 @@ export async function prepareRefundAttempt(
     by: Actor;
     at: Date;
     amountPence: number;
-    paymentReferences?: string[];
+    paymentReferences: string[];
   },
 ): Promise<string | null> {
   await scope.tx
@@ -857,57 +869,28 @@ export async function prepareRefundAttempt(
   const attempt = await refundAttemptKey(scope, open.id);
   if (recordedAttempts(open).some((recorded) => recorded.key === attempt)) return attempt;
   const context = (toOpen(open) as OpenException<'complaint' | 'refund'>).context;
-  const claim: RefundClaim = { key: attempt, reason: input.reason, amountPence: input.amountPence };
+  const refundAttempt: RefundAttempt = { key: attempt, reason: input.reason, amountPence: input.amountPence };
   await scope.tx
     .update(exceptions)
     .set({
       context: {
         ...context,
         ...(open.kind === 'refund' ? { amountPence: input.amountPence } : {}),
-        refundAttempt: claim,
+        refundAttempt,
       },
-      refundClaim: claim,
+      refundClaim: { ...refundAttempt, paymentReferences: input.paymentReferences },
     })
     .where(and(eq(exceptions.businessId, scope.businessId), eq(exceptions.id, open.id)));
   await appendEvent(scope, {
     type: 'exception.refund_requested',
     actor: input.by,
     subjectId: open.id,
-    payload: {
-      attempt,
-      refundReason: input.reason,
-      ...(input.paymentReferences ? { paymentReferences: input.paymentReferences } : {}),
-    },
+    payload: { attempt, refundReason: input.reason },
     idempotencyKey: `exception.refund_requested:${attempt}`,
     occurredAt: input.at,
     ...(open.jobId ? { jobId: open.jobId } : {}),
   });
   return attempt;
-}
-
-/**
- * The payments a refund attempt was recorded as asked from, by their provider references, so a retry of
- * an attempt never sent asks from the same payments. Not what the provider gave back from: a release
- * from before they were kept asked from every payment the job held, so the provider is read on every
- * paid payment of the job before a first send and on every lookup, and whether a refund spent a held
- * payment is the provider's answer (`askRefundDraws`). Null for an attempt recorded before they were
- * kept, or one never recorded.
- */
-export async function refundAttemptReferences(
-  scope: BusinessScope,
-  attempt: string,
-): Promise<string[] | null> {
-  const [requested] = await scope.tx
-    .select({ payload: events.payload })
-    .from(events)
-    .where(
-      and(
-        eq(events.businessId, scope.businessId),
-        eq(events.type, 'exception.refund_requested'),
-        eq(events.idempotencyKey, `exception.refund_requested:${attempt}`),
-      ),
-    );
-  return (requested?.payload as { paymentReferences?: string[] } | undefined)?.paymentReferences ?? null;
 }
 
 /**
