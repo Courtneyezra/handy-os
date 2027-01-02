@@ -255,5 +255,5 @@ New people, places and kinds of work.
 - Multi-trade projects as staged jobs with staged payments, after the landlord service.
 - Other firms running on Handy OS, once Handy Services runs itself.
 - The growth skill: website pages and dated offers drafted for the founder's yes.
-- Revision 15 cases that no milestone yet names: A49, M02, D33, C42 and S01. A49 is also cited in the urgent report's goal (HAO-1784), so its place is settled when that goal is.
+- Revision 15 cases that no milestone yet names: A49, M02, D33 and S01. A49 is also cited in the urgent report's goal (HAO-1784), so its place is settled when that goal is.
 - Revision 16 and 17 survive only as two mock-up tags. Their prescribed delivery processes are retired.
