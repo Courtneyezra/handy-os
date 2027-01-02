@@ -29,6 +29,11 @@ const TOP_UP: Variant = {
   name: 'lone_top_up',
   settings: { 'allocation.strategy': 'full_days', 'routing.lone_visit_charge': true },
 };
+/** The charge off under the same packer, so the same month is played with only the charge different. */
+const CHARGE_OFF: Variant = {
+  name: 'lone_charge_off',
+  settings: { 'allocation.strategy': 'full_days', 'routing.lone_visit_charge': false },
+};
 const play = (input: Partial<ScenarioInput>, variant: Variant = BASELINE) =>
   bench.play(
     Scenario.parse({
@@ -124,12 +129,13 @@ const longer = {
 
 it('pays the lead the floor on a Let us pick visit taken from the Feed, and nothing extra with the switch off', async () => {
   const on = await play({ events: { feedTap: 1 }, jobs: [longer] }, TOP_UP);
-  const off = await play({ events: { feedTap: 1 }, jobs: [longer] }, BASELINE);
+  const off = await play({ events: { feedTap: 1 }, jobs: [longer] }, CHARGE_OFF);
   expect(on.outcome.problems).toEqual([]);
   const agreed = on.outcome.readouts[0]!.agreed!;
   expect(agreed.totalPence).toBe(DEFAULT_LONE_VISIT_FLOOR_PENCE);
   expect(agreed.topUpPence).toBe(DEFAULT_LONE_VISIT_FLOOR_PENCE - agreed.labourPence - agreed.giftPence);
   expect(on.scores.loneTopUpsPounds).toBe(agreed.topUpPence / 100);
+  expect(agreed.topUpRefused).toBe(false);
   expect(off.outcome.readouts[0]!.agreed!.topUpPence).toBe(0);
   expect(off.scores.loneTopUpsPounds).toBe(0);
   expect(off.outcome.readouts[0]!.agreed!.labourPence).toBe(agreed.labourPence);
@@ -156,7 +162,10 @@ it('pays the handyman Ben moves a Let us pick visit to the floor, and reads the 
   expect(result.outcome.problems).toEqual([]);
   expect(result.scores.benMoves).toBe(1);
   const agreed = result.outcome.readouts[0]!.agreed!;
+  // Bea tapped it first; the desk moved it away from her, so the visit really passed to Ash.
+  expect(result.outcome.visits.map((visit) => visit.handyman)).toEqual(['Ash']);
   expect(agreed.totalPence).toBe(DEFAULT_LONE_VISIT_FLOOR_PENCE);
+  expect(result.scores.loneTopUpsPounds).toBe(agreed.topUpPence / 100);
   expect(result.outcome.visits.map((visit) => visit.payPence)).toEqual([DEFAULT_LONE_VISIT_FLOOR_PENCE]);
 }, 240_000);
 
@@ -164,5 +173,6 @@ it('tops nothing up on a job its price cannot carry', async () => {
   const result = await play({ events: { feedTap: 1 }, jobs: [{ ...job, books: 'let_us_pick' }] }, TOP_UP);
   const agreed = result.outcome.readouts[0]!.agreed!;
   expect(agreed.topUpPence).toBe(0);
+  expect(agreed.topUpRefused).toBe(true);
   expect(agreed.totalPence).toBe(agreed.labourPence + agreed.routeBandPence + agreed.giftPence);
 }, 240_000);

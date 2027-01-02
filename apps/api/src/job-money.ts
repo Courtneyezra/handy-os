@@ -22,6 +22,7 @@ import {
 } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { can, PermissionDeniedError, type Principal } from '@handy-os/identity';
+import { recheckLonePay } from '@handy-os/orchestration';
 import {
   addDays,
   cisReturnFor,
@@ -542,6 +543,9 @@ const JOB_BLOCKERS = ['job_not_done', 'balance_unpaid', 'completion_not_validate
 export async function signOffFromDesk(scope: BusinessScope, principal: Principal, jobId: string, now: Date) {
   if (!can(principal, 'approvals.decide'))
     throw new PermissionDeniedError(principal.partyId, 'approvals.decide');
+  // A top-up still waiting in the queue is settled first, under the job's lock, so the payout below pays the
+  // floor whichever of sign-off and the worker gets there first.
+  await recheckLonePay(scope, { jobId, by: partyActor(principal.partyId), now });
   let f = await facts(scope, jobId, now, true);
   if (!f.payout) {
     // A lead with no row yet, or one an older build left behind a change it accepted, is brought up to date

@@ -678,7 +678,12 @@ export function faceOf(item: ExceptionItem, data: CardData, happened: ReactNode)
     case 'anomaly':
       return {
         ...base,
-        decision: item.payoutId ? 'Should this payout stand?' : 'Check this job’s money',
+        decision:
+          item.check === 'lone_top_up_refused'
+            ? 'The pay stays as agreed'
+            : item.payoutId
+              ? 'Should this payout stand?'
+              : 'Check this job’s money',
         // An unproven band has nothing to compare it with: its one figure is the premium taken from the quote.
         facts:
           item.check === 'agreed_band_unproven'

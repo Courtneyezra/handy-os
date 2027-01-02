@@ -7,7 +7,7 @@
  */
 import { schema, type BusinessScope } from '@handy-os/db';
 import { liveAgreedPayOf, loadPaidCheckout } from '@handy-os/money';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 
 export interface SettledReadout {
   checkoutId: string;
@@ -26,6 +26,8 @@ export interface AgreedReadout {
   giftPence: number;
   /** Handy's top-up of a lone Let us pick visit, as live agreed pay reads it (zero with the charge off). */
   topUpPence: number;
+  /** Ben has an open lone_top_up_refused card for the job: the price could not carry the floor. */
+  topUpRefused: boolean;
   totalPence: number;
   handymanPartyId: string;
 }
@@ -42,12 +44,27 @@ export async function moneyReadout(scope: BusinessScope, jobId: string): Promise
   const paid = await loadPaidCheckout(scope, jobId);
   const settled = paid ? await settledOf(scope, paid) : null;
   const live = await liveAgreedPayOf(scope, jobId);
+  const [refusal] = live
+    ? await scope.tx
+        .select({ id: schema.exceptions.id })
+        .from(schema.exceptions)
+        .where(
+          and(
+            eq(schema.exceptions.businessId, scope.businessId),
+            eq(schema.exceptions.jobId, jobId),
+            eq(schema.exceptions.kind, 'anomaly'),
+            eq(schema.exceptions.reason, 'lone_top_up_refused'),
+            isNull(schema.exceptions.resolvedAt),
+          ),
+        )
+    : [];
   const agreed = live
     ? {
         labourPence: live.labourPence,
         routeBandPence: live.routeBandPence,
         giftPence: live.giftPence,
         topUpPence: live.topUpPence,
+        topUpRefused: refusal !== undefined,
         totalPence: live.totalPence,
         handymanPartyId: live.contractorPartyId,
       }

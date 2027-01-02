@@ -906,8 +906,13 @@ const holdsCompletion = (scope: BusinessScope, jobIds: readonly string[]) =>
         sql`${exceptions.context}->'recovery' is null and ${exceptions.context}->'turnId' is null`,
       )!,
     ),
-    // The unproven route band is Ben's to check, not the job's to wait for.
-    not(and(eq(exceptions.kind, 'anomaly'), eq(exceptions.reason, 'agreed_band_unproven'))!),
+    // The unproven route band and a refused top-up are Ben's to read, not the job's to wait for: the pay stands as agreed.
+    not(
+      and(
+        eq(exceptions.kind, 'anomaly'),
+        inArray(exceptions.reason, ['agreed_band_unproven', 'lone_top_up_refused']),
+      )!,
+    ),
     not(
       and(
         eq(exceptions.kind, 'message_unsent'),

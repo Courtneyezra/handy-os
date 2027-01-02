@@ -777,11 +777,16 @@ the `lone_pay.recheck` that `appendBookingEvent` (`packages/scheduling`) queued 
 change a handyman's day. It grants the live lead's assignment the floor (`routing.lone_visit_floor_pence`) when the
 sale was Let us pick, read from the settled checkout's own sold claim (a later claim that books the day is a copy
 without it), the lead holds a confirmed one-day booking, and he has no other confirmed booking that day. The grant is
-`agreed_pay.floor_pence`, written through `agreePay`; his top-up is the floor less the labour and gift of the work
+`agreed_pay.floor_pence`, written through `agreePay` (stored even when the work already pays it, so scope taken off
+later is topped up); the desk's own placement leaves the sold claim's terms as they were, so the sale still reads as
+Let us pick. His top-up is the floor less the labour and gift of the work
 that row pays (`topUpOf`, money), so extra work shrinks it. A grant is never withdrawn for the assignment when another
 job joins the day, and a new lead after a move is checked afresh. Before a grant the contribution check costs the top-up
 on the work `workOutAgreement` selects (money's export, the same selection `agreePay` pays) with
-`customerContribution`'s `topUpPence`, `settledRoutePayPence` and `contractorPartyId`. A refusal follows the captain's
+`customerContribution`'s `topUpPence`, `settledRoutePayPence`, `settledLabourPence` and `contractorPartyId`, over the
+invoice's current lines without its fees. Desk sign-off runs the recheck first, under the job's lock, so the payout
+pays the floor whichever of sign-off and the worker gets there first. A refusal follows the captain's
 answer on small jobs (`price_in`): Handy never tops up at a loss, so the pay stays as agreed and Ben gets a
-`lone_top_up_refused` card. The customer's price is never touched. Proved by `src/lone-pay.test.ts`,
+`lone_top_up_refused` card that holds neither completion nor the invoice and clears when a later recheck grants the
+floor. The customer's price is never touched. Proved by `src/lone-pay.test.ts`,
 `apps/api/src/agreed-pay.test.ts` and the bench's `money-cases.test.ts`.

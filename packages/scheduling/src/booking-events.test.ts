@@ -16,7 +16,7 @@ import {
 import { assignRole } from '@handy-os/identity';
 import { setLoneVisitSetting } from '@handy-os/quoting';
 import { setStandingDay } from './availability';
-import { confirmBooking, holdSlot, releaseHold } from './bookings';
+import { confirmBooking, holdSlot, placeBooking, releaseHold, transferBooking } from './bookings';
 
 let t: TestDatabase;
 let seeded: SeededBusinesses;
@@ -47,9 +47,8 @@ const charge = () =>
     await setLoneVisitSetting(scope, 'routing.lone_visit_charge', true, TEST);
   });
 
-async function heldBooking() {
+async function handymanOfTest() {
   const handyman = randomUUID();
-  const jobId = randomUUID();
   await inFirst(async (scope) => {
     await scope.tx.insert(schema.parties).values({
       id: handyman,
@@ -72,6 +71,14 @@ async function heldBooking() {
         { partyId: handyman, dayOfWeek, startTime: '09:00', endTime: '18:00', isActive: true, by: TEST },
         NOW,
       );
+  });
+  return handyman;
+}
+
+async function heldBooking() {
+  const handyman = await handymanOfTest();
+  const jobId = randomUUID();
+  await inFirst(async (scope) => {
     await scope.tx.insert(schema.jobs).values({
       id: jobId,
       businessId: scope.businessId,
@@ -95,7 +102,7 @@ async function heldBooking() {
       NOW,
     ),
   );
-  return { jobId, bookingId: held.bookingId };
+  return { jobId, bookingId: held.bookingId, handyman };
 }
 
 it('queues one recheck of the job for a confirmation, however often the confirmation is said', async () => {
@@ -125,4 +132,33 @@ it('queues nothing while the charge is off, and still books the day', async () =
     booked: true,
   });
   expect(await rechecks()).toEqual([]);
+});
+
+it('queues a recheck when a confirmed booking passes to another handyman', async () => {
+  await charge();
+  const { jobId, bookingId } = await heldBooking();
+  await inFirst((scope) => confirmBooking(scope, { bookingId, by: TEST }, NOW));
+  const other = await handymanOfTest();
+  await inFirst((scope) => transferBooking(scope, { bookingId, toContractorPartyId: other, by: TEST }, NOW));
+  expect((await rechecks()).map((row) => row.dedupe_key)).toEqual([
+    `lone_pay.recheck:booking.confirmed:${bookingId}`,
+    `lone_pay.recheck:booking.handyman_changed:${bookingId}:0`,
+  ]);
+  expect((await rechecks()).every((row) => row.payload.jobId === jobId)).toBe(true);
+});
+
+it('queues a recheck when a confirmed booking moves to another day', async () => {
+  await charge();
+  const { jobId, bookingId, handyman } = await heldBooking();
+  await inFirst((scope) => confirmBooking(scope, { bookingId, by: TEST }, NOW));
+  await inFirst((scope) =>
+    placeBooking(
+      scope,
+      { jobId, contractorPartyId: handyman, day: '2026-10-08', slot: 'am', minutes: 240, by: TEST },
+      NOW,
+    ),
+  );
+  expect((await rechecks()).map((row) => row.dedupe_key)).toContain(
+    `lone_pay.recheck:booking.moved:${bookingId}:placed:${NOW.toISOString()}`,
+  );
 });

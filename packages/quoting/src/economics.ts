@@ -154,6 +154,8 @@ export interface EconomicsChoice {
   paymentOption: PaymentOption;
   routePayPence?: number;
   extraPayPence?: number;
+  /** The labour pay a handyman agreed, own prices and time included: it replaces the rate worked from `costLines`. */
+  labourPayPence?: number;
 }
 export class QuoteEconomicsError extends Error {
   constructor(
@@ -364,11 +366,12 @@ export function contributionBasis(context: EconomicsContext, choice: EconomicsCh
     ...context.assumptions,
   });
   const agreedContractorPayPence =
-    (context.payRateCard
-      ? payAtRateCard(choice.costLines, context.payRateCard)
-      : context.payTiers
-        ? payAtTiers(choice.costLines, context.payTiers)
-        : handymanPayOf(choice.costLines, context.sharePercent)) +
+    (choice.labourPayPence ??
+      (context.payRateCard
+        ? payAtRateCard(choice.costLines, context.payRateCard)
+        : context.payTiers
+          ? payAtTiers(choice.costLines, context.payTiers)
+          : handymanPayOf(choice.costLines, context.sharePercent))) +
     (context.committedRoutePayPence ?? 0) +
     (context.committedGiftPayPence ?? 0) +
     (choice.routePayPence ?? 0) +
@@ -685,6 +688,8 @@ export async function customerContribution(
     topUpPence?: number;
     /** The route pay already agreed with the handyman, net of VAT: it replaces the version's own record, which a later date choice can rewrite. */
     settledRoutePayPence?: number;
+    /** The labour pay already agreed with the handyman: it replaces the pay worked out from the version's lines. */
+    settledLabourPence?: number;
     /** Cost the visit as this handyman's, over the one the version was priced for: whose day was confirmed, with his own tax position. */
     contractorPartyId?: string;
     commitment?: EconomicsCommitment | null;
@@ -747,6 +752,7 @@ export async function customerContribution(
       chargedLines,
       terms,
       paymentOption: choice.paymentOption,
+      ...(choice.settledLabourPence !== undefined ? { labourPayPence: choice.settledLabourPence } : {}),
       routePayPence:
         choice.settledRoutePayPence !== undefined
           ? choice.settledRoutePayPence

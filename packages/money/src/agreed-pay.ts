@@ -530,7 +530,7 @@ export interface AgreedPayWritten {
  * held a job before the record existed or whose job an older build changed. It works from the
  * job's approved version, or from the version, gift and route band of the checkout that settled. Null
  * when the job has no approved version yet; his row is then written when one is. A repeat that works
- * out the same version, labour, route band and gift as his newest row writes nothing; a changed figure
+ * out the same version, labour, route band, gift and floor as his newest row writes nothing; a changed figure
  * (checkout, an option, a gift) writes the next revision, so the history keeps each.
  */
 export async function agreePay(
@@ -584,7 +584,7 @@ export async function agreePay(
   const before = await newestRow(scope, input.assignmentId);
   const floorPence = input.floorPence ?? before?.floorPence ?? 0;
   // The same version can work out differently once checkout or a payable extra changes it: only a row that
-  // already says the same three figures is a repeat.
+  // already says the same figures (and the same floor) is a repeat.
   if (
     before?.quoteVersionId === version.id &&
     before.labourPence === pay.labourPence &&

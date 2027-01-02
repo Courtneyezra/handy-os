@@ -27,7 +27,10 @@ import { overrideInstantPrice, setLoneVisitSetting } from '@handy-os/quoting';
 import { draftTestQuote } from '@handy-os/quoting/testing';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { holdingExceptions, raisePaidWithoutDate } from '@handy-os/desk';
 import { recheckLonePay } from './lone-pay';
+import { paidDayPicker, pickPaidDay } from './paid-day';
+import { placeVisit } from './operator-placement';
 import {
   attachClaimCheckout,
   bookUnpickedFlexible,
@@ -176,6 +179,13 @@ async function paidLetsPick(deskLead?: string, flexible = true, pricePence = 30_
     await t.db.select().from(schema.jobClaims).where(eq(schema.jobClaims.jobId, jobId))
   ).filter((row) => row.status === 'open' || row.status === 'awaiting_payment' || row.flexThrough);
   return { jobId, claim: claim! };
+}
+
+/** A paid job is accepted: payment moves the stage, which this fixture's direct checkout settle does not. */
+async function markAccepted(jobId: string) {
+  await t.admin('set session_replication_role = replica');
+  await t.admin("update jobs set stage = 'accepted' where id = $1", [jobId]);
+  await t.admin('set session_replication_role = origin');
 }
 
 const bookAtDeadline = async (claim: { id: string; day: string }) => {
@@ -345,6 +355,73 @@ describe('a granted visit', () => {
   });
 });
 
+// HAO-1908 acceptance 2: a paid sale with no date, its lead already assigned, booked by the customer on the
+// paid-day route. The day she picks goes on a copy of the sold claim, so the sale still reads as Let us pick.
+describe('a paid Let us pick sale the customer dates on the paid-day route', () => {
+  it('pays the lead the floor, on a dated claim that is not the sold one', async () => {
+    await switchOn();
+    const { jobId, claim } = await paidLetsPick();
+    await markAccepted(jobId);
+    await t.admin('set session_replication_role = replica');
+    await t.admin("update job_claims set status = 'cancelled', closed_at = now() where id = $1", [claim.id]);
+    await t.admin('set session_replication_role = origin');
+    await inBusiness(async (scope) => {
+      await raisePaidWithoutDate(scope, { jobId, by: BY, at: NOW });
+      await assignLead(scope, { jobId, contractorPartyId: people.ann, by: BY }, NOW);
+    });
+    await drain();
+    const offered = await inBusiness((scope) => paidDayPicker(scope, jobId, NOW));
+    const first = offered!.dates.find((date) => date.slots.includes('am'))!;
+    await inBusiness((scope) => pickPaidDay(scope, { jobId, day: first.day, slot: 'am', by: BY }, NOW));
+    const claims = await t.admin<{ id: string; flex_through: string | null }>(
+      'select id, flex_through from job_claims where job_id = $1 order by created_at',
+      [jobId],
+    );
+    expect(claims.filter((row) => row.flex_through !== null).map((row) => row.id)).toEqual([claim.id]);
+    expect(claims.length).toBeGreaterThan(1);
+    expect(await drain()).toContain('granted');
+    expect((await live(jobId))!.totalPence).toBe(FLOOR);
+  });
+});
+
+// The desk placing the visit itself must leave the sale as it was sold, which the recheck reads.
+describe('a paid Let us pick visit the desk places', () => {
+  it('keeps the sold claim and pays the lead it places the floor', async () => {
+    await switchOn();
+    const { jobId, claim } = await paidLetsPick();
+    await markAccepted(jobId);
+    await inBusiness((scope) =>
+      placeVisit(
+        scope,
+        { jobId, contractorPartyId: people.bea, day: '2026-11-16', by: BY, tellCustomer: false },
+        NOW,
+      ),
+    );
+    const [sold] = await t.admin<{ flex_through: string | null }>(
+      'select flex_through from job_claims where id = $1',
+      [claim.id],
+    );
+    expect(sold!.flex_through).not.toBeNull();
+    expect(await drain()).toContain('granted');
+    const row = (await live(jobId))!;
+    expect(row.contractorPartyId).toBe(people.bea);
+    expect(row.totalPence).toBe(FLOOR);
+  });
+});
+
+// A floor the work already pays is stored all the same: nothing is topped up today, and no margin is checked.
+describe('a floor the work already pays', () => {
+  it('is stored with no top-up, so scope taken off later is topped up', async () => {
+    await switchOn(true, 1_000);
+    const { jobId, claim } = await paidLetsPick();
+    await bookAtDeadline(claim);
+    expect((await drain()).filter((outcome) => outcome !== 'kept')).toEqual(['granted']);
+    const row = (await live(jobId))!;
+    expect(row.floorPence).toBe(1_000);
+    expect(row.topUpPence).toBe(0);
+  });
+});
+
 // HAO-1908 acceptance 7: a refusal follows the captain's small_lets_pick answer (price_in) and is never silent.
 describe('a floor the price cannot carry', () => {
   it('leaves the pay as agreed and shows Ben a lone_top_up_refused card', async () => {
@@ -362,6 +439,22 @@ describe('a floor the price cannot carry', () => {
     expect(cards).toEqual([
       { reason: 'lone_top_up_refused', context: expect.objectContaining({ expectedPence: 50_000 }) },
     ]);
+    // The pay stands as agreed: the card is Ben's to read and holds neither completion nor the invoice.
+    expect(await inBusiness((scope) => holdingExceptions(scope, jobId))).toBe(0);
+  });
+
+  it('clears its card when a later recheck grants the floor', async () => {
+    await switchOn(true, 50_000);
+    const { jobId, claim } = await paidLetsPick();
+    await bookAtDeadline(claim);
+    await drain();
+    await switchOn(true, FLOOR);
+    expect(await inBusiness((scope) => recheckLonePay(scope, { jobId, now: NOW }))).toBe('granted');
+    const open = await t.admin(
+      "select 1 from exceptions where job_id = $1 and kind = 'anomaly' and resolved_at is null",
+      [jobId],
+    );
+    expect(open).toEqual([]);
   });
 });
 

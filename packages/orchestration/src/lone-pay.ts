@@ -13,9 +13,9 @@
  * the captain's answer on small jobs (price_in): Handy never tops up at a loss, so the pay stays as agreed and
  * Ben is shown a `lone_top_up_refused` card. Proved by `lone-pay.test.ts`.
  */
-import { systemActor, type Actor } from '@handy-os/contracts';
+import { exceptionKey, systemActor, type Actor } from '@handy-os/contracts';
 import { schema, uuidOfKey, type BusinessScope } from '@handy-os/db';
-import { raiseAnomaly } from '@handy-os/desk';
+import { raiseAnomaly, resolveException } from '@handy-os/desk';
 import { agreePay, liveAgreedPayOf, loadPaidCheckout, topUpOf, workOutAgreement } from '@handy-os/money';
 import { customerContribution, QuoteEconomicsError, readLoneVisitSettings } from '@handy-os/quoting';
 import { loadJobBooking } from '@handy-os/scheduling';
@@ -25,7 +25,7 @@ import { lockJob } from './job-progress';
 export const LONE_PAY = systemActor('lone_pay');
 
 export type LonePayOutcome =
-  'off' | 'no_lead' | 'kept' | 'not_lets_pick' | 'not_alone' | 'nothing_to_top_up' | 'refused' | 'granted';
+  'off' | 'no_lead' | 'kept' | 'not_lets_pick' | 'not_alone' | 'refused' | 'granted';
 
 export async function recheckLonePay(
   scope: BusinessScope,
@@ -33,6 +33,7 @@ export async function recheckLonePay(
 ): Promise<LonePayOutcome> {
   const lone = await readLoneVisitSettings(scope);
   if (!lone.charge) return 'off';
+  const by = input.by ?? LONE_PAY;
   await lockJob(scope, input.jobId);
   const row = await liveAgreedPayOf(scope, input.jobId);
   if (!row) return 'no_lead';
@@ -47,41 +48,46 @@ export async function recheckLonePay(
     booking.days.length !== 1 ||
     booking.contractorPartyId !== row.contractorPartyId ||
     (await sharesDay(scope, input.jobId, booking.contractorPartyId, booking.days[0]!))
-  )
+  ) {
+    await clearRefusal(scope, input.jobId, by, input.now);
     return 'not_alone';
+  }
 
   // The work agreed pay pays: the same selection `agreePay` works out below.
   const agreement = await workOutAgreement(scope, { jobId: input.jobId, checkoutId: paid.id });
   if (!agreement) return 'no_lead';
   const topUpPence = topUpOf(lone.floorPence, agreement.pay);
-  if (topUpPence <= 0) return 'nothing_to_top_up';
-  const by = input.by ?? LONE_PAY;
-  try {
-    await customerContribution(
-      scope,
-      agreement.version,
-      agreement.version.lines.filter((line) => line.status !== 'declined').map((line) => line.lineKey),
-      paid.lines,
-      {
-        paymentOption: paid.paymentOption,
-        gift: paid.welcomeGift ?? null,
-        topUpPence,
-        contractorPartyId: row.contractorPartyId,
-        settledRoutePayPence: agreement.pay.routeBandPence,
-        strict: true,
-      },
-    );
-  } catch (error) {
-    if (!(error instanceof QuoteEconomicsError)) throw error;
-    await raiseAnomaly(scope, {
-      jobId: input.jobId,
-      check: 'lone_top_up_refused',
-      expectedPence: lone.floorPence,
-      actualPence: row.totalPence,
-      by,
-      at: input.now,
-    });
-    return 'refused';
+  // A floor the work already pays is stored all the same, so smaller scope accepted later is topped up; it
+  // costs nothing today, so no margin is checked for it.
+  if (topUpPence > 0) {
+    try {
+      await customerContribution(
+        scope,
+        agreement.version,
+        agreement.version.lines.filter((line) => line.status !== 'declined').map((line) => line.lineKey),
+        await chargedLinesOf(scope, paid),
+        {
+          paymentOption: paid.paymentOption,
+          gift: paid.welcomeGift ?? null,
+          topUpPence,
+          contractorPartyId: row.contractorPartyId,
+          settledRoutePayPence: agreement.pay.routeBandPence,
+          settledLabourPence: agreement.pay.labourPence,
+          strict: true,
+        },
+      );
+    } catch (error) {
+      if (!(error instanceof QuoteEconomicsError)) throw error;
+      await raiseAnomaly(scope, {
+        jobId: input.jobId,
+        check: 'lone_top_up_refused',
+        expectedPence: lone.floorPence,
+        actualPence: row.totalPence,
+        by,
+        at: input.now,
+      });
+      return 'refused';
+    }
   }
   await agreePay(scope, {
     assignmentId: row.assignmentId,
@@ -95,7 +101,33 @@ export async function recheckLonePay(
     // Its own cause: the checkout's acceptance notice must not count the top-up as part of its change.
     causeId: uuidOfKey(`lone_pay:${row.assignmentId}`),
   });
+  await clearRefusal(scope, input.jobId, by, input.now);
   return 'granted';
+}
+
+/** A refusal card Ben has not read is obsolete once a recheck grants the floor or finds the visit no longer alone. */
+const clearRefusal = (scope: BusinessScope, jobId: string, by: Actor, at: Date) =>
+  resolveException(scope, {
+    key: exceptionKey.anomaly('lone_top_up_refused', jobId),
+    resolution: 'cleared',
+    by,
+    at,
+  });
+
+/**
+ * What the customer is charged for the work now: the checkout's invoice lines without its fees, which the
+ * contribution check adds back itself. Work accepted after paying is on the invoice, not on the checkout.
+ */
+async function chargedLinesOf(
+  scope: BusinessScope,
+  paid: NonNullable<Awaited<ReturnType<typeof loadPaidCheckout>>>,
+) {
+  if (!paid.invoiceId) return paid.lines;
+  const [invoice] = await scope.tx
+    .select({ lines: schema.invoices.lines })
+    .from(schema.invoices)
+    .where(and(eq(schema.invoices.businessId, scope.businessId), eq(schema.invoices.id, paid.invoiceId)));
+  return invoice ? invoice.lines.filter((line) => line.kind !== 'fee') : paid.lines;
 }
 
 /** The checkout's own sold claim was a flexible one: a later claim that books a day is a copy without it. */

@@ -312,7 +312,7 @@ export type PayoutReversalReason = (typeof PAYOUT_REVERSAL_REASONS)[number];
  *   agreed_band_unproven     a paid checkout's route band is not on the record (it was opened before each kept
  *                            its own), so his pay was agreed on the band the quote holds now: Ben checks it; it holds neither completion nor the invoice
  *   lone_top_up_refused      a Let us pick visit stands alone on its day but the price does not cover topping the handyman's
- *                            pay up to the floor: his pay stays as agreed and Ben decides whether Handy pays the difference
+ *                            pay up to the floor: his pay stays as agreed, nothing is held, and Ben reads the card
  */
 export const ANOMALY_CHECKS = [
   'refund_after_payout',

@@ -62,6 +62,24 @@ const ONE_BOOKING_EVENT = {
     'A booking confirmed, moved, handyman_changed or released event is written only by appendBookingEvent (@handy-os/scheduling), which queues the lone-pay recheck in the same transaction.',
 };
 
+// The same door, read through a held event: an event object built in a name, or handed to a writer such as the
+// seed's `record`, still names its type, and a type of these four in a `type` property or a `record` call is the
+// event itself wherever it is appended. The seed's own calls are exempt (below); a seeded database runs no worker.
+const ONE_BOOKING_EVENT_UNREADABLE = [
+  {
+    selector:
+      "ObjectExpression:not(CallExpression[callee.name='appendBookingEvent'] > ObjectExpression):has(> Property[key.name='idempotencyKey']) > Property[key.name='type'][value.value=/^booking\\.(confirmed|moved|handyman_changed|released)$/]",
+    message:
+      'A booking confirmed, moved, handyman_changed or released event is written only by appendBookingEvent (@handy-os/scheduling), whether its object is written in the call or held in a name.',
+  },
+  {
+    selector:
+      'CallExpression[callee.name=/^(record|append)$/] > Literal:first-child[value=/^booking\\.(confirmed|moved|handyman_changed|released)$/]',
+    message:
+      'A booking confirmed, moved, handyman_changed or released event is written only by appendBookingEvent (@handy-os/scheduling), never through another writer.',
+  },
+];
+
 // The one ledger: only postEntry writes a ledger entry or a posting.
 const ONE_LEDGER = {
   selector: writeTo('insert', 'ledgerEntries|ledgerPostings'),
@@ -175,6 +193,7 @@ export default tseslint.config(
       'no-restricted-syntax': [
         'error',
         ONE_BOOKING_EVENT,
+        ...ONE_BOOKING_EVENT_UNREADABLE,
         ONE_EVENT_PATH,
         ONE_GATE,
         ONE_PUSH_DOOR,
@@ -192,6 +211,7 @@ export default tseslint.config(
       'no-restricted-syntax': [
         'error',
         ONE_BOOKING_EVENT,
+        ...ONE_BOOKING_EVENT_UNREADABLE,
         ONE_EVENT_PATH,
         ONE_GATE,
         ONE_PRICE_WRITER,
@@ -208,6 +228,7 @@ export default tseslint.config(
       'no-restricted-syntax': [
         'error',
         ONE_BOOKING_EVENT,
+        ...ONE_BOOKING_EVENT_UNREADABLE,
         ONE_GATE,
         ONE_PUSH_DOOR,
         ONE_PRICE_WRITER,
@@ -224,6 +245,7 @@ export default tseslint.config(
       'no-restricted-syntax': [
         'error',
         ONE_BOOKING_EVENT,
+        ...ONE_BOOKING_EVENT_UNREADABLE,
         ONE_EVENT_PATH,
         ONE_PRICE_WRITER,
         ONE_LEDGER,
@@ -239,6 +261,7 @@ export default tseslint.config(
       'no-restricted-syntax': [
         'error',
         ONE_BOOKING_EVENT,
+        ...ONE_BOOKING_EVENT_UNREADABLE,
         ONE_EVENT_PATH,
         ONE_GATE,
         ONE_PUSH_DOOR,
@@ -255,6 +278,7 @@ export default tseslint.config(
       'no-restricted-syntax': [
         'error',
         ONE_BOOKING_EVENT,
+        ...ONE_BOOKING_EVENT_UNREADABLE,
         ONE_EVENT_PATH,
         ONE_GATE,
         ONE_PUSH_DOOR,
@@ -266,7 +290,9 @@ export default tseslint.config(
   },
   {
     // The synthetic seed puts a quote and a ledger entry in every test database. The database holds
-    // its ledger entry to the same rules (a balanced, append-only entry).
+    // its ledger entry to the same rules (a balanced, append-only entry). It records its booking events through
+    // its own `record`, which holds the type in a name: a seeded database runs no worker, so it queues no recheck,
+    // and the seed may not import the scheduling package (db sits below it).
     files: [SEED],
     rules: {
       'no-restricted-syntax': [
@@ -286,6 +312,7 @@ export default tseslint.config(
       'no-restricted-syntax': [
         'error',
         ONE_BOOKING_EVENT,
+        ...ONE_BOOKING_EVENT_UNREADABLE,
         ONE_EVENT_PATH,
         ONE_GATE,
         ONE_PUSH_DOOR,
@@ -302,6 +329,7 @@ export default tseslint.config(
       'no-restricted-syntax': [
         'error',
         ONE_BOOKING_EVENT,
+        ...ONE_BOOKING_EVENT_UNREADABLE,
         ONE_EVENT_PATH,
         ONE_GATE,
         ONE_PUSH_DOOR,
