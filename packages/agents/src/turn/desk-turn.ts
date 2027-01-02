@@ -112,11 +112,14 @@ import type {
 } from '../tools/lead/types';
 import { LEAD_FACT_BY, gateBriefOf, leadCaseOf, recordLeadBrief } from './desk-case';
 import { runLeadTurn, type LeadDecision, type LeadTurnResult } from './loop';
+import type { LeadReplay } from './quoted-split';
 import { repairPriceReply } from './next-step';
 import { confirmSameAddress } from '../scoping-tools';
 
 /** What the desk is handed to run the lead agent. Absent, the desk runs its own pipeline. */
 export interface LeadDeskDeps {
+  /** A replay run's composer switches, handed to every lead turn. Production wires none. */
+  replay?: LeadReplay;
   /** The state's entry, read from the `state_config` table. Null: the state has none, and a person is asked. */
   config(state: LeadState): Promise<StateConfigEntry | null> | StateConfigEntry | null;
   /** Whether the number a send to this party uses is a mobile WhatsApp has refused (`refusedMobile`). */
@@ -1346,6 +1349,7 @@ async function leadTurn(
       leadCase: c,
       config: entry,
       trigger: as,
+      ...(lead.replay ? { replay: lead.replay } : {}),
       ports: {
         ...lead.ports(file, c),
         readPresentation: async ({ signals, picture, style }) => {

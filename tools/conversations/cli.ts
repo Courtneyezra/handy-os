@@ -7,7 +7,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync }
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parseEnv } from 'node:util';
-import { enableSpendMeter, modelLayer, type ModelClient } from '@handy-os/agents';
+import { enableSpendMeter, modelLayer, type LeadReplay, type ModelClient } from '@handy-os/agents';
 import { hasModelKey, modelKeyEnv } from '@handy-os/contracts';
 import {
   beginGuard,
@@ -66,7 +66,7 @@ export interface ConversationsRuntime {
   log?: (line: string) => void;
 }
 
-export const USAGE = `pnpm conversations [--only 01,02] [--dir <scenarios>] [--fake] [--max-run-gbp 1.5] [--max-day-gbp <n>] [--credentials <0600 env file>] [--settings key=value,...]`;
+export const USAGE = `pnpm conversations [--only 01,02] [--dir <scenarios>] [--fake] [--max-run-gbp 1.5] [--max-day-gbp <n>] [--credentials <0600 env file>] [--settings key=value,...] [--replay-quoted-split]`;
 
 export async function conversationsMain(
   args = process.argv.slice(2),
@@ -79,6 +79,7 @@ export async function conversationsMain(
   let fake = false;
   let credentials: string | null = null;
   let settings: ReturnType<typeof parseSettingsFlag> | null = null;
+  let replay: LeadReplay | null = null;
   for (let i = 0; i < args.length; i++) {
     const k = args[i]!;
     const value = () => {
@@ -96,6 +97,7 @@ export async function conversationsMain(
     else if (k === '--fake') fake = true;
     else if (k === '--credentials') credentials = value();
     else if (k === '--settings') settings = parseSettingsFlag(value());
+    else if (k === '--replay-quoted-split') replay = { quotedSplit: true };
     else throw new Error(`Unknown argument ${k}. ${USAGE}`);
   }
   // A settings change replays the scenarios that depend on what changed, under the new values.
@@ -225,6 +227,7 @@ export async function conversationsMain(
         beforeTurn: runtime.beforeTurn ?? scripted?.beforeTurn,
         refusals: () => refused.splice(0),
         onPlay: (play) => (open = play),
+        ...(replay ? { replay } : {}),
         log,
       });
       report.scenarios.push(result);

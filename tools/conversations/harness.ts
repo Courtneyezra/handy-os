@@ -16,6 +16,7 @@ import {
   quoteMessageComposer,
   type DescribeCall,
   type DescribeResult,
+  type LeadReplay,
   type ModelClient,
 } from '@handy-os/agents';
 import { createApp } from '@handy-os/api';
@@ -209,13 +210,14 @@ export async function openPlay(
   scenario: Scenario,
   client: ModelClient,
   open: () => Promise<TestDatabase> = () => realPostgres('handy_conversations'),
+  replay?: LeadReplay,
 ): Promise<Play> {
   let clock = historyStart(scenario);
   const now = () => new Date(clock);
   const phone = scenario.setup.customer.phone;
   const database = await open();
   try {
-    return await preparePlay(scenario, client, database, now, (ms) => (clock += ms), phone);
+    return await preparePlay(scenario, client, database, now, (ms) => (clock += ms), phone, replay);
   } catch (error) {
     await database.close();
     throw error;
@@ -229,6 +231,7 @@ async function preparePlay(
   now: () => Date,
   advance: (ms: number) => void,
   phone: string,
+  replay?: LeadReplay,
 ): Promise<Play> {
   const trace = new TraceCollector(Infinity);
   const inspection = emptyInspection(phone);
@@ -418,6 +421,7 @@ async function preparePlay(
     voiceNotes,
     desk: { client: routed, scoping: { describe } },
     readProductLink: readLink,
+    ...(replay ? { leadReplay: replay } : {}),
     publicBaseUrl: ORIGIN,
     bridge,
     now,
