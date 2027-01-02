@@ -130,6 +130,8 @@ the scenarios whose `depends_on_settings` names a changed key are played, each u
 ([the format](SCHEMA.md#depending-on-the-house-rules)). For example, `--settings
 calls.offer_threshold_pence=50000` replays the call-offer scenarios with a £500 threshold.
 
+`--replay-quoted-split` composes each quoted-stage lead turn from the quoted skill's own text ([the quoted split](../../packages/agents/README.md#the-quoted-split-replay-only)), for replay comparison; the scored runs never pass it.
+
 `--fake` runs the same path with scripted models playing an ideal desk ([`fake.ts`](fake.ts),
 [`scripted-desk.ts`](scripted-desk.ts)), deterministic and free. The lead agent does what each
 turn's expectations (`checks` and `sample`) call for, through the real tools and their guards: it

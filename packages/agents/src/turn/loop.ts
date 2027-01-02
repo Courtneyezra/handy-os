@@ -102,6 +102,7 @@ import { RE_QUOTE_PROMISE } from '../tools/lead/questions';
 import { READY_LINE } from '../tools/lead/repeats';
 import { readLinkedProducts } from './product-pages';
 import { LEAD_SYSTEM, renderCase, stateBlock } from './prompt';
+import { quotedSplitApplies, quotedSplitSystem, renderQuotedCase, type LeadReplay } from './quoted-split';
 import { putsOff } from './putting-off';
 
 export { READY_LINE };
@@ -204,6 +205,8 @@ export interface LeadTurnInput {
   context: CallContext;
   now: Date;
   model?: string;
+  /** A replay run's composer switches. Production passes none, and its prompt is unchanged. */
+  replay?: LeadReplay;
 }
 
 export type LeadTurnExit = 'answered' | 'budget' | 'muted' | 'error';
@@ -716,9 +719,17 @@ export async function runLeadTurn(input: LeadTurnInput): Promise<LeadTurnResult>
 
   // The house rules sit beside the stable prompt: the business's own settings, the same every turn
   // until one of them changes, so they stay under the cache breakpoint.
-  const system = `${LEAD_SYSTEM}\n\n${houseRulesWords(rulesOf(leadCase))}\n\n${knowledge}\n\n${stateBlock(config)}`;
+  const split = quotedSplitApplies(input.replay, leadCase);
+  const system = split
+    ? quotedSplitSystem({ houseRules: houseRulesWords(rulesOf(leadCase)), knowledge, config })
+    : `${LEAD_SYSTEM}\n\n${houseRulesWords(rulesOf(leadCase))}\n\n${knowledge}\n\n${stateBlock(config)}`;
   const messages: AgentMessage[] = [
-    { role: 'user', text: renderCase(leadCase, input.trigger, config, products) },
+    {
+      role: 'user',
+      text: split
+        ? renderQuotedCase(leadCase, input.trigger, config)
+        : renderCase(leadCase, input.trigger, config, products),
+    },
   ];
   // Keep the tool menu and initial category's schemas stable for the whole turn. The runtime
   // enforces the closing phase. In a live run offering only human tools, models used no-op

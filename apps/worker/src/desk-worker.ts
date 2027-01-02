@@ -16,6 +16,7 @@ import {
   type Emergency,
   readCallReply,
   quoteMessageComposer,
+  type LeadReplay,
 } from '@handy-os/agents';
 import {
   reconcilePendingSends,
@@ -140,6 +141,8 @@ export interface DeskWorkerDeps {
   quoteAsReply?: boolean;
   /** The lead agent's nudge schedule (./dbos/lead-nudges.ts), registered with DBOS. Absent, nothing nudges. */
   leadNudges?: LeadNudges;
+  /** A replay run's lead composer switches (the conversations runner's `--replay-quoted-split`). Production sets none. */
+  leadReplay?: LeadReplay;
   /**
    * How the lead agent's turn reads a product link a customer sent. Unset, the safe
    * fetcher (`readProductLink` in @handy-os/agents); the conversation runner hands in its fixtures.
@@ -413,6 +416,7 @@ export function deskFor(db: Database, context: BusinessContext, deps: DeskWorker
                 ...(deps.media ? { media: deps.media } : {}),
                 ...(describe ? { describe } : {}),
               },
+              deps.leadReplay,
             ),
         }
       : {}),

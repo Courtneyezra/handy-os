@@ -2,7 +2,7 @@
  * Plays each scenario's main path and branches (./harness.ts), judges every reply (./judge.ts) and
  * reads the checks off what each turn produced (./checks.ts).
  */
-import type { ModelClient } from '@handy-os/agents';
+import type { LeadReplay, ModelClient } from '@handy-os/agents';
 import type { TestDatabase } from '@handy-os/db/testing';
 import type { JourneyInspection } from './inspection';
 import { evaluate, plainAcknowledgementTurn, type CheckResult, type TurnObservation } from './checks';
@@ -111,6 +111,8 @@ export interface RunHooks {
   beforeTurn?: (turn: Turn) => void;
   /** Where each path's database comes from; the default is a real PostgreSQL server. */
   openDatabase?: () => Promise<TestDatabase>;
+  /** The lead composer's replay switches; the scored runs pass none. */
+  replay?: LeadReplay;
   /** Told of the play that is open, so an interrupted run can close its database. */
   onPlay?: (play: Play | null) => void;
   /** The refusals the lead's tools got since it was last asked (`trace.refused` on the client's calls), for the turn just played. */
@@ -263,7 +265,7 @@ export async function runScenario(s: Scenario, hooks: RunHooks): Promise<Scenari
     result.paths.push(out);
     let play: Play | null = null;
     try {
-      play = await openPlay(path.scenario, hooks.client, hooks.openDatabase);
+      play = await openPlay(path.scenario, hooks.client, hooks.openDatabase, hooks.replay);
       hooks.onPlay?.(play);
       out.inspection = play.inspection;
       out.setup = [...play.setupNotes];
