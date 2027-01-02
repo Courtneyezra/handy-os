@@ -77,6 +77,14 @@ beforeAll(async () => {
 });
 afterAll(() => t.close());
 
+/** Tiers whose share is small, so each line's hourly floor is what he is paid. */
+const HOURLY_PAY_TIERS = {
+  ...DEFAULT_PAY_TIERS,
+  tiers: Object.fromEntries(
+    Object.entries(DEFAULT_PAY_TIERS.tiers).map(([tier, rule]) => [tier, { ...rule, shareBps: 2_000 }]),
+  ),
+} as typeof DEFAULT_PAY_TIERS;
+
 const day = (date: string, jobsThatDay?: number, addedDriveMinutes?: number): FlexDay => ({
   date,
   routeReason: `${date}: route`,
@@ -550,7 +558,7 @@ describe('the lone-visit charge on a stored quote', () => {
       },
     );
     await t.admin('update quote_versions set pricing = $1::jsonb where id = $2', [
-      JSON.stringify({ ...(stored.pricing as object), factorBasis: basis, payTiers: DEFAULT_PAY_TIERS }),
+      JSON.stringify({ ...(stored.pricing as object), payTiers: HOURLY_PAY_TIERS }),
       versionId,
     ]);
     // The estimate path leaves the draft unassigned; the handyman who will work it is the route's, as the booking names them.
@@ -560,16 +568,25 @@ describe('the lone-visit charge on a stored quote', () => {
     ]);
     await t.admin('SET session_replication_role = origin');
     await withBusiness(t.db, business, (scope) =>
-      setLoneVisitSetting(scope, LONE_VISIT_SETTING_KEYS.floorPence, 14000, TEST),
+      setLoneVisitSetting(scope, LONE_VISIT_SETTING_KEYS.floorPence, 10000, TEST),
     );
     expect(await renew(versionId, [day(DAYS[0]!, 2, 4), day(DAYS[2]!, 0, 12)], 60 + 12 + 90 + 18)).toBe(true);
+    // The commercial basis goes on after the lift: this fixture's total is the estimate's, not the basis', so the
+    // writer's own comparison of the base would leave the date off. What is read back is the stored visit against
+    // the version's own record.
+    await t.admin('SET session_replication_role = replica');
+    await t.admin('update quote_versions set pricing = $1::jsonb where id = $2', [
+      JSON.stringify({ ...((await load(versionId)).pricing as object), factorBasis: basis }),
+      versionId,
+    ]);
+    await t.admin('SET session_replication_role = origin');
     const band = (await bandOf(versionId, DAYS[2]!))!;
-    // The floor is raised over the handyman's £104 pay, so the empty day is lifted: a £23.20 lift over the £20 band.
-    expect(band.pence).toBe(4320);
-    expect(band.lonePence).toBe(2320);
+    // The floor is raised over the handyman's £66 pay, so the empty day is lifted: a £20.80 lift over the £20 band.
+    expect(band.pence).toBe(4080);
+    expect(band.lonePence).toBe(2080);
     expect(band.loneVisit).toEqual({
-      payPence: 10400,
-      floorPence: 14000,
+      payPence: 6600,
+      floorPence: 10000,
       vatRateBps: 2000,
       lineVatRateBps: { line_1: 2000, line_2: 2000 },
       allowanceMinutes: { line_1: 12, line_2: 18 },
@@ -581,11 +598,17 @@ describe('the lone-visit charge on a stored quote', () => {
       config: { ...realBasis.config, commercial: { ...realBasis.config.commercial!, enabled: false } },
     });
     const neutralLines = neutralRun.lines.map((line) => ({ key: line.key, labourPence: line.labourPence }));
-    // The neutral price pays on tiers from the version's own record and the neutral lines of its own basis (£40 and £60
-    // of labour). Its floors bind: £28 an hour for the tap's 60 + 12 minutes is £33.60 and £18 for the shelves' 90 + 18
-    // is £32.40, £66 over the £60 visit minimum. Against the £140 floor the £74 shortfall asks £88.80 with VAT at 20%.
-    // With the draft's extra time left out the pay is the £60 minimum and the band £96.
-    expect(neutralLoneFloorPence(real.pricing, band.loneVisit, neutralLines, realBasis.lines)).toBe(8880);
+    // A renewal adding another empty day now, on the commercial basis, is checked against the neutral price: this
+    // fixture's total is the estimate's, so the base already breaks the envelope, and the new date is left off while
+    // the date already shown stays on offer.
+    const pick = [day(DAYS[0]!, 2, 4), day(DAYS[2]!, 0, 12), day(DAYS[3]!, 0, 12)];
+    await renew(versionId, pick, 60 + 12 + 90 + 18);
+    expect((await pickADay(versionId)).days.map((d) => d.date)).toEqual([DAYS[0], DAYS[2]]);
+    // The neutral price pays on the same tiers, on its own lines of the basis (£77 and £93 of labour), where each hourly
+    // floor binds: £28 an hour for the tap's 60 + 12 minutes is £33.60 and £18 for the shelves' 90 + 18 is £32.40,
+    // £66 over the £60 visit minimum. Against the £100 floor the £34 shortfall asks £40.80 with VAT at 20%, the band
+    // the date was lifted to. With the draft's extra time left out the pay is the £60 minimum and the band £48.
+    expect(neutralLoneFloorPence(real.pricing, band.loneVisit, neutralLines, realBasis.lines)).toBe(4080);
     expect(
       neutralLoneFloorPence(
         real.pricing,
@@ -593,6 +616,6 @@ describe('the lone-visit charge on a stored quote', () => {
         neutralLines,
         realBasis.lines,
       ),
-    ).toBe(9600);
+    ).toBe(4800);
   });
 });

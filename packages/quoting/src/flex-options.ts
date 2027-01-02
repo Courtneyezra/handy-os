@@ -794,6 +794,56 @@ export function assertCommercialEnvelope(
   }
 }
 
+/**
+ * `options` without the lifted lone dates the neutral price would not carry. A date already priced (in `priced`) keeps
+ * the price it was shown; a fresh lift is checked alone by the draft comparator and left off, never stored, when it
+ * breaks the envelope. Anything else is the caller's, unchanged.
+ */
+export function withoutUnfitLifts(
+  pricing: unknown,
+  options: FlexOptions,
+  priced: FlexOptions | null,
+  neutralConfig: FlexConfig,
+  depositPercent: number,
+): FlexOptions {
+  return {
+    ...options,
+    tiers: options.tiers.map((tier) => {
+      const shown = priced?.tiers.find((t) => t.tier === tier.tier)?.pricedBands ?? {};
+      const fits = (day: FlexDay) => {
+        if (!day.band?.lonePence || shown[day.date]) return true;
+        try {
+          assertCommercialEnvelope(
+            pricing,
+            { baseTotalPence: options.baseTotalPence, tiers: [{ ...tier, days: [day] }] },
+            neutralConfig,
+            depositPercent,
+            { [tier.tier]: [day] },
+          );
+          return true;
+        } catch (error) {
+          if (error instanceof CommercialEnvelopeError) return false;
+          throw error;
+        }
+      };
+      const days = tier.days.filter(fits);
+      if (days.length === tier.days.length) return tier;
+      const left = new Set(tier.days.filter((day) => !days.includes(day)).map((day) => day.date));
+      return {
+        ...tier,
+        days,
+        ...(tier.pricedBands
+          ? {
+              pricedBands: Object.fromEntries(
+                Object.entries(tier.pricedBands).filter(([date]) => !left.has(date)),
+              ),
+            }
+          : {}),
+      };
+    }),
+  };
+}
+
 /** What the accepted-choice check needs of a day the lone-visit floor was applied to; undefined on any other day. */
 export function loneEnvelopeOf(band: RouteBand | 'unpriced' | null | undefined) {
   if (!band || band === 'unpriced' || !band.loneDate) return undefined;
