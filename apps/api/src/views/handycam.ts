@@ -79,7 +79,10 @@ export async function handymanHandycam(
       slot: row.slot,
       step: isToday ? row.progressStep : null,
       scopeVersion: standing?.status === 'approved' ? standing.versionNo : null,
-      scopeLines: standing?.status === 'approved' ? standing.lines.map((line) => line.description) : [],
+      scopeLines:
+        standing?.status === 'approved'
+          ? standing.lines.filter((line) => line.status !== 'declined').map((line) => line.description)
+          : [],
     });
   }
   list.sort((a, b) => a.day.localeCompare(b.day) || a.slot.localeCompare(b.slot));

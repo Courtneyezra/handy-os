@@ -284,7 +284,7 @@ test('customer and handyman: quote, deposit, visit, extra work, photos, receipt,
   };
   // HandyCam's button is on every handyman screen. He is on site at this job, so Amend job skips the
   // list and opens the camera at once, already recording. There is no signal in this cellar: the find
-  // is kept on the phone, survives a reload, and goes once when signal returns (HAO-2059 offline-drafts).
+  // is kept on the phone, survives a reload, and goes once when he taps Send with signal (HAO-2059 offline-drafts).
   const attempts: string[] = [];
   const uploaded: Buffer[] = [];
   page.on('request', (request) => {
@@ -323,8 +323,13 @@ test('customer and handyman: quote, deposit, visit, extra work, photos, receipt,
   await expect(page.getByRole('list', { name: 'Waiting to go' })).toBeVisible();
   await shot(page, info, '06f-handycam-saved-list');
   expect(uploaded).toEqual([]);
-  // Signal returns, but the first reply is lost after the server has the find: the phone must ask again
-  // with the same key, and the server still holds one find.
+  const held = () =>
+    page.evaluate(
+      "new Promise((resolve) => { const open = indexedDB.open('handy-drafts', 1); open.onsuccess = () => { const count = open.result.transaction('drafts').objectStore('drafts').count(); count.onsuccess = () => resolve(count.result); }; })",
+    );
+  expect(await held()).toBe(1);
+  // Signal returns. Nothing goes by itself: he taps Send, and the first reply is lost after the server
+  // has committed the find, so the draft must stay on the phone and the retry must carry the same key.
   await page.unroute('**/*');
   let replies = 0;
   await page.route('**/extra-work', async (route) => {
@@ -333,20 +338,28 @@ test('customer and handyman: quote, deposit, visit, extra work, photos, receipt,
     else await route.fulfill({ response: real });
   });
   await page.evaluate("window.dispatchEvent(new Event('online'))");
+  expect(attempts).toEqual([]);
+  await page.getByRole('button', { name: 'Send', exact: true }).tap();
+  await expect.poll(() => replies).toBe(1);
+  await expect(page.getByRole('list', { name: 'Waiting to go' })).toBeVisible();
+  expect(await held()).toBe(1);
+  await shot(page, info, '06g-handycam-kept-after-lost-reply');
+  await page.getByRole('button', { name: 'Send', exact: true }).tap();
   await expect.poll(() => replies).toBe(2);
+  await expect(page.getByText('Nothing is waiting on your phone.')).toBeVisible();
+  expect(await held()).toBe(0);
   const keys = attempts.map((body) => (JSON.parse(body) as { effectKey: string }).effectKey);
   expect(keys).toHaveLength(2);
   expect(new Set(keys).size).toBe(1);
-  await page.evaluate("window.dispatchEvent(new Event('online'))");
-  // What reached the job is what he recorded: the same bytes of the video and the photo, the same words.
+  // What reached the job is what he recorded: the same bytes of the video and the photo.
   const sentBytes = uploaded.map((bytes) => bytes.toString('latin1'));
   expect(sentBytes).toContain('synthetic video of an extra shelf');
   expect(uploaded.some((bytes) => bytes.equals(photo.buffer))).toBe(true);
   await page.unroute('**/extra-work');
-  expect(attempts).toHaveLength(2);
-  await expect(page).toHaveURL(`/jobs/${fixture.quote.jobId}/handycam`);
+  // The server holds one find under that key, and his job shows it to Handy.
+  await page.goto(`/jobs/${fixture.quote.jobId}/handycam`);
   await expect(page.getByText('Handy is reading it. Carry on.', { exact: true })).toBeVisible();
-  await shot(page, info, '06g-handycam-reading');
+  await shot(page, info, '06h-handycam-reading');
   const door = () => request.post('/__e2e/extra/price').then((response) => response.json());
   expect(await door()).toEqual({ standings: ['asking'] });
   await page.getByLabel('Which wall is the shelf to go on?').fill('The one by the door');

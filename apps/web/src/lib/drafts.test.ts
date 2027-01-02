@@ -1,18 +1,17 @@
 // @vitest-environment jsdom
 /**
  * HandyCam's drafts on the phone (HAO-2059 part offline-drafts, acceptances 3 and 4): what is kept comes
- * back byte for byte, and a draft deleted by Discard or sign-out is never written again, even by a send
- * that was already under way.
+ * back byte for byte, sign-out is refused under a send, and it never opens a store it has no draft in.
  */
 import 'fake-indexeddb/auto';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   allDrafts,
-  DraftGoneError,
+  DraftsBusyError,
   draftsOf,
   forgetDrafts,
   putDraft,
-  removeDraft,
+  whileWorking,
   type Draft,
 } from './drafts';
 
@@ -34,6 +33,7 @@ const draft = (over: Partial<Draft> = {}): Draft => ({
 });
 
 afterEach(async () => {
+  localStorage.clear();
   await indexedDB.databases().then((all) => Promise.all(all.map((db) => indexedDB.deleteDatabase(db.name!))));
 });
 
@@ -52,24 +52,47 @@ describe('the drafts kept on the phone', () => {
     expect(await back!.photos[0]!.text()).toBe('png bytes');
   });
 
-  it('never write a draft again once it was removed, so a send under way cannot bring it back', async () => {
-    const kept = draft();
-    await putDraft(kept);
-    await removeDraft(kept.effectKey);
-    await expect(putDraft({ ...kept, state: 'review' })).rejects.toBeInstanceOf(DraftGoneError);
+  it('are all gone after sign-out', async () => {
+    await putDraft(draft());
+    await putDraft(draft());
+    await forgetDrafts();
     expect(await allDrafts()).toEqual([]);
   });
 
-  it('are all gone after sign-out, and none written again by work queued before it', async () => {
-    const one = draft();
-    const two = draft();
-    await putDraft(one);
-    await putDraft(two);
+  it('are not cleared under a send that is still writing: sign-out is refused until it ends', async () => {
+    const kept = draft();
+    let finish!: () => void;
+    const gate = new Promise<void>((resolve) => (finish = resolve));
+    const sending = whileWorking(async () => {
+      await putDraft(kept);
+      await gate;
+    });
+    await expect(forgetDrafts()).rejects.toBeInstanceOf(DraftsBusyError);
+    finish();
+    await sending;
     await forgetDrafts();
     expect(await allDrafts()).toEqual([]);
-    await expect(putDraft(one)).rejects.toBeInstanceOf(DraftGoneError);
-    await expect(putDraft(two)).rejects.toBeInstanceOf(DraftGoneError);
-    expect(await allDrafts()).toEqual([]);
+  });
+
+  it('let a phone with no drafts sign out without opening the store at all', async () => {
+    await putDraft(draft());
+    await forgetDrafts();
+    const opened = vi.spyOn(indexedDB, 'open').mockImplementation(() => {
+      throw new Error('the phone refuses storage');
+    });
+    await expect(forgetDrafts()).resolves.toBeUndefined();
+    expect(opened).not.toHaveBeenCalled();
+    opened.mockRestore();
+  });
+
+  it('go to the store at sign-out while one is held, so a broken store is told, not hidden', async () => {
+    await putDraft(draft());
+    const opened = vi.spyOn(indexedDB, 'open').mockImplementation(() => {
+      throw new Error('the phone refuses storage');
+    });
+    await expect(forgetDrafts()).rejects.toThrow('refuses storage');
+    opened.mockRestore();
+    await forgetDrafts();
   });
 
   it('hand one person only their own, and drop what another left', async () => {

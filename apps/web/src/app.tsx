@@ -50,7 +50,7 @@ import { JobPage } from './screens/JobPage';
 import { useSessionSeam, type SignedIn } from './session/session';
 import { AppShell } from './shell/AppShell';
 import { deskPlace } from './lib/deskPlace';
-import { forgetDrafts } from './lib/drafts';
+import { DraftsBusyError, forgetDrafts } from './lib/drafts';
 import { DeskOperate } from './screens/DeskOperate';
 import { DeskOversee } from './screens/DeskOversee';
 import { navFor, pageOpenTo } from './shell/nav';
@@ -174,10 +174,12 @@ function SignedInApp({ session, api }: { session: SignedIn; api: AppProps['api']
   const signOut = useCallback(async () => {
     try {
       await forgetDrafts();
-    } catch {
+    } catch (error) {
       // Signing out with his recordings still on the phone would leave them for the next person.
       window.alert(
-        'Handy could not clear what is saved on this phone, so you are still signed in. Try again.',
+        error instanceof DraftsBusyError
+          ? 'A find is still being sent, so you are still signed in. Sign out when it has finished.'
+          : 'Handy could not clear what is saved on this phone, so you are still signed in. Try again.',
       );
       return;
     }

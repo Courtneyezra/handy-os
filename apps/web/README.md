@@ -31,13 +31,19 @@ tracker and the web form:
   prices (gas, asbestos) keeps Found Work's words, for their safety steps. With the setting off the
   bar and the job day, Found Work included, are as they were.
   What he films is first kept on the phone as a draft (`lib/drafts.ts`: IndexedDB, files kept as
-  bytes) and sent from there (`shell/outbox.ts`, `lib/draft-send.ts`): with no signal the camera says
-  "Saved on your phone", the bar menu gains Saved on your phone (n), and the draft goes once when the
-  phone is back online or on the half-minute retry, under one effect key that the server makes the
-  find's id. A draft stamped with the approved quote's version is refused `scope_changed` when a newer
-  one stands; it then waits in Saved on your phone with the job's latest scope until he confirms it
-  still fits. A draft is deleted when stored or discarded, another person's is dropped when he signs
-  in, and sign-out clears them all (`forgetDrafts`, in `app.tsx`). Both mark the draft gone before they delete it, and a send under way asks the phone's store right before each call to the API (`stillHeld`), so a discarded or signed-out draft is dropped, never sent.
+  bytes) and sent from there (`shell/outbox.ts`, `lib/draft-send.ts`). Nothing sends in the background:
+  with no signal the camera says "Saved on your phone" and the bar menu gains Saved on your phone (n),
+  and once signal is back he taps Send there, in the foreground, and the screen waits for the answer
+  (Send and Discard are held meanwhile). The draft carries its one effect key from its first write, and a
+  retry reuses it, so the server, which makes that key the find's id, holds one find however often it is
+  sent. A draft stamped with the approved quote's version is refused `scope_changed` when a newer one
+  stands; it then waits with the job's latest approved scope (declined work left out) until he confirms
+  it still fits. The camera checks against the scope it opened with, not one a list refresh brings in.
+  A draft is deleted when stored or discarded, and a delete that fails after a send is said, not hidden.
+  Another person's draft is dropped when he signs in. Sign-out is refused while a send is under way, and
+  clears the store only when a draft is held, so a phone with none can always sign out (`forgetDrafts`,
+  in `app.tsx`).
+  With the setting off the bar and the job day are as they were.
   The same setting changes the
   customer's side of a find: the quote link's extra-work section (`quote/QuotePage.tsx`, `ExtraWork`) is
   drawn as the payer's approval page (`r15/handyman/PayerApprovalPage.tsx`) when the quote view's

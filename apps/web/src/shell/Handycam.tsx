@@ -1,28 +1,31 @@
 /**
  * HandyCam in the handyman app: the button in the bar's middle slot, its small menu, Amend job's
  * list of his booked jobs, and the full-screen camera. What he films goes through the job's own
- * found-work route (`jobExtraWork`), so the job's page then shows the steps Found Work already has.
+ * found-work route (`jobExtraWork`), after which the drawn HandyCam screens take over.
  * None of it shows a customer price: the list's contract holds none. What he films is first kept on the
- * phone as a draft and sent from there, so a find made with no signal waits and goes once it is back.
+ * phone as a draft and sent from there when he taps Send: a find made with no signal waits there, and
+ * nothing goes by itself when signal returns.
  */
 import type { HandycamJob } from '@handy-os/contracts';
 import { Button, HandycamButton, HandycamMenu, HandycamMenuItem, HandycamSlot, Sheet } from '@handy-os/ui';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useLocation } from 'wouter';
 import { refusalOf, useApiClient, usePost, useRoute, LIVE_REFRESH_MS } from '../api/hooks';
 import { dayWords } from '../lib/format';
 import { Describe } from '../screens/FoundWork';
 import type { Draft } from '../lib/drafts';
-import type { SendOutcome } from '../lib/draft-send';
-import { useOutbox, type Outbox } from './outbox';
+import { useOutbox, type Outbox, type OutboxOutcome } from './outbox';
 
 const SLOT_WORDS = { am: 'morning', pm: 'afternoon', full_day: 'full day', evening: 'evening' } as const;
 
-const WHY_KEPT: Record<Exclude<SendOutcome, 'sent'>, string> = {
-  offline: 'It goes by itself when you have signal.',
-  waiting: 'Another find on this job is still with Handy. This one goes when that is answered.',
+/** What each answer other than sent and the two that keep him on the form says. */
+type Kept = Exclude<OutboxOutcome, 'sent' | 'busy' | 'unsaved'>;
+const WHY_KEPT: Record<Kept, string> = {
+  offline: 'Open Saved on your phone and tap Send when you have signal.',
+  waiting: 'Another find on this job is still with Handy. Tap Send again once that is answered.',
   review: 'The job’s scope changed since you recorded it. Open Saved on your phone to read it again first.',
   failed: 'It did not go through. Open Saved on your phone to try again or discard it.',
+  stuck: 'Handy has it, but this phone could not clear its copy. Open Saved on your phone and discard it.',
 };
 
 /** The camera, full screen and already recording. A sent find takes him to the job's page. */
@@ -39,7 +42,12 @@ function Camera({
 }) {
   const [, go] = useLocation();
   const [sending, setSending] = useState(false);
-  const [kept, setKept] = useState<Exclude<SendOutcome, 'sent'>>();
+  const [kept, setKept] = useState<Kept>();
+  // What the job agreed when he opened the camera is what the find is checked against: a later refresh
+  // of his list (every half minute) does not move it under a recording he is making.
+  const [opened] = useState({ scopeVersion: job.scopeVersion, title: job.title });
+  // One key for this recording however often Get the price is tapped after a failed save.
+  const key = useRef(crypto.randomUUID());
   const [unsaved, setUnsaved] = useState(false);
   return (
     <Sheet title="HandyCam" full onClose={onClose}>
@@ -47,7 +55,7 @@ function Camera({
       {kept ? (
         <div className="hs-stack">
           <p role="status">
-            <b>Saved on your phone.</b> {WHY_KEPT[kept]}
+            <b>{kept === 'stuck' ? 'Sent.' : 'Saved on your phone.'}</b> {WHY_KEPT[kept]}
           </p>
           <Button onClick={onClose}>Done</Button>
         </div>
@@ -66,11 +74,11 @@ function Camera({
             if (!video && !voice) return;
             setSending(true);
             const draft: Draft = {
-              effectKey: crypto.randomUUID(),
+              effectKey: key.current,
               partyId,
               jobId: job.jobId,
-              title: job.title,
-              scopeVersion: job.scopeVersion,
+              title: opened.title,
+              scopeVersion: opened.scopeVersion,
               state: 'pending',
               ...(video ? { video } : {}),
               ...(voice ? { voice: { file: voice, seconds: found.voiceSeconds ?? 1 } } : {}),
@@ -83,7 +91,7 @@ function Camera({
               .then((outcome) => {
                 setUnsaved(outcome === 'unsaved');
                 // Not saved and not sent: he still holds the recording, and it is not cleared.
-                if (outcome === 'unsaved' || outcome === 'gone' || outcome === 'busy') return;
+                if (outcome === 'unsaved' || outcome === 'busy') return;
                 done();
                 if (outcome === 'sent') {
                   onClose();
@@ -213,7 +221,10 @@ function ReviewDraft({ draft, outbox }: { draft: Draft; outbox: Outbox }) {
       if (outcome === 'review') {
         setProblem('The job changed again. Read it once more.');
         await load();
-      }
+      } else if (outcome !== 'sent' && outcome !== 'busy')
+        setProblem(
+          outcome === 'offline' ? 'No signal. Try again when you have it.' : WHY_KEPT[outcome as Kept],
+        );
     } finally {
       setChecking(false);
     }
@@ -234,7 +245,7 @@ function ReviewDraft({ draft, outbox }: { draft: Draft; outbox: Outbox }) {
           ))}
         </ul>
       ) : null}
-      <Button disabled={!shown} busy={checking} onClick={() => void confirm()}>
+      <Button disabled={!shown || outbox.sending} busy={checking} onClick={() => void confirm()}>
         It still fits: send it
       </Button>
       {problem && <p role="alert">{problem}</p>}
@@ -261,15 +272,16 @@ function Saved({ outbox, onClose }: { outbox: Outbox; onClose: () => void }) {
                 ) : (
                   <>
                     <p className="hs-tiny hs-mut">
-                      {outcome === 'failed' || outcome === 'waiting' ? WHY_KEPT[outcome] : WHY_KEPT.offline}
+                      {outcome && outcome in WHY_KEPT ? WHY_KEPT[outcome as Kept] : WHY_KEPT.offline}
                     </p>
-                    <Button variant="ghost" onClick={() => void outbox.send(draft)}>
-                      Send now
+                    <Button variant="ghost" busy={outbox.sending} onClick={() => void outbox.send(draft)}>
+                      Send
                     </Button>
                   </>
                 )}
                 <Button
                   variant="ghost"
+                  disabled={outbox.sending}
                   onClick={() => void outbox.discard(draft.effectKey).then((removed) => setStuck(!removed))}
                 >
                   Discard

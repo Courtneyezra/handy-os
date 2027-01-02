@@ -3,6 +3,7 @@
  * here, recording, words and photos together, until it is stored on the server or he discards it.
  * IndexedDB, because a recording is megabytes: localStorage holds text and little of it.
  * A draft is never read back for anyone but the person who made it, and none outlives a sign-out.
+ * Nothing here sends by itself: a draft goes when he taps Send and the screen waits for the answer.
  */
 export interface Draft {
   /** The draft's one effect key: the server makes one find of it however often it is sent. */
@@ -72,27 +73,40 @@ async function run<T>(mode: IDBTransactionMode, work: (store: IDBObjectStore) =>
 }
 
 /**
- * Draft keys this page has written or deleted. A key once deleted, by Discard or by sign-out, is never
- * written again: a send already under way, or a list read before the delete, cannot bring it back.
+ * Whether the phone may hold a draft at all, kept outside the draft store. Sign-out asks this and
+ * nothing else when it finds no draft, so a phone whose storage is broken or refused can still sign out.
  */
-const written = new Set<string>();
-const gone = new Set<string>();
-export const isGone = (effectKey: string): boolean => gone.has(effectKey);
-export class DraftGoneError extends Error {}
-/**
- * Whether a send may still call the API for this draft. Asked right before each call: the phone's own
- * store is the answer (a delete from another tab counts), and a key this page deleted never passes.
- * A draft the phone could not keep (`kept` false) has no row to find, so only the delete stops it.
- */
-export async function stillHeld(effectKey: string, kept: boolean): Promise<boolean> {
-  if (gone.has(effectKey)) return false;
-  if (!kept) return true;
-  const rows = await run('readonly', (store) => store.count(effectKey)).catch(() => 1);
-  return rows > 0 && !gone.has(effectKey);
+const HELD = 'handy-drafts-held';
+const holdsAny = (): boolean => {
+  try {
+    return localStorage.getItem(HELD) !== null;
+  } catch {
+    return true;
+  }
+};
+const markHeld = (on: boolean): void => {
+  try {
+    if (on) localStorage.setItem(HELD, '1');
+    else localStorage.removeItem(HELD);
+  } catch {
+    // Unreadable later means held: sign-out then goes to the store.
+  }
+};
+
+/** The sends and first writes under way on this page. Sign-out never clears the store under one. */
+const working = new Set<Promise<unknown>>();
+export class DraftsBusyError extends Error {}
+export const draftsBusy = (): boolean => working.size > 0;
+/** Run one foreground send (its first write included) so that sign-out sees it. */
+export function whileWorking<T>(work: () => Promise<T>): Promise<T> {
+  const running = work();
+  working.add(running);
+  const done = () => void working.delete(running);
+  running.then(done, done);
+  return running;
 }
 
 export async function putDraft(draft: Draft): Promise<void> {
-  if (gone.has(draft.effectKey)) throw new DraftGoneError('the draft was deleted');
   const { video, voice, photos, ...rest } = draft;
   const kept: Kept = {
     ...rest,
@@ -100,19 +114,13 @@ export async function putDraft(draft: Draft): Promise<void> {
     ...(voice ? { voice: { file: await keep(voice.file), seconds: voice.seconds } } : {}),
     photos: await Promise.all(photos.map(keep)),
   };
+  markHeld(true);
   await run('readwrite', (store) => store.put(kept));
-  written.add(draft.effectKey);
-  // A delete that came in while the bytes were being read wins.
-  if (gone.has(draft.effectKey)) {
-    await run('readwrite', (store) => store.delete(draft.effectKey));
-    throw new DraftGoneError('the draft was deleted');
-  }
 }
-/** The mark is made before the delete is asked, so a send that starts meanwhile already finds it gone. */
-export const removeDraft = (effectKey: string): Promise<unknown> => {
-  gone.add(effectKey);
-  return run('readwrite', (store) => store.delete(effectKey));
-};
+export async function removeDraft(effectKey: string): Promise<void> {
+  await run('readwrite', (store) => store.delete(effectKey));
+  if ((await run('readonly', (store) => store.count())) === 0) markHeld(false);
+}
 /** Every draft on the phone, oldest first. */
 export const allDrafts = async (): Promise<Draft[]> =>
   ((await run('readonly', (store) => store.getAll())) as Kept[])
@@ -125,22 +133,20 @@ export const allDrafts = async (): Promise<Draft[]> =>
     .sort((a, b) => a.savedAt - b.savedAt);
 /** Drafts of one person; anyone else's are the phone's previous owner's and are dropped here. */
 export async function draftsOf(partyId: string): Promise<Draft[]> {
+  if (!holdsAny()) return [];
   const held = await allDrafts();
   await Promise.all(
     held.filter((draft) => draft.partyId !== partyId).map((draft) => removeDraft(draft.effectKey)),
   );
   return held.filter((draft) => draft.partyId === partyId);
 }
-/** Sign-out: nothing of his stays on the phone. */
+/**
+ * Sign-out: nothing of his stays on the phone. Refused while a send is under way, whose first write
+ * could otherwise land after the store is cleared. With no draft held it never opens the store.
+ */
 export async function forgetDrafts(): Promise<void> {
-  // Marked and cleared in one transaction's reach: the keys read inside the clear are marked first.
-  for (const key of written) gone.add(key);
-  await run('readwrite', (store) => {
-    const request = store.getAllKeys();
-    request.onsuccess = () => {
-      for (const key of request.result) gone.add(String(key));
-      store.clear();
-    };
-    return request;
-  });
+  if (draftsBusy()) throw new DraftsBusyError('a find is still being sent');
+  if (!holdsAny()) return;
+  await run('readwrite', (store) => store.clear());
+  markHeld(false);
 }

@@ -8,17 +8,22 @@
 import 'fake-indexeddb/auto';
 import type { HandycamJob, HandycamView } from '@handy-os/contracts';
 import { webcrypto } from 'node:crypto';
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { job, meAs, sheet } from '../test/fixtures';
 import { answer, refusal, renderApp } from '../test/harness';
 import { standInCamera } from '../test/recorder';
+import { LIVE_REFRESH_MS } from '../api/hooks';
 import { allDrafts, forgetDrafts, putDraft, type Draft } from '../lib/drafts';
 
 if (!globalThis.crypto?.subtle) Object.defineProperty(globalThis, 'crypto', { value: webcrypto });
 
-afterEach(() => forgetDrafts());
+afterEach(async () => {
+  // A spy left by a failed test must not hide the phone's storage from the next one.
+  vi.restoreAllMocks();
+  await forgetDrafts();
+});
 
 const TAP = { jobId: sheet().job.jobId };
 const LATER_ID = job(2).jobId;
@@ -292,18 +297,30 @@ describe('with no signal', () => {
     RETRY.up = true;
     window.dispatchEvent(new Event('online'));
   };
+  /** What he does once signal is back: opens Saved on your phone and taps Send on the first draft. */
+  const tapSend = async () => {
+    await userEvent.click(await screen.findByRole('button', { name: 'HandyCam' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: /Saved on your phone \(\d\)/ }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Send' }));
+  };
   const posted = (calls: { path: string; method: string; body?: unknown }[]) =>
     calls.filter((call) => call.method === 'POST' && call.path.endsWith('/extra-work'));
 
-  it('shows Saved on your phone, then sends it once when signal returns, under its one effect key', async () => {
+  it('shows Saved on your phone, sends nothing when signal returns, and sends once under its one effect key when he taps Send', async () => {
     const { calls } = renderApp({ at: '/work', answers: setup() });
     await film('The grout behind the bath is also gone.');
     expect(await screen.findByText('Saved on your phone.')).toBeVisible();
     const [kept] = await allDrafts();
     expect(kept).toMatchObject({ jobId: TAP.jobId, scopeVersion: 3, state: 'pending' });
+    await userEvent.click(screen.getByRole('button', { name: 'Done' }));
     const sentBefore = calls.length;
 
+    // Signal returns: the phone waits for him, whatever its clock or its online event says.
     backOnline();
+    await waitFor(() => expect(calls.slice(sentBefore).filter((call) => call.method !== 'GET')).toEqual([]));
+    expect(await allDrafts()).toHaveLength(1);
+
+    await tapSend();
     await waitFor(async () => expect(await allDrafts()).toEqual([]));
     backOnline();
     const goes = posted(calls.slice(sentBefore));
@@ -317,7 +334,7 @@ describe('with no signal', () => {
     ]);
   });
 
-  it('is still saved after the page is reloaded, and goes from there', async () => {
+  it('is still saved after the page is reloaded, and goes when he taps Send there', async () => {
     const answers = setup();
     const first = renderApp({ at: '/work', answers });
     await film();
@@ -332,6 +349,8 @@ describe('with no signal', () => {
     expect(within(list).getByText('Re-grout the bathroom tiles')).toBeVisible();
 
     backOnline();
+    expect(posted(calls)).toEqual([]);
+    await userEvent.click(screen.getByRole('button', { name: 'Send' }));
     await waitFor(() => expect(posted(calls)).toHaveLength(1));
     await waitFor(async () => expect(await allDrafts()).toEqual([]));
     expect(await screen.findByText('Nothing is waiting on your phone.')).toBeVisible();
@@ -448,7 +467,8 @@ describe('with no signal', () => {
     await film();
     expect(await screen.findByText('Saved on your phone.')).toBeVisible();
     answers[`POST /v1/jobs/${TAP.jobId}/extra-work`] = { extraWorkId: EXTRA_ID, status: 'pricing' };
-    window.dispatchEvent(new Event('online'));
+    await userEvent.click(screen.getByRole('button', { name: 'Done' }));
+    await tapSend();
     await waitFor(async () => expect(await allDrafts()).toEqual([]));
     const keys = posted(calls).map((call) => (call.body as { effectKey: string }).effectKey);
     expect(keys).toHaveLength(2);
@@ -470,29 +490,104 @@ describe('with no signal', () => {
     expect(await allDrafts()).toEqual([]);
   });
 
-  it('does not bring back a draft he discarded while it was being sent', async () => {
+  it('waits for the answer with Send and Discard held while a send is on its way, then clears the draft', async () => {
     const answers = setup();
     const { calls } = renderApp({ at: '/work', answers });
     await film();
     await screen.findByText('Saved on your phone.');
     await userEvent.click(screen.getByRole('button', { name: 'Done' }));
-    // Signal returns; the find's reply is held, and he discards while it is on its way.
     let release!: (response: Response) => void;
-    const held = new Promise<Response>((resolve) => (release = resolve));
     Object.defineProperty(answers, `POST /v1/jobs/${TAP.jobId}/extra-work`, {
       configurable: true,
-      value: held,
+      value: new Promise<Response>((resolve) => (release = resolve)),
     });
     RETRY.up = true;
-    window.dispatchEvent(new Event('online'));
+    await tapSend();
     await waitFor(() => expect(posted(calls)).toHaveLength(1));
-    await userEvent.click(await screen.findByRole('button', { name: 'HandyCam' }));
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Saved on your phone (1)' }));
-    await userEvent.click(await screen.findByRole('button', { name: 'Discard' }));
+    expect(screen.getByRole('button', { name: 'Discard' })).toBeDisabled();
+    expect(await allDrafts()).toHaveLength(1);
+    release(new Response(JSON.stringify({ extraWorkId: EXTRA_ID, status: 'pricing' }), { status: 200 }));
     await waitFor(async () => expect(await allDrafts()).toEqual([]));
-    release(refusal(409, 'scope_changed'));
-    await waitFor(() => expect(screen.getByText('Nothing is waiting on your phone.')).toBeVisible());
-    expect(await allDrafts()).toEqual([]);
+    expect(await screen.findByText('Nothing is waiting on your phone.')).toBeVisible();
+  });
+
+  it('says so when the find went but the phone could not delete its copy', async () => {
+    standInCamera();
+    RETRY.up = true;
+    const answers = on([grout({ step: 'arrived' })]);
+    let refuse: { mockRestore(): void } | undefined;
+    Object.defineProperty(answers, `POST /v1/jobs/${TAP.jobId}/extra-work`, {
+      configurable: true,
+      enumerable: true,
+      get: () => {
+        // The server has it; from here the phone's storage refuses.
+        refuse = vi.spyOn(indexedDB, 'open').mockImplementation(() => {
+          throw new Error('storage refused');
+        });
+        return { extraWorkId: EXTRA_ID, status: 'pricing' };
+      },
+    });
+    renderApp({ at: '/work', answers });
+    await film();
+    expect(await screen.findByText('Sent.')).toBeVisible();
+    expect(screen.getByText(/could not clear its copy/)).toBeVisible();
+    refuse?.mockRestore();
+    expect(await allDrafts()).toHaveLength(1);
+  });
+
+  it('reuses the one effect key when Get the price is tapped again after the phone could not keep it', async () => {
+    standInCamera();
+    RETRY.up = true;
+    const answers = on([grout({ step: 'arrived' })]);
+    answers[`POST /v1/jobs/${TAP.jobId}/extra-work`] = refusal(503, 'unavailable');
+    const { calls } = renderApp({ at: '/work', answers });
+    const refuse = vi.spyOn(indexedDB, 'open').mockImplementation(() => {
+      throw new Error('storage refused');
+    });
+    await film();
+    expect(await screen.findByText(/Your phone could not keep this/)).toBeVisible();
+    refuse.mockRestore();
+    await userEvent.click(screen.getByRole('button', { name: 'Get the price' }));
+    await waitFor(() => expect(posted(calls)).toHaveLength(2));
+    const keys = posted(calls).map((call) => (call.body as { effectKey: string }).effectKey);
+    expect(new Set(keys).size).toBe(1);
+    expect((await allDrafts())[0]!.effectKey).toBe(keys[0]);
+  });
+
+  it('checks the find against the scope the camera opened with, not one a refresh brings in', async () => {
+    standInCamera();
+    RETRY.up = true;
+    let latest = 3;
+    const answers: Record<string, unknown> = {
+      ...on([grout({ step: 'arrived' })]),
+      [`POST /v1/jobs/${TAP.jobId}/extra-work`]: { extraWorkId: EXTRA_ID, status: 'pricing' },
+    };
+    let reads = 0;
+    Object.defineProperty(answers, '/v1/handyman/handycam', {
+      configurable: true,
+      enumerable: true,
+      get: () => {
+        reads += 1;
+        return { enabled: true, jobs: [grout({ step: 'arrived', scopeVersion: latest })] };
+      },
+    });
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { calls } = renderApp({ at: '/work', answers });
+    await open();
+    await screen.findByLabelText('Camera preview');
+    // His list refreshes on its own while he is still filming, and the job has moved on to 4.
+    latest = 4;
+    const before = reads;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(LIVE_REFRESH_MS + 1);
+    });
+    await waitFor(() => expect(reads).toBeGreaterThan(before));
+    vi.useRealTimers();
+    await userEvent.click(screen.getByRole('button', { name: 'Stop recording' }));
+    await screen.findByText('Video added');
+    await userEvent.click(screen.getByRole('button', { name: 'Get the price' }));
+    await waitFor(() => expect(posted(calls)).toHaveLength(1));
+    expect((posted(calls)[0]!.body as { scopeVersion: number }).scopeVersion).toBe(3);
   });
 
   it('keeps an open camera and its saved draft through a dropped connection', async () => {
@@ -560,5 +655,22 @@ describe('with no signal', () => {
     await userEvent.click(await screen.findByRole('link', { name: 'Me' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Sign out' }));
     await waitFor(async () => expect(await allDrafts()).toEqual([]));
+  });
+
+  it('signs out with no draft on the phone even when the phone refuses its storage', async () => {
+    standInCamera();
+    RETRY.up = true;
+    renderApp({ at: '/work', answers: on([grout({ step: 'arrived' })]) });
+    await screen.findByRole('button', { name: 'HandyCam' });
+    const refuse = vi.spyOn(indexedDB, 'open').mockImplementation(() => {
+      throw new Error('storage refused');
+    });
+    const alert = vi.spyOn(window, 'alert').mockImplementation(() => undefined);
+    await userEvent.click(await screen.findByRole('link', { name: 'Me' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Sign out' }));
+    expect(alert).not.toHaveBeenCalled();
+    expect(refuse).not.toHaveBeenCalled();
+    refuse.mockRestore();
+    alert.mockRestore();
   });
 });
