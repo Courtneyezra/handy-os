@@ -20,7 +20,6 @@ import { useDeskLive } from './api/live';
 import { ApiProvider, createQueryClient, refusalOf, useRoute } from './api/hooks';
 import { DeskFeed } from './screens/DeskFeed';
 import { HandyCamFind } from './screens/HandyCamFind';
-import { SiteQuote } from './screens/SiteQuote';
 import { DeskMerchantBranches } from './screens/DeskMerchantBranches';
 import { DeskCisReturn } from './screens/DeskCisReturn';
 import { HandymanDays } from './screens/DeskAvailability';
@@ -358,13 +357,6 @@ function ScreenRoutes({
         {({ jobId }) => (
           <Gate me={me} route="handymanHandycamFind">
             <HandyCamFind jobId={jobId} />
-          </Gate>
-        )}
-      </Route>
-      <Route path="/jobs/:jobId/site-quote">
-        {({ jobId }) => (
-          <Gate me={me} route="handymanSiteQuote">
-            <SiteQuote jobId={jobId} />
           </Gate>
         )}
       </Route>

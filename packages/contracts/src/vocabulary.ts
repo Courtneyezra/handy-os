@@ -135,14 +135,6 @@ export const FOUND_WORK_BEN_REASONS = [
 export type FoundWorkBenReason = (typeof FOUND_WORK_BEN_REASONS)[number];
 
 /**
- * A quote a handyman makes from site for a customer he is with (HandyCam's New quote): a separate job
- * with his words saved as its site note. `filming` waits for his words; `with_ben` is Ben's to price by hand.
- * Nothing is drafted or sent.
- */
-export const SITE_QUOTE_STATUSES = ['filming', 'with_ben'] as const;
-export type SiteQuoteStatus = (typeof SITE_QUOTE_STATUSES)[number];
-
-/**
  * Why a quote made on site is Ben's to read, not to price: the typed note names `gas` work or
  * `asbestos`, which Handy does not price (K6). Eligible work has no reason.
  */

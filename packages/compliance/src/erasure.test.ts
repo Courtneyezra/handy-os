@@ -1012,14 +1012,13 @@ describe("the customer's words on the job's own records", () => {
         jobId: history.jobId,
         fromJobId: history.jobId,
         byPartyId: seeded.first.parties.contractor,
-        status: 'filming',
         description: typed,
       });
       await appendEvent(scope, {
-        type: 'site_quote.opened',
+        type: 'site_quote.briefed',
         actor: by,
         subjectId: siteQuoteId,
-        payload: { jobId: history.jobId, fromJobId: history.jobId },
+        payload: { jobId: history.jobId },
         idempotencyKey: `words:site_quote:${siteQuoteId}`,
         jobId: history.jobId,
       });
@@ -1029,11 +1028,11 @@ describe("the customer's words on the job's own records", () => {
     const outcome = await eraseParty(t.db, seeded.first, ask, { files });
     expect(outcome).toMatchObject({ outcome: 'erased', redacted: { site_quotes: 1 } });
 
-    const [row] = await t.admin<{ description: string; status: string }>(
-      'select description, status from site_quotes where job_id = $1',
+    const [row] = await t.admin<{ description: string }>(
+      'select description from site_quotes where job_id = $1',
       [history.jobId],
     );
-    expect(row).toEqual({ description: ERASED_WORDS, status: 'filming' });
+    expect(row).toEqual({ description: ERASED_WORDS });
   });
 
   it('leaves a completion with nothing of theirs on it alone', async () => {

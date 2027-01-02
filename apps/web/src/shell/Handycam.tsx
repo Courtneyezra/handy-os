@@ -2,8 +2,9 @@
  * HandyCam in the handyman app: the button in the bar's middle slot, its small menu, and the
  * full-screen camera. Amend job lists his booked jobs; what he films goes through the job's own
  * found-work route (`jobExtraWork`), so the job's page then shows the steps Found Work already has.
- * New quote lists the customers of his jobs this week; what he types makes a separate new job with its
- * own first quote, a draft only Ben sees (`jobSiteQuote`). None of it shows a customer price: the contracts hold none.
+ * New quote lists the customers of his jobs this week; opening its form writes nothing, and what he
+ * sends (`jobSiteQuote`) makes a separate new job with his words as its note, for Ben. He is told only
+ * that it went to Ben. None of it shows a customer price: the contracts hold none.
  */
 import type { HandycamCustomer, HandycamJob } from '@handy-os/contracts';
 import { Button, HandycamButton, HandycamMenu, HandycamMenuItem, HandycamSlot, Sheet } from '@handy-os/ui';
@@ -45,21 +46,20 @@ function Camera({ job, onClose }: { job: HandycamJob; onClose: () => void }) {
 }
 
 /**
- * New quote's words, for the job the customer's new quote made. What he types stays on this screen
- * until he sends it: closing it, or signing out, drops it.
+ * New quote's words, for a customer of one of his jobs. What he types stays on this screen until he sends
+ * it: closing it, or signing out, drops it, and nothing exists until then. Afterwards he is told only that it
+ * went to Ben.
  */
-function SiteWords({
-  jobId,
-  customer,
-  onClose,
-}: {
-  jobId: string;
-  customer: HandycamCustomer;
-  onClose: () => void;
-}) {
-  const [, go] = useLocation();
+function SiteWords({ customer, onClose }: { customer: HandycamCustomer; onClose: () => void }) {
   const [words, setWords] = useState('');
-  const report = usePost('jobSiteQuote', { jobId }, ['handymanSiteQuote']);
+  const report = usePost('jobSiteQuote', { jobId: customer.fromJobId }, []);
+  if (report.isSuccess)
+    return (
+      <Sheet title="New quote" full onClose={onClose}>
+        <p role="status">Sent to Ben.</p>
+        <Button onClick={onClose}>Done</Button>
+      </Sheet>
+    );
   return (
     <Sheet title="New quote" full onClose={onClose}>
       <p>
@@ -79,64 +79,37 @@ function SiteWords({
       <Button
         busy={report.isPending}
         disabled={!words.trim()}
-        onClick={() =>
-          report.mutate(
-            { description: words.trim() },
-            {
-              onSuccess: () => {
-                onClose();
-                go(`/jobs/${jobId}/site-quote`);
-              },
-            },
-          )
-        }
+        onClick={() => report.mutate({ description: words.trim() })}
       >
-        Get the price
+        Send to Ben
       </Button>
     </Sheet>
   );
 }
 
-/** One customer he can quote for; tapping makes their new job and opens the camera on it. */
+/** One customer he can quote for; tapping opens the words form, which writes nothing. */
 function CustomerRow({
   customer,
-  onFilm,
+  onPick,
 }: {
   customer: HandycamCustomer;
-  onFilm: (jobId: string, customer: HandycamCustomer) => void;
+  onPick: (customer: HandycamCustomer) => void;
 }) {
-  const start = usePost('jobSiteQuoteStart', { jobId: customer.fromJobId }, []);
-  const [refused, setRefused] = useState(false);
   return (
     <li className="hs-stack">
       <b>{customer.customerName}</b>
       <span className="hs-tiny hs-mut">
         {customer.address} · {customer.today ? 'Today' : dayWords(new Date(`${customer.day}T12:00:00Z`))}
       </span>
-      <Button
-        busy={start.isPending}
-        onClick={() => {
-          setRefused(false);
-          start.mutate(
-            {},
-            {
-              onSuccess: (made) => onFilm(made.jobId, customer),
-              onError: () => setRefused(true),
-            },
-          );
-        }}
-      >
-        Quote for {customer.customerName}
-      </Button>
-      {refused && <p role="alert">That did not go through. Try again.</p>}
+      <Button onClick={() => onPick(customer)}>Quote for {customer.customerName}</Button>
     </li>
   );
 }
 
 /** Whose quote it is: a customer of one of his jobs this week, at a home on record for them. */
 function NewQuote({ customers, onClose }: { customers: readonly HandycamCustomer[]; onClose: () => void }) {
-  const [filming, setFilming] = useState<{ jobId: string; customer: HandycamCustomer }>();
-  if (filming) return <SiteWords jobId={filming.jobId} customer={filming.customer} onClose={onClose} />;
+  const [picked, setPicked] = useState<HandycamCustomer>();
+  if (picked) return <SiteWords customer={picked} onClose={onClose} />;
   return (
     <Sheet title="New quote" full onClose={onClose}>
       {customers.length === 0 ? (
@@ -144,11 +117,7 @@ function NewQuote({ customers, onClose }: { customers: readonly HandycamCustomer
       ) : (
         <ul className="hs-stack" aria-label="Whose quote">
           {customers.map((customer) => (
-            <CustomerRow
-              key={customer.fromJobId}
-              customer={customer}
-              onFilm={(jobId, picked) => setFilming({ jobId, customer: picked })}
-            />
+            <CustomerRow key={customer.fromJobId} customer={customer} onPick={setPicked} />
           ))}
         </ul>
       )}

@@ -3204,13 +3204,7 @@ export const EVENT_REGISTRY = {
       feePence: z.literal(0),
     }),
   },
-  /** A handyman began a quote for the customer of a job he is with: a new job of its own. */
-  'site_quote.opened': {
-    subject: 'site_quotes',
-    version: 1,
-    payload: z.strictObject({ jobId: id, fromJobId: id }),
-  },
-  /** He sent his words: saved as the quote's site note, and Ben has the job. */
+  /** He sent his words: the new job, its site note and Ben's card were made together. */
   'site_quote.briefed': {
     subject: 'site_quotes',
     version: 1,

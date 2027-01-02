@@ -2446,8 +2446,9 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       jobId,
       fromJobId: jobId,
       byPartyId: parties.contractor,
+      description: 'Seed site note',
     });
-    await record('site_quote.opened', siteQuoteId, { jobId, fromJobId: jobId }, { jobId });
+    await record('site_quote.briefed', siteQuoteId, { jobId }, { jobId });
 
     // A calibration row, not a change to the standing quote: the reseal line stays at 45 minutes.
     const adjustmentId = randomUUID();

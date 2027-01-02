@@ -85,19 +85,7 @@ const base = (view: HandycamView): Record<string, unknown> => ({
 
 const siteBase = (customers: HandycamCustomer[]) => ({
   ...on([grout()], customers),
-  ...answer('jobSiteQuoteStart', MADE, TAP),
-  ...answer('jobSiteQuote', { siteQuoteId: MADE.siteQuoteId, status: 'with_ben' }, { jobId: MADE.jobId }),
-  ...answer(
-    'handymanSiteQuote',
-    {
-      ...MADE,
-      customerName: 'Ada Example',
-      address: '2 Test Street, Nottingham, NG1 2BB',
-      status: 'with_ben',
-      work: ['Replace the tap cartridge'],
-    },
-    { jobId: MADE.jobId },
-  ),
+  ...answer('jobSiteQuote', MADE, TAP),
 });
 
 const on = (jobs: HandycamJob[], customers: HandycamCustomer[] = []) =>
@@ -286,22 +274,20 @@ describe('New quote', () => {
     expect(await screen.findByRole('status')).toHaveTextContent(/home on record/);
   });
 
-  it('makes the customer’s new job on the tap, takes his words and lands on the new quote', async () => {
-    const { calls, path } = renderApp({ at: '/work', answers: siteBase([adaHome()]) });
+  it('writes nothing on the tap, sends his words once, and then says only that it went to Ben', async () => {
+    const { calls } = renderApp({ at: '/work', answers: siteBase([adaHome()]) });
     await openQuote();
     await userEvent.click(screen.getByRole('button', { name: 'Quote for Ada Example' }));
-    expect(bodies(calls, '/site-quote/start')).toHaveLength(1);
     const words = await screen.findByLabelText('What do they want done?');
-    expect(screen.getByRole('button', { name: 'Get the price' })).toBeDisabled();
+    expect(bodies(calls, '/site-quote')).toEqual([]);
+    expect(screen.getByRole('button', { name: 'Send to Ben' })).toBeDisabled();
     await userEvent.type(words, 'Replace the tap cartridge');
-    await userEvent.click(screen.getByRole('button', { name: 'Get the price' }));
-    await waitFor(() => expect(path()).toBe(`/jobs/${MADE.jobId}/site-quote`));
-    expect(bodies(calls, `${MADE.jobId}/site-quote`).filter(Boolean)).toEqual([
-      { description: 'Replace the tap cartridge' },
-    ]);
+    await userEvent.click(screen.getByRole('button', { name: 'Send to Ben' }));
+    expect(await screen.findByRole('status')).toHaveTextContent('Sent to Ben.');
+    expect(bodies(calls, `${TAP.jobId}/site-quote`)).toEqual([{ description: 'Replace the tap cartridge' }]);
     expect(bodies(calls, '/files')).toEqual([]);
-    expect(await screen.findByRole('status')).toHaveTextContent(/Ben has this one/);
-    expect(screen.queryByText(/£/)).toBeNull();
+    const sheet = screen.getByRole('dialog', { name: 'New quote' });
+    expect(sheet.textContent).not.toMatch(/£|customer|price/i);
   });
 });
 

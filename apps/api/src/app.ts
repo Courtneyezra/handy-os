@@ -226,7 +226,6 @@ import {
   postExtraReplies,
   postExtraWork,
   postSiteQuote,
-  postSiteQuoteStart,
   postExtraSend,
   postExtraNotRight,
   postJobFile,
@@ -312,7 +311,6 @@ import { withThreadMedia } from './views/thread-media';
 import { handymanWork } from './views/handyman';
 import { handymanHandycam } from './views/handycam';
 import { handymanHandycamFind } from './views/handycam-find';
-import { handymanSiteQuote } from './views/site-quote';
 import { me } from './views/me';
 import { quoteForHandyman } from './views/quotes';
 import { jobSheet } from './views/sheet';
@@ -662,9 +660,6 @@ export function createApp(options: AppOptions): Hono<Env> {
 
   serve('me', ({ scope, principal }) => me(scope, principal));
   serve('handymanHandycam', ({ scope, principal, now }) => handymanHandycam(scope, principal.partyId, now));
-  serve('handymanSiteQuote', async ({ scope, principal, params }) =>
-    isUuid(params.jobId!) ? handymanSiteQuote(scope, principal.partyId, params.jobId!) : null,
-  );
   serve('handymanHandycamFind', async ({ scope, principal, params }) =>
     isUuid(params.jobId!) ? handymanHandycamFind(scope, principal.partyId, params.jobId!) : null,
   );
@@ -2243,7 +2238,6 @@ export function createApp(options: AppOptions): Hono<Env> {
       | 'jobRunningLate'
       | 'jobComplete'
       | 'jobExtraWork'
-      | 'jobSiteQuoteStart'
       | 'jobSiteQuote'
       | 'jobExtraWorkReplies'
       | 'jobExtraWorkSend'
@@ -2368,9 +2362,6 @@ export function createApp(options: AppOptions): Hono<Env> {
   });
   command('jobComplete', (principal, jobId, request) => postComplete(commands, principal, jobId, request));
   command('jobExtraWork', (principal, jobId, request) => postExtraWork(commands, principal, jobId, request));
-  command('jobSiteQuoteStart', (principal, jobId, request) =>
-    postSiteQuoteStart(commands, principal, jobId, request),
-  );
   command('jobSiteQuote', (principal, jobId, request) => postSiteQuote(commands, principal, jobId, request));
   command('jobExtraWorkReplies', (principal, jobId, request) =>
     postExtraReplies(commands, principal, jobId, request),

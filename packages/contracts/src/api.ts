@@ -164,7 +164,6 @@ import {
   INSTANT_PRICE_REASONS,
   SEND_REFUSALS,
   DESK_START_QUOTE_REFUSALS,
-  SITE_QUOTE_STATUSES,
 } from './vocabulary';
 
 /**
@@ -4776,26 +4775,8 @@ const RunningLateResponse = z.object({
   toMove: z.number().int().min(0),
 });
 export type RunningLateResponse = z.infer<typeof RunningLateResponse>;
-/** The job a new quote made, and the record of it. */
-const SiteQuoteStartedResponse = z.object({ jobId: id, siteQuoteId: id });
-/**
- * Where a quote made on site stands, for the handyman who made it: whose it is and the words he gave,
- * never a price or a total. `with_ben` says only that Ben has it.
- */
-export const SiteQuoteView = z.object({
-  jobId: id,
-  siteQuoteId: id,
-  customerName: z.string(),
-  address: z.string().nullable(),
-  status: z.enum(SITE_QUOTE_STATUSES),
-  /** The words he gave, as he sent them; empty before he has. */
-  work: z.array(z.string()),
-});
-export type SiteQuoteView = z.infer<typeof SiteQuoteView>;
-const SiteQuoteBriefedResponse = z.object({
-  siteQuoteId: id,
-  status: z.enum(['with_ben']),
-});
+/** The new job and record a quote made on site made; Ben has it. */
+const SiteQuoteBriefedResponse = z.object({ jobId: id, siteQuoteId: id });
 
 const ExtraFoundResponse = z.object({
   extraWorkId: id,
@@ -4871,12 +4852,6 @@ export const API_ROUTES = {
     path: '/v1/handyman/day',
     anyOf: ['offers.respond', 'jobs.view_assigned'],
     response: SuggestedDayView,
-  },
-  /** A quote he made on site: where it stands, with no price. */
-  handymanSiteQuote: {
-    path: '/v1/jobs/:jobId/site-quote',
-    anyOf: ['jobs.report_progress'],
-    response: SiteQuoteView,
   },
   /** HandyCam's button: whether it is on, and the jobs Amend job lists, today's first. */
   handymanHandycam: {
@@ -5713,14 +5688,10 @@ export const API_ROUTES = {
     anyOf: ['jobs.report_progress'],
     response: ExtraFoundResponse,
   },
-  /** HandyCam's New quote: a new job for the customer of this job of his, ready for his words. */
-  jobSiteQuoteStart: {
-    path: '/v1/jobs/:jobId/site-quote/start',
-    method: 'POST',
-    anyOf: ['jobs.report_progress'],
-    response: SiteQuoteStartedResponse,
-  },
-  /** He sends his words; `:jobId` is the new job. */
+  /**
+   * HandyCam's New quote: he sends his words for the customer of this job of his (`:jobId`). The new job, its
+   * site note and Ben's card are made together, and nothing else is written.
+   */
   jobSiteQuote: {
     path: '/v1/jobs/:jobId/site-quote',
     method: 'POST',

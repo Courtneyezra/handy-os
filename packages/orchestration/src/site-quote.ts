@@ -1,13 +1,13 @@
 /**
- * SITE QUOTES: HandyCam's New quote. A handyman with a customer of one of his jobs, at a home on
- * record for them, types work they want done. New quote makes a separate new job for that customer and
- * home, saves his words on it as a site note and gives Ben the job on his own price-by-hand card, or on a
- * review card with no price where the note names gas work or asbestos (K6), which Handy never prices.
- * Adding to the job he is on stays Amend job (./found-work).
+ * SITE QUOTES: HandyCam's New quote. A handyman with a customer of one of his booked jobs, at a home on
+ * record for them, types work they want done. Sending it makes, in one transaction, a separate new job for
+ * that customer and home, his words as its site note with their gas or asbestos classification, and Ben's
+ * card: his own price-by-hand card, or a review card with no price where the note names gas work or
+ * asbestos (K6), which Handy never prices. Opening the form writes nothing, so no job exists before its
+ * classification does. Adding to the job he is on stays Amend job (./found-work).
  *
  * It calls no drafter, agent, engine or price writer: no quote version, queue row, Feed post or
- * message is written, so nothing can be approved, watched, linked or sent. The handyman sees the work
- * and that Ben has it, never a price. The statuses are `filming` (waiting for his words) and `with_ben`.
+ * message is written, so nothing can be approved, watched, linked or sent.
  */
 import { randomUUID } from 'node:crypto';
 import { exceptionKey, isUuid, partyActor, SITE_QUOTE_CUSTOMER_DAYS, systemActor } from '@handy-os/contracts';
@@ -22,11 +22,11 @@ import {
 import { namesAsbestos, namesGasWork, raiseException, serviceAddressOf } from '@handy-os/desk';
 import { can, loadPrincipal, PermissionDeniedError } from '@handy-os/identity';
 import { addDays, ukDay } from '@handy-os/scheduling';
-import { and, asc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
-import { JobCommandError, lockJob } from './job-progress';
+import { and, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
+import { JobCommandError } from './job-progress';
 import { readHandycamEnabled } from './settings';
 
-const { assignments, bookings, jobs, objectives, siteQuotes } = schema;
+const { assignments, bookings, jobs, objectives, parties, siteQuotes } = schema;
 
 const SITE_QUOTE = systemActor('site_quote');
 
@@ -119,42 +119,49 @@ async function principalMay(scope: BusinessScope, partyId: string) {
 }
 
 /**
- * New quote for the customer of a job he is booked to this week: a new job at their home with its own
- * record, ready for his recording. The same customer and home asked for again while he has not filmed
- * it gives the same job back, so a double tap leaves one.
+ * He sends his words for the customer of a job he is booked to this week. The new job at their home, the
+ * site note with its regulated classification and Ben's card are written together, so a failure leaves none
+ * of them. A customer whose data has been erased is refused, even when the form was opened before the
+ * erasure. The same words for the same job sent twice (a double tap) give the first quote back.
  */
-export async function openSiteQuote(
+export async function sendSiteQuote(
   db: Database,
   context: BusinessContext,
-  input: { fromJobId: string; byPartyId: string },
+  input: { fromJobId: string; byPartyId: string; description: string },
   now: Date = new Date(),
 ): Promise<{ jobId: string; siteQuoteId: string }> {
   return withBusiness(db, context, async (scope) => {
     await principalMay(scope, input.byPartyId);
     if (!(await readHandycamEnabled(scope))) throw new JobCommandError('not_found');
+    const description = input.description.trim();
+    if (!description) throw new JobCommandError('not_found');
     const customer = await customerJobOf(scope, input.byPartyId, input.fromJobId, now);
     if (!customer) throw new JobCommandError('not_found');
-    // Two taps at once wait here for each other, so the second finds the first's job and opens none.
+    // Two taps at once wait here for each other, so the second finds the first's job and makes none.
     await scope.tx.execute(
       sql`select pg_advisory_xact_lock(hashtext(${`site_quote:${scope.businessId}:${input.byPartyId}:${customer.customerPartyId}:${customer.propertyId}`}))`,
     );
-    const [waiting] = await scope.tx
+    const [party] = await scope.tx
+      .select({ erasedAt: parties.erasedAt })
+      .from(parties)
+      .where(and(eq(parties.businessId, scope.businessId), eq(parties.id, customer.customerPartyId)));
+    if (!party || party.erasedAt) throw new JobCommandError('not_found');
+    const [again] = await scope.tx
       .select({ id: siteQuotes.id, jobId: siteQuotes.jobId })
       .from(siteQuotes)
-      .innerJoin(jobs, and(eq(jobs.businessId, siteQuotes.businessId), eq(jobs.id, siteQuotes.jobId)))
       .where(
         and(
           eq(siteQuotes.businessId, scope.businessId),
+          eq(siteQuotes.fromJobId, input.fromJobId),
           eq(siteQuotes.byPartyId, input.byPartyId),
-          eq(siteQuotes.status, 'filming'),
-          eq(jobs.customerPartyId, customer.customerPartyId),
-          eq(jobs.propertyId, customer.propertyId),
+          eq(siteQuotes.description, description),
         ),
       )
-      .orderBy(asc(siteQuotes.createdAt))
       .limit(1);
-    if (waiting) return { jobId: waiting.jobId, siteQuoteId: waiting.id };
+    if (again) return { jobId: again.jobId, siteQuoteId: again.id };
 
+    const regulated = namesAsbestos(description) ? 'asbestos' : namesGasWork(description) ? 'gas' : null;
+    const by = partyActor(input.byPartyId);
     const objectiveId = randomUUID();
     await scope.tx.insert(objectives).values({
       id: objectiveId,
@@ -165,7 +172,7 @@ export async function openSiteQuote(
     });
     await appendEvent(scope, {
       type: 'objective.created',
-      actor: partyActor(input.byPartyId),
+      actor: by,
       subjectId: objectiveId,
       payload: {},
       idempotencyKey: `objective.created:${objectiveId}`,
@@ -182,7 +189,7 @@ export async function openSiteQuote(
     });
     await appendEvent(scope, {
       type: 'job.created',
-      actor: partyActor(input.byPartyId),
+      actor: by,
       subjectId: jobId,
       payload: { objectiveId, stage: 'enquiry' },
       idempotencyKey: `job.created:${jobId}`,
@@ -196,78 +203,26 @@ export async function openSiteQuote(
       jobId,
       fromJobId: input.fromJobId,
       byPartyId: input.byPartyId,
+      description,
+      regulated,
     });
-    await appendEvent(scope, {
-      type: 'site_quote.opened',
-      actor: partyActor(input.byPartyId),
-      subjectId: siteQuoteId,
-      payload: { jobId, fromJobId: input.fromJobId },
-      idempotencyKey: `site_quote.opened:${siteQuoteId}`,
-      jobId,
-    });
-    return { jobId, siteQuoteId };
-  });
-}
-
-/** The site quote of a job, when `partyId` made it. */
-export async function siteQuoteOf(scope: BusinessScope, jobId: string, partyId?: string) {
-  if (!isUuid(jobId)) return null;
-  const [row] = await scope.tx
-    .select()
-    .from(siteQuotes)
-    .where(
-      and(
-        eq(siteQuotes.businessId, scope.businessId),
-        eq(siteQuotes.jobId, jobId),
-        ...(partyId ? [eq(siteQuotes.byPartyId, partyId)] : []),
-      ),
-    );
-  return row ?? null;
-}
-
-/**
- * He sends his words about the work. They are saved on the quote as its site note and Ben has the job on
- * his own price-by-hand card. Nothing else is written: no quote version, no queue row, no Feed post and
- * no message. Sent twice, the second tap finds it with Ben already. A job with no quote being made on
- * site is refused.
- */
-export async function reportSiteQuote(
-  db: Database,
-  context: BusinessContext,
-  input: { jobId: string; byPartyId: string; description: string },
-  now: Date = new Date(),
-): Promise<{ siteQuoteId: string; status: 'with_ben' }> {
-  return withBusiness(db, context, async (scope) => {
-    await principalMay(scope, input.byPartyId);
-    if (!(await readHandycamEnabled(scope))) throw new JobCommandError('not_found');
-    await lockJob(scope, input.jobId);
-    const row = await siteQuoteOf(scope, input.jobId, input.byPartyId);
-    if (!row) throw new JobCommandError('not_found');
-    if (row.status !== 'filming') return { siteQuoteId: row.id, status: 'with_ben' };
-    const description = input.description.trim();
-    if (!description) throw new JobCommandError('not_found');
-    const regulated = namesAsbestos(description) ? 'asbestos' : namesGasWork(description) ? 'gas' : null;
-    await scope.tx
-      .update(siteQuotes)
-      .set({ status: 'with_ben', description, regulated })
-      .where(and(eq(siteQuotes.businessId, scope.businessId), eq(siteQuotes.id, row.id)));
     await raiseException(scope, {
-      jobId: row.jobId,
+      jobId,
       kind: 'held',
       reason: regulated ? `site_quote_${regulated}` : 'site_quote_unpriced',
       context: {},
-      key: exceptionKey.siteQuote(row.id),
+      key: exceptionKey.siteQuote(siteQuoteId),
       by: SITE_QUOTE,
       at: now,
     });
     await appendEvent(scope, {
       type: 'site_quote.briefed',
-      actor: partyActor(input.byPartyId),
-      subjectId: row.id,
-      payload: { jobId: input.jobId },
-      idempotencyKey: `site_quote.briefed:${row.id}`,
-      jobId: input.jobId,
+      actor: by,
+      subjectId: siteQuoteId,
+      payload: { jobId },
+      idempotencyKey: `site_quote.briefed:${siteQuoteId}`,
+      jobId,
     });
-    return { siteQuoteId: row.id, status: 'with_ben' };
+    return { jobId, siteQuoteId };
   });
 }

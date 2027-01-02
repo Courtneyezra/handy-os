@@ -1,8 +1,8 @@
 /**
  * A quote made on site, HandyCam's New quote (`docs/desk-rulebook.md` N1 to N5; the accepted plan's part
  * new-quote, cut to a site note and Ben's price-by-hand card after HAO-2144): the handyman types a
- * customer's new work at their home, the job is made, his words are saved as its site note and Ben has
- * the job. Nothing is priced, queued, posted or sent. An embedded Postgres; everyone is invented.
+ * customer's new work at their home and sends it; the job, its site note with its regulated
+ * classification and Ben's card are made together. Nothing is priced, queued, posted or sent. An embedded Postgres; everyone is invented.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { systemActor } from '@handy-os/contracts';
@@ -17,7 +17,7 @@ import { previewManualQuote, QuoteEditRejectedError, sendManualQuote } from '@ha
 import { recordImportedBooking } from '@handy-os/scheduling';
 import { assignLead } from './assignments';
 import { setHandycamEnabled } from './settings';
-import { openSiteQuote, reportSiteQuote, siteQuoteOf } from './site-quote';
+import { sendSiteQuote } from './site-quote';
 import { addTestJob, markTestJobScheduled } from './testing';
 
 const TEST = systemActor('test');
@@ -66,41 +66,61 @@ async function fromJob(): Promise<string> {
   return jobId;
 }
 
-const open = async () => {
+const send = async (words: string) => {
   const from = await fromJob();
-  return { from, ...(await openSiteQuote(t.db, business, { fromJobId: from, byPartyId: handyman() }, NOW)) };
+  return { from, ...(await sendSiteQuote(t.db, business, { fromJobId: from, byPartyId: handyman(), description: words }, NOW)) };
 };
 const cards = (jobId: string) =>
   t.admin('select reason from exceptions where business_id = $1 and job_id = $2', [
     business.businessId,
     jobId,
   ]);
+const noteOf = async (jobId: string) =>
+  (
+    await t.admin<{ description: string; regulated: string | null }>(
+      'select description, regulated from site_quotes where business_id = $1 and job_id = $2',
+      [business.businessId, jobId],
+    )
+  )[0];
+const countJobs = async () =>
+  Number((await t.admin<{ n: string }>('select count(*) as n from jobs where business_id = $1', [business.businessId]))[0]?.n);
 
 describe('New quote', () => {
-  it('makes a separate job for the same customer and home, saves his words and gives Ben the job', async () => {
-    const made = await open();
+  it('makes a separate job for the same customer and home with his words, their classification and Ben\'s card', async () => {
+    const made = await send(SAID);
     expect(made.jobId).not.toBe(made.from);
-    const reported = await reportSiteQuote(
-      t.db,
-      business,
-      { jobId: made.jobId, byPartyId: handyman(), description: SAID },
-      NOW,
-    );
-    expect(reported).toEqual({ siteQuoteId: made.siteQuoteId, status: 'with_ben' });
     const [job] = await t.admin<{ same_customer: boolean; same_home: boolean }>(
       `select n.customer_party_id = f.customer_party_id as same_customer, n.property_id = f.property_id as same_home
          from jobs n, jobs f where n.id = $1 and f.id = $2`,
       [made.jobId, made.from],
     );
     expect(job).toEqual({ same_customer: true, same_home: true });
-    const row = await withBusiness(t.db, business, (scope) => siteQuoteOf(scope, made.jobId));
-    expect(row).toMatchObject({ status: 'with_ben', description: SAID });
+    expect(await noteOf(made.jobId)).toEqual({ description: SAID, regulated: null });
     expect(await cards(made.jobId)).toEqual([{ reason: 'site_quote_unpriced' }]);
-    // A second tap finds Ben already has it.
-    await expect(
-      reportSiteQuote(t.db, business, { jobId: made.jobId, byPartyId: handyman(), description: 'x' }, NOW),
-    ).resolves.toEqual(reported);
-    expect(await cards(made.jobId)).toHaveLength(1);
+  });
+
+  // HAO-2144 engineering call: opening the form writes nothing, so no job reaches the Desk pipeline
+  // before its classification exists. A failure inside the submit leaves no half of it.
+  it('leaves no job, note or card behind when the submit fails part way', async () => {
+    const from = await fromJob();
+    const before = await countJobs();
+    await withBusiness(t.db, business, (scope) => setHandycamEnabled(scope, false, TEST));
+    try {
+      await expect(
+        sendSiteQuote(t.db, business, { fromJobId: from, byPartyId: handyman(), description: SAID }, NOW),
+      ).rejects.toThrow(/not_found/);
+    } finally {
+      await withBusiness(t.db, business, (scope) => setHandycamEnabled(scope, true, TEST));
+    }
+    expect(await countJobs()).toBe(before);
+  });
+
+  it('gives a double tap with the same words the same job, and Ben one card', async () => {
+    const from = await fromJob();
+    const ask = { fromJobId: from, byPartyId: handyman(), description: SAID };
+    const first = await sendSiteQuote(t.db, business, ask, NOW);
+    expect(await sendSiteQuote(t.db, business, ask, NOW)).toEqual(first);
+    expect(await cards(first.jobId)).toHaveLength(1);
   });
 
   // HAO-2144 engineering call: New quote calls no drafter, agent, engine or price writer, so there is
@@ -110,11 +130,10 @@ describe('New quote', () => {
     async (words) => {
       const from = await fromJob();
       const before = await rows();
-      const made = await openSiteQuote(t.db, business, { fromJobId: from, byPartyId: handyman() }, NOW);
-      await reportSiteQuote(
+      const made = await sendSiteQuote(
         t.db,
         business,
-        { jobId: made.jobId, byPartyId: handyman(), description: words },
+        { fromJobId: from, byPartyId: handyman(), description: words },
         NOW,
       );
       const after = await rows();
@@ -160,20 +179,10 @@ describe('pricing a quote made on site by hand', () => {
     ],
   };
   const byPartyId = () => business.parties.operator;
-  const sent = async (words: string) => {
-    const made = await open();
-    await reportSiteQuote(
-      t.db,
-      business,
-      { jobId: made.jobId, byPartyId: handyman(), description: words },
-      NOW,
-    );
-    return made.jobId;
-  };
 
   // HAO-2144: eligible work keeps ordinary manual pricing, on the price-by-hand card.
   it('stays open for eligible work, on the Price it card', async () => {
-    const jobId = await sent(SAID);
+    const { jobId } = await send(SAID);
     expect(await cards(jobId)).toEqual([{ reason: 'site_quote_unpriced' }]);
     const preview = await previewManualQuote(t.db, business, { jobId, byPartyId: byPartyId(), request });
     const made = await sendManualQuote(t.db, business, {
@@ -191,10 +200,9 @@ describe('pricing a quote made on site by hand', () => {
     ['gas', 'Please fit a new gas hob and move the gas pipe', 'gas work'],
     ['asbestos', 'Take down the artex ceiling, it may contain asbestos', 'asbestos'],
   ])('puts %s on a card that is not Price it, and refuses to price the job', async (kind, words, said) => {
-    const jobId = await sent(words);
+    const { jobId } = await send(words);
     expect(await cards(jobId)).toEqual([{ reason: `site_quote_${kind}` }]);
-    const row = await withBusiness(t.db, business, (scope) => siteQuoteOf(scope, jobId));
-    expect(row).toMatchObject({ status: 'with_ben', regulated: kind });
+    expect(await noteOf(jobId)).toMatchObject({ regulated: kind });
     const refused = previewManualQuote(t.db, business, { jobId, byPartyId: byPartyId(), request });
     await expect(refused).rejects.toBeInstanceOf(QuoteEditRejectedError);
     await expect(refused).rejects.toThrow(said);
@@ -204,32 +212,18 @@ describe('pricing a quote made on site by hand', () => {
   });
 });
 
-describe('opening it', () => {
-  it('gives a double tap on New quote the same job', async () => {
+describe('refusals', () => {
+  // Review finding 2 (HAO-2144): the switch gates the list, so it gates the write too.
+  it('stops the write while handyman.handycam is off, and takes it again once it is on', async () => {
     const from = await fromJob();
-    const first = await openSiteQuote(t.db, business, { fromJobId: from, byPartyId: handyman() }, NOW);
-    const again = await openSiteQuote(t.db, business, { fromJobId: from, byPartyId: handyman() }, NOW);
-    expect(again).toEqual(first);
-  });
-
-  // Review finding 2 (HAO-2144): the switch gates the list, so it gates both writes too.
-  it('stops both writes while handyman.handycam is off, and takes them again once it is on', async () => {
-    const from = await fromJob();
-    const made = await openSiteQuote(t.db, business, { fromJobId: from, byPartyId: handyman() }, NOW);
+    const ask = { fromJobId: from, byPartyId: handyman(), description: SAID };
     await withBusiness(t.db, business, (scope) => setHandycamEnabled(scope, false, TEST));
     try {
-      await expect(
-        openSiteQuote(t.db, business, { fromJobId: from, byPartyId: handyman() }, NOW),
-      ).rejects.toThrow(/not_found/);
-      await expect(
-        reportSiteQuote(t.db, business, { jobId: made.jobId, byPartyId: handyman(), description: SAID }, NOW),
-      ).rejects.toThrow(/not_found/);
+      await expect(sendSiteQuote(t.db, business, ask, NOW)).rejects.toThrow(/not_found/);
     } finally {
       await withBusiness(t.db, business, (scope) => setHandycamEnabled(scope, true, TEST));
     }
-    await expect(
-      reportSiteQuote(t.db, business, { jobId: made.jobId, byPartyId: handyman(), description: SAID }, NOW),
-    ).resolves.toMatchObject({ status: 'with_ben' });
+    await expect(sendSiteQuote(t.db, business, ask, NOW)).resolves.toHaveProperty('jobId');
   });
 
   it('refuses a job that is not his booked job this week', async () => {
@@ -240,19 +234,14 @@ describe('opening it', () => {
       title: 'Not his',
     });
     await expect(
-      openSiteQuote(t.db, business, { fromJobId: other, byPartyId: handyman() }, NOW),
+      sendSiteQuote(t.db, business, { fromJobId: other, byPartyId: handyman(), description: SAID }, NOW),
     ).rejects.toThrow(/not_found/);
   });
 
-  it('refuses his words for a job that has no quote being made on site', async () => {
-    const other = await addTestJob(t.db, business, {
-      customerPartyId: business.parties.customer,
-      skills: [],
-      postcode: 'NG1 8ZZ',
-      title: 'Not a site quote',
-    });
+  it('refuses empty words', async () => {
+    const from = await fromJob();
     await expect(
-      reportSiteQuote(t.db, business, { jobId: other, byPartyId: handyman(), description: SAID }, NOW),
+      sendSiteQuote(t.db, business, { fromJobId: from, byPartyId: handyman(), description: '  ' }, NOW),
     ).rejects.toThrow(/not_found/);
   });
 });
