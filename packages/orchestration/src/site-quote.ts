@@ -162,7 +162,10 @@ export async function sendSiteQuote(
       .for('update');
     if (!party || party.erasedAt) throw new JobCommandError('not_found');
     const customer = await customerJobOf(scope, input.byPartyId, input.fromJobId, now);
-    if (!customer) throw new JobCommandError('not_found');
+    // The source job's customer can change between the first read and this one. The locks are the first
+    // customer's, so a different one is refused, never retried: nothing here protects them.
+    if (!customer || customer.customerPartyId !== from.customerPartyId)
+      throw new JobCommandError('not_found');
     // Two taps at once wait here for each other, so the second finds the first's job and makes none.
     await scope.tx.execute(
       sql`select pg_advisory_xact_lock(hashtext(${`site_quote:${scope.businessId}:${input.byPartyId}:${customer.customerPartyId}:${customer.propertyId}`}))`,

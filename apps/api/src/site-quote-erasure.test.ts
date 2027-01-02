@@ -138,3 +138,77 @@ describe('New quote while the customer is being erased', () => {
     }).toEqual(before);
   });
 });
+
+describe('New quote while the source job changes customer', () => {
+  // HAO-2144's final finding: the locks are the first read's customer's, so a lookup under them that
+  // finds another customer is refused and writes nothing, rather than quoting for someone unlocked.
+  it('refuses when the customer under the locks is not the customer locked, and writes nothing', async () => {
+    const handyman = business.parties.contractor;
+    const locked = business.parties.landlordAgent;
+    const other = business.parties.tenant;
+    const from = await addTestJob(t.db, business, {
+      customerPartyId: locked,
+      skills: [],
+      postcode: 'NG1 5EE',
+      title: 'Fix a gate',
+    });
+    await withBusiness(t.db, business, async (scope) => {
+      await recordImportedBooking(
+        scope,
+        { jobId: from, contractorPartyId: handyman, days: ['2026-10-08'], slot: 'pm', minutes: 5, by: TEST },
+        NOW,
+      );
+      await assignLead(scope, { jobId: from, contractorPartyId: handyman, by: TEST }, NOW);
+      await markTestJobScheduled(scope, from);
+    });
+    const before = {
+      jobs: await count('jobs'),
+      notes: await count('site_quotes'),
+      cards: await count('exceptions'),
+    };
+
+    // Connection one hands the source job to another customer and holds that open until the submit on
+    // connection two has read the first customer and is waiting on the job's lock.
+    let release!: () => void;
+    let held!: () => void;
+    const holding = new Promise<void>((done) => (held = done));
+    const changing = withBusiness(t.db, business, async (scope) => {
+      const [job] = await scope.tx
+        .update(schema.jobs)
+        .set({ customerPartyId: other })
+        .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, from)))
+        .returning({ propertyId: schema.jobs.propertyId });
+      await appendEvent(scope, {
+        type: 'job.returned_to_requester',
+        actor: TEST,
+        subjectId: from,
+        payload: { requesterPartyId: other, formerPayerPartyId: locked, propertyId: job!.propertyId! },
+        idempotencyKey: `job.returned_to_requester:${from}`,
+        jobId: from,
+      });
+      held();
+      await new Promise<void>((done) => (release = done));
+    });
+    await holding;
+
+    const submitting = sendSiteQuote(
+      t.db,
+      business,
+      { fromJobId: from, byPartyId: handyman, description: 'Fix the gate' },
+      NOW,
+    ).then(
+      () => 'written',
+      (error: unknown) => (error instanceof Error ? error.message : String(error)),
+    );
+    await untilSomeoneWaitsOnALock();
+    release();
+    await changing;
+
+    expect(await submitting).toMatch(/not_found/);
+    expect({
+      jobs: await count('jobs'),
+      notes: await count('site_quotes'),
+      cards: await count('exceptions'),
+    }).toEqual(before);
+  });
+});
