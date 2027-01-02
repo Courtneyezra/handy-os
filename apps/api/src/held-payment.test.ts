@@ -655,9 +655,9 @@ describe('a refund of one held payment, which Ben signs', () => {
    * A job paid twice whose held payment's card is open, and a refund Ben chose on it that a release from
    * before effect keys asked the provider for itself: its attempt recorded without its payments, then
    * the provider asked from every payment the job held, with no effect key, and its answer never came.
-   * The press here would ask from the booking payment alone.
+   * The press here would ask from the booking payment alone. The provider makes it at `madeAt`, when given.
    */
-  const olderReleaseAsked = async (refusal: string | null) => {
+  const olderReleaseAsked = async (refusal: string | null, madeAt?: Date) => {
     const { jobId, first, second } = await paidTwice();
     await matched(jobId, first);
     await askedFor(jobId, 1500);
@@ -681,6 +681,7 @@ describe('a refund of one held payment, which Ben signs', () => {
       ledgerKey: askedId,
       paymentReferences: [second, first],
     };
+    if (madeAt) clock = madeAt;
     fake.failRefunds(refusal);
     await fake.refundPayment(older);
     fake.failRefunds(null);
@@ -712,6 +713,29 @@ describe('a refund of one held payment, which Ben signs', () => {
         `ledger.entry_posted:customer_refund:${askedId}`,
       ]),
     ).toEqual([{ n: 1 }]);
+  });
+
+  // The review of HAO-1848, on rolling back: the older release's refund is booked, and its tax point
+  // taken, when the provider made it, as the provider's webhook would book it, so it falls in the month
+  // it was made in: 23:30 on 31 October is still October in the UK. The card closes when Ben pressed.
+  it("books an older release's refund in the period the provider made it, and closes its card at the press", async () => {
+    const made = new Date('2026-10-31T23:30:00Z');
+    const { askedId } = await olderReleaseAsked(null, made);
+    clock = new Date('2026-11-02T09:00:00Z');
+
+    expect((await resolve('refund:asked', 'refunded')).status).toBe(200);
+
+    expect(asked).toEqual([]);
+    expect(
+      await t.admin(
+        `select l.occurred_at, l.tax_point::text as tax_point from ledger_entries l
+         join events e on e.business_id = l.business_id and e.subject_id = l.id where e.idempotency_key = $1`,
+        [`ledger.entry_posted:customer_refund:${askedId}`],
+      ),
+    ).toEqual([{ occurred_at: made, tax_point: '2026-10-31' }]);
+    expect(await t.admin('select resolved_at from exceptions where id = $1', [askedId])).toEqual([
+      { resolved_at: new Date('2026-11-02T09:00:00Z') },
+    ]);
   });
 
   // The review of HAO-1848, on rolling back: every part of the older release's refund refused, read on

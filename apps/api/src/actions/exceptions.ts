@@ -961,11 +961,14 @@ export async function refundThroughProvider(
     throw new DeskActionError(502, 'refund_failed');
   }
   await withBusiness(db, principal, async (scope) => {
+    // The refund is booked, and its tax point taken, when the provider made it, as its webhook books it:
+    // one an older release or an earlier press asked for may have been made in an earlier period. The
+    // card closes when Ben pressed.
     await refundCustomer(scope, {
       jobId,
       amountPence: refund.amountPence,
       by,
-      at: now,
+      at: refund.succeededAt ?? now,
       idempotencyKey: open.id,
       ...(open.kind === 'refund' && open.context.heldPaymentKey ? { from: 'unallocated' as const } : {}),
     });
