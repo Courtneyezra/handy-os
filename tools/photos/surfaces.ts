@@ -1,11 +1,14 @@
 import {
   API_ROUTES,
   FounderBookings,
+  HandycamFindView,
   GrowthDraftsView,
   JobSheet,
   OpsMetricsView,
   PagePreviewLink,
   PageRecordsView,
+  screenViewFixture,
+  viewSpecFixture,
   MyLandlordView,
   MyRepairDetail,
   TENANT_PICK_API_PATH,
@@ -53,6 +56,42 @@ export interface Shot {
    * drawn at the page's foot, not across the words where the first screen ends.
    */
   tall?: boolean;
+}
+
+/**
+ * A HandyCam find as the API answers it for one state, from the screen contract's own fixture views
+ * (which the API's builder matches in shape): the answer is parsed by the contract, so a shape the API
+ * would never send cannot be photographed.
+ */
+function handycamFind(state: 'pricing' | 'asking' | 'read' | 'waiting' | 'approved' | 'declined') {
+  const moment = {
+    screen: 'handycam',
+    moment: state === 'pricing' || state === 'asking' ? 'read' : state,
+  } as never;
+  const view = screenViewFixture(moment);
+  const cam = view.subjects.find((subject) => subject.kind === 'scope')!.facts.handycam!;
+  const questions = state === 'asking' ? ['Which wall is the shelf to go on?'] : [];
+  if (state === 'pricing' || state === 'asking') {
+    Object.assign(cam, {
+      status: state,
+      actions: [],
+      note: state === 'pricing' ? 'Nothing changes until the customer says yes.' : undefined,
+    });
+    delete cam.heard;
+    delete cam.made;
+    cam.scope_items = cam.scope_items!.filter((item) => !item.changed).map((item) => ({ ...item }));
+    if (questions.length) cam.questions = questions;
+  }
+  return HandycamFindView.parse({
+    enabled: true,
+    find: {
+      extraWorkId: '00000000-0000-4000-8000-000000000b01',
+      canCorrect: false,
+      questions,
+      view,
+      spec: viewSpecFixture(moment),
+    },
+  });
 }
 
 /** Amend job's list as the API would answer it: invented jobs and a street that does not exist. */
@@ -650,6 +689,13 @@ export const SURFACES: Record<string, Shot[]> = {
         '/v1/handyman/handycam': HANDYCAM_LIST,
       },
     },
+    // HandyCam's find screens after a recording, one picture for each state.
+    ...(['pricing', 'asking', 'read', 'waiting', 'approved', 'declined'] as const).map((state): Shot => ({
+      name: `handycam-find-${state}`,
+      person: 'handyman',
+      path: (f) => `/jobs/${f.dashboard.jobs.worktop}/handycam`,
+      answers: { '/v1/handyman/handycam': HANDYCAM_LIST, '/v1/jobs/*/handycam': handycamFind(state) },
+    })),
     // The handyman login's booked job.
     { name: 'job', person: 'handyman', path: (f) => `/jobs/${f.dashboard.jobs.worktop}` },
     // The same job inside its free hour to hand back, then asked to confirm.

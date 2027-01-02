@@ -16,12 +16,24 @@ export function Chips({ chips }: { chips: readonly Chip[] }) {
   );
 }
 
-export function Buttons({ actions }: { actions: readonly Action[] }) {
+export function Buttons({
+  actions,
+  onAction,
+  busy,
+}: {
+  actions: readonly Action[];
+  onAction?: (id: string) => void;
+  busy?: boolean;
+}) {
   if (actions.length === 0) return null;
   return (
     <div className="r15h-actions">
       {actions.map((a) => (
-        <PillButton key={a.id} ghost={a.quiet}>
+        <PillButton
+          key={a.id}
+          ghost={a.quiet}
+          {...(onAction ? { onClick: () => onAction(a.id), disabled: busy ?? false } : {})}
+        >
           {a.label}
         </PillButton>
       ))}

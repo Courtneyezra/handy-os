@@ -17,7 +17,7 @@ const SLOT_WORDS = { am: 'morning', pm: 'afternoon', full_day: 'full day', eveni
 /** The camera, full screen and already recording. A sent find takes him to the job's page. */
 function Camera({ job, onClose }: { job: HandycamJob; onClose: () => void }) {
   const [, go] = useLocation();
-  const report = usePost('jobExtraWork', { jobId: job.jobId }, ['jobSheet']);
+  const report = usePost('jobExtraWork', { jobId: job.jobId }, ['jobSheet', 'handymanHandycamFind']);
   return (
     <Sheet title="HandyCam" full onClose={onClose}>
       <p>{job.title}</p>
@@ -35,7 +35,7 @@ function Camera({ job, onClose }: { job: HandycamJob; onClose: () => void }) {
               onSuccess: () => {
                 done();
                 onClose();
-                go(`/jobs/${job.jobId}`);
+                go(`/jobs/${job.jobId}/handycam`);
               },
             },
           );
