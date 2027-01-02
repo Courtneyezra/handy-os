@@ -99,23 +99,29 @@ Twilio's HTTP status and, when Twilio gives them, its error code and message. Se
 
 A quote reminder is marketing sent under PECR reg 22's soft opt-in, so the gate puts the offer to
 refuse it on the desk's first reply to each channel and address, and on the router's greeting
-(`reminderOffer`, which the production worker sets; rule A14 in the desk rulebook). It goes as the
-last bubble on WhatsApp, the last line of a text only where the text stays within two segments
+(`reminderOffer`, in the worker's `PRODUCTION_DESK_FLAGS`; rule A14 in the desk rulebook). Its words
+are `REMINDER_OPT_OUT_LINE` (@handy-os/contracts), approved as they stand. It goes as the last bubble
+on WhatsApp, the last line of a text only where the text stays within two segments
 (`smsSegmentCount`, else on the next reply that fits), and an email's last paragraph before its
-sign-off. It never goes on a template, a safety or emergency reply, a masked-number line, approved
-copy by text, a reply to a tenant about their landlord's job, or to someone with a marketing or
-all-contact stop. Under the contact's lock the gate reads where the offer stands at that address and
-claims its once-only key on the event record (`reminder.offered`) before the turn is written, so a
-reply and a receipt for photos never both carry it. An offer that failed, or whose words went by
-another channel or address instead (a text or an email in WhatsApp's place), is taken off the turn
-and goes again on the next reply; so does one to an address whose value has since changed
-(`party.identifier_changed`).
+sign-off. It never goes on a template, a reply about safety or an emergency, a call we are ringing
+them on now, a reply about their wish on contact (a stop, its one question, a preference confirmed),
+a masked-number line, approved copy by text, a reply to a tenant about their landlord's job, or to
+someone with a marketing or all-contact stop. Under the contact's lock the gate reads where the offer
+stands at that address and claims its once-only key on the event record (`reminder.offered`) before
+the turn is written, so a reply and a receipt for photos never both carry it. On WhatsApp the offer is
+judged by its own bubble's receipt: another bubble failing neither repeats it nor counts against it,
+and a bubble whose hand-off got no answer is neither counted nor sent again. An offer that failed, or
+whose words went by another channel or address instead (a text or an email in WhatsApp's place, even
+where that message's receipt came before the send settled), is taken off the turn and goes again on
+the next reply; so does one to an address whose value has since changed (`party.identifier_changed`).
+A send that carries the offer checks at hand-off that the address still holds the value it was
+decided for, and a change of address takes the same lock on the party.
 
-A quote reminder (`quoteReminder`: the second follow-up and the day-3 reminder) is refused
-`reminder_not_offered` unless an offer was reported delivered to the channel and address it goes to
-(`reminderOptOutOffered`, @handy-os/identity), and it falls back to a text or an email only where an
-offer was delivered there too. Proved by `src/reminder-offer.test.ts` and the worker's
-`reminder-offer.test.ts`.
+A quote reminder (`quoteReminder: { quoteVersionId }`: the second follow-up and the day-3 reminder) is
+refused `reminder_not_offered` unless an offer was reported delivered to the channel and address it
+goes to before that quote first went (`reminderOptOutOffered`, @handy-os/identity), and it falls back
+to a text or an email, at once or on a later failed receipt, only where the same holds there. Proved
+by `src/reminder-offer.test.ts` and the worker's `reminder-offer.test.ts`.
 
 ## A message intake could not take in (`src/inbound-receipts.ts`)
 

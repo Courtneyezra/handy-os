@@ -52,8 +52,8 @@ export const UNSURE_STOP_QUESTION = 'Just to check, did you mean to stop all mes
 
 /**
  * The refusal of quote reminders offered when we take a customer's number (PECR reg 22's soft opt-in,
- * HAO-1956): the gate puts it on the desk's first reply to each address (HAO-2015). Proposed words,
- * which wait for the founder to sign. Its last two words are the reply the intake records as the
+ * HAO-1956): the gate puts it on the desk's first reply to each address (HAO-2015). The captain
+ * approved these exact words on 1 Jan 2027. Its last two words are the reply the intake records as the
  * refusal (`isBareReminderRefusal`), so the two change together.
  */
 export const REMINDER_OPT_OUT_LINE =
