@@ -702,6 +702,18 @@ describe('team days', () => {
     const [part] = await partRows(jobId);
     expect(part).toMatchObject({ bookingId: booking.id, partnerPartyId: plumber, day: FRIDAY });
     expect(await inFirst((scope) => heldTeamParts(scope, plumber, NOW, true))).toHaveLength(1);
+    // Intent (HAO-2203): the partner holds their part of the job beside the lead, so their own lines are theirs.
+    const held = await inFirst((scope) =>
+      scope.tx
+        .select({ role: schema.assignments.role, party: schema.assignments.contractorPartyId })
+        .from(schema.assignments)
+        .where(eq(schema.assignments.jobId, jobId))
+        .orderBy(schema.assignments.role),
+    );
+    expect(held).toEqual([
+      { role: 'lead', party: tiler },
+      { role: 'specialist', party: plumber },
+    ]);
     // What she paid is what the checkout took for the lines she bought: one charge for the one visit (the test lines' £101.00, less the 5% pay-in-full discount the terms give).
     expect(claimed.amountPence).toBe(9_595);
   });

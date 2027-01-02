@@ -194,7 +194,13 @@ export async function addValidatedCompletion(scope: BusinessScope, jobId: string
   const [lead] = await scope.tx
     .select()
     .from(schema.assignments)
-    .where(and(eq(schema.assignments.businessId, scope.businessId), eq(schema.assignments.jobId, jobId)));
+    .where(
+      and(
+        eq(schema.assignments.businessId, scope.businessId),
+        eq(schema.assignments.jobId, jobId),
+        eq(schema.assignments.role, 'lead'),
+      ),
+    );
   if (!job || !lead) throw new Error('fixture requires job and handyman');
   const id = randomUUID();
   await scope.tx.insert(schema.jobCompletions).values({

@@ -8,6 +8,9 @@
  * band the booking charged and the welcome gift's pay. Materials are repaid at cost from receipts
  * outside it, and the time a job really took never moves it: nothing is paid by the hour.
  *
+ * On a team day (HAO-876) the partner holds the job's second part as its `specialist` assignment, and
+ * each of the two agrees to their own lines alone (`TeamShare`).
+ *
  * Nothing is posted here. A payout is approved at the live row by `signOffJob`; whether it is owed,
  * sending or paid is read from the payout and the ledger, never stored on the row.
  */
@@ -16,6 +19,7 @@ import {
   systemActor,
   type Actor,
   type AgreedPayBasis,
+  type AssignmentRole,
   type PayRule,
   type WelcomeGiftGrant,
 } from '@handy-os/contracts';
@@ -35,7 +39,7 @@ import {
 import { and, asc, desc, eq, gt, gte, inArray, isNull, like, lte, max, or, sql } from 'drizzle-orm';
 import { loadCheckout, loadPaidCheckout } from './checkout';
 
-const { agreedPay, assignments, checkouts, events, jobs } = schema;
+const { agreedPay, assignments, checkouts, events, jobParts, jobs, quoteLines } = schema;
 
 /** What a version's own pay rule works out for a lead, before it is written. */
 export interface WorkedOutPay {
@@ -79,6 +83,81 @@ export function workOutPay(
  */
 export const topUpOf = (floorPence: number, work: Pick<WorkedOutPay, 'labourPence' | 'giftPence'>): number =>
   Math.max(0, floorPence - work.labourPence - work.giftPence);
+
+/**
+ * One handyman's share of a team day's job (HAO-876). While a partner holds the job's second part (a
+ * live `specialist` assignment), the partner agrees to the lines of that part alone, and the lead to
+ * every other line with the route band and the gift, which the lead's booking was sold with. Lines are
+ * known by their key, which every version of a quote keeps, so a later version splits the same way and
+ * a line new to the job is the lead's.
+ */
+export interface TeamShare {
+  role: 'lead' | 'partner';
+  partnerLineKeys: ReadonlySet<string>;
+}
+
+/**
+ * The share a lead or a partner agrees to on this job, or null when no partner holds a part of it and
+ * the lead agrees to the whole job.
+ */
+export async function teamShareOf(
+  scope: BusinessScope,
+  jobId: string,
+  role: AssignmentRole,
+): Promise<TeamShare | null> {
+  const [part] = await scope.tx
+    .select({ lineIds: jobParts.lineIds })
+    .from(jobParts)
+    .innerJoin(
+      assignments,
+      and(
+        eq(assignments.businessId, jobParts.businessId),
+        eq(assignments.jobId, jobParts.jobId),
+        eq(assignments.contractorPartyId, jobParts.partnerPartyId),
+        eq(assignments.role, 'specialist'),
+        isNull(assignments.releasedAt),
+      ),
+    )
+    .where(and(eq(jobParts.businessId, scope.businessId), eq(jobParts.jobId, jobId)));
+  if (!part) return null;
+  const keys = await scope.tx
+    .select({ lineKey: quoteLines.lineKey })
+    .from(quoteLines)
+    .where(and(eq(quoteLines.businessId, scope.businessId), inArray(quoteLines.id, part.lineIds)));
+  return {
+    role: role === 'specialist' ? 'partner' : 'lead',
+    partnerLineKeys: new Set(keys.map((key) => key.lineKey)),
+  };
+}
+
+/** The version as one handyman's share of it: the partner's lines, or every line but those. */
+function shareOfVersion(version: QuoteVersionView, share: TeamShare | null): QuoteVersionView {
+  if (!share) return version;
+  const partners = share.role === 'partner';
+  const lines = version.lines.filter((line) => share.partnerLineKeys.has(line.lineKey) === partners);
+  return lines.length === version.lines.length ? version : { ...version, lines };
+}
+
+/**
+ * What a share of a version works out to: the lead's with the band and gift given, the partner's with
+ * neither, each at the version's own pay rule, so each part meets its own visit minimum.
+ */
+export function workOutSharePay(
+  version: QuoteVersionView | null | undefined,
+  share: TeamShare | null,
+  gift: WelcomeGiftGrant | null = null,
+  preview = false,
+  routeBand: { bandPence: number; vatPence: number } | null = null,
+): WorkedOutPay | null {
+  if (!version) return null;
+  const partner = share?.role === 'partner';
+  return workOutPay(
+    shareOfVersion(version, share),
+    partner ? null : gift,
+    preview,
+    partner ? { bandPence: 0, vatPence: 0 } : routeBand,
+  );
+}
 
 export interface AgreedPayRow {
   id: string;
@@ -354,6 +433,8 @@ export async function workOutAgreement(
     exceptOptions?: ReadonlySet<string>;
     /** Those of them sold on the accepted version itself after it: a line its work did not hold, whatever paid for the name earlier. */
     soldOnVersion?: ReadonlySet<string>;
+    /** A team day's lead or partner: their own lines alone (`TeamShare`). */
+    share?: TeamShare | null;
   },
 ) {
   // A job that was paid for is agreed on what was paid for, whoever places the lead (Ben's placements
@@ -450,9 +531,21 @@ export async function workOutAgreement(
   // when that choice is nothing.
   const proven =
     settledOn && version ? await routeBandOf(scope, settledOn.quoteVersionId, settledOn.id, paidRates) : null;
-  const unproven = settledOn !== null && version !== null && version !== undefined && proven === null;
+  // A partner is paid no band, so a band the record cannot prove is never theirs to flag.
+  const unproven =
+    settledOn !== null &&
+    version !== null &&
+    version !== undefined &&
+    proven === null &&
+    input.share?.role !== 'partner';
   const band = unproven ? { bandPence: dateRoutePayPence(original?.pricing), vatPence: 0 } : proven;
-  const pay = workOutPay(version, gift, paid !== null || input.versionAsAccepted === true, band);
+  const pay = workOutSharePay(
+    version,
+    input.share ?? null,
+    gift,
+    paid !== null || input.versionAsAccepted === true,
+    band,
+  );
   if (!version || !pay) return null;
   return { version, pay, paid, band, unproven };
 }
@@ -531,7 +624,8 @@ export interface AgreedPayWritten {
  * job's approved version, or from the version, gift and route band of the checkout that settled. Null
  * when the job has no approved version yet; his row is then written when one is. A repeat that works
  * out the same version, labour, route band, gift and floor as his newest row writes nothing; a changed figure
- * (checkout, an option, a gift) writes the next revision, so the history keeps each.
+ * (checkout, an option, a gift) writes the next revision, so the history keeps each. A team day's
+ * partner is written here too, on their own assignment, and each of the two agrees to their own share.
  */
 export async function agreePay(
   scope: BusinessScope,
@@ -565,7 +659,12 @@ export async function agreePay(
     floorPence?: number;
   },
 ): Promise<AgreedPayWritten | null> {
-  const agreement = await workOutAgreement(scope, input);
+  const [assignment] = await scope.tx
+    .select({ role: assignments.role })
+    .from(assignments)
+    .where(and(eq(assignments.businessId, scope.businessId), eq(assignments.id, input.assignmentId)));
+  const share = assignment ? await teamShareOf(scope, input.jobId, assignment.role) : null;
+  const agreement = await workOutAgreement(scope, { ...input, share });
   if (!agreement) return null;
   const { version, pay, paid, unproven } = agreement;
   const causeId = input.causeId ?? paid?.id;
@@ -661,26 +760,60 @@ export async function agreePay(
   return { row: rowOf(row!), changePence, written: true };
 }
 
+interface Revision {
+  jobId: string;
+  by: Actor;
+  at: Date;
+  quoteVersionId?: string;
+  checkoutId?: string;
+  causeId?: string;
+  baselinePence?: number;
+  firstOnly?: boolean;
+}
+
 /**
  * The customer accepted work (extra work, an option added after booking, a paid checkout) while a lead
  * holds the job: his pay is agreed again on it. Nothing happens when nobody holds the job or the
  * figures say nothing new. `firstOnly` is for what the desk or the system approves with no customer
  * acceptance (a draft, a held price, a first approval): it gives a lead with no row his first one and
- * leaves an agreement he already has exactly as it is.
+ * leaves an agreement he already has exactly as it is. A team day's partner is agreed again on the same
+ * acceptance, on their own lines; the answer is the lead's.
  */
 export async function reviseAgreedPay(
   scope: BusinessScope,
-  input: {
-    jobId: string;
-    by: Actor;
-    at: Date;
-    quoteVersionId?: string;
-    checkoutId?: string;
-    causeId?: string;
-    baselinePence?: number;
-    firstOnly?: boolean;
-  },
+  input: Revision,
 ): Promise<AgreedPayWritten | null> {
+  const lead = await reviseLeadPay(scope, input);
+  const [partner] = await scope.tx
+    .select({ id: assignments.id, partyId: assignments.contractorPartyId })
+    .from(assignments)
+    .where(
+      and(
+        eq(assignments.businessId, scope.businessId),
+        eq(assignments.jobId, input.jobId),
+        eq(assignments.role, 'specialist'),
+        isNull(assignments.releasedAt),
+      ),
+    );
+  if (!partner) return lead;
+  const held = await newestRow(scope, partner.id);
+  // A partner's rows all come from this build: there is no older acceptance of theirs to catch up first.
+  if (!(held && input.firstOnly))
+    await agreePay(scope, {
+      assignmentId: partner.id,
+      jobId: input.jobId,
+      contractorPartyId: partner.partyId,
+      basis: held ? 'quote_revised' : 'assigned',
+      by: input.by,
+      at: input.at,
+      ...(input.quoteVersionId ? { quoteVersionId: input.quoteVersionId } : {}),
+      ...(input.checkoutId ? { checkoutId: input.checkoutId } : {}),
+      ...(input.causeId ? { causeId: input.causeId } : {}),
+    });
+  return lead;
+}
+
+async function reviseLeadPay(scope: BusinessScope, input: Revision): Promise<AgreedPayWritten | null> {
   const [lead] = await scope.tx
     .select({ id: assignments.id, partyId: assignments.contractorPartyId })
     .from(assignments)
@@ -737,7 +870,7 @@ export async function reviseAgreedPay(
 export async function standingPayPence(scope: BusinessScope, jobId: string): Promise<number | null> {
   const version = (await loadCurrentQuoteVersions(scope, [jobId])).get(jobId);
   const gift = (await loadPaidCheckout(scope, jobId))?.welcomeGift ?? null;
-  const pay = workOutPay(version, gift);
+  const pay = workOutSharePay(version, await teamShareOf(scope, jobId, 'lead'), gift);
   return pay ? totalOf(pay) : null;
 }
 
@@ -745,7 +878,8 @@ export async function standingPayPence(scope: BusinessScope, jobId: string): Pro
  * The one reader: each job's live lead's newest agreed pay row. A job nobody holds, or one whose lead
  * has no row, is absent. A released lead's rows are history and never read here. A handyman's own
  * screen passes his `partyId`: the row is his, or nothing, so a job that has since changed hands never
- * shows him the next lead's figure.
+ * shows him the next lead's figure. With his `partyId` a team day's partner reads his own row, the
+ * lead's never; without one the row is the lead's (`livePartnerPay` reads the partner's).
  */
 export async function liveAgreedPay(
   scope: BusinessScope,
@@ -765,7 +899,7 @@ export async function liveAgreedPay(
       and(
         eq(agreedPay.businessId, scope.businessId),
         inArray(agreedPay.jobId, [...jobIds]),
-        eq(assignments.role, 'lead'),
+        partyId ? inArray(assignments.role, ['lead', 'specialist']) : eq(assignments.role, 'lead'),
         isNull(assignments.releasedAt),
         ...(partyId ? [eq(agreedPay.contractorPartyId, partyId)] : []),
       ),
@@ -773,6 +907,30 @@ export async function liveAgreedPay(
     .orderBy(asc(agreedPay.revision));
   for (const { row } of rows) out.set(row.jobId, rowOf(row));
   return out;
+}
+
+/** A team day's partner on the job, with his newest agreed pay row (null before one is written); null when no partner holds a part of it. */
+export async function livePartnerPay(
+  scope: BusinessScope,
+  jobId: string,
+): Promise<{ assignmentId: string; contractorPartyId: string; row: AgreedPayRow | null } | null> {
+  const [partner] = await scope.tx
+    .select({ id: assignments.id, partyId: assignments.contractorPartyId })
+    .from(assignments)
+    .where(
+      and(
+        eq(assignments.businessId, scope.businessId),
+        eq(assignments.jobId, jobId),
+        eq(assignments.role, 'specialist'),
+        isNull(assignments.releasedAt),
+      ),
+    );
+  if (!partner) return null;
+  return {
+    assignmentId: partner.id,
+    contractorPartyId: partner.partyId,
+    row: await newestRow(scope, partner.id),
+  };
 }
 
 /** A job's live agreed pay, or null. */
@@ -873,7 +1031,8 @@ export async function flagPayDifferingFromAgreed(
   if (!row) return false;
   const version = (await loadCurrentQuoteVersions(scope, [input.jobId])).get(input.jobId);
   const gift = (await loadPaidCheckout(scope, input.jobId))?.welcomeGift ?? null;
-  const now = workOutPay(version, gift);
+  // The lead's row is the lead's share on a team day: it is measured against that share, not the whole job.
+  const now = workOutSharePay(version, await teamShareOf(scope, input.jobId, 'lead'), gift);
   // Handy's top-up is not in what the version works out to: it is compared without it.
   if (!now || totalOf(now) === row.totalPence - row.topUpPence) return false;
   await raiseAnomaly(scope, {
@@ -996,8 +1155,9 @@ export async function reconcileAgreedPay(
       soldOnVersion,
     };
   };
+  const share = await teamShareOf(scope, input.jobId, 'lead');
   const figureOf = async (event: Accepted) => {
-    const worked = await workOutAgreement(scope, await inputOf(event));
+    const worked = await workOutAgreement(scope, { ...(await inputOf(event)), share });
     return worked ? totalOf(worked.pay) : null;
   };
   const upToOf = (all: Accepted[]) => {

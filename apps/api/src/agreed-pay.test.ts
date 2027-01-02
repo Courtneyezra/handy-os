@@ -16,7 +16,7 @@ import { appendEvent, schema, withBusiness, type BusinessScope } from '@handy-os
 import { MIGRATIONS_FOLDER, seedTestBusinesses, type SeededBusinesses } from '@handy-os/db/testing';
 import { payChangeState, payChangeWords, recordedPayChange } from '@handy-os/comms';
 import { holdingExceptions, resolveException } from '@handy-os/desk';
-import { loadPrincipal } from '@handy-os/identity';
+import { assignRole, loadPrincipal } from '@handy-os/identity';
 import {
   agreePay,
   approvePayout,
@@ -29,6 +29,14 @@ import {
 } from '@handy-os/money';
 import { addCompletionPhoto, addValidatedCompletion, pay, REPAIR_LINES } from '@handy-os/money/testing';
 import { assignLead, releaseLead } from '@handy-os/orchestration';
+import {
+  confirmBooking,
+  holdSlot,
+  loadJobBooking,
+  placeTeamPart,
+  releaseBooking,
+  setStandingDay,
+} from '@handy-os/scheduling';
 import { optionPurchaseCause, setMoneySetting } from '@handy-os/money';
 import {
   acceptOfferedQuote,
@@ -2082,5 +2090,176 @@ describe('an older acceptance after a newer row already stands (HAO-1274: recove
     // C stands at 4,500p over what he first agreed; B, accepted first, had raised it by 2,200p of that.
     expect([wroteC!.changePence, changeOfB]).toEqual([4_500, 2_200]);
     expect(await first((scope) => liveAgreedPayOf(scope, jobId))).toEqual(newer);
+  });
+});
+
+// Intent (HAO-2203, from HAO-876 Part 3's plan: "Pay: each part is paid on its own lines, with its own
+// visit minimum"): a team day's partner agrees to their own lines alone and the lead to the rest, each
+// is paid at sign-off, and the partner goes with the lead.
+describe('a team day’s partner', () => {
+  // Joel works Mondays in the seed, and Callum is no handyman there: both work Thursdays here.
+  beforeAll(() =>
+    first(async (scope) => {
+      await assignRole(scope, { partyId: callum(), role: 'contractor', by: BY });
+      for (const partyId of [joel(), callum()])
+        await setStandingDay(
+          scope,
+          { partyId, dayOfWeek: 4, startTime: '09:00', endTime: '18:00', isActive: true, by: BY },
+          NOW,
+        );
+    }),
+  );
+
+  /**
+   * A team day standing on the job: Joel's confirmed booking of the tap's hour on a Thursday `day`, and
+   * Callum's part of it beside him, the shelves, as a team day's hold and payment leave them.
+   */
+  const teamDay = (jobId: string, day: string) =>
+    first(async (scope) => {
+      const held = await holdSlot(
+        scope,
+        { jobId, contractorPartyId: joel(), day, slot: 'am', minutes: 60, by: BY },
+        NOW,
+      );
+      await confirmBooking(scope, { bookingId: held.bookingId, by: BY, confirmationDueAt: NOW }, NOW);
+      const [shelves] = await scope.tx
+        .select({ id: schema.quoteLines.id })
+        .from(schema.quoteLines)
+        .innerJoin(
+          schema.quoteVersions,
+          and(
+            eq(schema.quoteVersions.businessId, schema.quoteLines.businessId),
+            eq(schema.quoteVersions.id, schema.quoteLines.quoteVersionId),
+          ),
+        )
+        .innerJoin(
+          schema.quotes,
+          and(
+            eq(schema.quotes.businessId, schema.quoteVersions.businessId),
+            eq(schema.quotes.id, schema.quoteVersions.quoteId),
+          ),
+        )
+        .where(and(eq(schema.quotes.jobId, jobId), eq(schema.quoteLines.category, 'shelving')));
+      await placeTeamPart(
+        scope,
+        {
+          jobId,
+          bookingId: held.bookingId,
+          leadPartyId: joel(),
+          partnerPartyId: callum(),
+          day,
+          leadSlot: 'am',
+          minutes: 90,
+          lineIds: [shelves!.id],
+          by: BY,
+        },
+        NOW,
+      );
+    });
+
+  const liveRoles = (jobId: string) =>
+    rows<{ role: string; party: string }>(
+      `select role, contractor_party_id as party from assignments where job_id = $1 and released_at is null order by role`,
+      [jobId],
+    );
+
+  it('agrees the lead the tap and the partner the shelves, each at their own visit minimum', async () => {
+    const { jobId, versionId } = await unheldJob();
+    await payByTiers(versionId);
+    await teamDay(jobId, '2026-10-15');
+    await take(jobId, joel());
+
+    expect(await liveRoles(jobId)).toEqual([
+      { role: 'lead', party: joel() },
+      { role: 'specialist', party: callum() },
+    ]);
+    // Pay tiers version 1 on the labour as priced. The tap (£90, plumbing, the specialist tier): 55% is £49.50,
+    // under that tier's £60 visit minimum, so £60. The shelves (£120, the general tier): 45% is £54, over
+    // its £40 minimum. Together they were one visit at £103.50, £104 to the whole pound (TIER_PAY).
+    const lead = await first((scope) => liveAgreedPayOf(scope, jobId));
+    const partner = await first((scope) => liveAgreedPayOf(scope, jobId, callum()));
+    expect(lead).toMatchObject({ contractorPartyId: joel(), basis: 'assigned', totalPence: 6_000 });
+    expect(partner).toMatchObject({
+      contractorPartyId: callum(),
+      basis: 'assigned',
+      labourPence: 5_400,
+      routeBandPence: 0,
+      giftPence: 0,
+    });
+    // The lead's own screen never reads the partner's row.
+    expect(await first((scope) => liveAgreedPayOf(scope, jobId, joel()))).toEqual(lead);
+  });
+
+  it('releases the partner with the lead, leaving each row as history', async () => {
+    const { jobId } = await unheldJob();
+    await teamDay(jobId, '2026-10-22');
+    await take(jobId, joel());
+    await release(jobId, new Date(NOW.getTime() + 1000));
+
+    expect(await liveRoles(jobId)).toEqual([]);
+    expect(await first((scope) => liveAgreedPayOf(scope, jobId, callum()))).toBeNull();
+    expect(
+      await rows(
+        `select role, released_reason as reason from assignments where job_id = $1 and released_at is not null order by role`,
+        [jobId],
+      ),
+    ).toEqual([
+      { role: 'lead', reason: 'reassigned' },
+      { role: 'specialist', reason: 'reassigned' },
+    ]);
+  });
+
+  it('agrees each again on their own lines when the customer accepts extra work, the new line the lead’s', async () => {
+    const { jobId, versionId } = await unheldJob();
+    await teamDay(jobId, '2026-10-29');
+    await take(jobId, joel());
+    const before = await first((scope) => liveAgreedPayOf(scope, jobId));
+    const partnerBefore = await first((scope) => liveAgreedPayOf(scope, jobId, callum()));
+    const offered = await approveOrEditQuote(db, seeded.first, {
+      versionId,
+      byPartyId: joel(),
+      kind: 'extra_work',
+      edit: {
+        lines: [
+          {
+            lineKey: 'extra-1',
+            add: { title: 'Board over the hole', category: 'general_fixing', minutes: 30 },
+          },
+        ],
+      },
+    });
+    await acceptOfferedQuote(db, seeded.first, {
+      versionId: offered.versionId,
+      byPartyId: seeded.first.parties.customer,
+    });
+
+    const lead = await first((scope) => liveAgreedPayOf(scope, jobId));
+    const partner = await first((scope) => liveAgreedPayOf(scope, jobId, callum()));
+    expect(lead).toMatchObject({ basis: 'quote_revised', quoteVersionId: offered.versionId });
+    expect(lead!.totalPence).toBeGreaterThan(before!.totalPence);
+    // The shelves on the new version are still the partner's, at the figure they agreed.
+    expect(partner).toMatchObject({
+      quoteVersionId: offered.versionId,
+      totalPence: partnerBefore!.totalPence,
+    });
+    const told = await payAgreedEvents(jobId);
+    expect(told.map((event) => [event.payload.contractorPartyId, event.payload.changePence])).toEqual([
+      [callum(), partnerBefore!.totalPence],
+      [joel(), before!.totalPence],
+      [joel(), lead!.totalPence - before!.totalPence],
+      [callum(), 0],
+    ]);
+  });
+
+  it('gives a lead placed after the part’s booking went the whole job alone, and no partner', async () => {
+    const { jobId } = await unheldJob();
+    await teamDay(jobId, '2026-11-05');
+    await first(async (scope) =>
+      releaseBooking(scope, (await loadJobBooking(scope, jobId))!, 'replaced', BY, NOW),
+    );
+    await take(jobId, joel());
+
+    expect(await liveRoles(jobId)).toEqual([{ role: 'lead', party: joel() }]);
+    expect((await first((scope) => liveAgreedPayOf(scope, jobId)))!.totalPence).toBe(AGREED);
   });
 });

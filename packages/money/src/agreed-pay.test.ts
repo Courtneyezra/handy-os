@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_PAY_TIERS } from '@handy-os/domain';
 import { workPayOfVersion, type QuoteVersionView } from '@handy-os/quoting';
-import { totalOf, workOutPay } from './agreed-pay';
+import { totalOf, workOutPay, workOutSharePay } from './agreed-pay';
 
 /** An invented plumbing line: £120 of labour with its VAT inside, an hour on site, and a £15 receipted part. */
 const version = (pricing: Record<string, unknown>, status = 'approved') =>
@@ -101,5 +101,59 @@ describe('what a version works out for a handyman', () => {
     const { routeBandPence, ...work } = workOutPay(banded, gift)!;
     expect(work).toEqual(workPayOfVersion(banded, gift));
     expect(routeBandPence).toBe(1_000);
+  });
+});
+
+// Intent (HAO-2203, from HAO-876 Part 3's plan: "Pay: each part is paid on its own lines, with its own
+// visit minimum"): a team day splits the one version into the lead's share and the partner's.
+describe('what a team day’s version works out for each handyman', () => {
+  /** The plumbing line above, and £60 of shelving in half an hour that the partner does. */
+  const teamVersion = () => {
+    const team = version({
+      payTiers: DEFAULT_PAY_TIERS,
+      dateRouteChosen: { day: '2026-11-25', band: 'new_day', bandPence: 1_200, vatPence: 200 },
+    });
+    team.lines.push({
+      ...team.lines[0]!,
+      lineKey: 'line_2',
+      category: 'shelving',
+      labourPence: 6_000,
+      minutes: 30,
+      materials: [],
+    });
+    return team;
+  };
+  const gift = {
+    skuId: crypto.randomUUID(),
+    label: 'Reseal a basin',
+    category: 'silicone_sealant' as const,
+    listPricePence: 4_000,
+    vatPence: 0,
+    minutes: 30,
+    handymanPayBps: 10_000,
+  };
+
+  it('pays the lead his own lines with the band and the gift, and the partner hers alone at her own visit minimum', () => {
+    const partnerLineKeys = new Set(['line_2']);
+    // The plumbing at 55% is 6,600p, the band 1,000p net of its VAT, the gift 1,800p as above.
+    expect(workOutSharePay(teamVersion(), { role: 'lead', partnerLineKeys }, gift)).toEqual({
+      labourPence: 6_600,
+      routeBandPence: 1_000,
+      giftPence: 1_800,
+      payRule: 'tiers',
+      payRuleVersion: 1,
+    });
+    // The shelving at 45% is 2,700p, under the general tier's £40 visit minimum, which her visit gets.
+    expect(workOutSharePay(teamVersion(), { role: 'partner', partnerLineKeys }, gift)).toEqual({
+      labourPence: 4_000,
+      routeBandPence: 0,
+      giftPence: 0,
+      payRule: 'tiers',
+      payRuleVersion: 1,
+    });
+  });
+
+  it('pays one handyman the whole version when there is no team day', () => {
+    expect(workOutSharePay(teamVersion(), null, gift)).toEqual(workOutPay(teamVersion(), gift));
   });
 });

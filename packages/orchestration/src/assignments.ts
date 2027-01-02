@@ -3,8 +3,9 @@
  * handyman holding its day, claimed by one, or picked by the customer, `./picks`) and for Ben
  * placing a job by hand.
  *
- *   assignLead        make a handyman the job's lead, with everything that comes with it
- *   releaseLead       let the lead go, and return contact to the desk when nothing else holds it
+ *   assignLead        make a handyman the job's lead, with everything that comes with it, and a team
+ *                     day's partner its `specialist` with them
+ *   releaseLead       let the lead (and a partner) go, and return contact to the desk when nothing else holds it
  *   bookPaidDay       book the day a paid claim holds in the diary of the handyman who gets it
  *   assignByOperator  Ben places a job with a handyman himself
  *
@@ -207,6 +208,8 @@ export async function assignLead(
     jobId: input.jobId,
     partyId: input.contractorPartyId,
   });
+  // Before the lead's pay, which then covers the lead's own lines and not the partner's.
+  await placeTeamPartner(scope, input, now, options.paidCheckoutId);
   // The pay he takes the job at is written with the assignment, worked out fresh from the approved
   // version; a job with no approved version yet gets its row when one is approved.
   await agreePay(scope, {
@@ -274,7 +277,58 @@ export async function assignLead(
   return assignmentId;
 }
 
-/** Release a lead and return contact to the desk unless another live job or Ben still holds it. Caller holds the job lock. */
+/**
+ * A team day's partner takes the job's second part with its lead (HAO-876): the job's `specialist`
+ * assignment, and the pay they agree to for their own lines. Only while the part stands with this lead's
+ * own booking on its day, as the partner's diary counts it (`heldTeamParts`): a lead placed on a job whose
+ * part went with an earlier booking, or with another handyman, takes the job alone. The partner is not
+ * told here, and takes neither the customer's conversation nor the job's masked number.
+ */
+async function placeTeamPartner(
+  scope: BusinessScope,
+  input: { jobId: string; contractorPartyId: string; by: Actor },
+  now: Date,
+  paidCheckoutId?: string,
+): Promise<void> {
+  const booked = await loadJobBooking(scope, input.jobId);
+  if (booked?.contractorPartyId !== input.contractorPartyId) return;
+  const part = await teamPartOf(scope, booked.id);
+  if (part?.leadPartyId !== input.contractorPartyId || part.day !== booked.firstDay) return;
+  const assignmentId = randomUUID();
+  await scope.tx.insert(assignments).values({
+    id: assignmentId,
+    businessId: scope.businessId,
+    jobId: input.jobId,
+    contractorPartyId: part.partnerPartyId,
+    offerId: null,
+    role: 'specialist',
+    assignedAt: now,
+  });
+  await appendEvent(scope, {
+    type: 'assignment.made',
+    actor: input.by,
+    subjectId: assignmentId,
+    payload: { jobId: input.jobId, contractorPartyId: part.partnerPartyId, role: 'specialist' },
+    idempotencyKey: `assignment.made:${assignmentId}`,
+    occurredAt: now,
+    jobId: input.jobId,
+    partyId: part.partnerPartyId,
+  });
+  await agreePay(scope, {
+    assignmentId,
+    jobId: input.jobId,
+    contractorPartyId: part.partnerPartyId,
+    basis: 'assigned',
+    by: input.by,
+    at: now,
+    ...(paidCheckoutId ? { checkoutId: paidCheckoutId } : {}),
+  });
+}
+
+/**
+ * Release a lead and return contact to the desk unless another live job or Ben still holds it. A team
+ * day's partner goes with the lead: their part stands only with the lead's booking. Caller holds the job lock.
+ */
 export async function releaseLead(
   scope: BusinessScope,
   jobId: string,
@@ -294,7 +348,19 @@ export async function releaseLead(
       ),
     )
     .returning({ id: assignments.id, contractorPartyId: assignments.contractorPartyId });
-  for (const lead of released)
+  const partners = await scope.tx
+    .update(assignments)
+    .set({ releasedAt: now, releasedReason: reason })
+    .where(
+      and(
+        eq(assignments.businessId, scope.businessId),
+        eq(assignments.jobId, jobId),
+        eq(assignments.role, 'specialist'),
+        isNull(assignments.releasedAt),
+      ),
+    )
+    .returning({ id: assignments.id, contractorPartyId: assignments.contractorPartyId });
+  for (const lead of [...released, ...partners])
     await appendEvent(scope, {
       type: 'assignment.released',
       actor: by,

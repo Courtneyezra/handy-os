@@ -265,6 +265,8 @@ async function readQuote(
         and(
           eq(schema.assignments.businessId, scope.businessId),
           eq(schema.assignments.jobId, quote.jobId),
+          // The lead's diary: a team day's partner holds a part of the job, never its days.
+          eq(schema.assignments.role, 'lead'),
           isNull(schema.assignments.releasedAt),
         ),
       );
@@ -475,6 +477,8 @@ async function proposeSlots(
         and(
           eq(schema.assignments.businessId, scope.businessId),
           eq(schema.assignments.jobId, jobId),
+          // The lead's diary: a team day's partner holds a part of the job, never its days.
+          eq(schema.assignments.role, 'lead'),
           isNull(schema.assignments.releasedAt),
         ),
       );
