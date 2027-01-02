@@ -81,6 +81,7 @@ import {
   type QuoteVersionView,
 } from '@handy-os/quoting';
 import { addDays, priorityWithheldOn } from '@handy-os/scheduling';
+import { datesForTier } from '@handy-os/orchestration';
 import {
   acceptedKeys,
   DayUnpricedError,
@@ -435,6 +436,8 @@ type ChoiceContext = {
   commitment?: EconomicsCommitment | null;
   /** No handyman is named on the job (Handy's price), so Priority offers no Evening: it needs a named one. */
   unnamed?: boolean;
+  /** The days a team day adds on Handy's price (`teamDiaryDates`), which only Pick a Day offers. */
+  teamDates?: readonly DiaryDate[];
 };
 
 /**
@@ -584,7 +587,12 @@ export async function tiersOnPage(
   for (const rule of rules) {
     // Priority withheld is not priced at all.
     if (rule.premium && withheld) continue;
-    const offered = tierDays(rule, dates, firstDay, priorityEnds);
+    const offered = tierDays(
+      rule,
+      datesForTier(rule.tier, dates, context.teamDates ?? []),
+      firstDay,
+      priorityEnds,
+    );
     const days = await bookableEvenings(
       scope,
       choices,
@@ -954,7 +962,12 @@ export async function resolveChoice(
     /** Today, and the parts of it somebody can still reach (`picksToday`); none where nobody can. */
     today: { day: string; slots: readonly DiarySlot[] };
   } | null = null,
-  context: { gift?: EconomicsGift | null; commitment?: EconomicsCommitment | null } = {},
+  context: {
+    gift?: EconomicsGift | null;
+    commitment?: EconomicsCommitment | null;
+    /** As on `tiersOnPage`: the days only Pick a Day adds. */
+    teamDates?: readonly DiaryDate[];
+  } = {},
 ): Promise<ResolvedChoice> {
   const {
     version: picked,
@@ -996,7 +1009,9 @@ export async function resolveChoice(
   if (instant && request.day === instant.today.day) throw new ChoiceRefused('tier_unavailable');
 
   const priorityEnds = priorityReachEnds(rules, firstDay, nextWorkingDay);
-  const offered = rule ? tierDays(rule, dates, firstDay, priorityEnds) : [];
+  const offered = rule
+    ? tierDays(rule, datesForTier(rule.tier, dates, context.teamDates ?? []), firstDay, priorityEnds)
+    : [];
   if (rule) {
     const days =
       rule.chooser === 'exact_date'

@@ -15,8 +15,8 @@ import { SLOT_CAPACITY_MIN, type SlotType } from './slot-times';
 
 const { jobParts } = schema;
 
-/** A partner's part is one day's work or less: the lead's first day, never a run of days. */
-export const PARTNER_MINUTES_MAX = SLOT_CAPACITY_MIN.full_day;
+/** Each part of a team day is one day's work or less, the lead's as well as the partner's: they share that one day. */
+export const TEAM_PART_MINUTES_MAX = SLOT_CAPACITY_MIN.full_day;
 
 /**
  * The part of the day a partner's minutes take, given the part the lead's visit takes: more than a
@@ -29,31 +29,34 @@ export function partnerSlot(leadSlot: SlotType, minutes: number): SlotType {
   return leadSlot === 'full_day' ? 'am' : leadSlot;
 }
 
-/** Whether the partner's diary can take `minutes` on `day` in the part `partnerSlot` gives, now. */
-export async function partnerFits(
+/**
+ * Whether one handyman's diary can take `minutes` in `slot` on `day` alone, now: a part of a team day
+ * never runs into a second day, since the other part is on that day only.
+ */
+export async function partFits(
   scope: BusinessScope,
   input: {
-    partnerPartyId: string;
+    partyId: string;
     day: string;
-    leadSlot: SlotType;
+    slot: SlotType;
     minutes: number;
-    /** The lead's booking this part goes with, whose own part is not counted against it. */
+    /** The lead's booking this part goes with, whose own place and part are not counted against it. */
     ignoreBookingId?: string;
   },
   now: Date,
 ): Promise<boolean> {
-  const slot = partnerSlot(input.leadSlot, input.minutes);
+  if (input.minutes > TEAM_PART_MINUTES_MAX) return false;
   const capacities = await capacityOverDays(
     scope,
     {
-      contractorPartyId: input.partnerPartyId,
+      contractorPartyId: input.partyId,
       from: input.day,
       ...(input.ignoreBookingId ? { ignoreBookingId: input.ignoreBookingId } : {}),
-      days: Math.max(1, Math.ceil(input.minutes / SLOT_CAPACITY_MIN.full_day)) + MULTI_DAY_SLACK_DAYS,
+      days: 1 + MULTI_DAY_SLACK_DAYS,
     },
     now,
   );
-  return daysFor(capacities, slot, input.minutes)?.length === 1;
+  return daysFor(capacities, input.slot, input.minutes)?.length === 1;
 }
 
 /**
@@ -109,7 +112,8 @@ export interface TeamPart {
 export async function placeTeamPart(scope: BusinessScope, input: TeamPart, now: Date): Promise<string> {
   await lockDiary(scope, input.partnerPartyId);
   const slot = partnerSlot(input.leadSlot, input.minutes);
-  if (!(await partnerFits(scope, { ...input, ignoreBookingId: input.bookingId }, now)))
+  const part = { partyId: input.partnerPartyId, day: input.day, slot, minutes: input.minutes };
+  if (!(await partFits(scope, { ...part, ignoreBookingId: input.bookingId }, now)))
     throw new SlotUnavailableError(input.day, slot);
   const [standing] = await scope.tx
     .select()
