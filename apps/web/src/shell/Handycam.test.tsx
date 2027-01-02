@@ -5,7 +5,7 @@
  * assigned jobs that skips itself when he is on site, and a camera that opens full screen and films
  * for up to 3 minutes; with the setting off the bar is as it was.
  */
-import type { HandycamJob, HandycamView } from '@handy-os/contracts';
+import type { HandycamCustomer, HandycamJob, HandycamView } from '@handy-os/contracts';
 import { webcrypto } from 'node:crypto';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -20,6 +20,19 @@ const TAP = { jobId: sheet().job.jobId };
 const LATER_ID = job(2).jobId;
 const DOC = '00000000-0000-4000-8000-000000000891';
 const EXTRA_ID = '00000000-0000-4000-8000-000000000880';
+const MADE = {
+  jobId: '00000000-0000-4000-8000-000000000a77',
+  siteQuoteId: '00000000-0000-4000-8000-000000000a78',
+};
+
+const adaHome = (over: Partial<HandycamCustomer> = {}): HandycamCustomer => ({
+  fromJobId: TAP.jobId,
+  customerName: 'Ada Example',
+  address: '2 Test Street, Nottingham, NG1 2BB',
+  day: '2026-10-07',
+  today: true,
+  ...over,
+});
 
 const grout = (over: Partial<HandycamJob> = {}): HandycamJob => ({
   jobId: TAP.jobId,
@@ -70,7 +83,13 @@ const base = (view: HandycamView): Record<string, unknown> => ({
   ),
 });
 
-const on = (jobs: HandycamJob[]) => base({ enabled: true, jobs });
+const siteBase = (customers: HandycamCustomer[]) => ({
+  ...on([grout()], customers),
+  ...answer('jobSiteQuote', MADE, TAP),
+});
+
+const on = (jobs: HandycamJob[], customers: HandycamCustomer[] = []) =>
+  base({ enabled: true, jobs, customers });
 const bar = () => screen.getByRole('navigation', { name: 'Your app' });
 const open = async () => {
   await userEvent.click(await screen.findByRole('button', { name: 'HandyCam' }));
@@ -95,7 +114,7 @@ describe('with the setting on', () => {
     }
   });
 
-  it('opens a small menu with Amend job', async () => {
+  it('opens a small menu with New quote and Amend job', async () => {
     renderApp({ at: '/work', answers: on([grout()]) });
     await userEvent.click(await screen.findByRole('button', { name: 'HandyCam' }));
     const menu = screen.getByRole('menu', { name: 'HandyCam' });
@@ -103,7 +122,7 @@ describe('with the setting on', () => {
       within(menu)
         .getAllByRole('menuitem')
         .map((item) => item.textContent),
-    ).toEqual(['Amend job']);
+    ).toEqual(['New quote', 'Amend job']);
     await userEvent.keyboard('{Escape}');
     expect(screen.queryByRole('menu')).toBeNull();
   });
@@ -206,7 +225,7 @@ describe('with the setting on', () => {
 
   it('leaves a job’s own extra-work page as a video-only find, with no Voice only', async () => {
     standInCamera();
-    renderApp({ at: `/jobs/${TAP.jobId}`, answers: base({ enabled: false, jobs: [] }) });
+    renderApp({ at: `/jobs/${TAP.jobId}`, answers: base({ enabled: false, jobs: [], customers: [] }) });
     const day = await screen.findByRole('region', { name: 'On the day' });
     await userEvent.click(within(day).getByText('Extra or changed work'));
     expect(within(day).queryByRole('button', { name: 'Voice only' })).toBeNull();
@@ -219,9 +238,62 @@ describe('with the setting on', () => {
   });
 });
 
+describe('New quote', () => {
+  const openQuote = async () => {
+    await userEvent.click(await screen.findByRole('button', { name: 'HandyCam' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: 'New quote' }));
+  };
+
+  it('lists the customers whose quote it can be, with their home and day, and no price', async () => {
+    renderApp({
+      at: '/work',
+      answers: siteBase([
+        adaHome(),
+        adaHome({
+          fromJobId: LATER_ID,
+          customerName: 'Bob Example',
+          today: false,
+          day: '2026-10-09',
+          address: '9 Other Road, Nottingham, NG1 1AA',
+        }),
+      ]),
+    });
+    await openQuote();
+    const rows = within(screen.getByRole('list', { name: 'Whose quote' })).getAllByRole('listitem');
+    expect(rows.map((row) => within(row).getByRole('button').textContent)).toEqual([
+      'Quote for Ada Example',
+      'Quote for Bob Example',
+    ]);
+    expect(within(rows[0]!).getByText(/2 Test Street, Nottingham, NG1 2BB · Today/)).toBeVisible();
+    expect(screen.getByRole('dialog', { name: 'New quote' }).textContent).not.toMatch(/£/);
+  });
+
+  it('says so when no customer of his has a home on record this week', async () => {
+    renderApp({ at: '/work', answers: siteBase([]) });
+    await openQuote();
+    expect(await screen.findByRole('status')).toHaveTextContent(/home on record/);
+  });
+
+  it('writes nothing on the tap, sends his words once, and then says only that it went to Ben', async () => {
+    const { calls } = renderApp({ at: '/work', answers: siteBase([adaHome()]) });
+    await openQuote();
+    await userEvent.click(screen.getByRole('button', { name: 'Quote for Ada Example' }));
+    const words = await screen.findByLabelText('What do they want done?');
+    expect(bodies(calls, '/site-quote')).toEqual([]);
+    expect(screen.getByRole('button', { name: 'Send to Ben' })).toBeDisabled();
+    await userEvent.type(words, 'Replace the tap cartridge');
+    await userEvent.click(screen.getByRole('button', { name: 'Send to Ben' }));
+    expect(await screen.findByRole('status')).toHaveTextContent('Sent to Ben.');
+    expect(bodies(calls, `${TAP.jobId}/site-quote`)).toEqual([{ description: 'Replace the tap cartridge' }]);
+    expect(bodies(calls, '/files')).toEqual([]);
+    const sheet = screen.getByRole('dialog', { name: 'New quote' });
+    expect(sheet.textContent).not.toMatch(/£|customer|price/i);
+  });
+});
+
 describe('with the setting off', () => {
   it('leaves the bar as it was, with Me in it and no HandyCam', async () => {
-    renderApp({ at: '/work', answers: base({ enabled: false, jobs: [] }) });
+    renderApp({ at: '/work', answers: base({ enabled: false, jobs: [], customers: [] }) });
     await screen.findByRole('heading', { name: 'My work' });
     expect(
       within(bar())
@@ -232,7 +304,7 @@ describe('with the setting off', () => {
   });
 
   it('leaves the job’s day as it was', async () => {
-    renderApp({ at: `/jobs/${TAP.jobId}`, answers: base({ enabled: false, jobs: [] }) });
+    renderApp({ at: `/jobs/${TAP.jobId}`, answers: base({ enabled: false, jobs: [], customers: [] }) });
     const day = await screen.findByRole('region', { name: 'On the day' });
     expect(within(day).getByText('Extra or changed work')).toBeVisible();
     expect(screen.queryByRole('button', { name: 'HandyCam' })).toBeNull();

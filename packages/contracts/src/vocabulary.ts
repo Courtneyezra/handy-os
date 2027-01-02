@@ -134,6 +134,16 @@ export const FOUND_WORK_BEN_REASONS = [
 ] as const;
 export type FoundWorkBenReason = (typeof FOUND_WORK_BEN_REASONS)[number];
 
+/**
+ * Why a quote made on site is Ben's to read, not to price: the typed note names `gas` work or
+ * `asbestos`, which Handy does not price (K6). Eligible work has no reason.
+ */
+export const SITE_QUOTE_REGULATED = ['gas', 'asbestos'] as const;
+export type SiteQuoteRegulated = (typeof SITE_QUOTE_REGULATED)[number];
+
+/** The days ahead, with today, whose jobs' customers New quote lists. */
+export const SITE_QUOTE_CUSTOMER_DAYS = 7;
+
 /** How long Handy has to price extra work before the operator is asked to. */
 export const FOUND_WORK_PRICE_WAIT_MS = 2 * 60_000;
 
