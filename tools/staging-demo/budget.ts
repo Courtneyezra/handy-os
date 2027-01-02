@@ -1,11 +1,15 @@
 import { z } from 'zod';
-import { DAILY_CAP_GBP, PROJECTED_PENCE } from './run';
+import { PROJECTED_PENCE } from './run';
 
-// Treat each USD credit as a pound to keep the provider ceiling below the requested GBP cap.
-const providerCapUsd = DAILY_CAP_GBP;
+/**
+ * The most the shared staging key may spend in a day, in US dollars, as OpenRouter enforces it. The
+ * key also serves the playground and crew checks, so it is not the demo's own £1: that is the spend
+ * guard's, checked between stages. This ceiling bounds what a stage can spend before the guard runs.
+ */
+export const KEY_DAILY_CEILING_USD = 10;
 const cappedKey = z.object({
   data: z.object({
-    limit: z.number().positive().max(providerCapUsd),
+    limit: z.number().positive().max(KEY_DAILY_CEILING_USD),
     limit_reset: z.literal('daily'),
     limit_remaining: z.number().nonnegative(),
     include_byok_in_limit: z.literal(true),
@@ -29,7 +33,9 @@ export function demoSpendMeter(key: string, fetchKey: typeof fetch = fetch): () 
     if (!response.ok) throw new DemoBudgetRefusal(`OpenRouter key limit check answered ${response.status}`);
     const keyStatus = cappedKey.safeParse(await response.json().catch(() => null));
     if (!keyStatus.success) {
-      throw new DemoBudgetRefusal('OpenRouter needs a daily key limit of $1 or less including BYOK');
+      throw new DemoBudgetRefusal(
+        `OpenRouter needs a daily key limit of $${KEY_DAILY_CEILING_USD} or less including BYOK`,
+      );
     }
     const { limit_remaining: remaining, usage, byok_usage: byok } = keyStatus.data.data;
     if (first && remaining * 100 < PROJECTED_PENCE) {
