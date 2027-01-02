@@ -168,19 +168,23 @@ export function createStripePaymentProvider(options: {
         ? intent.latest_charge.created
         : intent.created) * 1000,
     );
-  /** A charge already taken for the same thing, however old: an idempotency key only lasts a day. */
-  const takenAlready = async (customer: string, about: Record<string, string>) => {
+  /** The saved-card intents made for the same thing, however old: an idempotency key only lasts a day. */
+  const intentsFor = async (customer: string, about: Record<string, string>) => {
     const same = about.chargeId ? 'chargeId' : 'checkoutId';
+    const found: Stripe.PaymentIntent[] = [];
     for await (const intent of stripe.paymentIntents.list({
       customer,
       limit: 100,
       expand: ['data.latest_charge'],
-    })) {
-      if (intent.metadata?.[same] !== about[same]) continue;
-      if (intent.status === 'succeeded' || intent.status === 'processing') return intent;
-    }
-    return null;
+    }))
+      if (intent.metadata?.[same] === about[same]) found.push(intent);
+    return found;
   };
+  const taking = (intent: Stripe.PaymentIntent) =>
+    intent.status === 'succeeded' || intent.status === 'processing';
+  /** A charge already taken, or being taken, for the same thing. */
+  const takenAlready = async (customer: string, about: Record<string, string>) =>
+    (await intentsFor(customer, about)).find(taking) ?? null;
   const providerRefund = (refund: Stripe.Refund): ProviderRefund => ({
     reference: refund.id,
     amountPence: refund.amount,
@@ -333,8 +337,23 @@ export function createStripePaymentProvider(options: {
     async findCharge(request) {
       assertBusiness(request.businessId);
       const metadata = { businessId: request.businessId, flow: SAVED_CARD_FLOW, ...request.about };
-      const taken = await takenAlready(request.card.customerRef, metadata);
-      return taken ? chargeResult(taken) : null;
+      const made = await intentsFor(request.card.customerRef, metadata);
+      const taken = made.find(taking);
+      if (taken) return chargeResult(taken);
+      // A checkout's charge is asked under one key, so its intent that the bank refused after taking
+      // it, or that was cancelled, is this charge's answer: nothing was taken. Without it a charge
+      // still being taken when its hold ran out would be held for good (`heldChargeCheckout`). A plan
+      // charge is asked again under a new key for the same charge: an earlier try's refusal is not this
+      // one's answer.
+      if (!('checkoutId' in request.about)) return null;
+      const refused = made.find(
+        (intent) =>
+          intent.status === 'canceled' ||
+          (intent.status === 'requires_payment_method' && intent.last_payment_error),
+      );
+      return refused
+        ? { status: 'declined', reference: refused.id, reason: declineReason(refused.last_payment_error) }
+        : null;
     },
     async findRefund(request) {
       assertBusiness(request.businessId);

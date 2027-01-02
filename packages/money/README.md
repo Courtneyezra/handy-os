@@ -269,9 +269,12 @@ keeps its own idempotency key; the effect key is the durable record that the cal
   reference was never saved (`settleReceipt`, over `settleChargesByReceipt` in `@handy-os/db`). The same
   receipt settles a saved card's charge whose answer was lost, and records its reference on its
   checkout (`keepReceipt`). A balance link outlives a payment that failed on it, so only a payment settles it.
-- While a saved card's charge for a job is held with no reference saved, nothing charges the job again
-  (`heldChargeCheckout`), whatever closed its checkout since: the next press asks after that charge under
-  its own key.
+- While a saved card's charge for a job has no answer, nothing charges the job again and the quote
+  page's pay sheet puts up no payment (`heldChargeCheckout`): a charge whose reference was never saved,
+  whatever closed its checkout since, and one the provider is still taking whose checkout closed here
+  (its hold running out among them). The next press asks after that charge under its own key. The
+  Stripe adapter reads a checkout's charge the bank refused after taking it, or one cancelled, as
+  declined, so the job is not held for good.
 
 Proved by `src/effect-keys.test.ts`, `src/landlord-plan.test.ts`, `src/balance.test.ts`,
 `src/stripe.test.ts`, `apps/api/src/job-cancel.test.ts`, `apps/api/src/quote-page.test.ts` and

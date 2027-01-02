@@ -1616,10 +1616,10 @@ describe("a plan landlord approving their tenant's repair on the price link", ()
     expect((await pageOf(repair.token)).state).toBe('accepted');
   });
 
-  // HAO-1774 part effect-keys: a charge whose answer was lost is asked after under its own key first,
-  // whatever closed its checkout since. The hold running out must never lead to a second checkout whose
-  // new key charges the card again and ignores the first.
-  describe('when the hold runs out while a charge is unknown', () => {
+  // HAO-1774 part effect-keys: a charge whose answer is not known, lost or still being taken, is asked
+  // after under its own key first, whatever closed its checkout since. Neither the hold running out nor
+  // the page's own pay sheet may lead to a second payment that takes the money again and ignores the first.
+  describe('while a saved card’s charge for the job has no answer', () => {
     const chargeThenDrop = (): PaymentProvider => ({
       ...payments,
       cards: {
@@ -1639,7 +1639,7 @@ describe("a plan landlord approving their tenant's repair on the price link", ()
         },
       },
     });
-    const pressCutShort = async (
+    const pressWithoutAnswer = async (
       repair: { jobId: string },
       versionId: string,
       provider: () => PaymentProvider,
@@ -1664,7 +1664,7 @@ describe("a plan landlord approving their tenant's repair on the price link", ()
       vi.setSystemTime(NOW);
       const repair = await planned(25, { day: '2026-12-12' });
       const versionId = (await openedView(repair.token)).quote!.versionId!;
-      await pressCutShort(repair, versionId, chargeThenDrop);
+      await pressWithoutAnswer(repair, versionId, chargeThenDrop);
       await letHoldRunOut(repair.jobId);
 
       expect((await approve(repair.token, versionId)).status).toBe(200);
@@ -1678,7 +1678,7 @@ describe("a plan landlord approving their tenant's repair on the price link", ()
       vi.setSystemTime(NOW);
       const repair = await planned(29, { day: '2026-12-13' });
       const versionId = (await openedView(repair.token)).quote!.versionId!;
-      await pressCutShort(repair, versionId, dropBeforeCharging);
+      await pressWithoutAnswer(repair, versionId, dropBeforeCharging);
       await letHoldRunOut(repair.jobId);
 
       const refused = await approve(repair.token, versionId);
@@ -1687,6 +1687,51 @@ describe("a plan landlord approving their tenant's repair on the price link", ()
       expect(await checkoutsOf(repair.jobId)).toHaveLength(1);
       expect(chargesFor(repair.jobId)).toEqual([]);
       vi.setSystemTime(NOW);
+    });
+
+    it('charges nothing again while a charge the provider named is still being taken after its hold ran out', async () => {
+      vi.setSystemTime(NOW);
+      const repair = await planned(69, { day: '2026-12-20' });
+      const versionId = (await openedView(repair.token)).quote!.versionId!;
+      const stillTaking = (): PaymentProvider => ({
+        ...payments,
+        cards: {
+          ...payments.cards!,
+          charge: async () => ({ status: 'pending' as const, reference: 'pi_still_taking_69' }),
+        },
+      });
+      await pressWithoutAnswer(repair, versionId, stillTaking);
+      await letHoldRunOut(repair.jobId);
+
+      const refused = await approve(repair.token, versionId);
+      expect(refused.status).toBe(409);
+      expect(await refused.json()).toEqual({ error: 'payment_in_progress' });
+      expect(await checkoutsOf(repair.jobId)).toHaveLength(1);
+      expect(chargesFor(repair.jobId)).toEqual([]);
+      expect((await pageOf(repair.token)).state).not.toBe('accepted');
+      vi.setSystemTime(NOW);
+    });
+
+    it('refuses the page’s pay sheet and puts up no payment', async () => {
+      vi.setSystemTime(NOW);
+      const repair = await planned(19, { day: '2026-12-19' });
+      const versionId = (await openedView(repair.token)).quote!.versionId!;
+      await pressWithoutAnswer(repair, versionId, chargeThenDrop);
+
+      const refused = await post(
+        'bookInstant',
+        { day: '2026-12-19', slot: 'am', paymentOption: 'deposit_then_balance' },
+        repair.token,
+      );
+      expect(refused.status).toBe(409);
+      expect(await refused.json()).toEqual({ error: 'payment_in_progress' });
+      expect(
+        await t.admin<{ status: string; provider_reference: string | null }>(
+          'select status, provider_reference from checkouts where business_id = $1 and job_id = $2',
+          [business.businessId, repair.jobId],
+        ),
+      ).toEqual([{ status: 'open', provider_reference: null }]);
+      expect(chargesFor(repair.jobId)).toHaveLength(1);
     });
   });
 

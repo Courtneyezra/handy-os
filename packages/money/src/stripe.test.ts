@@ -772,5 +772,49 @@ describe('Stripe provider (no network)', () => {
       ).toBeNull();
       expect(create).not.toHaveBeenCalled();
     });
+
+    // HAO-1774 part effect-keys: a job stays unbooked while a charge still being taken has no answer, so
+    // a charge the bank refused after taking it must read as the answer it is, or the job waits for good.
+    it('names a checkout’s charge the bank refused after taking it as declined, but not a plan charge’s earlier try', async () => {
+      const { provider, sdk } = setup();
+      const refused = (id: string, about: Record<string, string>) => ({
+        id,
+        status: 'requires_payment_method',
+        created: now.getTime() / 1000,
+        metadata: { businessId: request.businessId, flow: 'saved_card', ...about },
+        last_payment_error: { code: 'card_declined', decline_code: 'insufficient_funds' },
+        latest_charge: null,
+      });
+      sdk.paymentIntents.list = vi.fn().mockImplementation(() => ({
+        async *[Symbol.asyncIterator]() {
+          yield refused('pi_checkout', { jobId: 'job-1', checkoutId: 'checkout-1' });
+          yield refused('pi_plan', { planId: 'plan-1', chargeId: 'charge-1' });
+        },
+      }));
+      const create = vi.fn();
+      sdk.paymentIntents.create = create;
+      const charge = {
+        idempotencyKey: 'landlord-booking:checkout-1',
+        businessId: request.businessId,
+        about: { jobId: 'job-1', checkoutId: 'checkout-1' },
+        amountPence: 5000,
+        currency: 'GBP' as const,
+        card: { customerRef: 'cus_1', methodRef: 'pm_1' },
+        description: 'Handy Services booking deposit',
+      };
+      expect(await provider.cards!.findCharge!(charge)).toEqual({
+        status: 'declined',
+        reference: 'pi_checkout',
+        reason: 'insufficient_funds',
+      });
+      expect(
+        await provider.cards!.findCharge!({
+          ...charge,
+          idempotencyKey: 'plan-charge:charge-1:1:pm_1',
+          about: { planId: 'plan-1', chargeId: 'charge-1' },
+        }),
+      ).toBeNull();
+      expect(create).not.toHaveBeenCalled();
+    });
   });
 });

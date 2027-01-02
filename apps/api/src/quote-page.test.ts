@@ -1807,9 +1807,9 @@ describe('book and pay in one step', () => {
         }),
       );
     expect((await press()).status).toBe(500);
-    const { id: checkoutId } = await one<{ id: string }>(`select id from checkouts where job_id = $1`, [
+    const { id: checkoutId } = (await one<{ id: string }>(`select id from checkouts where job_id = $1`, [
       jobId,
-    ]);
+    ]))!;
     const effect = () =>
       one(
         `select state, subject_ref, amount_pence, provider_reference from effect_intents where effect_key = $1`,

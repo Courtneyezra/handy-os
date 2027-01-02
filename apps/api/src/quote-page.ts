@@ -252,6 +252,7 @@ import {
   optionPurchaseCause,
   keepReceipt,
   payableOnce,
+  heldChargeCheckout,
 } from '@handy-os/money';
 import {
   businessOfQuoteLinkToken,
@@ -2000,6 +2001,10 @@ async function startCheckout(
   if (!standing) return null;
   const customer = await assertCheckoutCustomer(scope, standing.jobId);
   if (!NOT_YET_ACCEPTED.includes(customer.stage)) throw new CheckoutRefused('already_accepted');
+  // A saved card's charge for this job whose answer is not known may have paid for it already: a
+  // hosted payment now could take the money a second time. The job is locked above, as the saved-card
+  // booking locks it.
+  if (await heldChargeCheckout(scope, standing.jobId)) throw new CheckoutRefused('payment_in_progress');
   const { version, handyman } = standing;
   if (!version || (!handyman && !instant)) throw new CheckoutRefused('quote_changed');
   // Pressing pay is an open, if nothing else was: the price is held from here.

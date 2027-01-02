@@ -776,9 +776,9 @@ export async function acceptNightVisit(
       if (retry.providerReference) return { done: true as const, result: 'waiting' as const };
       return { done: false as const, card: held.card, checkout: retry, visit };
     }
-    // An earlier press's charge whose answer was lost, its hold since gone, is asked after under its
-    // own key before anyone's new charge: a new one would ignore one the card may have paid. Money it
-    // took is then held and given back, and the visit stays on offer.
+    // An earlier press's charge whose answer is not known, lost or still being taken, its hold since
+    // gone, is asked after under its own key before anyone's new charge: a new one would ignore one the
+    // card may have paid. Money it took is then held and given back, and the visit stays on offer.
     const unknown = await heldChargeCheckout(scope, visit.visitJobId);
     if (unknown) return { done: false as const, card: held.card, checkout: unknown, visit };
     if (open.length) throw new NightVisitRefused('taken');

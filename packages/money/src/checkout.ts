@@ -35,7 +35,7 @@ import {
 import { appendEvent, enqueueJob, schema, unsettledEffects, type BusinessScope } from '@handy-os/db';
 import { raisePaidVersionReplaced, raiseUnallocatedPayment } from '@handy-os/desk';
 import { repairLandlordStands } from '@handy-os/identity';
-import { and, asc, eq, isNull, ne, or } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, ne, or } from 'drizzle-orm';
 import {
   InvalidLinesError,
   InvoiceExistsError,
@@ -470,31 +470,38 @@ export async function keepReceipt(
   }
 }
 
+/** How a checkout closes without the provider's answer on its payment (`close`). */
+const CLOSED_HERE: CheckoutStatus[] = ['expired', 'abandoned', 'superseded'];
+
 /**
- * The job's checkout whose saved-card charge is out with its answer unknown and no reference saved,
- * whatever has closed the checkout since, or null. A new charge for the job would ignore one the card
- * may already have paid, which nothing else would find: the caller asks after this one, under its own
- * key, first.
+ * The job's checkout whose saved-card charge is out with its answer unknown, or null: one whose
+ * reference was never saved, whatever has closed it since, and one whose reference was saved but that
+ * was closed here (its hold running out, replaced or cancelled) while the provider was still taking it.
+ * A new charge for the job, or a hosted payment, would ignore one the card may already have paid: the
+ * caller asks after this one, under its own key, first, and charges nothing until the provider answers.
+ * An open checkout with its reference saved is the payment in progress, which callers refuse to
+ * replace; a failed or paid one has the provider's answer.
  */
 export async function heldChargeCheckout(scope: BusinessScope, jobId: string): Promise<CheckoutRow | null> {
-  const unsaved = await scope.tx
+  const unanswered = await scope.tx
     .select()
     .from(checkouts)
     .where(
       and(
         eq(checkouts.businessId, scope.businessId),
         eq(checkouts.jobId, jobId),
-        isNull(checkouts.providerReference),
+        or(isNull(checkouts.providerReference), inArray(checkouts.status, CLOSED_HERE)),
       ),
     )
     .orderBy(asc(checkouts.createdAt));
   const held = await unsettledEffects(
     scope,
     'charge_saved_card',
-    unsaved.map((checkout) => `checkout:${checkout.id}`),
+    unanswered.map((checkout) => `checkout:${checkout.id}`),
   );
   return (
-    unsaved.find((checkout) => held.some((effect) => effect.subjectRef === `checkout:${checkout.id}`)) ?? null
+    unanswered.find((checkout) => held.some((effect) => effect.subjectRef === `checkout:${checkout.id}`)) ??
+    null
   );
 }
 
