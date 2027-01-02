@@ -5253,6 +5253,10 @@ export const mapsRankRuns = pgTable(
     state: text('state', { enum: MAPS_RANK_STATES }).notNull(),
     searches: integer('searches').notNull(),
     shownAt: at('shown_at'),
+    /** Each search's top ten at the grid's centre (`MapsSearchRivals[]`): business names and figures only. */
+    rivals: jsonb('rivals')
+      .notNull()
+      .default(sql`'[]'::jsonb`),
     createdAt: createdAt(),
   },
   (t) => [

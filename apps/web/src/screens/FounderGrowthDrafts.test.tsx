@@ -134,10 +134,23 @@ describe('Waiting for your yes', () => {
         thisWeek: {
           runOn: '2027-01-11',
           points: [point('handyman', 2, 2, thisRank), point('handyman', 0, 4, null)],
+          rivals: [
+            {
+              search: 'handyman',
+              top: [
+                { placeId: 'p1', name: 'Invented Repairs Ltd', rating: 4.9, reviewCount: 212 },
+                { placeId: 'p2', name: 'Made-up Odd Jobs', rating: 4.7, reviewCount: 96 },
+                { placeId: 'p3', name: 'Sample Fixers', rating: 4.5, reviewCount: 41 },
+                { placeId: 'p4', name: 'Fourth Place Trading', rating: 4.4, reviewCount: 30 },
+              ],
+              own: { rank: 7, rating: 4.8, reviewCount: 27 },
+            },
+          ],
         },
         lastWeek: {
           runOn: '2027-01-04',
           points: [point('handyman', 2, 2, 7), point('handyman', 0, 4, null)],
+          rivals: [],
         },
       },
     });
@@ -160,6 +173,20 @@ describe('Waiting for your yes', () => {
       expect(rows).toHaveLength(5);
       expect(within(rows[2]!).getAllByRole('cell')[2]).toHaveTextContent('7');
       expect(within(rows[0]!).getAllByRole('cell')[4]).toHaveTextContent('–');
+    });
+
+    // HAO-2130 maps-rivals: the top three for each search and the review gap to the leader.
+    it('shows each search’s top three with ratings and reviews, Handy’s own figures and the gap to the leader', async () => {
+      const maps = await open(mapsView(7));
+      const top = within(maps.getByRole('list', { name: 'Top three for handyman' })).getAllByRole('listitem');
+      expect(top.map((li) => li.textContent)).toEqual([
+        'Invented Repairs Ltd, 4.9 stars, 212 reviews',
+        'Made-up Odd Jobs, 4.7 stars, 96 reviews',
+        'Sample Fixers, 4.5 stars, 41 reviews',
+      ]);
+      expect(maps.getByLabelText('Top of the Maps list')).toHaveTextContent(
+        'Handy is number 7, 4.8 stars, 27 reviews; 185 reviews behind the leader',
+      );
     });
 
     it('names nothing when no rank moved', async () => {

@@ -2244,6 +2244,22 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       runOn: '2026-10-05',
       state: 'read',
       searches: 150,
+      rivals: [
+        {
+          search: 'handyman near me',
+          top: [
+            { placeId: 'ChIJ-seed-first-place', name: 'Example Home Repairs', rating: 4.9, reviewCount: 212 },
+            { placeId: 'ChIJ-seed-second-place', name: 'Sample Odd Jobs Co', rating: 4.7, reviewCount: 96 },
+            {
+              placeId: 'ChIJ-seed-third-place',
+              name: 'Demo Handyman Services',
+              rating: 4.5,
+              reviewCount: 41,
+            },
+          ],
+          own: { rank: 6, rating: 4.8, reviewCount: 27 },
+        },
+      ],
       createdAt: growthDraftAt,
     });
     await record('maps_rank.run', mapsRunId, { state: 'read', searches: 150, points: 1 });

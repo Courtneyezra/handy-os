@@ -374,6 +374,8 @@ export const TEST_MAPS_CENTRE = '52.9548,-1.1581';
  */
 export function fakeDataForSeo(options: {
   lists: (task: { keyword: string; latitude: number; longitude: number; tag: string }) => string[] | 'fail';
+  /** The rest of a Maps item as DataForSEO gives it (title, rating, and the phone and address the check must drop). */
+  details?: (placeId: string) => Record<string, unknown>;
   /** The status the post answers with. */
   post?: number;
 }) {
@@ -410,7 +412,12 @@ export function fakeDataForSeo(options: {
             result: [
               {
                 items_count: list.length,
-                items: list.map((place_id, i) => ({ type: 'maps_search', rank_group: i + 1, place_id })),
+                items: list.map((place_id, i) => ({
+                  type: 'maps_search',
+                  rank_group: i + 1,
+                  place_id,
+                  ...options.details?.(place_id),
+                })),
               },
             ],
           },
