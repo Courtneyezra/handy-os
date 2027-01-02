@@ -3,7 +3,7 @@
 Plays an invented month through the app's own routes (the quote page, the payment webhook, the Feed,
 the diary routes, the worker's queue) on a throwaway database and scores what ended in the diary. No
 model is called, no live diary is read and no price is changed. `pnpm bench:allocation [scenario.json]
-[--seeds N] [--variant name:key=value] [--scorecard out.json]`.
+[--seeds N] [--variant name:key=value] [--scorecard out.json] [--roads url] [--only a,b]`.
 
 ## Scenarios
 
@@ -88,6 +88,47 @@ ratios, and include all cases, not only the cases the step changed. A miss remai
 | Date prices      | Route-band pounds, flexible savings and share of jobs on quiet days, alongside pounds per handyman day and same-day asks turned away.                                            |
 | Diary views      | Promise mismatches across Day, Work and Feed.                                                                                                                                    |
 | Shadow           | Decision coverage and four weeks of observation are assessed outside this bench; its off result must equal the baseline.                                                         |
+
+## Road times
+
+`--roads http://127.0.0.1:5000` names our own road table (`deploy/osrm`). Every variant's days are
+then driven on the table's road times between the places' own coordinates, whatever the variant
+booked with, so a variant booked on the straight-line estimate meets the roads it did not see. Each
+day is believed as the app itself plans it: the handyman's Day as it last returned that day, each
+visit at the Day's own start for its own minutes after its own drive, and the drive from home as the
+app's own drive reader gives it under the variant's strategy (the estimate, or the table for a
+variant that books with it). A day the app never showed, showed only in part, or showed with other
+stops is walked in booking order and counted in each seed's `daysOffPlan`, never as planned.
+Without `--roads`, the belief and the drive are both the straight-line estimate in booking order, as
+before.
+
+With `--roads`, two more variants play: `as_built_roads`, today's rules with the table named, which
+must send the table no request (the bench stops if it does), and
+`road_times`, Full days booking with the table, read against `full_days` for the road times' own
+effect. Every other variant plays with no table named, whatever the shell's `HANDY_OSRM_URL` says.
+The quote's days go to the routing sidecar when `HANDY_VROOM_URL` names one, as in production. Each
+seed prints `vroomReads`, the quote reads with days the sidecar placed, and `unverifiedRoadTrace`, a
+diagnostic: how many of those reads look fed by the table request made for each sidecar call
+(`road-quote.ts`), and the first with each call's drives and answer. It is unverified, since it does
+not follow the candidate a quote returned from its own measured drives to the accepted answer: it
+claims nothing about the quotes' prices, and nothing stops on it. `--only a,b` plays only the
+variants named.
+
+The Road table workflow (`.github/workflows/road-table.yml`) plays both months this way, seeds 1 to
+10 of each variant in two jobs of their own, split the same way for every variant, and
+`road-summary.ts` puts the logs together into one table of the road-times gate (`road-gate.ts`),
+printed whatever the gate found. It fails unless every month was played on seeds 1 to 10 by every
+variant once, each scored on the table, and `as_built_roads` never asked the table. A failed gate is
+printed first, and each month short of a seed says which seeds each variant holds, missed or had
+rejected before its scores, which are of the accepted seeds only; its scorecards file stays empty.
+
+`as_built_roads` need not score exactly as `as_built`. A quote read drops the routing sidecar's
+answer when it misses the app's routing deadline and ranks its days on the estimate, so two
+processes playing the same seeds in the same order can meet different months. On the first
+real-image run, with 10 seeds, the two differed on 13 of 20 seeds while asking the table nothing.
+The table prints the difference they showed beside each score, to be read: it is not a bound on
+noise, it passes or fails nothing, and the table names no better variant. Until the months replay
+the same way, no `road_times` against `full_days` difference in it is a result.
 
 ## Baseline
 

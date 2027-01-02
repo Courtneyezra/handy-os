@@ -15,7 +15,7 @@ import {
 } from '@handy-os/db/testing';
 import { addDays, confirmBooking, holdSlot, resolveDay, setTypedDay, weekdayOf } from '@handy-os/scheduling';
 import { forwardUtilisation, routedDayMatch, suggestedDates, suggestedDay, ukWallToUtc } from './day';
-import { readDayPlanSettings } from './settings';
+import { readDayPlanSettings, setAllocationSetting } from './settings';
 import {
   addTestHandyman,
   addTestJob,
@@ -622,9 +622,14 @@ describe('a routing table that does not answer', () => {
 });
 
 describe('a routing table that is not ours', () => {
-  afterEach(() => vi.unstubAllEnvs());
+  afterEach(async () => {
+    vi.unstubAllEnvs();
+    await inFirst((scope) => setAllocationSetting(scope, 'allocation.strategy', 'as_built', FIXTURE));
+  });
 
   it('is never asked, and the offer and the dates go ahead on the estimate', async () => {
+    // As built asks no table at all, so only a packer strategy reaches the check on whose table it is.
+    await inFirst((scope) => setAllocationSetting(scope, 'allocation.strategy', 'full_days', FIXTURE));
     vi.stubEnv('HANDY_OSRM_URL', 'https://osrm.handy.example');
     const fetch = vi.spyOn(globalThis, 'fetch');
     const skill = newSkill();
@@ -640,6 +645,83 @@ describe('a routing table that is not ours', () => {
     expect((await inFirst((scope) => suggestedDay(scope, first, NOW))).stops.length).toBeGreaterThan(0);
     expect(fetch).not.toHaveBeenCalled();
     fetch.mockRestore();
+  });
+});
+
+/**
+ * The road-times step (STRATEGY.md, booking engine step 6): our own table answers only
+ * while a packer strategy is on. As built, the drive stays the straight-line estimate whatever
+ * `HANDY_OSRM_URL` names, and switching back to as built reads every drive as before.
+ */
+describe('our own road table and the allocation strategy', () => {
+  const TABLE = 'http://10.0.0.8:5000';
+  // Sherwood and the city's south-west edge: 2.6 miles apart on a straight line, seven minutes at 22 mph.
+  const PLACES = [
+    { id: 'sherwood', latitude: 52.9867, longitude: -1.1462 },
+    { id: 'lenton', latitude: 52.95, longitude: -1.16 },
+  ];
+  const strategy = (value: string) =>
+    inFirst((scope) => setAllocationSetting(scope, 'allocation.strategy', value, FIXTURE));
+  const table = () => {
+    const asked = vi.fn(
+      async (_url: string) =>
+        new Response(
+          JSON.stringify({
+            code: 'Ok',
+            durations: [
+              [0, 1260],
+              [1320, 0],
+            ],
+            distances: [
+              [0, 9000],
+              [9100, 0],
+            ],
+          }),
+        ),
+    );
+    vi.stubGlobal('fetch', asked);
+    vi.stubEnv('HANDY_OSRM_URL', TABLE);
+    return asked;
+  };
+  const read = () => inFirst((scope) => driveMinutes(scope, PLACES, { persist: true }));
+  const both = (drive: Awaited<ReturnType<typeof read>>) => [
+    drive.minutes('sherwood', 'lenton'),
+    drive.minutes('lenton', 'sherwood'),
+  ];
+  const cached = () => travelRows(seeded.first.businessId);
+
+  afterEach(async () => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+    await strategy('as_built');
+  });
+
+  it('is never asked as built, whatever HANDY_OSRM_URL names: the drive is the estimate', async () => {
+    const asked = table();
+    await strategy('as_built');
+    expect(both(await read())).toEqual([7, 7]);
+    expect(asked).not.toHaveBeenCalled();
+  });
+
+  it('is asked once under a packer strategy, with one-kilometre cells only, and keeps nothing', async () => {
+    const asked = table();
+    const before = await cached();
+    await strategy('full_days');
+    expect(both(await read())).toEqual([21, 22]);
+    expect(asked).toHaveBeenCalledTimes(1);
+    expect(asked.mock.calls[0]![0]).toBe(
+      `${TABLE}/table/v1/driving/-1.15,52.99;-1.16,52.95?annotations=duration,distance`,
+    );
+    expect(await cached()).toEqual(before);
+  });
+
+  it('reads the estimate again once switched back to as built, and asks nothing more', async () => {
+    const asked = table();
+    await strategy('full_days');
+    await read();
+    await strategy('as_built');
+    expect(both(await read())).toEqual([7, 7]);
+    expect(asked).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -5,6 +5,12 @@
  * coordinates rounded to a cell of about a kilometre, never a door or a postcode. With no base URL
  * configured, the drive is estimated on this machine and nothing is asked at all.
  *
+ * The road table is part of the booking engine's road-times step, so it is asked only while
+ * `allocation.strategy` names a packer strategy. The drive cache is read first whatever the strategy;
+ * under `as_built` the table is never asked, and a drive the cache does not hold is estimated
+ * whatever `HANDY_OSRM_URL` names. What the table answered while a strategy was on was never kept,
+ * so switching back to `as_built` leaves the cache as it was: drives cached before are still read.
+ *
  * Measured drives are kept by postcode sector (`NG1 1`) or a coordinate cell of about a kilometre.
  * The same sector is never stored as a pair, and the ten-minute same-district assumption is never
  * stored as if it had been measured.
@@ -15,6 +21,7 @@ import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { locationKey, postcodeDistrict, type DriveTable } from '@handy-os/domain';
 import { distanceMiles, type LatLng } from '@handy-os/scheduling';
 import { and, eq, inArray } from 'drizzle-orm';
+import { readAllocationSettings } from './settings';
 
 const { travelTimes } = schema;
 
@@ -196,10 +203,15 @@ export function assertRoutingConfigured(): void {
   }
 }
 
-/** `HANDY_OSRM_URL` when it is set, otherwise the local estimate. Nothing is asked until a drive is. */
-export function configuredTravelTime(): TravelTimeProvider {
+/**
+ * The table `HANDY_OSRM_URL` names while a packer strategy is on, otherwise the local estimate.
+ * Nothing is asked until a drive is. Reads the strategy only when a table is named.
+ */
+export async function configuredTravelTime(scope: BusinessScope): Promise<TravelTimeProvider> {
   const base = process.env.HANDY_OSRM_URL?.trim();
-  return base ? osrmTravelTime(base) : estimateTravelTime();
+  if (!base) return estimateTravelTime();
+  const { strategy } = await readAllocationSettings(scope);
+  return strategy === 'as_built' ? estimateTravelTime() : osrmTravelTime(base);
 }
 
 export interface TravelPlace {
@@ -232,16 +244,17 @@ const canStore = (leg: TravelLeg): boolean =>
 /**
  * Directed minutes between the places, from the cache, then a provider, then a same-district
  * assumption. A provider that fails or is refused, or a `deadline` that has passed, leaves the drive to the
- * estimate. `persist` writes a pair the
- * self-hosted table measured that was not already cached; an estimate is never stored, so it never
- * stands in for a measured drive. A read passes false.
+ * estimate. With no `provider` named, it is the configured one (`configuredTravelTime`). `persist`
+ * writes a pair a named provider measured that was not already cached; an estimate is never stored,
+ * so it never stands in for a measured drive, and neither is the configured road table's answer, so
+ * switching the strategy off leaves the cache as it was. A read passes false.
  */
 export async function driveMinutes(
   scope: BusinessScope,
   places: readonly TravelPlace[],
   options: { provider?: TravelTimeProvider; persist?: boolean; deadline?: AbortSignal } = {},
 ): Promise<DriveTable> {
-  const provider = options.provider ?? configuredTravelTime();
+  const provider = options.provider ?? (await configuredTravelTime(scope));
   const cells = new Map<string, Cell>();
   for (const place of places) {
     const point = pointOf(place);
@@ -299,7 +312,7 @@ export async function driveMinutes(
     });
   }
 
-  if (options.persist && provider.source !== 'estimate') {
+  if (options.persist && options.provider && provider.source !== 'estimate') {
     for (const [key, leg] of measured) {
       if (!leg || !canStore(leg)) continue;
       const split = key.indexOf('\0');
