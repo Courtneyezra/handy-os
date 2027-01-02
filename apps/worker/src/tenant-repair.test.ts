@@ -86,6 +86,7 @@ import {
   acceptContractorAgreement,
   createFakePaymentProvider,
   failCheckout,
+  keepReceipt,
   leavePlan,
   runLandlordPlanClock,
   setContractorTaxProfile,
@@ -2769,9 +2770,12 @@ describe('a night make-safe visit for a tenant’s emergency', () => {
       expect(await holdsClearedOf(visit.id)).toEqual([
         { payload: expect.objectContaining({ partyId: handyman, checkoutId: unsent.checkout_id }) },
       ]);
-      // His forty-five minutes are not up: he is still the one asked, and his next press is charged.
-      expect(await press(payments)).toBe('accepted');
-      expect(chargesFor(visit.visit_job_id)).toHaveLength(1);
+      // His forty-five minutes are not up: he is still the one asked. His next press asks after the
+      // first charge under its own key and charges nothing while the provider has not answered it: a
+      // hold that ran out never leads to a second charge that ignores the first (HAO-1774 part
+      // effect-keys).
+      await expect(press(payments)).rejects.toThrow('held with its answer unknown');
+      expect(chargesFor(visit.visit_job_id)).toEqual([]);
     } finally {
       await withBusiness(t.db, business, (scope) => setNightAcceptMinutes(scope, before, by));
     }
@@ -2970,10 +2974,21 @@ describe('a night make-safe visit for a tenant’s emergency', () => {
       visit.visit_job_id,
     ]);
 
-    // What the provider's webhook does with its word that the money was taken, when it was taken.
+    // What the provider's webhook does with its word that the money was taken, when it was taken:
+    // the charge's record is settled by it first, then the money.
     const paid = (await payments.getPayment(taken.reference))!;
-    const settled = await withBusiness(t.db, business, (scope) =>
-      settleCheckoutPayment(
+    const settled = await withBusiness(t.db, business, async (scope) => {
+      await keepReceipt(scope, {
+        provider: payments.name,
+        providerReference: taken.reference,
+        amountPence: paid.amountPence,
+        paid: true,
+        receipt: `payment:${taken.reference}`,
+        providerAt: paid.succeededAt,
+        at: now(),
+        by,
+      });
+      return settleCheckoutPayment(
         scope,
         {
           provider: payments.name,
@@ -2983,8 +2998,8 @@ describe('a night make-safe visit for a tenant’s emergency', () => {
           by,
         },
         now(),
-      ),
-    );
+      );
+    });
     expect(settled).toMatchObject({ outcome: 'unallocated', recorded: true });
     expect(await invoicesOf(visit.visit_job_id)).toEqual([]);
     expect(await t.admin('select stage from jobs where id = $1', [visit.visit_job_id])).toEqual([before]);
