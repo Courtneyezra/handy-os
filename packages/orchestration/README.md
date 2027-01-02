@@ -156,7 +156,7 @@ freeing his held day and withdrawing his price (`lapseOffer`).
   neither, under the one sorted lock of every diary the attempt may write. Not built, and why the switch
   stays off: the partner's pay, their visit notice, hand-back, repost and move per part (HAO-2203), the
   £75 lone-visit floor for a team day (it waits for its writer), and a first AI draft (its days are priced
-  before its lines exist). Proved by `team-days.test.ts`.
+  before its lines exist). The operator's settings table refuses `only_when_needed` until those land. Proved by `team-days.test.ts` and, through her page and payment, `apps/api/src/picks-journeys.test.ts` ("books a team day").
 - **A dropped claim** (one claimed from the Feed, or booked straight and given back after his time)
   goes back up urgent; inside 48 hours his penalty is, with the packer on, `allocation.late_handback`: last in line for 7 days and still bookable, or barred from claiming for a week. With `allocation.strategy` = as_built it is always the week's bar (`dropClaim`). The free time is `picks.hand_back_minutes`, also given to a sick-day replacement.
   `dropped-claim`. A job given back after he tapped on my way or arrived stays in progress without

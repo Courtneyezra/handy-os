@@ -412,8 +412,15 @@ export const OPERATOR_SETTINGS: readonly SettingRule[] = [
     key: 'allocation.team_days',
     kind: 'text',
     about:
-      "two handymen on one day, only when no single handyman can do a job in the customer's time frame: off or only_when_needed (off)",
-    write: (scope, value, by) => setAllocationSetting(scope, 'allocation.team_days', value, by),
+      "two handymen on one day, only when no single handyman can do a job in the customer's time frame: off or only_when_needed (off); it stays off here until the partner is paid and told",
+    // The partner's pay, notice and hand-back are not built: switching it on would pay the lead for the partner's work.
+    write: (scope, value, by) => {
+      if (value !== 'off')
+        throw new MatchingSettingError(
+          'allocation.team_days stays off until a partner is paid, told and can hand back their part',
+        );
+      return setAllocationSetting(scope, 'allocation.team_days', value, by);
+    },
   },
   availability(
     'availability.vouch_days',
