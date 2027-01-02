@@ -3,8 +3,7 @@
  * work on is priced so that his labour pay (`labourPayOf`, the one reckoning agreed pay also uses) and
  * the day's band, net of the VAT inside it, reach a floor. The shortfall is a fixed charge in the
  * day's band, stored with the date, so a customer who saw a price keeps it. A commercially composed
- * quote is never lifted; the visit stored beside the band carries what a later neutral price check
- * needs (each line's VAT rate and extra time). Proved by `lone-visit.test.ts`.
+ * quote is never lifted. Proved by `lone-visit.test.ts`.
  */
 import { and, eq, inArray } from 'drizzle-orm';
 import type { Actor } from '@handy-os/contracts';
@@ -83,7 +82,8 @@ const bandVatRateBps = (lines: ReadonlyArray<{ vatRateBps: number }>): number =>
 /**
  * What a visit alone must pay for a stored version's work. Its work pay is the one agreed pay reads,
  * without the version's stored band (the band being priced is what the floor sets). Undefined while the
- * charge is off, the version names no pay rule, or its price is composed commercially.
+ * charge is off, the version names no pay rule, or its price is composed commercially: its date prices
+ * are checked against a neutral tariff that carries no lift.
  */
 export async function loneVisitForVersion(
   scope: BusinessScope,
@@ -93,20 +93,10 @@ export async function loneVisitForVersion(
   if (!settings.charge || isCommercialPricing(version.pricing)) return undefined;
   const work = workPayOfVersion(version);
   if (!work) return undefined;
-  const kept = version.lines.filter((line) => line.status !== 'declined');
-  const allowance = kept.filter((line) => (line.allowanceMinutes ?? 0) > 0);
   return {
     payPence: work.labourPence,
     floorPence: settings.floorPence,
-    vatRateBps: bandVatRateBps(kept),
-    lineVatRateBps: Object.fromEntries(kept.map((line) => [line.lineKey, line.vatRateBps])),
-    ...(allowance.length
-      ? {
-          allowanceMinutes: Object.fromEntries(
-            allowance.map((line) => [line.lineKey, line.allowanceMinutes!]),
-          ),
-        }
-      : {}),
+    vatRateBps: bandVatRateBps(version.lines.filter((line) => line.status !== 'declined')),
   };
 }
 

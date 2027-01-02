@@ -109,19 +109,8 @@ export interface RouteBand {
   pence: number;
   /** What a visit alone on the day adds to reach the pay floor, already inside `pence`; absent when nothing was added. */
   lonePence?: number;
-  /** On a date the lone-visit charge was priced for: what kind of date it is, so a neutral price adds its own time extras for it, never this price's. Marks a lone date, lifted or not. */
+  /** On a date the lone-visit charge was priced for: what kind of date it is. Marks a lone date, lifted or not. */
   loneDate?: { weekend: boolean; evening: boolean; visits: number };
-  /** The work pay, floor and VAT the floor was worked from, so a neutral price reckons the same visit on its own tariff. */
-  loneVisit?: {
-    payPence: number;
-    floorPence: number;
-    /** The rate the band is charged at: the highest of the lines kept. */
-    vatRateBps: number;
-    /** Each line's own VAT rate by line key, as the neutral pay reckoning reads it. */
-    lineVatRateBps?: Record<string, number>;
-    /** The time each line carries beyond its minutes, by line key. */
-    allowanceMinutes?: Record<string, number>;
-  };
 }
 
 /**

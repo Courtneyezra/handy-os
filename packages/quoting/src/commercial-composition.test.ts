@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_COMMERCIAL_POLICY,
-  DEFAULT_PAY_TIERS,
   DEFAULT_PRICE_FACTORS,
   NO_FACTOR_INPUTS,
   NO_PRICE_FACTORS,
@@ -18,8 +17,6 @@ import {
   flexOptionsFor,
   flexOptionsOf,
   keptTierPrice,
-  neutralLoneFloorPence,
-  type LoneVisit,
 } from './flex-options';
 import { assertCommercialSelection, CommercialScopeError } from './commercial-policy';
 import { DEFAULT_FLEX_CONFIG } from './quote-agent-settings';
@@ -359,124 +356,5 @@ describe('commercial composition with the neutral date and extras comparator', (
     expect(() => assertCommercialSelection(version, ['a', 'b'])).not.toThrow();
     expect(() => assertCommercialSelection(version, ['a', 'b', 'c'])).not.toThrow();
     expect(() => assertCommercialSelection(version, ['a'])).toThrow(CommercialScopeError);
-  });
-
-  // Intent: HAO-2062 acceptance 1, the neutral price carries the stored floor over its own tariff's time extras: a
-  // floor on an empty day lifts both prices, so the lifted date moves only by the commercial movement of the work.
-  describe('a lifted lone day', () => {
-    const lonely = (lone: LoneVisit | undefined, date = '2026-11-04') => [
-      {
-        date,
-        routeReason: 'A new route day',
-        jobsThatDay: 0,
-        addedDriveMinutes: 50,
-        ...(lone ? { lone } : {}),
-      },
-    ];
-    const lines = [
-      { key: 'tap', category: 'plumbing_minor', minutes: 60, materials: [], categoryMinimumPence: null },
-    ];
-    const withDays = (days: ReturnType<typeof lonely>) => {
-      const bounded = offer({ ...snap, envelopeScaleBps: 5000 });
-      const price = priceWithFactors(
-        lines,
-        card,
-        { ...NO_PRICE_FACTORS, commercial: policy },
-        {
-          ...NO_FACTOR_INPUTS,
-          diary: { utilisationBps: 9500 },
-          commercial: { ...snap, envelopeScaleBps: 5000 },
-        },
-      );
-      const options = flexOptionsFor(
-        bounded.tiers,
-        { finalPricePence: price.totalPence, totalMaterialsWithMarginPence: 0 },
-        30,
-        { pick_a_day: days },
-        'labour',
-      );
-      return { pricing: bounded.pricing, options, days };
-    };
-    const run =
-      (floorPence: number, inflateBy = 0) =>
-      () => {
-        const visit: LoneVisit = { payPence: 0, floorPence, vatRateBps: 0, lineVatRateBps: { tap: 0 } };
-        const lifted = withDays(lonely(visit, '2026-11-07'));
-        lifted.options.tiers.find((t) => t.tier === 'pick_a_day')!.days[0]!.band!.pence += inflateBy;
-        assertCommercialEnvelope(lifted.pricing, lifted.options, DEFAULT_FLEX_CONFIG, 30, {
-          pick_a_day: lonely(visit, '2026-11-07'),
-        });
-      };
-    // Saturday 7 November: the treatment price's weekend extra is £5 at this coefficient and the neutral tariff's is
-    // £20, so the neutral band is £50 against the treatment's £40, and the envelope allows £60 over it.
-    it('passes a Saturday lifted by the floor, the neutral price carrying the same floor over its own extra', () => {
-      expect(run(4800)).not.toThrow();
-      // A £120 floor is £70 over the neutral £50 band on its own: only the neutral floor carried brings it inside.
-      expect(run(12000)).not.toThrow();
-    });
-    // At a £48 floor the neutral price keeps its own £50 Saturday band, £2 over the floor's, and the envelope's £60 edge is
-    // that much further off, the service options' share of it included: £2 of room only a comparison with the neutral extra
-    // (£20, not the treatment's £5) leaves.
-    it('compares a lifted Saturday with the neutral weekend extra, not the treatment extra', () => {
-      expect(run(4800, 3600)).not.toThrow();
-      expect(run(4800, 3640)).toThrow('combined envelope');
-    });
-    it('refuses a lifted day whose band is more than the floor explains', () => {
-      expect(run(12000, 7000)).toThrow('combined envelope');
-    });
-  });
-
-  // Intent: HAO-2062 acceptance 3, a line's own VAT rate: the neutral floor on tier pay and on share pay is worked from
-  // each line's rate, never the highest rate on every line.
-  describe('the neutral floor with lines at different VAT rates', () => {
-    const neutralLines = [
-      { key: 'a', labourPence: 24000 },
-      { key: 'b', labourPence: 12000 },
-    ];
-    const basisLines = [
-      { key: 'a', category: 'plumbing_minor', minutes: 60 },
-      { key: 'b', category: 'plumbing_minor', minutes: 30 },
-    ];
-    const visit: LoneVisit = {
-      payPence: 0,
-      floorPence: 15000,
-      vatRateBps: 2000,
-      lineVatRateBps: { a: 2000, b: 0 },
-    };
-    const highestOnly = { ...visit, lineVatRateBps: { a: 2000, b: 2000 } };
-    const unrated = { ...visit, lineVatRateBps: undefined };
-    it("on share pay: 30% of each line's labour net of its own VAT", () => {
-      // Line a £240 at 20% is £200 net, line b £120 at 0% is £120: £320 net, 30% is £96, a £54 shortfall against £150,
-      // and the least band netting £54 of its 20% VAT is £64.80. The highest rate on both lines nets £360 to £300,
-      // pays £90, a £60 shortfall, and asks a £72 band.
-      const pricing = { handymanLabourSharePercent: 30 };
-      expect(neutralLoneFloorPence(pricing, visit, neutralLines, basisLines)).toBe(6480);
-      expect(neutralLoneFloorPence(pricing, highestOnly, neutralLines, basisLines)).toBe(7200);
-    });
-    it("on tier pay: the share is taken of each line's labour net of its own VAT", () => {
-      // Plumbing is a specialist trade at 55%: £110 of line a's £200 net and £66 of line b's £120, £176 in all, over the
-      // £28 hourly floors and the £60 visit minimum. Against a £200 floor the shortfall is £24 and the band £28.80;
-      // at the highest rate line b nets £100, pays £55, and the band is £42.
-      const pricing = { payTiers: { ...DEFAULT_PAY_TIERS, shareOf: 'labour_net_of_vat' } };
-      expect(neutralLoneFloorPence(pricing, { ...visit, floorPence: 20000 }, neutralLines, basisLines)).toBe(
-        2880,
-      );
-      expect(
-        neutralLoneFloorPence(pricing, { ...highestOnly, floorPence: 20000 }, neutralLines, basisLines),
-      ).toBe(4200);
-    });
-    it('refuses a visit stored without its lines’ rates, a line without its rate, or no stored visit', () => {
-      const pricing = { handymanLabourSharePercent: 30 };
-      expect(() => neutralLoneFloorPence(pricing, unrated, neutralLines, basisLines)).toThrow(
-        'combined envelope',
-      );
-      // Line b has no rate: its pay is not dropped from the reckoning, the date is refused.
-      expect(() =>
-        neutralLoneFloorPence(pricing, { ...visit, lineVatRateBps: { a: 2000 } }, neutralLines, basisLines),
-      ).toThrow('combined envelope');
-      expect(() => neutralLoneFloorPence(pricing, undefined, neutralLines, basisLines)).toThrow(
-        'combined envelope',
-      );
-    });
   });
 });

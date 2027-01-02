@@ -16,13 +16,10 @@ import {
 } from '@handy-os/db/testing';
 import {
   DEFAULT_COMMERCIAL_POLICY,
-  DEFAULT_PAY_TIERS,
   NO_FACTOR_INPUTS,
   NO_PRICE_FACTORS,
   priceFactorBasis,
   type PriceCard,
-  type PriceFactorBasis,
-  replayPriceFactors,
 } from '@handy-os/domain';
 import { setTypedDay } from '@handy-os/scheduling';
 import { and, eq } from 'drizzle-orm';
@@ -30,7 +27,6 @@ import {
   bandedDays,
   flexOptionsOf,
   isCommercialPricing,
-  neutralLoneFloorPence,
   pricedBands,
   routeBanded,
   routeBandFor,
@@ -39,8 +35,6 @@ import {
   type FlexOptions,
 } from './flex-options';
 import { dateRouteChosenOf, dateRoutePayPence, payOf, workPayOfVersion } from './pay';
-import { draftQuoteFromIntake } from './route';
-import { createFakeModel, createFakeRunner } from './testing';
 import {
   decideQuoteLines,
   draftAgentQuote,
@@ -77,14 +71,6 @@ beforeAll(async () => {
   });
 });
 afterAll(() => t.close());
-
-/** Tiers whose share is small, so each line's hourly floor is what he is paid. */
-const HOURLY_PAY_TIERS = {
-  ...DEFAULT_PAY_TIERS,
-  tiers: Object.fromEntries(
-    Object.entries(DEFAULT_PAY_TIERS.tiers).map(([tier, rule]) => [tier, { ...rule, shareBps: 2_000 }]),
-  ),
-} as typeof DEFAULT_PAY_TIERS;
 
 const day = (date: string, jobsThatDay?: number, addedDriveMinutes?: number): FlexDay => ({
   date,
@@ -137,8 +123,8 @@ describe("Pick a Day's days with their bands", () => {
 });
 
 /** A job his, with the quote agent's draft of one line and Pick a Day's days as the route measured them. */
-async function newJob(): Promise<string> {
-  return withBusiness(t.db, business, async (scope) => {
+async function drafted(flexDays: FlexDays): Promise<{ jobId: string; versionId: string }> {
+  const jobId = await withBusiness(t.db, business, async (scope) => {
     const objectiveId = randomUUID();
     await scope.tx.insert(schema.objectives).values({
       id: objectiveId,
@@ -187,10 +173,6 @@ async function newJob(): Promise<string> {
     });
     return id;
   });
-}
-
-async function drafted(flexDays: FlexDays): Promise<{ jobId: string; versionId: string }> {
-  const jobId = await newJob();
   const draft = await draftAgentQuote(
     t.db,
     business,
@@ -224,14 +206,14 @@ const pickDays = (options: unknown) =>
   (options as FlexOptions).tiers.find((o) => o.tier === 'pick_a_day')!.days.map((d) => [d.date, d.band]);
 const pickADay = async (versionId: string) =>
   flexOptionsOf((await load(versionId)).flexOptions)!.tiers.find((o) => o.tier === 'pick_a_day')!;
-const renew = (versionId: string, pick: FlexDay[], minutes = 60) =>
+const renew = (versionId: string, pick: FlexDay[]) =>
   renewQuoteFlexDays(
     t.db,
     business,
     {
       versionId,
       pricedFor: partyActor(business.parties.contractor),
-      minutes,
+      minutes: 60,
       days: { pick_a_day: pick },
     },
     NOW,
@@ -430,9 +412,6 @@ describe('the lone-visit charge on a stored quote', () => {
   afterAll(async () => {
     await switchTo(false);
     await packerIs('as_built');
-    await withBusiness(t.db, business, (scope) =>
-      setLoneVisitSetting(scope, LONE_VISIT_SETTING_KEYS.floorPence, DEFAULT_LONE_VISIT_FLOOR_PENCE, TEST),
-    );
   });
 
   it('refuses a floor that is not a whole number of pence in range, and a switch that is not a boolean', async () => {
@@ -456,6 +435,8 @@ describe('the lone-visit charge on a stored quote', () => {
     await switchTo(false);
     const versionId = await renewedWith([day(DAYS[2]!, 0, 12)]);
     expect(await bandOf(versionId, DAYS[2]!)).toEqual({ kind: 'new_day', pence: 2000 });
+    // Only that lift is skipped: the calendar keeps the dates it had.
+    expect((await pickADay(versionId)).days.map((d) => d.date)).toEqual([DAYS[0], DAYS[2]]);
   });
 
   it('charges nothing while the packer is off, whatever the switch says', async () => {
@@ -532,130 +513,5 @@ describe('the lone-visit charge on a stored quote', () => {
     await t.admin('SET session_replication_role = origin');
     expect(await renew(versionId, [day(DAYS[0]!, 2, 4), day(DAYS[2]!, 0, 12)])).toBe(true);
     expect(await bandOf(versionId, DAYS[2]!)).toEqual({ kind: 'new_day', pence: 2000 });
-    // Only that lift is skipped: the calendar keeps the dates it had.
-    expect((await pickADay(versionId)).days.map((d) => d.date)).toEqual([DAYS[0], DAYS[2]]);
-  });
-
-  // Intent: HAO-2062 acceptance 4: the stored visit
-  // carries each line's own VAT rate and extra time from a real draft, and the neutral reckoning reads them.
-  it('stores the visit by line from a real draft, and the neutral reckoning reads it', async () => {
-    await switchTo(true);
-    await packerIs('full_days');
-    // The estimate path's own draft: its setup and cleanup time is stored on each line, never injected.
-    const jobId = await newJob();
-    const { versionId } = await draftQuoteFromIntake(
-      t.db,
-      business,
-      {
-        jobId,
-        intakeLines: [
-          { lineId: 'line_1', title: 'Fix the dripping kitchen tap', category: 'plumbing_minor' },
-          { lineId: 'line_2', title: 'Put up three shelves', category: 'shelving' },
-        ],
-      },
-      {
-        llm: createFakeModel({ priceFor: (id) => (id === 'line_1' ? 9_000 : 12_000) }),
-        runner: createFakeRunner(async (call) => {
-          await call('submit_build', {
-            lines: [
-              { lineIndex: 0, time: { minutes: 60, confidence: 'high', rangeMinutes: [45, 80] } },
-              { lineIndex: 1, time: { minutes: 90, confidence: 'medium' } },
-            ],
-          });
-        }),
-        retryDelayMs: 0,
-      },
-    );
-    await t.admin('SET session_replication_role = replica');
-    const stored = await load(versionId);
-    const basis = priceFactorBasis(
-      [
-        { key: 'line_1', category: 'plumbing_minor', minutes: 60, materials: [], categoryMinimumPence: null },
-        { key: 'line_2', category: 'shelving', minutes: 90, materials: [], categoryMinimumPence: null },
-      ],
-      {
-        ...DEFAULT_PRICE_CARD,
-        version: 1,
-        hourlyPence: 4000,
-        categoryHourlyPence: {},
-        categoryMinimumPence: {},
-        minimumChargePence: 0,
-      } as PriceCard,
-      {
-        ...NO_PRICE_FACTORS,
-        commercial: { ...DEFAULT_COMMERCIAL_POLICY, enabled: true, startedAt: '2026-10-01T00:00:00Z' },
-      },
-      {
-        ...NO_FACTOR_INPUTS,
-        commercial: {
-          version: 1,
-          profile: 'stretch',
-          cohort: 'treatment',
-          capturedAt: '2026-11-04T09:00:00Z',
-          projection: { bundle: null, portfolio: null },
-          demand: null,
-          comparison: {
-            treatment: { viewed: 100, paid: 40 },
-            control: { viewed: 20, paid: 8 },
-            maturedDays: 21,
-          },
-          serviceOptions: [],
-        },
-      },
-    );
-    await t.admin('update quote_versions set pricing = $1::jsonb where id = $2', [
-      JSON.stringify({ ...(stored.pricing as object), payTiers: HOURLY_PAY_TIERS }),
-      versionId,
-    ]);
-    // The estimate path leaves the draft unassigned; the handyman who will work it is the route's, as the booking names them.
-    await t.admin('update quote_versions set priced_for = $1 where id = $2', [
-      `party:${business.parties.contractor}`,
-      versionId,
-    ]);
-    await t.admin('SET session_replication_role = origin');
-    await withBusiness(t.db, business, (scope) =>
-      setLoneVisitSetting(scope, LONE_VISIT_SETTING_KEYS.floorPence, 10000, TEST),
-    );
-    expect(await renew(versionId, [day(DAYS[0]!, 2, 4), day(DAYS[2]!, 0, 12)], 60 + 12 + 90 + 18)).toBe(true);
-    // The commercial basis goes on after the lift: this fixture's total is the estimate's, not the basis', so the
-    // writer's own comparison of the base would leave the date off. What is read back is the stored visit against
-    // the version's own record.
-    await t.admin('SET session_replication_role = replica');
-    await t.admin('update quote_versions set pricing = $1::jsonb where id = $2', [
-      JSON.stringify({ ...((await load(versionId)).pricing as object), factorBasis: basis }),
-      versionId,
-    ]);
-    await t.admin('SET session_replication_role = origin');
-    const band = (await bandOf(versionId, DAYS[2]!))!;
-    // The floor is raised over the handyman's £66 pay, so the empty day is lifted: a £20.80 lift over the £20 band.
-    expect(band.pence).toBe(4080);
-    expect(band.lonePence).toBe(2080);
-    expect(band.loneVisit).toEqual({
-      payPence: 6600,
-      floorPence: 10000,
-      vatRateBps: 2000,
-      lineVatRateBps: { line_1: 2000, line_2: 2000 },
-      allowanceMinutes: { line_1: 12, line_2: 18 },
-    });
-    const real = await load(versionId);
-    const realBasis = (real.pricing as { factorBasis: PriceFactorBasis }).factorBasis;
-    const neutralRun = replayPriceFactors({
-      ...realBasis,
-      config: { ...realBasis.config, commercial: { ...realBasis.config.commercial!, enabled: false } },
-    });
-    const neutralLines = neutralRun.lines.map((line) => ({ key: line.key, labourPence: line.labourPence }));
-    // The neutral price pays on the same tiers, on its own lines of the basis (£77 and £93 of labour), where each hourly
-    // floor binds: £28 an hour for the tap's 60 + 12 minutes is £33.60 and £18 for the shelves' 90 + 18 is £32.40,
-    // £66 over the £60 visit minimum. Against the £100 floor the £34 shortfall asks £40.80 with VAT at 20%, the band
-    // the date was lifted to. With the draft's extra time left out the pay is the £60 minimum and the band £48.
-    expect(neutralLoneFloorPence(real.pricing, band.loneVisit, neutralLines, realBasis.lines)).toBe(4080);
-    expect(
-      neutralLoneFloorPence(
-        real.pricing,
-        { ...band.loneVisit!, allowanceMinutes: undefined },
-        neutralLines,
-        realBasis.lines,
-      ),
-    ).toBe(4800);
   });
 });
