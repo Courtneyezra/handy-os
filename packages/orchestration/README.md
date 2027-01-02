@@ -161,15 +161,20 @@ freeing his held day and withdrawing his price (`lapseOffer`).
   job no single handyman can do in the customer's time frame, and no team day serves, is bookable as two
   visits on two days in the part of the day the customer agreed. It only reads, with `allocation.two_visits` =
   `when_no_team_day`. Order of the tests: the switch; the split (`sharedPlansFor`); no team day the customer
-  may book and the lead can hold anywhere in her window; the lead's day inside her window (a done-by date is
-  a hard end) and the days a tenant gave; a lead with nothing else that day in a half of the agreed slot
-  (every half is tried, `leadHalvesFor`); the partner's half within a week either side, on another day inside
+  may book and a lead not barred by a late hand-back can hold anywhere in her window; the lead's day inside
+  her window (a done-by date is a hard end); a lead, not barred and with nothing else that day, in a half of
+  the agreed slot that the days a tenant gave allow exactly as recorded (every half is tried,
+  `leadHalvesFor`, and a half agreed is never widened); the partner's half within a week either side, on another day inside
   the window and the tenant's days, ranked by the day packer's order while it is on and the fullest diary
-  first while it is off. Drying sets the order and the wait (`DRYING_HOURS`, @handy-os/contracts: skim 72,
+  first while it is off, among those the packer accepts. A recorded dependency between tasks of the two visits
+  sets the order (the work depended on goes first; one that cannot be placed on a visit by its trade, or
+  that runs both ways, refuses the split: `dependency_unclear`). Else drying sets the order and the wait (`DRYING_HOURS`, @handy-os/contracts: skim 72,
   patch, tile and adhesive 24, concrete 48): the lead's lines first when they need drying, else the
   partner's when theirs do, and the later visit starts no sooner than the drying hours after the earlier
   visit's finish, both read from each handyman's real hours that day (`visitFinish`, the lunch gap
-  included). The result names the lead's half, the partner's day and half, the order and the wait. The
+  included; a partner's half that already holds work is bounded by its opening and by that work's end plus
+  this job's, so the stated wait is never more than the real gap). The result names the lead's half, the
+  partner's day and half, the order, the drying hours and the wait. The
   picker, quote, hold and checkout do not ask it yet, and the partner's part is not stored, so the
   operator's settings table refuses `when_no_team_day`: the partner's pay, notice and hand-back (HAO-2203),
   and the customer's page and notices for a second visit (HAO-2215), do not exist yet. A claim records at its

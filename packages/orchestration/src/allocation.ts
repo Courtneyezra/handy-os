@@ -25,6 +25,21 @@ export async function packerSettings(
     : (settings as AllocationSettings & { strategy: Exclude<AllocationStrategy, 'as_built'> });
 }
 
+/**
+ * When a handyman's late hand-back bar ends for a new hold: null when he has none or the packer's last-in-line
+ * rule replaces the bar. `known` is the caller's own read of the packer (null while it is off).
+ */
+export async function barEnds(
+  scope: BusinessScope,
+  partyId: string,
+  now: Date,
+  known?: Awaited<ReturnType<typeof packerSettings>>,
+): Promise<Date | null> {
+  const packer = known === undefined ? await packerSettings(scope) : known;
+  if (packer?.lateHandback === 'last_in_line') return null;
+  return handBackBarEnds(scope, partyId, now);
+}
+
 /** When his late hand-back's seven days end, whatever rule applies to it; null when he has none. */
 export async function handBackBarEnds(
   scope: BusinessScope,

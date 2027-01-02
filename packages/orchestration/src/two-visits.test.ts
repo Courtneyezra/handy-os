@@ -7,6 +7,7 @@
  * on. Invented handymen, jobs and places; a tiler or plasterer and an electrician.
  * Dates: Tuesday 6 October 2026 is today; Thursday 8 October is the day the customer buys.
  */
+import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { systemActor, type DiarySlot } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness, type BusinessScope } from '@handy-os/db';
@@ -18,12 +19,12 @@ import {
 } from '@handy-os/db/testing';
 import { createFakeModel, draftEstimateUnsent, draftTestQuote } from '@handy-os/quoting/testing';
 import { overrideInstantPrice } from '@handy-os/quoting';
-import { holdSlot, setStandingDay, setTypedDay } from '@handy-os/scheduling';
+import { confirmBooking, holdSlot, setStandingDay, setTypedDay } from '@handy-os/scheduling';
 import { eq } from 'drizzle-orm';
 import { startInstantBooking, vetHandyman } from './picks';
 import { leadHalvesFor, placeTwoVisits, twoVisitsSold } from './two-visits';
 import { setAllocationSetting } from './settings';
-import { addTestHandyman, addTestJob } from './testing';
+import { addTestHandyman, addTestJob, milesNorth } from './testing';
 
 let t: TestDatabase;
 let seeded: SeededBusinesses;
@@ -44,8 +45,10 @@ const LEAD_DAYS = [1, 2, 3, 4];
 const BY = systemActor('two-visits-test');
 const inFirst = <T>(work: (scope: BusinessScope) => Promise<T>) => withBusiness(t.db, seeded.first, work);
 
-const setting = (key: 'allocation.team_days' | 'allocation.two_visits', value: string) =>
-  inFirst((scope) => setAllocationSetting(scope, key, value, BY));
+const setting = (
+  key: 'allocation.team_days' | 'allocation.two_visits' | 'allocation.strategy',
+  value: string,
+) => inFirst((scope) => setAllocationSetting(scope, key, value, BY));
 const twoVisitsOn = async () => {
   await setting('allocation.team_days', 'only_when_needed');
   await setting('allocation.two_visits', 'when_no_team_day');
@@ -142,6 +145,104 @@ const worksHours = (partyId: string, dayOfWeek: number, startTime: string, endTi
     ),
   );
 
+/** The days, and part of each, a tenant gave for their repair. */
+const tenantGave = (jobId: string, days: Array<{ day: string; slot: 'am' | 'pm' | null }>) =>
+  inFirst(async (scope) => {
+    await scope.tx
+      .update(schema.jobs)
+      .set({ tenantPartyId: seeded.first.parties.customer, tenantDays: days })
+      .where(eq(schema.jobs.id, jobId));
+    await appendEvent(scope, {
+      type: 'job.customer_timeframe_recorded',
+      actor: BY,
+      subjectId: jobId,
+      payload: {},
+      idempotencyKey: `test:tenant-days:${jobId}:${JSON.stringify(days)}`,
+    });
+  });
+
+/** A late hand-back: a dropped claim that bars the handyman from new holds for seven days. */
+const barred = async (partyId: string) => {
+  const jobId = await addTestJob(t.db, seeded.first, {
+    customerPartyId: seeded.first.parties.customer,
+    skills: [],
+    minutes: 60,
+  });
+  await inFirst(async (scope) => {
+    const id = randomUUID();
+    const held = await holdSlot(
+      scope,
+      { jobId, contractorPartyId: partyId, day: '2026-11-26', slot: 'am', minutes: 60, by: BY },
+      NOW,
+    );
+    await scope.tx.insert(schema.jobClaims).values({
+      id,
+      businessId: scope.businessId,
+      jobId,
+      status: 'dropped',
+      day: '2026-11-26',
+      slot: 'am',
+      minutes: 60,
+      contractorPartyId: partyId,
+      claimedAt: NOW,
+      bookingId: held.bookingId,
+      openedAt: NOW,
+      droppedAt: NOW,
+      closedAt: NOW,
+      barsUntil: new Date(NOW.getTime() + 7 * 86_400_000),
+    });
+    await appendEvent(scope, {
+      type: 'job_claim.opened',
+      actor: BY,
+      subjectId: id,
+      payload: { jobId, urgent: false, status: 'dropped' },
+      idempotencyKey: `two-visits-test:late:${id}`,
+    });
+  });
+};
+
+/** A recorded task of the job, for a trade. */
+const taskOf = (jobId: string, trade: string) =>
+  inFirst(async (scope) => {
+    const id = randomUUID();
+    await scope.tx.insert(schema.tasks).values({
+      id,
+      businessId: scope.businessId,
+      jobId,
+      title: `Invented ${trade} task`,
+      trade,
+      requiredSkills: [],
+      capability: 'human',
+      estimatedMinutes: 60,
+    });
+    await appendEvent(scope, {
+      type: 'task.created',
+      actor: BY,
+      subjectId: id,
+      payload: { jobId },
+      idempotencyKey: `two-visits-test:task:${id}`,
+      jobId,
+    });
+    return id;
+  });
+
+/** `taskId` cannot start until `dependsOnTaskId` is done. */
+const dependsOn = (jobId: string, taskId: string, dependsOnTaskId: string) =>
+  inFirst(async (scope) => {
+    const id = randomUUID();
+    await scope.tx
+      .insert(schema.taskDependencies)
+      .values({ id, businessId: scope.businessId, taskId, dependsOnTaskId });
+    await appendEvent(scope, {
+      type: 'task.dependency_added',
+      actor: BY,
+      subjectId: id,
+      payload: { taskId, dependsOnTaskId },
+      idempotencyKey: `two-visits-test:dependency:${id}`,
+      jobId,
+    });
+  });
+
 describe('two visits', () => {
   it('places nothing while the switch is off, as team days alone do', async () => {
     await setting('allocation.team_days', 'only_when_needed');
@@ -230,25 +331,10 @@ describe('two visits', () => {
     // Both share Wednesday, a team day, so with no days given Thursday is not two visits'.
     expect(await place(jobId)).toEqual({ bookable: false, reason: 'team_day_open' });
 
-    await inFirst(async (scope) => {
-      await scope.tx
-        .update(schema.jobs)
-        .set({
-          tenantPartyId: seeded.first.parties.customer,
-          tenantDays: [
-            { day: THURSDAY, slot: null },
-            { day: FRIDAY, slot: null },
-          ],
-        })
-        .where(eq(schema.jobs.id, jobId));
-      await appendEvent(scope, {
-        type: 'job.customer_timeframe_recorded',
-        actor: BY,
-        subjectId: jobId,
-        payload: {},
-        idempotencyKey: `test:tenant-days:${jobId}`,
-      });
-    });
+    await tenantGave(jobId, [
+      { day: THURSDAY, slot: null },
+      { day: FRIDAY, slot: null },
+    ]);
 
     // The tenant did not give Wednesday, so it is no team day of hers.
     expect(await booked(jobId)).toMatchObject({ lead: { day: THURSDAY }, partner: { day: FRIDAY } });
@@ -402,6 +488,154 @@ describe('two visits', () => {
       bookable: false,
       reason: 'no_lead_half',
     });
+  });
+
+  it('tries the next lead when the first is barred after a late hand-back, and refuses when every lead is', async () => {
+    await twoVisitsOn();
+    await vetted(['tiling'], [4]);
+    await vetted(['tiling'], [4]);
+    await vetted(['electrical'], [5]);
+    const jobId = await twoLineJob({ category: 'tiling', subcategories: ['tile_repairs'] });
+
+    const first = (await booked(jobId)).plan.leadPartyId;
+    await barred(first);
+    const next = await booked(jobId);
+
+    expect(next.plan.leadPartyId).not.toBe(first);
+    await barred(next.plan.leadPartyId);
+    // The electrician could lead on a day of their own, but not on the Thursday the customer bought.
+    expect(await place(jobId)).toMatchObject({ bookable: false });
+  });
+
+  it('reads the tenant’s recorded halves as they are: a morning given is a morning taken, never the day', async () => {
+    await twoVisitsOn();
+    await vetted(['tiling'], [4]);
+    await vetted(['electrical'], [5]);
+    const jobId = await twoLineJob(
+      { category: 'tiling', subcategories: ['tile_repairs'] },
+      { category: 'electrical_minor', subcategories: [] },
+      180,
+    );
+
+    // Two separate mornings for a whole-day sale: both visits fit them, so they are booked.
+    await tenantGave(jobId, [
+      { day: THURSDAY, slot: 'am' },
+      { day: FRIDAY, slot: 'am' },
+    ]);
+    expect(await booked(jobId)).toMatchObject({
+      lead: { day: THURSDAY, slot: 'am' },
+      partner: { day: FRIDAY, slot: 'am' },
+    });
+    // Thursday afternoon alone: the lead's work is a half, so it takes that half, not the morning.
+    await tenantGave(jobId, [
+      { day: THURSDAY, slot: 'pm' },
+      { day: FRIDAY, slot: null },
+    ]);
+    expect(await booked(jobId)).toMatchObject({ lead: { day: THURSDAY, slot: 'pm' } });
+    // Thursday morning alone but more than a half's work: the whole day is not the tenant's to give.
+    const long = await twoLineJob({ category: 'tiling', subcategories: ['tile_repairs'] });
+    await tenantGave(long, [
+      { day: THURSDAY, slot: 'am' },
+      { day: FRIDAY, slot: null },
+    ]);
+    expect(await place(long)).toEqual({ bookable: false, reason: 'not_offered' });
+  });
+
+  it('keeps a recorded task order between the visits, and refuses one it cannot place', async () => {
+    await twoVisitsOn();
+    await vetted(['tiling'], [4]);
+    await vetted(['electrical'], [3, 5]);
+    const jobId = await twoLineJob({ category: 'tiling', subcategories: ['tile_repairs'] });
+
+    // Nothing recorded: the partner's earlier day, Wednesday, goes first, the nearer-and-earlier of two.
+    expect(await booked(jobId)).toMatchObject({ first: 'partner', partner: { day: WEDNESDAY } });
+
+    // The wiring cannot be done until the tiling is: the partner comes after the lead.
+    const tiling = await taskOf(jobId, 'tiling');
+    const wiring = await taskOf(jobId, 'electrical');
+    await dependsOn(jobId, wiring, tiling);
+    expect(await booked(jobId)).toMatchObject({ first: 'lead', partner: { day: FRIDAY } });
+
+    // And the tiling cannot start until the wiring is done: both ways, so no order can be kept.
+    await dependsOn(jobId, tiling, wiring);
+    expect(await place(jobId)).toEqual({ bookable: false, reason: 'dependency_unclear' });
+  });
+
+  it('offers the partner only halves the packer accepts: a day of work far away is no place for the visit', async () => {
+    await twoVisitsOn();
+    await setting('allocation.strategy', 'full_days');
+    await vetted(['tiling'], [4]);
+    const electrician = await vetted(['electrical'], [5]);
+    // Friday holds two hours a morning and an afternoon, forty miles north: too far to drive between.
+    for (const slot of ['am', 'pm'] as const) {
+      const far = await addTestJob(t.db, seeded.first, {
+        customerPartyId: seeded.first.parties.customer,
+        skills: [],
+        minutes: 120,
+        location: milesNorth(40),
+        postcode: 'S1 1AA',
+      });
+      await inFirst(async (scope) => {
+        const id = randomUUID();
+        await scope.tx.insert(schema.assignments).values({
+          id,
+          businessId: scope.businessId,
+          jobId: far,
+          contractorPartyId: electrician,
+          offerId: null,
+          role: 'lead',
+          assignedAt: NOW,
+        });
+        await appendEvent(scope, {
+          type: 'assignment.made',
+          actor: BY,
+          subjectId: id,
+          payload: { jobId: far, contractorPartyId: electrician, role: 'lead' },
+          idempotencyKey: `two-visits-test:assignment:${id}`,
+          occurredAt: NOW,
+          jobId: far,
+          partyId: electrician,
+        });
+        const held = await holdSlot(
+          scope,
+          { jobId: far, contractorPartyId: electrician, day: FRIDAY, slot, minutes: 120, by: BY },
+          NOW,
+        );
+        await confirmBooking(scope, { bookingId: held.bookingId, by: BY }, NOW);
+      });
+    }
+    const jobId = await twoLineJob({ category: 'tiling', subcategories: ['tile_repairs'] });
+
+    expect(await place(jobId)).toEqual({ bookable: false, reason: 'no_partner_half' });
+  });
+
+  it('never states a drying wait longer than the gap, when the partner’s half already holds work', async () => {
+    await twoVisitsOn();
+    const electrician = await vetted(['electrical'], [4]);
+    await worksHours(electrician, 4, '10:00', '18:00');
+    const plasterer = await vetted(['plastering'], [1]);
+    const lead = '2026-10-15';
+    const jobId = await twoLineJob(
+      { category: 'electrical_minor', subcategories: [] },
+      { category: 'plastering', subcategories: ['plaster_skim'] },
+    );
+
+    // A skim dries 72 hours: an empty Monday morning ends at 10:00 and the lead starts at 10:00 on Thursday.
+    const empty = await booked(jobId, { day: lead });
+    expect(empty).toMatchObject({ first: 'partner', partner: { day: '2026-10-12', slot: 'am' } });
+    expect(empty.dryingHours).toBe(72);
+    expect(empty.waitHours).toBe(72);
+
+    // An hour of other work that morning can push the skim to 11:00: the gap would be 71 hours, so no.
+    const other = await twoLineJob({ category: 'plastering', subcategories: ['plaster_patch'] });
+    await inFirst((scope) =>
+      holdSlot(
+        scope,
+        { jobId: other, contractorPartyId: plasterer, day: '2026-10-12', slot: 'am', minutes: 60, by: BY },
+        NOW,
+      ),
+    );
+    expect(await place(jobId, { day: lead })).toEqual({ bookable: false, reason: 'no_partner_half' });
   });
 
   it('gives the lead the half the customer agreed and only whole or half parts the lead has open', () => {

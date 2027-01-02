@@ -132,7 +132,7 @@ import { and, asc, desc, eq, gt, gte, inArray, isNotNull, isNull, ne, sql } from
 import { assignLead, bookPaidDay, isTreeJob, releaseLead, stillToSchedule } from './assignments';
 import { daysFrom, flexibleDays, flexibleThrough, isWeekend, pickableDays } from './flexible';
 import { gapViewFor, pendingGapOf, voidGapOffer } from './gap-offers';
-import { handBackBarEnds, packedOrder, packerSettings, pricedForOf } from './allocation';
+import { barEnds, packedOrder, packerSettings, pricedForOf } from './allocation';
 import { packedPlaceOrder, packerFits, resolverAccepts, toldWindowOf } from './day';
 import { eligibleHandymen, placeAccepts, placesFor, type PicksHandyman } from './places';
 import { leadSlotFor, teamDiaryDates, teamPlansFor, type TeamSplitPlan } from './team-days';
@@ -239,9 +239,7 @@ export async function barredUntil(
   /** The caller's own read of the packer's settings (null while it is off), so one decision reads them once. */
   known?: Awaited<ReturnType<typeof packerSettings>>,
 ): Promise<Date | null> {
-  const packer = known === undefined ? await packerSettings(scope) : known;
-  if (packer?.lateHandback === 'last_in_line') return null;
-  return handBackBarEnds(scope, partyId, now);
+  return barEnds(scope, partyId, now, known);
 }
 
 // ---------------------------------------------------------------- reading a job's state
