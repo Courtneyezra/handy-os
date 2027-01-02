@@ -230,10 +230,10 @@ or after them with the month already paid. A repair within the landlord's limit 
 deposit taken from the saved card through the same checkout the quote page uses. The saved card is
 dropped once the plan has ended and owes nothing. Proved by `src/landlord-plan.test.ts`.
 
-## Charges and refunds carry one effect key (`src/effects.ts`)
+## Charges, payables and refunds carry one effect key (`src/effects.ts`)
 
 A saved-card charge and every refund asked of the provider go through `chargeOnce`, `refundOnce` and
-`cardRefundOnce`. Each records the effect under its key (`effect_intents`, `@handy-os/db`) before the
+`cardRefundOnce`, and every hosted payment through `payableOnce`. Each records the effect under its key (`effect_intents`, `@handy-os/db`) before the
 provider is called, and only the caller that claims the key calls. The provider's own idempotency key is
 unchanged; the effect key is the durable record that the call was made.
 
@@ -256,9 +256,24 @@ unchanged; the effect key is the durable record that the call was made.
 - Money the landlord plan took for a month no longer owed is recorded as owed back in the same
   transaction that finds it unwanted, and asked for after that commits. The plan's clock drives every
   such refund still unsettled: it sends one nobody sent, and only looks at one held.
+- A Handy Guarantee refund the provider made only in part, with every part final, is read back with what
+  it made once it has been held five minutes (`settlePartialRefund`): the part is posted, and the rest is
+  asked for once as a new refund. Any other refund made in part stays held, since asking again for its
+  amount would give the part back twice.
+- A hosted payment is keyed as a payable before it is put up (`payableOnce`): a quote's checkout session
+  or wallet intent under its checkout's id, a balance link under its invoice and amount, a card page that
+  takes a month under a key from the plan's record (the pages opened so far), never a fresh one per call.
+  The provider keeps the key with the payment, so its webhook settles the payable by it even when the
+  reference was never saved (`settleReceipt`, over `settleChargesByReceipt` in `@handy-os/db`). The same
+  receipt settles a saved card's charge whose answer was lost, and records its reference on its
+  checkout (`keepReceipt`). A balance link outlives a payment that failed on it, so only a payment settles it.
+- While a saved card's charge for a job is held with no reference saved, nothing charges the job again
+  (`heldChargeCheckout`), whatever closed its checkout since: the next press asks after that charge under
+  its own key.
 
-Proved by `src/effect-keys.test.ts`, `src/landlord-plan.test.ts`, `src/stripe.test.ts` and
-`apps/api/src/job-cancel.test.ts`.
+Proved by `src/effect-keys.test.ts`, `src/landlord-plan.test.ts`, `src/balance.test.ts`,
+`src/stripe.test.ts`, `apps/api/src/job-cancel.test.ts`, `apps/api/src/quote-page.test.ts` and
+`apps/api/src/tenant-repair-booking.test.ts`.
 
 ## How the one ledger is held
 

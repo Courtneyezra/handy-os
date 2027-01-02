@@ -20,6 +20,7 @@ import {
   cancelCheckout,
   chargeOnce,
   EffectHeldError,
+  heldChargeCheckout,
   openCheckout,
   owedCharge,
   planCharges,
@@ -297,6 +298,11 @@ async function prepare(
   const held = await cardPlanOf(scope, { ...job, propertyId: job.propertyId });
   if (!held) return null;
   const { plan, card } = held;
+  // A charge whose answer was lost is asked after under its own key first, whatever closed its
+  // checkout since (its hold running out among them): a new charge would ignore one the card may have
+  // paid. Until the provider's answer is known, nothing is charged again.
+  const unknown = await heldChargeCheckout(scope, job.id);
+  if (unknown) return { card, checkout: unknown };
   const earlier = await ownOpenCheckout(scope, job.id, by);
   if (earlier.checkout) {
     if (earlier.checkout.providerReference) return null;

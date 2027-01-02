@@ -566,8 +566,9 @@ describe('Stripe provider (no network)', () => {
   });
 
   // Intent: HAO-1774 part effect-keys. Recovery of a refund or charge whose answer was lost reads what
-  // Stripe holds under its key and never creates: a refund made only in part is not named (it stays
-  // held), the whole amount is, and every part refused is a refusal.
+  // Stripe holds under its key and never creates: a refund made only in part is named with what it made
+  // once every part is final (nothing sends the rest under that key), and not while a part is still
+  // being made; the whole amount is named, and every part refused is a refusal.
   describe('reading what Stripe holds under a key', () => {
     const split = (made: Array<{ charge: string; amount: number; status: Stripe.Refund['status'] }>) => {
       const { provider, sdk, retrieve } = setup();
@@ -609,11 +610,24 @@ describe('Stripe provider (no network)', () => {
       paymentReferences: ['cs_a', 'cs_b'],
     };
 
-    it('names nothing while a split refund is made only in part', async () => {
+    it('names a split refund made only in part as failed, with what its final parts made', async () => {
       const { provider, create } = split([
         { charge: 'ch_a', amount: 8000, status: 'succeeded' },
         { charge: 'ch_b', amount: 2000, status: 'failed' },
       ]);
+      expect(await provider.findRefund!(asked)).toEqual({
+        reference: 're_0',
+        amountPence: 10000,
+        status: 'failed',
+        failure: 'insufficient_funds',
+        succeededAt: now,
+        madePence: 8000,
+      });
+      expect(create).not.toHaveBeenCalled();
+    });
+
+    it('names nothing while a part of a split refund is still being made', async () => {
+      const { provider, create } = split([{ charge: 'ch_a', amount: 8000, status: 'pending' }]);
       expect(await provider.findRefund!(asked)).toBeNull();
       expect(create).not.toHaveBeenCalled();
     });

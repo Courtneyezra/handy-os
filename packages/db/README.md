@@ -4,8 +4,9 @@ with an existing contractor rate-card event and checks the rebuilt constraints a
 
 ## The one effect key
 
-Every outside effect is recorded once under a durable key before the provider is asked. Saved-card charges and
-refunds send under it (`chargeOnce`, `refundOnce` and `cardRefundOnce` in `@handy-os/money`); messages join it in a later change
+Every outside effect is recorded once under a durable key before the provider is asked. Saved-card charges,
+hosted payments and refunds send under it (`chargeOnce`, `payableOnce`, `refundOnce` and `cardRefundOnce` in
+`@handy-os/money`); messages join it in a later change
 (`src/effect-intents.ts`, table `effect_intents`). The states are `intent`, `submitting`,
 `submitted_unknown`, `confirmed` and `failed`:
 
@@ -21,7 +22,10 @@ refunds send under it (`chargeOnce`, `refundOnce` and `cardRefundOnce` in `@hand
 - `holdStaleEffect` holds one claim older than `EFFECT_STALE_MS` (five minutes) with no answer as unknown, never
   sent again; a caller reaching that key calls it. `holdStaleEffects` does the same for every such claim, for a
   worker pass, which nothing runs yet.
-- `unsettledEffects` lists an operation's effects not yet confirmed or failed, for a sweep that drives each on.
+- `unsettledEffects` lists an operation's effects not yet confirmed or failed, for a sweep that drives each on,
+  or those of some subjects only.
+- `settleChargesByReceipt` settles the charges a provider's signed payment receipt answers: those under its
+  reference, and those still without one under the keys or subjects the receipt names.
 
 The lint refuses a write to the table outside `effect-intents.ts`. Proved by `src/effect-intents.test.ts` and,
 with two workers on one key against a real PostgreSQL, `src/effect-intents-contention.test.ts`.

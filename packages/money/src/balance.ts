@@ -52,6 +52,7 @@ import {
 import { addressesOfParty, optOutsExceptReminderRefusals, payerNameOfJob } from '@handy-os/identity';
 import { and, asc, eq, inArray, isNotNull, isNull, ne, like, sql } from 'drizzle-orm';
 import { balanceInvoice, type BalanceInvoiceView } from './balance-view';
+import { payableOnce } from './effects';
 import { addDays, formatDate, ukDate } from './dates';
 import {
   businessOfInvoicePdfToken,
@@ -671,7 +672,7 @@ export async function completeJob(
     balanceToRequest(scope, input.jobId, input.vouched),
   );
   const payment = asking
-    ? await requestBalancePayment(deps.provider, context, { ...asking, returnUrl: deps.returnUrl })
+    ? await requestBalancePayment(db, deps.provider, context, { ...asking, returnUrl: deps.returnUrl }, at)
     : null;
   const presented = await withBusiness(db, context, (scope) =>
     presentBalance(
@@ -686,21 +687,39 @@ export async function completeJob(
   return presented;
 }
 
-/** The shared provider request for a job's outstanding invoice balance. */
+/**
+ * The shared provider request for a job's outstanding invoice balance, keyed as a payable before it is
+ * put up (`payableOnce`): one balance of one invoice, one link.
+ */
 async function requestBalancePayment(
+  db: Database,
   provider: PaymentProvider,
   context: BusinessContext,
   asking: { invoiceId: string; jobId: string; amountPence: number; returnUrl?: string },
+  at: Date,
 ): Promise<ProviderPayment> {
-  return provider.requestPayment({
-    idempotencyKey: `balance:${asking.invoiceId}:${asking.amountPence}`,
-    businessId: context.businessId,
-    amountPence: asking.amountPence,
-    currency: 'GBP',
-    invoiceId: asking.invoiceId,
-    jobId: asking.jobId,
-    ...(asking.returnUrl ? { returnUrl: asking.returnUrl } : {}),
-  });
+  const key = `balance:${asking.invoiceId}:${asking.amountPence}`;
+  return payableOnce(
+    db,
+    context,
+    {
+      key,
+      subjectRef: `invoice:${asking.invoiceId}`,
+      amountPence: asking.amountPence,
+      provider: provider.name,
+      at,
+    },
+    () =>
+      provider.requestPayment({
+        idempotencyKey: key,
+        businessId: context.businessId,
+        amountPence: asking.amountPence,
+        currency: 'GBP',
+        invoiceId: asking.invoiceId,
+        jobId: asking.jobId,
+        ...(asking.returnUrl ? { returnUrl: asking.returnUrl } : {}),
+      }),
+  );
 }
 
 /** Which of these invoices hold an unpaid balance moved over from the old app. */
@@ -975,11 +994,13 @@ export async function requestOpeningBalances(
     }
     const payment =
       before.result.outcome === 'would_send'
-        ? await requestBalancePayment(deps.provider, context, {
-            invoiceId,
-            jobId: before.invoice.jobId,
-            amountPence: before.view.balancePence,
-          })
+        ? await requestBalancePayment(
+            db,
+            deps.provider,
+            context,
+            { invoiceId, jobId: before.invoice.jobId, amountPence: before.view.balancePence },
+            at,
+          )
         : null;
     const committed = await withBusiness(db, context, async (scope) => {
       const current = await inspect(scope);

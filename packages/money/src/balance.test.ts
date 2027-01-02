@@ -177,6 +177,53 @@ describe('presenting the balance', () => {
     expect(asked).toEqual([6000, 5000]);
   });
 
+  // HAO-1774 part effect-keys: the balance link is keyed as the invoice's payable before it is put up,
+  // so an answer lost on the way back is the same link when the balance is presented again.
+  it('presents the same link after the provider’s answer was lost, keyed before it was put up', async () => {
+    const prepared = await first((scope) => readyJob(scope));
+    const inner = createFakePaymentProvider();
+    let lost: string | null = null;
+    const provider: PaymentProvider = {
+      ...inner,
+      requestPayment: async (request) => {
+        const made = await inner.requestPayment(request);
+        if (lost) return made;
+        lost = made.reference;
+        throw new Error('the answer was lost on the way back');
+      },
+    };
+    const complete = () =>
+      completeJob(
+        t.db,
+        seeded.first,
+        { jobId: prepared.jobId, by: TEST },
+        { provider, pdf, deliver: recording().deliver, at },
+      );
+    await expect(complete()).rejects.toThrow('the answer was lost on the way back');
+    const effect = () =>
+      t.admin<{
+        state: string;
+        subject_ref: string;
+        amount_pence: number;
+        provider_reference: string | null;
+      }>(
+        'select state, subject_ref, amount_pence, provider_reference from effect_intents where business_id = $1 and effect_key = $2',
+        [seeded.first.businessId, `charge:payable:balance:${prepared.invoice.invoiceId}:6000`],
+      );
+    expect(await effect()).toEqual([
+      {
+        state: 'submitted_unknown',
+        subject_ref: `invoice:${prepared.invoice.invoiceId}`,
+        amount_pence: 6000,
+        provider_reference: null,
+      },
+    ]);
+
+    const presented = await complete();
+    expect(presented).toMatchObject({ presented: true, balancePence: 6000, providerReference: lost });
+    expect(await effect()).toMatchObject([{ state: 'submitted_unknown' }]);
+  });
+
   it('invoices the outstanding amount, with the VAT inside it, and queues the cadence', async () => {
     const prepared = await first((scope) => readyJob(scope));
     expect(prepared.invoice).toMatchObject({

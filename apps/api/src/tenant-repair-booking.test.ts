@@ -57,6 +57,7 @@ import {
   completeJob as presentBalance,
   createFakeDocumentStore,
   createFakePaymentProvider,
+  expireCheckout,
   type FakePaymentProvider,
   setPlanLimits,
   type PaymentProvider,
@@ -1044,6 +1045,14 @@ describe("a plan landlord's saved card that is still taking the deposit", () => 
       });
     expect(await (await deliver()).json()).toMatchObject({ outcome: 'booked' });
     expect(await (await deliver()).json()).toMatchObject({ outcome: 'already_settled' });
+    // The notice settles the charge's effect too, so nothing is left asking after it (HAO-1774 part
+    // effect-keys).
+    expect(
+      await t.admin<{ operation: string; state: string }>(
+        'select operation, state from effect_intents where business_id = $1 and provider_reference = $2',
+        [business.businessId, reference],
+      ),
+    ).toEqual([{ operation: 'charge_saved_card', state: 'confirmed' }]);
     await runQueue();
 
     const told = sentTo(landlordPhone).filter((body) => body.includes('we have booked it'));
@@ -1605,6 +1614,125 @@ describe("a plan landlord approving their tenant's repair on the price link", ()
     expect(await checkoutsOf(repair.jobId)).toHaveLength(1);
     expect(chargesFor(repair.jobId)).toHaveLength(1);
     expect((await pageOf(repair.token)).state).toBe('accepted');
+  });
+
+  // HAO-1774 part effect-keys: a charge whose answer was lost is asked after under its own key first,
+  // whatever closed its checkout since. The hold running out must never lead to a second checkout whose
+  // new key charges the card again and ignores the first.
+  describe('when the hold runs out while a charge is unknown', () => {
+    const chargeThenDrop: PaymentProvider = {
+      ...payments,
+      cards: {
+        ...payments.cards!,
+        charge: async (request) => {
+          await payments.cards!.charge(request);
+          throw new Error('the connection dropped before the card answered');
+        },
+      },
+    };
+    const dropBeforeCharging = (): PaymentProvider => ({
+      ...payments,
+      cards: {
+        ...payments.cards!,
+        charge: async () => {
+          throw new Error('the connection dropped before the card was reached');
+        },
+      },
+    });
+    const pressCutShort = async (
+      repair: { jobId: string },
+      versionId: string,
+      provider: () => PaymentProvider,
+    ) =>
+      expect(
+        await approveWithSavedCard(
+          { db: t.db, context: business, provider: provider() },
+          { jobId: repair.jobId, versionId },
+          new Date(),
+        ),
+      ).toBe('waiting');
+    const letHoldRunOut = async (jobId: string) => {
+      const [held] = await t.admin<{ id: string; expires_at: Date }>(
+        'select id, expires_at from checkouts where business_id = $1 and job_id = $2',
+        [business.businessId, jobId],
+      );
+      vi.setSystemTime(new Date(new Date(held!.expires_at).getTime() + 60_000));
+      expect(await scoped((scope) => expireCheckout(scope, held!.id, new Date()))).toBe(true);
+    };
+
+    it('books on the charge the card already took, and charges nothing more', async () => {
+      vi.setSystemTime(NOW);
+      const repair = await planned(25, { day: '2026-12-12' });
+      const versionId = (await openedView(repair.token)).quote!.versionId!;
+      await pressCutShort(repair, versionId, () => chargeThenDrop);
+      await letHoldRunOut(repair.jobId);
+
+      expect((await approve(repair.token, versionId)).status).toBe(200);
+      expect(await checkoutsOf(repair.jobId)).toHaveLength(1);
+      expect(chargesFor(repair.jobId)).toHaveLength(1);
+      expect((await pageOf(repair.token)).state).toBe('accepted');
+      vi.setSystemTime(NOW);
+    });
+
+    it('charges nothing while the provider has not said whether the first charge was taken', async () => {
+      vi.setSystemTime(NOW);
+      const repair = await planned(83, { day: '2026-12-13' });
+      const versionId = (await openedView(repair.token)).quote!.versionId!;
+      await pressCutShort(repair, versionId, dropBeforeCharging);
+      await letHoldRunOut(repair.jobId);
+
+      const refused = await approve(repair.token, versionId);
+      expect(refused.status).toBe(409);
+      expect(await refused.json()).toEqual({ error: 'payment_in_progress' });
+      expect(await checkoutsOf(repair.jobId)).toHaveLength(1);
+      expect(chargesFor(repair.jobId)).toEqual([]);
+      vi.setSystemTime(NOW);
+    });
+  });
+
+  // HAO-1774 part effect-keys: the provider's payment notice settles a charge whose answer was lost,
+  // before its reference was saved, by the checkout the provider keeps with the payment.
+  it('settles a charge that was cut short from the payment notice, and books it once', async () => {
+    vi.setSystemTime(NOW);
+    const repair = await planned(27, { day: '2026-12-19' });
+    const opened = await openedView(repair.token);
+    const cutShort: PaymentProvider = {
+      ...payments,
+      cards: {
+        ...payments.cards!,
+        charge: async (request) => {
+          await payments.cards!.charge(request);
+          throw new Error('the connection dropped before the card answered');
+        },
+      },
+    };
+    expect(
+      await approveWithSavedCard(
+        { db: t.db, context: business, provider: cutShort },
+        { jobId: repair.jobId, versionId: opened.quote!.versionId! },
+        new Date(),
+      ),
+    ).toBe('waiting');
+    const [charge] = chargesFor(repair.jobId);
+    const delivery = payments.webhookFor(charge!.reference, SECRET, new Date());
+    const deliver = () =>
+      app.request(`${API}/webhooks/payments/${business.businessId}`, {
+        method: 'POST',
+        body: delivery.rawBody,
+        headers: { 'content-type': 'application/json', [PAYMENT_SIGNATURE_HEADER]: delivery.signature },
+      });
+
+    expect(await (await deliver()).json()).toMatchObject({ outcome: 'booked' });
+    expect(await (await deliver()).json()).toMatchObject({ outcome: 'already_settled' });
+    const [checkout] = await checkoutsOf(repair.jobId);
+    expect(
+      await t.admin<{ state: string; provider_reference: string | null }>(
+        'select state, provider_reference from effect_intents where business_id = $1 and effect_key = $2',
+        [business.businessId, `charge:landlord-booking:${checkout!.id}`],
+      ),
+    ).toEqual([{ state: 'confirmed', provider_reference: charge!.reference }]);
+    expect((await pageOf(repair.token)).state).toBe('accepted');
+    expect(chargesFor(repair.jobId)).toHaveLength(1);
   });
 
   it('refuses a lapsed price and charges nothing', async () => {

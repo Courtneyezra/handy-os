@@ -1,7 +1,8 @@
 /**
- * Every saved-card charge and every refund asked of the payment provider goes through here, under one
- * effect key (`effect_intents`, @handy-os/db) recorded before the provider is called. The provider's own
- * idempotency key stays what it was; the effect key is the durable record that the call was made.
+ * Every saved-card charge, every hosted payment put up for a customer to pay, and every refund asked of
+ * the payment provider goes through here, under one effect key (`effect_intents`, @handy-os/db) recorded
+ * before the provider is called. The provider's own idempotency key stays what it was; the effect key is
+ * the durable record that the call was made.
  *
  *   - Only the caller that claims the key calls the provider's create. A repeat reads the record.
  *   - A create that threw, or answered `pending`, is held. A later caller never creates again: it asks
@@ -17,7 +18,9 @@ import {
   dispatchEffect,
   EFFECT_STALE_MS,
   holdStaleEffect,
+  readEffect,
   recordEffect,
+  settleChargesByReceipt,
   settleEffect,
   withBusiness,
   type BusinessContext,
@@ -26,6 +29,7 @@ import {
   type EffectIntent,
   type EffectReply,
 } from '@handy-os/db';
+import { PaymentMismatchError } from './errors';
 import type {
   CardChargeRequest,
   CardChargeResult,
@@ -164,17 +168,29 @@ const refundReply = (refund: ProviderRefund): EffectReply =>
       ? { status: 'failed', providerReference: refund.reference, receipt: refund.failure }
       : { status: 'pending', providerReference: refund.reference };
 
-const rebuiltRefund = (intent: EffectIntent): ProviderRefund => ({
-  reference: intent.providerReference ?? '',
-  status: intent.state === 'confirmed' ? 'succeeded' : 'failed',
-  amountPence: intent.amountPence!,
-  failure: intent.state === 'failed' ? intent.localReceipt : null,
-  succeededAt: intent.state === 'confirmed' ? (intent.providerSettledAt ?? intent.updatedAt) : null,
-});
+/** The receipt of a refund settled as made only in part: what went back, in pence. */
+const PARTIAL = 'partial:';
 
-/** A refund that carries a reference and the pence asked for; anything else is held. */
+const rebuiltRefund = (intent: EffectIntent): ProviderRefund => {
+  const made = intent.localReceipt?.startsWith(PARTIAL)
+    ? Number(intent.localReceipt.slice(PARTIAL.length))
+    : 0;
+  return {
+    reference: intent.providerReference ?? '',
+    status: intent.state === 'confirmed' ? 'succeeded' : 'failed',
+    amountPence: intent.amountPence!,
+    failure: intent.state === 'failed' ? intent.localReceipt : null,
+    succeededAt: intent.state === 'confirmed' || made ? (intent.providerSettledAt ?? intent.updatedAt) : null,
+    ...(made ? { madePence: made } : {}),
+  };
+};
+
+/**
+ * A refund that carries a reference and the pence asked for; anything else is held. One made only in
+ * part is held too: only `settlePartialRefund` settles it, once its ask cannot still be sending parts.
+ */
 const refundIsAsked = (refund: ProviderRefund, amountPence: number) =>
-  refund.reference !== '' && refund.amountPence === amountPence;
+  refund.reference !== '' && refund.amountPence === amountPence && refund.madePence === undefined;
 
 /** The refund request's own key is the effect's, so a press, a retry and a webhook find one row. */
 export const refundEffectKey = (request: Pick<RefundRequest, 'idempotencyKey'>) =>
@@ -209,6 +225,49 @@ export function refundOnce(
     at,
     by,
   });
+}
+
+/**
+ * A held refund the provider made only in part and will make no more of (`ProviderRefund.madePence`),
+ * settled as failed with what went back kept in its receipt, so the caller books that part and asks for
+ * the rest under a new key. Only once the effect has been held `EFFECT_STALE_MS`: until then the create
+ * that was asked may still be sending a part, which a lookup would miss. A refund settled so already
+ * answers as it was. Null while nothing of the kind is known.
+ */
+export async function settlePartialRefund(
+  db: Database,
+  business: BusinessContext,
+  payments: Pick<PaymentProvider, 'name' | 'findRefund'>,
+  request: RefundRequest,
+  at: Date,
+  by?: Actor,
+): Promise<ProviderRefund | null> {
+  const effectKey = refundEffectKey(request);
+  const held = await withBusiness(db, business, (scope) => readEffect(scope, effectKey));
+  if (held?.state === 'failed' && held.localReceipt?.startsWith(PARTIAL)) return rebuiltRefund(held);
+  if (
+    held?.state !== 'submitted_unknown' ||
+    at.getTime() - held.updatedAt.getTime() < EFFECT_STALE_MS ||
+    !payments.findRefund
+  )
+    return null;
+  const found = await payments.findRefund(request);
+  if (!found?.madePence || found.reference === '' || found.amountPence !== request.amountPence) return null;
+  const settled = await withBusiness(db, business, (scope) =>
+    settleEffect(
+      scope,
+      effectKey,
+      {
+        state: 'failed',
+        providerReference: found.reference,
+        receipt: `${PARTIAL}${found.madePence}`,
+        providerAt: found.succeededAt,
+      },
+      at,
+      by ?? MONEY,
+    ),
+  );
+  return settled.state === 'confirmed' || settled.state === 'failed' ? rebuiltRefund(settled) : null;
 }
 
 /** The record a card refund is for, and what it is for when that is not a plain card refund. */
@@ -323,4 +382,112 @@ export async function chargeOnce(
     by,
   });
   return answer ?? { status: 'held' };
+}
+
+/** A hosted payment's effect key, from the key the provider keeps with it (`PaymentRequest.checkoutId`). */
+export const payableEffectKey = (key: string) => `charge:payable:${key}`;
+
+export interface Payable {
+  /** The key the payment is asked under, which the provider keeps with it and tells back. */
+  key: string;
+  /** What it pays, named as `effect_intents` keeps it: `checkout:<id>`, `invoice:<id>`, `plan_charge:<id>`. */
+  subjectRef: string;
+  amountPence: number;
+  provider: string;
+  at: Date;
+  by?: Actor;
+}
+
+/**
+ * Key a hosted payment before it is put up: a Checkout session or wallet intent for a quote, a balance
+ * link, a card page that takes a month. The provider's idempotency key hands back the same payable for
+ * the same key, so asking again after a lost answer is safe; the effect is the record that this
+ * obligation was put up for payment, so a receipt that arrives before its reference was saved still
+ * finds it (`settleReceipt`). A provider answering the key with a payable other than the one recorded
+ * is refused: one obligation, one payable. A page that takes nothing keeps no effect.
+ */
+export async function payableOnce<T extends { reference: string }>(
+  db: Database,
+  business: BusinessContext,
+  payable: Payable,
+  provision: () => Promise<T>,
+): Promise<T> {
+  if (payable.amountPence <= 0) return provision();
+  const by = payable.by ?? MONEY;
+  const effectKey = payableEffectKey(payable.key);
+  const claim = await withBusiness(db, business, async (scope) => {
+    await recordEffect(scope, {
+      effectKey,
+      kind: 'charge',
+      operation: 'hosted_payment',
+      subjectRef: payable.subjectRef,
+      amountPence: payable.amountPence,
+      provider: payable.provider,
+      at: payable.at,
+      by,
+    });
+    return claimEffect(scope, effectKey, payable.at, by);
+  });
+  let provisioned: T;
+  try {
+    provisioned = await provision();
+  } catch (error) {
+    // The provider may have put it up before the answer was lost: held, and its reference is learned
+    // when the same key is asked again or when the payment's receipt arrives.
+    if (claim.claimed)
+      await withBusiness(db, business, (scope) =>
+        settleEffect(scope, effectKey, { state: 'submitted_unknown' }, payable.at, by),
+      );
+    throw error;
+  }
+  const recorded = claim.intent.providerReference;
+  if (recorded && recorded !== provisioned.reference)
+    throw new PaymentMismatchError(payable.provider, provisioned.reference);
+  if (claim.claimed)
+    await withBusiness(db, business, (scope) =>
+      settleEffect(
+        scope,
+        effectKey,
+        { state: 'submitted_unknown', providerReference: provisioned.reference },
+        payable.at,
+        by,
+      ),
+    );
+  return provisioned;
+}
+
+/**
+ * The provider's signed word that a payment succeeded (`paid`) or ended: the charge effects it answers
+ * settle by it, found by the payment's reference or, when that was never saved, by the key the provider
+ * kept with it (`key`): the hosted payable asked under it, and a saved card's charge for the checkout of
+ * that id. Inside the caller's transaction, so the word and what it settles commit together.
+ */
+export function settleReceipt(
+  scope: BusinessScope,
+  input: {
+    provider: string;
+    providerReference: string;
+    key?: string;
+    /** Null only for a payment that ended, whose word names no amount taken. */
+    amountPence: number | null;
+    paid: boolean;
+    /** The provider's id for this telling. */
+    receipt: string;
+    providerAt?: Date | null;
+    at: Date;
+    by?: Actor;
+  },
+): Promise<EffectIntent[]> {
+  return settleChargesByReceipt(scope, {
+    provider: input.provider,
+    providerReference: input.providerReference,
+    effectKeys: input.key ? [payableEffectKey(input.key)] : [],
+    subjectRefs: input.key ? [`checkout:${input.key}`] : [],
+    amountPence: input.amountPence,
+    outcome: input.paid ? 'confirmed' : 'failed',
+    receipt: input.receipt,
+    providerAt: input.providerAt,
+    at: input.at,
+    by: input.by ?? MONEY,
+  });
 }

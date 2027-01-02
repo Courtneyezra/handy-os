@@ -32,7 +32,7 @@ import {
   type PaymentKind,
   type PaymentOption,
 } from '@handy-os/contracts';
-import { appendEvent, enqueueJob, schema, type BusinessScope } from '@handy-os/db';
+import { appendEvent, enqueueJob, schema, unsettledEffects, type BusinessScope } from '@handy-os/db';
 import { raisePaidVersionReplaced, raiseUnallocatedPayment } from '@handy-os/desk';
 import { repairLandlordStands } from '@handy-os/identity';
 import { and, asc, eq, isNull, ne, or } from 'drizzle-orm';
@@ -45,6 +45,7 @@ import {
   PaymentInProgressError,
   PaymentMismatchError,
 } from './errors';
+import { settleReceipt } from './effects';
 import { issueInvoice, recordCustomerPayment } from './invoices';
 import { credit, debit, postEntry } from './ledger';
 import { loadPaymentTerms, paymentPlan, type PaymentPlan, type PaymentTerms } from './payment-terms';
@@ -434,6 +435,67 @@ export async function recordPaymentRequested(
   if (checkout.status !== 'open' && checkout.status !== 'failed')
     await cancelPayment(scope, checkout.id, `checkout.cancel_payment:${checkout.id}:requested`, now);
   return updated!;
+}
+
+/** Where a checkout a saved card paid sends its payer: the plan's page, as its charge records it. */
+const SAVED_CARD_PAY_URL = '/my-homes/plan';
+
+/**
+ * The provider's signed word on a payment, before the money's own path reads it: the charge effects it
+ * answers settle (`settleReceipt`). A saved card's charge whose answer was lost left its checkout without
+ * the reference; it is recorded now, from the checkout the provider kept with the payment, so the money
+ * settles against that checkout as any other and is never an unknown payment.
+ */
+export async function keepReceipt(
+  scope: BusinessScope,
+  input: Parameters<typeof settleReceipt>[1] & { by: Actor },
+): Promise<void> {
+  const settled = await settleReceipt(scope, input);
+  if (!input.paid) return;
+  for (const effect of settled) {
+    if (effect.operation !== 'charge_saved_card' || !effect.subjectRef.startsWith('checkout:')) continue;
+    const checkout = await loadCheckout(scope, effect.subjectRef.slice('checkout:'.length));
+    if (!checkout || checkout.providerReference !== null) continue;
+    await recordPaymentRequested(
+      scope,
+      {
+        checkoutId: checkout.id,
+        provider: input.provider,
+        providerReference: input.providerReference,
+        payUrl: SAVED_CARD_PAY_URL,
+        by: input.by,
+      },
+      input.at,
+    );
+  }
+}
+
+/**
+ * The job's checkout whose saved-card charge is out with its answer unknown and no reference saved,
+ * whatever has closed the checkout since, or null. A new charge for the job would ignore one the card
+ * may already have paid, which nothing else would find: the caller asks after this one, under its own
+ * key, first.
+ */
+export async function heldChargeCheckout(scope: BusinessScope, jobId: string): Promise<CheckoutRow | null> {
+  const unsaved = await scope.tx
+    .select()
+    .from(checkouts)
+    .where(
+      and(
+        eq(checkouts.businessId, scope.businessId),
+        eq(checkouts.jobId, jobId),
+        isNull(checkouts.providerReference),
+      ),
+    )
+    .orderBy(asc(checkouts.createdAt));
+  const held = await unsettledEffects(
+    scope,
+    'charge_saved_card',
+    unsaved.map((checkout) => `checkout:${checkout.id}`),
+  );
+  return (
+    unsaved.find((checkout) => held.some((effect) => effect.subjectRef === `checkout:${checkout.id}`)) ?? null
+  );
 }
 
 const byPayment = async (scope: BusinessScope, provider: string, providerReference: string) => {

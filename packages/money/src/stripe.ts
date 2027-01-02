@@ -210,6 +210,7 @@ export function createStripePaymentProvider(options: {
         flow: CARD_PAGE_FLOW,
         planId: request.planId,
         ...(request.chargeId ? { chargeId: request.chargeId } : {}),
+        pageKey: request.idempotencyKey,
       };
       const paying: Stripe.Checkout.SessionCreateParams = request.amountPence
         ? {
@@ -258,16 +259,17 @@ export function createStripePaymentProvider(options: {
           'setup_intent.payment_method',
         ],
       });
-      const { businessId, flow, planId, chargeId } = session.metadata ?? {};
+      const { businessId, flow, planId, chargeId, pageKey } = session.metadata ?? {};
       if (flow !== CARD_PAGE_FLOW || !planId) return null;
       assertBusiness(businessId);
-      const about = { planId, chargeId: chargeId ?? null };
+      const about = { planId, chargeId: chargeId ?? null, ...(pageKey ? { key: pageKey } : {}) };
       if (session.status !== 'complete')
         return {
           ...about,
           status: session.status === 'expired' ? 'expired' : 'open',
           card: null,
           payment: null,
+          url: session.url,
         };
       const intent = pageIntent(session);
       const method = intent && typeof intent.payment_method === 'object' ? intent.payment_method : null;
@@ -731,6 +733,7 @@ export function createStripePaymentProvider(options: {
           reference: intent.id,
           amountPence: amount(taken),
           businessId: intent.metadata.businessId,
+          ...(intent.metadata.checkoutId ? { checkoutId: intent.metadata.checkoutId } : {}),
           occurredAt: new Date(event.created * 1000),
         };
       }
@@ -774,6 +777,7 @@ export function createStripePaymentProvider(options: {
             : (session.payment_link?.id ?? session.id),
         amountPence: amount(session.amount_total),
         businessId: session.metadata.businessId,
+        ...(session.metadata.checkoutId ? { checkoutId: session.metadata.checkoutId } : {}),
         occurredAt: new Date(event.created * 1000),
       };
     },
@@ -848,7 +852,20 @@ export function createStripePaymentProvider(options: {
       // Every part refused is a refusal: nothing went back, and a new try is a new key.
       if (!made.length && under.length)
         return { ...providerRefund(under.at(-1)!), amountPence: request.amountPence };
-      if (made.reduce((sum, refund) => sum + refund.amount, 0) !== amount(request.amountPence)) return null;
+      const madePence = made.reduce((sum, refund) => sum + refund.amount, 0);
+      // Made only in part, each part final: nobody sends the rest under this key, as recovery only reads.
+      if (madePence < amount(request.amountPence) && made.every((refund) => refund.status === 'succeeded'))
+        return made.length
+          ? {
+              reference: made.map((refund) => refund.id).join(','),
+              amountPence: request.amountPence,
+              status: 'failed',
+              failure: under.find(gone)?.failure_reason ?? 'partial',
+              succeededAt: new Date(Math.max(...made.map((refund) => refund.created)) * 1000),
+              madePence,
+            }
+          : null;
+      if (madePence !== amount(request.amountPence)) return null;
       const succeeded = made.every((refund) => refund.status === 'succeeded');
       return {
         reference: made.map((refund) => refund.id).join(','),
