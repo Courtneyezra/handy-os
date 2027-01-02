@@ -562,6 +562,17 @@ in the app, the customer agreed a charge outside a quote, or its balance came ov
   nothing, since an invoice reaches the ledger only as it is paid, and leaves the accepted quote and
   the handyman's agreed pay as they were. Refused once the balance is presented, for the last line,
   and where the new total would be less than what was paid; a total equal to it marks the invoice paid.
+  The caller passes the lines of the quote the invoice was priced from (the accepted version), and
+  `invoice.line_removed` records the key of the quote line the line charged for (`quoteLineTakenOff`):
+  with no name shared between a quote's line and the invoice's, and a discount at sale changing the
+  invoice's price, it is found by category and kind. The invoice charges the quote's lines in order,
+  so while it holds one line of that work for each quote line of that work still charged, its place
+  among them names it; otherwise the invoice's other lines of that work claim the quote lines they
+  charge exactly, and the nearest price decides. An extra-work quote accepted later
+  (`extendInvoice`) prices the invoice again from a version that keeps quote lines under their keys,
+  and leaves that line's part off (`chargedAgainstInvoice`); a version that dropped or replaced the
+  line has nothing to leave off, so no other line is taken off, then or later. A fee, a line staff
+  added, and a line no quote line charges record no key.
 - **A line added.** `addInvoiceLine` adds one line of work the customer agreed to (a second visit,
   say) to a job's live invoice before the balance is presented: labour or materials in one of
   `WORK_LINE_CATEGORIES`, never a fee, at the highest VAT rate the invoice already charges. Totals,
@@ -569,8 +580,13 @@ in the app, the customer agreed a charge outside a quote, or its balance came ov
   as `invoice.extended` under the person. Like a removal it posts nothing and leaves the accepted
   quote and the handyman's agreed pay as they were; refused once the balance is presented. The line
   is marked `outsideQuote`, so an extra-work quote accepted later (`extendInvoice`), which prices the
-  invoice again from that quote, keeps it as it keeps fees; `invoiceBeyondQuotePence` counts both
-  when the customer's page and the desk state the invoice from the quote.
+  invoice again from that quote, keeps it as it keeps fees. `invoiceAgainstQuotePence` counts both,
+  less the lines taken off, when the customer's page and the desk state the invoice from the quote,
+  and the margin check of a paid job's revision (`contributionBasis`, in quoting) judges the same
+  lines.
+- **A fix made once.** A line added or taken off again exactly as before (the same place and amount
+  on an invoice of as many lines) is refused with `MoneyRuleError`, changing nothing: its event's
+  key names that change, and the record holds it once.
 - **A carried-over balance voided.** `voidOpeningInvoice` voids an unpaid opening invoice (one the
   cutover import made) and reverses its opening entry, `debit owner_equity / credit
 accounts_receivable`, in the same transaction, so it leaves the operator's list and its reminders

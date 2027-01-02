@@ -4,6 +4,7 @@ import {
   DATE_CHANGE_FEE_PENCE,
   LINE_CATEGORIES,
   PAYMENT_OPTIONS,
+  EVENT_REGISTRY,
   PricedLine,
   isUuid,
   type Actor,
@@ -30,7 +31,7 @@ import {
 import { accountBalance, credit, debit, postEntry } from './ledger';
 import { loadPaymentTerms, paymentPlan, type PaymentTerms } from './payment-terms';
 import { pence, sumPence } from './pence';
-import { pricedLinesOfQuote, type QuotedLine } from './quote-lines';
+import { keyedLinesOfQuote, pricedLinesOfQuote, type KeyedPricedLine, type QuotedLine } from './quote-lines';
 import { loadVatAccounting } from './settings';
 import { lineTotals, vatDueOnPayment, vatInPayment, pricedLine } from './vat';
 
@@ -368,7 +369,9 @@ export interface ExtendedInvoice {
  * The customer accepted extra work, so the job's invoice becomes the accepted quote: every line,
  * VAT on each one. The balance is that total less what they have already paid, which is the balance
  * their page shows. A line he re-timed is in the new total, and a pay-in-full discount no longer
- * reduces what is still owed. The balance is asked of the provider when the job is finished.
+ * reduces what is still owed. The invoice keeps its fees and the lines staff added outside the quote,
+ * and a line staff took off stays off (`chargedAgainstInvoice`). The balance is asked of the provider
+ * when the job is finished.
  *
  * His pay is still his share of the labour net of VAT, and is written when the job is signed off.
  * A job with no invoice yet is left alone: the invoice is issued when the deposit is paid.
@@ -411,28 +414,18 @@ export async function extendInvoice(
     };
   }
 
-  const [paidCheckout] = await scope.tx
-    .select({ arrival: schema.checkouts.arrival })
-    .from(schema.checkouts)
-    .where(
-      and(
-        eq(schema.checkouts.businessId, scope.businessId),
-        eq(schema.checkouts.jobId, input.jobId),
-        eq(schema.checkouts.status, 'paid'),
-      ),
-    );
-  // A window a move into an evening ended stays in the quote's history but is not charged again.
-  const windowEnded = !!paidCheckout && paidCheckout.arrival?.kind !== 'window';
-  const quoted = pricedLinesOfQuote(input.lines);
-  const priced = windowEnded ? quoted.filter((line) => line.option !== 'arrival_window') : quoted;
-  if (priced.length === 0) {
+  const { quoted, charged } = await quoteAsCharged(scope, input.jobId, input.lines);
+  if (charged.length === 0) {
     throw new InvalidLinesError('accepted extra work needs lines to charge, each with its VAT rate');
   }
   const quotedTotal = sumPence(quoted.map((line) => line.grossPence));
   if (quotedTotal !== pence(input.totalPence, 'the accepted total')) {
     throw new MoneyRuleError('the accepted lines do not add up to the accepted total');
   }
-  priced.push(...invoice.lines.filter(keptBeyondQuote));
+  const priced = chargedAgainstInvoice(charged, invoice.lines, await linesTakenOffByHand(scope, invoice.id));
+  if (priced.every(keptBeyondQuote)) {
+    throw new InvalidLinesError('accepted extra work leaves no line of the quote to charge');
+  }
   const newTotal = sumPence(priced.map((line) => line.grossPence));
   if (newTotal < paidPence) {
     throw new TotalBelowPaidError(invoice.id, newTotal, paidPence);
@@ -570,6 +563,11 @@ export interface RemoveInvoiceLine {
   index: number;
   /** What that line charges. A different figure is refused, so a line that moved is never taken off. */
   grossPence: number;
+  /**
+   * The lines of the quote the invoice was priced from, the job's accepted version, with their keys;
+   * empty when the job has none. The line taken off is found among them (`quoteLineTakenOff`).
+   */
+  quote: readonly QuotedLine[];
   by: Actor;
   at: Date;
 }
@@ -577,6 +575,8 @@ export interface RemoveInvoiceLine {
 export interface RemovedInvoiceLine {
   invoiceId: string;
   removed: PricedLine;
+  /** The quote's line it charged for, which accepted extra work leaves off; null when none did. */
+  quoteLine: KeyedPricedLine | null;
   totalGrossPence: number;
   vatPence: number;
   outstandingPence: number;
@@ -588,7 +588,8 @@ export interface RemovedInvoiceLine {
  * deposit the terms asked for is never more than the new total. What the customer paid stays; a total
  * below it is refused, and one equal to it marks the invoice paid. Nothing is posted: an invoice
  * reaches the ledger only as its payments do. Once the balance is presented the customer holds a pay
- * link for the old amount, so it is refused, and so is taking off the last line.
+ * link for the old amount, so it is refused, and so is taking off the last line. The quote's line it
+ * charged for is recorded with it, so extra work accepted later leaves that line off.
  */
 export async function removeInvoiceLine(
   scope: BusinessScope,
@@ -620,6 +621,13 @@ export async function removeInvoiceLine(
     );
   const lines = invoice.lines.filter((_, i) => i !== input.index);
   if (!lines.length) throw new InvalidLinesError('an invoice keeps at least one line');
+  // The same removal from the same lines is the same change; a different one has another key.
+  const change = `${invoice.id}:${invoice.lines.length}:${input.index}:${removed.grossPence}`;
+  if (await eventRecorded(scope, `invoice.line_removed:${change}`))
+    throw new MoneyRuleError(
+      `line ${input.index + 1} at ${removed.grossPence} pence was taken off once already, when the invoice had as many lines as now: it is not taken off twice`,
+    );
+  const quoteLine = await quoteLineTakenOff(scope, invoice, input.index, input.quote);
   const totals = lineTotals(lines, await loadVatAccounting(scope));
   const paidPence = await paidSoFar(scope, invoice.id);
   if (totals.grossPence < paidPence) throw new TotalBelowPaidError(invoice.id, totals.grossPence, paidPence);
@@ -636,8 +644,6 @@ export async function removeInvoiceLine(
       ...(nowPaid ? { status: 'paid' as const } : {}),
     })
     .where(and(eq(invoices.businessId, scope.businessId), eq(invoices.id, invoice.id)));
-  // The same removal from the same lines is the same change; a different one has another key.
-  const change = `${invoice.id}:${invoice.lines.length}:${input.index}:${removed.grossPence}`;
   await appendEvent(scope, {
     type: 'invoice.line_removed',
     actor: input.by,
@@ -647,6 +653,7 @@ export async function removeInvoiceLine(
       category: removed.category,
       kind: removed.kind,
       grossPence: removed.grossPence,
+      ...(quoteLine?.lineKey ? { quoteLineKey: quoteLine.lineKey } : {}),
       totalGrossPence: totals.grossPence,
       vatPence: totals.vatPence,
       balancePence: outstandingPence,
@@ -670,6 +677,7 @@ export async function removeInvoiceLine(
   return {
     invoiceId: invoice.id,
     removed,
+    quoteLine,
     totalGrossPence: totals.grossPence,
     vatPence: totals.vatPence,
     outstandingPence,
@@ -748,6 +756,12 @@ export async function addInvoiceLine(scope: BusinessScope, input: AddInvoiceLine
     outsideQuote: true,
   };
   const lines = [...invoice.lines, added];
+  // The same line added to the same lines is the same change; another one has another key.
+  const change = `${invoice.id}:${invoice.lines.length}:${added.category}:${added.kind}:${grossPence}`;
+  if (await eventRecorded(scope, `invoice.extended:line_added:${change}`))
+    throw new MoneyRuleError(
+      'the same line was added once already, when the invoice had as many lines as now: it is not added twice',
+    );
   const totals = lineTotals(lines, await loadVatAccounting(scope));
   const outstandingPence = totals.grossPence - (await paidSoFar(scope, invoice.id));
   const cisInScope = jobWithinCis(lines);
@@ -761,8 +775,6 @@ export async function addInvoiceLine(scope: BusinessScope, input: AddInvoiceLine
       ...(invoice.status === 'paid' ? { status: 'open' as const } : {}),
     })
     .where(and(eq(invoices.businessId, scope.businessId), eq(invoices.id, invoice.id)));
-  // The same line added to the same lines is the same change; another one has another key.
-  const change = `${invoice.id}:${invoice.lines.length}:${added.category}:${added.kind}:${grossPence}`;
   await appendEvent(scope, {
     type: 'invoice.extended',
     actor: input.by,
@@ -957,20 +969,160 @@ export async function moveEveningOnInvoice(
  * The lines an invoice keeps when accepted extra work prices it again from the quote: its fees, and
  * lines staff added for work agreed outside the quote. The quote carries neither.
  */
-const keptBeyondQuote = (line: PricedLine): boolean => line.kind === 'fee' || line.outsideQuote === true;
+export const keptBeyondQuote = (line: PricedLine): boolean =>
+  line.kind === 'fee' || line.outsideQuote === true;
+
+async function eventRecorded(scope: BusinessScope, idempotencyKey: string): Promise<boolean> {
+  const [found] = await scope.tx
+    .select({ id: events.id })
+    .from(events)
+    .where(and(eq(events.businessId, scope.businessId), eq(events.idempotencyKey, idempotencyKey)));
+  return found !== undefined;
+}
 
 /**
- * What a job's invoice charges beyond its quote, and keeps through accepted extra work: its fees and
- * the lines staff added outside the quote. A quote's total plus this is what the invoice comes to.
+ * A quote's lines as money prices them (`quoted`), and as the job's invoice charges them (`charged`):
+ * without a paid arrival window that a move into an evening ended, which stays in the quote's history
+ * but is not charged again.
  */
-export async function invoiceBeyondQuotePence(scope: BusinessScope, jobId: string): Promise<number> {
+async function quoteAsCharged(
+  scope: BusinessScope,
+  jobId: string,
+  lines: readonly QuotedLine[],
+): Promise<{ quoted: PricedLine[]; charged: KeyedPricedLine[] }> {
+  const [paidCheckout] = await scope.tx
+    .select({ arrival: schema.checkouts.arrival })
+    .from(schema.checkouts)
+    .where(
+      and(
+        eq(schema.checkouts.businessId, scope.businessId),
+        eq(schema.checkouts.jobId, jobId),
+        eq(schema.checkouts.status, 'paid'),
+      ),
+    );
+  const windowEnded = !!paidCheckout && paidCheckout.arrival?.kind !== 'window';
+  const keyed = keyedLinesOfQuote(lines);
+  return {
+    quoted: pricedLinesOfQuote(lines),
+    charged: windowEnded ? keyed.filter(({ line }) => line.option !== 'arrival_window') : keyed,
+  };
+}
+
+/** The part of a quote line that staff took off an invoice by hand: its labour or its materials. */
+export interface TakenOffLine {
+  lineKey: string;
+  kind: PricedLine['kind'];
+}
+
+const partOf = (lineKey: string | undefined, kind: PricedLine['kind']) => `${lineKey}:${kind}`;
+
+/**
+ * The parts of quote lines that staff took off an invoice by hand (`invoice.line_removed`), as each
+ * removal named them. A removal that named no quote line (a fee, a line added outside the quote, or
+ * a version 1 event) is left out: no quote carries it back.
+ */
+export async function linesTakenOffByHand(scope: BusinessScope, invoiceId: string): Promise<TakenOffLine[]> {
+  const rows = await scope.tx
+    .select({ payload: events.payload })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.subjectId, invoiceId),
+        eq(events.type, 'invoice.line_removed'),
+      ),
+    )
+    .orderBy(events.seq);
+  return rows.flatMap(({ payload }) => {
+    const removal = EVENT_REGISTRY['invoice.line_removed'].payload.parse(payload);
+    return removal.quoteLineKey ? [{ lineKey: removal.quoteLineKey, kind: removal.kind }] : [];
+  });
+}
+
+/**
+ * The quote's line that the invoice's line at `index` charges for, among the lines of the quote the
+ * invoice was priced from. A quote line and an invoice line share no name, and a discount at sale
+ * changes an invoice line's price, so it is found by the work it charges for, its category and kind.
+ * An invoice charges the quote's lines in the quote's order, so while it holds one line of that work
+ * for each of the quote's lines of that work not already taken off, this line's place among them
+ * names it. Otherwise, of those quote lines, the ones the invoice's other lines of that work charge
+ * exactly are theirs, and of the rest the one charging what this line does, or else the one nearest
+ * it in price. None for a fee or a line staff added outside the quote.
+ */
+async function quoteLineTakenOff(
+  scope: BusinessScope,
+  invoice: { id: string; jobId: string; lines: readonly PricedLine[] },
+  index: number,
+  quote: readonly QuotedLine[],
+): Promise<KeyedPricedLine | null> {
+  const removed = invoice.lines[index]!;
+  if (keptBeyondQuote(removed)) return null;
+  const sameWork = (line: PricedLine) =>
+    !keptBeyondQuote(line) && line.category === removed.category && line.kind === removed.kind;
+  const off = new Set(
+    (await linesTakenOffByHand(scope, invoice.id)).map((part) => partOf(part.lineKey, part.kind)),
+  );
+  const { charged } = await quoteAsCharged(scope, invoice.jobId, quote);
+  const candidates = charged.filter(
+    ({ lineKey, line }) => lineKey !== undefined && sameWork(line) && !off.has(partOf(lineKey, line.kind)),
+  );
+  const onInvoice = invoice.lines.flatMap((line, at) => (sameWork(line) ? [at] : []));
+  if (onInvoice.length === candidates.length) return candidates[onInvoice.indexOf(index)]!;
+  invoice.lines.forEach((line, at) => {
+    if (at === index || !sameWork(line)) return;
+    const theirs = candidates.findIndex((candidate) => candidate.line.grossPence === line.grossPence);
+    if (theirs >= 0) candidates.splice(theirs, 1);
+  });
+  const from = ({ line }: KeyedPricedLine) => Math.abs(line.grossPence - removed.grossPence);
+  return candidates.reduce<KeyedPricedLine | null>(
+    (best, candidate) => (best && from(best) <= from(candidate) ? best : candidate),
+    null,
+  );
+}
+
+/**
+ * The lines an invoice charges when accepted extra work prices it again from a quote's lines
+ * (`quoted`): those lines less each part staff took off by hand, then the invoice's fees and the
+ * lines staff added outside the quote. A quote line the extra work dropped or replaced is not in
+ * `quoted`, so a removal of it takes nothing else off.
+ */
+export function chargedAgainstInvoice(
+  quoted: readonly KeyedPricedLine[],
+  invoiceLines: readonly PricedLine[],
+  takenOff: readonly TakenOffLine[],
+): PricedLine[] {
+  const off = new Set(takenOff.map((part) => partOf(part.lineKey, part.kind)));
+  return [
+    ...quoted
+      .filter(({ lineKey, line }) => lineKey === undefined || !off.has(partOf(lineKey, line.kind)))
+      .map(({ line }) => line),
+    ...invoiceLines.filter(keptBeyondQuote),
+  ];
+}
+
+/**
+ * What a job's invoice comes to beyond a quote's lines, or short of them, when accepted extra work
+ * prices it from them (`chargedAgainstInvoice`): its fees and the lines staff added outside the quote,
+ * less the lines staff took off that the quote still carries. What those lines come to, less a paid
+ * arrival window a move into an evening ended, plus this is what the invoice charges. 0 with no invoice.
+ */
+export async function invoiceAgainstQuotePence(
+  scope: BusinessScope,
+  jobId: string,
+  lines: readonly QuotedLine[],
+): Promise<number> {
   const [invoice] = await scope.tx
-    .select({ lines: invoices.lines })
+    .select({ id: invoices.id, lines: invoices.lines })
     .from(invoices)
     .where(
       and(eq(invoices.businessId, scope.businessId), eq(invoices.jobId, jobId), ne(invoices.status, 'void')),
     );
-  return sumPence(invoice?.lines.filter(keptBeyondQuote).map((line) => line.grossPence) ?? []);
+  if (!invoice) return 0;
+  const { charged } = await quoteAsCharged(scope, jobId, lines);
+  const priced = chargedAgainstInvoice(charged, invoice.lines, await linesTakenOffByHand(scope, invoice.id));
+  return (
+    sumPence(priced.map((line) => line.grossPence)) - sumPence(charged.map(({ line }) => line.grossPence))
+  );
 }
 
 /** The fees already added to a job, kept when a later extra-work quote changes its labour. */

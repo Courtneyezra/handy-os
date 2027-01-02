@@ -139,6 +139,8 @@ import {
 import {
   closeCheckoutsOfVersion,
   IMPORTED_FLAG,
+  keptBeyondQuote,
+  linesTakenOffByHand,
   noteReplacedPaidVersion,
   optionPurchaseCause,
   reviseAgreedPay,
@@ -1113,6 +1115,7 @@ async function writeVersion(scope: BusinessScope, v: VersionToWrite): Promise<vo
       flags: facts.flags,
       vatRateBps:
         v.preservedLines?.find((line) => line.lineKey === facts.lineKey)?.vatRateBps ?? v.vatRateBps,
+      lineKey: facts.lineKey,
     }))
     .filter(
       (_, i) =>
@@ -4214,7 +4217,7 @@ async function priceEdit(
       'Answered lines cannot be removed or have their materials changed. Add the extra work as a new line.',
     ]);
   const [paid] = await scope.tx
-    .select({ lines: invoices.lines, arrival: checkouts.arrival })
+    .select({ invoiceId: invoices.id, lines: invoices.lines, arrival: checkouts.arrival })
     .from(checkouts)
     .innerJoin(
       invoices,
@@ -4228,6 +4231,12 @@ async function priceEdit(
       ),
     );
   if (paid) {
+    const takenOff = new Set(
+      (await linesTakenOffByHand(scope, paid.invoiceId)).map((part) => `${part.lineKey}:${part.kind}`),
+    );
+    // Fees and lines staff added sit after the quote's lines and stay on the invoice beside any revision;
+    // a removal whose quote line is not known would otherwise read one of them as an agreed line's charge.
+    const quoteCharges = paid.lines.filter((line) => !keptBeyondQuote(line));
     let position = 0;
     for (const line of answered) {
       if (line.status === 'declined') continue;
@@ -4240,8 +4249,13 @@ async function priceEdit(
         line.linePence = 0;
         continue;
       }
-      const count = pricedLinesOfQuote([line]).length;
-      const charged = paid.lines.slice(position, position + count);
+      // A part staff took off by hand has no invoice line, so reading on would price this line with the
+      // next one's; it is charged nothing here, and the margin check and the invoice, which leave it off
+      // by its key, take nothing more off.
+      const count = pricedLinesOfQuote([line]).filter(
+        (part) => !takenOff.has(`${line.lineKey}:${part.kind}`),
+      ).length;
+      const charged = quoteCharges.slice(position, position + count);
       const gross = charged.reduce((sum, part) => sum + part.grossPence, 0);
       line.materialsPence = charged
         .filter((part) => part.kind === 'materials')
@@ -4560,6 +4574,7 @@ async function priceEdit(
       materials: line.materials,
       flags: plan.lines.find((p) => p.facts.lineKey === line.lineId)?.facts.flags,
       vatRateBps: preservedLines.find((old) => old.lineKey === line.lineId)?.vatRateBps ?? economicsVatRate,
+      lineKey: line.lineId,
     }));
   const grandfathered =
     preservedLines.length > 0 &&

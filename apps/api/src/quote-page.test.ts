@@ -48,11 +48,13 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import {
+  addInvoiceLine,
   completeJob,
   createFakeDocumentStore,
   createFakePaymentProvider,
   memoryObjectStore,
   planCharges,
+  removeInvoiceLine,
   setMoneySetting,
   settleCharge,
   signFakeWebhook,
@@ -84,6 +86,7 @@ import {
   confirmProfilePhoto,
   prepareProfilePhoto,
   proposeExtraWork,
+  quotedLinesOf,
   reportProgress,
   prepareJobFile,
   confirmJobFile,
@@ -3359,6 +3362,126 @@ describe('extra work found on site, answered on the quote page', () => {
     expect(errors).toEqual([]);
   });
 
+  /** A job with its deposit paid, the handyman on site, and the steps staff and he take on it. */
+  async function paidJobOnSite() {
+    const { token, jobId, versionId, handyman } = await quoted();
+    const notices = { providers: texting, now: () => now };
+    routes = createQuotePageRoutes({
+      db: t.db,
+      payments,
+      documents,
+      paymentWebhookSecretFor: () => SECRET,
+      publicBaseUrl: `${API}/`,
+      webBaseUrl: WEB,
+      now: () => now,
+      notices,
+      onError: (error) => errors.push(error),
+    });
+    const started = await checkout(token, DEPOSIT);
+    const reference = referenceOf(started.payUrl);
+    payments.settlePayment(reference, minutesOn(4));
+    now = minutesOn(5);
+    expect((await webhook(reference)).status).toBe(200);
+    await customerSaidYes(t.db, seeded.first, jobId, new Date('2026-10-06T10:00:00Z'));
+    for (const step of ['on_my_way', 'arrived'] as const)
+      await reportProgress(t.db, seeded.first, { jobId, byPartyId: handyman, step }, notices);
+    return {
+      token,
+      jobId,
+      versionId,
+      /** With no version, the removal names no quote line, as when no accepted version is found. */
+      takeOff: (place: 'first' | 'last', quoteVersionId: string | null) =>
+        withBusiness(t.db, seeded.first, async (scope) => {
+          const [invoice] = await scope.tx
+            .select({ lines: schema.invoices.lines })
+            .from(schema.invoices)
+            .where(and(eq(schema.invoices.businessId, scope.businessId), eq(schema.invoices.jobId, jobId)));
+          const index = place === 'first' ? 0 : invoice!.lines.length - 1;
+          return removeInvoiceLine(scope, {
+            jobId,
+            index,
+            grossPence: invoice!.lines[index]!.grossPence,
+            quote: quoteVersionId ? quotedLinesOf((await loadQuoteVersion(scope, quoteVersionId))!) : [],
+            by: partyActor(seeded.first.parties.admin),
+            at: now,
+          });
+        }),
+      propose: (title: string) =>
+        proposeExtraWork(
+          t.db,
+          seeded.first,
+          { jobId, byPartyId: handyman, line: { title, category: 'general_fixing', minutes: 20 } },
+          { ...notices, quoteLinkUrl: (linkToken) => `${API}${quoteLinkPath(linkToken)}` },
+        ),
+      /** The version extra work was priced in, what its margin check judged, and the extra's own price. */
+      judged: async (extraWorkId: string) => {
+        const proposal = await one<{ version: string; key: string }>(
+          'select quote_version_id as version, line_key as key from extra_work where id = $1',
+          [extraWorkId],
+        );
+        const version = (await withBusiness(t.db, seeded.first, (scope) =>
+          loadQuoteVersion(scope, proposal!.version),
+        ))!;
+        return {
+          version,
+          lineKey: proposal!.key,
+          grossPence: (version.pricing as { economics: { base: { grossPence: number } } }).economics.base
+            .grossPence,
+          extraPence: version.lines.find((line) => line.lineKey === proposal!.key)!.linePence,
+        };
+      },
+    };
+  }
+
+  // Intent: a line staff took off the invoice is not charged again, so extra work is priced and its
+  // margin judged on the invoice less that line.
+  it('prices extra work on the invoice less a line staff took off, wherever it stood', async () => {
+    const job = await paidJobOnSite();
+    // The tap's labour, the quote's first line: the invoice's later lines move up one place.
+    const tap = await job.takeOff('first', job.versionId);
+    expect(tap.quoteLine?.lineKey).toBe('line_1');
+    const board = await job.judged((await job.propose('Board over the hole')).extraWorkId);
+    expect(board.version.totalPence).toBe(tap.totalGrossPence + board.extraPence);
+    expect(board.grossPence).toBe(tap.totalGrossPence + board.extraPence);
+    expect(errors).toEqual([]);
+  });
+
+  it('prices extra work on the invoice once, when a line staff took off names no quote line', async () => {
+    const job = await paidJobOnSite();
+    await withBusiness(t.db, seeded.first, (scope) =>
+      addInvoiceLine(scope, {
+        jobId: job.jobId,
+        category: 'general_repairs',
+        kind: 'labour',
+        grossPence: 2500,
+        by: partyActor(seeded.first.parties.admin),
+        at: now,
+      }),
+    );
+    const tap = await job.takeOff('first', null);
+    expect(tap.quoteLine).toBeNull();
+    const board = await job.judged((await job.propose('Board over the hole')).extraWorkId);
+    // The added £25 stays on the invoice beside the quote's lines, and is charged once.
+    expect(board.version.totalPence).toBe(tap.totalGrossPence - 2500 + board.extraPence);
+    expect(board.grossPence).toBe(tap.totalGrossPence + board.extraPence);
+    expect(errors).toEqual([]);
+  });
+
+  it('judges extra work on the invoice less a line staff took off after earlier extra work', async () => {
+    const job = await paidJobOnSite();
+    const board = await job.propose('Board over the hole');
+    expect(board.status).toBe('proposed');
+    const boarded = await job.judged(board.extraWorkId);
+    expect((await post(path('acceptExtraWork', job.token), { extraWorkId: board.extraWorkId })).status).toBe(
+      200,
+    );
+    const boardOff = await job.takeOff('last', boarded.version.id);
+    expect(boardOff.quoteLine?.lineKey).toBe(boarded.lineKey);
+    const crack = await job.judged((await job.propose('Fill a crack')).extraWorkId);
+    expect(crack.grossPence).toBe(boardOff.totalGrossPence + crack.extraPence);
+    expect(errors).toEqual([]);
+  });
+
   // HAO-965, from the captain's words: the handyman who is allocated cannot see the quote that was
   // accepted. The approved plan has their sheet show the agreed work, and one message when it changes.
   it('shows the job’s handyman what was agreed, marks a later agreement, and tells them once', async () => {
@@ -4576,7 +4699,8 @@ describe('the welcome gift', () => {
           expect(context.paidInvoice).toMatchObject({
             paymentOption,
             receiptsPence: [started.amountPence],
-            feeLines: [],
+            lines: invoice!.lines,
+            takenOff: [],
           });
           expect(economics.agreedContractorPayPence).toBe(expected);
           expect(economics.chargesPence).toEqual(

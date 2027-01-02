@@ -2254,16 +2254,21 @@ export const EVENT_REGISTRY = {
   },
   /**
    * A person took one line off the invoice before its balance was presented: work sold and not done.
-   * The line as it was charged, then the invoice's new total, VAT and outstanding balance.
+   * The line as it was charged, then the invoice's new total, VAT and outstanding balance. Version 2
+   * added `quoteLineKey`: the line of the quote the invoice was priced from that the taken-off line
+   * charged for, so accepted extra work that prices the invoice again from a later version leaves
+   * that line's part off while the version keeps it. Absent for a line staff had added outside the
+   * quote, a fee, or a line no quote line charges; a version 1 event names none.
    */
   'invoice.line_removed': {
     subject: 'invoices',
-    version: 1,
+    version: 2,
     payload: z.strictObject({
       jobId: id,
       category: z.enum(LINE_CATEGORIES),
       kind: z.enum(LINE_KINDS),
       grossPence: Pence,
+      quoteLineKey: z.string().min(1).max(80).optional(),
       totalGrossPence: Pence,
       vatPence: Pence,
       balancePence: Pence,

@@ -14,7 +14,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { and, eq } from 'drizzle-orm';
 import { createFakeProviders } from '@handy-os/comms/testing';
 import { partyActor } from '@handy-os/contracts';
-import { schema, withBusiness, type BusinessScope } from '@handy-os/db';
+import { schema, withBusiness, type BusinessScope, type Database } from '@handy-os/db';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -29,6 +29,7 @@ import {
   createFakeDocumentStore,
   createFakePaymentProvider,
   issueInvoice,
+  keyedLinesOfQuote,
   paidAndNotRefunded,
   pricedLine,
   requestOpeningBalances,
@@ -37,6 +38,8 @@ import {
   type PaymentProvider,
 } from '@handy-os/money';
 import { carriedOverInvoice, newJob, pay, REPAIR_LINES, TEST } from '@handy-os/money/testing';
+import { cancelJob, quotedLinesOf } from '@handy-os/orchestration';
+import { loadQuoteVersion } from '@handy-os/quoting';
 import { deskJobMoney, signOffFromDesk } from './job-money';
 import {
   OperatorRefusal,
@@ -455,6 +458,55 @@ describe('invoice-line-remove', () => {
     await expect(operate(confirmed)).rejects.toThrow(/the invoice totals £65.00, not £115.00/);
     expect((await first((scope) => balanceInvoice(scope, job.invoiceId))).totalGrossPence).toBe(6500);
   });
+
+  it('records the accepted quote’s line it takes off, which extra work accepted later leaves off', async () => {
+    // Intent: a line taken off with invoice-line-remove must not come back when extra work is accepted.
+    const fixture = await seedQuoteFixture(t.db, seeded.first, {
+      handyman: seeded.first.parties.contractor,
+      stage: 'accepted',
+    });
+    const { invoiceId, last } = await first(async (scope) => {
+      const keyed = keyedLinesOfQuote(quotedLinesOf((await loadQuoteVersion(scope, fixture.versionId))!));
+      const issued = await issueInvoice(scope, {
+        jobId: fixture.jobId,
+        lines: keyed.map(({ line }) => line),
+        paymentOption: 'deposit_then_balance',
+        by: TEST,
+      });
+      const { lineKey, line } = keyed.at(-1)!;
+      return {
+        invoiceId: issued.invoiceId,
+        last: { place: keyed.length, lineKey, line, total: issued.totalGrossPence },
+      };
+    });
+    const pounds = (amount: number) => (amount / 100).toFixed(2);
+    const done = await operate([
+      'invoice-line-remove',
+      ...business,
+      '--job',
+      fixture.jobId,
+      '--line',
+      String(last.place),
+      '--amount',
+      pounds(last.line.grossPence),
+      '--by',
+      admin(),
+      '--confirm',
+      '--total-before',
+      pounds(last.total),
+    ]);
+    expect(done.code).toBe(0);
+    expect(done.text).toContain(
+      `it is the accepted quote's ${last.line.category}, ${last.line.kind} line at £${pounds(last.line.grossPence)}`,
+    );
+    const [removal] = await first((scope) =>
+      scope.tx
+        .select({ payload: schema.events.payload })
+        .from(schema.events)
+        .where(and(eq(schema.events.subjectId, invoiceId), eq(schema.events.type, 'invoice.line_removed'))),
+    );
+    expect(removal?.payload).toMatchObject({ quoteLineKey: last.lineKey });
+  });
 });
 
 describe('invoice-line-add', () => {
@@ -490,6 +542,38 @@ describe('invoice-line-add', () => {
 
     await expect(operate(confirmed)).rejects.toThrow(/the invoice totals £126.00, not £101.00/);
     expect((await first((scope) => balanceInvoice(scope, job.invoiceId))).totalGrossPence).toBe(12_600);
+  });
+
+  it('refuses, changing nothing, the same line added again after it was taken off', async () => {
+    // Intent: a rerun of an add is refused by the program, never stopped by a duplicate-event fault.
+    const job = await depositPaid();
+    const add = [
+      'invoice-line-add',
+      ...business,
+      '--job',
+      job.jobId,
+      '--category',
+      'general_repairs',
+      '--kind',
+      'labour',
+      '--amount',
+      '25',
+      '--by',
+      admin(),
+      '--confirm',
+      '--total-before',
+      '101.00',
+    ];
+    expect((await operate(add)).code).toBe(0);
+    const remove = ['invoice-line-remove', ...business, '--job', job.jobId, '--line', '3', '--amount', '25'];
+    expect((await operate([...remove, '--by', admin(), '--confirm', '--total-before', '126.00'])).code).toBe(
+      0,
+    );
+
+    const again = operate(add);
+    await expect(again).rejects.toBeInstanceOf(OperatorRefusal);
+    await expect(again).rejects.toThrow(/the same line was added once already/);
+    expect((await first((scope) => balanceInvoice(scope, job.invoiceId))).totalGrossPence).toBe(10_100);
   });
 });
 
@@ -599,6 +683,39 @@ describe('job-cancel', () => {
     expect(done.code).toBe(1);
     expect((await jobRow(job.jobId))?.stage).toBe('cancelled');
     expect(await first((scope) => paidAndNotRefunded(scope, job.jobId))).toBe(job.deposit);
+  });
+
+  it('records nothing when the desk refuses the cancel after the preview read it as cancellable', async () => {
+    // Intent: the run is recorded only as made; a cancel the desk refused was not made by this program.
+    const job = await depositPaid();
+    let rehearsed = false;
+    const racing = new Proxy(t.db, {
+      get(target, key) {
+        if (key === 'transaction')
+          return async (...args: Parameters<Database['transaction']>) => {
+            if (rehearsed) {
+              rehearsed = false;
+              // Ben cancels the job on the desk between the program's rehearsal and its cancel.
+              await withBusiness(target, seeded.first, async (scope) => {
+                const principal = (await loadPrincipal(scope, admin()))!;
+                await cancelJob(scope, { jobId: job.jobId, by: principal }, at);
+              });
+            }
+            return target.transaction(...args).catch((error: unknown) => {
+              if (error instanceof Error && error.message === 'rehearsed') rehearsed = true;
+              throw error;
+            });
+          };
+        const value: unknown = Reflect.get(target, key);
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    });
+    const args = ['job-cancel', ...business, '--job', job.jobId, '--by', admin(), '--ran-by', owner()];
+    await expect(
+      runOperator(racing, config, parseOperatorArgs([...args, '--confirm']), () => {}, liveDeps().deps),
+    ).rejects.toThrow(/the desk refused it: not_cancellable/);
+    expect((await jobRow(job.jobId))?.stage).toBe('cancelled');
+    expect(await runsOn(job.jobId)).toEqual([]);
   });
 });
 
