@@ -207,15 +207,21 @@ export async function sendQuoteFollowUp(
 }
 
 /**
+ * Whether the second follow-up's words end with a way to refuse reminders. They do not: until they do,
+ * only a delivered offer line releases that step, and a web form's box releases the day-3 reminder alone.
+ */
+const SECOND_FOLLOW_UP_WORDS_CARRY_REFUSAL = false;
+
+/**
  * Whether the customer's wishes and the business's switch still let this step go. Any stop ends the
  * first follow-up as ever, except a refusal of reminders, which it leaves alone (HAO-1956). The second
  * follow-up and the day-3 reminder read as marketing. The second goes only while the business has it
  * switched on (`quoting.second_follow_up.enabled`): it shares the first's sender, so that sender's
  * switch cannot hold it back alone. The day-3 reminder has a sender of its own, which the gate
- * switches. Both also need the refusal to have been offered to the address the quote went to, in a
- * delivered message that carried it; the day-3 reminder alone also accepts the unticked box of the web
- * form that made this customer and that address, once they have answered our reply to that enquiry
- * (the second follow-up's own words carry no refusal, so a form does not release it). A box ticked on
+ * switches. Both also need the refusal to have been offered to the address the quote went to: in a
+ * delivered message that carried it, or in the unticked box of the routed web form that made this
+ * customer and that address, once that enquiry was really answered. The second follow-up's own words
+ * carry no refusal, so only the delivered line releases it until they do (HAO-2180). A box ticked on
  * the enquiry this job began from holds both back, and so does consent where the business asks for it.
  * Read at the send boundary again, so a refusal or a switch
  * turned off while the words are written wins.
@@ -243,10 +249,11 @@ async function mayStillSend(
     .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, anchorTurnId)));
   if (!quoteSent) return false;
   if (await reminderRefusedOnEnquiry(scope, jobId)) return false;
-  const offered =
-    (await reminderOptOutOffered(scope, partyId, quoteSent)) ||
-    (step === 'day_three' && (await reminderOfferedOnForm(scope, partyId, quoteSent)));
-  if (!offered) return false;
+  const byLine = await reminderOptOutOffered(scope, partyId, quoteSent);
+  const byForm = !byLine && (await reminderOfferedOnForm(scope, partyId, quoteSent, jobId));
+  if (!byLine && !byForm) return false;
+  // A form's box is the offer, but the second follow-up's own words carry no refusal yet (HAO-2180).
+  if (step === 'second' && !byLine && !SECOND_FOLLOW_UP_WORDS_CARRY_REFUSAL) return false;
   return !(await marketingNeedsConsent(scope)) || (await hasMarketingConsent(scope, partyId));
 }
 

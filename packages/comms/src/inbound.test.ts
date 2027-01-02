@@ -28,6 +28,7 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import { deskEmailFor } from './conversations';
+import { attributeTurnToJob } from './live-jobs';
 import { sendMessage } from './gate';
 import { inboundDocumentIds, inboundUnopened, MAX_CUSTOMER_MEDIA_BYTES } from './inbound-media';
 import { recordClassifiedOptOut } from './classified-opt-out';
@@ -1178,8 +1179,52 @@ describe('the web form', () => {
      * Whether the form counts as the offer at the customer's email address. `answered` has us reply to the
      * enquiry there and the customer write back from it; `unasked` has them write with no reply from us.
      */
-    const offeredOnForm = async (partyId: string, how: 'answered' | 'unasked' | 'none') => {
+    const offeredOnForm = async (
+      partyId: string,
+      formTurnId: string,
+      how: 'answered' | 'unasked' | 'none',
+      routed = true,
+    ) => {
       const address = await emailIdentifier(partyId);
+      // One job per enquiry: a second look at the same enquiry reads the job it was already routed to.
+      const [routedTo] = await t.admin<{ job_id: string | null }>(`select job_id from turns where id = $1`, [
+        formTurnId,
+      ]);
+      const jobId = routedTo?.job_id ?? randomUUID();
+      if (!routedTo?.job_id || !routed)
+        await withBusiness(t.db, seeded.first, async (scope) => {
+          const objectiveId = randomUUID();
+          const by = systemActor('test');
+          await scope.tx.insert(schema.objectives).values({
+            id: objectiveId,
+            businessId: scope.businessId,
+            title: 'Fix a dripping tap',
+            requestedByPartyId: partyId,
+          });
+          await appendEvent(scope, {
+            type: 'objective.created',
+            subjectId: objectiveId,
+            payload: {},
+            actor: by,
+            idempotencyKey: `test:${objectiveId}`,
+          });
+          await scope.tx.insert(schema.jobs).values({
+            id: jobId,
+            businessId: scope.businessId,
+            objectiveId,
+            customerPartyId: partyId,
+            stage: 'scoping',
+            scope: { summary: 'Fix a dripping tap' },
+          });
+          await appendEvent(scope, {
+            type: 'job.created',
+            subjectId: jobId,
+            payload: { objectiveId, stage: 'scoping' },
+            actor: by,
+            idempotencyKey: `test:${jobId}`,
+          });
+          if (routed) await attributeTurnToJob(scope, { turnId: formTurnId, jobId, by });
+        });
       if (how === 'answered')
         await sendMessage(
           t.db,
@@ -1213,7 +1258,7 @@ describe('the web form', () => {
         await receiveEmail(t.db, seeded.first, { emailId: id }, { email: providers.email, now });
       }
       return withBusiness(t.db, seeded.first, (scope) =>
-        reminderOfferedOnForm(scope, partyId, { identifierId: address.id }),
+        reminderOfferedOnForm(scope, partyId, { identifierId: address.id }, jobId),
       );
     };
     const choiceOn = async (turnId: string) =>
@@ -1229,9 +1274,9 @@ describe('the web form', () => {
       if (result.outcome !== 'recorded') throw new Error(result.outcome);
       expect(await choiceOn(result.turnId)).toEqual([false]);
       expect(await stateOf(result.partyId)).toEqual({ optOuts: [], refusals: 0 });
-      expect(await offeredOnForm(result.partyId, 'none')).toBe(false);
-      expect(await offeredOnForm(result.partyId, 'unasked')).toBe(false);
-      expect(await offeredOnForm(result.partyId, 'answered')).toBe(true);
+      expect(await offeredOnForm(result.partyId, result.turnId, 'none')).toBe(false);
+      expect(await offeredOnForm(result.partyId, result.turnId, 'unasked')).toBe(false);
+      expect(await offeredOnForm(result.partyId, result.turnId, 'answered')).toBe(true);
     });
 
     it('makes a new customer who ticked it a marketing-only refusal, marked as the reminder refusal, and no offer', async () => {
@@ -1239,7 +1284,7 @@ describe('the web form', () => {
       if (result.outcome !== 'recorded') throw new Error(result.outcome);
       expect(await choiceOn(result.turnId)).toEqual([true]);
       expect(await stateOf(result.partyId)).toEqual({ optOuts: ['marketing'], refusals: 1 });
-      expect(await offeredOnForm(result.partyId, 'answered')).toBe(false);
+      expect(await offeredOnForm(result.partyId, result.turnId, 'answered')).toBe(false);
     });
 
     it.each([true, false])(
@@ -1253,7 +1298,7 @@ describe('the web form', () => {
         expect(again).toMatchObject({ partyId: known.partyId, newParty: false });
         expect(await choiceOn(again.turnId)).toEqual([noReminders]);
         expect(await stateOf(known.partyId)).toEqual({ optOuts: [], refusals: 0 });
-        expect(await offeredOnForm(known.partyId, 'answered')).toBe(false);
+        expect(await offeredOnForm(known.partyId, known.turnId, 'answered')).toBe(false);
       },
     );
 
@@ -1265,12 +1310,28 @@ describe('the web form', () => {
       expect(await submit({ ...enquiry, noReminders: true })).toMatchObject({ outcome: 'duplicate' });
       expect(await choiceOn(recorded.turnId)).toEqual([false, true]);
       expect(await stateOf(recorded.partyId)).toEqual({ optOuts: ['marketing'], refusals: 1 });
-      expect(await offeredOnForm(recorded.partyId, 'answered')).toBe(false);
+      expect(await offeredOnForm(recorded.partyId, recorded.turnId, 'answered')).toBe(false);
       const [{ count }] = await t.admin<{ count: string }>(
         `select count(*) from turns where business_id = $1 and channel = 'form' and delivery_id = $2`,
         [seeded.first.businessId, enquiry.submissionId],
       );
       expect(Number(count)).toBe(1);
+    });
+
+    it('keeps the tick of an enquiry sent again without the field after an older route lost the unticked answer', async () => {
+      const enquiry = form();
+      const recorded = await submit(enquiry);
+      if (recorded.outcome !== 'recorded') throw new Error(recorded.outcome);
+      expect(await choiceOn(recorded.turnId)).toEqual([]);
+      expect(await submit({ ...enquiry, noReminders: true })).toMatchObject({ outcome: 'duplicate' });
+      expect(await choiceOn(recorded.turnId)).toEqual([true]);
+      expect(await stateOf(recorded.partyId)).toEqual({ optOuts: ['marketing'], refusals: 1 });
+    });
+
+    it('counts no offer when the enquiry was never routed to the quoted job', async () => {
+      const result = await submit({ ...form(), noReminders: false });
+      if (result.outcome !== 'recorded') throw new Error(result.outcome);
+      expect(await offeredOnForm(result.partyId, result.turnId, 'answered', false)).toBe(false);
     });
 
     it('never lifts a tick that was kept when the same submission is sent again unticked', async () => {
@@ -1287,7 +1348,7 @@ describe('the web form', () => {
       if (result.outcome !== 'recorded') throw new Error(result.outcome);
       expect(await choiceOn(result.turnId)).toEqual([]);
       expect(await stateOf(result.partyId)).toEqual({ optOuts: [], refusals: 0 });
-      expect(await offeredOnForm(result.partyId, 'answered')).toBe(false);
+      expect(await offeredOnForm(result.partyId, result.turnId, 'answered')).toBe(false);
     });
   });
 

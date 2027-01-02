@@ -54,7 +54,7 @@ export const UNSURE_STOP_QUESTION = 'Just to check, did you mean to stop all mes
  * The kind a send's fixed line carries when it offers the refusal of quote reminders (PECR reg 22's
  * soft opt-in, HAO-1956): the record that the offer went. No reply carries it yet, so the only
  * customers counted as offered are those whose web form showed the unticked box (HAO-1997), and only
- * the day-3 reminder goes to them: the second quote follow-up carries no refusal and stays unsent.
+ * the day-3 reminder goes to them: the second quote follow-up carries no refusal line (HAO-2180) and stays unsent.
  */
 export const REMINDER_OPT_OUT_LINE_KIND = 'reminder_opt_out';
 

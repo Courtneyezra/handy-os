@@ -71,7 +71,7 @@ import type { EmailProvider, ReceivedEmail } from './providers/types';
 import { holdUnclearMaskedTurn, placeOnMaskedLine } from './masked-relay';
 import { isOwnAddress, senderIdentityFor } from './sender-identities';
 
-const { businesses, calls, conversations, documents, events, turns } = schema;
+const { businesses, calls, conversations, documents, events, parties, partyIdentifiers, turns } = schema;
 
 /** The system, taking a turn in: the bookkeeping round an arrival. The turn itself is the person's. */
 const INTAKE: Actor = systemActor('intake');
@@ -659,7 +659,7 @@ async function honourLateTick(scope: BusinessScope, submissionId: string): Promi
         eq(events.subjectId, turn.id),
       ),
     );
-  if (!kept.length || kept.some((e) => (e.payload as { noReminders: boolean }).noReminders)) return;
+  if (kept.some((e) => (e.payload as { noReminders: boolean }).noReminders)) return;
   await appendEvent(scope, {
     type: 'enquiry.reminder_choice',
     actor: INTAKE,
@@ -669,7 +669,27 @@ async function honourLateTick(scope: BusinessScope, submissionId: string): Promi
     partyId: turn.partyId,
     channel: 'form',
   });
-  const madeByForm = kept.some((e) => ((e.payload as { offeredTo: string[] }).offeredTo ?? []).length > 0);
+  // An enquiry sent again without the field for an older route has no choice kept: the customer counts as
+  // the form's own if the form made them and this address.
+  const [made] = kept.length
+    ? [null]
+    : await scope.tx
+        .select({ id: partyIdentifiers.id })
+        .from(partyIdentifiers)
+        .innerJoin(
+          parties,
+          and(eq(parties.businessId, partyIdentifiers.businessId), eq(parties.id, partyIdentifiers.partyId)),
+        )
+        .where(
+          and(
+            eq(partyIdentifiers.businessId, scope.businessId),
+            eq(partyIdentifiers.id, turn.partyIdentifierId),
+            eq(partyIdentifiers.source, 'web_form'),
+            eq(parties.createdFrom, 'web_form'),
+          ),
+        );
+  const madeByForm =
+    !!made || kept.some((e) => ((e.payload as { offeredTo: string[] }).offeredTo ?? []).length > 0);
   if (!madeByForm) return;
   await recordFormRefusal(scope, {
     identifierId: turn.partyIdentifierId,

@@ -356,24 +356,29 @@ export async function reminderOptOutOffered(
 /**
  * Whether a web form's enquiry showed this customer the refusal, unticked, at the address a reminder
  * would go to (HAO-1997). A form's address proves no one (ruling 126), so the offer counts only where
- * the form itself made the customer and the address (`offeredTo`), and only once the enquiry itself has
- * been answered by the recipient: we replied to that address after the enquiry and a text message
- * came back from it after that reply. A call, or a message nobody was asked for, proves nothing about
- * who filled the form in. A customer who was already on record is never counted by a form.
+ * the form itself made the customer and the address (`offeredTo`) and the enquiry was routed to this
+ * job (its turn is on the job), and only once the enquiry has really been answered: a reply to that
+ * address recorded after the enquiry (and, where an automated one names what it was prepared through, with the enquiry in view), and then a text or email from the same address after that
+ * reply. Order is the event record's own sequence, never a clock. A call, or a message nobody asked
+ * for, proves nothing about who filled the form in, and a customer already on record is never
+ * counted by a form.
  */
 export async function reminderOfferedOnForm(
   scope: BusinessScope,
   partyId: string,
   to: { identifierId: string | null },
+  jobId: string,
 ): Promise<boolean> {
   if (!to.identifierId) return false;
   const rows = await scope.tx.execute(sql`
     select e.id
       from events e
       join turns f on f.business_id = e.business_id and f.id = e.subject_id
+      join events fr on fr.business_id = f.business_id and fr.subject_id = f.id and fr.type = 'turn.recorded'
      where e.business_id = ${scope.businessId}
        and e.type = 'enquiry.reminder_choice'
        and e.party_id = ${partyId}
+       and f.job_id = ${jobId}
        and (e.payload -> 'noReminders') = 'false'::jsonb
        and (e.payload -> 'offeredTo') @> ${JSON.stringify([to.identifierId])}::jsonb
        and not exists (
@@ -381,28 +386,34 @@ export async function reminderOfferedOnForm(
           where x.business_id = e.business_id and x.subject_id = e.subject_id
             and x.type = 'enquiry.reminder_choice' and (x.payload -> 'noReminders') = 'true'::jsonb)
        and exists (
-         select 1 from turns o
+         select 1
+           from turns o
+           join events orr on orr.business_id = o.business_id and orr.subject_id = o.id and orr.type = 'turn.recorded'
           where o.business_id = f.business_id
             and o.conversation_id = f.conversation_id
             and o.direction = 'outbound'
             and o.party_identifier_id = ${to.identifierId}
-            and o.created_at > f.created_at
+            and (o.job_id = ${jobId} or o.job_id is null)
+            and orr.seq > fr.seq
+            and coalesce((orr.payload ->> 'inboundSequence')::bigint, fr.seq) >= fr.seq
             and exists (
-              select 1 from turns i
+              select 1
+                from turns i
+                join events ir on ir.business_id = i.business_id and ir.subject_id = i.id and ir.type = 'turn.recorded'
                where i.business_id = o.business_id
                  and i.direction = 'inbound'
                  and i.party_identifier_id = ${to.identifierId}
                  and i.channel in ('whatsapp', 'sms', 'email')
-                 and i.created_at > o.created_at))
+                 and (i.job_id = ${jobId} or i.job_id is null)
+                 and ir.seq > orr.seq))
      limit 1`);
   return rows.rows.length > 0;
 }
 
 /**
- * Whether the customer ticked the refusal on the enquiry this job's quote answers. The enquiry is
- * found from the job, not from the message a follow-up clock restarted on: a form sent since the
- * customer's previous job, up to the moment this job began. A tick on any of them counts, later
- * unticked forms never clear it, and a form after the job belongs to the job it starts.
+ * Whether the customer ticked the refusal on the enquiry this job's quote answers: a tick on a form
+ * turn routed to this job, or on one not routed anywhere yet, so an enquiry the desk has not placed
+ * still holds the reminders back. A form routed to another job, and a later unticked form, leave it alone.
  */
 export async function reminderRefusedOnEnquiry(scope: BusinessScope, jobId: string): Promise<boolean> {
   const rows = await scope.tx.execute(sql`
@@ -415,13 +426,7 @@ export async function reminderRefusedOnEnquiry(scope: BusinessScope, jobId: stri
      where j.business_id = ${scope.businessId}
        and j.id = ${jobId}
        and (e.payload -> 'noReminders') = 'true'::jsonb
-       and f.created_at <= j.created_at
-       and f.created_at > coalesce(
-             (select max(p.created_at) from jobs p
-               where p.business_id = j.business_id
-                 and p.customer_party_id = j.customer_party_id
-                 and p.created_at < j.created_at),
-             'epoch'::timestamptz)
+       and (f.job_id = j.id or f.job_id is null)
      limit 1`);
   return rows.rows.length > 0;
 }

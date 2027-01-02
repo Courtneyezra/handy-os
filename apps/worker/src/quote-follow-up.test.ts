@@ -456,6 +456,7 @@ async function quotedCustomer(
   const quotedAt = at(day, options.time ?? '10:00');
   clock = quotedAt.getTime() - 5 * MINUTE;
   const phone = mobile();
+  const formTurns = new Set<string>();
   const sendForm = async (submissionId: string = randomUUID(), noReminders = options.form!.noReminders) => {
     const form = await receiveForm(
       t.db,
@@ -471,6 +472,7 @@ async function quotedCustomer(
     );
     if (form.outcome !== 'recorded' && form.outcome !== 'duplicate')
       throw new Error(`the form was ${form.outcome}`);
+    if (form.turnId) formTurns.add(form.turnId);
     return form;
   };
   if (options.form && !options.form.knownFirst) {
@@ -489,8 +491,9 @@ async function quotedCustomer(
   }
   const arrived = await writesIn(phone, 'Can you fix a dripping tap?', options.name);
   if (options.form?.knownFirst) {
-    await sendForm();
-    if (options.form.lateTick) await sendForm(undefined, true);
+    const submissionId = randomUUID();
+    await sendForm(submissionId);
+    if (options.form.lateTick) await sendForm(submissionId, true);
   }
   for (const more of options.also ?? []) await writesIn(phone, more, options.name);
   clock = quotedAt.getTime();
@@ -498,6 +501,11 @@ async function quotedCustomer(
   const sent = await deliver(quote, options.compose);
   // A running worker takes the delivery's other work (the Feed post and its clocks) at once.
   await queuePass();
+  // The desk routes the enquiry to the job it quoted.
+  await withBusiness(t.db, business, async (scope) => {
+    for (const turnId of formTurns)
+      await attributeTurnToJob(scope, { turnId, jobId: quote.jobId, by: systemActor('test') });
+  });
   const before = providers.messaging.sent.filter((m) => m.to === phone).length;
   return {
     day,
