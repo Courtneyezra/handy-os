@@ -2925,19 +2925,42 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     version: QuoteVersionView,
     declined: readonly string[],
     now: Date,
-    /** The gift and options the customer has picked: the offer judges the work as it would be sold. */
-    picked_: { standing: Standing; giftId?: string; options: readonly ServiceOption[] },
+    /** The gift and options the customer has chosen; absent, the bare lines are judged as they always were. */
+    selection: { standing: Standing; giftId?: string; options: readonly ServiceOption[] },
   ) {
     const chosen = await tierOnPage(scope, version, declined, 'relax');
     if (!chosen) return null;
-    const { version: picked, accepted, charged } = chosen;
-    const gift = await giftFor(scope, picked_.standing, picked, picked_.giftId, accepted, null, now);
-    const options = (
-      await chargeOptions(scope, picked, accepted, charged.lines, optionsToAdd(picked, picked_.options))
-    ).priced;
-    const offered = await instantPageFlexible(scope, jobId, picked, accepted, now, { gift, options });
+    if (!selection.giftId && !selection.options.length) {
+      const { version: picked, accepted, charged } = chosen;
+      const offered = await instantPageFlexible(scope, jobId, picked, accepted, now);
+      if (!offered) return null;
+      const { totalPence, depositPence } = await chargedDue(scope, picked, charged.lines);
+      return { totalPence, depositPence, ...offered };
+    }
+    // The work as it would be sold: one charge, with the gift and options chosen, that the gate, the price shown and
+    // checkout all read.
+    const gift = await giftFor(
+      scope,
+      selection.standing,
+      chosen.version,
+      selection.giftId,
+      chosen.accepted,
+      null,
+      now,
+    );
+    const sold = await chargeChoice(
+      scope,
+      choices,
+      version,
+      { declined: await leftOut(scope, version, declined), tier: 'relax', options: [...selection.options] },
+      { gift },
+    );
+    const offered = await instantPageFlexible(scope, jobId, sold.version, sold.accepted, now, {
+      gift,
+      options: sold.added.priced,
+    });
     if (!offered) return null;
-    const { totalPence, depositPence } = await chargedDue(scope, picked, charged.lines);
+    const { totalPence, depositPence } = await chargedDue(scope, sold.version, sold.charged.lines);
     return { totalPence, depositPence, ...offered };
   }
 

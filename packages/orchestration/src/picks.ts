@@ -611,7 +611,10 @@ export async function instantPageFlexible(
   const keys = accepted ?? version.lines.filter((l) => l.status !== 'declined').map((l) => l.lineKey);
   if (!(await flexibleSaleAllowed(scope, version, keys, chosen))) return null;
   const kept = version.lines.filter((line) => keys.includes(line.lineKey));
-  const minutes = Math.max(await diaryMinutes(scope, onSiteMinutes(kept), kept), 1);
+  // The visit is booked for the work and the gift and options chosen, as `startCheckout` sizes it.
+  const extra =
+    (chosen.gift?.minutes ?? 0) + (chosen.options ?? []).reduce((sum, option) => sum + option.minutes, 0);
+  const minutes = Math.max(await diaryMinutes(scope, onSiteMinutes(kept) + extra, kept), 1);
   const through = await flexibleThrough(scope, jobId, now);
   const { tiers, firstDay, nextWorkingDay } = await instantPageDiary(scope, jobId, version, now);
   const priorityEnds = priorityReachEnds(tiers, firstDay, nextWorkingDay);

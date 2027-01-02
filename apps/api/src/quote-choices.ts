@@ -110,7 +110,7 @@ export interface QuoteChoices {
       tier: FlexTier | null;
       day?: string | null;
       slot?: DiarySlot | null;
-      /** The welcome gift chosen: the lone-visit charge does not apply with one. */
+      /** The welcome gift chosen: a lone Pick a Day date refuses it, and a Let us pick's top-up is costed with its pay. */
       gift?: EconomicsGift | null;
     },
   ): Promise<ChargedChoice>;

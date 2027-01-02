@@ -239,20 +239,23 @@ export function ExpressPage({
   /** What the customer had chosen when the wallet took the payment. */
   const paidFor = useRef<PaidFor | null>(null);
 
+  // The gift card is one arm of an A/B test: in the other, no gift is offered and none is booked.
+  const offer = variation.giftCard === 'shown' ? view.welcomeGift : undefined;
   const declined = declinedKeys(quote, chosenDeclines);
-  // Priority is priced again for the jobs she keeps, as booking that choice would charge it.
+  // The offers are priced again for the jobs she keeps, with the gift and options she has chosen, as booking that
+  // choice would charge them.
+  const pickedGift = offer ? gift : null;
+  const selected = declined.length > 0 || Boolean(pickedGift) || picked.length > 0;
   const kept = useQuery({
-    queryKey: ['picks-kept', declined.join(',')],
-    queryFn: () => client.picks!(declined),
-    enabled: Boolean(picks && declined.length > 0 && client.picks),
+    queryKey: ['picks-kept', declined.join(','), pickedGift ?? '', picked.join(',')],
+    queryFn: () => client.picks!(declined, { gift: pickedGift, options: picked }),
+    enabled: Boolean(picks && selected && client.picks),
     refetchInterval: 30_000,
     retry: false,
   });
   // Ben has kept this job to the guide, or it is not judged yet: no price to book on the page.
   const rangeOnly = Boolean(picks && !picks.instant);
   const guide = picks?.guide ?? null;
-  // The gift card is one arm of an A/B test: in the other, no gift is offered and none is booked.
-  const offer = variation.giftCard === 'shown' ? view.welcomeGift : undefined;
   const dropGift = useCallback(() => {
     onGiftChange(null);
     setProblem(GIFT_GONE);
@@ -266,25 +269,25 @@ export function ExpressPage({
   // Priority tier there, it would show the standard price and book Priority.
   const priorityOffer =
     (tierNamed(quote.dateTiers, 'priority') &&
-      (declined.length > 0 ? kept.data?.instant?.priority : picks?.instant?.priority)) ||
+      (selected ? kept.data?.instant?.priority : picks?.instant?.priority)) ||
     null;
   // Let us pick on Handy's price, the same way: only as the API offers it for the jobs she keeps.
   const flexibleOffer =
     (tierNamed(quote.dateTiers, 'relax') &&
-      (declined.length > 0 ? kept.data?.instant?.flexible : picks?.instant?.flexible)) ||
+      (selected ? kept.data?.instant?.flexible : picks?.instant?.flexible)) ||
     null;
   // Today on Handy's price, the same way, and priced as Priority: only with the Priority tier the
   // page prices it by.
   const todayOffer =
     (tierNamed(quote.dateTiers, 'priority') &&
-      (declined.length > 0 ? kept.data?.instant?.today : picks?.instant?.today)) ||
+      (selected ? kept.data?.instant?.today : picks?.instant?.today)) ||
     null;
   // Read from the offers, so the way advised is one that can be booked. With the ways off the page
   // shows no Recommended way to explain a dearer one, so it picks none.
   const advised =
     view.express?.ways !== 'three_ways'
       ? null
-      : picks && declined.length > 0 && !kept.data
+      : picks && selected && !kept.data
         ? undefined
         : advisedChoice(
             view.wayAdvice,
@@ -306,14 +309,14 @@ export function ExpressPage({
   });
   const { choice, due, tiers } = state;
   const flexibleChosen = Boolean(picks) && choice.kind === 'relax';
-  const flexibleGone = !flexibleOffer && (declined.length === 0 || Boolean(kept.data));
+  const flexibleGone = !flexibleOffer && (!selected || Boolean(kept.data));
   const priorityChosen = choice.kind === 'priority_48h';
-  const priorityGone = Boolean(picks) && !priorityOffer && (declined.length === 0 || Boolean(kept.data));
+  const priorityGone = Boolean(picks) && !priorityOffer && (!selected || Boolean(kept.data));
   const todayChosen = choice.kind === 'today';
   const todayGone =
     Boolean(picks) &&
     !(choice.kind === 'today' && todayOffer?.day === choice.day && todayOffer.slots.includes(choice.slot)) &&
-    (declined.length === 0 || Boolean(kept.data));
+    (!selected || Boolean(kept.data));
   // Only a priced visit has a standard choice to go back to.
   const standardKnown = state.availability !== null;
   const { choose, standard } = state;

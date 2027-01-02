@@ -185,6 +185,8 @@ export async function seedQuoteFixture(
       doorOnly?: boolean;
       /** The tap line alone, the one with a part we supply. */
       tapOnly?: boolean;
+      /** One hour of general fixing alone: the default job at the business's tariff, with no part. */
+      generalFixing?: boolean;
       /** The tap line also needs a part the price list does not hold. */
       partToOrder?: boolean;
     };
@@ -251,9 +253,9 @@ export async function seedQuoteFixture(
           jobId,
           pricedForPartyId: options.handyman,
           lines: [
-            ...CHOICE_LINES.slice(
-              options.choice.doorOnly ? 2 : 0,
-              options.choice.tapOnly ? 1 : undefined,
+            ...(options.choice.generalFixing
+              ? [GENERAL_FIXING_LINE]
+              : CHOICE_LINES.slice(options.choice.doorOnly ? 2 : 0, options.choice.tapOnly ? 1 : undefined)
             ).map((line) =>
               line.lineKey !== 'line_1'
                 ? line
@@ -348,6 +350,16 @@ export async function seedQuoteFixture(
 
 /** A part the price list does not hold, so the quote carries an allowance for it. */
 const PART_TO_ORDER = { name: 'Basin waste for an old basin', quantity: 1, unitCostPence: 1500 };
+
+const GENERAL_FIXING_LINE = {
+  lineKey: 'line_1',
+  description: 'Fix a loose cupboard door',
+  category: 'general_fixing' as const,
+  minutes: 60,
+  materials: [],
+  confidence: 0.9,
+  assumptions: [],
+};
 
 /** The choice fixture's lines: the tap, the shelves and the back door, as the quote agent drafts them. */
 const CHOICE_LINES = [

@@ -631,7 +631,7 @@ function picksDoor(
           options.noneFits === 'trade'
             ? ['plumbing']
             : options.drafted
-              ? [...SKILLS, 'door_fitting']
+              ? [...SKILLS, 'door_fitting', ...(options.oneHour ? ['general_fixing'] : [])]
               : SKILLS,
         base:
           member.far || options.noneFits === 'area'
@@ -733,7 +733,7 @@ function picksDoor(
             choice: {
               explanation: 'Three small jobs in one visit.',
               now: NOW,
-              ...(options.oneHour ? { tapOnly: true } : {}),
+              ...(options.oneHour ? { generalFixing: true } : {}),
             },
           }
         : {}),
@@ -3448,8 +3448,17 @@ describe('a paid instant job keeps its day', () => {
       expect((await picksPage(job)).booked).toMatchObject({ day: null, slot: null, doneBy: DONE_BY });
     }, 300_000);
 
-    // Intent: HAO-1908 Part 4 cases 1 and 2 on the default one-hour general-fixing job at the business's tariff, with a
-    // Priority date available: the charge on takes Let us pick from the offer (the page; the desk gate is asserted in quote-choice.test.ts) and leaves Pick a Day
+    // Intent: off-path parity (HAO-2213): an ordinary /picks refresh, with no gift or options named, answers as it
+    // always did once a checkout has recorded an option and been abandoned.
+    it('answers a plain picks read after an abandoned checkout recorded an option', async () => {
+      const job = await herJob({ drafted: true });
+      expect((await job.book({ ...FLEXIBLE, options: ['alarm_check'] })).status).toBe(200);
+      expect((await job.publicPost(job.quotePath('cancel'))).status).toBe(200);
+      expect((await job.app.request(`${API}${job.quotePath('picks')}`)).status).toBe(200);
+    }, 300_000);
+
+    // Intent: HAO-1908 Part 4 cases 1 and 2 on the default one-hour general-fixing job (no part, the business's tariff,
+    // nobody holds it): the charge on takes Let us pick from the page, /picks and the desk's gate and leaves Pick a Day
     // and Priority; the charge off offers it as on main.
     it('withdraws Let us pick on the default one-hour job and keeps Pick a Day and Priority', async () => {
       const job = await herJob({ drafted: true, oneHour: true });
@@ -3462,17 +3471,30 @@ describe('a paid instant job keeps its day', () => {
           });
           await writeSetting(scope, { key: 'routing.lone_visit_charge', value: on, by: BY });
         });
-      const tiersOf = async () =>
-        QuotePageView.parse(
+      const read = async () => {
+        const tiers = QuotePageView.parse(
           await (await job.app.request(`${API}${job.quotePath('view')}`)).json(),
         ).quote!.dateTiers.map((tier) => tier.tier);
+        const instant = (await picksPage(job)).instant!;
+        const desk = await scoped(async (scope) => {
+          const version = (await loadQuoteForJob(scope, job.jobId))!.current!;
+          return flexibleSaleAllowed(
+            scope,
+            version,
+            version.lines.map((line) => line.lineKey),
+          );
+        });
+        return { tiers, flexible: instant.flexible !== null, priority: instant.priority !== null, desk };
+      };
       try {
         await setCharge(false);
-        expect(await tiersOf()).toEqual(expect.arrayContaining(['priority', 'pick_a_day', 'relax']));
+        const main = await read();
+        expect(main).toMatchObject({ flexible: true, priority: true, desk: true });
+        expect(main.tiers).toEqual(expect.arrayContaining(['priority', 'pick_a_day', 'relax']));
         await setCharge(true);
-        const on = await tiersOf();
-        expect(on).toEqual(expect.arrayContaining(['priority', 'pick_a_day']));
-        expect(on).not.toContain('relax');
+        const on = await read();
+        expect(on).toMatchObject({ flexible: false, priority: true, desk: false });
+        expect(on.tiers).toEqual(main.tiers.filter((tier) => tier !== 'relax'));
       } finally {
         await setCharge(false);
       }
@@ -3550,6 +3572,23 @@ describe('a paid instant job keeps its day', () => {
           await setLoneVisitSetting(scope, 'routing.lone_visit_floor_pence', 7_500, BY);
         });
       }
+    }, 300_000);
+
+    // Intent: the offer shown for a chosen option is the price the customer is asked to pay for it (HAO-2213).
+    it('shows the price of a chosen option on the picks page that the exact price gives', async () => {
+      const job = await herJob({ drafted: true });
+      const flexible = async (query: string) =>
+        QuotePicksView.parse(await (await job.app.request(`${API}${job.quotePath('picks')}${query}`)).json())
+          .instant!.flexible!;
+      const bare = await flexible('');
+      const chosen = await flexible('?options=alarm_check');
+      const priced = QuoteChoicePrice.parse(
+        await (
+          await job.publicPost(job.quotePath('price'), { tier: 'relax', options: ['alarm_check'] })
+        ).json(),
+      );
+      expect(chosen.totalPence).toBeGreaterThan(bare.totalPence);
+      expect(chosen.totalPence).toBe(priced.totalPence);
     }, 300_000);
 
     // Intent: the operator puts a paid visit on a chosen day for a named handyman, as already
