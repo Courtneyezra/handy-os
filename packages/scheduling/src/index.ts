@@ -74,6 +74,7 @@ export {
   type ImportedBookingResult,
   type RewalkResult,
   type WorkOnClosingDay,
+  visitFinish,
 } from './bookings';
 export {
   extraVisitsOfJob,

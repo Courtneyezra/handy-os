@@ -136,8 +136,10 @@ import { handBackBarEnds, packedOrder, packerSettings, pricedForOf } from './all
 import { packedPlaceOrder, packerFits, resolverAccepts, toldWindowOf } from './day';
 import { eligibleHandymen, placeAccepts, placesFor, type PicksHandyman } from './places';
 import {
+  leadHalfOn,
   leadSlotFor,
   secondVisitFor,
+  twoVisitsSold,
   teamDiaryDates,
   teamPlansFor,
   twoVisitDiaryDates,
@@ -473,7 +475,7 @@ export async function picksDiary(
     }
   }
   if (team)
-    for (const { day, slots } of await sharedDiaryDates(scope, jobId, minutes, now, evenings)) {
+    for (const { day, slots } of await sharedDiaryDates(scope, jobId, minutes, now, evenings, !anyDay)) {
       const held = byDay.get(day) ?? new Set<DiarySlot>();
       for (const slot of slots) held.add(slot);
       byDay.set(day, held);
@@ -489,7 +491,7 @@ export async function picksDiary(
 
 /**
  * The dates two handymen can share a job no single one can do: a team day's, then, where no team day is
- * open anywhere in the customer's window, two visits'. Empty while both are off (`allocation.team_days`,
+ * open to the customer anywhere in her window, two visits'. Empty while both are off (`allocation.team_days`,
  * `allocation.two_visits`).
  */
 export async function sharedDiaryDates(
@@ -498,11 +500,13 @@ export async function sharedDiaryDates(
   minutes: number,
   now: Date,
   evenings = false,
+  /** Two visits too: not for an emergency's any-day booking. */
+  twoVisits = true,
 ): Promise<Array<{ day: string; slots: DiarySlot[] }>> {
   const byDay = new Map<string, Set<DiarySlot>>();
   const dates = [
     ...(await teamDiaryDates(scope, jobId, minutes, now, evenings)),
-    ...(await twoVisitDiaryDates(scope, jobId, minutes, now, evenings)),
+    ...(twoVisits ? await twoVisitDiaryDates(scope, jobId, minutes, now, evenings) : []),
   ];
   for (const { day, slots } of dates) {
     const held = byDay.get(day) ?? new Set<DiarySlot>();
@@ -855,7 +859,7 @@ export async function holdClaimDay(
   // Team days, switched off or never set, never reach this: the locks below are then the single handyman's own.
   const shared = team && only === undefined;
   const teams = shared ? await teamPlansFor(scope, jobId, now) : null;
-  const visits = shared && twoVisits ? await twoVisitPlansFor(scope, jobId, now) : null;
+  const visits = shared && twoVisits ? await twoVisitPlansFor(scope, jobId, now, claim.minutes) : null;
   if (teams || visits) {
     // A team day or two visits are weighed before any lock so every diary this may write, a lead's and a
     // partner's too, is locked once in the one sorted order and two bookings cannot wait on each other.
@@ -932,7 +936,7 @@ export async function holdClaimDay(
  * them able to do the job in the customer's time frame: the lead's diary holds the job, for the lead's own
  * lines, on a day the lead has nothing else, and the partner's part is put in theirs on the same day, both
  * or neither. With `twoVisits` (`allocation.two_visits`, tried only when no team day held) the partner's
- * part is instead their first free half after the lead's work has dried, within a week. Every diary of the plans is already locked by the caller. Null, with nothing changed, when
+ * part is instead a half of their own on another day within a week, the drying wait kept (`secondVisitFor`). Every diary of the plans is already locked by the caller. Null, with nothing changed, when
  * no pair has the day.
  */
 async function holdTeamDay(
@@ -947,24 +951,21 @@ async function holdTeamDay(
   twoVisits = false,
 ) {
   const { jobId, day } = claim;
+  const window = twoVisits ? await windowFor(scope, jobId, now) : null;
   for (const plan of plans) {
-    const slot = leadSlotFor(claim.slot, plan.leadDiaryMinutes);
+    // Two visits hold the lead's part of the day the lead really has open, as the picker offered it.
+    const slot = twoVisits
+      ? await leadHalfOn(scope, plan, day, claim.slot, now, ownBookingId)
+      : leadSlotFor(claim.slot, plan.leadDiaryMinutes);
+    if (!slot) continue;
     const bar = await barredUntil(scope, plan.leadPartyId, now);
     if (bar && bar > bookedStart(day, slot)) continue;
     if (
       !(await leadDayEmpty(scope, { leadPartyId: plan.leadPartyId, day, ignoreBookingId: ownBookingId }, now))
     )
       continue;
-    const visit = twoVisits
-      ? await secondVisitFor(
-          scope,
-          jobId,
-          plan,
-          { day, slot },
-          now,
-          await windowFor(scope, jobId, now),
-          ownBookingId,
-        )
+    const visit = window
+      ? await secondVisitFor(scope, jobId, plan, { day, slot, sold: claim.slot }, now, window, ownBookingId)
       : null;
     if (twoVisits && !visit) continue;
     try {
@@ -1178,7 +1179,7 @@ async function holdPaidDay(
       undefined,
       packer,
       true,
-      !flexThrough,
+      twoVisitsSold({ tier: claim.soldTier, priorityThrough, flexThrough }),
     ))
   )
     return recordClaimHold(scope, claim, by, now);
@@ -1389,7 +1390,11 @@ export async function startInstantBooking(
       undefined,
       input.packer,
       true,
-      true,
+      twoVisitsSold({
+        tier: input.tier,
+        priorityThrough: input.priorityThrough,
+        anyDay: input.anyDay,
+      }),
     ))
   )
     place = null;

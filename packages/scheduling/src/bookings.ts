@@ -59,6 +59,26 @@ export function bookedStart(day: string, slot: SlotType, window?: DayWindow): Da
       : `${String(Math.floor(start / 60)).padStart(2, '0')}:${String(start % 60).padStart(2, '0')}`;
   return ukInstant(day, time);
 }
+/**
+ * When a visit of `minutes` that begins in `slot` on `day` finishes, working through the day's own
+ * periods: the lunch gap between morning and afternoon is not worked, so five hours from 09:00 end at
+ * 15:00, not 14:00. A visit longer than the day's remaining periods ends where they do.
+ */
+export function visitFinish(day: string, slot: SlotType, minutes: number): Date {
+  const halves = dayHalves(undefined);
+  const periods = (slot === 'pm' ? [halves.pm] : [halves.am, halves.pm]).filter((p) => p !== null);
+  let left = minutes;
+  let end = minuteOfDay(SLOT_TIMES[slot].start);
+  for (const period of periods) {
+    const take = Math.min(left, period.end - period.start);
+    end = period.start + take;
+    left -= take;
+    if (left <= 0) break;
+  }
+  const time = `${String(Math.floor(end / 60)).padStart(2, '0')}:${String(end % 60).padStart(2, '0')}`;
+  return ukInstant(day, time);
+}
+
 /** How long a place is kept for a customer who has pressed pay. */
 export const SLOT_HOLD_MINUTES = 20;
 

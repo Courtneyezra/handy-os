@@ -167,11 +167,14 @@ freeing his held day and withdrawing his price (`lapseOffer`).
   and ranked by the fullest day already, then the nearest, then the earlier. Drying sets the order and the gap
   (`DRYING_HOURS`, @handy-os/contracts: skim 72, patch, tile and adhesive 24, concrete 48): the lead's lines
   first when they need drying, else the partner's when theirs do, and the later visit starts no sooner than
-  the drying hours after the earlier visit's scheduled finish. With nothing to dry, either goes first. The
-  offered part of the day is the one the hold gives the lead. Proved by `two-visits.test.ts`. Not built, and
+  the drying hours after the earlier visit's finish as the diary places it (`visitFinish`, past the lunch
+  gap). With nothing to dry, either goes first. The lead takes the half of the day it really has open for
+  the part sold (`leadHalfFor`), the same in the picker, the quote and the hold, and both visits are checked
+  against her window, a done-by date as a hard end, and the tenant's days. Sold on Pick a Day and given days
+  only (`twoVisitsSold`), never Priority, Let us pick or an emergency's any-day booking. Proved by `two-visits.test.ts`. Not built, and
   why the operator's settings table refuses `when_no_team_day`: the partner's pay, notice and hand-back
-  (HAO-2203), and the customer's page and notices do not yet name the second visit (HAO-2215). The packing
-  rank is fill-first over the partner's diary, not the route-band packer.
+  (HAO-2203), and the customer's page and notices do not yet name the second visit (HAO-2215). The partner's half
+  is ranked by the day packer's order (`packedPlaceOrder`) while it is on, and fullest diary first while it is off.
 - **A dropped claim** (one claimed from the Feed, or booked straight and given back after his time)
   goes back up urgent; inside 48 hours his penalty is, with the packer on, `allocation.late_handback`: last in line for 7 days and still bookable, or barred from claiming for a week. With `allocation.strategy` = as_built it is always the week's bar (`dropClaim`). The free time is `picks.hand_back_minutes`, also given to a sick-day replacement.
   `dropped-claim`. A job given back after he tapped on my way or arrived stays in progress without

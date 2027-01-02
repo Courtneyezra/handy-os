@@ -153,7 +153,11 @@ export async function suggestTeamTierDays(
   deps: QuoteDayDeps,
 ) {
   const teams = (await teamPlansFor(scope, input.jobId, now)) ?? [];
-  const visits = (await twoVisitPlansFor(scope, input.jobId, now)) ?? [];
+  // Two visits are sold on Pick a Day alone.
+  const visits =
+    input.tier === 'pick_a_day'
+      ? ((await twoVisitPlansFor(scope, input.jobId, now, input.minutes)) ?? [])
+      : [];
   if (!teams.length && !visits.length) return null;
   type Day = Awaited<ReturnType<typeof suggestTierDays>>[number] & { handyman?: string };
   const out = new Map<string, Day>();
@@ -178,7 +182,7 @@ export async function suggestTeamTierDays(
               scope,
               input.jobId,
               plan,
-              { day: day.date, slot: leadSlotFor(leadSlot, plan.leadDiaryMinutes) },
+              { day: day.date, slot: leadSlotFor(leadSlot, plan.leadDiaryMinutes), sold: leadSlot },
               now,
               window!,
             ))
