@@ -282,14 +282,14 @@ test('customer and handyman: quote, deposit, visit, extra work, photos, receipt,
   await page.getByRole('button', { name: 'Get the price' }).tap();
   // After the recording the drawn HandyCam screens take over from Found Work's steps.
   await expect(page).toHaveURL(`/jobs/${fixture.quote.jobId}/handycam`);
-  await expect(page.getByText('Handy is reading it.', { exact: true })).toBeVisible();
+  await expect(page.getByText('Handy is reading it. Carry on.', { exact: true })).toBeVisible();
   await shot(page, info, '06d-handycam-reading');
   const door = () => request.post('/__e2e/extra/price').then((response) => response.json());
   expect(await door()).toEqual({ standings: ['asking'] });
   await page.getByLabel('Which wall is the shelf to go on?').fill('The one by the door');
   await shot(page, info, '06e-handycam-asking');
   await page.getByRole('button', { name: 'Get the price' }).tap();
-  await expect(page.getByText('Handy is reading it.', { exact: true })).toBeVisible();
+  await expect(page.getByText('Handy is reading it. Carry on.', { exact: true })).toBeVisible();
   expect(await door()).toEqual({ standings: ['checking'] });
   await expect(page.getByText('Is this right?', { exact: true })).toBeVisible();
   await shot(page, info, '06f-handycam-read');
