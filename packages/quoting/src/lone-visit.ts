@@ -12,7 +12,11 @@ import { schema, writeSetting, type BusinessScope } from '@handy-os/db';
 import { isCommercialPricing, type FlexDays, type LoneVisit } from './flex-options';
 import { workPayOfVersion, type giftPayOf } from './pay';
 import type { QuoteLineView, QuoteVersionView } from './quotes';
-import { SERVICE_OPTION_CATEGORY, type PricedServiceOption } from './service-options';
+import {
+  SERVICE_OPTION_CATEGORY,
+  serviceOptionVatRateBps,
+  type PricedServiceOption,
+} from './service-options';
 
 export const LONE_VISIT_SETTING_KEYS = {
   charge: 'routing.lone_visit_charge',
@@ -153,6 +157,7 @@ export async function letUsPickCost(
           category: SERVICE_OPTION_CATEGORY,
           minutes: option.minutes,
           allowanceMinutes: 0,
+          vatRateBps: serviceOptionVatRateBps(kept),
           labourPence: option.pricePence,
           materials: [],
           status: 'accepted' as const,

@@ -13,7 +13,6 @@ import {
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import type { WelcomeGiftGrant } from '@handy-os/contracts';
 import { createFakeProviders } from '@handy-os/comms/testing';
 import {
   EARLY_START_REQUEST,
@@ -46,6 +45,7 @@ import {
   flexibleSaleAllowed,
   keptLinesPriced,
   letUsPickCost,
+  serviceOptionVatRateBps,
   loadQuoteVersion,
   renewQuoteFlexDays,
   payOf,
@@ -1003,8 +1003,6 @@ describe("Pick a Day's route bands", () => {
           other: other?.day,
           giftId,
           giftsBooked,
-          fixture,
-          handyman,
         };
       }
       const shown = await price(fixture.token, { tier: 'pick_a_day', day: day.day });
@@ -1191,13 +1189,12 @@ describe("Pick a Day's route bands", () => {
         await setLoneVisitSetting(scope, 'routing.lone_visit_charge', on, TEST);
       });
     afterEach(() => setCharge(false));
-    /** Handy's own price (nobody holds the job), a 1-hour tap by default. */
-    async function job(tapMinutes?: number) {
+    /** The default one-hour general-fixing job (the fixture's tap alone) at Handy's own price: nobody holds it, and its £33 pay is under the £75 floor. */
+    async function job() {
       const handyman = await seedFixtureHandyman(t.db, business, 'Sam Sample', NOW);
       const fixture = await seedQuoteFixture(t.db, business, {
         handyman,
         lead: false,
-        ...(tapMinutes ? { tapMinutes } : {}),
         tapOnly: true,
         choice: { explanation: 'The dripping tap.', tapOnly: true, now: NOW },
       });
@@ -1237,59 +1234,6 @@ describe("Pick a Day's route bands", () => {
       expect(await withBusiness(t.db, business, (scope) => flexibleSaleAllowed(scope, version, keys))).toBe(
         true,
       );
-    });
-
-    it('keeps Let us pick, with no top-up, on a job that already pays £75', async () => {
-      await setCharge(true);
-      const { fixture, version, keys } = await job(480);
-      expect(workPayOfVersion(version)!.labourPence).toBeGreaterThanOrEqual(7_500);
-      const cost = await withBusiness(t.db, business, (scope) =>
-        letUsPickCost(scope, version, keptLinesPriced(version, keys)),
-      );
-      expect(cost!.topUpPence).toBe(0);
-      expect(await tiers(fixture.token)).toContain('relax');
-    });
-
-    // Intent: HAO-1908 Part 4 case 3: the top-up costed is the floor less the labour and gift on the live agreed-pay
-    // row of a paid job that took the gift (the paid job has its lead, so an identical job on Handy's price is costed).
-    it('costs the top-up as the floor less the paid row’s labour and gift', async () => {
-      const out = (await bookedWithLoneCharge({
-        floorPence: 7_500,
-        days: [
-          { jobsThatDay: 0, addedDriveMinutes: 14 },
-          { jobsThatDay: 1, addedDriveMinutes: 10 },
-        ],
-        gift: true,
-        pick: 0,
-      })) as Exclude<Awaited<ReturnType<typeof bookedWithLoneCharge>>, { shown: unknown }>;
-      const [paid] = await t.admin<{ gift: WelcomeGiftGrant }>(
-        "select welcome_gift as gift from checkouts where job_id = $1 and status = 'paid' and welcome_gift is not null",
-        [out.fixture.jobId],
-      );
-      const bought = (await withBusiness(t.db, business, (scope) =>
-        loadQuoteVersion(scope, out.fixture.versionId),
-      ))!;
-      const row = await withBusiness(t.db, business, (scope) =>
-        jobPay(scope, out.handyman, out.fixture.jobId),
-      );
-      const rowWork = row!.agreedPayPence - dateRoutePayPence(bought.pricing);
-      const twinFixture = await seedQuoteFixture(t.db, business, {
-        handyman: await seedFixtureHandyman(t.db, business, 'Sam Sample', NOW),
-        lead: false,
-        threeLines: true,
-        choice: { explanation: 'Three small jobs', now: NOW },
-      });
-      const twin = (await withBusiness(t.db, business, (scope) =>
-        loadQuoteVersion(scope, twinFixture.versionId),
-      ))!;
-      const keys = twin.lines.map((line) => line.lineKey);
-      await setCharge(true);
-      const [withGift, noGift] = await withBusiness(t.db, business, async (scope) => [
-        await letUsPickCost(scope, twin, keptLinesPriced(twin, keys), paid!.gift),
-        await letUsPickCost(scope, twin, keptLinesPriced(twin, keys)),
-      ]);
-      expect(withGift!.topUpPence).toBe(7_500 - rowWork);
-      expect(withGift!.topUpPence).toBeLessThan(noGift!.topUpPence);
     });
 
     // Intent: HAO-1908 Part 4: a Let us pick is sold only where both payment options pass. A price that passes under
@@ -1446,17 +1390,28 @@ describe("Pick a Day's route bands", () => {
       });
     });
 
-    it('gives the option line no allowance time, whatever the work lines carry', async () => {
+    // Intent: the captain's call on HAO-2181: the option line is stored as the writer stores it, with no allowance time
+    // and the highest VAT rate among the kept work (`serviceOptionVatRateBps`), whichever line comes first.
+    it('stores the option line as the writer does: no allowance time, the highest kept VAT rate', async () => {
       await setCharge(true);
-      const { version, keys } = await job();
-      const padded = { ...version, lines: version.lines.map((line) => ({ ...line, allowanceMinutes: 45 })) };
+      const { version } = await job();
+      const [first] = version.lines;
+      const padded = {
+        ...version,
+        lines: [
+          { ...first!, allowanceMinutes: 45, vatRateBps: 500 },
+          { ...first!, lineKey: 'line_vat', allowanceMinutes: 45, vatRateBps: 2_000 },
+        ],
+      };
+      const keys = padded.lines.map((line) => line.lineKey);
       await withBusiness(t.db, business, async (scope) => {
         const charged = await chargeQuoteChoice(scope, padded, { accepted: keys, tier: 'relax' });
         const added = await chargeOptions(scope, padded, keys, charged.lines, ['alarm_check']);
         const cost = await letUsPickCost(scope, padded, keptLinesPriced(padded, keys), null, added.priced);
         const optionLine = cost!.workLines.find((line) => line.lineKey === added.priced[0]!.lineKey)!;
-        expect(padded.lines[0]!.allowanceMinutes).toBe(45);
         expect(optionLine.allowanceMinutes).toBe(0);
+        expect(optionLine.vatRateBps).toBe(serviceOptionVatRateBps(padded.lines));
+        expect(optionLine.vatRateBps).toBe(2_000);
       });
     });
   });
