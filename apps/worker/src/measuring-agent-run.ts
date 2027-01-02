@@ -26,6 +26,9 @@ export function nextAgentRun(now: Date): { runOn: string; at: Date } {
 export const GROWTH_WEEKLY_DEDUPE = (runOn: string) => `growth.weekly:${runOn}`;
 export const SEARCH_CONSOLE_DEDUPE = (runOn: string) => `growth.search_console:${runOn}`;
 export const MAPS_RANK_DEDUPE = (runOn: string) => `growth.maps_rank:${runOn}`;
+/** The month's rival-ad scan starts this long after the week's Maps read, which it takes its rivals from. */
+const AD_SCAN_DELAY_MS = 60 * 60_000;
+export const AD_SCAN_DEDUPE = (runOn: string) => `growth.ad_scan:${runOn.slice(0, 7)}`;
 export const PAGE_INDEXING_DEDUPE = (runOn: string) => `growth.page_indexing:${runOn}`;
 export const MEASURING_AGENT_DEDUPE = (runOn: string) => `measuring_agent.weekly:${runOn}`;
 
@@ -64,6 +67,18 @@ export async function scheduleMeasuringAgent(db: Database, business: { businessI
       },
       now,
     );
+    // Once a month, on the first Monday, as its own job so a slow provider never holds the week's reads.
+    if (Number(runOn.slice(8, 10)) <= 7)
+      await enqueueJob(
+        scope,
+        {
+          type: 'growth.ad_scan',
+          payload: { runOn },
+          dedupeKey: AD_SCAN_DEDUPE(runOn),
+          runAt: new Date(Math.max(now.getTime(), at.getTime() - SEARCH_CONSOLE_LEAD_MS) + AD_SCAN_DELAY_MS),
+        },
+        now,
+      );
     // A quarter of an hour after the read, as its own job: the read it reports on is on the record first.
     await enqueueJob(
       scope,

@@ -22,7 +22,7 @@ import { pageBodyLinks, pageTargetProblem } from './page-path';
 import { PageIndexingNews } from './page-indexing';
 import { HANDYMAN_SKILLS } from './vocabulary';
 
-export const GROWTH_DRAFT_KINDS = ['page', 'offer'] as const;
+export const GROWTH_DRAFT_KINDS = ['page', 'offer', 'campaign'] as const;
 export type GrowthDraftKind = (typeof GROWTH_DRAFT_KINDS)[number];
 
 /** `changed` is a draft the founder edited and then approved; it is recorded as edited. */
@@ -90,9 +90,75 @@ export type OfferDraftFields = z.infer<typeof OfferDraftFields>;
 export const OfferDraftViewFields = OfferDraftFields.omit({ snow: true });
 export type OfferDraftViewFields = z.infer<typeof OfferDraftViewFields>;
 
+/** What a month's campaign brief may be built on: a trade's paid jobs, a trade's room in the diary, or the live offer. */
+export const CAMPAIGN_ANGLE_SOURCES = ['paid_jobs_by_trade', 'diary_room', 'live_offer'] as const;
+export type CampaignAngleSource = (typeof CAMPAIGN_ANGLE_SOURCES)[number];
+/** A brief has this many angles, each of its own source and trade. */
+export const CAMPAIGN_ANGLES = 3;
+
+/**
+ * The photos of Handy's own website a brief may use, by file in the website's landing images: work Handy's
+ * handymen did for the website, never a customer's. The brief names a file, so a customer's photo cannot enter it.
+ */
+export const CAMPAIGN_PHOTOS: Readonly<Record<string, string>> = {
+  'job-shelf.webp': 'a shelf put up',
+  'job-blinds.webp': 'blinds fitted',
+  'job-kitchen.webp': 'a kitchen repair',
+  'work-sander.webp': 'a floor being sanded',
+  'pain-gutter-broken.webp': 'a broken gutter',
+  'pain-mould.webp': 'mould on a wall',
+};
+/** The photo each trade's angle is shown with; the rest, and the live offer, use the first. */
+export const CAMPAIGN_TRADE_PHOTO: Readonly<Record<string, string>> = {
+  shelving: 'job-shelf.webp',
+  curtain_blinds: 'job-blinds.webp',
+  kitchen_fitting: 'job-kitchen.webp',
+  flooring: 'work-sander.webp',
+  guttering: 'pain-gutter-broken.webp',
+  silicone_sealant: 'pain-mould.webp',
+};
+export const campaignPhotoFor = (trade: string | null): string =>
+  (trade && CAMPAIGN_TRADE_PHOTO[trade]) || 'job-shelf.webp';
+
+/** One angle of a campaign brief: what it rests on, its headline and its two lines of ad words, and a photo. */
+export const CampaignAngle = z.strictObject({
+  source: z.enum(CAMPAIGN_ANGLE_SOURCES),
+  /** The trade the angle is for; null on the live-offer angle, which names none. */
+  trade: words(40).nullable(),
+  headline: words(40),
+  lines: z.tuple([words(90), words(90)]),
+  /** A file of `CAMPAIGN_PHOTOS`; the check refuses any other. */
+  photo: words(80),
+});
+export type CampaignAngle = z.infer<typeof CampaignAngle>;
+
+/** A monthly campaign brief for the founder: three angles. It drafts; a campaign goes live only by the founder's hand. */
+export const CampaignDraftFields = z
+  .strictObject({
+    month: z.string().regex(/^\d{4}-(?:0[1-9]|1[0-2])$/),
+    angles: z.array(CampaignAngle).length(CAMPAIGN_ANGLES),
+  })
+  .superRefine((fields, ctx) => {
+    const seen = new Set<string>();
+    for (const [i, angle] of fields.angles.entries()) {
+      if ((angle.source === 'live_offer') !== (angle.trade === null))
+        ctx.addIssue({
+          code: 'custom',
+          path: ['angles', i, 'trade'],
+          message: 'the live-offer angle names no trade and every other angle names one',
+        });
+      const key = `${angle.source}\u0000${angle.trade}`;
+      if (seen.has(key))
+        ctx.addIssue({ code: 'custom', path: ['angles', i], message: 'two angles rest on the same figure' });
+      seen.add(key);
+    }
+  });
+export type CampaignDraftFields = z.infer<typeof CampaignDraftFields>;
+
 export const GrowthDraftInput = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('page'), fields: PageDraftFields }),
   z.strictObject({ kind: z.literal('offer'), fields: OfferDraftFields }),
+  z.strictObject({ kind: z.literal('campaign'), fields: CampaignDraftFields }),
 ]);
 export type GrowthDraftInput = z.infer<typeof GrowthDraftInput>;
 
@@ -106,11 +172,17 @@ export const GROWTH_FIGURE_SOURCES = [
   'paid_jobs_by_offer',
   'search_console',
   'diary_room',
+  'paid_jobs_by_trade',
+  'live_offer',
 ] as const;
 export type GrowthFigureSource = (typeof GROWTH_FIGURE_SOURCES)[number];
 
 /** The sources whose figure counts searches or diary room, not jobs. */
-export const GROWTH_UNJOBBED_SOURCES: readonly GrowthFigureSource[] = ['search_console', 'diary_room'];
+export const GROWTH_UNJOBBED_SOURCES: readonly GrowthFigureSource[] = [
+  'search_console',
+  'diary_room',
+  'live_offer',
+];
 
 /** One figure that chose the draft, with the jobs behind it. Words here are for the founder alone. */
 export const GrowthFigure = z
@@ -162,6 +234,9 @@ export const GROWTH_CHECKS = [
   'thin_content',
   'shape',
   'repeats_rejected',
+  'invented_review',
+  'customer_photo',
+  'price_without_offer',
 ] as const;
 export type GrowthCheck = (typeof GROWTH_CHECKS)[number];
 
@@ -447,9 +522,12 @@ const TYPED_FIGURE = new RegExp(
   `[£$€%\\d]|\\b${NUMBER_WORD}[- ](?:[a-z]+[- ]){0,2}?(?:years?|months?|weeks?|days?|hours?|minutes?|pounds?)\\b|` +
     `\\b(?:half|quarter|a\\s+third)\\s+(?:price|off|on|the\\s+(?:price|labour|cost))\\b|` +
     `\\b(?:save|saving|savings)\\s+(?:a\\s+)?(?:${NUMBER_WORD}|third)\\b|\\b${NUMBER_WORD}\\s+(?:off|discount)\\b|` +
-    String.raw`\b(?:buy\s+one\W+get\s+one|bogof|two\s+for\s+one)\b|\b(?:lifetime|life-?long)\s+guarantee\b|\b(?:per\s*cent|percent|hourly|hour(?:ly)?\s+rate|per\s+hour|an\s+hour|p\/h|day\s+rate|daily\s+rate|per\s+day|half[- ]day\s+rate|pounds?|quid|pence)\b`,
+    String.raw`\b(?:buy\s+one\W+get\s+one|bogof|two\s+for\s+one)\b|\b(?:lifetime|life-?long)\s+guarantee\b|\b(?:per\s*cent|percent|hourly|hour(?:ly)?\s+rate|per\s+hour|an\s+hour|p\/h|day\s+rate|daily\s+rate|per\s+day|by\s+the\s+(?:hour|day)|half[- ]day\s+rate|pounds?|quid|pence)\b`,
   'i',
 );
+/** A review, a rating, a count of customers or a claim of being the best: none may be made up, and Handy's ads quote none. */
+const INVENTED_PROOF =
+  /\b(?:stars?|star[- ]rated|five[- ]stars?|reviews?|reviewed|rated|ratings?|testimonials?|trustpilot|checkatrade|(?:top|best|highest)[- ]rated|award[- ]winning|voted|trusted\s+by|(?:hundreds|thousands|dozens)\s+of|(?:happy|satisfied|delighted)\s+customers|customers\s+(?:love|say|rave)|number\s+one|no\.?\s*1|best\s+in)\b/i;
 const AI_WORD = /\b(?:ai|a\.i\.|artificial\s+intelligence|chat\s*bots?|bots?|models?|algorithms?)\b|gpt/i;
 const GAS_WORK = /\b(?:gas|lpg|propane|boilers?|gas\s+safe|combi|flues?)\b/i;
 const MULTI_TRADE =
@@ -514,12 +592,12 @@ function problemsInWords(
   if (/[{}]/.test(bare))
     found.push({
       check: 'unknown_token',
-      message: `${field} has a placeholder the code does not fill; the only ones are ${only}`,
+      message: `${field} has a placeholder the code does not fill${only ? `; the only ones are ${only}` : ''}`,
     });
   if (TYPED_FIGURE.test(bare))
     found.push({
       check: 'typed_figure',
-      message: `${field} types a figure or a rate; a figure enters only as ${only}`,
+      message: `${field} types a figure or a rate; ${only ? `a figure enters only as ${only}` : 'an ad carries none'}`,
     });
   if (AI_WORD.test(bare))
     found.push({ check: 'ai_word', message: `${field} names AI or a machine as the writer` });
@@ -692,6 +770,12 @@ const uncoveredTrade = (text: string, coverage: GrowthCoverage) =>
 
 /** Every word the draft would show a customer, with the field it is in. */
 export function growthDraftWords(draft: GrowthDraftInput): { field: string; text: string }[] {
+  if (draft.kind === 'campaign')
+    return draft.fields.angles.flatMap((angle, i) => [
+      { field: `angle ${i + 1} headline`, text: angle.headline },
+      { field: `angle ${i + 1} line 1`, text: angle.lines[0] },
+      { field: `angle ${i + 1} line 2`, text: angle.lines[1] },
+    ]);
   if (draft.kind === 'offer') {
     const f = draft.fields;
     return [
@@ -718,6 +802,63 @@ export function growthDraftWords(draft: GrowthDraftInput): { field: string; text
 }
 
 /**
+ * The checks a campaign brief meets on every save and edit. Its words are ad words: no typed figure or rate,
+ * no review or count of customers, no AI, no gas work, no place or trade the business does not cover, and a
+ * price only as `{minimum}` on the live-offer angle, which the code fills from the offer's own gift. Its
+ * photos are Handy's own website's, never a customer's.
+ */
+function campaignProblems(fields: CampaignDraftFields, coverage: GrowthCoverage): GrowthProblem[] {
+  const problems: GrowthProblem[] = [];
+  for (const [i, angle] of fields.angles.entries()) {
+    const label = `angle ${i + 1}`;
+    const texts = [
+      { field: `${label} headline`, text: angle.headline },
+      { field: `${label} line 1`, text: angle.lines[0] },
+      { field: `${label} line 2`, text: angle.lines[1] },
+    ];
+    for (const { field, text } of texts) {
+      let words = text;
+      if (angle.source !== 'live_offer' && /\{minimum\}/.test(text)) {
+        problems.push({
+          check: 'price_without_offer',
+          message: `${field} names a price, and a price comes only from the live offer`,
+        });
+        words = text.replaceAll('{minimum}', ' ');
+      }
+      problems.push(...problemsInWords(field, words, angle.source === 'live_offer' ? OFFER_TOKENS : []));
+      if (INVENTED_PROOF.test(words.replace(TOKEN, ' ')))
+        problems.push({
+          check: 'invented_review',
+          message: `${field} quotes a review, a rating or a count of customers, which the ad may not make up`,
+        });
+      const place = unresolvedPlace(words, coverage);
+      if (place)
+        problems.push({
+          check: 'place_not_covered',
+          message: `${field} targets ${place}, which is not a place the business covers`,
+        });
+      const offered = uncoveredTrade(words, coverage);
+      if (offered)
+        problems.push({
+          check: 'trade_not_covered',
+          message: `${field} offers ${offered.replace(/_/g, ' ')}, which the business does not cover`,
+        });
+    }
+    if (angle.trade !== null && (!GROWTH_TRADES.includes(angle.trade) || !coverage.coversTrade(angle.trade)))
+      problems.push({
+        check: 'trade_not_covered',
+        message: `${label} is for ${angle.trade}, which the business does not cover`,
+      });
+    if (!Object.hasOwn(CAMPAIGN_PHOTOS, angle.photo))
+      problems.push({
+        check: 'customer_photo',
+        message: `${label} uses a photo that is not one of Handy's own website's`,
+      });
+  }
+  return problems;
+}
+
+/**
  * Every content check a draft must pass, run on each save and on each edit. An empty list is a draft
  * that may wait for the founder; each problem names its check and the field.
  */
@@ -729,6 +870,7 @@ export function checkGrowthDraft(input: unknown, coverage: GrowthCoverage): Grow
       message: `${issue.path.join('.') || 'draft'}: ${issue.message}`,
     }));
   const draft = parsed.data;
+  if (draft.kind === 'campaign') return campaignProblems(draft.fields, coverage);
   const problems = growthDraftWords(draft).flatMap(({ field, text }) =>
     problemsInWords(field, text, draft.kind === 'offer' ? OFFER_TOKENS : PAGE_TOKENS),
   );
@@ -799,7 +941,7 @@ export const GrowthDraftView = z.object({
   id,
   kind: z.enum(GROWTH_DRAFT_KINDS),
   state: z.enum(GROWTH_DRAFT_STATES),
-  fields: z.union([PageDraftFields, OfferDraftViewFields]),
+  fields: z.union([PageDraftFields, OfferDraftViewFields, CampaignDraftFields]),
   /** An offer draft's snow, beside its fields so an older browser's strict parse of them still holds. */
   snow: z.boolean().default(false),
   reason: GrowthReason,
@@ -818,6 +960,8 @@ export const GrowthDraftsView = z.object({
   searchConsoleRefused: z.strictObject({ at: z.iso.datetime() }).nullable().default(null),
   /** Set once, when the monthly spend cap stopped a weekly Maps rank check; again only after a check has run in between. */
   mapsRankCapped: z.strictObject({ at: z.iso.datetime() }).nullable().default(null),
+  /** Set once, when the monthly rival-ad scan found Meta's library had no UK ads and kept Google's alone; again only after a scan with Meta's ads has come between. */
+  adScanMetaEmpty: z.strictObject({ at: z.iso.datetime() }).nullable().default(null),
   /** Each distinct way treg stopped a weekly read (the monthly cap, or a refusal only a person can mend), told once, and only while no call has been answered since. */
   tregStops: z.array(TregStop).default([]),
   /** The latest Maps rank check and the one before it; null until one has been read. */

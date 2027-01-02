@@ -2277,6 +2277,26 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       createdAt: growthDraftAt,
     });
     await record('maps_rank.point', mapsPointId, { rank: 6 });
+    const adScanId = randomUUID();
+    await tx.insert(s.adScanRuns).values({
+      id: adScanId,
+      businessId,
+      runOn: '2026-10-05',
+      metaEmpty: true,
+      ads: [
+        {
+          source: 'google',
+          advertiser: 'Demo Handyman Services',
+          words: 'text ad for demo-handyman.example.invalid',
+          firstSeen: '2026-09-01',
+          lastSeen: null,
+          platforms: ['google'],
+          link: 'https://adstransparency.google.com/advertiser/AR00000000000000000001',
+        },
+      ],
+      createdAt: growthDraftAt,
+    });
+    await record('ad_scan.run', adScanId, { ads: 1, metaEmpty: true });
     const indexedPageId = randomUUID();
     await tx.insert(s.pageIndexingReads).values({
       id: indexedPageId,

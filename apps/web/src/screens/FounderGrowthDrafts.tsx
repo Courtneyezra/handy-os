@@ -6,12 +6,15 @@
  * preview link that expires, and "Live pages" lists what is published, each with Unpublish.
  */
 import {
+  CAMPAIGN_PHOTOS,
   MAPS_GRID_SIZE,
   MAX_WAITING_GROWTH_DRAFTS,
   mapsRankMoves,
   mapsReviewGap,
   type GrowthMapsRank,
   offerGiftRevision,
+  offerPounds,
+  type CampaignDraftFields,
   pageIndexCause,
   pageIndexReasonWords,
   type PageIndexingNews,
@@ -40,6 +43,8 @@ const SOURCE_WORDS: Record<string, string> = {
   paid_jobs_by_offer: 'Paid jobs by offer',
   search_console: 'Searches',
   diary_room: 'Room in the diary',
+  paid_jobs_by_trade: 'Paid jobs by trade',
+  live_offer: 'The live offer',
 };
 
 /** The API's refusal, in plain words: a failed content check names its field. */
@@ -58,7 +63,33 @@ function refusalWords(error: unknown, kind: GrowthDraftView['kind']): string {
   return 'That did not work. Try again.';
 }
 
+/** What the code fills into a brief's words: the live offer's minimum spend, from its own gift. */
+const filled = (text: string, draft: GrowthDraftView) =>
+  draft.gift ? text.replaceAll('{minimum}', offerPounds(draft.gift.minQuotePence)) : text;
+
 function Preview({ draft }: { draft: GrowthDraftView }) {
+  if (draft.kind === 'campaign') {
+    const f = draft.fields as CampaignDraftFields;
+    return (
+      <div className="hs-stack">
+        <h3>Campaign brief for {f.month}</h3>
+        <ol aria-label="Angles" className="hs-stack">
+          {f.angles.map((angle, i) => (
+            <li key={i} aria-label={`Angle ${i + 1}`}>
+              <b>{filled(angle.headline, draft)}</b>
+              <p>{filled(angle.lines[0], draft)}</p>
+              <p>{filled(angle.lines[1], draft)}</p>
+              <p className="hs-mut">
+                {SOURCE_WORDS[angle.source] ?? angle.source}
+                {angle.trade ? `, ${angle.trade.replace(/_/g, ' ')}` : ''}. Photo from our website:{' '}
+                {CAMPAIGN_PHOTOS[angle.photo] ?? angle.photo}.
+              </p>
+            </li>
+          ))}
+        </ol>
+      </div>
+    );
+  }
   if (draft.kind === 'offer') {
     const f = draft.fields as OfferDraftViewFields;
     return (
@@ -200,6 +231,45 @@ function Editor({
     onEdited();
     setFields((f) => ({ ...f, ...patch }) as typeof f);
   };
+  if (draft.kind === 'campaign') {
+    const f = fields as CampaignDraftFields;
+    const angle = (i: number, patch: Partial<CampaignDraftFields['angles'][number]>) =>
+      set({ angles: f.angles.map((a, j) => (j === i ? { ...a, ...patch } : a)) });
+    return (
+      <form
+        className="hs-stack"
+        aria-label="Change the brief"
+        onSubmit={(e) => {
+          e.preventDefault();
+          onSave({ kind: 'campaign', fields: f });
+        }}
+      >
+        {f.angles.map((a, i) => (
+          <div className="hs-stack" key={i}>
+            <Field
+              label={`Angle ${i + 1} headline`}
+              value={a.headline}
+              onChange={(headline) => angle(i, { headline })}
+            />
+            <Field
+              label={`Angle ${i + 1} line 1`}
+              value={a.lines[0]}
+              onChange={(line) => angle(i, { lines: [line, a.lines[1]] })}
+            />
+            <Field
+              label={`Angle ${i + 1} line 2`}
+              value={a.lines[1]}
+              onChange={(line) => angle(i, { lines: [a.lines[0], line] })}
+            />
+          </div>
+        ))}
+        <Button type="submit" busy={busy}>
+          Save and approve
+        </Button>
+        {cancel}
+      </form>
+    );
+  }
   if (draft.kind === 'offer') {
     const f = fields as OfferDraftViewFields;
     return (
@@ -394,10 +464,20 @@ function Draft({ draft, titles }: { draft: GrowthDraftView; titles: ReadonlyMap<
     </Button>
   );
   return (
-    <li className="hs-card hs-stack" aria-label={draft.kind === 'offer' ? 'Offer draft' : 'Page draft'}>
+    <li
+      className="hs-card hs-stack"
+      aria-label={
+        draft.kind === 'offer' ? 'Offer draft' : draft.kind === 'campaign' ? 'Campaign brief' : 'Page draft'
+      }
+    >
       <Preview draft={draft} />
       <Reason draft={draft} titles={titles} />
-      {draft.kind === 'page' ? (
+      {draft.kind === 'campaign' ? (
+        <p className="hs-mut">
+          Approving keeps this brief. Nothing goes live: a campaign is made, paused, by hand on request, and
+          starts only when you start it.
+        </p>
+      ) : draft.kind === 'page' ? (
         <>
           <p className="hs-mut">
             Approving puts this page on the website within a minute. Unpublish takes it down again.
@@ -659,6 +739,11 @@ export function GrowthDrafts({ waiting }: { waiting: number }) {
   // The server tells it once and a refetch no longer carries it, so it is held here while the panel is open.
   const [refusedAt, setRefusedAt] = useState<string | null>(null);
   const [cappedAt, setCappedAt] = useState<string | null>(null);
+  const [metaEmptyAt, setMetaEmptyAt] = useState<string | null>(null);
+  const metaEmptyTold = view?.adScanMetaEmpty?.at;
+  useEffect(() => {
+    if (metaEmptyTold) setMetaEmptyAt(metaEmptyTold);
+  }, [metaEmptyTold]);
   const cappedTold = view?.mapsRankCapped?.at;
   useEffect(() => {
     if (cappedTold) setCappedAt(cappedTold);
@@ -709,6 +794,12 @@ export function GrowthDrafts({ waiting }: { waiting: number }) {
         <p role="alert">
           The monthly spend cap on the Google Maps rank check stopped this week&apos;s run, so it sent
           nothing. Raise the cap to read Maps again this month.
+        </p>
+      ) : null}
+      {metaEmptyAt ? (
+        <p role="alert">
+          Meta&apos;s ad library returned no UK ads for this month&apos;s rival-ad scan, so the scan and the
+          campaign brief rest on Google&apos;s Ads Transparency Center alone.
         </p>
       ) : null}
       {tregStops.map((stop) => (

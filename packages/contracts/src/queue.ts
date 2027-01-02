@@ -691,6 +691,8 @@ export const QUEUE_REGISTRY = {
    * days' clicks, impressions and position by page and query. Read-only; with no key, or on staging, it reads nothing.
    */
   'growth.maps_rank': { payload: z.strictObject({ runOn: z.iso.date() }), maxAttempts: 2 },
+  /** The month's rival-ad scan and campaign brief, named for the Monday that starts the month's run. */
+  'growth.ad_scan': { payload: z.strictObject({ runOn: z.iso.date() }), maxAttempts: 2 },
   'growth.search_console': { payload: z.strictObject({ runOn: z.iso.date() }), maxAttempts: 3 },
   /**
    * The weekly indexing check, named for the Monday of the Search Console read it follows: which sitemap

@@ -10,7 +10,7 @@
  * model-backed drafter is @handy-os/agents' `modelGrowthDrafter`.
  */
 import { z } from 'zod';
-import { GrowthFigure, GROWTH_DRAFT_KINDS } from './growth-drafts';
+import { CAMPAIGN_ANGLES, CAMPAIGN_ANGLE_SOURCES, GrowthFigure, GROWTH_DRAFT_KINDS } from './growth-drafts';
 import { GrowthPageIndexing } from './page-indexing';
 import { GrowthSearchConsole } from './search-console';
 import { GrowthMapsRank } from './maps-rank';
@@ -121,10 +121,43 @@ export const GrowthOfferBrief = z.strictObject({
 });
 export type GrowthOfferBrief = z.infer<typeof GrowthOfferBrief>;
 
+/** One angle code chose for the month's campaign brief: the figure behind it and the reviewed work it may speak of. */
+export const GrowthCampaignAngleBrief = z.strictObject({
+  source: z.enum(CAMPAIGN_ANGLE_SOURCES),
+  /** The trade as it reads in words; null on the live-offer angle. */
+  trade: z.string().nullable(),
+  /** The reviewed work the trade covers (`GROWTH_TRADE_JOBS`): the only work an ad may name. */
+  work: z.array(z.string()),
+  figure: z.strictObject({ label: z.string(), value: z.number().int().min(0) }),
+});
+export type GrowthCampaignAngleBrief = z.infer<typeof GrowthCampaignAngleBrief>;
+
+/**
+ * Code chose the three angles and their figures; the drafter words each one. `rivals` are what rivals' ads
+ * said in the latest scan, to stand apart from and never to copy; it carries their words, which are untrusted.
+ */
+export const GrowthCampaignBrief = z.strictObject({
+  month: z.string(),
+  angles: z.array(GrowthCampaignAngleBrief).length(CAMPAIGN_ANGLES),
+  rivals: z.array(z.strictObject({ advertiser: z.string(), words: z.string() })),
+  turnedDown: z.array(z.string()),
+});
+export type GrowthCampaignBrief = z.infer<typeof GrowthCampaignBrief>;
+
+/** The headline and two lines of ad words for each angle, in the order the brief gave them. */
+export const GrowthCampaignWords = z.strictObject({
+  angles: z
+    .array(z.strictObject({ headline: z.string(), lines: z.tuple([z.string(), z.string()]) }))
+    .length(CAMPAIGN_ANGLES),
+});
+export type GrowthCampaignWords = z.infer<typeof GrowthCampaignWords>;
+
 /** Words a draft, or nothing. A drafter that cannot word one returns null and the week drafts none. */
 export interface GrowthDrafter {
   /** Picks, from `brief.jobs`, the work to lead with, most important first; code composes the page. */
   draftPage(brief: GrowthPageBrief): Promise<{ lead: string[] } | null>;
   /** Names an offer; code writes its words. */
   draftOffer(brief: GrowthOfferBrief): Promise<{ name: string } | null>;
+  /** Words the month's campaign brief's angles. A drafter without it drafts no brief. */
+  draftCampaign?(brief: GrowthCampaignBrief): Promise<GrowthCampaignWords | null>;
 }

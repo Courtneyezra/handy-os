@@ -228,6 +228,7 @@ export const DOMAIN_TABLES = [
   'search_console_reads',
   'maps_rank_runs',
   'maps_rank_points',
+  'ad_scan_runs',
   'page_indexing_reads',
   'page_indexing_weeks',
   'treg_calls',
@@ -1585,6 +1586,18 @@ export const EVENT_REGISTRY = {
     subject: 'maps_rank_runs',
     version: 1,
     payload: z.strictObject({}),
+  },
+  /** The month's rival-ad scan was kept: how many ads, and whether Meta's library had no UK ads. */
+  'ad_scan.run': {
+    subject: 'ad_scan_runs',
+    version: 1,
+    payload: z.strictObject({ ads: z.number().int().min(0), metaEmpty: z.boolean() }),
+  },
+  /** The scan's Meta-had-no-UK-ads notice was marked: `told` when the founder was shown it, not when an earlier month's had already said so. */
+  'ad_scan.meta_empty_shown': {
+    subject: 'ad_scan_runs',
+    version: 1,
+    payload: z.strictObject({ told: z.boolean() }),
   },
   /** One page at one host was inspected in the week's indexing check; the row holds the figures. */
   'page_indexing.inspected': {

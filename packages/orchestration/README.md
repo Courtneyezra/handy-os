@@ -636,6 +636,23 @@ open on it (`syncComplaintPauses`, through the conversation's control, which the
 when the card closes, never a chat a person took by hand (rule H12). Proved by `apps/api/src/operate.test.ts` and
 `apps/worker/src/complaint-pause.test.ts`.
 
+## The rival-ad scan and the campaign brief (`ad-scan.ts`, `growth-campaign.ts`, HAO-2138)
+
+Once a month (the first Monday's run puts `growth.ad_scan` on the clock an hour after the Maps read) the scan asks, through
+the treg caller, Meta's Ad Library (free, ceiling 0) for UK ads matching four handyman and property-maintenance words, and
+Google's Ads Transparency Center ($0.004 a call) for the websites of the ten Maps rivals the latest Maps read kept
+(`MapsRival.domain`; the business's own site is left out). `ad_scan_runs` keeps one row a month: each ad's advertiser, words,
+first and last day seen, platforms and library link, and no picture (the Meta link is built from the ad id, as its snapshot
+link carries a token). A month costs about $0.04 under `growth.treg_cap_usd`; a stop keeps what was answered. If Meta answers
+every search with no UK ads, the run keeps Google's alone and the panel says so once (`takeAdScanMetaEmpty`). Proved in `src/ad-scan.test.ts`.
+
+After the scan, with `growth.drafting` on, the skill drafts one `campaign` brief a month (`runCampaignBrief`): code chooses
+three angles from the figures (paid jobs by trade, room in the diary, the live offer) and a photo from the website for each
+(`CAMPAIGN_PHOTOS`); the drafter words a headline and two lines each, shown rivals' words as untrusted input. `saveGrowthDraft`
+checks them (no AI words, no rates or typed figures, no invented review, no customer photo, a price only as the live offer's
+`{minimum}`), and the brief takes one of the three waiting places for the founder's yes, edit or no. Approval keeps the brief:
+nothing goes live, and a campaign is made, paused, by hand on request. Proved in `src/growth-campaign.test.ts` and the contracts' labelled set.
+
 ## Growth drafts (`growth-drafts.ts`)
 
 The Handy agent's growth drafts (a page or an offer, with the figures and jobs that chose it) wait in
@@ -703,7 +720,7 @@ The contract's `MapsPlaceItem` strips everything else from the item (phone, addr
 
 The treg caller (`treg.ts`, HAO-2130): treg (treg.to) is a pay-per-call tool service in early access with no uptime promise,
 and every call the worker makes to it is to go through `TregCaller.call`, which only the worker builds (`tregFromEnv`, from
-`TREG_KEY`; null without the token). Nothing calls it yet: the Maps rank check above still sends its own calls and keeps its
+`TREG_KEY`; null without the token). Only the monthly rival-ad scan below calls it (built in the worker, never on staging): the Maps rank check above still sends its own calls and keeps its
 own cap, until a later change moves it onto the caller and builds the caller in the worker, never on staging. The caller ships inactive (`src/treg-inactive.test.ts`). Before that later change wires it, it must meet four conditions: the spend month is enforced at the send boundary; treg's documented refusal-code header is recognised; a notice's dates and facts stay together per run; and real notices are acknowledged in bounded batches. A call sends the token, an `Idempotency-Key` of
 `<job>:<week>:<request>` and
 `X-Treg-Route-Max-Cost`, and keeps one `treg_calls` row a send with a `treg.call` event in one transaction: the tool, the

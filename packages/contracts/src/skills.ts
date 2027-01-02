@@ -583,6 +583,7 @@ export const RULE_SKILL = {
   'growth.preview_clear': 'growth',
   'growth.search_console': 'growth',
   'growth.maps_rank': 'growth',
+  'growth.ad_scan': 'growth',
   'growth.page_indexing': 'growth',
 } as const satisfies Record<QueueJobType, SkillId>;
 

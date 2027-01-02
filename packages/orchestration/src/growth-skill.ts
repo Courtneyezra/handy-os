@@ -343,12 +343,14 @@ async function recentVerdicts(scope: BusinessScope): Promise<GrowthVerdictLine[]
       and(
         eq(growthDrafts.businessId, scope.businessId),
         inArray(growthDrafts.state, ['approved', 'changed', 'rejected']),
+        // A campaign brief's verdicts are read by its own step, never by the page and offer drafts.
+        inArray(growthDrafts.kind, ['page', 'offer']),
       ),
     )
     .orderBy(desc(growthDrafts.decidedAt))
     .limit(GROWTH_VERDICTS_READ);
   const lines: GrowthVerdictLine[] = [];
-  for (const row of rows) {
+  for (const { kind, ...row } of rows) {
     const fields = row.fields as Partial<PageDraftFields & OfferDraftFields>;
     // Only a no has a cause, so only a no's note is read.
     const note =
@@ -357,19 +359,19 @@ async function recentVerdicts(scope: BusinessScope): Promise<GrowthVerdictLine[]
         : null;
     lines.push({
       draftId: row.id,
-      kind: row.kind,
+      kind: kind as 'page' | 'offer',
       state: row.state as GrowthVerdictLine['state'],
       reason: verdictLine(
-        row.kind,
+        kind as 'page' | 'offer',
         row.state,
-        row.kind === 'page'
+        kind === 'page'
           ? `for ${fields.trade ?? 'a trade'} in ${[fields.suburb, fields.city].filter(Boolean).join(', ') || 'a place'}`
           : `for ${fields.startDay ?? 'a start'} to ${fields.endDay ?? 'an end'}`,
         row.state === 'rejected' ? causeOf(note) : null,
       ),
       decidedAt: row.decidedAt!.toISOString(),
       subject:
-        row.kind === 'page'
+        kind === 'page'
           ? {
               trade: fields.trade ?? null,
               city: fields.city ?? null,
@@ -535,8 +537,21 @@ export function pageFigures(
   return { figures, distinct: new Set([...pageIds, ...campaignIds]).size, searches };
 }
 
+/** Paid jobs of the window by trade, from the website's service pages in every city, most paid first. */
+export function paidJobsByTrade(read: GrowthRead): { trade: string; jobIds: string[] }[] {
+  const byTrade = new Map<string, Set<string>>();
+  for (const group of read.paidByPage) {
+    const [, service, place] = group.group.split('/');
+    const trade = isService(service) && place === undefined ? SERVICE_TRADES[service] : null;
+    if (trade) group.jobIds.forEach((id) => byTrade.set(trade, (byTrade.get(trade) ?? new Set()).add(id)));
+  }
+  return [...byTrade]
+    .map(([trade, ids]) => ({ trade, jobIds: [...ids].sort() }))
+    .sort((a, b) => b.jobIds.length - a.jobIds.length || a.trade.localeCompare(b.trade));
+}
+
 /** The founder's own reasons for a no, as the models read them back. */
-const founderReasons = (verdicts: readonly GrowthVerdictLine[]) =>
+export const founderReasons = (verdicts: readonly GrowthVerdictLine[]) =>
   verdicts.flatMap((verdict) => (verdict.state === 'rejected' && verdict.reason ? [verdict.reason] : []));
 
 /** The stable receipt of a week's draft of one kind: the same on every replay, whatever was chosen. */

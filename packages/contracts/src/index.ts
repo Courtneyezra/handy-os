@@ -67,6 +67,7 @@ export * from './outreach';
 export * from './team';
 export * from './team-paper';
 export * from './search-console';
+export * from './ad-scan';
 export * from './maps-rank';
 export * from './page-indexing';
 export * from './treg';

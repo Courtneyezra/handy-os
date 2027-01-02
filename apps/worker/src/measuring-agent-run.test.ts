@@ -124,4 +124,24 @@ describe('the weekly clock', () => {
     await weeklyMeasuringAgent(t.db, business, new Date('2026-12-21T06:50:00Z'), '2026-12-21');
     expect(await growth()).toEqual([{ dedupe_key: 'growth.weekly:2026-12-21' }]);
   });
+  // HAO-2138: the rival-ad scan is monthly: a run queues the next Monday's jobs, and only a first Monday (day 1 to 7) brings the scan.
+  it('queues the rival-ad scan for a first Monday only, once for its month', async () => {
+    const business = seeded.second;
+    const scans = async () =>
+      (
+        await t.admin<{ dedupe_key: string }>(
+          `select dedupe_key from queue.jobs where business_id = $1 and type = 'growth.ad_scan'`,
+          [business.businessId],
+        )
+      ).map((row) => row.dedupe_key);
+    // The run of 2027-01-04 queues Monday 2027-01-11 (the second of its month): no scan for January or any month.
+    await weeklyMeasuringAgent(t.db, business, new Date('2027-01-04T06:05:00Z'), '2027-01-04');
+    expect(await scans()).not.toContain('growth.ad_scan:2027-01');
+    // The run of 2027-01-25 queues Monday 2027-02-01, a first Monday, twice delivered, one scan.
+    await weeklyMeasuringAgent(t.db, business, new Date('2027-01-25T06:05:00Z'), '2027-01-25');
+    await weeklyMeasuringAgent(t.db, business, new Date('2027-01-25T06:50:00Z'), '2027-01-25');
+    expect((await scans()).filter((key) => key === 'growth.ad_scan:2027-02')).toEqual([
+      'growth.ad_scan:2027-02',
+    ]);
+  });
 });

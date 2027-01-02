@@ -91,6 +91,9 @@ import {
   runPageIndexing,
   runSearchConsoleRead,
   runMapsRankRead,
+  runAdScan,
+  runCampaignBrief,
+  type TregCaller,
   type MapsRankConfig,
   type SearchConsole,
   recheckLonePay,
@@ -207,6 +210,10 @@ export interface HandlerDependencies {
   searchConsole?: SearchConsole | null;
   /** The weekly Google Maps rank check; null when it is off (no key, or staging). */
   mapsRank?: MapsRankConfig | null;
+  /** The one treg caller the monthly rival-ad scan sends through; null with no token, and always on staging: nothing is sent. */
+  treg?: TregCaller | null;
+  /** The business's own website hosts, left out of the rivals the ad scan looks up. */
+  ownSites?: readonly string[];
   /** Fires when the worker begins to shut down; the weekly indexing check stops its requests at once. */
   shutdown?: AbortSignal;
   /** The live website's address and the fetch that reads it, for the weekly indexing check. */
@@ -238,6 +245,8 @@ export function queueHandlers({
   screwfix = null,
   searchConsole = null,
   mapsRank = null,
+  treg = null,
+  ownSites = [],
   shutdown,
   website = null,
 }: HandlerDependencies): QueueHandlers {
@@ -920,6 +929,25 @@ export function queueHandlers({
           ...(work.claim ? { assertCurrent: (scope) => work.claim!.assertCurrent(scope) } : {}),
         },
       );
+    },
+    'growth.ad_scan': async (work, now) => {
+      if (!treg) return { outcome: 'skipped' as const };
+      const claim = work.claim
+        ? { assertCurrent: (scope: BusinessScope) => work.claim!.assertCurrent(scope) }
+        : {};
+      const scan = await runAdScan(
+        db,
+        { businessId: work.businessId },
+        { treg, now, runOn: work.payload.runOn, ownSites, ...claim },
+      );
+      // A stop (the cap, a refusal) is told once by treg's own record; the brief waits for a scan that kept ads.
+      if (scan.outcome === 'stopped' || !growthDrafter) return scan;
+      const brief = await runCampaignBrief(
+        db,
+        { businessId: work.businessId },
+        { now, runOn: work.payload.runOn, drafter: growthDrafter, ...claim },
+      );
+      return { ...scan, brief };
     },
     'growth.page_indexing': async (work, now) => {
       if (!searchConsole || !website) return { outcome: 'skipped' as const };

@@ -687,6 +687,66 @@ const GROWTH_TREG_STOPS_DRAFTS = GrowthDraftsView.parse({
     },
   ],
 });
+/** An invented monthly campaign brief, waiting beside the note that Meta's library returned no UK ads. */
+const GROWTH_CAMPAIGN_DRAFTS = GrowthDraftsView.parse({
+  ...GROWTH_PAGE_DRAFTS,
+  adScanMetaEmpty: { at: '2027-02-01T08:00:00.000Z' },
+  waiting: [
+    {
+      id: GROWTH_DRAFT_ID,
+      kind: 'campaign',
+      state: 'waiting',
+      edited: false,
+      gift: {
+        minQuotePence: 10_000,
+        firstTimeOnly: false,
+        excludeQuotedCategories: true,
+        maxMinutes: 45,
+        handymanPayBps: 10_000,
+      },
+      createdAt: '2027-02-01T09:00:00.000Z',
+      lapsesAt: '2027-02-15T09:00:00.000Z',
+      fields: {
+        month: '2027-02',
+        angles: [
+          {
+            source: 'paid_jobs_by_trade',
+            trade: 'plumbing',
+            headline: 'Taps fixed this week',
+            lines: ['A vetted plumber comes to you.', 'Tell us what drips.'],
+            photo: 'job-shelf.webp',
+          },
+          {
+            source: 'diary_room',
+            trade: 'painting',
+            headline: 'Walls freshened up',
+            lines: ['Rooms painted tidily.', 'Tell us which rooms.'],
+            photo: 'job-kitchen.webp',
+          },
+          {
+            source: 'live_offer',
+            trade: null,
+            headline: 'One small job on us',
+            lines: ['Book a job over {minimum}.', 'Ends soon.'],
+            photo: 'job-shelf.webp',
+          },
+        ],
+      },
+      reason: {
+        figures: [
+          {
+            source: 'paid_jobs_by_trade',
+            label: 'Paid jobs for plumbing, last 12 weeks',
+            value: 1,
+            jobIds: ['8f0d5c3a-2b7e-4c61-9d34-6a1e7b9c0f21'],
+          },
+          { source: 'diary_room', label: 'Free painting days over the next 28 days', value: 6, jobIds: [] },
+          { source: 'live_offer', label: 'Days left of the live offer', value: 14, jobIds: [] },
+        ],
+      },
+    },
+  ],
+});
 const GROWTH_DRAFT_SHOT: Partial<Shot> = {
   person: 'owner',
   path: () => '/founder',
@@ -1073,6 +1133,11 @@ export const SURFACES: Record<string, Shot[]> = {
       ...GROWTH_DRAFT_SHOT,
       name: 'growth-drafts-editing',
       press: ['Change', 'Preview these words'],
+    } as Shot,
+    {
+      ...GROWTH_DRAFT_SHOT,
+      name: 'growth-drafts-campaign',
+      answers: { ...GROWTH_DRAFT_SHOT.answers, [API_ROUTES.growthDrafts.path]: GROWTH_CAMPAIGN_DRAFTS },
     } as Shot,
   ],
   gallery: [

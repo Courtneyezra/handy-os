@@ -90,14 +90,33 @@ export const MAPS_CENTRE_POINT = { row: 2, col: 2 } as const;
 const Rating = z.number().min(0).max(5).nullable();
 const ReviewCount = z.number().int().min(0).max(10_000_000).nullable();
 
-/** A business in a Maps list: its place id, name and the figures beside it. No phone, address or person. */
+/** A business's website address, as a bare host such as `example.co.uk`: what the monthly ad scan looks up. */
+const Domain = z
+  .string()
+  .max(100)
+  .regex(/^[a-z0-9-]+(\.[a-z0-9-]+)+$/);
+
+/**
+ * A business in a Maps list: its place id, name, website host and the figures beside it. No phone, address
+ * or person. A week read before websites were kept has none.
+ */
 export const MapsRival = z.strictObject({
   placeId: z.string().min(1).max(200),
   name: z.string().min(1).max(120),
   rating: Rating,
   reviewCount: ReviewCount,
+  domain: Domain.optional(),
 });
 export type MapsRival = z.infer<typeof MapsRival>;
+
+/** The host a Maps item's `domain` names, without `www.`, or nothing when it is not a plain host. */
+function hostOf(domain: string | null | undefined): { domain?: string } {
+  const host = domain
+    ?.trim()
+    .toLowerCase()
+    .replace(/^www\./, '');
+  return host && Domain.safeParse(host).success ? { domain: host } : {};
+}
 
 /**
  * One item of DataForSEO's Maps answer, reduced to a `MapsRival`. The answer's phone, address, URL and
@@ -108,6 +127,7 @@ export const MapsPlaceItem = z
     type: z.literal('maps_search'),
     place_id: z.string().min(1).max(200),
     title: z.string().trim().min(1),
+    domain: z.string().nullish(),
     rating: z.object({ value: z.number().nullish(), votes_count: z.number().nullish() }).nullish(),
   })
   .transform((item) => ({
@@ -123,6 +143,7 @@ export const MapsPlaceItem = z
       item.rating.votes_count >= 0
         ? item.rating.votes_count
         : null,
+    ...hostOf(item.domain),
   }));
 
 /** One search's top places at the grid's centre point, and where the profile itself stands there. */

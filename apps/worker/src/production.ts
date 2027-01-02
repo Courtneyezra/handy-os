@@ -63,6 +63,7 @@ import {
   watchUnsentQuotes,
   searchConsoleFromEnv,
   mapsRankFromEnv,
+  tregFromEnv,
 } from '@handy-os/orchestration';
 import { raiseRingItems, screwfixApifyFromEnv } from '@handy-os/quoting';
 import {
@@ -136,6 +137,14 @@ function websiteOrigin(host: string | undefined, fetchImpl: typeof fetch | undef
   return { origin: `https://${bare}`, ...(fetchImpl ? { fetchImpl } : {}) };
 }
 
+/** The hosts of the business's own website, for the rivals the ad scan looks up: the bare `WEBSITE_ADDRESS`, with and without `www.`. */
+const websiteHosts = (host: string | undefined): string[] => {
+  const bare = websiteOrigin(host, undefined)
+    ?.origin.replace('https://', '')
+    .replace(/^www\./, '');
+  return bare ? [bare] : [];
+};
+
 /** The worker's providers, the call bridge Ben is rung through, and the queue's handlers, all on the same providers. */
 export function workerComposition(
   db: Database,
@@ -151,6 +160,8 @@ export function workerComposition(
   // Staging counts nothing and reads nothing from the live website's Search Console, key or no key.
   const searchConsole = config.stagingAllowlist ? null : searchConsoleFromEnv(env, fetchImpl);
   const mapsRank = config.stagingAllowlist ? null : mapsRankFromEnv(env, fetchImpl);
+  // Only the worker sends to treg, and never on staging.
+  const treg = config.stagingAllowlist ? null : tregFromEnv(env, fetchImpl);
   const twilio = { accountSid: config.twilioAccountSid, authToken: config.twilioAuthToken, ...fetched };
   const messaging = createTwilioProvider({
     ...twilio,
@@ -286,6 +297,8 @@ export function workerComposition(
       screwfix,
       searchConsole,
       mapsRank,
+      treg,
+      ownSites: websiteHosts(env.WEBSITE_ADDRESS),
       shutdown: shutdown.signal,
       website: websiteOrigin(env.WEBSITE_ADDRESS, fetchImpl),
     }),

@@ -24,6 +24,7 @@ import {
   offerGiftRevision,
   roleGrants,
   OfferDraftFields,
+  type CampaignDraftFields,
   FOUNDER_SAVED_REASON,
   type OfferWordField,
   OffersSetting,
@@ -283,6 +284,12 @@ async function refuseRepeatOfRejected(scope: BusinessScope, draft: GrowthDraftIn
       ),
     );
   const repeats = rejected.some((row) => {
+    if (draft.kind === 'campaign') {
+      const old = row.fields as CampaignDraftFields;
+      const headlines = (fields: CampaignDraftFields) =>
+        fields.angles.map((angle) => sameWords(angle.headline)).join('|');
+      return headlines(old) === headlines(draft.fields);
+    }
     if (draft.kind === 'offer') {
       const old = row.fields as OfferDraftFields;
       return (
@@ -397,7 +404,11 @@ export async function readWaitingGrowthDrafts(scope: BusinessScope, now: Date): 
       ),
     )
     .orderBy(asc(growthDrafts.createdAt));
-  const gift = rows.some((row) => row.kind === 'offer') ? await growthOfferGift(scope) : null;
+  const usesGift = (row: (typeof rows)[number]) =>
+    row.kind === 'offer' ||
+    (row.kind === 'campaign' &&
+      (row.fields as CampaignDraftFields).angles.some((angle) => angle.source === 'live_offer'));
+  const gift = rows.some(usesGift) ? await growthOfferGift(scope) : null;
   return rows.map((row) => ({
     id: row.id,
     kind: row.kind,
@@ -412,7 +423,7 @@ export async function readWaitingGrowthDrafts(scope: BusinessScope, now: Date): 
     createdAt: row.createdAt.toISOString(),
     lapsesAt: row.lapsesAt.toISOString(),
     edited: row.originalFields !== null,
-    gift: row.kind === 'offer' ? gift : null,
+    gift: usesGift(row) ? gift : null,
   }));
 }
 
@@ -488,8 +499,8 @@ async function decide(
       ]);
     const problems = checkGrowthDraft(edit, await growthCoverage(scope, now));
     if (problems.length) throw new GrowthDraftRefusedError('content', problems);
-  } else if (verdict === 'approved' && row.kind === 'page') {
-    // A page goes live on approval, so what was drafted is checked again against today's coverage and
+  } else if (verdict === 'approved' && (row.kind === 'page' || row.kind === 'campaign')) {
+    // A page goes live on approval, and a brief is what a campaign is made from, so what was drafted is checked again against today's coverage and
     // the thin-content bar, which can have moved since the draft was saved.
     const problems = checkGrowthDraft(
       { kind: row.kind, fields: row.fields },

@@ -521,6 +521,95 @@ describe('a page draft', () => {
   });
 });
 
+// HAO-2138: the monthly campaign brief waits for yes, edit or no, and nothing goes live from the panel.
+describe('a campaign brief', () => {
+  const campaign: GrowthDraftsView = {
+    ...waiting,
+    waiting: [
+      {
+        ...waiting.waiting[0]!,
+        kind: 'campaign',
+        fields: {
+          month: '2027-02',
+          angles: [
+            {
+              source: 'paid_jobs_by_trade',
+              trade: 'plumbing',
+              headline: 'Taps fixed this week',
+              lines: ['A vetted plumber comes to you.', 'Tell us what drips.'],
+              photo: 'job-shelf.webp',
+            },
+            {
+              source: 'diary_room',
+              trade: 'painting',
+              headline: 'Walls freshened up',
+              lines: ['Rooms painted tidily.', 'Tell us which rooms.'],
+              photo: 'job-kitchen.webp',
+            },
+            {
+              source: 'live_offer',
+              trade: null,
+              headline: 'One small job on us',
+              lines: ['Book a job over {minimum}.', 'Ends soon.'],
+              photo: 'job-shelf.webp',
+            },
+          ],
+        },
+      },
+    ],
+  };
+
+  it('shows each angle with its words, its figure’s source and its website photo, the offer’s minimum filled in', async () => {
+    setup(campaign);
+    const panel = await screen.findByRole('region', { name: 'Waiting for your yes' });
+    const third = await within(panel).findByRole('listitem', { name: 'Angle 3' });
+    expect(within(third).getByText('One small job on us')).toBeInTheDocument();
+    expect(within(third).getByText('Book a job over £100.')).toBeInTheDocument();
+    const first = within(panel).getByRole('listitem', { name: 'Angle 1' });
+    expect(first).toHaveTextContent(/plumbing/);
+    expect(first).toHaveTextContent(/Photo from our website: a shelf put up/);
+    expect(within(panel).getByText(/Nothing goes live/)).toBeInTheDocument();
+  });
+
+  it('sends the edited words of every angle with Change, then approve, and a reason with Reject', async () => {
+    const { calls } = setup(campaign);
+    const panel = await screen.findByRole('region', { name: 'Waiting for your yes' });
+    await within(panel).findByRole('listitem', { name: 'Angle 1' });
+    await userEvent.click(within(panel).getByRole('button', { name: 'Change' }));
+    const headline = within(panel).getByLabelText('Angle 2 headline');
+    await userEvent.clear(headline);
+    await userEvent.type(headline, 'Fresh walls');
+    await userEvent.click(within(panel).getByRole('button', { name: 'Save and approve' }));
+    const sent = calls.find((c) => c.path.endsWith('/change'))?.body as {
+      draft: { kind: string; fields: { angles: { headline: string }[] } };
+    };
+    expect(sent.draft.kind).toBe('campaign');
+    expect(sent.draft.fields.angles.map((a) => a.headline)).toEqual([
+      'Taps fixed this week',
+      'Fresh walls',
+      'One small job on us',
+    ]);
+  });
+
+  it('says once that Meta returned no UK ads, even with nothing waiting', async () => {
+    renderApp({
+      answers: {
+        ...answer('me', meAs('owner', 'Test Owner')),
+        ...answer('founderView', emptyFounderView()),
+        ...answer('growthDrafts', {
+          ...waiting,
+          waiting: [],
+          adScanMetaEmpty: { at: '2027-02-01T08:00:00.000Z' },
+        }),
+      },
+    });
+    const panel = await screen.findByRole('region', { name: 'Waiting for your yes' });
+    expect(await within(panel).findByRole('alert')).toHaveTextContent(
+      /Meta.s ad library returned no UK ads.*Google.s Ads Transparency Center alone/,
+    );
+  });
+});
+
 describe('one verdict at a time', () => {
   it('takes Approve away while Change or Reject is open, and brings it back on Cancel', async () => {
     setup();

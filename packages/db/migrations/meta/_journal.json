@@ -1499,6 +1499,20 @@
       "when": 1798880778316,
       "tag": "0213_agreed_pay_floor",
       "breakpoints": true
+    },
+    {
+      "idx": 214,
+      "version": "7",
+      "when": 1798886842039,
+      "tag": "0214_ad_scan_runs",
+      "breakpoints": true
+    },
+    {
+      "idx": 215,
+      "version": "7",
+      "when": 1798886847809,
+      "tag": "0215_guard_ad_scan_runs",
+      "breakpoints": true
     }
   ]
 }

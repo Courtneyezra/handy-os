@@ -5424,6 +5424,29 @@ export const tregCalls = pgTable(
   ],
 );
 
+/**
+ * One month's scan of rivals' ads for the growth skill (HAO-2130, part ad-scan-brief). `ads` is the scan's
+ * kept ads (`AdScanAd[]`): advertiser, ad words, first and last day seen, platforms and the library link,
+ * never a picture. `meta_empty` is set when Meta's library answered every search and returned no UK ads;
+ * `shown_at` is when the founder's panel said so, set once.
+ */
+export const adScanRuns = pgTable(
+  'ad_scan_runs',
+  {
+    id: id(),
+    businessId: businessId(),
+    runOn: date('run_on').notNull(),
+    metaEmpty: boolean('meta_empty').notNull(),
+    ads: jsonb('ads').notNull(),
+    shownAt: at('shown_at'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    uniqueIndex('ad_scan_runs_run_key').on(t.businessId, t.runOn),
+  ],
+);
+
 // ---------------------------------------------------------------- erasure
 
 /**

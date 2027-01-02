@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import {
   GROWTH_TRADE_JOBS,
   OFFER_NAME_WORDS,
+  type GrowthCampaignBrief,
   type GrowthOfferBrief,
   type GrowthPageBrief,
 } from '@handy-os/contracts';
@@ -60,5 +61,59 @@ describe('the growth drafter', () => {
     const sent = JSON.parse(client.calls[0]!.user) as Record<string, unknown>;
     expect(Object.keys(sent).sort()).toEqual(['endDay', 'figures', 'nameWords', 'startDay', 'turnedDown']);
     expect(sent.nameWords).toEqual(OFFER_NAME_WORDS);
+  });
+
+  // HAO-2138: the campaign brief's words come from the model, and the prompt carries no job id.
+  describe('a campaign brief', () => {
+    const campaign: GrowthCampaignBrief = {
+      month: '2027-02',
+      angles: [
+        {
+          source: 'paid_jobs_by_trade',
+          trade: 'plumbing',
+          work: ['dripping and leaking taps'],
+          figure: { label: 'Paid jobs for plumbing', value: 4 },
+        },
+        {
+          source: 'diary_room',
+          trade: 'painting',
+          work: ['painting walls and ceilings'],
+          figure: { label: 'Free painting days', value: 6 },
+        },
+        {
+          source: 'live_offer',
+          trade: null,
+          work: [],
+          figure: { label: 'Days left of the live offer', value: 14 },
+        },
+      ],
+      rivals: [{ advertiser: 'Castle Handyman Services', words: 'Odd jobs sorted this week.' }],
+      turnedDown: [],
+    };
+    const wording = {
+      angles: [
+        {
+          headline: 'Taps fixed this week',
+          lines: ['A vetted plumber comes to you.', 'Tell us what drips.'],
+        },
+        { headline: 'Walls freshened up', lines: ['Rooms painted tidily.', 'Tell us which rooms.'] },
+        { headline: 'One small job on us', lines: ['Book a job over {minimum}.', 'Ends soon.'] },
+      ],
+    };
+
+    it('sends the angles, the rivals’ words and what was turned down, and returns the model’s words', async () => {
+      const client = new FakeModelClient({ specialist: () => wording });
+      expect(await modelGrowthDrafter(client).draftCampaign!(campaign)).toEqual(wording);
+      const sent = JSON.parse(client.calls[0]!.user) as { angles: unknown[]; rivals: unknown[] };
+      expect(sent.angles).toHaveLength(3);
+      expect(client.calls[0]!.user).toContain('Odd jobs sorted this week.');
+    });
+
+    it('throws on a provider failure and writes nothing, without an error, when the model declines', async () => {
+      const down = new FakeModelClient({ specialist: () => ({ error: 'provider down', status: 503 }) });
+      await expect(modelGrowthDrafter(down).draftCampaign!(campaign)).rejects.toThrow(/provider failed/);
+      const refused = new FakeModelClient({ specialist: () => ({ refused: true }) });
+      expect(await modelGrowthDrafter(refused).draftCampaign!(campaign)).toBeNull();
+    });
   });
 });

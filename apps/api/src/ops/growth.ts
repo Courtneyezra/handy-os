@@ -35,6 +35,7 @@ import {
   takePageIndexingNews,
   takeSearchConsoleRefusal,
   takeMapsRankCap,
+  takeAdScanMetaEmpty,
   tregStopsToShow,
   markTregStopsShown,
   latestMapsRank,
@@ -84,6 +85,7 @@ async function viewOf(
     // Told here and marked told in the same transaction, so the founder sees a refused key once.
     searchConsoleRefused: await takeSearchConsoleRefusal(scope, by, now),
     mapsRankCapped: await takeMapsRankCap(scope, by, now),
+    adScanMetaEmpty: await takeAdScanMetaEmpty(scope, by, now),
     tregStops: await tregStopsToShow(scope),
     mapsRank: await latestMapsRank(scope),
     pageIndexing: await takePageIndexingNews(scope, by, now),

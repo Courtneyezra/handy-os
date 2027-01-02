@@ -108,7 +108,7 @@ export const PROCESSORS: readonly Processor[] = [
     id: 'treg',
     name: 'treg (for DataForSEO)',
     purpose:
-      'Finding where the Business Profile ranks in the Google Maps list around the premises, once a week: our server sends a few search phrases (such as “handyman near me”) at a grid of map points to treg, which passes them to DataForSEO’s Google Maps search and bills each search to our prepaid balance. The one treg caller, under one monthly cap, is built and is not yet on the weekly read',
+      'Finding where the Business Profile ranks in the Google Maps list around the premises, once a week: our server sends a few search phrases (such as “handyman near me”) at a grid of map points to treg, which passes them to DataForSEO’s Google Maps search and bills each search to our prepaid balance. Once a month our server also asks treg for the public ads rival businesses run, from Meta’s Ad Library (UK ads for handyman words) and Google’s Ads Transparency Center (by the rivals’ website addresses), and keeps each ad’s advertiser, words, dates and library link, with no picture. The one treg caller, under one monthly cap, makes these calls; it is not yet on the weekly Maps read',
     data: [
       'none: only search phrases and map points around the premises go out, and only the place ids and ranks of businesses in Google’s Maps list come back, with no person named',
     ],
