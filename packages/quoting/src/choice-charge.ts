@@ -27,7 +27,7 @@ import {
   type EconomicsGift,
 } from './economics';
 import { keptLinesPriced } from './price-writer';
-import { letUsPickTopUpPence } from './lone-visit';
+import { letUsPickCost, type LetUsPickCost } from './lone-visit';
 import { loadFlexConfig } from './quote-agent-settings';
 import type { QuoteVersionView } from './quotes';
 import { isServiceOptionLine, serviceOptionOfLine } from './service-options';
@@ -48,8 +48,10 @@ export interface ChargedChoice {
   fastTrackPence?: number;
   /** How many of `lines` are the work itself, which come first: the £50 step is taken off their labour. */
   workCount: number;
-  /** Handy's possible top-up to the lone-visit floor, costed on a Let us pick; absent where the charge is off or the tier is another. */
-  topUpPence?: number;
+  /** Handy's cost of this Let us pick, where the charge is on (`letUsPickCost`). */
+  letUsPick?: LetUsPickCost;
+  /** This is a Let us pick: a payment in progress resumes from what it saved. */
+  flexible?: true;
   /** What the £50 price step took off the labour so the total sits £1 under the step; set where the API applied it. */
   stepPence?: number;
 }
@@ -153,13 +155,12 @@ export async function chargeQuoteChoice(
       ? [{ category: 'evening_fee', kind: 'fee', grossPence: eveningPence, ...workRate(charged.lines) }]
       : [];
   const fastTrack = fees.find(isFastTrackLine);
-  const topUpPence =
-    tier === 'relax' && emergency === null
-      ? await letUsPickTopUpPence(scope, version, kept, gift)
-      : undefined;
+  const letUsPick =
+    tier === 'relax' && emergency === null ? await letUsPickCost(scope, version, kept, gift) : undefined;
   return {
     ...charged,
-    ...(topUpPence === undefined ? {} : { topUpPence }),
+    ...(tier === 'relax' ? { flexible: true as const } : {}),
+    ...(letUsPick ? { letUsPick } : {}),
     lines: [...charged.lines, ...added, ...fees, ...evening],
     workCount: charged.lines.length,
     ...(evening.length ? { eveningPence } : {}),
@@ -238,7 +239,8 @@ export async function steppedCharge(
   workCount: number,
   choice: {
     routeBandPence?: number;
-    topUpPence?: number;
+    letUsPick?: LetUsPickCost;
+    flexible?: boolean;
     gift?: EconomicsGift | null;
     /** The payment in progress: its price is honoured as agreed, so the stepped price is judged as that, not as fresh. */
     commitment?: EconomicsCommitment | null;
@@ -250,11 +252,9 @@ export async function steppedCharge(
   const exact = { lines: [...lines], stepPence: 0 };
   const dropPence = priceStepDropPence(sumPence(lines.map((line) => line.grossPence)));
   if (dropPence === 0) return exact;
-  // Only a Let us pick with the charge on keeps its saved step; every other retry is judged as it always was.
-  const saved = choice.topUpPence === undefined ? undefined : choice.commitment?.lines;
+  const saved = choice.flexible ? choice.commitment?.lines : undefined;
   const sameAsSaved = (candidate: readonly PricedLine[]) =>
-    saved !== undefined &&
-    saved.length === candidate.length &&
+    saved?.length === candidate.length &&
     saved.every(
       (line, i) =>
         line.category === candidate[i]!.category &&
@@ -262,7 +262,7 @@ export async function steppedCharge(
         line.grossPence === candidate[i]!.grossPence &&
         line.vatRateBps === candidate[i]!.vatRateBps,
     );
-  // A payment in progress keeps the charge it saved: the unstepped lines where it did not take the step.
+  // A Let us pick payment in progress resumes from the charge it saved, whatever the switch now says.
   if (sameAsSaved(lines)) return exact;
   const work = lines.slice(0, workCount);
   const labour = work.map((line) => (line.kind === 'labour' ? line.grossPence : 0));
@@ -272,7 +272,6 @@ export async function steppedCharge(
     ...work.map((line, i) => ({ ...line, grossPence: line.grossPence - off[i]! })),
     ...lines.slice(workCount),
   ];
-  // Or the stepped lines where it did, without judging the step again under today's costs.
   if (sameAsSaved(stepped)) return { lines: stepped, stepPence: dropPence };
   try {
     for (const paymentOption of choice.commitment

@@ -9,8 +9,8 @@ import { isTenantsRepair, type BusinessScope } from '@handy-os/db';
 import { CommercialEnvelopeError } from '@handy-os/domain';
 import { chargeQuoteChoice, TierUnavailableError } from './choice-charge';
 import { CommercialScopeError } from './commercial-policy';
-import { customerContribution, QuoteEconomicsError } from './economics';
 import { steppedCharge } from './choice-charge';
+import { customerContribution, QuoteEconomicsError } from './economics';
 import type { QuoteVersionView } from './quotes';
 
 export async function flexibleSaleAllowed(
@@ -21,21 +21,24 @@ export async function flexibleSaleAllowed(
   // A tenant's repair is booked on a day the tenant gave: there is no day for Handy to choose.
   if (await isTenantsRepair(scope, version.jobId)) return false;
   try {
-    const charged = await chargeQuoteChoice(scope, version, { accepted, tier: 'relax' });
-    const { lines, discountPence } = charged;
+    const { lines, discountPence, letUsPick, routeBandPence, workCount } = await chargeQuoteChoice(
+      scope,
+      version,
+      {
+        accepted,
+        tier: 'relax',
+      },
+    );
     if (!discountPence) return false;
-    // With the charge on, judged on the price a sale is made at: the £50 step taken, with the top-up costed as the checkout costs it.
-    const { topUpPence, routeBandPence, workCount } = charged;
-    const sold =
-      topUpPence === undefined
-        ? { lines }
-        : await steppedCharge(scope, version, accepted, lines, workCount, { routeBandPence, topUpPence });
+    // With the charge on, judge the price a sale is made at (the £50 step taken) on the choice's own band.
+    const sold = letUsPick
+      ? (await steppedCharge(scope, version, accepted, lines, workCount, { routeBandPence, letUsPick })).lines
+      : lines;
     for (const paymentOption of ['deposit_then_balance', 'pay_in_full'] as const)
-      await customerContribution(scope, version, accepted, sold.lines, {
+      await customerContribution(scope, version, accepted, sold, {
         paymentOption,
-        topUpPence,
-        // The choice's own band (none on a Let us pick), never a route payment a past booking left on the version.
-        ...(topUpPence === undefined ? {} : { routeBandPence }),
+        letUsPick,
+        ...(letUsPick ? { routeBandPence } : {}),
       });
     return true;
   } catch (error) {

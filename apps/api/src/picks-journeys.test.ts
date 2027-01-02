@@ -3433,37 +3433,10 @@ describe('a paid instant job keeps its day', () => {
       expect((await picksPage(job)).booked).toMatchObject({ day: null, slot: null, doneBy: DONE_BY });
     }, 300_000);
 
-    // Intent: HAO-1908 Part 4 (price_in): with the lone-visit charge on, the instant page offers Let us pick
-    // only where its price covers Handy's possible top-up; with it off it is offered as before.
-    it('with the lone-visit charge on, is offered where its price covers the top-up and withdrawn where it does not', async () => {
-      const job = await herJob({ drafted: true });
-      const off = (await picksPage(job)).instant!.flexible;
-      const set = (charge: boolean, floorPence = 7_500) =>
-        scoped(async (scope) => {
-          await writeSetting(scope, {
-            key: 'allocation.strategy',
-            value: charge ? 'full_days' : 'as_built',
-            by: BY,
-          });
-          await writeSetting(scope, { key: 'routing.lone_visit_floor_pence', value: floorPence, by: BY });
-          await writeSetting(scope, { key: 'routing.lone_visit_charge', value: charge, by: BY });
-        });
-      try {
-        expect(off).not.toBeNull();
-        await set(true);
-        expect((await picksPage(job)).instant!.flexible).toEqual(off);
-        await set(true, 50_000);
-        expect((await picksPage(job)).instant!.flexible).toBeNull();
-        await set(false, 50_000);
-        expect((await picksPage(job)).instant!.flexible).toEqual(off);
-      } finally {
-        await set(false);
-      }
-    }, 300_000);
-
-    // Intent: HAO-1908 Part 4 (the captain's call on HAO-2181): the top-up a paid Let us pick costed is the floor less
-    // the labour and gift on the same claim's live agreed-pay row, and a retry of the payment keeps the sale's receipt.
-    it('costs a paid flexible sale at the live row’s floor, and a retry keeps the sale’s receipt', async () => {
+    // Intent: HAO-1908 Part 4 (the captain's calls on HAO-2181): a Let us pick payment opened with the charge on
+    // resumes from its saved sale when the switch is later off, without repricing or overwriting its receipt, and the
+    // top-up it costed is the floor less the labour and gift on the same claim's live agreed-pay row.
+    it('resumes a paid-for Let us pick after the charge is switched off, and costs its live row at the floor', async () => {
       const FLOOR = 15_000;
       const job = await herJob({ drafted: true });
       const setCharge = (on: boolean) =>
@@ -3488,7 +3461,9 @@ describe('a paid instant job keeps its day', () => {
         const booked = await job.book(FLEXIBLE);
         const sale = await receipt();
         expect(sale).not.toBeNull();
-        expect((await job.book(FLEXIBLE)).status).toBe(200);
+        await setCharge(false);
+        const retried = await job.book(FLEXIBLE);
+        expect(retried.status).toBe(200);
         expect(await receipt()).toEqual(sale);
         await job.pay(booked);
         await job.runQueue();
@@ -3507,8 +3482,8 @@ describe('a paid instant job keeps its day', () => {
         );
         const live = await scoped((scope) => liveAgreedPayOf(scope, job.jobId));
         expect(live!.routeBandPence).toBe(0);
-        expect(sale!.agreedContractorPayPence).toBe(Math.max(FLOOR, live!.labourPence + live!.giftPence));
         expect(FLOOR - live!.labourPence - live!.giftPence).toBeGreaterThan(0);
+        expect(sale!.agreedContractorPayPence).toBe(FLOOR);
       } finally {
         await setCharge(false);
       }

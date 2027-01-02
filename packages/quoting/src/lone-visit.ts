@@ -106,31 +106,28 @@ export function withLoneVisit(days: FlexDays, lone: LoneVisit | undefined): Flex
   return lone && pickADay ? { ...days, pick_a_day: pickADay.map((day) => ({ ...day, lone })) } : days;
 }
 
+/** What a Let us pick costs Handy beyond its price, worked from one set of kept work. */
+export interface LetUsPickCost {
+  /** Handy's possible top-up: the floor less the work pay and gift on `workLines`. */
+  topUpPence: number;
+  /** The kept lines, repriced as the live agreed pay reckons them: the pay in the contribution check reads these. */
+  workLines: readonly QuoteLineView[];
+}
+
 /**
- * What Handy may pay to lift a Let us pick visit to the floor: the floor less the work pay of the lines
- * the customer keeps (repriced as the charge prices them, so passed in) and the gift's, by the one reckoning agreed pay
- * uses. Undefined while the charge is off, so the off path is main's; 0 where the work already reaches the
- * floor. A commercially composed quote is costed too: the top-up is
- * Handy's cost, never part of the amount the customer is charged.
+ * The one decision on a Let us pick's cost, for the offer, the price shown, the checkout and the contribution
+ * check. Undefined (main's path) while the charge is off, and for a job a handyman already leads: that legacy
+ * Let us pick has no one to top up. A version naming no pay rule has no agreed pay to top up, so it is costed at
+ * the whole floor.
  */
-export async function letUsPickTopUpPence(
+export async function letUsPickCost(
   scope: BusinessScope,
   version: QuoteVersionView,
   kept: readonly QuoteLineView[],
   gift: Parameters<typeof giftPayOf>[0] = null,
-): Promise<number | undefined> {
+): Promise<LetUsPickCost | undefined> {
   const settings = await readLoneVisitSettings(scope);
   if (!settings.charge) return undefined;
-  // A Let us pick on a job a handyman already leads is the legacy flexible offer: no one tops it up.
-  if (await namesHandyman(scope, version)) return undefined;
-  const work = workPayOfVersion({ ...version, lines: [...kept] }, gift);
-  // A version that names no pay rule has no agreed pay to top up, so a sale of it is costed at the whole floor
-  // and is offered only where its price covers that.
-  return work ? Math.max(0, settings.floorPence - work.labourPence - work.giftPence) : settings.floorPence;
-}
-
-/** Whether a handyman holds the job as its lead: Handy's own price names none. */
-async function namesHandyman(scope: BusinessScope, version: QuoteVersionView): Promise<boolean> {
   const [lead] = await scope.tx
     .select({ id: schema.assignments.id })
     .from(schema.assignments)
@@ -142,5 +139,8 @@ async function namesHandyman(scope: BusinessScope, version: QuoteVersionView): P
         isNull(schema.assignments.releasedAt),
       ),
     );
-  return Boolean(lead);
+  if (lead) return undefined;
+  const work = workPayOfVersion({ ...version, lines: [...kept] }, gift);
+  const paid = work ? work.labourPence + work.giftPence : 0;
+  return { topUpPence: Math.max(0, settings.floorPence - paid), workLines: kept };
 }
