@@ -2210,6 +2210,30 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       createdAt: growthDraftAt,
     });
     await record('search_console.read', searchReadId, { state: 'read', rows: 1 });
+    const mapsRunId = randomUUID();
+    await tx.insert(s.mapsRankRuns).values({
+      id: mapsRunId,
+      businessId,
+      runOn: '2026-10-05',
+      state: 'read',
+      searches: 150,
+      createdAt: growthDraftAt,
+    });
+    await record('maps_rank.run', mapsRunId, { state: 'read', searches: 150, points: 1 });
+    const mapsPointId = randomUUID();
+    await tx.insert(s.mapsRankPoints).values({
+      id: mapsPointId,
+      businessId,
+      runId: mapsRunId,
+      search: 'handyman near me',
+      gridRow: 2,
+      gridCol: 2,
+      rank: 6,
+      resultCount: 20,
+      firstPlaceId: 'ChIJ-seed-first-place',
+      createdAt: growthDraftAt,
+    });
+    await record('maps_rank.point', mapsPointId, { rank: 6 });
     const offerHoldId = randomUUID();
     const pickOfferedAt = new Date('2026-10-03T10:00:00Z');
     await tx.insert(s.bookings).values({
