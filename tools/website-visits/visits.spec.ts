@@ -167,6 +167,12 @@ test('a visit sends one page view to the EU cloud, with no address detail, and n
   expect(text).not.toContain('#private');
   expect(events[0]!.properties.$current_url).toBe(`${live.origin}/privacy`);
   expect(events[0]!.properties).not.toHaveProperty('$session_entry_url');
+  expect(events[0]!.properties.$session_id).toMatch(
+    /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+  );
+  expect(await page.evaluate(() => sessionStorage.length)).toBe(1);
+  await page.locator('.visit-toggle').first().click();
+  expect(await page.evaluate(() => sessionStorage.length)).toBe(0);
   expect(events[0]!.properties.$referrer).toBe('$direct');
   // The only address that left is the EU ingestion host's event path.
   for (const url of seen.left) {
@@ -222,6 +228,7 @@ test('a visitor who opted out on an earlier visit is not counted on return, befo
   }
   expect(seen.left.map((u) => u.href)).toEqual([]);
   expect(seen.all.filter((u) => u.includes('/assets/visits-'))).toEqual([]);
+  expect(await page.evaluate(() => sessionStorage.length)).toBe(0);
   await context.close();
 });
 
@@ -272,23 +279,28 @@ test('a request that fails is not tried again, so Stop cannot be outlived by one
   await context.close();
 });
 
-test('a browser that sends Global Privacy Control loads nothing and is told why on the switch', async ({
-  browser,
-}) => {
-  const context = await browser.newContext();
-  await context.addInitScript(() =>
-    Object.defineProperty(navigator, 'globalPrivacyControl', { value: true }),
-  );
-  const seen = watch(context, live.origin);
-  const page = await context.newPage();
-  await page.goto(`${live.origin}/privacy`);
-  await page.waitForTimeout(4000);
-  expect(seen.left.map((u) => u.href)).toEqual([]);
-  expect(seen.all.filter((u) => u.includes('/assets/visits-'))).toEqual([]);
-  await expect(page.locator('.visit-toggle').first()).toHaveText('Your browser setting is stopping counting');
-  await expect(page.locator('.visit-toggle').first()).toBeDisabled();
-  await context.close();
-});
+for (const [signal, set] of [
+  ['Global Privacy Control', () => Object.defineProperty(navigator, 'globalPrivacyControl', { value: true })],
+  ['Do Not Track', () => Object.defineProperty(navigator, 'doNotTrack', { value: '1' })],
+] as const)
+  test(`a browser that sends ${signal} loads nothing, stores nothing and is told why on the switch`, async ({
+    browser,
+  }) => {
+    const context = await browser.newContext();
+    await context.addInitScript(set);
+    const seen = watch(context, live.origin);
+    const page = await context.newPage();
+    await page.goto(`${live.origin}/privacy`);
+    await page.waitForTimeout(4000);
+    expect(seen.left.map((u) => u.href)).toEqual([]);
+    expect(seen.all.filter((u) => u.includes('/assets/visits-'))).toEqual([]);
+    expect(await page.evaluate(() => sessionStorage.length)).toBe(0);
+    await expect(page.locator('.visit-toggle').first()).toHaveText(
+      'Your browser setting is stopping counting',
+    );
+    await expect(page.locator('.visit-toggle').first()).toBeDisabled();
+    await context.close();
+  });
 
 test('a staging build given a key loads nothing and shows no switch', async ({ browser }) => {
   const context = await browser.newContext();

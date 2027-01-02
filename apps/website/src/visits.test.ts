@@ -5,9 +5,10 @@
  * no library, queue or retry, and reads the visitor's choice again right before the request leaves.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { count, out, pageview } from './visits';
+import { count, IDLE_MS, out, pageview, uuidV7 } from './visits';
 
 const HOST = 'https://eu.i.posthog.com';
+const V7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const sent: { url: string; init: RequestInit }[] = [];
 
 beforeEach(() => {
@@ -28,6 +29,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   localStorage.clear();
   Object.defineProperty(navigator, 'globalPrivacyControl', { value: undefined, configurable: true });
+  Object.defineProperty(navigator, 'doNotTrack', { value: null, configurable: true });
 });
 
 describe('the page view', () => {
@@ -42,7 +44,7 @@ describe('the page view', () => {
       $pathname: '/boiler-repair/leeds',
       $current_url: 'https://invented.example.com/boiler-repair/leeds',
       $referrer: 'https://search.example.invalid',
-      $session_id: expect.stringMatching(/^[0-9a-f-]{36}$/),
+      $session_id: expect.stringMatching(V7),
       $process_person_profile: false,
       $lib: 'handy-website',
     });
@@ -65,6 +67,46 @@ describe('the page view', () => {
     const second = pageview('k').properties as Record<string, unknown>;
     expect(second.$session_id).toBe(first.$session_id);
     expect(first.page_test_version).toBe('service-price-first');
+  });
+});
+
+describe('the visit number', () => {
+  // PostHog's session contract: a UUID version 7, whose first 48 bits are the time in milliseconds.
+  it('is a UUID version 7 carrying the time it was made', () => {
+    const at = Date.UTC(2027, 0, 1, 12, 30, 15, 123);
+    const id = uuidV7(at);
+    expect(id).toMatch(V7);
+    expect(parseInt(id.replace(/-/g, '').slice(0, 12), 16)).toBe(at);
+  });
+
+  it('is kept for 30 idle minutes and renewed after them, in session storage and no cookie', () => {
+    const at = Date.UTC(2027, 0, 1, 12, 0, 0);
+    const first = pageview('k', at).distinct_id;
+    expect(pageview('k', at + IDLE_MS - 1).distinct_id).toBe(first);
+    const renewed = pageview('k', at + IDLE_MS - 1 + IDLE_MS).distinct_id;
+    expect(renewed).not.toBe(first);
+    expect(renewed).toMatch(V7);
+    expect(document.cookie).toBe('');
+  });
+});
+
+describe('a script that arrives after the visitor stopped', () => {
+  it.each([
+    ['the cookie', () => (document.cookie = 'hs_visits_off=1; Path=/')],
+    ['the old local-storage choice', () => localStorage.setItem('hs_visits_off', '1')],
+    [
+      'Global Privacy Control',
+      () => Object.defineProperty(navigator, 'globalPrivacyControl', { value: true, configurable: true }),
+    ],
+    [
+      'Do Not Track',
+      () => Object.defineProperty(navigator, 'doNotTrack', { value: '1', configurable: true }),
+    ],
+  ])('writes nothing to storage and sends nothing when %s says stop', (_name, stop) => {
+    stop();
+    count('phc_invented', HOST);
+    expect(sessionStorage.length).toBe(0);
+    expect(sent).toEqual([]);
   });
 });
 

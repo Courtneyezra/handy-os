@@ -2,6 +2,8 @@
 
 /** The visitor's choice to stop being counted, kept in one place: a cookie of this name on the website. */
 export const OPT_OUT_KEY = 'hs_visits_off';
+/** The tab's visit number, kept in session storage; a visitor who stops has it removed. */
+export const VISIT_KEY = 'hs_visit_id';
 /** A year, as the cookie's lifetime: a return visit stays out. */
 export const OPT_OUT_SECONDS = 31_536_000;
 /** What the cookie is set with, whichever script sets it. */
