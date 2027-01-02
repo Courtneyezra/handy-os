@@ -1459,6 +1459,44 @@ describe("Pick a Day's route bands", () => {
       expect(main).toContain(true);
     });
 
+    // Intent: HAO-2227 — a chosen option is costed from its own figures: nothing of the first job line's sku, tier, unit
+    // count, receipts or adjustment rides into it.
+    it('builds the chosen option’s cost line from the option, not from another job line', async () => {
+      await setCharge(true);
+      const { version, keys } = await job();
+      const template = {
+        ...version.lines[0]!,
+        skuId: '00000000-0000-4000-8000-000000000001',
+        fixedTier: 'premium',
+        selectedTier: 'premium',
+        unitCount: 4,
+        materialsPence: 900,
+        adjustmentPence: 300,
+        eitherOr: 'pair',
+        aiLabourPence: 999,
+      };
+      await withBusiness(t.db, business, async (scope) => {
+        const charged = await chargeQuoteChoice(scope, version, { accepted: keys, tier: 'relax' });
+        const added = await chargeOptions(scope, version, keys, charged.lines, ['alarm_check']);
+        const [option] = added.priced;
+        const cost = await letUsPickCost(scope, version, [template], null, added.priced);
+        const line = cost!.workLines.find((l) => l.lineKey === option!.lineKey)!;
+        expect(line).toMatchObject({
+          category: 'other',
+          skuId: null,
+          fixedTier: null,
+          selectedTier: null,
+          unitCount: null,
+          materialsPence: 0,
+          adjustmentPence: 0,
+          eitherOr: null,
+          aiLabourPence: null,
+          labourPence: option!.pricePence,
+          minutes: option!.minutes,
+        });
+      });
+    });
+
     it('costs a chosen option once, whether or not the extra lines are passed again', async () => {
       await setCharge(true);
       const { version, keys } = await job();

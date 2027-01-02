@@ -2939,26 +2939,39 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
       return { totalPence, depositPence, ...offered };
     }
     // The work as it would be sold: one charge, with the gift and options chosen, that the gate, the price shown and
-    // checkout all read.
-    // With the charge off the gift costs Handy nothing to offer: main never read it here, and a gift the page has
-    // paused cannot refuse the read and take the jobs' other offers with it.
-    const gift = (await readLoneVisitSettings(scope)).charge
-      ? await giftFor(scope, selection.standing, chosen.version, selection.giftId, chosen.accepted, null, now)
-      : null;
-    const sold = await chargeChoice(
-      scope,
-      choices,
-      version,
-      { declined: await leftOut(scope, version, declined), tier: 'relax', options: [...selection.options] },
-      { gift },
-    );
-    const offered = await instantPageFlexible(scope, jobId, sold.version, sold.accepted, now, {
-      gift,
-      options: sold.added.priced,
-    });
-    if (!offered) return null;
-    const { totalPence, depositPence } = await chargedDue(scope, sold.version, sold.charged.lines);
-    return { totalPence, depositPence, ...offered };
+    // checkout all read. A selection the quote refuses (a gift or option no longer on offer) withdraws this offer
+    // only: the job's Priority and Today are separate offers and stay.
+    try {
+      // With the charge off the gift costs Handy nothing to offer: main never read it here.
+      const gift = (await readLoneVisitSettings(scope)).charge
+        ? await giftFor(
+            scope,
+            selection.standing,
+            chosen.version,
+            selection.giftId,
+            chosen.accepted,
+            null,
+            now,
+          )
+        : null;
+      const sold = await chargeChoice(
+        scope,
+        choices,
+        version,
+        { declined: await leftOut(scope, version, declined), tier: 'relax', options: [...selection.options] },
+        { gift },
+      );
+      const offered = await instantPageFlexible(scope, jobId, sold.version, sold.accepted, now, {
+        gift,
+        options: sold.added.priced,
+      });
+      if (!offered) return null;
+      const { totalPence, depositPence } = await chargedDue(scope, sold.version, sold.charged.lines);
+      return { totalPence, depositPence, ...offered };
+    } catch (error) {
+      if (error instanceof ChoiceRefused) return null;
+      throw error;
+    }
   }
 
   /**

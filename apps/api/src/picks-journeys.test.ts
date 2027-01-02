@@ -3540,6 +3540,24 @@ describe('a paid instant job keeps its day', () => {
       const read = await job.app.request(`${API}${job.quotePath('picks')}?gift=${gift}`);
       expect(read.status).toBe(200);
       expect(QuotePicksView.parse(await read.json()).instant).toEqual(bare);
+      // With the charge on the paused gift is refused for Let us pick alone: Priority and Today stay on the page.
+      try {
+        await scoped(async (scope) => {
+          await writeSetting(scope, { key: 'allocation.strategy', value: 'full_days', by: BY });
+          await writeSetting(scope, { key: 'routing.lone_visit_charge', value: true, by: BY });
+        });
+        const refused = await job.app.request(`${API}${job.quotePath('picks')}?gift=${gift}`);
+        expect(refused.status).toBe(200);
+        const instant = QuotePicksView.parse(await refused.json()).instant!;
+        expect(instant.flexible).toBeNull();
+        expect(instant.priority).toEqual(bare.priority);
+        expect(instant.today).toEqual(bare.today);
+      } finally {
+        await scoped(async (scope) => {
+          await writeSetting(scope, { key: 'routing.lone_visit_charge', value: false, by: BY });
+          await writeSetting(scope, { key: 'allocation.strategy', value: 'as_built', by: BY });
+        });
+      }
     }, 300_000);
 
     // Intent: HAO-1908 Part 4 cases 1 and 2 on the default one-hour general-fixing job (no part, the business's tariff,
@@ -3675,6 +3693,65 @@ describe('a paid instant job keeps its day', () => {
       expect(chosen.totalPence).toBeGreaterThan(bare.totalPence);
       expect(chosen.totalPence).toBe(priced.totalPence);
     }, 300_000);
+
+    // Intent: HAO-2227 — a Let us pick the picks read offers for a chosen option books at its own price: the read, the
+    // exact price, the tier the page lists and the checkout's amount agree, under each payment option, at every floor.
+    for (const paymentOption of ['deposit_then_balance', 'pay_in_full'] as const)
+      it(`books the offered Let us pick at its own price with a chosen option, paying ${paymentOption}`, async () => {
+        const job = await herJob({ drafted: true });
+        const offered: number[] = [];
+        let withdrawn = 0;
+        try {
+          await scoped(async (scope) => {
+            await writeSetting(scope, { key: 'allocation.strategy', value: 'full_days', by: BY });
+            await writeSetting(scope, { key: 'routing.lone_visit_charge', value: true, by: BY });
+          });
+          const flexibleAt = async (floor: number) => {
+            await scoped((scope) => setLoneVisitSetting(scope, 'routing.lone_visit_floor_pence', floor, BY));
+            return QuotePicksView.parse(
+              await (await job.app.request(`${API}${job.quotePath('picks')}?options=alarm_check`)).json(),
+            ).instant!.flexible;
+          };
+          for (let floor = 14_000; floor <= 20_000; floor += 500) {
+            const read = await flexibleAt(floor);
+            if (!read) {
+              withdrawn += 1;
+              continue;
+            }
+            offered.push(floor);
+            const price = await job.publicPost(job.quotePath('price'), {
+              tier: 'relax',
+              options: ['alarm_check'],
+            });
+            expect(price.status, `exact price at ${floor}`).toBe(200);
+            const priced = QuoteChoicePrice.parse(await price.json());
+            expect(priced.totalPence).toBe(read.totalPence);
+            expect(priced.dateTiers!.find((tier) => tier.tier === 'relax')?.totalPence).toBe(read.totalPence);
+          }
+          expect(withdrawn, 'the scan crosses the floor where the offer is withdrawn').toBeGreaterThan(0);
+          expect(offered.length).toBeGreaterThan(0);
+          // Booked at the dearest floor it is still offered at, where the top-up is largest.
+          const read = (await flexibleAt(offered.at(-1)!))!;
+          const started = await job.book({ ...FLEXIBLE, paymentOption, options: ['alarm_check'] });
+          expect(started.status, await started.clone().text()).toBe(200);
+          const { amountPence } = (await started.json()) as { amountPence: number };
+          // The lines charged are the row's own price; paying in full takes its discount off the amount, not the lines.
+          const [checkout] = await t.admin<{ gross: string; amount: string }>(
+            `select (select coalesce(sum((l->>'grossPence')::int), 0) from jsonb_array_elements(lines) l)::text as gross, amount_pence::text as amount from checkouts where job_id = $1`,
+            [job.jobId],
+          );
+          expect(Number(checkout!.gross)).toBe(read.totalPence);
+          expect(amountPence).toBe(Number(checkout!.amount));
+          if (paymentOption === 'deposit_then_balance') expect(amountPence).toBe(read.depositPence);
+          else expect(amountPence).toBeLessThanOrEqual(read.totalPence);
+        } finally {
+          await scoped(async (scope) => {
+            await writeSetting(scope, { key: 'routing.lone_visit_charge', value: false, by: BY });
+            await writeSetting(scope, { key: 'allocation.strategy', value: 'as_built', by: BY });
+            await setLoneVisitSetting(scope, 'routing.lone_visit_floor_pence', 7_500, BY);
+          });
+        }
+      }, 300_000);
 
     // Intent: the operator puts a paid visit on a chosen day for a named handyman, as already
     // accepted, also where the day was only held and nobody had picked it.

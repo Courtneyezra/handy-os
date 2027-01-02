@@ -199,7 +199,9 @@ export function useExpressChoice({
   const options = recorded.length ? recorded : adding;
 
   const priceTier = priceTierOf(choice, viewTiers);
-  const tierId: FlexTier | null = priceTier?.tier ?? null;
+  // A Let us pick the API offered for a selection is priced as itself, though the bare quote lists no such tier: the
+  // bar, the review sheet and the payment all read that price, never Pick a Day's.
+  const tierId: FlexTier | null = choice.kind === 'relax' ? 'relax' : (priceTier?.tier ?? null);
   const partial = quote.answerable && declined.length > 0;
   const repriced = partial || adding.length > 0 || (activeGift !== null && Boolean(client.price));
   const choiceKey = [

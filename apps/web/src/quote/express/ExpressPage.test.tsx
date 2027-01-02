@@ -4015,13 +4015,19 @@ describe('three ways to book', () => {
 
   // Intent: HAO-2213 — the API judges a selection on the work as it would be sold, so the bare quote's own tiers do
   // not veto a Let us pick that the selected read offers.
-  it('offers Let us pick that the read for a chosen extra passes, though the bare quote has none', async () => {
-    const bare = advised({ recommend: 'priority' });
+  it('offers Let us pick that the read for a chosen extra passes, and books it at its own price', async () => {
+    const full = advised({ recommend: 'priority' });
     const view = {
-      ...bare,
-      quote: { ...bare.quote!, dateTiers: bare.quote!.dateTiers.filter((t) => t.tier !== 'relax') },
+      ...full,
+      quote: { ...full.quote!, dateTiers: full.quote!.dateTiers.filter((t) => t.tier !== 'relax') },
     };
     const api = fakeApi(view);
+    // The API prices the Let us pick it offered on the selection: a tier the bare quote does not list.
+    const asked: unknown[] = [];
+    api.client.price = async (request) => {
+      asked.push(request);
+      return priceOf(request.options?.length ? full : view, request);
+    };
     const base = picksView().instant!;
     const none = picksView({
       instant: {
@@ -4037,7 +4043,7 @@ describe('three ways to book', () => {
         ? picksView({
             instant: {
               ...none.instant!,
-              flexible: { totalPence: 19_000, depositPence: 6_000, through: '2026-10-21', days: [] },
+              flexible: { totalPence: 17_600, depositPence: 5_300, through: '2026-10-21', days: [] },
             },
           })
         : none;
@@ -4047,7 +4053,20 @@ describe('three ways to book', () => {
     expect(within(waysGroup()).queryByRole('radio', { name: /Let us pick/ })).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Add Photo report' }));
     await waitFor(() => expect(reads.at(-1)).toEqual(['photo_report']));
-    expect(await within(waysGroup()).findByRole('radio', { name: /Let us pick/ })).toBeInTheDocument();
+    const row = await within(waysGroup()).findByRole('radio', { name: /Let us pick/ });
+    const own = priceOf(full, { tier: 'relax', options: ['photo_report'] }).dateTiers!.find(
+      (t) => t.tier === 'relax',
+    )!;
+    await waitFor(() => expect(row).toHaveTextContent(pounds(own.totalPence)));
+    await user.click(row);
+    await waitFor(() =>
+      expect(total(), JSON.stringify(asked.slice(-3)) + row.getAttribute('aria-checked')).toBe(
+        pounds(own.totalPence),
+      ),
+    );
+    await user.click(bookButton());
+    await user.click(screen.getByRole('button', { name: /by card/ }));
+    expect(client.fake.instantBookings[0]).toMatchObject({ tier: 'relax', options: ['photo_report'] });
   });
 
   // Intent: HAO-2213 — a gift waiting below the offer's floor is not asked of the read, which would refuse it and take

@@ -146,21 +146,44 @@ export async function letUsPickCost(
       ),
     );
   if (lead) return undefined;
-  // The options chosen become lines of the version when it is paid, so the work they add is costed with it.
-  const base = kept[0];
-  const chosen = base
+  // The options chosen become lines of the version when it is paid. Each is built from the option's own figures, with
+  // none of another line's sku, tier, unit count, receipts or adjustment, so no other job's price reaches its pay.
+  const vatRateBps = serviceOptionVatRateBps(kept);
+  const template = kept[0];
+  const chosen = template
     ? options
         .filter((option) => !kept.some((line) => line.lineKey === option.lineKey))
-        .map((option) => ({
-          ...base,
+        .map((option): QuoteLineView => ({
+          ...template,
           lineKey: option.lineKey,
+          eitherOr: null,
+          spare: false,
+          status: 'accepted',
+          description: option.label,
           category: SERVICE_OPTION_CATEGORY,
+          priceBasis: 'model',
+          skuId: null,
+          unitCount: null,
+          selectedTier: null,
+          fixedTier: null,
           minutes: option.minutes,
+          aiMinutes: null,
+          minutesLow: null,
+          minutesHigh: null,
           allowanceMinutes: 0,
-          vatRateBps: serviceOptionVatRateBps(kept),
+          referencePence: option.pricePence,
+          suggestedPence: option.pricePence,
+          aiLabourPence: null,
           labourPence: option.pricePence,
+          floorPence: null,
+          ceilingPence: null,
+          materialsCostPence: 0,
+          materialsPence: 0,
+          adjustmentPence: 0,
+          vatRateBps,
           materials: [],
-          status: 'accepted' as const,
+          linePence: option.pricePence,
+          vatPence: 0,
         }))
     : [];
   const workLines = [...kept, ...chosen];
