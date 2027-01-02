@@ -1,6 +1,6 @@
 /**
- * Intent: HAO-2147's engineering call on HAO-2134: the treg call record is added after main's last migration
- * (the HandyCam voice migration, 0205), and a database already on main's migrations (with events written)
+ * Intent: HAO-2147's engineering call on HAO-2134: the treg call record is added after every migration already on main
+ * (the job parts migrations are the latest), and a database already on main's migrations (with events written)
  * upgrades to the new table, its guards and the event subject, keeping what it held and main's voice columns.
  */
 import { afterAll, beforeAll, expect, it } from 'vitest';
@@ -8,11 +8,11 @@ import { createTestDatabase, type TestDatabase } from './testing';
 
 let t: TestDatabase;
 beforeAll(async () => {
-  t = await createTestDatabase({ before: '0206_treg_calls' });
+  t = await createTestDatabase({ before: '0208_treg_calls' });
 }, 180_000);
 afterAll(() => t.close());
 
-it('upgrades a database already on the voice migration 0205, keeping its events and the voice columns, to the treg call table with its guards and event subject', async () => {
+it('upgrades a database already on the migrations on main, keeping its events and the voice columns, to the treg call table with its guards and event subject', async () => {
   const business = '00000000-0000-4000-8000-0000000000a1';
   // One statement, so the business and its event commit together, as the guard requires.
   await t.admin(
