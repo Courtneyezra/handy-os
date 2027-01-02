@@ -1190,13 +1190,12 @@ describe("Pick a Day's route bands", () => {
       });
     afterEach(() => setCharge(false));
     /** The default one-hour general-fixing job (the fixture's tap alone) at Handy's own price: nobody holds it, and its £33 pay is under the £75 floor. */
-    async function job() {
+    async function job(tapOnly = true) {
       const handyman = await seedFixtureHandyman(t.db, business, 'Sam Sample', NOW);
       const fixture = await seedQuoteFixture(t.db, business, {
         handyman,
         lead: false,
-        tapOnly: true,
-        choice: { explanation: 'The dripping tap.', tapOnly: true, now: NOW },
+        choice: { explanation: 'The dripping tap.', ...(tapOnly ? { tapOnly } : {}), now: NOW },
       });
       await suggest(fixture, ['2026-10-09', '2026-10-12']);
       const version = (await withBusiness(t.db, business, (scope) =>
@@ -1265,6 +1264,33 @@ describe("Pick a Day's route bands", () => {
         ).toBe(true);
         expect(await flexibleSaleAllowed(scope, version, keys)).toBe(false);
       });
+    });
+
+    // Intent: the captain's call on HAO-2181: a job whose work pay already reaches the floor costs no top-up and stays
+    // offered, and one that falls short of it carries a positive top-up at the same price the charge-off page shows.
+    it('costs a top-up of zero where the pay equals the floor, and a positive one, at the charge-off price, where it does not', async () => {
+      const relax = async (token: string) =>
+        (await page(token)).quote!.dateTiers!.find((tier) => tier.tier === 'relax')?.totalPence;
+      const costOf = (version: Awaited<ReturnType<typeof job>>['version'], keys: string[]) =>
+        withBusiness(t.db, business, (scope) =>
+          letUsPickCost(scope, version, keptLinesPriced(version, keys), null),
+        );
+      // Floor equal to the £10 of pay the one-hour job earns: nothing to top up, and the offer stands.
+      const small = await job();
+      await setCharge(true, 1_000);
+      expect((await costOf(small.version, small.keys))?.topUpPence).toBe(0);
+      expect(
+        await withBusiness(t.db, business, (s) => flexibleSaleAllowed(s, small.version, small.keys)),
+      ).toBe(true);
+      // Under a £25 floor: £15 of top-up, offered, and the price is the charge-off page's.
+      await setCharge(false);
+      const main = await relax(small.fixture.token);
+      await setCharge(true, 2_500);
+      expect((await costOf(small.version, small.keys))?.topUpPence).toBeGreaterThan(0);
+      expect(
+        await withBusiness(t.db, business, (s) => flexibleSaleAllowed(s, small.version, small.keys)),
+      ).toBe(true);
+      expect(await relax(small.fixture.token)).toBe(main);
     });
 
     // Intent: HAO-1908 Part 4: a Let us pick is sold only where both payment options pass. A price that passes under
@@ -1360,6 +1386,42 @@ describe("Pick a Day's route bands", () => {
       }
       expect(shown).toEqual(judged);
       expect(new Set(judged).size, 'the scan crosses the floor where the offer is withdrawn').toBe(2);
+    });
+
+    // Intent: the captain's call on HAO-2181: the instant page and /picks judge the gift and options the customer has
+    // chosen, so their offer (`flexibleSaleAllowed`) and the tier display agree at every floor.
+    it('judges the offer on the chosen gift and options as the tier display does', async () => {
+      const gift = { minutes: 60, listPricePence: 3_000, vatPence: 500, handymanPayBps: 10_000 };
+      const { fixture, version, keys } = await job();
+      const view = await page(fixture.token);
+      const shown: boolean[] = [];
+      const offered: boolean[] = [];
+      const bare: boolean[] = [];
+      for (let floor = 2_500; floor <= 20_000; floor += 500) {
+        await setCharge(true, floor);
+        await withBusiness(t.db, business, async (scope) => {
+          const tiersOf = await tiersOnPage(
+            scope,
+            recordedQuoteChoices,
+            version,
+            keys,
+            past(view.dates),
+            '2026-10-07',
+            paymentTermsOf(30, 3),
+            null,
+            ['alarm_check'],
+            false,
+            { gift },
+          );
+          shown.push(tiersOf.some((tier) => tier.tier === 'relax'));
+          const charged = await chargeQuoteChoice(scope, version, { accepted: keys, tier: 'relax' });
+          const added = await chargeOptions(scope, version, keys, charged.lines, ['alarm_check']);
+          offered.push(await flexibleSaleAllowed(scope, version, keys, { gift, options: added.priced }));
+          bare.push(await flexibleSaleAllowed(scope, version, keys));
+        });
+      }
+      expect(offered).toEqual(shown);
+      expect(offered, 'the gift and option move where the offer is withdrawn').not.toEqual(bare);
     });
 
     it('costs a chosen option once, whether or not the extra lines are passed again', async () => {

@@ -588,6 +588,7 @@ export {
   serviceOptionLineKey,
   serviceOptionOfLine,
   serviceOptionQuotedLines,
+  optionEconomicsLines,
   addedAfterBooking,
   optionsAddedAfterBooking,
   optionWorkPence,

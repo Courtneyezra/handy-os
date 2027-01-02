@@ -5,6 +5,7 @@ import {
   isInstantFeeLine,
   refuseUnderFloorLoneDate,
   letUsPickCost,
+  optionEconomicsLines,
 } from '@handy-os/quoting';
 /**
  * The customer's choice on the quote page, in order (PRD requirements 20 and 21):
@@ -61,7 +62,6 @@ import {
   QuoteEconomicsError,
   type EconomicsGift,
   type EconomicsCommitment,
-  type EconomicsLine,
   isServiceOptionLine,
   priceServiceOptions,
   daytimeOnly,
@@ -370,20 +370,7 @@ export async function stepWhole(
   return { lines: [...stepped.lines, ...evening], stepPence: stepped.stepPence };
 }
 
-export function optionEconomicsLines(
-  options: readonly PricedServiceOption[],
-  vatRateBps: number,
-): EconomicsLine[] {
-  return options.map((option) => ({
-    category: 'other',
-    minutes: option.minutes,
-    materials: [],
-    labourPence: option.pricePence,
-    materialsPence: 0,
-    adjustmentPence: 0,
-    vatRateBps,
-  }));
-}
+export { optionEconomicsLines };
 
 /** The totals of charged lines: what they come to, the VAT inside, and the deposit and balance. */
 export async function totalsOf(

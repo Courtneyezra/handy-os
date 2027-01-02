@@ -116,7 +116,11 @@ import {
   DEFAULT_COST_ASSUMPTIONS,
   setCostAssumptions,
   draftAgentQuote,
+  flexibleSaleAllowed,
   guideRangeOf,
+  keptLinesPriced,
+  setLoneVisitSetting,
+  letUsPickCost,
   judgeInstantPrice,
   loadQuoteForJob,
   loadQuoteVersion,
@@ -3471,6 +3475,80 @@ describe('a paid instant job keeps its day', () => {
         expect(on).not.toContain('relax');
       } finally {
         await setCharge(false);
+      }
+    }, 300_000);
+
+    // Intent: the captain's call on HAO-2181: on the real unnamed drafted job, whose £146 of pay already reaches the £75
+    // floor, the charge on costs no top-up and the page, /picks and the desk's gate offer Let us pick as with it off.
+    it('offers Let us pick on the real job whose pay reaches the floor, with no top-up', async () => {
+      const job = await herJob({ drafted: true });
+      const setCharge = (on: boolean) =>
+        scoped(async (scope) => {
+          await writeSetting(scope, {
+            key: 'allocation.strategy',
+            value: on ? 'full_days' : 'as_built',
+            by: BY,
+          });
+          await writeSetting(scope, { key: 'routing.lone_visit_charge', value: on, by: BY });
+        });
+      const offer = async () => {
+        const tiers = QuotePageView.parse(
+          await (await job.app.request(`${API}${job.quotePath('view')}`)).json(),
+        ).quote!.dateTiers.map((tier) => tier.tier);
+        const flexible = QuotePicksView.parse(
+          await (await job.app.request(`${API}${job.quotePath('picks')}`)).json(),
+        ).instant!.flexible;
+        const { desk, topUpPence } = await scoped(async (scope) => {
+          const version = (await loadQuoteForJob(scope, job.jobId))!.current!;
+          const keys = version.lines.filter((line) => line.status !== 'declined').map((line) => line.lineKey);
+          return {
+            desk: await flexibleSaleAllowed(scope, version, keys),
+            topUpPence: (await letUsPickCost(scope, version, keptLinesPriced(version, keys)))?.topUpPence,
+          };
+        });
+        return { relax: tiers.includes('relax'), flexible: flexible !== null, desk, topUpPence };
+      };
+      try {
+        await setCharge(false);
+        const off = await offer();
+        await setCharge(true);
+        const on = await offer();
+        expect(on).toEqual({ ...off, topUpPence: 0 });
+        expect(off.topUpPence).toBeUndefined();
+        expect(on.relax && on.flexible && on.desk).toBe(true);
+      } finally {
+        await setCharge(false);
+      }
+    }, 300_000);
+
+    // Intent: the captain's call on HAO-2181: /picks judges the service options she has chosen, not only the lines
+    // kept, so a chosen option's pay can withdraw an offer the bare lines would make.
+    it('judges the chosen service options on the picks page', async () => {
+      const job = await herJob({ drafted: true });
+      const offered = async (query: string) =>
+        QuotePicksView.parse(await (await job.app.request(`${API}${job.quotePath('picks')}${query}`)).json())
+          .instant!.flexible !== null;
+      const bare: boolean[] = [];
+      const chosen: boolean[] = [];
+      try {
+        await scoped(async (scope) => {
+          await writeSetting(scope, { key: 'allocation.strategy', value: 'full_days', by: BY });
+          await writeSetting(scope, { key: 'routing.lone_visit_charge', value: true, by: BY });
+        });
+        for (let floor = 14_000; floor <= 20_000; floor += 250) {
+          await scoped((scope) => setLoneVisitSetting(scope, 'routing.lone_visit_floor_pence', floor, BY));
+          bare.push(await offered(''));
+          chosen.push(await offered('?options=alarm_check'));
+        }
+        expect(bare).toContain(true);
+        expect(chosen, 'the option moves where the offer is withdrawn').not.toEqual(bare);
+        expect((await job.app.request(`${API}${job.quotePath('picks')}?options=nonsense`)).status).toBe(422);
+      } finally {
+        await scoped(async (scope) => {
+          await writeSetting(scope, { key: 'routing.lone_visit_charge', value: false, by: BY });
+          await writeSetting(scope, { key: 'allocation.strategy', value: 'as_built', by: BY });
+          await setLoneVisitSetting(scope, 'routing.lone_visit_floor_pence', 7_500, BY);
+        });
       }
     }, 300_000);
 

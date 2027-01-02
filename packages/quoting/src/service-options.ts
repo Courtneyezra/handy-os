@@ -25,6 +25,7 @@ import {
   loadServiceOptionsConfig,
   type ServiceOptionsConfig,
 } from './quote-agent-settings';
+import type { EconomicsLine } from './economics';
 import type { QuoteLineView, QuoteVersionView } from './quotes';
 import { settingsVersionOf } from './rate-card-pricing';
 
@@ -334,3 +335,18 @@ export const addedAfterBooking = (version: QuoteVersionView): PricedLine[] => {
       })),
   );
 };
+
+/** What chosen options add to a choice's cost check: each is work at its own price and minutes. */
+export const optionEconomicsLines = (
+  options: readonly PricedServiceOption[],
+  vatRateBps: number,
+): EconomicsLine[] =>
+  options.map((option) => ({
+    category: 'other',
+    minutes: option.minutes,
+    materials: [],
+    labourPence: option.pricePence,
+    materialsPence: 0,
+    adjustmentPence: 0,
+    vatRateBps,
+  }));

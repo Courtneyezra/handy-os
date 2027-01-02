@@ -605,9 +605,11 @@ export async function instantPageFlexible(
   /** The keys of the lines she keeps; every line not declined when not given. */
   accepted: readonly string[] | null,
   now: Date,
+  /** The gift and service options she has chosen, which the top-up is costed on. */
+  chosen: Parameters<typeof flexibleSaleAllowed>[3] = {},
 ): Promise<{ through: string; days: string[] } | null> {
   const keys = accepted ?? version.lines.filter((l) => l.status !== 'declined').map((l) => l.lineKey);
-  if (!(await flexibleSaleAllowed(scope, version, keys))) return null;
+  if (!(await flexibleSaleAllowed(scope, version, keys, chosen))) return null;
   const kept = version.lines.filter((line) => keys.includes(line.lineKey));
   const minutes = Math.max(await diaryMinutes(scope, onSiteMinutes(kept), kept), 1);
   const through = await flexibleThrough(scope, jobId, now);
