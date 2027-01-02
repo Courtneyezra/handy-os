@@ -566,6 +566,49 @@ describe('team days', () => {
   });
 });
 
+describe('the dates a customer is offered', () => {
+  // Intent: the engineering call on HAO-913: switched off or never set, a job only a team could do offers no team date.
+  it.each([['on'], ['off'], ['unset']])(
+    'offers a team-only job the team’s dates only with team days %s, through her page’s diary and the quote tiers',
+    async (mode) => {
+      if (mode === 'on') await turnOn();
+      if (mode === 'off') await turnOff();
+      const rows = await t.db
+        .select({ value: schema.settings.value })
+        .from(schema.settings)
+        .where(eq(schema.settings.key, 'allocation.team_days'));
+      expect(rows.length).toBe(mode === 'unset' ? 0 : 1);
+      const tiler = await vetted(['tiling']);
+      await vetted(['plumbing']);
+      const { jobId } = await tileAndPlumbJob();
+
+      const page = await inFirst((scope) => picksDiary(scope, jobId, 360, NOW, false, false, true));
+      const tiers = await inFirst((scope) =>
+        suggestTeamTierDays(
+          scope,
+          {
+            jobId,
+            handyman: tiler,
+            place: { postcode: 'NG1 1AA', latitude: 52.9548, longitude: -1.1581 },
+            tier: 'pick_a_day',
+            minutes: 360,
+          },
+          NOW,
+          {},
+        ),
+      );
+
+      if (mode === 'on') {
+        expect(page.dates.map((d) => d.day)).toContain(FRIDAY);
+        expect(tiers!.map((d) => d.date)).toContain(FRIDAY);
+      } else {
+        expect(page.dates).toEqual([]);
+        expect(tiers ?? []).toEqual([]);
+      }
+    },
+  );
+});
+
 it('refuses a value the team switch does not take', async () => {
   await expect(
     inFirst((scope) => setAllocationSetting(scope, 'allocation.team_days', 'yes', BY)),
