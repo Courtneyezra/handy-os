@@ -772,6 +772,8 @@ describe('the customer’s quote', () => {
     );
   });
 
+  // HAO-2059's payer-page part: the payer's approval page draws the extra-work section while the
+  // offer carries payerPage, and today's section shows without it.
   describe('the payer approval page', () => {
     const line = (key: string, description: string, pricePence: number, notIncluded: string[] = []) => ({
       key,
