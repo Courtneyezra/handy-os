@@ -255,6 +255,13 @@ of what he found, with words and photos if he likes, and never gives a time, par
 and agreed work that must change or come off. The find is saved and `extra.price` queued in one
 transaction. A job has one find open at a time, so a second tap adds nothing.
 
+**Voice only.** HandyCam's camera screen also takes a voice note of up to 3 minutes (`voiceId` and
+`voiceSeconds` on the find, kind `extra_work_voice`) in place of the video, never with it. The worker reads
+it through the same `found_work` reader into the same `Said:` words a video's speech gives, so
+`extra.price`, the gas and asbestos stops and the pricing input are one path. The reading is kept on the
+job's case file as a `found_work_read` run whose call carries the audio seconds. The customer's page shows
+his photos where there is no video and never plays the voice note.
+
 | Status     | What it means                                                                                           | What happens next                                                                    |
 | ---------- | ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
 | `pricing`  | Handy is reading and pricing it. Ben is asked too after `FOUND_WORK_PRICE_WAIT_MS`                      | Handy's questions or price, or Ben's price                                           |

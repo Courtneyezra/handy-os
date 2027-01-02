@@ -930,6 +930,95 @@ describe('the customer’s quote', () => {
     });
   });
 
+  // HAO-2059 part voice-only: he sent a voice note and photos, no video. The page shows the photos
+  // and has nothing to play: the voice note is Handy's to listen to, never the customer's.
+  it('shows the photos where he made no video, and never plays a voice note', async () => {
+    const photo = (n: number) => `https://api.example.invalid/photo-${n}`;
+    const found = {
+      extraWorkId: EXTRA_ID,
+      title: 'Board over the hole',
+      pricePence: 12_000,
+      videoUrl: null,
+      photoUrls: [photo(1), photo(2)],
+      changes: [{ change: 'added' as const, title: 'Board over the hole', pricePence: 12_000 }],
+      otherWorkChanged: false,
+      lines: [
+        {
+          key: 'board_over_the_hole',
+          answer: null,
+          description: 'Board over the hole',
+          pricePence: 12_000,
+          includesMaterials: false,
+          notIncluded: [],
+        },
+      ],
+      totalPence: 21_000,
+      later: null,
+      noDay: false,
+    };
+    renderQuote([
+      view({
+        state: 'accepted',
+        dates: [],
+        checkout: null,
+        handymanName: 'Sam',
+        booking: { days: ['2026-10-07'], slot: 'am', paidPence: 6900, balancePence: 13500, invoiceUrl: null },
+        extraWork: found,
+        extraWorkRecord: [
+          {
+            extraWorkId: '00000000-0000-4000-8000-000000000002',
+            outcome: 'accepted',
+            at: '2026-10-07T09:30:00.000Z',
+            title: 'Fit a shelf',
+            pricePence: 5_000,
+            changes: [{ change: 'added', title: 'Fit a shelf', pricePence: 5_000 }],
+            videoUrl: null,
+            photoUrls: [photo(3)],
+          },
+        ],
+      }),
+    ]);
+    const extra = await screen.findByRole('region', { name: 'Extra work' });
+    expect(
+      within(extra)
+        .getAllByRole('img', { name: /^Sam’s photo of the work/ })
+        .map((img) => img.getAttribute('src')),
+    ).toEqual([photo(1), photo(2)]);
+    const record = screen.getByRole('region', { name: 'Changes to your job' });
+    expect(within(record).getByRole('img', { name: 'Photo of Fit a shelf 1' })).toHaveAttribute(
+      'src',
+      photo(3),
+    );
+    expect(document.querySelector('video, audio')).toBeNull();
+  });
+
+  it('shows his video and none of the photos where he made one', async () => {
+    renderQuote([
+      view({
+        state: 'accepted',
+        dates: [],
+        checkout: null,
+        handymanName: 'Sam',
+        booking: { days: ['2026-10-07'], slot: 'am', paidPence: 6900, balancePence: 13500, invoiceUrl: null },
+        extraWork: {
+          extraWorkId: EXTRA_ID,
+          title: 'Board over the hole',
+          pricePence: 12_000,
+          videoUrl: 'https://api.example.invalid/video-1',
+          photoUrls: ['https://api.example.invalid/photo-1'],
+          changes: [{ change: 'added', title: 'Board over the hole', pricePence: 12_000 }],
+          otherWorkChanged: false,
+          lines: [],
+          totalPence: 21_000,
+          later: null,
+          noDay: false,
+        },
+      }),
+    ]);
+    const extra = await screen.findByRole('region', { name: 'Extra work' });
+    expect(within(extra).getByLabelText('Sam’s video of the work')).toBeVisible();
+    expect(within(extra).queryByRole('img')).toBeNull();
+  });
   it('says extra work that cannot be accepted online will be taken up by Handy', async () => {
     const user = userEvent.setup();
     const paidInFull = view({

@@ -394,7 +394,7 @@ import {
   renderQuotePreview,
   type QuotePreview,
 } from './quote-preview';
-import { customerMediaOfJob, extraWorkVideosOfJob } from './views/media';
+import { customerMediaOfJob, extraWorkPhotosOfJob, extraWorkVideosOfJob } from './views/media';
 import { presentationOfVersion } from './views/presentation';
 import { MAX_WEBHOOK_BYTES, rawBody } from './webhooks';
 
@@ -669,12 +669,14 @@ async function extraWorkOnPage(
 ): Promise<QuotePageView['extraWork']> {
   const offer = await pendingExtraWork(scope, standing.jobId, now);
   const videos = offer?.videoId ? await extraWorkVideosOfJob(scope, standing.jobId) : [];
+  const photos = offer?.photoIds.length ? await extraWorkPhotosOfJob(scope, standing.jobId) : [];
   return offer
     ? {
         extraWorkId: offer.extraWorkId,
         title: offer.title,
         pricePence: offer.pricePence,
         videoUrl: videoLink(standing, apiBase, videos, offer.videoId),
+        photoUrls: photoLinks(standing, apiBase, photos, offer.photoIds),
         changes: offer.changes,
         otherWorkChanged: offer.otherWorkChanged,
         lines: linesOnPage(offer.version, await choices.lineAnswersOf(scope, offer.version)),
@@ -698,6 +700,22 @@ function videoLink(
     : null;
 }
 
+/** This link's addresses for the photos of extra work that the page may show, in the order he took them. */
+function photoLinks(
+  standing: Standing,
+  apiBase: string,
+  photos: readonly { documentId: string }[],
+  photoIds: readonly string[],
+): string[] {
+  const shown = new Set(photos.map((photo) => photo.documentId));
+  return photoIds
+    .filter((id) => shown.has(id))
+    .map(
+      (id) =>
+        `${apiBase}${QUOTE_PAGE_ROUTES.customerMedia.replace(':token', standing.token).replace(':documentId', id)}`,
+    );
+}
+
 /** The changes to the work the customer has already answered, with the video of each. Absent when none. */
 async function extraWorkRecordOnPage(
   scope: BusinessScope,
@@ -707,10 +725,12 @@ async function extraWorkRecordOnPage(
   const answered = await answeredExtraWork(scope, standing.jobId);
   if (!answered.length) return {};
   const videos = await extraWorkVideosOfJob(scope, standing.jobId);
+  const photos = await extraWorkPhotosOfJob(scope, standing.jobId);
   return {
-    extraWorkRecord: answered.map(({ videoId, ...answer }) => ({
+    extraWorkRecord: answered.map(({ videoId, photoIds, ...answer }) => ({
       ...answer,
       videoUrl: videoLink(standing, apiBase, videos, videoId),
+      photoUrls: photoLinks(standing, apiBase, photos, photoIds),
     })),
   };
 }
@@ -4453,7 +4473,9 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
             if (!standing) return null;
             const [file] = await customerMediaOfJob(scope, standing, documentId);
             const [video] = file ? [] : await extraWorkVideosOfJob(scope, standing.jobId, documentId);
-            const found = file ?? video;
+            const [photo] =
+              file || video ? [] : await extraWorkPhotosOfJob(scope, standing.jobId, documentId);
+            const found = file ?? video ?? photo;
             return found ? signDocumentRead(store, found) : null;
           })
         : null;

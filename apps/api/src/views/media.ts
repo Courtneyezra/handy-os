@@ -127,3 +127,41 @@ export async function extraWorkVideosOfJob(
       ),
     );
 }
+
+/**
+ * The handyman's photos of extra work on this job that the customer may see: only of a change they
+ * have been asked about or have answered, never of one still being priced, and never an erased one.
+ * A voice note is in no list here: it is never played to a customer.
+ */
+export async function extraWorkPhotosOfJob(
+  scope: BusinessScope,
+  jobId: string,
+  documentId?: string,
+): Promise<{ documentId: string; storageKey: string; durability: string }[]> {
+  const finds = await scope.tx
+    .select({ photoIds: extraWork.photoIds })
+    .from(extraWork)
+    .where(
+      and(
+        eq(extraWork.businessId, scope.businessId),
+        eq(extraWork.jobId, jobId),
+        inArray(extraWork.status, ['proposed', 'accepted', 'declined']),
+      ),
+    );
+  const ids = [...new Set(finds.flatMap((find) => find.photoIds))].filter(
+    (id) => !documentId || id === documentId,
+  );
+  if (!ids.length) return [];
+  return scope.tx
+    .select({ documentId: documents.id, storageKey: documents.storageKey, durability: documents.durability })
+    .from(documents)
+    .where(
+      and(
+        eq(documents.businessId, scope.businessId),
+        eq(documents.jobId, jobId),
+        eq(documents.kind, 'extra_work_photo'),
+        isNull(documents.erasedAt),
+        inArray(documents.id, ids),
+      ),
+    );
+}

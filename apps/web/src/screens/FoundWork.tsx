@@ -7,6 +7,7 @@
 import {
   FOUND_WORK_MAX_PHOTOS,
   FOUND_WORK_VIDEO_MAX_BYTES,
+  FOUND_WORK_VOICE_MAX_BYTES,
   type JobSheetExtraWork,
 } from '@handy-os/contracts';
 import { formatPence } from '@handy-os/domain';
@@ -15,6 +16,7 @@ import { useState, type FormEvent } from 'react';
 import { refusalOf, useJobFileUpload, usePost, useRoute } from '../api/hooks';
 import { minutesLabel, plural } from '../lib/format';
 import { VideoRecorder } from './VideoRecorder';
+import { VoiceRecorder } from './VoiceRecorder';
 
 /** How often the screen looks again while an extra is unanswered: Handy's price takes about a minute. */
 const ANSWER_POLL_MS = 5_000;
@@ -26,9 +28,12 @@ export const refusalWords = (error: unknown): string => {
   return 'That did not go through. Try again.';
 };
 
-/** What he gives of a find: his video, and words and photos if he likes. */
+/** What he gives of a find: his video or a voice note in its place, and words and photos if he likes. */
 export interface Found {
   videoId?: string;
+  voiceId?: string;
+  /** How long the voice note ran: what Handy's reading of it is metered by. */
+  voiceSeconds?: number;
   description?: string;
   photoIds?: string[];
 }
@@ -38,6 +43,7 @@ export function Describe({
   jobId,
   again,
   autoRecord = false,
+  allowVoice = false,
   action,
   busy,
   error,
@@ -47,6 +53,8 @@ export function Describe({
   again?: { words: string; photos: number };
   /** The camera opens at once: HandyCam's full-screen find. */
   autoRecord?: boolean;
+  /** HandyCam's camera screen also offers Voice only, and is where a blocked camera ends up. */
+  allowVoice?: boolean;
   action: string;
   busy: boolean;
   error: unknown;
@@ -54,6 +62,8 @@ export function Describe({
 }) {
   const upload = useJobFileUpload(jobId);
   const [videoId, setVideoId] = useState<string>();
+  const [voice, setVoice] = useState<{ id: string; seconds: number }>();
+  const [voiceOnly, setVoiceOnly] = useState(false);
   const [recording, setRecording] = useState(false);
   const [filming, setFilming] = useState(false);
   const [videoFailed, setVideoFailed] = useState<'too_long' | 'failed'>();
@@ -64,7 +74,8 @@ export function Describe({
   const [uploading, setUploading] = useState(0);
   const [photoFailed, setPhotoFailed] = useState(false);
   const said = words.trim();
-  const given = again ? Boolean(videoId || photoIds.length || (said && said !== again.words)) : !!videoId;
+  const spoken = Boolean(videoId || voice);
+  const given = again ? Boolean(spoken || photoIds.length || (said && said !== again.words)) : spoken;
   const ready = given && !recording && !filming && uploading === 0 && !busy;
 
   const send = async (file: File) => {
@@ -84,6 +95,33 @@ export function Describe({
     } finally {
       setFilming(false);
     }
+  };
+
+  const sendVoice = async (made: { file: File; seconds: number }) => {
+    setVoice(undefined);
+    setVideoFailed(undefined);
+    if (made.file.size > FOUND_WORK_VOICE_MAX_BYTES) {
+      setVideoFailed('too_long');
+      return;
+    }
+    setFilming(true);
+    try {
+      setVoice({ id: (await upload(made.file, 'extra_work_voice')).documentId, seconds: made.seconds });
+    } catch {
+      setVideoFailed('failed');
+    } finally {
+      setFilming(false);
+    }
+  };
+
+  /** Camera and voice note are each other's way round: choosing one drops what the other made. */
+  const choose = (voiceMode: boolean) => {
+    setVoiceOnly(voiceMode);
+    setRecording(false);
+    setVideoId(undefined);
+    setVoice(undefined);
+    setUnsent(undefined);
+    setVideoFailed(undefined);
   };
 
   const add = async (files: readonly File[]) => {
@@ -111,11 +149,13 @@ export function Describe({
     onSubmit(
       {
         ...(videoId ? { videoId } : {}),
+        ...(voice ? { voiceId: voice.id, voiceSeconds: voice.seconds } : {}),
         ...(said ? { description: said } : {}),
         ...(photoIds.length ? { photoIds } : {}),
       },
       () => {
         setVideoId(undefined);
+        setVoice(undefined);
         setWords('');
         setPhotoIds([]);
       },
@@ -126,20 +166,47 @@ export function Describe({
     <form className="hs-stack" onSubmit={submit}>
       <p className="hs-tiny hs-mut" id={`video-hint-${jobId}`}>
         {again ? '' : 'Say what to add, change or leave out while you record. '}It stops itself at 3 minutes.
-        The customer can watch it.
+        {voiceOnly ? ' Only Handy listens to it.' : ' The customer can watch it.'}
       </p>
-      <VideoRecorder
-        label={again ? 'A new video, if it helps' : 'Video of the work'}
-        describedBy={`video-hint-${jobId}`}
-        busy={filming}
-        autoStart={autoRecord}
-        onStart={() => setRecording(true)}
-        onEnd={(video) => {
-          setRecording(false);
-          if (video) void send(video);
-        }}
-      />
-      {(videoId || filming) && <p role="status">{filming ? 'Adding the video' : 'Video added'}</p>}
+      {voiceOnly ? (
+        <VoiceRecorder
+          describedBy={`video-hint-${jobId}`}
+          busy={filming}
+          onStart={() => setRecording(true)}
+          onEnd={(made) => {
+            setRecording(false);
+            if (made) void sendVoice(made);
+          }}
+        />
+      ) : (
+        <VideoRecorder
+          label={again ? 'A new video, if it helps' : 'Video of the work'}
+          describedBy={`video-hint-${jobId}`}
+          busy={filming}
+          autoStart={autoRecord}
+          onStart={() => setRecording(true)}
+          onEnd={(video) => {
+            setRecording(false);
+            if (video) void send(video);
+          }}
+        />
+      )}
+      {allowVoice && (
+        <Button type="button" variant="ghost" disabled={filming} onClick={() => choose(!voiceOnly)}>
+          {voiceOnly ? 'Use the camera' : 'Voice only'}
+        </Button>
+      )}
+      {(videoId || voice || filming) && (
+        <p role="status">
+          {filming
+            ? voiceOnly
+              ? 'Adding the voice note'
+              : 'Adding the video'
+            : voiceOnly
+              ? 'Voice note added'
+              : 'Video added'}
+        </p>
+      )}
       {videoFailed && (
         <p role="alert">
           {videoFailed === 'too_long'
@@ -279,6 +346,7 @@ function Priced({ priced }: { priced: NonNullable<JobSheetExtraWork['priced']> }
 function Given({ extra }: { extra: JobSheetExtraWork }) {
   const files = [
     ...(extra.hasVideo ? ['1 video'] : []),
+    ...(extra.hasVoice ? ['1 voice note'] : []),
     ...(extra.photoCount > 0 ? [plural(extra.photoCount, 'photo')] : []),
   ];
   return (
@@ -402,8 +470,8 @@ export function FoundWork({ jobId, extra }: { jobId: string; extra: JobSheetExtr
           action="Get the price"
           busy={report.isPending}
           error={report.error}
-          onSubmit={({ videoId, ...found }, done) => {
-            if (videoId) report.mutate({ videoId, ...found }, { onSuccess: done });
+          onSubmit={(found, done) => {
+            if (found.videoId || found.voiceId) report.mutate(found, { onSuccess: done });
           }}
         />
       )}
