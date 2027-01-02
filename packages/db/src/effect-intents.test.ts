@@ -13,6 +13,7 @@ import {
   holdStaleEffects,
   readEffect,
   recordEffect,
+  settleChargesByReceipt,
   settleEffect,
   unsettledEffects,
   withBusiness,
@@ -149,5 +150,55 @@ describe('one send under its effect key', () => {
       unsettledEffects(scope, 'refund_payment'),
     );
     expect(unsettled.map((row) => row.effectKey).sort()).toEqual(['k-pending', 'k-threw']);
+  });
+});
+
+// Intent: HAO-1774 part effect-keys. The provider's signed receipt settles the charges it answers: the
+// one out under its reference, and one whose reference was never saved by the key the provider kept
+// with it; never a charge for another amount or at another provider, and never one already settled.
+describe('a payment receipt', () => {
+  const charge = (key: string, amountPence = 6_700, provider = 'stripe') => ({
+    effectKey: key,
+    kind: 'charge' as const,
+    operation: 'hosted_payment',
+    subjectRef: `checkout:${key}`,
+    amountPence,
+    provider,
+    at,
+  });
+  const putOut = (effect: ReturnType<typeof charge>, reference?: string) =>
+    dispatchEffect(t.db, business, {
+      ...effect,
+      send: reference
+        ? async () => ({ status: 'pending' as const, providerReference: reference })
+        : () => Promise.reject(new Error('the answer was lost')),
+    });
+  const receipt = (providerReference: string, effectKeys: string[] = []) =>
+    withBusiness(t.db, business, (scope) =>
+      settleChargesByReceipt(scope, {
+        provider: 'stripe',
+        providerReference,
+        effectKeys,
+        amountPence: 6_700,
+        outcome: 'confirmed',
+        receipt: `payment:evt_${providerReference}`,
+        at,
+      }),
+    );
+  const settled = (rows: Awaited<ReturnType<typeof receipt>>) =>
+    rows.map((row) => [row.effectKey, row.state, row.providerReference]);
+
+  it('settles the charge under its reference, and one never told its reference by its key, once', async () => {
+    await putOut(charge('receipt-ref'), 'cs_ref');
+    await putOut(charge('receipt-lost'));
+    await putOut(charge('receipt-other-amount', 100));
+    await putOut(charge('receipt-other-provider', 6_700, 'fake'));
+
+    expect(settled(await receipt('cs_ref'))).toEqual([['receipt-ref', 'confirmed', 'cs_ref']]);
+    const keys = ['receipt-lost', 'receipt-other-amount', 'receipt-other-provider'];
+    expect(settled(await receipt('cs_lost', keys))).toEqual([['receipt-lost', 'confirmed', 'cs_lost']]);
+    expect(await receipt('cs_lost', keys)).toEqual([]);
+    expect(await stateOf('receipt-other-amount')).toBe('submitted_unknown');
+    expect(await stateOf('receipt-other-provider')).toBe('submitted_unknown');
   });
 });

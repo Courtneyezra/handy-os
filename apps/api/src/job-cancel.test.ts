@@ -999,6 +999,33 @@ describe('Ben cancels a booked job before its work starts', () => {
     ).toEqual([]);
   });
 
+  // HAO-1774 part effect-keys: the Handy Guarantee gives the whole payment back. A cancel's refund the
+  // provider made only in part, and will make no more of, has what went back posted, and Ben's press
+  // sends the rest once, as a new refund of what is left.
+  it('sends the rest once when the provider gave back only part of the cancel’s refund, and closes the card refunded', async () => {
+    const job = await booked();
+    fake.refundInPart(2_500);
+    expect(await cancelled(job.jobId)).toMatchObject({ refund: 'on_your_list', refundPence: 0 });
+    const [card] = await refundCards(job.jobId);
+    expect(card).toMatchObject({
+      amountPence: job.paidPence,
+      guarantee: true,
+      refundFailed: 'refund_pending',
+    });
+
+    // Five minutes on, the part is final: nothing more will be made under that refund's key.
+    fake.refundInPart(null);
+    clock = new Date(clock.getTime() + 5 * 60_000);
+    expect((await resolve(card!.id, 'refunded')).status).toBe(200);
+    expect(await clearing(job.jobId)).toEqual({ taken: job.paidPence, givenBack: job.paidPence });
+    expect(await refundCards(job.jobId)).toEqual([]);
+    expect(asked.map((request) => request.amountPence)).toEqual([job.paidPence, job.paidPence - 2_500]);
+    // Each refund was asked of the provider once, under its own key.
+    const created = fake.createCalls();
+    expect(created).toHaveLength(2);
+    expect(new Set(created.map((call) => call.effectKey)).size).toBe(2);
+  });
+
   // Intent: HAO-453 review, a refund Ben asked the provider for, whose answer has not come, may still
   // go through: its card is not put away meanwhile, and the cancel's refund waits for it, then gives
   // back only what is left instead of asking again for all of it.

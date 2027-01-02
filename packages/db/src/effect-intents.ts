@@ -1,8 +1,8 @@
 /**
  * THE ONE EFFECT KEY. Every outside effect is recorded here, under one key, before the provider is asked,
- * and this is the only file that writes `effect_intents` (the lint refuses another). Charges and refunds
- * send under it (`chargeOnce`, `refundOnce` and `cardRefundOnce` in @handy-os/money); messages join it in
- * a later change.
+ * and this is the only file that writes `effect_intents` (the lint refuses another). Charges, hosted
+ * payments and refunds send under it (`chargeOnce`, `payableOnce`, `refundOnce` and `cardRefundOnce` in
+ * @handy-os/money); messages join it in a later change.
  *
  *   `recordEffect`      the intent, once per key. The same key again answers the first, and a key reused
  *                       for a different effect is refused.
@@ -11,12 +11,14 @@
  *   `settleEffect`      the provider's answer. A lost or pending answer is held as `submitted_unknown`.
  *   `holdStaleEffect`   what a restart does with a claim whose answer was never recorded: hold it as
  *                       unknown. It is never sent again, even under the same key.
+ *   `settleChargesByReceipt`  the provider's signed word that a payment succeeded or ended, settling the
+ *                       charges it answers, found by reference or, before one was saved, by their key.
  *   `dispatchEffect`    record, claim, call the provider with no transaction open, record what came back:
  *                       each step commits on its own, so a crash between them leaves a state a later
  *                       caller reads and never sends again.
  */
 import { systemActor, type Actor, type EffectKind, type EffectState } from '@handy-os/contracts';
-import { and, asc, eq, inArray, lte } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, lte, or } from 'drizzle-orm';
 import { withBusiness, type BusinessContext, type BusinessScope, type Database } from './client';
 import { appendEvent } from './events';
 import { effectIntents } from './schema';
@@ -238,11 +240,19 @@ export async function readEffect(scope: BusinessScope, effectKey: string): Promi
   return row ?? null;
 }
 
+const UNSETTLED: EffectState[] = ['intent', 'submitting', 'submitted_unknown'];
+
 /**
  * Every effect of this operation the provider has not settled: never sent, out, or held. What a sweep
  * reads to drive each one on (`dispatchEffect` again sends an unsent one once and only looks at the rest).
+ * With `subjectRefs`, only those about these subjects.
  */
-export async function unsettledEffects(scope: BusinessScope, operation: string): Promise<EffectIntent[]> {
+export async function unsettledEffects(
+  scope: BusinessScope,
+  operation: string,
+  subjectRefs?: readonly string[],
+): Promise<EffectIntent[]> {
+  if (subjectRefs && !subjectRefs.length) return [];
   return scope.tx
     .select()
     .from(effectIntents)
@@ -250,11 +260,85 @@ export async function unsettledEffects(scope: BusinessScope, operation: string):
       and(
         eq(effectIntents.businessId, scope.businessId),
         eq(effectIntents.operation, operation),
-        inArray(effectIntents.state, ['intent', 'submitting', 'submitted_unknown']),
+        inArray(effectIntents.state, UNSETTLED),
+        subjectRefs ? inArray(effectIntents.subjectRef, [...subjectRefs]) : undefined,
       ),
     )
     .orderBy(asc(effectIntents.createdAt))
     .limit(50);
+}
+
+export interface ChargeReceipt {
+  provider: string;
+  /** The provider's reference for the payment, or for the page it was paid on. */
+  providerReference: string;
+  /**
+   * The keys and subjects the provider kept with the payment, for a charge out under them whose
+   * reference was never saved: a lost answer, or a crash before it was recorded.
+   */
+  effectKeys?: readonly string[];
+  subjectRefs?: readonly string[];
+  /** What was paid; null only for a payment that ended, whose word names no amount taken. */
+  amountPence: number | null;
+  outcome: 'confirmed' | 'failed';
+  receipt: string;
+  providerAt?: Date | null;
+  at: Date;
+  by?: Actor;
+}
+
+/**
+ * The provider's signed word that a payment it holds succeeded or ended: each charge effect it answers
+ * that is still out is settled by it, once. A charge out under another reference, or for another
+ * amount, is not this payment and stays as it is, as does one already settled, so a repeat of the same
+ * word changes nothing.
+ */
+export async function settleChargesByReceipt(
+  scope: BusinessScope,
+  input: ChargeReceipt,
+): Promise<EffectIntent[]> {
+  if (input.amountPence === null && input.outcome === 'confirmed')
+    throw new EffectKeyError('a payment that succeeded names what it took');
+  const by = input.by ?? DISPATCHER;
+  const byKey = [
+    ...(input.effectKeys?.length ? [inArray(effectIntents.effectKey, [...input.effectKeys])] : []),
+    ...(input.subjectRefs?.length ? [inArray(effectIntents.subjectRef, [...input.subjectRefs])] : []),
+  ];
+  const rows = await scope.tx
+    .select()
+    .from(effectIntents)
+    .where(
+      and(
+        eq(effectIntents.businessId, scope.businessId),
+        eq(effectIntents.kind, 'charge'),
+        eq(effectIntents.provider, input.provider),
+        inArray(effectIntents.state, ['submitting', 'submitted_unknown']),
+        input.amountPence === null ? undefined : eq(effectIntents.amountPence, input.amountPence),
+        or(
+          eq(effectIntents.providerReference, input.providerReference),
+          byKey.length ? and(isNull(effectIntents.providerReference), or(...byKey)) : undefined,
+        ),
+      ),
+    )
+    .orderBy(asc(effectIntents.createdAt))
+    .for('update');
+  const settled: EffectIntent[] = [];
+  for (const row of rows)
+    settled.push(
+      await move(
+        scope,
+        row,
+        input.outcome,
+        {
+          providerReference: row.providerReference ?? input.providerReference,
+          localReceipt: input.receipt,
+          providerSettledAt: input.providerAt ?? input.at,
+        },
+        by,
+        input.at,
+      ),
+    );
+  return settled;
 }
 
 /** What the provider answers: `pending` is an answer that is not final yet. */

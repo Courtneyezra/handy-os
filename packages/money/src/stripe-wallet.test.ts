@@ -193,6 +193,9 @@ describe('Stripe wallet payments (no network)', () => {
       reference: 'pi_invented',
       amountPence: 6000,
       businessId: 'business-invented',
+      // The key it was asked under, which finds it when its reference was never saved (HAO-1774 part
+      // effect-keys).
+      checkoutId: 'checkout-invented',
       occurredAt: now,
     });
   });

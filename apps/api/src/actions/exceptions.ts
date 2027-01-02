@@ -58,6 +58,7 @@ import {
   paidAndNotRefunded,
   refundCustomer,
   refundOnce,
+  settlePartialRefund,
   type PaymentProvider,
 } from '@handy-os/money';
 import { SlotUnavailableError } from '@handy-os/scheduling';
@@ -655,6 +656,9 @@ async function decideUnsentQuote(
   return { id: key, outcome: 'resolved' };
 }
 
+/** A refund made only in part: what went back is posted, and the rest is a new attempt. */
+const REFUND_PARTIAL = 'refund_partial';
+
 /**
  * Close a complaint or a refund card as refunded. A refund Ben chooses to give that takes the job
  * past £250 (with what it has had back already), when he is not the founder: a refund card moves to
@@ -664,6 +668,8 @@ async function decideUnsentQuote(
  * to the ledger and closes the card. A refusal, or one still pending or whose answer never came,
  * stays on the card with its reason; a retry asks after the same refund unless the provider refused
  * it. While another card's refund on the job is out unsettled, none is tried and the card says why.
+ * A guarantee refund the provider made only in part, and will make no more of, has what went back
+ * posted, and the rest is asked for once, as a new refund of what is left (`settlePartialRefund`).
  * `refundedPence` is what the provider confirmed it gave back now.
  */
 export async function refundThroughProvider(
@@ -802,22 +808,51 @@ export async function refundThroughProvider(
   // The card carries why: Ben refunds it once the earlier refund on the job is settled.
   if ('outstanding' in step) throw new DeskActionError(502, 'refund_failed');
 
-  const refund = await refundOnce(
-    db,
-    principal,
-    payments!,
-    {
-      idempotencyKey: step.attempt,
-      amountPence: step.amountPence,
-      currency: 'GBP',
-      jobId,
-      businessId: principal.businessId,
-      ledgerKey: open.id,
-      paymentReferences: step.paymentReferences,
-    },
-    now,
-    by,
-  );
+  const request = {
+    idempotencyKey: step.attempt,
+    amountPence: step.amountPence,
+    currency: 'GBP' as const,
+    jobId,
+    businessId: principal.businessId,
+    ledgerKey: open.id,
+    paymentReferences: step.paymentReferences,
+  };
+  const guarantee = open.kind === 'refund' && open.context.guarantee === true;
+  let refund = await refundOnce(db, principal, payments!, request, now, by);
+  // Only a guarantee refund asks for what is left when it is tried; a fixed amount asked again after
+  // a part went back would give that part back twice, so it stays held.
+  if (guarantee && refund?.status !== 'succeeded')
+    refund = (await settlePartialRefund(db, principal, payments!, request, now, by)) ?? refund;
+  if (refund?.madePence) {
+    const made = refund.madePence;
+    await withBusiness(db, principal, async (scope) => {
+      await refundCustomer(scope, {
+        jobId,
+        amountPence: made,
+        by,
+        at: refund!.succeededAt ?? now,
+        idempotencyKey: step.attempt,
+      });
+      await noteRefundFailed(scope, {
+        key: open.key,
+        id: open.id,
+        attempt: step.attempt,
+        reason: REFUND_PARTIAL,
+        amountPence: step.amountPence,
+        by,
+        at: now,
+      });
+    });
+    // The rest is a new attempt, held no longer than this call: it is never settled in part within
+    // it, so this goes one deep.
+    const sent = await refundThroughProvider(db, principal, open, jobId, amountPence, {
+      now,
+      note,
+      payments,
+      reason,
+    });
+    return { ...sent, refundedPence: sent.refundedPence + made };
+  }
   if (refund?.status !== 'succeeded') {
     const reason =
       !refund || refund.status === 'pending'

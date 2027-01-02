@@ -1459,6 +1459,37 @@ export const raiseNightVisitMore = (
     at: input.at,
   });
 
+/**
+ * A night make-safe visit's handyman was sent before its card charge was paid: the provider had not
+ * answered it, or the money it took came too late to stand. The card is not charged again, so Ben
+ * checks the charge; a charge that is paid later closes the card (`clearNightVisitUnpaid`).
+ */
+export const raiseNightVisitUnpaid = (
+  scope: BusinessScope,
+  input: { jobId: string; visitId: string; by: Actor; at?: Date },
+) =>
+  raiseException(scope, {
+    jobId: input.jobId,
+    kind: 'held',
+    reason: 'night_visit_unpaid',
+    context: {},
+    key: exceptionKey.nightVisitUnpaid(input.visitId),
+    by: input.by,
+    at: input.at,
+  });
+
+/** The night visit's charge was paid after all: its card, if one is open, is cleared. */
+export const clearNightVisitUnpaid = (
+  scope: BusinessScope,
+  input: { visitId: string; by: Actor; at?: Date },
+) =>
+  resolveException(scope, {
+    key: exceptionKey.nightVisitUnpaid(input.visitId),
+    resolution: 'cleared',
+    by: input.by,
+    at: input.at,
+  });
+
 /** The key's cards a person closed while there has still been no day to offer since (`clearNoBookableDates`). */
 const closedWithNoDaySince = (scope: BusinessScope, key: string) =>
   scope.tx

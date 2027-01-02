@@ -207,6 +207,83 @@ describe('joining', () => {
     const plans = await t.admin('select 1 from landlord_plans where landlord_id = $1', [landlord.landlordId]);
     expect(plans).toEqual([]);
   });
+
+  // HAO-1774 part effect-keys: the card page takes the first month, so it is keyed as that month's
+  // payable before it is put up, under a key from the plan's record rather than a fresh one per call.
+  it('keys the card page before it is put up, hands back the same page when asked again, and settles it from the page', async () => {
+    const landlord = await aLandlord(1);
+    const provider = createFakePaymentProvider({ now: () => now });
+    now = JOINED;
+    const { planId } = await scoped((scope) =>
+      startPlan(scope, {
+        landlordId: landlord.landlordId,
+        agreementVersion: LANDLORD_AGREEMENT.version,
+        propertyIds: landlord.homes,
+        by: BY,
+        now,
+        agreement: APPROVED,
+      }),
+    );
+    const opened: string[] = [];
+    const lossy = {
+      ...provider,
+      cards: {
+        ...provider.cards!,
+        openPage: async (request: Parameters<NonNullable<FakePaymentProvider['cards']>['openPage']>[0]) => {
+          const page = await provider.cards!.openPage(request);
+          opened.push(page.reference);
+          if (opened.length > 1) return page;
+          throw new Error('the answer was lost on the way back');
+        },
+      },
+    };
+    const money = { db: t.db, context: business, provider: lossy } as PlanMoney;
+    const ask = () =>
+      openCardPage(money, {
+        planId,
+        successUrl: 'https://app.example.invalid/done',
+        cancelUrl: 'https://app.example.invalid/cancelled',
+        by: TEST,
+        now,
+      });
+    await expect(ask()).rejects.toThrow('the answer was lost on the way back');
+    const [owed] = await charges(planId);
+    const payable = () =>
+      t.admin<{
+        state: string;
+        subject_ref: string;
+        amount_pence: number;
+        provider_reference: string | null;
+      }>(
+        "select state, subject_ref, amount_pence, provider_reference from effect_intents where business_id = $1 and operation = 'hosted_payment'",
+        [business.businessId],
+      );
+    expect(await payable()).toEqual([
+      {
+        state: 'submitted_unknown',
+        subject_ref: `plan_charge:${owed!.id}`,
+        amount_pence: owed!.pence,
+        provider_reference: null,
+      },
+    ]);
+
+    const { url } = await ask();
+    expect((await ask()).url).toBe(url);
+    const page = url.slice(url.lastIndexOf('/') + 1);
+    expect(opened).toEqual([page, page]);
+
+    provider.completeCardPage(page, now);
+    await completeCardPage(money, page, now);
+    expect(await planRow(planId)).toMatchObject({ status: 'active' });
+    expect(await payable()).toEqual([
+      {
+        state: 'confirmed',
+        subject_ref: `plan_charge:${owed!.id}`,
+        amount_pence: owed!.pence,
+        provider_reference: page,
+      },
+    ]);
+  });
 });
 
 describe('the founding offer', () => {

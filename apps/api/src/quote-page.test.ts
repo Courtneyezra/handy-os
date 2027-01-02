@@ -1778,6 +1778,67 @@ describe('book and pay in one step', () => {
     ]);
   });
 
+  // HAO-1774 part effect-keys: the payment is keyed before the provider is asked, so a press whose
+  // answer was lost asks again under the same key and gets the same payment, and the provider's notice
+  // settles that key even though its reference was never saved against it.
+  it('keys the payment before the provider is asked, so a lost answer is the same payment and its notice settles it', async () => {
+    const { token, jobId } = await quoted();
+    let lost: string | null = null;
+    const lossy = createQuotePageRoutes({
+      db: t.db,
+      payments: {
+        ...payments,
+        requestPayment: async (request) => {
+          const made = await payments.requestPayment(request);
+          if (lost) return made;
+          lost = made.reference;
+          throw new Error('the answer was lost on the way back');
+        },
+      },
+      documents,
+      paymentWebhookSecretFor: () => SECRET,
+      publicBaseUrl: API,
+      webBaseUrl: WEB,
+      now: () => now,
+      onError: () => {},
+    });
+    const press = () =>
+      lossy(
+        new Request(`${API}${path('checkout', token)}`, {
+          method: 'POST',
+          body: JSON.stringify(DEPOSIT),
+          headers: { 'content-type': 'application/json' },
+        }),
+      );
+    expect((await press()).status).toBe(500);
+    const { id: checkoutId } = (await one<{ id: string }>(`select id from checkouts where job_id = $1`, [
+      jobId,
+    ]))!;
+    const effect = () =>
+      one(
+        `select state, subject_ref, amount_pence, provider_reference from effect_intents where effect_key = $1`,
+        [`charge:payable:${checkoutId}`],
+      );
+    expect(await effect()).toEqual({
+      state: 'submitted_unknown',
+      subject_ref: `checkout:${checkoutId}`,
+      amount_pence: 6_700,
+      provider_reference: null,
+    });
+
+    // Pressed again at once, on the same checkout: the provider hands back the payment it made.
+    const again = QuoteCheckoutStarted.parse(await (await press()).json());
+    const reference = referenceOf(again.payUrl);
+    expect(reference).toBe(lost);
+    expect(await t.admin(`select id, provider_reference from checkouts where job_id = $1`, [jobId])).toEqual([
+      { id: checkoutId, provider_reference: reference },
+    ]);
+
+    payments.settlePayment(reference, minutesOn(3));
+    expect(await (await webhook(reference)).json()).toEqual({ ok: true, outcome: 'booked' });
+    expect(await effect()).toMatchObject({ state: 'confirmed', provider_reference: reference });
+  });
+
   it('refuses a request that is not one: the wrong shape, the wrong type, too big, a day he does not work', async () => {
     const { token } = await quoted();
     const send = async (body: unknown, headers?: Record<string, string>) => {
@@ -2323,12 +2384,24 @@ describe('the payment provider’s webhook', () => {
       );
     expect((await deliverFailure()).status).toBe(200);
     expect(await exceptionsOf(jobId)).toMatchObject([{ kind: 'payment_failed', stage: 'balance' }]);
+    // The link was keyed as the invoice's one payable before it was put up, and outlives a payment that
+    // failed on it: only a payment settles it (HAO-1774 part effect-keys).
+    const balancePayable = () =>
+      one(
+        `select state, subject_ref from effect_intents where operation = 'hosted_payment' and provider_reference = $1`,
+        [balanceReference],
+      );
+    expect(await balancePayable()).toEqual({
+      state: 'submitted_unknown',
+      subject_ref: `invoice:${presented.invoiceId}`,
+    });
     payments.settlePayment(balanceReference, now);
     expect(
       (await webhook(balanceReference, { businessId: seeded.second.businessId, secret: SECRET })).status,
     ).toBe(503);
     expect(await (await webhook(balanceReference)).json()).toEqual({ ok: true, outcome: 'recorded' });
     expect(await (await webhook(balanceReference)).json()).toEqual({ ok: true, outcome: 'recorded' });
+    expect(await balancePayable()).toMatchObject({ state: 'confirmed' });
     expect(
       await one(`select count(*)::int as count from payments where job_id = $1 and provider_reference = $2`, [
         jobId,
