@@ -72,10 +72,12 @@ describe('a refund under its effect key', () => {
       submissions: 1,
       reference: retried!.reference,
     });
-    // The provider was asked to give money back once; the retry and its webhook only read.
+    // The provider was asked to give money back once; the retry read it back, and its webhook found
+    // the key already settled, so asked nothing.
     expect(provider.createCalls()).toEqual([
       { kind: 'refund', effectKey: `refund:${request.idempotencyKey}` },
     ]);
+    expect(provider.readCalls()).toEqual([{ kind: 'refund', effectKey: `refund:${request.idempotencyKey}` }]);
   });
 
   it('stays held when the provider holds nothing under the key, never asking for the money again', async () => {

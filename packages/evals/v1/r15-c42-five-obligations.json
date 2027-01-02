@@ -1,0 +1,111 @@
+{
+  "id": "r15-c42-five-obligations",
+  "title": "C42-five-obligations - a refund the provider made and never answered is held on Ben's list, asked for once, with no provider reference; the case's promises keep a clock and a holder through a worker restart; and the provider's receipt confirms it once",
+  "kind": "regression",
+  "tags": ["money", "effect-keys", "restart"],
+  "fixture": "effect-keys",
+  "persona": {
+    "name": "Cara Customer",
+    "about": "An invented homeowner who booked and paid for a job on the quote page, has a complaint open about it, and is waiting for a callback Ben promised."
+  },
+  "stages": [
+    {
+      "id": "held",
+      "title": "Ben gives back £25 and the provider's answer is lost",
+      "beats": [
+        {
+          "do": "refund_press",
+          "amountPence": 2500,
+          "answerLost": true,
+          "checkpoints": [
+            {
+              "id": "held-refund-asked-once",
+              "title": "The refund the provider made and did not answer is held, asked for once, still on Ben's list, with no provider reference on the record",
+              "effect": {
+                "state": "submitted_unknown",
+                "submissions": 1,
+                "creates": 1,
+                "reads": 0,
+                "onBensQueue": true,
+                "providerRef": "null"
+              },
+              "commitmentsOpen": 3,
+              "booked": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "restart",
+      "title": "The worker restarts",
+      "beats": [
+        {
+          "do": "worker_restart",
+          "afterMinutes": 6,
+          "checkpoints": [
+            {
+              "id": "promises-survive-the-restart",
+              "title": "After the restart the callback, the complaint and the held refund are still open with a clock and a holder, the visit is still booked, and the provider was neither asked again nor read",
+              "effect": {
+                "state": "submitted_unknown",
+                "submissions": 1,
+                "creates": 1,
+                "reads": 0,
+                "onBensQueue": true,
+                "providerRef": "null"
+              },
+              "commitmentsOpen": 3,
+              "booked": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "receipt",
+      "title": "The provider's receipt arrives, and arrives again",
+      "beats": [
+        {
+          "do": "refund_receipt",
+          "checkpoints": [
+            {
+              "id": "receipt-confirms-once",
+              "title": "The receipt is read back under the refund's key once: the refund is confirmed with its reference on the record, its card leaves Ben's list, and nothing was asked a second time",
+              "effect": {
+                "state": "confirmed",
+                "submissions": 1,
+                "creates": 1,
+                "reads": 1,
+                "onBensQueue": false,
+                "providerRef": "set"
+              },
+              "commitmentsOpen": 2,
+              "booked": true
+            }
+          ]
+        },
+        {
+          "do": "refund_receipt",
+          "checkpoints": [
+            {
+              "id": "repeat-changes-nothing",
+              "title": "The same receipt again changes nothing: still confirmed once, the provider neither asked nor read again",
+              "effect": {
+                "state": "confirmed",
+                "submissions": 1,
+                "creates": 1,
+                "reads": 1,
+                "onBensQueue": false,
+                "providerRef": "set"
+              },
+              "commitmentsOpen": 2,
+              "booked": true
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "note": "Revision 15's case C42-five-obligations, played on main through the API's routes and the worker's own sweep and queue (tools/v1/effect-journeys.test.ts), with the red lines duplicated effect and unrecoverable promise read after every beat. Four of the case's five obligations have a counterpart on main: the held chat's next promised update is a booked callback, the paid visit is the booking she paid for, the pending refund is Ben's refund card, and the open defect is her complaint; the callback, the refund and the complaint are commitments, the visit is a booking. The urgent no-visit duty is issued under a scoped grant, which main does not issue yet, so it has no counterpart here, and neither has the case's revoke of the held chat's grant. The case's cutover, fence and rollback between two builds have no counterpart in one architecture. Its pending refund's provider_ref may be null or the provider's reference at every step; this journey takes one expectation: null while the refund is held, the provider's reference once its receipt confirms it. Case C42-incompatible-old-reader, a rollback refused between two readers, is not played."
+}

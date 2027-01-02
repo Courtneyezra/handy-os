@@ -324,6 +324,8 @@ export interface FakePaymentProvider extends PaymentProvider {
    * included, named by the effect key the money owner sends it under. Reading what it holds is not one.
    */
   createCalls(): { kind: 'charge' | 'refund'; effectKey: string }[];
+  /** Every time the provider was asked what it holds for a charge or a refund, in order, by effect key. */
+  readCalls(): { kind: 'charge' | 'refund'; effectKey: string }[];
   /** The customer pays. Refused after the payment's expiry, as a real provider refuses it. */
   settlePayment(reference: string, at: Date): ProviderPayment;
   /** The provider reports the fee it kept on a payment, as Stripe does with the charge. */
@@ -486,6 +488,7 @@ export function createFakePaymentProvider(
   /** What a refund made only in part gave back, by the refund's reference. */
   const madeInPart = new Map<string, { pence: number; at: Date }>();
   const created: { kind: 'charge' | 'refund'; effectKey: string }[] = [];
+  const read: { kind: 'charge' | 'refund'; effectKey: string }[] = [];
   /** What each saved-card charge answered, by its key, declines included, for `findCharge`. */
   const chargeAnswers = new Map<string, CardChargeResult>();
 
@@ -582,6 +585,7 @@ export function createFakePaymentProvider(
       return { status: 'succeeded', reference, at };
     },
     async findCharge(request) {
+      read.push({ kind: 'charge', effectKey: chargeEffectKey(request) });
       const sameThing = JSON.stringify(request.about);
       const taken = charges.find((charge) => JSON.stringify(charge.about) === sameThing);
       if (taken) return { status: 'succeeded', reference: taken.reference, at: taken.at };
@@ -589,6 +593,7 @@ export function createFakePaymentProvider(
       return answer ? { ...answer } : null;
     },
     async findRefund(request) {
+      read.push({ kind: 'refund', effectKey: cardRefundEffectKey(request) });
       const seen = byKey.get(`refund:${request.idempotencyKey}`);
       return seen ? { ...refunds.get(seen)! } : null;
     },
@@ -666,6 +671,7 @@ export function createFakePaymentProvider(
       })),
     cardRefunds: () => cardRefunds.map((refund) => ({ ...refund })),
     createCalls: () => created.map((call) => ({ ...call })),
+    readCalls: () => read.map((call) => ({ ...call })),
     ...(options.walletPublishableKey
       ? {
           wallet: {
@@ -742,6 +748,7 @@ export function createFakePaymentProvider(
       return { rawBody, signature: signFakeWebhook(secret, rawBody, at) };
     },
     async findRefund(request) {
+      read.push({ kind: 'refund', effectKey: refundEffectKey(request) });
       const seen = byKey.get(`refund:${request.idempotencyKey}`);
       if (!seen) return null;
       const made = madeInPart.get(seen);

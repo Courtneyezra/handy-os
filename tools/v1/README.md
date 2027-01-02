@@ -15,6 +15,13 @@ Existing catalogue doors retain job-pack projection, manual quote, photo/video i
 handoff, accepted contact/review, approved/held alerts, reasoning-led scoping, STOP, rescheduling,
 extra work, completion and rebooking coverage. No signed journey is changed by this package.
 
+`effect-journeys.test.ts` plays Revision 15's money case C42 through the same API and worker: a job
+booked and paid on the quote page, a complaint raised on it and a callback booked on its chat, then
+Ben's refund press whose provider answer is lost, a worker restart that runs its own sweep and queue,
+and the provider's signed refund webhook, twice. After every beat it reads the refund's effect key,
+the provider's creates and reads counted apart, the business's open commitments, and the red lines
+`duplicated effect` and `unrecoverable promise` ([the evals guide](../../packages/evals/README.md)).
+
 ## Real PostgreSQL overlap
 
 `pnpm test:contention` also runs as part of `pnpm test`. Each file gets its own database on the

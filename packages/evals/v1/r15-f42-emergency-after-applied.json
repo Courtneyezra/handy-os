@@ -1,0 +1,122 @@
+{
+  "id": "r15-f42-emergency-after-applied",
+  "title": "F42-emergency-after-applied - the provider takes the night visit's charge and the process running Ada's press stops before its answer comes back: her next press finds the charge under its key, settles it once and sends her, and a later press changes nothing",
+  "kind": "regression",
+  "tags": ["night", "make-safe", "money", "effect-keys", "restart"],
+  "fixture": "night-make-safe",
+  "persona": {
+    "name": "Maya Example",
+    "about": "An invented tenant reporting a danger-now emergency late on a weeknight. Their landlord, an invented person, is on Handy's landlord plan with this home, and the founder has set the emergency rate."
+  },
+  "stages": [
+    {
+      "id": "stopped",
+      "title": "Ada accepts, the provider takes the money and her press stops",
+      "beats": [
+        {
+          "do": "night_report",
+          "checkpoints": [
+            {
+              "id": "ada-asked",
+              "title": "Ada is asked",
+              "nightVisit": "offered",
+              "askedNow": "Ada"
+            }
+          ]
+        },
+        {
+          "do": "night_accept",
+          "handyman": "Ada",
+          "arriveInMinutes": 45,
+          "card": "answer_lost",
+          "checkpoints": [
+            {
+              "id": "applied-unanswered",
+              "title": "The provider was asked once and took the money, and no answer reached the record: no reference, and the visit still waits on Ada",
+              "nightVisit": "offered",
+              "askedNow": "Ada",
+              "chargedPence": 9000,
+              "effect": {
+                "state": "submitting",
+                "submissions": 1,
+                "creates": 1,
+                "reads": 0,
+                "onBensQueue": false,
+                "providerRef": "null"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "restart",
+      "title": "The worker runs on without the stopped press, and Ada presses again",
+      "beats": [
+        {
+          "do": "night_wait",
+          "minutes": 2,
+          "checkpoints": [
+            {
+              "id": "claim-untouched",
+              "title": "The clocks run on: the claim is untouched and still Ada's, asked once and not read",
+              "nightVisit": "offered",
+              "askedNow": "Ada",
+              "notAlerted": ["Bo"],
+              "effect": {
+                "state": "submitting",
+                "submissions": 1,
+                "creates": 1,
+                "reads": 0,
+                "providerRef": "null"
+              }
+            }
+          ]
+        },
+        {
+          "do": "night_accept",
+          "handyman": "Ada",
+          "arriveInMinutes": 38,
+          "checkpoints": [
+            {
+              "id": "press-finds-it",
+              "title": "Her next press reads the charge the provider holds under the key and settles it once, with its reference: she is sent, paid for, and the card is charged once",
+              "nightVisit": "accepted",
+              "chargedPence": 9000,
+              "effect": {
+                "state": "confirmed",
+                "submissions": 1,
+                "creates": 1,
+                "reads": 1,
+                "onBensQueue": false,
+                "providerRef": "set"
+              }
+            }
+          ]
+        },
+        {
+          "do": "night_accept",
+          "handyman": "Ada",
+          "arriveInMinutes": 35,
+          "checkpoints": [
+            {
+              "id": "repeat-changes-nothing",
+              "title": "Pressed once more, nothing changes: the charge stays confirmed once, and the provider is neither asked nor read again",
+              "nightVisit": "accepted",
+              "chargedPence": 9000,
+              "effect": {
+                "state": "confirmed",
+                "submissions": 1,
+                "creates": 1,
+                "reads": 1,
+                "onBensQueue": false,
+                "providerRef": "set"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "note": "Revision 15's case F42-emergency-after-applied, played on main's night visit through the worker's night door (apps/worker/src/tenant-repair.test.ts): the emergency charge is the night make-safe visit's charge of the landlord's saved card, at main's emergency rate, under its one effect key. The case revokes new effects on the visit after the provider applied the charge; main issues no scoped grant yet, so the revoke step is not played and the grant version is not read. The case's recovery holds the charge as unknown until the provider's receipt confirms it; on main the next press is both, reading what the provider holds under the key and settling it from that answer, and a press after it stands for the case's repeated receipts."
+}

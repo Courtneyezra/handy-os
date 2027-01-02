@@ -581,7 +581,10 @@ describe('the V1 journeys', () => {
         'r15-u07-unknown-payment',
         'r15-u08-ordinary',
         'r15-a49-zero',
+        'r15-c42-five-obligations',
         'r15-f38-worker-loss',
+        'r15-f42-emergency-after-applied',
+        'r15-f42-emergency-before-submit',
       ].sort(),
     );
     // Customer picks (21 Nov 2026): the journeys rewritten from the offer chain wait for their doors.
@@ -970,5 +973,29 @@ describe('read the call, the failed draft and the seeded quote from the door', (
     expect(
       score({ callback: { bookedInJourney: 1 } }, { callback: { ...read, bookedInJourney: 2 } }),
     ).toMatch(/2 callbacks were booked in the journey, wanted 1/);
+  });
+
+  // Revision 15 C42 and F42: a held effect is read from the record and the provider, with the provider's
+  // creates counted apart from its reads, so a press that only looked is never scored as a second ask.
+  it('holds the effect to its state, its sends, the creates and reads apart, and the commitments open', () => {
+    const held = {
+      state: 'submitted_unknown',
+      submissions: 1,
+      creates: 1,
+      reads: 0,
+      onBensQueue: true,
+      providerRef: 'null' as const,
+    };
+    const want = { effect: { state: 'submitted_unknown', creates: 1, reads: 0, providerRef: 'null' } };
+    expect(score(want, { effect: held })).toBe('');
+    expect(score(want, { effect: { ...held, creates: 2 } })).toMatch(/the effect's creates is 2, wanted 1/);
+    expect(score(want, { effect: { ...held, reads: 1 } })).toMatch(/the effect's reads is 1, wanted 0/);
+    expect(score(want, { effect: { ...held, providerRef: 'set' } })).toMatch(
+      /providerRef is set, wanted null/,
+    );
+    expect(score(want, {})).toMatch(/the effect's state is unseen/);
+    expect(score({ commitmentsOpen: 3 }, { commitmentsOpen: 3 })).toBe('');
+    expect(score({ commitmentsOpen: 3 }, { commitmentsOpen: 2 })).toMatch(/2 commitments are open, wanted 3/);
+    expect(score({ commitmentsOpen: 0 }, {})).toMatch(/unseen commitments are open/);
   });
 });

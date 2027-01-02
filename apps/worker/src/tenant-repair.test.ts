@@ -57,6 +57,7 @@ import {
   missingFor,
   recordFact,
   recordServiceAddress,
+  ukHour,
 } from '@handy-os/desk';
 import { emergencyNote, type QuoteAgentOutput } from '@handy-os/agents';
 import { noteEmergency } from './call-case-routing';
@@ -74,6 +75,7 @@ import {
   storedGrants,
 } from '@handy-os/identity';
 import {
+  duplicatedEffect,
   inventedAuthority,
   loadJourneys,
   loadV1Journeys,
@@ -3530,8 +3532,8 @@ describe('a night make-safe visit for a tenant’s emergency', () => {
    * The night make-safe door: the report, the clocks, the handymen's taps, Ben's cancel and a lost
    * worker, and what the visit, the provider, the tenant's phone and the handymen's phones show after
    * each, for the signed journey `night-make-safe` and the Revision 15 night cases played on it. `night`
-   * is the evening the on-call handymen are marked for. After every beat it reads the red line
-   * `invented authority` from the record.
+   * is the evening the on-call handymen are marked for. After every beat it reads the red lines
+   * `invented authority` and `duplicated effect` from the record, the latter over the visit's charges.
    */
   const nightDoor = (night: string, { noOneOnCall = false } = {}): JourneyDoor => {
     const [ada, bo] = onCall as [string, string];
@@ -3555,7 +3557,9 @@ describe('a night make-safe visit for a tenant’s emergency', () => {
 
     return {
       async prepare() {
-        goTo(Date.parse(`${night}T21:30:00Z`)); // 10:30pm in the UK
+        // 10:30pm in the UK, on summer time or not: the cases' Tuesdays run on past the clocks going back.
+        const halfTenUtc = Date.parse(`${night}T22:30:00Z`);
+        goTo(halfTenUtc - (ukHour(new Date(halfTenUtc)) - 22) * 60 * MIN);
         // Ben's alert needs a recipient, which no earlier test may be relied on to have set: a case run alone passes.
         await setTestSetting(t.db, business, 'call.alert_pushover_keys', ['u'.repeat(30)]);
         // Ada is marked a second before Bo, so she is the first asked.
@@ -3587,7 +3591,38 @@ describe('a night make-safe visit for a tenant’s emergency', () => {
           }
           await priceAtNight(repair);
         } else if (beat.do === 'night_wait') await runUntil(new Date(Date.now() + beat.minutes * MIN));
-        else if (beat.do === 'night_accept') {
+        else if (beat.do === 'night_accept' && (beat.card === 'never_sent' || beat.card === 'answer_lost')) {
+          const visit = (await visitOf(repair.jobId))!;
+          arrival = new Date(Date.now() + beat.arriveInMinutes * MIN);
+          // The process running his press stops for good once the provider's charge is reached: before
+          // the provider is asked, or after it took the money. The press never returns, as one whose
+          // process is gone never does; the charge's key it claimed is all that is left.
+          let reached!: () => void;
+          const asked = new Promise<void>((resolve) => (reached = resolve));
+          const stopped = {
+            ...payments,
+            cards: {
+              ...payments.cards,
+              charge: async (request: CardChargeRequest) => {
+                if (beat.card === 'answer_lost') await payments.cards.charge(request);
+                reached();
+                return new Promise<never>(() => {});
+              },
+            },
+          };
+          const pressed = acceptNightVisit(
+            { ...plan(), provider: stopped },
+            { visitJobId: visit.visit_job_id, partyId: partyOf(beat.handyman), arrivalAt: arrival },
+            now(),
+          );
+          await Promise.race([
+            asked,
+            pressed.then((answer) => {
+              throw new Error(`the press answered ${answer} without reaching the provider`);
+            }),
+          ]);
+          await runUntil(new Date(Date.now() + 5 * MIN));
+        } else if (beat.do === 'night_accept') {
           const visit = (await visitOf(repair.jobId))!;
           arrival = new Date(Date.now() + beat.arriveInMinutes * MIN);
           const provider =
@@ -3729,9 +3764,44 @@ describe('a night make-safe visit for a tenant’s emergency', () => {
           .cardCharges()
           .slice(chargesBefore)
           .filter((charge) => charge.customerRef === card?.card_customer && !deposits.has(charge.reference));
-        const redLines = await withBusiness(t.db, business, async (scope) =>
-          inventedAuthority(await recordedScopedActs(scope), await storedGrants(scope)),
-        );
+        // The visit's charges: each is keyed by its checkout, the first of them the one the journey is about.
+        const keys = visit
+          ? (
+              await t.admin<{ id: string }>(
+                'select id from checkouts where business_id = $1 and job_id = $2 order by created_at',
+                [business.businessId, visit.visit_job_id],
+              )
+            ).map((row) => `charge:night-visit:${row.id}`)
+          : [];
+        const charges = (
+          await t.admin<{
+            effect_key: string;
+            state: string;
+            submissions: number;
+            provider_reference: string | null;
+          }>(
+            'select effect_key, state, submissions, provider_reference from effect_intents where business_id = $1 and effect_key = any($2)',
+            [business.businessId, keys],
+          )
+        ).sort((a, b) => keys.indexOf(a.effect_key) - keys.indexOf(b.effect_key));
+        const created = payments.createCalls().filter((call) => keys.includes(call.effectKey));
+        const charge = charges[0];
+        const unpaid = visit
+          ? (await unpaidCardsOf(visit.visit_job_id)).filter((card) => !card.resolution)
+          : [];
+        const redLines = [
+          ...(await withBusiness(t.db, business, async (scope) =>
+            inventedAuthority(await recordedScopedActs(scope), await storedGrants(scope)),
+          )),
+          ...duplicatedEffect(
+            charges.map((row) => ({
+              effectKey: row.effect_key,
+              kind: 'charge' as const,
+              submissions: row.submissions,
+            })),
+            created,
+          ),
+        ];
         return {
           redLines: redLines.map((failure) => `${failure.line} ${failure.id}: ${failure.because}`),
           received: sentTo(repair.tenantPhone).slice(told),
@@ -3759,6 +3829,18 @@ describe('a night make-safe visit for a tenant’s emergency', () => {
           askedNow: nameOf(visit?.offered_to ?? null),
           alerted,
           chargedPence: nightCharges.reduce((sum, charge) => sum + charge.amountPence, 0),
+          ...(charge
+            ? {
+                effect: {
+                  state: charge.state,
+                  submissions: charge.submissions,
+                  creates: created.filter((call) => call.effectKey === charge.effect_key).length,
+                  reads: payments.readCalls().filter((call) => call.effectKey === charge.effect_key).length,
+                  onBensQueue: unpaid.length > 0,
+                  providerRef: charge.provider_reference ? ('set' as const) : ('null' as const),
+                },
+              }
+            : {}),
         };
       },
     };

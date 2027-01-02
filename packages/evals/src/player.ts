@@ -175,6 +175,19 @@ export interface BeatObservation {
   nightVisit?: 'offered' | 'with_ben' | 'accepted' | 'reached' | 'safe' | 'off' | 'none';
   /** What the landlord's saved card has been charged for the visit, in pence; when the door looks. */
   chargedPence?: number;
+  /** The charge or refund the journey is about, as the effect record and the provider hold it; when the door looks. */
+  effect?: {
+    state: string;
+    submissions: number;
+    /** How many times the provider was asked to create it, repeats included. */
+    creates: number;
+    /** How many times the provider was asked what it holds for it. */
+    reads: number;
+    onBensQueue: boolean;
+    providerRef: 'null' | 'set';
+  };
+  /** How many of the business's commitments are open; when the door looks. */
+  commitmentsOpen?: number;
   askAnswered?: 'answer' | 'refused';
   askCountsPile?: boolean;
   askWrites?: number;
@@ -1063,6 +1076,18 @@ function scorePicks(checkpoint: Checkpoint, observed: BeatObservation): string[]
     fail(`the night visit is ${observed.nightVisit ?? 'unseen'}, wanted ${checkpoint.nightVisit}`);
   if (checkpoint.chargedPence !== undefined && observed.chargedPence !== checkpoint.chargedPence)
     fail(`the card was charged ${observed.chargedPence ?? 'unseen'}p, wanted ${checkpoint.chargedPence}p`);
+  for (const [field, wanted] of Object.entries(checkpoint.effect ?? {}) as [
+    keyof NonNullable<BeatObservation['effect']>,
+    unknown,
+  ][])
+    if (observed.effect?.[field] !== wanted)
+      fail(
+        `the effect's ${field} is ${String(observed.effect?.[field] ?? 'unseen')}, wanted ${String(wanted)}`,
+      );
+  if (checkpoint.commitmentsOpen !== undefined && observed.commitmentsOpen !== checkpoint.commitmentsOpen)
+    fail(
+      `${observed.commitmentsOpen ?? 'unseen'} commitments are open, wanted ${checkpoint.commitmentsOpen}`,
+    );
   if (checkpoint.askedNow !== undefined) {
     if (observed.askedNow === undefined) fail('the door did not look at who is asked');
     else if (observed.askedNow === null || !same(observed.askedNow, checkpoint.askedNow))

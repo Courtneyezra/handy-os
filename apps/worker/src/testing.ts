@@ -7,6 +7,7 @@ import { queueHandlers } from './handlers';
 import { createWorker } from './queue';
 
 export { createV1Door } from './v1-door';
+export { sweepOwnersThenCommitments } from './job-owners';
 
 /**
  * Run every job that is due at `clock`, through the production handlers and the real queue, with fake

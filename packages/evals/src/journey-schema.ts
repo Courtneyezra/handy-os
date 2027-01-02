@@ -38,6 +38,7 @@
  * answer number in docs/rulings.md; rulings.test.ts fails a citation that record does not hold.
  */
 import {
+  EFFECT_STATES,
   ERASURE_VERIFICATIONS,
   EXCEPTION_KINDS,
   STOP_LIFT_REASONS,
@@ -299,6 +300,22 @@ export interface Checkpoint {
   nightVisit?: (typeof NIGHT_VISIT_STEPS)[number] | 'none';
   /** What the landlord's saved card has been charged for the visit, in pence: 0 when nothing. */
   chargedPence?: number;
+  /**
+   * The charge or refund the journey is about, as the effect record and the payment provider hold it
+   * after the beat: where it stands, how many times it was sent, how many times the provider was asked
+   * to create it and asked what it holds for it, each counted apart, whether Ben's card about it is
+   * open, and whether the provider's reference is on the record.
+   */
+  effect?: {
+    state?: (typeof EFFECT_STATES)[number];
+    submissions?: number;
+    creates?: number;
+    reads?: number;
+    onBensQueue?: boolean;
+    providerRef?: 'null' | 'set';
+  };
+  /** How many of the business's commitments are open after the beat. */
+  commitmentsOpen?: number;
   /** The handyman the visit is offered to, by first name, right now. */
   askedNow?: string;
   /** What the beat's handyman is paid on the job is the pay share of Handy's price, or of his own offered price. */
@@ -591,7 +608,10 @@ export type Beat =
   | (BeatBase & { do: 'night_wait'; minutes: number })
   /**
    * The handyman taps accept on the visit and gives the time he will arrive, `arriveInMinutes` from now.
-   * `card` is how the landlord's card answers the charge: declined, or still being taken (pending).
+   * `card` is how the landlord's card answers the charge: declined, or still being taken (pending). Or
+   * the process running his press stops for good: after claiming the charge's key and before the
+   * provider is asked (`never_sent`), or after the provider took the money and before its answer came
+   * back (`answer_lost`).
    */
   | (BeatBase & {
       do: 'night_accept';
@@ -601,6 +621,18 @@ export type Beat =
     })
   /** Ben cancels the visit's job. */
   | (BeatBase & { do: 'night_cancel' })
+  /**
+   * Ben presses Refund on a refund of `amountPence` he raised on the job: the provider is asked for it,
+   * and with `answerLost` it makes the refund and its answer never reaches the press.
+   */
+  | (BeatBase & { do: 'refund_press'; amountPence: number; answerLost?: boolean })
+  /**
+   * The worker comes back `afterMinutes` later, as after a restart: the clock has moved on, and its
+   * sweep of owners and commitments and every job then due run.
+   */
+  | (BeatBase & { do: 'worker_restart'; afterMinutes: number })
+  /** The payment provider's signed webhook tells of the refund Ben last pressed for, as made. */
+  | (BeatBase & { do: 'refund_receipt' })
   /**
    * `afterMinutes` later, the repair's booking step, which has already run, is claimed again by a fresh
    * worker, as when the one that ran it was lost before it could mark it done.
@@ -703,7 +735,9 @@ export const NIGHT_BEATS = [
   'night_restart',
 ] as const;
 /** How the landlord's card answers a night visit's charge, when a journey says. */
-export const NIGHT_CARD_ANSWERS = ['declined', 'pending'] as const;
+export const NIGHT_CARD_ANSWERS = ['declined', 'pending', 'never_sent', 'answer_lost'] as const;
+/** The effect-key beats, played by that fixture's door only. */
+export const EFFECT_BEATS = ['refund_press', 'worker_restart', 'refund_receipt'] as const;
 /** The steps of a night visit a checkpoint may name. */
 export const NIGHT_VISIT_STEPS = ['offered', 'with_ben', 'accepted', 'reached', 'safe', 'off'] as const;
 
@@ -793,6 +827,11 @@ export const JOURNEY_FIXTURES = [
   'balance-due',
   /** A quoted job booked for today with its deposit paid, its handyman on his way and the models scripted: work found on site. */
   'found-work',
+  /**
+   * A job the customer booked and paid for on the quote page, with a complaint open on it and a
+   * callback booked on their chat, and a payment provider whose answer to a refund can be lost.
+   */
+  'effect-keys',
 ] as const;
 export type JourneyFixture = (typeof JOURNEY_FIXTURES)[number];
 
@@ -854,6 +893,7 @@ export const BEAT_KINDS: readonly BeatKind[] = [
   'handyman_offer',
   'handyman_drop',
   ...NIGHT_BEATS,
+  ...EFFECT_BEATS,
   ...ASK_BEATS,
   ...GROWTH_BEATS,
   ...BOOKING_BEATS,
@@ -873,6 +913,8 @@ const RECORD_ONLY_CHECKS: readonly string[] = [
   'offeredVersions',
   'redraftMorePence',
   'callback',
+  'effect',
+  'commitmentsOpen',
 ];
 
 /** Beats after which the customer may have received something, and so may carry checkpoints about a reply. */
@@ -908,6 +950,7 @@ export const REPLYING_BEATS: readonly BeatKind[] = [
   'handyman_offer',
   'handyman_drop',
   ...NIGHT_BEATS,
+  ...EFFECT_BEATS,
   ...ASK_BEATS,
   ...GROWTH_BEATS,
   ...BOOKING_BEATS,
@@ -1080,6 +1123,8 @@ const FIELDS_OF_CHECKPOINT = new Set<keyof Checkpoint>([
   'payShareOf',
   'nightVisit',
   'chargedPence',
+  'effect',
+  'commitmentsOpen',
   'askedNow',
   'askAnswered',
   'askCountsPile',
@@ -1145,6 +1190,27 @@ const compilesAsRegex = (source: string): boolean => {
  * what is wrong in words rather than narrowing a type.
  */
 /* eslint-disable @typescript-eslint/no-explicit-any */
+/** What is wrong with a checkpoint's `effect`: each field it names, of the right kind. */
+function effectProblems(check: unknown, cat: string): string[] {
+  if (!check || typeof check !== 'object' || Array.isArray(check) || !Object.keys(check).length)
+    return [`${cat}: effect must say what to check of the effect`];
+  return Object.entries(check as Record<string, unknown>).flatMap(([k, v]) => {
+    if (k === 'state')
+      return (EFFECT_STATES as readonly unknown[]).includes(v)
+        ? []
+        : [`${cat}: effect.state must be one of ${EFFECT_STATES.join(', ')}`];
+    if (k === 'submissions' || k === 'creates' || k === 'reads')
+      return Number.isInteger(v) && (v as number) >= 0
+        ? []
+        : [`${cat}: effect.${k} must be a whole number from 0`];
+    if (k === 'onBensQueue')
+      return typeof v === 'boolean' ? [] : [`${cat}: effect.onBensQueue must be true or false`];
+    if (k === 'providerRef')
+      return v === 'null' || v === 'set' ? [] : [`${cat}: effect.providerRef must be null or set`];
+    return [`${cat}: effect has no field ${k}`];
+  });
+}
+
 /** What is wrong with a checkpoint's `callback`: each field it names, of the right kind. */
 function callbackProblems(check: unknown, cat: string): string[] {
   if (!check || typeof check !== 'object' || Array.isArray(check) || !Object.keys(check).length)
@@ -1447,6 +1513,16 @@ export function validateJourney(j: unknown, mediaDir?: string | readonly string[
         problems.push(`${bat}: night_safe video must be true or false`);
       if ((NIGHT_BEATS as readonly string[]).includes(b.do) && k.fixture !== 'night-make-safe')
         problems.push(`${bat}: ${b.do} is played by the night-make-safe fixture only`);
+      if ((EFFECT_BEATS as readonly string[]).includes(b.do) && k.fixture !== 'effect-keys')
+        problems.push(`${bat}: ${b.do} is played by the effect-keys fixture only`);
+      if (b.do === 'refund_press') {
+        if (!Number.isInteger(b.amountPence) || b.amountPence < 1)
+          problems.push(`${bat}: refund_press needs whole amountPence from 1`);
+        if (b.answerLost !== undefined && typeof b.answerLost !== 'boolean')
+          problems.push(`${bat}: refund_press answerLost must be true or false`);
+      }
+      if (b.do === 'worker_restart' && (!Number.isInteger(b.afterMinutes) || b.afterMinutes < 1))
+        problems.push(`${bat}: worker_restart needs whole afterMinutes from 1`);
       if ((ASK_BEATS as readonly string[]).includes(b.do) && k.fixture !== 'ask-the-desk')
         problems.push(`${bat}: ${b.do} is played by the ask-the-desk fixture only`);
       if ((FOUND_BEATS as readonly string[]).includes(b.do) && k.fixture !== 'found-work')
@@ -1739,6 +1815,12 @@ export function validateJourney(j: unknown, mediaDir?: string | readonly string[
             problems.push(`${cat}: nightVisit must be one of ${NIGHT_VISIT_STEPS.join(', ')} or none`);
           if (c.chargedPence !== undefined && (!Number.isInteger(c.chargedPence) || c.chargedPence < 0))
             problems.push(`${cat}: chargedPence must be a whole number of pence from 0`);
+          if (c.effect !== undefined) problems.push(...effectProblems(c.effect, cat));
+          if (
+            c.commitmentsOpen !== undefined &&
+            (!Number.isInteger(c.commitmentsOpen) || c.commitmentsOpen < 0)
+          )
+            problems.push(`${cat}: commitmentsOpen must be a whole number from 0`);
           if (c.askedNow !== undefined && (typeof c.askedNow !== 'string' || !c.askedNow.trim()))
             problems.push(`${cat}: askedNow names the handyman by his first name`);
           if (c.askAnswered !== undefined && !['answer', 'refused'].includes(c.askAnswered))

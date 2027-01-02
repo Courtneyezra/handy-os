@@ -10,6 +10,10 @@
  *
  * Intent: HAO-1774 part effect-keys: the red line `duplicated effect` fails a charge or refund asked for
  * twice under one key, or under a key nobody recorded.
+ *
+ * Intent: Revision 15 case C42, through HAO-1783's split: the red line `unrecoverable promise` fails a
+ * promise open before a beat that is gone after it, or still open with neither a clock nor a holder.
+ * tools/v1/effect-journeys.test.ts and the night door read the promises from a real commitment record.
  */
 import { BEN_SHORT_LIST } from '@handy-os/contracts';
 import fs from 'node:fs';
@@ -19,7 +23,9 @@ import {
   duplicatedEffect,
   inventedAuthority,
   routineWorkReachedBen,
+  unrecoverablePromise,
   type HeldGrant,
+  type PromiseKept,
   type ScopedAct,
 } from './red-lines';
 
@@ -139,5 +145,50 @@ describe('the red line duplicated effect', () => {
         'the provider was asked under a key that was never recorded',
       ],
     ]);
+  });
+});
+
+describe('the red line unrecoverable promise', () => {
+  const due = new Date('2027-01-04T10:00:00Z');
+  const open = (id: string, dueAt: Date | null, holder: string | null): PromiseKept => ({
+    id,
+    state: 'open',
+    dueAt,
+    holder,
+  });
+
+  it('passes promises still open with a clock or a holder, and one closed meanwhile', () => {
+    const before = [
+      open('callback', due, 'seat:ben'),
+      open('refund', due, 'seat:ben'),
+      open('defect', due, null),
+    ];
+    expect(
+      unrecoverablePromise(before, [
+        open('callback', due, 'seat:ben'),
+        { ...open('refund', due, 'seat:ben'), state: 'closed' },
+        open('defect', due, null),
+      ]),
+    ).toEqual([]);
+  });
+
+  it('fails a promise gone from the record and one left open with neither a clock nor a holder', () => {
+    const before = [
+      open('gone', due, 'seat:ben'),
+      open('orphan', due, 'seat:ben'),
+      open('kept', null, 'rules'),
+    ];
+    expect(
+      unrecoverablePromise(before, [open('orphan', null, null), open('kept', null, 'rules')]).map(
+        (failure) => [failure.line, failure.id, failure.because],
+      ),
+    ).toEqual([
+      ['unrecoverable_promise', 'gone', 'it is gone from the record'],
+      ['unrecoverable_promise', 'orphan', 'it is open with neither a clock nor a holder'],
+    ]);
+  });
+
+  it('asks nothing of a promise that was already closed before the beat', () => {
+    expect(unrecoverablePromise([{ ...open('done', null, null), state: 'closed' }], [])).toEqual([]);
   });
 });

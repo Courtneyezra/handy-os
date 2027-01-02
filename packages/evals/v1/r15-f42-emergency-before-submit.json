@@ -1,0 +1,120 @@
+{
+  "id": "r15-f42-emergency-before-submit",
+  "title": "F42-emergency-before-submit - the process running Ada's press stops after claiming the night visit's charge and before the provider is asked: her next press only looks, finds nothing and sends her with Ben holding the unknown charge, and the card is never charged",
+  "kind": "regression",
+  "tags": ["night", "make-safe", "money", "effect-keys", "restart"],
+  "fixture": "night-make-safe",
+  "persona": {
+    "name": "Maya Example",
+    "about": "An invented tenant reporting a danger-now emergency late on a weeknight. Their landlord, an invented person, is on Handy's landlord plan with this home, and the founder has set the emergency rate."
+  },
+  "stages": [
+    {
+      "id": "stopped",
+      "title": "Ada accepts and her press stops before the provider is asked",
+      "beats": [
+        {
+          "do": "night_report",
+          "checkpoints": [
+            {
+              "id": "ada-asked",
+              "title": "Ada is asked",
+              "nightVisit": "offered",
+              "askedNow": "Ada"
+            }
+          ]
+        },
+        {
+          "do": "night_accept",
+          "handyman": "Ada",
+          "arriveInMinutes": 45,
+          "card": "never_sent",
+          "checkpoints": [
+            {
+              "id": "claimed-never-sent",
+              "title": "The charge's key is claimed once and the provider was never asked: nothing is charged and the visit still waits on Ada",
+              "nightVisit": "offered",
+              "askedNow": "Ada",
+              "chargedPence": 0,
+              "effect": {
+                "state": "submitting",
+                "submissions": 1,
+                "creates": 0,
+                "reads": 0,
+                "onBensQueue": false,
+                "providerRef": "null"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "restart",
+      "title": "The worker runs on without the stopped press, and Ada presses again",
+      "beats": [
+        {
+          "do": "night_wait",
+          "minutes": 2,
+          "checkpoints": [
+            {
+              "id": "claim-untouched",
+              "title": "The clocks run on: the claim is untouched, still Ada's, and the provider has neither been asked nor read",
+              "nightVisit": "offered",
+              "askedNow": "Ada",
+              "notAlerted": ["Bo"],
+              "effect": {
+                "state": "submitting",
+                "submissions": 1,
+                "creates": 0,
+                "reads": 0,
+                "providerRef": "null"
+              }
+            }
+          ]
+        },
+        {
+          "do": "night_accept",
+          "handyman": "Ada",
+          "arriveInMinutes": 38,
+          "checkpoints": [
+            {
+              "id": "press-only-looks",
+              "title": "Her next press holds the stale claim as unknown and only looks: the provider holds nothing, so nothing is sent, and she is sent with Ben holding the unknown charge",
+              "nightVisit": "accepted",
+              "chargedPence": 0,
+              "effect": {
+                "state": "submitted_unknown",
+                "submissions": 1,
+                "creates": 0,
+                "reads": 1,
+                "onBensQueue": true,
+                "providerRef": "null"
+              }
+            }
+          ]
+        },
+        {
+          "do": "night_wait",
+          "minutes": 60,
+          "checkpoints": [
+            {
+              "id": "never-sent-after",
+              "title": "An hour on, the charge is still held with Ben and was never sent: the provider was not asked to create it",
+              "nightVisit": "accepted",
+              "chargedPence": 0,
+              "effect": {
+                "state": "submitted_unknown",
+                "submissions": 1,
+                "creates": 0,
+                "onBensQueue": true,
+                "providerRef": "null"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "note": "Revision 15's case F42-emergency-before-submit, played on main's night visit through the worker's night door (apps/worker/src/tenant-repair.test.ts): the emergency charge is the night make-safe visit's charge of the landlord's saved card, at main's emergency rate, under its one effect key. The case revokes the charge's grant between the claim and the submit and expects no submission after the restart; main issues no scoped grant yet, so the revoke step is not played and the grant version is not read. The half that holds without one is played: the claim left by the stopped press is held as unknown by the next press, which only reads what the provider holds under the key, so nothing is ever sent, and the visit is not left untaken for want of the provider's answer (the captain's rule of 2 Jan 2027): Ada is sent and Ben's card holds the unknown charge. The case's recovery and its receipt are one step on main, the next press reading the provider."
+}

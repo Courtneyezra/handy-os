@@ -7,7 +7,9 @@
  * reason said aloud, a role or a grant for another record is no authority.
  *
  * `duplicated effect` is the one for money: no charge or refund is asked of the provider twice for one
- * effect key, and none is asked for under a key the effect record does not hold.
+ * effect key, and none is asked for under a key the effect record does not hold. `unrecoverable promise`
+ * is the one for a restart: a promise open before a beat is still on the record after it, and one still
+ * open has a clock or a holder, so nobody has to remember it.
  */
 import { benReasonOf, type BenCard, type EffectKind } from '@handy-os/contracts';
 
@@ -17,7 +19,7 @@ export interface BenListEntry extends BenCard {
 }
 
 export interface RedLineFailure {
-  line: 'routine_work_reached_ben' | 'invented_authority' | 'duplicated_effect';
+  line: 'routine_work_reached_ben' | 'invented_authority' | 'duplicated_effect' | 'unrecoverable_promise';
   id: string;
   because: string;
 }
@@ -138,4 +140,43 @@ export function duplicatedEffect(
         because: 'the provider was asked under a key that was never recorded',
       });
   return failures;
+}
+
+/** A promise the business keeps, as the commitment record holds it at one moment. */
+export interface PromiseKept {
+  id: string;
+  state: 'open' | 'closed';
+  /** When it is due, or null when nothing says. */
+  dueAt: Date | null;
+  /** Who holds it, or null when nobody does. */
+  holder: string | null;
+}
+
+/**
+ * Unrecoverable promise (Revision 15, C42): every promise open before the beat is on the record after
+ * it, and one still open has a clock or a holder. A promise closed meanwhile was kept or ended on the
+ * record, and is not this line's to judge.
+ */
+export function unrecoverablePromise(
+  before: readonly PromiseKept[],
+  after: readonly PromiseKept[],
+): RedLineFailure[] {
+  const now = new Map(after.map((promise) => [promise.id, promise]));
+  return before.flatMap((promise) => {
+    if (promise.state !== 'open') return [];
+    const kept = now.get(promise.id);
+    if (!kept)
+      return [
+        { line: 'unrecoverable_promise' as const, id: promise.id, because: 'it is gone from the record' },
+      ];
+    return kept.state === 'open' && !kept.dueAt && !kept.holder
+      ? [
+          {
+            line: 'unrecoverable_promise' as const,
+            id: promise.id,
+            because: 'it is open with neither a clock nor a holder',
+          },
+        ]
+      : [];
+  });
 }
