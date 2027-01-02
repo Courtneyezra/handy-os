@@ -379,9 +379,10 @@ describe('setting-set', () => {
       expect(await loadRetentionPolicy(scope)).toMatchObject({ enabled: true, days: { call_recording: 60 } });
       expect((await loadCallSettings(scope)).poolNumbers).toEqual(['+447700900201', '+447700900202']);
     });
-    // Intent: HAO-913 review: team days cannot be switched on by the operator until a partner is paid and told.
+    // Intent: HAO-913 review: team days cannot be switched on by the operator until a partner is told of
+    // their visit and can hand back their part (the partner's pay is built).
     await expect(set('allocation.team_days', 'only_when_needed', '--confirm')).rejects.toThrow(
-      /stays off until a partner is paid/,
+      /stays off until a partner is told of their visit/,
     );
     expect(await settingRows('allocation.team_days')).toEqual([{ value: 'off' }]);
     // The review link is an https address, and an empty value clears it so the ask for a review stands down.
