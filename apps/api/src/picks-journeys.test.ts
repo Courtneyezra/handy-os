@@ -49,7 +49,7 @@ import {
   TREE_WORK_ACCREDITATION,
   TREE_WORK_SCOPE_KEY,
 } from '@handy-os/contracts';
-import { appendEvent, schema, withBusiness, writeSetting } from '@handy-os/db';
+import { appendEvent, schema, withBusiness, writeSetting, type WelcomeGiftGrant } from '@handy-os/db';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -117,6 +117,9 @@ import {
   judgeInstantPrice,
   loadQuoteForJob,
   readQuoteForJob,
+  flexibleSaleAllowed,
+  keptLinesPriced,
+  letUsPickCost,
   loadQuoteVersion,
   overrideInstantPrice,
   retryApprovedQuoteLink,
@@ -3327,6 +3330,165 @@ describe('a paid instant job keeps its day', () => {
       expect(await claimsOf(job.jobId)).toEqual([expect.objectContaining({ status: 'open' })]);
       // She is shown the last day, never the day held.
       expect((await picksPage(job)).booked).toMatchObject({ day: null, slot: null, doneBy: DONE_BY });
+    }, 300_000);
+
+    const setCharge = (on: boolean, floorPence = 7_500) =>
+      scoped(async (scope) => {
+        await writeSetting(scope, {
+          key: 'allocation.strategy',
+          value: on ? 'full_days' : 'as_built',
+          by: BY,
+        });
+        await writeSetting(scope, { key: 'routing.lone_visit_floor_pence', value: floorPence, by: BY });
+        await writeSetting(scope, { key: 'routing.lone_visit_charge', value: on, by: BY });
+      });
+
+    // Intent: HAO-1908 Part 4 case 1 and 2 on the real default job (the drafted quote nobody holds, with an eligible
+    // Priority date): with the charge on and a floor its pay does not reach, the page and the desk's cue offer no Let
+    // us pick while Pick a Day and Priority stay; with the charge off it is offered as on main.
+    it('withdraws Let us pick on the default job where its pay falls short, and keeps Pick a Day and Priority', async () => {
+      const job = await herJob({ drafted: true });
+      const tiersOf = async () =>
+        QuotePageView.parse(
+          await (await job.app.request(`${API}${job.quotePath('view')}`)).json(),
+        ).quote!.dateTiers.map((tier) => tier.tier);
+      const deskOffers = () =>
+        scoped(async (scope) => {
+          const version = (await readQuoteForJob(scope, job.jobId))!.current!;
+          return flexibleSaleAllowed(
+            scope,
+            version,
+            version.lines.map((line) => line.lineKey),
+          );
+        });
+      try {
+        await setCharge(false);
+        const main = await tiersOf();
+        expect(main).toEqual(expect.arrayContaining(['priority', 'pick_a_day']));
+        expect((await picksPage(job)).instant!.flexible).not.toBeNull();
+        expect(await deskOffers()).toBe(true);
+        await setCharge(true, 20_000);
+        expect((await picksPage(job)).instant!.flexible).toBeNull();
+        expect(await deskOffers()).toBe(false);
+        expect(await tiersOf()).toEqual(main.filter((tier) => tier !== 'relax'));
+      } finally {
+        await setCharge(false);
+      }
+    }, 300_000);
+
+    // Intent: HAO-1908 Part 4 case 3: a Let us pick sold with the welcome gift is costed, before it is paid, at the floor
+    // less labour and gift, and that top-up is what the same claim's live agreed-pay row leaves to the floor.
+    it('costs a gifted Let us pick, once sold, at the floor less labour and gift on its own live row', async () => {
+      const FLOOR = 15_400;
+      const job = await herJob({ drafted: true });
+      // The offer's small job is silicone sealing, which the seeded cast is given the skill for.
+      const profiles = await t.admin<{
+        party_id: string;
+        skills: string[];
+        accreditations: string[];
+        radius_miles: number;
+        base_latitude: number | null;
+        base_longitude: number | null;
+      }>(
+        `select party_id, skills, accreditations, radius_miles, base_latitude, base_longitude from contractor_profiles where business_id = $1`,
+        [business.businessId],
+      );
+      await scoped(async (scope) => {
+        for (const profile of profiles)
+          await setContractorProfile(
+            scope,
+            {
+              partyId: profile.party_id,
+              skills: [...profile.skills, 'silicone_sealant'],
+              accreditations: profile.accreditations,
+              radiusMiles: profile.radius_miles,
+              base:
+                profile.base_latitude === null || profile.base_longitude === null
+                  ? null
+                  : { latitude: profile.base_latitude, longitude: profile.base_longitude },
+              by: BY,
+            },
+            new Date(Date.now() + 60_000),
+          );
+        await setOffers(
+          scope,
+          {
+            offers: [
+              {
+                key: 'christmas-2026',
+                name: 'Christmas offer',
+                pageWords: 'Book a job over £100 and get one small job on us.',
+                whatsappWords: 'Hi Handy, I’d like the Christmas offer',
+                start: new Date(Date.now() - DAY).toISOString(),
+                end: new Date(Date.now() + 30 * DAY).toISOString(),
+                snow: true,
+                gift: {
+                  minQuotePence: 10_000,
+                  firstTimeOnly: false,
+                  excludeQuotedCategories: false,
+                  maxMinutes: 45,
+                  handymanPayBps: 2_000,
+                },
+              },
+            ],
+          },
+          BY,
+        );
+        await tagJobWithOffer(scope, {
+          jobId: job.jobId,
+          offerKey: 'christmas-2026',
+          source: 'form',
+          by: BY,
+          at: new Date(),
+          whileLive: false,
+        });
+      });
+      const view = QuotePageView.parse(
+        await (await job.app.request(`${API}${job.quotePath('view')}`)).json(),
+      );
+      const gift = view.welcomeGift!.options[0]!.id;
+      try {
+        await setCharge(true, FLOOR);
+        const booked = await job.book({ ...FLEXIBLE, gift });
+        expect(booked.status).toBe(200);
+        const [sold] = await t.admin<{ gift: WelcomeGiftGrant }>(
+          'select welcome_gift as gift from checkouts where job_id = $1',
+          [job.jobId],
+        );
+        const cost = await scoped(async (scope) => {
+          const version = (await readQuoteForJob(scope, job.jobId))!.current!;
+          return letUsPickCost(
+            scope,
+            version,
+            keptLinesPriced(
+              version,
+              version.lines.map((line) => line.lineKey),
+            ),
+            sold!.gift,
+          );
+        });
+        await job.pay(booked);
+        await job.runQueue();
+        await scoped((scope) =>
+          placeVisit(
+            scope,
+            {
+              jobId: job.jobId,
+              contractorPartyId: job.handymanId('Dev'),
+              day: '2026-12-02',
+              by: BY,
+              tellCustomer: false,
+            },
+            new Date(),
+          ),
+        );
+        const live = await scoped((scope) => liveAgreedPayOf(scope, job.jobId));
+        expect(live!.giftPence).toBeGreaterThan(0);
+        expect(cost!.topUpPence).toBeGreaterThan(0);
+        expect(cost!.topUpPence).toBe(FLOOR - live!.labourPence - live!.giftPence);
+      } finally {
+        await setCharge(false);
+      }
     }, 300_000);
 
     // Intent: HAO-1908 Part 4 (the captain's calls on HAO-2181): a Let us pick payment opened with the charge on

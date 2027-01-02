@@ -709,10 +709,10 @@ export async function customerContribution(
     version.pricedFor,
     committed,
   );
-  const costLines = [
-    ...(letUsPick?.workLines ?? version.lines.filter((line) => accepted.includes(line.lineKey))),
-    ...(choice.extraLines ?? []),
-  ];
+  // A costed Let us pick already carries each chosen option as one line of its work, so none is added again.
+  const costLines = letUsPick
+    ? letUsPick.workLines
+    : [...version.lines.filter((line) => accepted.includes(line.lineKey)), ...(choice.extraLines ?? [])];
   const terms = await quotePaymentTerms(scope, version.pricing);
   const basis = await checkQuoteEconomics(
     { ...context, committedRoutePayPence: 0, committedGiftPayPence: 0 },
