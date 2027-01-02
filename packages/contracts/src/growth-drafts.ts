@@ -18,6 +18,7 @@ import type { ApiRoute } from './api';
 import { GrowthMapsRank } from './maps-rank';
 import { OfferGift, offerPounds } from './offers';
 import { pageBodyLinks, pageTargetProblem } from './page-path';
+import { PageIndexingNews } from './page-indexing';
 import { HANDYMAN_SKILLS } from './vocabulary';
 
 export const GROWTH_DRAFT_KINDS = ['page', 'offer'] as const;
@@ -818,6 +819,8 @@ export const GrowthDraftsView = z.object({
   mapsRankCapped: z.strictObject({ at: z.iso.datetime() }).nullable().default(null),
   /** The latest Maps rank check and the one before it; null until one has been read. */
   mapsRank: GrowthMapsRank.nullable().default(null),
+  /** Set once, when the weekly indexing check found something changed: how many listed pages Google has and the pages that left or gained a reason. */
+  pageIndexing: PageIndexingNews.nullable().default(null),
   waiting: z.array(GrowthDraftView),
   /** The title of each job a figure names, so a number opens its jobs. */
   jobs: z.array(z.object({ jobId: id, title: z.string() })),

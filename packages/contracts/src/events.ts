@@ -142,6 +142,7 @@ import { PAPERWORK_ITEMS, PAPERWORK_STATES, QUALITY_BANDS } from './team';
 import { RETURNED_PAPER_OUTCOMES } from './team-paper';
 import { SEARCH_CONSOLE_STATES } from './search-console';
 import { MAPS_RANK_STATES } from './maps-rank';
+import { PAGE_INDEXING_HOSTS } from './page-indexing';
 import type { Actor } from './actors';
 
 /**
@@ -225,6 +226,8 @@ export const DOMAIN_TABLES = [
   'search_console_reads',
   'maps_rank_runs',
   'maps_rank_points',
+  'page_indexing_reads',
+  'page_indexing_weeks',
   'state_config',
   'masked_sessions',
   'material_imports',
@@ -1563,6 +1566,24 @@ export const EVENT_REGISTRY = {
   /** The founder was shown that the spend cap stopped a Maps rank check. */
   'maps_rank.cap_shown': {
     subject: 'maps_rank_runs',
+    version: 1,
+    payload: z.strictObject({}),
+  },
+  /** One page at one host was inspected in the week's indexing check; the row holds the figures. */
+  'page_indexing.inspected': {
+    subject: 'page_indexing_reads',
+    version: 1,
+    payload: z.strictObject({ host: z.enum(PAGE_INDEXING_HOSTS), inGoogle: z.boolean() }),
+  },
+  /** The week's indexing check finished for every website page and its news was kept. */
+  'page_indexing.kept': {
+    subject: 'page_indexing_weeks',
+    version: 1,
+    payload: z.strictObject({ listed: z.number().int().min(0), inGoogle: z.number().int().min(0) }),
+  },
+  /** The founder was shown what changed in the week's indexing check. */
+  'page_indexing.news_shown': {
+    subject: 'page_indexing_weeks',
     version: 1,
     payload: z.strictObject({}),
   },

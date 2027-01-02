@@ -11,6 +11,7 @@
  */
 import { z } from 'zod';
 import { GrowthFigure, GROWTH_DRAFT_KINDS } from './growth-drafts';
+import { GrowthPageIndexing } from './page-indexing';
 import { GrowthSearchConsole } from './search-console';
 import { GrowthMapsRank } from './maps-rank';
 
@@ -87,6 +88,8 @@ export const GrowthRead = z.strictObject({
   searchConsole: GrowthSearchConsole.nullable(),
   /** Where the Business Profile ranks in Google Maps around the premises: the latest week and the one before. Null until one has been read. */
   mapsRank: GrowthMapsRank.nullable(),
+  /** The latest weekly indexing check: each listed page's state in Google. Report only: nothing ranks or drafts from it. Null until one has run. */
+  pageIndexing: GrowthPageIndexing.nullable(),
   verdicts: z.array(GrowthVerdictLine).max(GROWTH_VERDICTS_READ),
   room: z.array(GrowthRoom),
 });

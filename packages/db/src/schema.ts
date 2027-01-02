@@ -77,6 +77,8 @@ import {
   GROWTH_DRAFT_KINDS,
   SEARCH_CONSOLE_STATES,
   MAPS_RANK_STATES,
+  PAGE_INDEXING_HOSTS,
+  SITE_FAULTS,
   GROWTH_DRAFT_STATES,
   PAGE_RECORD_STATES,
   type GasWorkKind,
@@ -5239,6 +5241,52 @@ export const mapsRankPoints = pgTable(
     check('maps_rank_points_grid_check', sql`${t.gridRow} between 0 and 4 and ${t.gridCol} between 0 and 4`),
     check('maps_rank_points_rank_check', sql`${t.rank} is null or ${t.rank} >= 1`),
     uniqueIndex('maps_rank_points_point_key').on(t.businessId, t.runId, t.search, t.gridRow, t.gridCol),
+  ],
+);
+
+/**
+ * One page at one host in one week's indexing check: what Google's URL Inspection said and what the page
+ * itself answered. Figures and addresses only. `run_on` is the weekly read's own day.
+ */
+export const pageIndexingReads = pgTable(
+  'page_indexing_reads',
+  {
+    id: id(),
+    businessId: businessId(),
+    runOn: date('run_on').notNull(),
+    host: text('host', { enum: PAGE_INDEXING_HOSTS }).notNull(),
+    path: text('path').notNull(),
+    inGoogle: boolean('in_google').notNull(),
+    coverageState: text('coverage_state'),
+    lastCrawlAt: at('last_crawl_at'),
+    siteFault: text('site_fault', { enum: SITE_FAULTS }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    oneOf('page_indexing_reads_host_check', t.host, PAGE_INDEXING_HOSTS),
+    uniqueIndex('page_indexing_reads_page_key').on(t.businessId, t.runOn, t.host, t.path),
+  ],
+);
+
+/**
+ * What one full week's indexing check found changed (`PageIndexingNews`), kept on its own so the founder's
+ * panel tells it once whenever the week's Search Console read arrives. Only a week in which every website
+ * address answered has a row. `shownAt` is set at once when nothing changed, so only a change waits.
+ */
+export const pageIndexingWeeks = pgTable(
+  'page_indexing_weeks',
+  {
+    id: id(),
+    businessId: businessId(),
+    runOn: date('run_on').notNull(),
+    news: jsonb('news').notNull(),
+    shownAt: at('shown_at'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    uniqueIndex('page_indexing_weeks_run_key').on(t.businessId, t.runOn),
   ],
 );
 

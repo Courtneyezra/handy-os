@@ -32,6 +32,7 @@ import {
   rejectGrowthDraft,
   savePagePreviewEdit,
   signPagePreview,
+  takePageIndexingNews,
   takeSearchConsoleRefusal,
   takeMapsRankCap,
   latestMapsRank,
@@ -82,6 +83,7 @@ async function viewOf(
     searchConsoleRefused: await takeSearchConsoleRefusal(scope, by, now),
     mapsRankCapped: await takeMapsRankCap(scope, by, now),
     mapsRank: await latestMapsRank(scope),
+    pageIndexing: await takePageIndexingNews(scope, by, now),
   };
 }
 

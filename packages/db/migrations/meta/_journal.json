@@ -1422,6 +1422,20 @@
       "when": 1798853841288,
       "tag": "0202_guard_maps_rank",
       "breakpoints": true
+    },
+    {
+      "idx": 203,
+      "version": "7",
+      "when": 1798855701547,
+      "tag": "0203_sloppy_vin_gonzales",
+      "breakpoints": true
+    },
+    {
+      "idx": 204,
+      "version": "7",
+      "when": 1798855704537,
+      "tag": "0204_guard_page_indexing",
+      "breakpoints": true
     }
   ]
 }

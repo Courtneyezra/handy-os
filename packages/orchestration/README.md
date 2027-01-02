@@ -617,6 +617,23 @@ of runs may send at $0.0006 a search, every search sent counting; a run that wou
 `capped`, and the founder's panel says so once (`takeMapsRankCap`). `read_growth` returns the latest week and the one before
 (`mapsRank`); the panel draws one grid for each search and names a change only for a search where a rank moved. Proved in
 `src/maps-rank.test.ts`, `apps/worker/src/search-console-weekly.test.ts` and `apps/api/src/ops/growth.test.ts`.
+The weekly indexing check (`page-indexing.ts`, HAO-725) is report-only and its own queue job, `growth.page_indexing`,
+put on the clock a quarter of an hour after the Search Console read (`growth.search_console`). The production worker runs it on a
+queue lane of its own (`createWorker`'s `lane`), so it never stands in front of another job, and the run checks its two-minute
+limit before each inspection. It runs with the same key, and only when the worker knows the website's own address (`WEBSITE_ADDRESS`, never the
+app's `SITE_ADDRESS`). It fetches the website's `sitemap.xml`, the site's own public list (a redirect is not followed;
+anything off that host, and any query or fragment, is dropped; nothing not listed is ever asked about, fetched or kept), asks
+Google's URL Inspection API about every page and its `www` twin (at most 300 addresses and two minutes a run; Google allows
+2,000 a day), and fetches each sitemap page itself without following redirects, to record the site's fault: a status other
+than 200, a redirect, a noindex (header or meta) or a canonical to another address. One row a page a week goes to
+`page_indexing_reads` (Google's coverage state, last crawl, the site fault; Google's canonical addresses are never stored),
+each with a `page_indexing.inspected` event. Google or the website failing leaves the week unchecked; a sitemap over the cap,
+or a week in which a website address did not answer, is kept but tells nothing; a week found and not kept fails the job, and
+its next delivery keeps it. Only when something changed since the last full week does the founder's panel say how many listed
+pages Google has and name each page that left the index or gained a new reason, as the site's fault or Google's, once
+(`takePageIndexingNews`, held on the week's own `page_indexing_weeks` row, so it does not wait for the performance read). `read_growth` returns each page's state at the
+latest check. Nothing ranks or drafts from it: indexing-driven ranking and revisions are deferred to a follow-up. Proved in
+`src/page-indexing.test.ts` and `src/page-indexing-boundaries.test.ts`.
 
 `growth` is the eleventh skill on the register (piece 8): no job stage, no card kind from Ben's pile, a clock as
 its one wake, the sign-offs as its seat. The queue job `growth.weekly` (`RULE_SKILL` growth) is put on the queue

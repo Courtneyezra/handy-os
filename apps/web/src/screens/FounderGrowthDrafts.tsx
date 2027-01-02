@@ -11,6 +11,9 @@ import {
   mapsRankMoves,
   type GrowthMapsRank,
   offerGiftRevision,
+  pageIndexCause,
+  pageIndexReasonWords,
+  type PageIndexingNews,
   type GrowthDraftInput,
   type GrowthDraftsView,
   type GrowthDraftView,
@@ -555,6 +558,34 @@ function MapsRank({ read }: { read: GrowthMapsRank }) {
   );
 }
 
+/** What changed in Google's listing of the website's pages, each page marked as the site's fault or Google's. */
+function IndexingNews({ news }: { news: PageIndexingNews }) {
+  return (
+    <div role="status" aria-label="Google listing">
+      <p>
+        Google has {news.inGoogle} of the {news.listed} pages your website lists.
+      </p>
+      {news.pages.length > 0 ? (
+        // Folded: a long list must not push the drafts waiting for a yes out of reach.
+        <details>
+          <summary>
+            {news.pages.length} {news.pages.length === 1 ? 'page' : 'pages'} to look at
+          </summary>
+          <ul>
+            {news.pages.map((page) => (
+              <li key={page.path}>
+                {page.path} {page.change === 'left_index' ? 'left Google' : 'is not in Google'}:{' '}
+                {pageIndexReasonWords(page.reason)} (
+                {pageIndexCause(page.reason) === 'site' ? "the site's fault" : "Google's side"}).
+              </li>
+            ))}
+          </ul>
+        </details>
+      ) : null}
+    </div>
+  );
+}
+
 export function GrowthDrafts({ waiting }: { waiting: number }) {
   // Always read: the answer also carries the one-time word that Google refused the Search Console key.
   const drafts = useRoute('growthDrafts', undefined);
@@ -570,6 +601,11 @@ export function GrowthDrafts({ waiting }: { waiting: number }) {
   useEffect(() => {
     if (told) setRefusedAt(told);
   }, [told]);
+  const [indexing, setIndexing] = useState<PageIndexingNews | null>(null);
+  const toldIndexing = view?.pageIndexing;
+  useEffect(() => {
+    if (toldIndexing) setIndexing(toldIndexing);
+  }, [toldIndexing]);
   const titles = new Map((view?.jobs ?? []).map((job) => [job.jobId, job.title]));
   return (
     <section aria-label="Waiting for your yes" className="fp-sec">
@@ -591,6 +627,7 @@ export function GrowthDrafts({ waiting }: { waiting: number }) {
         </p>
       ) : null}
       {view?.mapsRank ? <MapsRank read={view.mapsRank} /> : null}
+      {indexing ? <IndexingNews news={indexing} /> : null}
       {waiting === 0 ? (
         <p className="hs-mut">No page or offer is waiting for you.</p>
       ) : drafts.isPending ? (

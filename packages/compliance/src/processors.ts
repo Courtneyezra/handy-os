@@ -94,9 +94,9 @@ export const PROCESSORS: readonly Processor[] = [
     id: 'google_search_console',
     name: 'Google Search Console',
     purpose:
-      'Reading how often the website’s pages show in Google searches and are clicked, once a week, to choose which pages to draft. Our server asks Google with a read-only key; nothing is sent to Google but the website’s address and the dates',
+      'Reading how often the website’s pages show in Google searches and are clicked, and which of them Google has listed, once a week, to choose which pages to draft. Our server asks Google with a read-only key; nothing is sent to Google but the website’s address, the dates and, for the weekly indexing check, the addresses of the website’s own public pages (URL Inspection); what comes back about each is its index state and last crawl; the address Google chose is not kept',
     data: [
-      'none: only aggregate counts by page and search query come back, and a query that reads as a phone number, email address or postcode is dropped before it is kept',
+      'none: only aggregate counts by page and search query, and each public page’s index state, come back, and a query that reads as a phone number, email address or postcode is dropped before it is kept',
     ],
     location: 'United States and global; UK International Data Transfer Addendum',
     noTraining: true,

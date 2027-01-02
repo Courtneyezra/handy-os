@@ -12,6 +12,7 @@
  */
 import { createSign } from 'node:crypto';
 import {
+  parseInspection,
   parseSearchAnalytics,
   SEARCH_CONSOLE_DAYS,
   SEARCH_CONSOLE_LAG_DAYS,
@@ -24,25 +25,23 @@ import {
 import { appendEvent, schema, withBusiness, type BusinessScope, type Database } from '@handy-os/db';
 import { addDays, ukDay } from '@handy-os/scheduling';
 import { and, desc, eq, isNull } from 'drizzle-orm';
+import { SearchConsoleRefusedError } from './search-console-refused';
 
 const { searchConsoleReads } = schema;
 
+export { SearchConsoleRefusedError };
+
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
+const INSPECT_URL = 'https://searchconsole.googleapis.com/v1/urlInspection/index:inspect';
 const API_URL = 'https://www.googleapis.com/webmasters/v3/sites';
 const READ_ONLY_SCOPE = 'https://www.googleapis.com/auth/webmasters.readonly';
 const READER = systemActor('search_console');
 
-/** Google would not let the key read the property: wrong, revoked, or not added to it. Not worth a retry. */
-export class SearchConsoleRefusedError extends Error {
-  constructor(readonly status: number) {
-    super(`Google refused the Search Console key (${status})`);
-    this.name = 'SearchConsoleRefusedError';
-  }
-}
-
 export interface SearchConsole {
   /** The page-and-query figures for `startDate` to `endDate`, both inclusive. */
   query(window: { startDate: string; endDate: string }): Promise<SearchConsoleRow[]>;
+  /** What Google's URL Inspection says of one address of the property (`parseInspection`). */
+  inspect(url: string, signal?: AbortSignal): Promise<ReturnType<typeof parseInspection>>;
 }
 
 interface ServiceAccount {
@@ -54,7 +53,12 @@ interface ServiceAccount {
 const base64url = (value: string | Buffer) => Buffer.from(value).toString('base64url');
 
 /** A short-lived read-only token for the service account: a signed assertion, exchanged at Google's token endpoint. */
-async function accessToken(account: ServiceAccount, fetchImpl: typeof fetch, now: Date): Promise<string> {
+async function accessToken(
+  account: ServiceAccount,
+  fetchImpl: typeof fetch,
+  now: Date,
+  signal?: AbortSignal,
+): Promise<string> {
   const issued = Math.floor(now.getTime() / 1000);
   const claims = base64url(
     JSON.stringify({
@@ -75,6 +79,7 @@ async function accessToken(account: ServiceAccount, fetchImpl: typeof fetch, now
   }
   const response = await fetchImpl(TOKEN_URL, {
     method: 'POST',
+    ...(signal ? { signal } : {}),
     headers: { 'content-type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({
       grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
@@ -100,17 +105,26 @@ export function searchConsoleFromEnv(
   const raw = env.SEARCH_CONSOLE_SERVICE_ACCOUNT?.trim();
   const site = env.SEARCH_CONSOLE_SITE?.trim();
   if (!raw || !site) return null;
+  let cached: { token: string; at: number } | null = null;
+  const tokenFor = async (signal?: AbortSignal) => {
+    const now = clock();
+    // A token lasts under an hour; a run of hundreds of inspections reuses one.
+    if (cached && now.getTime() - cached.at < 30 * 60_000) return cached.token;
+    let account: ServiceAccount;
+    try {
+      account = JSON.parse(raw) as ServiceAccount;
+      if (typeof account.client_email !== 'string' || typeof account.private_key !== 'string')
+        throw new Error('not a service account');
+    } catch {
+      throw new SearchConsoleRefusedError(400);
+    }
+    const token = await accessToken(account, fetchImpl, now, signal);
+    cached = { token, at: now.getTime() };
+    return token;
+  };
   return {
     async query(window) {
-      let account: ServiceAccount;
-      try {
-        account = JSON.parse(raw) as ServiceAccount;
-        if (typeof account.client_email !== 'string' || typeof account.private_key !== 'string')
-          throw new Error('not a service account');
-      } catch {
-        throw new SearchConsoleRefusedError(400);
-      }
-      const token = await accessToken(account, fetchImpl, clock());
+      const token = await tokenFor();
       const response = await fetchImpl(`${API_URL}/${encodeURIComponent(site)}/searchAnalytics/query`, {
         method: 'POST',
         headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
@@ -124,6 +138,21 @@ export function searchConsoleFromEnv(
       if ([401, 403].includes(response.status)) throw new SearchConsoleRefusedError(response.status);
       if (!response.ok) throw new Error(`Search Console answered ${response.status}`);
       return parseSearchAnalytics(await response.json());
+    },
+    async inspect(url, signal) {
+      signal?.throwIfAborted();
+      const token = await tokenFor(signal);
+      // The token may have taken the whole of the time left: nothing is asked of Google after the cutoff.
+      signal?.throwIfAborted();
+      const response = await fetchImpl(INSPECT_URL, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+        body: JSON.stringify({ inspectionUrl: url, siteUrl: site }),
+        signal: signal ? AbortSignal.any([AbortSignal.timeout(30_000), signal]) : AbortSignal.timeout(30_000),
+      });
+      if ([401, 403].includes(response.status)) throw new SearchConsoleRefusedError(response.status);
+      if (!response.ok) throw new Error(`URL Inspection answered ${response.status}`);
+      return parseInspection(await response.json());
     },
   };
 }
