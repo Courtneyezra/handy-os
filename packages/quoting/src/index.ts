@@ -274,8 +274,9 @@ export {
 export {
   DEFAULT_LONE_VISIT_FLOOR_PENCE,
   LONE_VISIT_SETTING_KEYS,
-  letUsPickTopUpPence,
+  letUsPickCost,
   readLoneVisitSettings,
+  type LetUsPickCost,
   setLoneVisitSetting,
 } from './lone-visit';
 export { refuseUnderFloorLoneDate } from './lone-floor';

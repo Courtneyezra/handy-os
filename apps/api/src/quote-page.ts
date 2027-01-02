@@ -2124,11 +2124,11 @@ async function startCheckout(
     );
     if (refusal) throw refusal;
   }
-  // A Let us pick whose top-up is costed is sold only where both payment options pass, as the offer judged it;
-  // the chosen option is checked last, for its basis.
+  // A new Let us pick is sold only where both payment options pass, as the offer judged it; the chosen option is
+  // checked last, for its basis. A payment in progress resumes from its saved sale instead.
   const retrying = Boolean(inProgress?.payUrl && inProgress.expiresAt > now);
   const checking: PaymentOption[] =
-    choice.charged.topUpPence !== undefined && !retrying
+    choice.charged.letUsPick && !retrying
       ? [
           request.paymentOption === 'pay_in_full' ? 'deposit_then_balance' : 'pay_in_full',
           request.paymentOption,
@@ -2146,7 +2146,7 @@ async function startCheckout(
         commitment: retrying ? (inProgress ?? null) : null,
         // The evening fee goes on to the handyman as a route band does, so the floor counts it as pay.
         routeBandPence: choice.charged.routeBandPence + (choice.charged.eveningPence ?? 0),
-        topUpPence: choice.charged.topUpPence,
+        letUsPick: choice.charged.letUsPick,
         gift,
         extraLines: optionEconomicsLines(
           choice.options,
@@ -2161,8 +2161,8 @@ async function startCheckout(
     if (olderPageRequest) {
       await recordEarlyStartRequest(scope, { jobId: standing.jobId, how: 'older_page', by }, now);
     }
-    // A Let us pick's retry keeps the receipt its sale wrote: it ignores the top-up, so its basis is not the sale's.
-    if (choice.charged.topUpPence === undefined)
+    // A Let us pick's retry never overwrites the receipt its sale wrote.
+    if (!choice.charged.flexible)
       await recordCheckoutEconomics(scope, {
         versionId: version.id,
         jobId: standing.jobId,
@@ -3794,7 +3794,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
           accepted,
           options: added.priced,
           routeBandPence: charged.routeBandPence + (charged.eveningPence ?? 0),
-          topUpPence: charged.topUpPence,
+          letUsPick: charged.letUsPick,
           gift,
           commitment,
         });
