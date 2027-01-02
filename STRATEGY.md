@@ -86,7 +86,7 @@ A change should be resisted when a handyman or a model types a price, a personal
 
 ## Roadmap
 
-The Vision section describes the complete Handy OS. This section says how it gets built: one architecture on main, in eight milestones, built in order. Each milestone is its own pull request through GitHub's checks, shows a complete working business journey that the captain can see and try on staging, and fails alone: a milestone that breaks holds up only itself.
+The Vision section describes the complete Handy OS. This section says how it gets built: one architecture on main, in five version 1 milestones, each an outcome a customer notices. Each milestone is its own pull request through GitHub's checks, shows a complete working business journey that the captain can see and try on staging, and fails alone: a milestone that breaks holds up only itself.
 
 ### The architecture
 
@@ -96,42 +96,126 @@ The Vision section describes the complete Handy OS. This section says how it get
 - **One effect key.** Each message, charge and refund carries one key, so a retry never sends, charges or refunds twice.
 - **Four seats for people.** Calls, complaints, outreach calls and sign-offs. Everything else is the agent's or the rules', and every app is a view of the record.
 
-### The eight milestones
+### Version 1: five milestones
 
-The master plan (HAO-1940) orders eight milestones. Each one names the loop stages it lights, its owner tasks, what a person can try on staging, and whether it moves work to the agent or adds a screen. The last column counts how many of Ben's 16 card kinds still reach a person after the milestone. The loop's stages are outreach, enquiry, quote, booking, job, payment, review and repeat. Staging is at the web address in [docs/staging.md](docs/staging.md); open Settings › The business › Oversee there.
+These five milestones, approved on HAO-2118 on 1 January 2027, replace the eight-milestone master plan (HAO-1940) for the Roadmap. A milestone is done only when each journey listed under it works live on staging and each switch listed under it is on in production. Works live means the journey plays green in CI from its signed file, walks green on staging with the real model, and one real job is seen through it on Oversee. Dates assume each milestone uses its whole two weeks from Monday 4 January; one that closes early lets the next open early. Staging is at the web address in [docs/staging.md](docs/staging.md); open Settings › The business › Oversee there.
 
-| #   | Milestone                          | State on 31 December 2026                                              | Loop stages lit                        | Agent work or screen                   | Kinds reaching a person               |
-| --- | ---------------------------------- | ---------------------------------------------------------------------- | -------------------------------------- | -------------------------------------- | ------------------------------------- |
-| 1   | Foundation: one agent with skills  | Done: HAO-1117                                                         | Enquiry, quote, job                    | Agent work: took 5 of 16 kinds off Ben | 11                                    |
-| 2   | Commitments and live Oversee       | Done: HAO-1780, HAO-1781, HAO-1819                                     | Enquiry, quote, job, shown as promises | Screen for people                      | 11                                    |
-| 3   | Operate and effect keys            | In progress: HAO-1782 waits for the captain's merge; HAO-1783 building | Payment, complaint chats               | Screen and safety                      | 11                                    |
-| 4   | The loop visible on staging        | Next: HAO-1951 and HAO-1952 building                                   | All eight, shown on Oversee            | Screen and test                        | 11                                    |
-| 5   | Booking skill                      | In progress: HAO-1120 waits for checks                                 | Booking                                | Agent work                             | 9                                     |
-| 6   | Money skill                        | Next: HAO-1847 to HAO-1851                                             | Payment                                | Agent work                             | 4                                     |
-| 7   | Growth end switched on             | Next: HAO-1953, HAO-1954, HAO-1898, HAO-1896, HAO-1897, HAO-1820       | Outreach, review, repeat               | Agent work                             | 9 until the money skill lands, then 4 |
-| 8   | Urgent night report and team skill | Later: HAO-1784, HAO-1122                                              | Job                                    | Agent work                             | 4                                     |
+#### 1. Quote · 4 to 17 January
 
-What a person can try on staging, by milestone:
+Ask on any channel, get one fixed price in minutes.
 
-1. **Foundation.** Oversee › Work by skill, then pick a skill under Filter by skill.
-2. **Commitments and live Oversee.** Oversee › Commitments: who holds each promise and when it is due.
-3. **Operate and effect keys.** After merge, Settings › The business › Operate. A complaint chat stays paused until Ben acts. Operate is a screen; effect keys let the agent send and charge without doubles.
-4. **The loop visible on staging.** Oversee › Loop: eight stages, who runs each, and the last job through it. Each morning an invented demo job shows where it stopped. Moves no work; makes every later milestone something to tick.
-5. **Booking skill.** Oversee › Work by skill › Booking: a paid job with no free handyman gets rebooked by the agent.
-6. **Money skill.** Oversee › Work by skill › Money: the agent chases a failed test-card balance. Ben signs the pay run once. Refunds stay his.
-7. **Growth end switched on.** Oversee › Loop: outreach, review and repeat lit. A ready prospect shows on the Desk as "Ring a prospect". The agent writes to past customers and asks for reviews; a person makes only the ready calls.
-8. **Urgent night report and team skill.** An invented night report reaches the on-call handyman at once and shows in Oversee. The on-call chain acts first; the team skill keeps handymen's paperwork as a status and scores each handyman's quality from what customers signed off (built in HAO-1122, waiting for the captain's merge); a score feeds no matcher and changes no pay.
+**Journeys that must work live**
 
-Milestones build in order, and each is proved by signed journeys or an eval. A milestone that touches a rule the Vision names gets a careful review before it merges: commitments, effect keys, urgent report, the staging demo and the outreach switch. The states above are rewritten each morning from the newest entry of the [roadmap log](docs/roadmap-log.md).
+- quote-to-booking, the quote half
+- easy-job-quoted-in-three-turns
+- web-form-lead
+- question-on-the-quote-turn
+- email-enquiry-quoted-by-email
+- price-haggle
+- stop-and-opt-out
 
-The captain's two answers on the master plan are recorded under [Decisions on the master plan](#decisions-on-the-master-plan).
+**Switches on in production**
+
+- Quote skill prices every new quote · HAO-1994
+- Scoping-to-quoting readiness gate · HAO-2001
+- Scoping staff-call route · HAO-2117
+- Day-3 quote reminder back on · HAO-1960
+
+#### 2. Book · 4 to 17 January
+
+Pay and get a named handyman's confirmed day, with nobody chasing.
+
+**Journeys that must work live**
+
+- quote-to-booking, the whole journey
+- instant-booking-claimed
+- flexible-job-picked
+- named-offers-and-pick
+- booking-unclaimed-offer-round
+- date-change
+- booked-job-questions
+
+**Switches on in production**
+
+- Booking skill marked built and on · HAO-1963
+- Paid visit when an instant price will not do · HAO-405
+
+#### 3. Come back · 18 to 31 January
+
+Happy customers review and return; past customers hear from us.
+
+**Journeys that must work live**
+
+- aftercare-happy-check
+- aftercare-review-and-referral
+- growth-draft-to-paid
+- outreach first message, still to be signed
+
+**Switches on in production**
+
+- compliance.marketing_requires_consent fed by recorded consent · HAO-1303, HAO-1958
+- outreach.enabled from Settings · HAO-1954
+- growth.drafting, weekly drafts
+- aftercare.review_url to the Google profile · HAO-2086
+
+#### 4. Paid · 18 to 31 January
+
+The job is done, extra work is agreed on site, and the bill is paid with nothing chased.
+
+**Journeys that must work live**
+
+- found-work-on-site
+- money cases C42 and F42, played by HAO-1983
+- aftercare-failed-completion
+- complaint
+- aftercare-guarantee-claim
+
+**Switches on in production**
+
+- Money skill marked built and on · HAO-1848, HAO-2098
+- One effect key on every charge, refund and message · HAO-1980, HAO-1981, HAO-1986
+- HandyCam approval page on the quote link · HAO-2073
+
+#### 5. Landlords · 1 to 14 February
+
+A tenant reports a job, the landlord approves and pays, and the tenant gets a day.
+
+**Journeys that must work live**
+
+- landlord-asks-about-their-home
+- landlord-files-a-paper
+- night-make-safe
+- landlord-several-properties
+- one repair end to end on an iPhone · HAO-1278, HAO-1376
+
+**Switches on in production**
+
+- Landlord browser sign-up, with WhatsApp codes · HAO-809, HAO-810
+- Scoped grants for landlords and managers · HAO-2028
+
+Version 1 finishes by 14 February at the latest. Milestones build in order, and each is proved by signed journeys or an eval. A milestone that touches a rule the Vision names gets a careful review before it merges: commitments, effect keys, urgent report, the staging demo and the outreach switch. The state of play is the newest entry of the [roadmap log](docs/roadmap-log.md).
+
+### Build rules
+
+1. **Size limit.** A milestone holds at most 25 tasks and runs at most two weeks. At either limit its scope is cut and its date stays. What meets the finish line ships; the rest goes to the later list.
+2. **Intake.** New work starts only under an open milestone, and its task names the finish-line item it moves. The safety lane is the only exception.
+3. **Open at once.** Two milestones are open at a time, beside the safety lane (3 tasks at once) and the booking engine lane (1 task at once). Quote and Book open together on 4 January; the next two open as those close.
+4. **Follow-ups.** A follow-up joins a milestone only if it breaks that milestone's finish line. Otherwise it waits on the later list.
+5. **Later list review.** Each milestone close reviews the later list once. An item left unpicked at two reviews is dropped.
 
 ### Decisions on the master plan
 
 Both questions on the master plan were answered on HAO-1940 on 31 December 2026.
 
 - **The booking engine's steps 4 to 9 keep running.** The captain chose to keep every lane running rather than hold them. The engine reaches its shadow sooner, and loop work keeps waiting in the same server check line. The engine lane's approval on HAO-1822 stands as given.
-- **The growth end switches on as soon as consent and the switch land.** Milestone 7 does not wait for the money skill. Its gates are the consent rule (HAO-1898) and the outreach switch (HAO-1954). Meanwhile Ben catches booking and payment cards by hand, so milestone 7 leaves 9 kinds reaching him until milestone 6 lands, then 4.
+- **Overtaken on 1 January 2027: the growth end switches on as soon as consent and the switch land.** The growth start is now after Quote closes, as recorded under Decisions on version 1. Its gates were the consent rule (HAO-1898) and the outreach switch (HAO-1954), and it is now part of Come back.
+
+### Decisions on version 1
+
+Both answers were given on HAO-2118's card on 1 January 2027. The booking engine lane keeps running, as chosen on 31 December, now at one task at a time.
+
+- **Growth starts after Quote closes.** Outreach and the growth drafts start in Come back, about two weeks after Quote closes, on a quote flow proved live.
+- **Gas work is parked until after version 1.** The Gas Safe plan (HAO-893) is kept, HAO-899 stops where it is, and the Vision and desk rule K6 still say Handy does no gas work. Gas is on the Later list.
 
 ### Booking engine, run beside the milestones
 
@@ -151,19 +235,19 @@ The lane builds in order:
 
 Every step merges switched off: `allocation.strategy` remains `as_built`, preserving today's rules. It goes live only after it beats today's rules on the allocation bench and completes four weeks of shadow; the captain decides whether to switch it on. A miss remains off and is brought to that decision.
 
-### Production work, run beside the milestones
+### The safety lane, beside the milestones
 
-Production reliability and security work runs alongside the slices, in this order: credential exposure first; then customer data concerns; then live faults; then the sweep of production errors, each fixed at its root. No slice waits for the sweep.
+Safety work is the only work that starts outside a milestone. It runs three tasks at a time, in this order:
 
-- Find production errors on a schedule and fix each at its root.
-- Hold a customer for Ben only on the strict reasons.
-- Finish the open security work.
-- Finish quotes Ben makes by hand, natural replies and the landlord service.
+1. **Keys and credentials first.** Credential exposure, then the open security work.
+2. **Customer data concerns.**
+3. **Live faults** that lose a message, money or a booking. Production errors are found on a schedule, and each is fixed at its root.
 
 ### Later: extend
 
 New people, places and kinds of work.
 
+- Gas work, parked until after version 1: the Gas Safe plan (HAO-893) is kept and HAO-899 stops where it is. The Vision and desk rule K6 still say Handy does no gas work.
 - A handover plan for complex jobs and property managers.
 - An iPhone app for handymen.
 - Paying handymen through a bank.
