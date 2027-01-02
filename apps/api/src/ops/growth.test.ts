@@ -366,7 +366,7 @@ describe('the founder’s growth drafts', () => {
     expect(await other.json()).toEqual({ shown: 0 });
     expect((await ask('growthTregStopsShown', 'operator', {}, { ids })).status).toBe(403);
     expect((await view('owner')).tregStops).toEqual(stops);
-    // A founder who was away has more stops than any page limit: any number of ids is acknowledged at once.
+    // The route accepts a request of more than 200 ids; none of these 300 is a real record, so it clears none. Clearing a backlog in bounded batches is a condition of the work that wires the caller.
     const many = Array.from({ length: 300 }, () => randomUUID());
     expect(await (await ask('growthTregStopsShown', 'owner', {}, { ids: many })).json()).toEqual({
       shown: 0,
