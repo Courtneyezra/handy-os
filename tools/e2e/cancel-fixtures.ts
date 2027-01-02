@@ -192,8 +192,13 @@ export function cancelDoors(deps: {
           where business_id = $1 and job_id = $2 and role = 'lead' order by assigned_at`,
         jobId,
       );
-      const cards = await rows<{ kind: string; assignee: string; context: Record<string, unknown> }>(
-        `select kind, assignee, context from exceptions
+      const cards = await rows<{
+        kind: string;
+        assignee: string;
+        context: Record<string, unknown>;
+        refundClaim: Record<string, unknown> | null;
+      }>(
+        `select kind, assignee, context, refund_claim as "refundClaim" from exceptions
           where business_id = $1 and job_id = $2 and resolved_at is null order by raised_at`,
         jobId,
       );

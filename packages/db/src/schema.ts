@@ -186,6 +186,7 @@ import {
   LANDLORD_PLAN_END_REASONS,
   LANDLORD_PLAN_STATUSES,
   type TouchPayload,
+  type RefundClaim,
 } from '@handy-os/contracts';
 
 // ---------------------------------------------------------------- column and constraint helpers
@@ -4848,6 +4849,12 @@ export const exceptions = pgTable(
     resolution: text('resolution', { enum: EXCEPTION_RESOLUTIONS }),
     /** What the person who closed it wrote about how. A person's words: never in an event. */
     resolutionNote: text('resolution_note'),
+    /**
+     * A refund or complaint card's claim on the refund last asked of the provider. Its own column, so a
+     * release from before it, which reads and writes the attempt in `context`, sees none and cannot
+     * record one: the database refuses a context that carries one (migration 0209).
+     */
+    refundClaim: jsonb('refund_claim').$type<RefundClaim>(),
   },
   (t) => [
     primaryKey({ columns: [t.businessId, t.id] }),

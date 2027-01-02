@@ -173,9 +173,14 @@ through the [founder settings preview](../../apps/web/README.md#founder-settings
 
 Every refund closed as `refunded` records why on `exception.resolved` (`refundReason`, one of
 `REFUND_REASONS`): the reason Ben names, or else the card's own (a complaint's is `complaint`; a
-refund card was raised with one, `customer_request` when the conversation raised it). The existing
-exception context records the selected reason before calling the provider; pending retries and both
-synchronous and webhook completion use the first reason recorded for that attempt. The attempt's
+refund card was raised with one, `customer_request` when the conversation raised it). The card's
+refund claim (`refund_claim`, `REFUND_CLAIM`) records the attempt, its reason and its amount before
+the provider is called; pending retries and both synchronous and webhook completion use the first
+reason recorded for that attempt. The claim is kept in a column of its own, never in the card's
+context: the database refuses a context that carries an attempt, and an attempt's event without the
+card's claim on it, so a release from before the claim, which records its attempt in the context,
+cannot ask for a refund (`apps/api/src/held-payment.test.ts`, "a refund press by a release from
+before the refund claim"; `packages/db/src/refund-claim-migration.test.ts`). The attempt's
 `exception.refund_requested` also keeps the provider references of the payments it was asked from, and
 a retry of an attempt never sent asks from those same payments (`refundAttemptReferences`). Its first
 send, and a lookup of a pending one, read every paid payment of the job. Whether it spent a held payment is read from the

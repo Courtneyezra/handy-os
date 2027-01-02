@@ -35,7 +35,12 @@ interface State {
   paidWith: string[];
   bookings: { status: string; releasedReason: string | null }[];
   leads: { released: boolean; releasedReason: string | null }[];
-  cards: { kind: string; assignee: string; context: Record<string, unknown> }[];
+  cards: {
+    kind: string;
+    assignee: string;
+    context: Record<string, unknown>;
+    refundClaim: Record<string, unknown> | null;
+  }[];
   handymanNotices: string[];
   toCustomer: string[];
   toHandyman: string[];
@@ -219,9 +224,9 @@ test('a refund the provider refuses leaves the cancel standing and a refund card
       context: expect.objectContaining({
         amountPence: paid.taken,
         guarantee: true,
-        refundAttempt: expect.objectContaining({ reason: 'cancelled' }),
         refundFailed: 'insufficient_funds',
       }),
+      refundClaim: expect.objectContaining({ reason: 'cancelled' }),
     },
   ]);
   expect(cancelMessages(held)).toHaveLength(1);
