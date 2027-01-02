@@ -8,6 +8,7 @@
  * lane holds it unallocated on the job and raises its money card. An embedded Postgres, the fake payment
  * provider and fake channels: nothing is sent to anybody, and everyone here is invented.
  */
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createFakeProviders } from '@handy-os/comms/testing';
 import {
@@ -34,6 +35,13 @@ import {
   type FakePaymentProvider,
 } from '@handy-os/money';
 import { TEST_CENTRE } from '@handy-os/orchestration/testing';
+import {
+  approveOrEditQuote,
+  draftQuoteFromIntake,
+  loadQuoteVersion,
+  reviewQuoteScope,
+} from '@handy-os/quoting';
+import { createFakeModel, createFakeRunner } from '@handy-os/quoting/testing';
 import { and, eq } from 'drizzle-orm';
 import { createApp } from './app';
 import { seedFixtureCustomer, seedFixtureHandyman, seedQuoteFixture } from './quote-fixtures';
@@ -156,6 +164,65 @@ async function quoted() {
 }
 
 /**
+ * The customer changes the work: the job's scope moves on, and the revised quote (the tap alone) is
+ * drafted by the engine from a scripted estimate and approved, on the same link.
+ */
+async function revised(jobId: string) {
+  await withBusiness(t.db, seeded.first, (scope) =>
+    reviewQuoteScope(scope, { jobId, turnId: randomUUID(), by: TEST }),
+  );
+  const drafted = await draftQuoteFromIntake(
+    t.db,
+    seeded.first,
+    {
+      jobId,
+      intakeLines: [{ lineId: 'line_1', title: 'Fix the dripping kitchen tap', category: 'plumbing_minor' }],
+    },
+    {
+      llm: createFakeModel({ priceFor: () => 9_000 }),
+      runner: createFakeRunner(async (call) => {
+        await call('submit_build', {
+          lines: [
+            {
+              lineIndex: 0,
+              time: { minutes: 60, confidence: 'high' },
+              materials: [{ skuCode: 'MAT-TAP-CART-35', quantity: 1 }],
+            },
+          ],
+        });
+      }),
+      retryDelayMs: 0,
+    },
+  );
+  const landed = await withBusiness(t.db, seeded.first, (scope) =>
+    loadQuoteVersion(scope, drafted.versionId),
+  );
+  if (landed!.status === 'draft')
+    await approveOrEditQuote(t.db, seeded.first, {
+      versionId: drafted.versionId,
+      byPartyId: seeded.first.parties.operator,
+    });
+}
+
+/**
+ * Money held on a job nothing else paid: the price being paid is replaced while the customer pays, and
+ * the price writer closes its checkout (closed here as it does), so the money arriving after is held.
+ */
+async function heldAlone(jobId: string, payment: string) {
+  clock = new Date(NOW.getTime() + 5 * 60_000);
+  const [paying] = await t.admin<{ quote_version_id: string }>(
+    'select quote_version_id from checkouts where job_id = $1',
+    [jobId],
+  );
+  await withBusiness(t.db, seeded.first, (scope) =>
+    closeCheckoutsOfVersion(scope, { quoteVersionId: paying!.quote_version_id, by: TEST }, clock),
+  );
+  fake.settlePayment(payment, new Date(NOW.getTime() + 6 * 60_000));
+  clock = new Date(NOW.getTime() + 7 * 60_000);
+  expect(await tell(payment)).toMatchObject({ outcome: 'unallocated' });
+}
+
+/**
  * A job the customer paid for twice: they pay with half a minute of the page's window to spare, the provider's
  * news of it is slow, and once the window has passed they pay again. The second payment books the job;
  * the first, told of after it, is held unallocated on the job.
@@ -194,8 +261,8 @@ describe('a second payment on a job already paid', () => {
   });
 
   // Today's refund: Ben asks for it on the job and presses Refund. While that refund is open, and once it
-  // is made, the card no longer tells him to give the money back, so he is never sent to give it twice.
-  it('is given back from the job the way any refund goes, and stops saying paid twice once a refund is asked', async () => {
+  // is made, the card no longer says paid twice, so it never sends him to refund the same money again.
+  it('is refunded from the job the way any refund goes, and stops saying paid twice once a refund is asked', async () => {
     const { jobId, heldPence } = await paidTwice();
     expect(await placing(jobId)).toEqual([expect.objectContaining({ paidTwice: true })]);
 
@@ -227,20 +294,24 @@ describe('a second payment on a job already paid', () => {
 
   it('is not said of money held on a job nothing else paid, which the customer may still want booked', async () => {
     const { jobId, start } = await quoted();
-    const late = await start();
-    // The price being paid is replaced while the customer pays: the price writer closes its checkout
-    // (closed here as it does), so the money arriving after is held, and nothing has paid the job.
-    clock = new Date(NOW.getTime() + 5 * 60_000);
-    const [paying] = await t.admin<{ quote_version_id: string }>(
-      'select quote_version_id from checkouts where job_id = $1',
-      [jobId],
-    );
-    await withBusiness(t.db, seeded.first, (scope) =>
-      closeCheckoutsOfVersion(scope, { quoteVersionId: paying!.quote_version_id, by: TEST }, clock),
-    );
-    fake.settlePayment(late, new Date(NOW.getTime() + 6 * 60_000));
-    clock = new Date(NOW.getTime() + 7 * 60_000);
-    expect(await tell(late)).toMatchObject({ outcome: 'unallocated' });
+    await heldAlone(jobId, await start());
+
+    const [card] = await placing(jobId);
+    expect(card).toBeDefined();
+    expect(card).not.toHaveProperty('paidTwice');
+  });
+
+  // Review of the matching-only head: money held from the old scope paid for other work, so paying the
+  // revised quote does not make it a second payment; the scope needs a person.
+  it('is not said of money held from an old scope once the revised quote is paid', async () => {
+    const { jobId, start } = await quoted();
+    await heldAlone(jobId, await start());
+    await revised(jobId);
+
+    clock = new Date(NOW.getTime() + 10 * 60_000);
+    const paid = await start();
+    fake.settlePayment(paid, clock);
+    expect(await tell(paid)).toMatchObject({ outcome: 'booked' });
 
     const [card] = await placing(jobId);
     expect(card).toBeDefined();

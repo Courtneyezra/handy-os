@@ -348,12 +348,13 @@ function contextOf(item: ExceptionItem, now: Date, slim: boolean): Context {
         return {
           happened: (
             <p>
-              {poundsLabel(item.amountPence)} arrived for this job after another payment had already paid it,
-              so it bought nothing. It is held, not on the invoice.
+              {poundsLabel(item.amountPence)} arrived for this job after another payment had already paid it
+              for the same work, so it bought nothing. It is held, not on the invoice.
             </p>
           ),
-          stopped: 'To give it back, refund it from the job as any refund goes, then close this card.',
-          options: ['Refund it from the job', 'Place the money'],
+          stopped:
+            'A refund from the job comes first out of what the job was paid, not out of this held payment, so this money can stay held after it.',
+          options: ['Refund the customer from the job', 'Place the money'],
         };
       return {
         happened: <p>{poundsLabel(item.amountPence)} arrived and is not on a job yet.</p>,

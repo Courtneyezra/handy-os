@@ -1295,8 +1295,9 @@ describe('the exceptions queue', () => {
   });
 
   // Intent: HAO-1848, the captain's refund choice with its fallback to matching only: "Customers get
-  // refunds the way they do today." The card says where the money came from and points Ben to the job.
-  it('says a second payment on a job already paid bought nothing, and that it goes back from the job', async () => {
+  // refunds the way they do today." Today's refund from the job comes out of the sale first, so the card
+  // never says that refund gives back this held payment (review of the matching-only head).
+  it('says a second payment on a job already paid bought nothing, and that a job refund is not taken from it', async () => {
     const item: ExceptionItem = {
       id: 'unallocated_payment:paid-twice:job-7',
       kind: 'unallocated_payment',
@@ -1311,11 +1312,12 @@ describe('the exceptions queue', () => {
     renderApp({ answers: { ...ME, ...answer('deskExceptions', { items: [item] }) } });
     const [card] = await findCards();
     expect(card).toHaveTextContent(
-      '£25.00 arrived for this job after another payment had already paid it, so it bought nothing. It is held, not on the invoice.',
+      '£25.00 arrived for this job after another payment had already paid it for the same work, so it bought nothing. It is held, not on the invoice.',
     );
     expect(card).toHaveTextContent(
-      'To give it back, refund it from the job as any refund goes, then close this card.',
+      'A refund from the job comes first out of what the job was paid, not out of this held payment, so this money can stay held after it.',
     );
+    expect(card).not.toHaveTextContent(/give it back|refund it from the job/i);
     expect(card).not.toHaveTextContent('is not on a job yet');
   });
 

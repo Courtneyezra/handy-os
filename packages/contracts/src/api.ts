@@ -1234,8 +1234,8 @@ export const UnallocatedPaymentException = z.object({
   /** A refund gave back all the money held on the job, so only the scope check is left to do. */
   returned: z.literal(true).optional(),
   /**
-   * A second payment on a job another payment already paid: it bought nothing, and Ben gives it back
-   * from the job as any refund goes (rule H14). Read when the card is shown, never stored.
+   * A second payment on a job another payment already paid for the same work: it bought nothing (rule
+   * H14). Read when the card is shown, never stored.
    */
   paidTwice: z.literal(true).optional(),
 });
