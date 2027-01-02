@@ -70,7 +70,15 @@ import { loadJobBooking } from '@handy-os/scheduling';
 import { proposeExtraWork, recordEarlyStartRequest, reportProgress } from '@handy-os/orchestration';
 import { customerSaidYes } from '@handy-os/orchestration/testing';
 import { jobPay } from './job-money';
-import { chargeFor, chargeOptions, checkoutPriceOf, stepWhole, tiersOnPage, totalsOf } from './quote-choice';
+import {
+  chargeFor,
+  chargeOptions,
+  optionEconomicsLines,
+  checkoutPriceOf,
+  stepWhole,
+  tiersOnPage,
+  totalsOf,
+} from './quote-choice';
 import { recordedQuoteChoices } from './quote-choices';
 import {
   offerFlexDays,
@@ -1404,6 +1412,51 @@ describe("Pick a Day's route bands", () => {
         );
         expect(whole.letUsPick!.topUpPence).toBe(expected!.topUpPence);
         expect(whole.letUsPick!.topUpPence).toBeLessThan(charged.letUsPick!.topUpPence);
+      });
+    });
+
+    // Intent: the captain's call on HAO-2181: each chosen option is costed as one canonical line, exactly once, as the
+    // writer stores it (its own minutes, no allowance time), so the contribution's pay is the same however it is asked.
+    it('costs a chosen option once, whether or not the extra lines are passed again', async () => {
+      await setCharge(true);
+      const { version, keys } = await job();
+      await withBusiness(t.db, business, async (scope) => {
+        const charged = await chargeQuoteChoice(scope, version, { accepted: keys, tier: 'relax' });
+        const added = await chargeOptions(scope, version, keys, charged.lines, ['alarm_check']);
+        const whole = await stepWhole(scope, version, keys, charged, added);
+        const payOf = async (extraLines: ReturnType<typeof optionEconomicsLines>) => {
+          try {
+            return (
+              await customerContribution(scope, version, keys, whole.lines, {
+                paymentOption: 'deposit_then_balance',
+                letUsPick: whole.letUsPick,
+                routeBandPence: charged.routeBandPence,
+                extraLines,
+              })
+            ).basis.agreedContractorPayPence;
+          } catch (error) {
+            if (error instanceof QuoteEconomicsError) return error.basis!.agreedContractorPayPence;
+            throw error;
+          }
+        };
+        const once = await payOf([]);
+        expect(await payOf(optionEconomicsLines(added.priced, 2_000))).toBe(once);
+        // Labour for the work and the option, plus the top-up to the floor, is the whole floor.
+        expect(once).toBe(7_500);
+      });
+    });
+
+    it('gives the option line no allowance time, whatever the work lines carry', async () => {
+      await setCharge(true);
+      const { version, keys } = await job();
+      const padded = { ...version, lines: version.lines.map((line) => ({ ...line, allowanceMinutes: 45 })) };
+      await withBusiness(t.db, business, async (scope) => {
+        const charged = await chargeQuoteChoice(scope, padded, { accepted: keys, tier: 'relax' });
+        const added = await chargeOptions(scope, padded, keys, charged.lines, ['alarm_check']);
+        const cost = await letUsPickCost(scope, padded, keptLinesPriced(padded, keys), null, added.priced);
+        const optionLine = cost!.workLines.find((line) => line.lineKey === added.priced[0]!.lineKey)!;
+        expect(padded.lines[0]!.allowanceMinutes).toBe(45);
+        expect(optionLine.allowanceMinutes).toBe(0);
       });
     });
   });

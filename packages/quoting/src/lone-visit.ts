@@ -152,6 +152,7 @@ export async function letUsPickCost(
           lineKey: option.lineKey,
           category: SERVICE_OPTION_CATEGORY,
           minutes: option.minutes,
+          allowanceMinutes: 0,
           labourPence: option.pricePence,
           materials: [],
           status: 'accepted' as const,
