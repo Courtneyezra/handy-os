@@ -2011,7 +2011,7 @@ async function deliver(
     );
   };
 
-  const mail = (letter: EmailStandIn, text: string) =>
+  const mail = (letter: Omit<EmailStandIn, 'identifierId'>, text: string) =>
     authorized(
       () =>
         attempt('email', () =>

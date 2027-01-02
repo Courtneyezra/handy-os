@@ -550,7 +550,7 @@ describe('the offer to refuse quote reminders (HAO-2015)', () => {
         return async (work: Parameters<Database['transaction']>[0]) => {
           const result = await database.transaction(work);
           const text = sentTo(customer.phone).find((m) => m.channel === 'sms');
-          if (!reported && text) {
+          if (!reported && text?.turnId) {
             reported = true;
             await deliveryReported(
               t.db,

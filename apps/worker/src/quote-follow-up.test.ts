@@ -337,7 +337,7 @@ async function offerRefusalTo(partyId: string, on?: 'email', delivered = true) {
   );
   if (sent.outcome !== 'sent') throw new Error(`the offer: ${JSON.stringify(sent)}`);
   // A second quote to the same customer: the offer made with the first is not made again (HAO-2015).
-  if (!sent.offer || !delivered) return sent;
+  if (sent.duplicate || !sent.offer || !delivered) return sent;
   // Only a delivered message counts as the offer shown: on WhatsApp, its greeting and the offer's bubble.
   for (const part of [...offerProviders.messaging.sent, ...offerProviders.email.sent].filter(
     (m) => m.turnId === sent.turnId,
