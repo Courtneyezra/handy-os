@@ -357,15 +357,25 @@ async function offerRefusalTo(partyId: string, on?: 'email', delivered = true) {
 async function weAnswerTheEnquiry(
   partyId: string,
   enquiryTurnId: string,
-  reads: 'delivered' | 'accepted' | 'failed' | 'other' = 'delivered',
+  reads: 'delivered' | 'accepted' | 'failed' | 'other' | 'byEmail' = 'delivered',
 ) {
   await configureReminder(true);
+  if (reads === 'byEmail')
+    await withBusiness(t.db, business, (scope) =>
+      addIdentifier(scope, {
+        partyId,
+        address: { kind: 'email', value: `alex.${randomUUID().slice(0, 8)}@example.invalid` },
+        source: 'staff',
+        by: systemActor('test'),
+      }),
+    );
   const sent = await sendMessage(
     t.db,
     business,
     {
-      sender: 'desk.human_reply',
-      approver: partyActor(business.parties.operator),
+      // The desk's own sender, whose words may go by email when WhatsApp does not carry them.
+      sender: reads === 'byEmail' ? 'system.case_router' : 'desk.human_reply',
+      approver: reads === 'byEmail' ? systemActor('case_router') : partyActor(business.parties.operator),
       toPartyId: partyId,
       channel: 'whatsapp',
       // A customer the form made has never written on WhatsApp, so the desk's first reply is the web enquiry's approved template.
@@ -381,6 +391,23 @@ async function weAnswerTheEnquiry(
   if (sent.outcome !== 'sent') throw new Error(`the reply to the enquiry: ${JSON.stringify(sent)}`);
   // Only a reply that reads delivered was seen; a reservation or a failed send shows nothing.
   if (reads === 'accepted') return;
+  if (reads === 'byEmail') {
+    // The number is not on WhatsApp: the same acknowledgement goes by email and it is the email that is delivered.
+    const moved = await deliveryReported(
+      t.db,
+      business,
+      { deliveryId: sent.deliveryId!, status: 'failed', code: 63024 },
+      { providers: offerProviders, now },
+    );
+    if (moved.outcome !== 'fell_back') throw new Error(`the fallback: ${JSON.stringify(moved)}`);
+    await deliveryReported(
+      t.db,
+      business,
+      { deliveryId: moved.deliveryId, status: 'delivered' },
+      { providers: offerProviders, now },
+    );
+    return;
+  }
   const report = reads === 'other' ? 'delivered' : reads;
   await deliveryReported(
     t.db,
@@ -466,7 +493,7 @@ async function quotedCustomer(
     form?: {
       noReminders: boolean;
       knownFirst?: boolean;
-      reply?: boolean | 'accepted' | 'failed' | 'other';
+      reply?: boolean | 'accepted' | 'failed' | 'other' | 'byEmail';
       lateTick?: boolean;
     };
     compose?: Parameters<typeof deliver>[1];
@@ -492,7 +519,7 @@ async function quotedCustomer(
     );
     if (form.outcome !== 'recorded' && form.outcome !== 'duplicate')
       throw new Error(`the form was ${form.outcome}`);
-    if (form.turnId) formTurns.add(form.turnId);
+    if (form.outcome === 'recorded') formTurns.add(form.turnId);
     return form;
   };
   if (options.form && !options.form.knownFirst) {
@@ -2743,7 +2770,12 @@ describe('the reminder box on the web form (HAO-1997)', () => {
     return (await followedUp(customer)).map((row) => row.step);
   };
   const withForm = (
-    form: { noReminders: boolean; knownFirst?: boolean; reply?: boolean | 'accepted' | 'failed' | 'other' },
+    form: {
+      noReminders: boolean;
+      knownFirst?: boolean;
+      lateTick?: boolean;
+      reply?: boolean | 'accepted' | 'failed' | 'other' | 'byEmail';
+    },
     offered: boolean | 'email' = false,
   ) => quotedCustomer({ form, approve: (party) => approvedQuote(party, 60, offered) });
 
@@ -2759,7 +2791,7 @@ describe('the reminder box on the web form (HAO-1997)', () => {
     expect(await steps(await withForm({ noReminders: false, reply: false }))).toEqual(['first']);
   });
 
-  it.each(['accepted', 'failed', 'other'] as const)(
+  it.each(['accepted', 'failed', 'other', 'byEmail'] as const)(
     'sends only the first follow-up when our reply to the enquiry reads %s, not a delivered acknowledgement of it',
     async (reply) => {
       expect(await steps(await withForm({ noReminders: false, reply }))).toEqual(['first']);

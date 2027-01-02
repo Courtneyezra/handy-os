@@ -359,8 +359,10 @@ export async function reminderOptOutOffered(
  * explicit links, and where one is missing it is off: the form itself made the customer and the address
  * (`offeredTo` on its `enquiry.reminder_choice`), the enquiry turn is routed to this job (`turns.job_id`),
  * our acknowledgement of that very enquiry (`answersEnquiry` on the send's record) reads delivered to that
- * address, and the customer then texted or emailed from it. A reply to any other send, a call, a message
- * nobody asked for, and a customer already on record all prove nothing.
+ * address, and the customer then wrote after that delivery receipt (never after the reservation), on the channel
+ * the delivery went by and from the address it was reserved to, so after a fallback to email the reserved phone
+ * never qualifies. A reply to any other send, a call, a message nobody asked for, and a customer already on
+ * record all prove nothing.
  */
 export async function reminderOfferedOnForm(
   scope: BusinessScope,
@@ -369,7 +371,7 @@ export async function reminderOfferedOnForm(
   jobId: string,
 ): Promise<boolean> {
   if (!to.identifierId) return false;
-  const rows = await scope.tx.execute(sql`
+  const rows = (await scope.tx.execute(sql`
     select e.id
       from events e
       join turns f on f.business_id = e.business_id and f.id = e.subject_id and f.channel = 'form'
@@ -387,6 +389,7 @@ export async function reminderOfferedOnForm(
          select 1
            from turns o
            join events orr on orr.business_id = o.business_id and orr.subject_id = o.id and orr.type = 'turn.recorded'
+           join events d on d.business_id = o.business_id and d.subject_id = o.id and d.type = 'turn.delivered'
           where o.business_id = f.business_id
             and o.conversation_id = f.conversation_id
             and o.direction = 'outbound'
@@ -400,11 +403,11 @@ export async function reminderOfferedOnForm(
                 join events ir on ir.business_id = i.business_id and ir.subject_id = i.id and ir.type = 'turn.recorded'
                where i.business_id = o.business_id
                  and i.direction = 'inbound'
-                 and i.party_identifier_id = ${to.identifierId}
-                 and i.channel in ('whatsapp', 'sms', 'email')
+                 and i.party_identifier_id = o.party_identifier_id
+                 and i.channel = d.payload ->> 'channel'
                  and (i.job_id = ${jobId} or i.job_id is null)
-                 and ir.seq > orr.seq))
-     limit 1`);
+                 and ir.seq > d.seq))
+     limit 1`)) as unknown as { rows: unknown[] };
   return rows.rows.length > 0;
 }
 
@@ -415,7 +418,7 @@ export async function reminderOfferedOnForm(
  * leaves it alone.
  */
 export async function reminderRefusedOnEnquiry(scope: BusinessScope, jobId: string): Promise<boolean> {
-  const rows = await scope.tx.execute(sql`
+  const rows = (await scope.tx.execute(sql`
     select 1
       from turns f
       join events e on e.business_id = f.business_id and e.subject_id = f.id
@@ -424,7 +427,7 @@ export async function reminderRefusedOnEnquiry(scope: BusinessScope, jobId: stri
        and f.channel = 'form'
        and f.job_id = ${jobId}
        and (e.payload -> 'noReminders') = 'true'::jsonb
-     limit 1`);
+     limit 1`)) as unknown as { rows: unknown[] };
   return rows.rows.length > 0;
 }
 

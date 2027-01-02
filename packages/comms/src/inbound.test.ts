@@ -1219,7 +1219,7 @@ describe('the web form', () => {
     const offeredOnForm = async (
       partyId: string,
       formTurnId: string,
-      how: 'answered' | 'other' | 'reserved' | 'failed' | 'unasked' | 'none',
+      how: 'answered' | 'other' | 'reserved' | 'failed' | 'early' | 'unasked' | 'none',
       routed = true,
     ) => {
       const address = await emailIdentifier(partyId);
@@ -1229,7 +1229,14 @@ describe('the web form', () => {
       ]);
       const jobId = routedTo?.job_id ?? randomUUID();
       if (!routedTo?.job_id || !routed) await openJobFor(partyId, jobId, routed ? formTurnId : undefined);
-      if (how === 'answered' || how === 'other' || how === 'reserved' || how === 'failed') {
+      let pending: string | undefined;
+      if (
+        how === 'answered' ||
+        how === 'other' ||
+        how === 'reserved' ||
+        how === 'failed' ||
+        how === 'early'
+      ) {
         const reply = await sendMessage(
           t.db,
           seeded.first,
@@ -1250,7 +1257,8 @@ describe('the web form', () => {
         );
         if (reply.outcome !== 'sent') throw new Error(`the reply: ${JSON.stringify(reply)}`);
         // Only a reply that reads delivered was seen: a reservation or a failed send is no acknowledgement.
-        if (how !== 'reserved')
+        pending = how === 'early' ? reply.deliveryId : undefined;
+        if (how !== 'reserved' && how !== 'early')
           await deliveryReported(
             t.db,
             seeded.first,
@@ -1277,6 +1285,14 @@ describe('the web form', () => {
         });
         await receiveEmail(t.db, seeded.first, { emailId: id }, { email: providers.email, now });
       }
+      // A receipt that reads delivered only after the customer wrote proves nothing about that message.
+      if (pending)
+        await deliveryReported(
+          t.db,
+          seeded.first,
+          { deliveryId: pending, status: 'delivered' },
+          { providers, now },
+        );
       return withBusiness(t.db, seeded.first, (scope) =>
         reminderOfferedOnForm(scope, partyId, { identifierId: address.id }, jobId),
       );
@@ -1307,6 +1323,12 @@ describe('the web form', () => {
         expect(await offeredOnForm(result.partyId, result.turnId, how)).toBe(false);
       },
     );
+
+    it('counts no offer when the customer wrote before the acknowledgement was delivered, only after its reservation', async () => {
+      const result = await submit({ ...form(), noReminders: false });
+      if (result.outcome !== 'recorded') throw new Error(result.outcome);
+      expect(await offeredOnForm(result.partyId, result.turnId, 'early')).toBe(false);
+    });
 
     it('counts no offer for a reply to another send, though the customer wrote back and it was delivered', async () => {
       const result = await submit({ ...form(), noReminders: false });
@@ -1394,11 +1416,11 @@ describe('the web form', () => {
       expect(await choiceOn(recorded.turnId)).toEqual([false, true]);
       expect(await stateOf(recorded.partyId)).toEqual({ optOuts: ['marketing'], refusals: 1 });
       expect(await offeredOnForm(recorded.partyId, recorded.turnId, 'answered')).toBe(false);
-      const [{ count }] = await t.admin<{ count: string }>(
+      const [counted] = await t.admin<{ count: string }>(
         `select count(*) from turns where business_id = $1 and channel = 'form' and delivery_id = $2`,
         [seeded.first.businessId, enquiry.submissionId],
       );
-      expect(Number(count)).toBe(1);
+      expect(Number(counted?.count)).toBe(1);
     });
 
     it('keeps the tick on its own enquiry, and writes no customer-wide refusal, when an older route sent the enquiry without the field and then ticked it', async () => {
