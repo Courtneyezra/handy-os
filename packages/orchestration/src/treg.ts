@@ -8,7 +8,7 @@
  *
  * - Spend is reserved before a call is sent. Under a lock on the business, the month's charges (every row
  *   made this month) plus the call's own ceiling must fit under `growth.treg_cap_usd`, else the call is not
- *   sent, is kept as `capped` and comes back `stopped`; otherwise its row is written `reserved` at the
+ *   sent, is kept as `capped` and comes back `stopped` (a cap of $0 refuses every call); otherwise its row is written `reserved` at the
  *   ceiling in the same transaction, so a second call cannot spend the same room. An answer replaces the
  *   ceiling with the charge it names, in the month the call was sent.
  * - No bill is reconciled afterwards. A call whose outcome is uncertain (the answer was lost, timed out, was
@@ -19,7 +19,8 @@
  *   the queue tries again. A call sent again under a key treg has answered is a row of its own at the charge
  *   that answer names.
  * - A refusal treg gives that a retry cannot mend (401; 402 `insufficient_balance` or `route_max_cost`; 403
- *   `funds_required`; 429 `member_spend_cap_reached`), read only from a JSON body, is kept and comes back
+ *   `funds_required`; 429 `member_spend_cap_reached`), read only from a JSON body on an answer marked `X-Treg-Error: 1`, is
+ *   kept with the charge and call id treg names, and comes back
  *   `stopped`, never retried: a later call for the same job and week is not sent either, as Google's refusal
  *   is kept in `search-console.ts`.
  * - A failure treg itself answered (424, any other 429, 5xx, with its own call id or charge headers) is a
@@ -104,11 +105,12 @@ export function tregFromEnv(
 }
 
 /**
- * The refusal an answer names, or null when it is not one a retry cannot mend. Only a JSON body treg wrote
- * counts: a 401, 402, 403 or 429 from a gateway in front of it has none and is a failure to try again.
+ * The refusal an answer names, or null when it is not one a retry cannot mend. treg marks its own errors with
+ * `X-Treg-Error: 1`; only an answer carrying it, with a JSON body naming the refusal for its status, counts. A
+ * 401, 402, 403 or 429 from a gateway in front of treg has no marker and is a failure to try again.
  */
-function refusalOf(status: number, body: unknown): TregRefusal | null {
-  if (body === null || typeof body !== 'object') return null;
+function refusalOf(status: number, marked: boolean, body: unknown): TregRefusal | null {
+  if (!marked || body === null || typeof body !== 'object') return null;
   const named = (body as { error?: unknown }).error;
   if (status === 401) return 'unauthorized';
   const refusal = TREG_REFUSALS.find((name) => name === named);
@@ -229,8 +231,9 @@ async function callTreg(
 ): Promise<TregResult> {
   const key = `${request.job}:${request.runOn}:${request.request}`;
   const ceilingMicro = Math.ceil(request.maxCostUsd * 1_000_000);
-  // The moment the call is reserved and sent, never the queue's: the month it counts in follows this clock.
-  const now = clock();
+  // Read after the lock is won, below, because a call can wait on it past a month's end: the month it counts in
+  // is the one it is reserved in, never the queue's or the moment it began to wait.
+  let now = clock();
 
   /** Moves a row to `held` at its ceiling, and notes whether the week was partly done. */
   const hold = async (scope: BusinessScope, row: Held) => {
@@ -244,6 +247,7 @@ async function callTreg(
 
   const gate = await withBusiness(db, business, async (scope) => {
     await lockBusiness(scope);
+    now = clock();
     const rowsOfWeek = await scope.tx
       .select()
       .from(tregCalls)
@@ -265,7 +269,7 @@ async function callTreg(
     const capMicro = Math.round((await tregCapUsd(scope)) * 1_000_000);
     const spent = await tregMonthSpentMicro(scope, now);
     await request.assertCurrent?.(scope);
-    if (spent + ceilingMicro > capMicro) {
+    if (capMicro === 0 || spent + ceilingMicro > capMicro) {
       const [capped] = await scope.tx
         .insert(tregCalls)
         .values({
@@ -363,7 +367,8 @@ async function callTreg(
   const callId = response.headers.get('x-treg-call-id');
   const billed = header('x-treg-cost-micro');
   // treg's own answers carry its call id or its charge; a gateway's do not, and a paid call behind one is unread.
-  const fromTreg = callId !== null || billed !== null;
+  const marked = response.headers.get('x-treg-error') === '1';
+  const fromTreg = callId !== null || billed !== null || marked;
 
   if (status >= 300 && status < 400) {
     await settle('failed', { chargeMicro: billed ?? 0, callId, status });
@@ -388,9 +393,9 @@ async function callTreg(
     await settle('ok', { chargeMicro, callId, status });
     return { kind: 'ok', json: body, chargeMicro, callId };
   }
-  const refusal = refusalOf(status, body);
+  const refusal = refusalOf(status, marked, body);
   if (refusal) {
-    await settle('refused', { chargeMicro: 0, status, refusal });
+    await settle('refused', { chargeMicro: billed ?? 0, callId, status, refusal });
     return { kind: 'stopped', reason: 'refused' };
   }
   if (!fromTreg || body === undefined) return unread({ callId, status });

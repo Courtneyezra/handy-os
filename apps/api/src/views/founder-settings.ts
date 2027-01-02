@@ -174,7 +174,7 @@ async function statements(
           : 'Off: nothing is drafted until you switch it on',
     },
     growth_treg_cap: {
-      summary: `At most $${stored.get('growth.treg_cap_usd') ?? TREG_DEFAULT_CAP_USD} a month on treg calls; a call that would pass it is not sent`,
+      summary: `At most $${stored.get('growth.treg_cap_usd') ?? TREG_DEFAULT_CAP_USD} a month on calls through the treg caller, which the Maps rank check is not one of; a call that would pass it is not sent`,
     },
     review_link: {
       summary: reviewUrl

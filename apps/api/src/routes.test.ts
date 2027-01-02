@@ -3275,6 +3275,19 @@ describe('the 8am brief, the handymen, and the founder’s week', () => {
           .flatMap((g) => g.settings)
           .find((s) => s.id === 'growth_treg_cap')!.edit,
       ).toEqual({ usd: 5 });
+      // The cap covers only the treg caller: its label, summary and previews each say the Maps check is not under it.
+      const entry = (await read('founderSettings', { as: 'owner', in: business })).groups
+        .flatMap((g) => g.settings)
+        .find((s) => s.id === 'growth_treg_cap')!;
+      expect(entry.label).toBe('Monthly cap on calls through the treg caller');
+      expect(entry.summary).toMatch(/Maps rank check is not one of/);
+      for (const usd of [12.5, 0]) {
+        const shown = API_ROUTES.founderSettingPreview.response.parse(
+          await (await post('owner', { usd }, true)).json(),
+        );
+        expect(shown.changes[0]!.label).toBe('Monthly cap on calls through the treg caller');
+        expect(shown.notes.join(' ')).toMatch(/Maps rank check is not one of/);
+      }
       const previewed = API_ROUTES.founderSettingPreview.response.parse(
         await (await post('owner', { usd: 12.5 }, true)).json(),
       );

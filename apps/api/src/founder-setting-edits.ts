@@ -1092,14 +1092,15 @@ const growthTregCap: Editable<'growth_treg_cap'> = {
     return { usd: await tregCapUsd(scope) };
   },
   check: () => [],
-  changes: (before, after) => changed('Monthly cap on treg calls', `$${before.usd}`, `$${after.usd}`),
+  changes: (before, after) =>
+    changed('Monthly cap on calls through the treg caller', `$${before.usd}`, `$${after.usd}`),
   async effects(_scope, edit) {
     return {
       quotes: [],
       notes: [
         edit.usd === 0
-          ? 'No call through the treg caller is sent until you raise this.'
-          : `Each call is held at its ceiling before it is sent, and one that would take the calendar month's treg spend past $${edit.usd} is not sent; the growth page says so until you have seen it. A charge counts in the month its call is sent, and a call whose answer was lost counts at its most and is not sent again.`,
+          ? 'No call through the treg caller is sent until you raise this. The Maps rank check is not one of them and keeps its own cap.'
+          : `Each call is held at its ceiling before it is sent, and one that would take the calendar month's treg spend past $${edit.usd} is not sent; the growth page says so until you have seen it. A charge counts in the month its call is sent, and a call whose answer was lost counts at its most and is not sent again. The Maps rank check is not one of these calls and keeps its own cap.`,
       ],
     };
   },

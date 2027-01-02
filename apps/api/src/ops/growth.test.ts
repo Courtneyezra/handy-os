@@ -4,6 +4,7 @@
  * founder's edit that types a figure is refused and the draft keeps waiting; one business's founder
  * cannot answer another business's draft.
  */
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   agentActor,
@@ -365,6 +366,11 @@ describe('the founder’s growth drafts', () => {
     expect(await other.json()).toEqual({ shown: 0 });
     expect((await ask('growthTregStopsShown', 'operator', {}, { ids })).status).toBe(403);
     expect((await view('owner')).tregStops).toEqual(stops);
+    // A founder who was away has more stops than any page limit: any number of ids is acknowledged at once.
+    const many = Array.from({ length: 300 }, () => randomUUID());
+    expect(await (await ask('growthTregStopsShown', 'owner', {}, { ids: many })).json()).toEqual({
+      shown: 0,
+    });
     const marked = await ask('growthTregStopsShown', 'owner', {}, { ids });
     expect(await marked.json()).toEqual({ shown: 1 });
     expect((await view('owner')).tregStops).toEqual([]);

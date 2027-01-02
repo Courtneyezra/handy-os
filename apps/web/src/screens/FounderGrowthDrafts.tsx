@@ -508,29 +508,38 @@ function DraftingNote() {
 
 const cellWords = (rank: number | null) => (rank === null ? 'not in the list' : `number ${rank}`);
 
-/** What a stop of treg's reads means for the founder, and the one step that mends it; a run cut short says some reads had gone. */
+/**
+ * What a stop of treg's reads meant for the founder, said of the day it happened: the panel lists a stop until
+ * it is shown, so one can be weeks old and is never worded as happening now. A run cut short says some reads had gone.
+ */
 function tregStopWords(stop: TregStop): string {
+  const on = new Date(stop.at).toLocaleDateString('en-GB', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
   const cut = stop.partial
-    ? ' part-way through this week’s reads, so some were sent and the rest were not'
+    ? ', part-way through that week’s reads, so some were sent and the rest were not'
     : '';
   if (stop.reason === 'uncertain')
-    return `A call to treg got no answer${cut}, so the agent cannot tell whether it was billed. It is counted at its most for this month, it will not be sent again by itself, and this week’s reads stopped. Check the treg account; the next weekly run reads again.`;
+    return `On ${on} a call to treg got no answer${cut}, so the agent could not tell whether it was billed. It was counted at its most for that month, was not sent again by itself, and that week’s reads stopped. Check the treg account.`;
   if (stop.reason === 'cap')
-    return stop.partial
-      ? 'The monthly cap on treg calls stopped the agent part-way through this week’s reads, so some were sent and the rest were not. Raise the cap in Founder settings to read the rest this month.'
-      : 'The monthly cap on treg calls stopped this week’s reads, so nothing was sent to treg. Raise the cap in Founder settings to read again this month.';
+    return `On ${on} the monthly cap on calls through the treg caller stopped the agent${
+      stop.partial ? cut : ', so nothing was sent to treg that week'
+    }. Raise the cap in Founder settings if more should be read.`;
   switch (stop.refusal) {
     case 'unauthorized':
-      return `treg refused the key the agent reads with${cut}; its reads stop until a working key is added.`;
+      return `On ${on} treg refused the key the agent reads with${cut}; its reads stopped until a working key is added.`;
     case 'insufficient_balance':
     case 'funds_required':
-      return `treg has no balance left for the agent’s reads${cut}; they stop until you add funds to the treg account.`;
+      return `On ${on} treg had no balance left for the agent’s reads${cut}; they stopped until you add funds to the treg account.`;
     case 'route_max_cost':
-      return `treg would have charged more for a read than the ceiling the agent sets${cut}; that read was not made.`;
+      return `On ${on} treg would have charged more for a read than the ceiling the agent sets${cut}; that read was not made.`;
     case 'member_spend_cap_reached':
-      return `The agent’s daily spend limit on treg was reached${cut}; its reads stop until the limit resets or a treg admin raises it.`;
+      return `On ${on} the agent’s daily spend limit on treg was reached${cut}; its reads stopped until the limit resets or a treg admin raises it.`;
     default:
-      return `treg refused the agent’s reads${cut}.`;
+      return `On ${on} treg refused the agent’s reads${cut}.`;
   }
 }
 

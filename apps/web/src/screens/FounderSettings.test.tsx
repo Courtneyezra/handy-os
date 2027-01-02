@@ -281,14 +281,15 @@ describe('the founder’s settings', () => {
     ).toMatchObject({ edit: { enabled: true }, previewKey: 'key-growth' });
   });
 
-  // HAO-2130: the founder sets the monthly cap on treg calls in dollars, and the page sends it as a number.
+  // HAO-2130: the founder sets the monthly cap on calls through the treg caller in dollars, and the page sends it as a number.
   it('previews the treg cap in dollars and saves only what was previewed', async () => {
     const entry = (usd: number) => ({
       id: 'growth_treg_cap',
-      label: 'Monthly cap on treg calls',
+      label: 'Monthly cap on calls through the treg caller',
       source: 'default' as const,
       signer: 'founder' as const,
-      summary: 'At most $5 a month on treg calls; a call that would pass it is not sent',
+      summary:
+        'At most $5 a month on calls through the treg caller, which the Maps rank check is not one of; a call that would pass it is not sent',
       facts: [],
       edit: { usd },
       lastChange: null,
@@ -297,7 +298,7 @@ describe('the founder’s settings', () => {
     view.groups[0]!.settings.push(entry(5));
     const preview = {
       previewKey: 'key-treg',
-      changes: [{ label: 'Monthly cap on treg calls', before: '$5', after: '$12.5' }],
+      changes: [{ label: 'Monthly cap on calls through the treg caller', before: '$5', after: '$12.5' }],
       quotes: [],
       notes: ['A call that would take the calendar month’s treg spend past $12.5 is not sent.'],
     };
@@ -310,9 +311,13 @@ describe('the founder’s settings', () => {
         ...answer('founderSettingSave', entry(12.5), { settingId: 'growth_treg_cap' }),
       },
     });
-    await userEvent.click(await screen.findByRole('button', { name: 'Show monthly cap on treg calls' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Change monthly cap on treg calls' }));
-    const form = screen.getByRole('form', { name: 'Change monthly cap on treg calls' });
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Show monthly cap on calls through the treg caller' }),
+    );
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Change monthly cap on calls through the treg caller' }),
+    );
+    const form = screen.getByRole('form', { name: 'Change monthly cap on calls through the treg caller' });
     const field = within(form).getByRole('textbox');
     expect(field).toHaveValue('5');
     await userEvent.clear(field);

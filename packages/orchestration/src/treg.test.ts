@@ -12,6 +12,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { partyActor } from '@handy-os/contracts';
 import { withBusiness } from '@handy-os/db';
+import { sql } from 'drizzle-orm';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -133,6 +134,9 @@ const show = async (business: Business) => {
   return stops.map(({ ids: _ids, ...rest }) => rest);
 };
 /** An answer as treg itself gives it: with its call id and charge. */
+/** A refusal as treg gives it: its own error marker, and a bill and call id only when it names them. */
+const refusing = (body: unknown, status: number, headers: Record<string, string> = {}) =>
+  Response.json(body, { status, headers: { 'x-treg-error': '1', ...headers } });
 const answered = (body: unknown, status: number, micro = 0) =>
   Response.json(body, {
     status,
@@ -213,6 +217,43 @@ describe('the monthly cap', () => {
       withBusiness(t.db, seeded.second, (scope) => setTregCapUsd(scope, -1, owner, new Date())),
     ).rejects.toThrow(/0 to 50/);
     await withBusiness(t.db, seeded.second, (scope) => setTregCapUsd(scope, 5, owner, new Date()));
+  });
+
+  it('refuses every call at a cap of $0, even one that costs nothing', async () => {
+    const owner = founder(seeded.second);
+    await withBusiness(t.db, seeded.second, (scope) => setTregCapUsd(scope, 0, owner, new Date()));
+    try {
+      const fake = fakeTreg();
+      const result = await caller(fake).call(t.db, seeded.second, ask('2027-12-20', { maxCostUsd: 0 }));
+      expect(result).toEqual({ kind: 'stopped', reason: 'cap' });
+      expect(fake.requests).toEqual([]);
+    } finally {
+      await withBusiness(t.db, seeded.second, (scope) => setTregCapUsd(scope, 5, owner, new Date()));
+    }
+  });
+
+  it('counts a call that waited for its turn in the month it is reserved in, not the month it began to wait', async () => {
+    // Another call holds the business's lock across midnight on 1 March; the waiting call is dispatched after it.
+    const key = `treg:${seeded.first.businessId}`;
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let locked!: () => void;
+    const lockedOn = new Promise<void>((resolve) => (locked = resolve));
+    const holder = withBusiness(t.db, seeded.first, async (scope) => {
+      await scope.tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${key}, 0))`);
+      locked();
+      await held;
+    });
+    await lockedOn;
+    const fake = fakeTreg();
+    const waiting = caller(fake).call(t.db, seeded.first, ask('2029-02-26', {}, '2029-02-28'));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    clockNow = at('2029-03-01');
+    release();
+    await holder;
+    expect((await waiting).kind).toBe('ok');
+    expect(await monthMicro(seeded.first, '2029-02')).toBe(0);
+    expect(await monthMicro(seeded.first, '2029-03')).toBe(BILLED_MICRO);
   });
 
   it('sends nothing for a $0.02 call in a month at $4.99, and keeps the stop', async () => {
@@ -451,7 +492,7 @@ describe("treg's refusals", () => {
     async (status, body, name) => {
       const runOn = `2029-07-${String(10 + refusals.findIndex((r) => r[2] === name)).padStart(2, '0')}`;
       await show(seeded.second);
-      const fake = fakeTreg({ reply: () => Response.json(body, { status }) });
+      const fake = fakeTreg({ reply: () => refusing(body, status) });
       const treg = caller(fake);
       expect(await treg.call(t.db, seeded.second, ask(runOn))).toEqual({
         kind: 'stopped',
@@ -472,6 +513,30 @@ describe("treg's refusals", () => {
       expect(await show(seeded.second)).toEqual([]);
     },
   );
+
+  it('keeps the charge and call id treg names on a refusal, and counts the charge in the month', async () => {
+    const runOn = '2029-08-01';
+    const fake = fakeTreg({
+      reply: () =>
+        refusing({ error: 'route_max_cost' }, 402, {
+          'x-treg-cost-micro': '300',
+          'x-treg-call-id': 'call-refused',
+        }),
+    });
+    await caller(fake).call(t.db, seeded.first, ask(runOn));
+    expect(await rows(seeded.first, runOn)).toMatchObject([
+      { outcome: 'refused', charge_micro: 300, call_id: 'call-refused' },
+    ]);
+    expect(await monthMicro(seeded.first, '2029-08')).toBe(300);
+  });
+
+  it('reads a refusal only from an answer carrying treg’s error marker, so a gateway’s look-alike is held, not kept as a refusal', async () => {
+    const runOn = '2029-08-02';
+    const fake = fakeTreg({ reply: () => Response.json({ error: 'insufficient_balance' }, { status: 402 }) });
+    const treg = caller(fake);
+    expect(await treg.call(t.db, seeded.first, ask(runOn))).toEqual({ kind: 'stopped', reason: 'uncertain' });
+    expect((await rows(seeded.first, runOn)).map((r) => [r.outcome, r.refusal])).toEqual([['held', null]]);
+  });
 
   it('reads a 429 that is not the member spend limit, from treg, as a failure to try again', async () => {
     const fake = fakeTreg({ reply: () => answered({ error: 'org_rate_limit' }, 429) });
@@ -519,7 +584,7 @@ describe('what the founder is told of a stop', () => {
   it('tells each distinct stop, a refusal apart from a cap, and an uncertain call apart from both', async () => {
     await show(seeded.first);
     await caller(fakeTreg()).call(t.db, seeded.first, ask('2028-04-03', { maxCostUsd: 6 }));
-    await caller(fakeTreg({ reply: () => Response.json({ error: 'funds_required' }, { status: 403 }) })).call(
+    await caller(fakeTreg({ reply: () => refusing({ error: 'funds_required' }, 403) })).call(
       t.db,
       seeded.first,
       ask('2028-04-10'),
@@ -537,8 +602,7 @@ describe('what the founder is told of a stop', () => {
   it('says a run was cut short, not skipped, when calls of its week had already been answered', async () => {
     await show(seeded.second);
     const fake = fakeTreg({
-      reply: (index) =>
-        index === 1 ? Response.json({ error: 'insufficient_balance' }, { status: 402 }) : undefined,
+      reply: (index) => (index === 1 ? refusing({ error: 'insufficient_balance' }, 402) : undefined),
     });
     const treg = caller(fake);
     expect((await treg.call(t.db, seeded.second, ask('2030-01-01'))).kind).toBe('ok');

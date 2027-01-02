@@ -436,7 +436,7 @@ export const FOUNDER_SETTINGS: readonly FounderSettingEntry[] = [
   {
     id: 'growth_treg_cap',
     group: 'policies',
-    label: 'Monthly cap on treg calls',
+    label: 'Monthly cap on calls through the treg caller',
     keys: ['growth.treg_cap_usd'],
     signer: 'founder',
   },

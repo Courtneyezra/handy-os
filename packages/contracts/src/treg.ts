@@ -45,5 +45,5 @@ export const TregStop = z.strictObject({
 });
 export type TregStop = z.infer<typeof TregStop>;
 
-export const TregStopsShown = z.strictObject({ ids: z.array(z.uuid()).min(1).max(200) });
+export const TregStopsShown = z.strictObject({ ids: z.array(z.uuid()).min(1) });
 export type TregStopsShown = z.infer<typeof TregStopsShown>;

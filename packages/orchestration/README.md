@@ -684,15 +684,15 @@ own cap, until a later change moves it onto the caller and builds the caller in 
 charge (`X-Treg-Cost-Micro`), its call id (`X-Treg-Call-Id`) and the outcome. The setting `growth.treg_cap_usd` (default 5,
 0 to 50, changed in Founder settings by `growth.approve` alone) holds a calendar month: a call is written `reserved` at its
 ceiling before it is sent, so a call in flight holds its room, and a call whose ceiling added to the month's charges would
-pass the cap is not sent and is kept as `capped`. An answer replaces the ceiling with the charge it names, in the month the
+pass the cap is not sent and is kept as `capped`; a cap of 0 refuses every call. The month is read when the call is reserved, after any wait for the business's lock. An answer replaces the ceiling with the charge it names, in the month the
 call is really sent (the caller's own clock, never the job's queue time); nothing is reconciled afterwards. A call whose outcome is uncertain (timeout, a lost or cut-short answer, a
 body that is not JSON, a gateway's answer that carries nothing of treg's, a worker that died mid-call) is kept as `held` at
 its ceiling, is never sent again by itself, and ends the job `stopped` for that week (`uncertain`); only a connection proven
 never made (`ECONNREFUSED`, `ENOTFOUND`, `EAI_AGAIN`) is a free `failed` row that throws `TregProviderError` for the queue's one
 retry, as is a failure treg itself answered (424, any other 429, 5xx, with its call id or charge). A refusal that no retry
 mends (401; 402 `insufficient_balance` or `route_max_cost`; 403 `funds_required`; 429 `member_spend_cap_reached`), read from a
-JSON body, is kept as `refused`, ends the job `stopped` and stops every later call for that job and week. The growth panel
-lists each kind of stop until it says it has drawn it (`tregStopsToShow`, then `markTregStopsShown`), never marking one on
+JSON body on an answer carrying treg's `X-Treg-Error: 1` marker, is kept as `refused` with the charge and call id treg names, ends the job `stopped` and stops every later call for that job and week. The growth panel
+lists each kind of stop, dated, until it says it has drawn it (any number of records at once) (`tregStopsToShow`, then `markTregStopsShown`), never marking one on
 a read, and no later call, answered or not, hides one. The caller never follows a redirect, as the token would go with it. Proved in `src/treg.test.ts`.
 
 `growth` is the eleventh skill on the register (piece 8): no job stage, no card kind from Ben's pile, a clock as

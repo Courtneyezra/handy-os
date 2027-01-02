@@ -794,7 +794,7 @@ function Fields({
     );
   if (id === 'growth_treg_cap')
     return (
-      <Field label="Most a month of treg calls may cost (US dollars, 0 to 50; 0 sends none)">
+      <Field label="Most a month of calls through the treg caller may cost (US dollars, 0 to 50; 0 sends none; the Maps rank check is not one of them)">
         <input
           className="hs-field"
           inputMode="decimal"
