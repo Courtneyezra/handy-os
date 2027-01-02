@@ -211,6 +211,7 @@ import {
   pickPaidDay,
   earlyStartFor,
   recordEarlyStartRequest,
+  readHandycamEnabled,
 } from '@handy-os/orchestration';
 import {
   completeJob as presentBalance,
@@ -680,6 +681,7 @@ async function extraWorkOnPage(
         totalPence: offer.totalPence,
         later: offer.later,
         noDay: offer.noDay,
+        ...((await readHandycamEnabled(scope)) ? { payerPage: true as const } : {}),
       }
     : null;
 }

@@ -306,6 +306,64 @@
   text-transform: uppercase;
   color: var(--quote-green-deep);
 }
+.r15p-card > p {
+  margin: 0;
+  padding: 12px 0;
+  font-size: 14px;
+  color: #475069;
+  border-bottom: 1px solid var(--slate-100);
+}
+.r15p-card > p:last-child {
+  border-bottom: 0;
+}
+.r15p-ask {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  color: var(--navy);
+  font-size: 14px;
+  text-decoration: underline;
+}
+.r15p-off {
+  border-top: 1px solid var(--slate-100);
+  padding-bottom: 6px;
+}
+.r15p-off > p {
+  margin: 12px 0 0;
+  font-size: 13px;
+  color: #5b6580;
+}
+.r15p-scope {
+  border: 1px solid var(--slate-200);
+  border-radius: 18px;
+  padding: 0 18px 14px;
+  box-shadow: 0 6px 24px rgb(27 42 74 / 8%);
+}
+.r15p-scope summary::before {
+  content: '▸';
+  display: inline-block;
+  width: 18px;
+  color: var(--navy);
+}
+.r15p-scope[open] summary::before {
+  content: '▾';
+}
+.r15p-scope summary::-webkit-details-marker {
+  display: none;
+}
+.r15p-scope summary {
+  list-style: none;
+  cursor: pointer;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  font-weight: 700;
+  font-size: 14px;
+}
+.r15p-actions button:disabled {
+  opacity: 0.6;
+}
 .r15p-removed .r15p-price {
   color: var(--bad);
 }
@@ -346,7 +404,7 @@
 }
 .r15p-yes {
   background: var(--quote-green);
-  color: #fff;
+  color: var(--navy);
 }
 .r15p-no {
   background: #fff;

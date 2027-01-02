@@ -17,6 +17,7 @@
 import type {
   DiarySlot,
   QuoteConcernRequest,
+  QuotePageLine,
   QuotePageView,
   ServiceOption,
   TenantAtHome,
@@ -32,6 +33,8 @@ import { useQuoteView } from './express/useQuoteView';
 import { AgreedPrice, Lines, QuoteCard } from './QuoteCard';
 import { LandlordApproval } from './LandlordApproval';
 import { Reels } from './Reels';
+import { PayerApprovalPage } from '../r15/handyman/PayerApprovalPage';
+import type { PayerLine } from '../r15/handyman/types';
 import { QuoteIntro, type INTRO_PACE } from './QuoteIntro';
 import {
   BuyCheap,
@@ -1326,12 +1329,125 @@ function ExtraWork({
   // A change to agreed work, not only more of it, is worded as one.
   const altered = extra.changes.some((change) => change.change !== 'added');
   const lines = extra.lines.filter((line) => line.answer !== 'declined');
+  // By the quote line's key, so two lines of one name are told apart; a change without a key, from before
+  // the key was sent, is matched by title.
+  const changeOf = (line: QuotePageLine) =>
+    extra.changes.find((c) => c.change !== 'removed' && c.lineKey === line.key) ??
+    extra.changes.find((c) => c.change !== 'removed' && !c.lineKey && c.title === line.description);
   const tags = new Map(
     lines.flatMap((line) => {
-      const change = extra.changes.find((c) => c.change !== 'removed' && c.title === line.description);
+      const change = changeOf(line);
       return change ? [[line.key, change.change === 'added' ? 'New' : 'Changed'] as const] : [];
     }),
   );
+  const whenWords = extra.later ? (
+    <>
+      It does not fit the visit already booked, which stays as it is. Only the extra work would be done on{' '}
+      <b>{bookingLabel([extra.later.day], extra.later.slot)}</b>, by {name}.
+    </>
+  ) : extra.noDay ? (
+    `${name} has no free day for it in the next four weeks, so it cannot be added here yet.`
+  ) : (
+    'It fits the visit already booked.'
+  );
+  const scope = (
+    <Lines
+      quote={{ ...quote, lines, answerable: false }}
+      label={altered ? 'The job with the change' : 'The job with the extra work'}
+      tags={tags}
+      declined={[]}
+      onCross={() => undefined}
+      onKeep={() => undefined}
+      gift={null}
+      onRemoveGift={undefined}
+      giftStillYours={null}
+      options={null}
+      totalPence={extra.totalPence}
+    />
+  );
+  if (extra.payerPage) {
+    return (
+      <PayerApprovalPage
+        heading={`${view.customerFirstName ? `${view.customerFirstName}, ` : ''}${name} ${altered ? 'suggests a change to the work' : 'has found something extra'}`}
+        intro={`He is at yours now. Nothing ${altered ? 'changes' : 'extra is done'} until you say yes.${extra.otherWorkChanged ? ' The time for the other work has been updated too.' : ''}`}
+        lines={[
+          ...lines.map((line): PayerLine => {
+            const change = changeOf(line);
+            return {
+              id: line.key,
+              title: line.description,
+              ...(change?.was && change.was !== change.title ? { detail: `Instead of ${change.was}` } : {}),
+              price: pounds(line.pricePence),
+              kind: !change ? 'agreed' : change.change === 'added' ? 'new' : 'changed',
+            };
+          }),
+          ...extra.changes
+            .filter((c) => c.change === 'removed')
+            .map((c, index): PayerLine => ({
+              id: `removed-${index}`,
+              title: c.title,
+              price: pounds(Math.abs(c.pricePence)),
+              kind: 'removed',
+            })),
+        ]}
+        newTotal={pounds(extra.totalPence)}
+        previousTotal={pounds(quote.totalPence)}
+        outcome="ask"
+        contact={name}
+        live={{
+          label: 'Extra work',
+          busy: answer.isPending,
+          approveBlocked: extra.noDay,
+          onApprove: () => answer.mutate('accept'),
+          onDecline: () => answer.mutate('decline'),
+          approveLabel: `${altered ? 'Yes, make the change' : 'Yes, do the extra'} · ${pounds(extra.totalPence)} in all`,
+          declineLabel: altered ? 'No, keep the work as agreed' : 'No, just the original work',
+          media: extra.videoUrl ? (
+            <WorkVideo url={extra.videoUrl} label={`${name}’s video of the work`} />
+          ) : null,
+          notes: (
+            <>
+              <div className="r15p-card">
+                <p>
+                  <b>Fixed price, VAT included.</b> The new total is what you pay for the whole job.
+                </p>
+                <p>{whenWords}</p>
+                <p>
+                  Your {pounds(paid)} deposit stands. If you say yes, the balance when the work is done
+                  becomes {pounds(balanceIfYes)}.
+                </p>
+              </div>
+              <details className="r15p-scope">
+                <summary>What is included</summary>
+                <div className={`${QUOTE_CARD} mt-3`}>{scope}</div>
+              </details>
+            </>
+          ),
+          after: (
+            <>
+              {view.business.whatsapp && (
+                <a
+                  className="r15p-ask"
+                  href={whatsappLink(
+                    view.business.whatsapp,
+                    `I have a question about the ${altered ? 'change to the' : 'extra'} work: ${extra.title}`,
+                  )}
+                >
+                  Ask a question
+                </a>
+              )}
+              {answer.isError && (
+                <p role="alert">
+                  {(answer.error instanceof QuoteFailure && ANSWER_REFUSALS[answer.error.code]) ||
+                    COULD_NOT_ANSWER}
+                </p>
+              )}
+            </>
+          ),
+        }}
+      />
+    );
+  }
   return (
     <section aria-label="Extra work" className={`${QUOTE_CARD} space-y-4`}>
       <div>
@@ -1360,19 +1476,7 @@ function ExtraWork({
       </p>
       {extra.videoUrl && <WorkVideo url={extra.videoUrl} label={`${name}’s video of the work`} />}
       {altered && <Changes changes={extra.changes} />}
-      <Lines
-        quote={{ ...quote, lines, answerable: false }}
-        label={altered ? 'The job with the change' : 'The job with the extra work'}
-        tags={tags}
-        declined={[]}
-        onCross={() => undefined}
-        onKeep={() => undefined}
-        gift={null}
-        onRemoveGift={undefined}
-        giftStillYours={null}
-        options={null}
-        totalPence={extra.totalPence}
-      />
+      {scope}
       <p className="text-sm text-slate-200">
         {extra.later ? (
           <>

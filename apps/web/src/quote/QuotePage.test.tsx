@@ -772,6 +772,164 @@ describe('the customer’s quote', () => {
     );
   });
 
+  // HAO-2059's payer-page part: the payer's approval page draws the extra-work section while the
+  // offer carries payerPage, and today's section shows without it.
+  describe('the payer approval page', () => {
+    const line = (key: string, description: string, pricePence: number, notIncluded: string[] = []) => ({
+      key,
+      answer: null,
+      description,
+      pricePence,
+      includesMaterials: false,
+      notIncluded,
+    });
+    const booking = {
+      days: ['2026-10-07'],
+      slot: 'am' as const,
+      paidPence: 6900,
+      balancePence: 13500,
+      invoiceUrl: null,
+    };
+    const offer = (payerPage: true | undefined, over: Record<string, unknown> = {}) =>
+      view({
+        state: 'accepted',
+        dates: [],
+        checkout: null,
+        booking,
+        handymanName: 'Sam',
+        extraWork: {
+          extraWorkId: EXTRA_ID,
+          title: 'Replace the kitchen tap, board over the hole, taking off Put up three shelves',
+          pricePence: 9_500,
+          videoUrl: 'https://api.example.invalid/video-1',
+          changes: [
+            {
+              change: 'changed',
+              title: 'Replace the kitchen tap',
+              was: 'Fix the dripping tap',
+              pricePence: 8_600,
+              lineKey: 'replace_the_kitchen_tap',
+            },
+            {
+              change: 'added',
+              title: 'Board over the hole',
+              pricePence: 12_000,
+              lineKey: 'board_over_the_hole',
+            },
+            { change: 'removed', title: 'Put up three shelves', pricePence: -11_100, lineKey: 'shelves' },
+          ],
+          otherWorkChanged: true,
+          lines: [
+            line('sand_the_door', 'Sand the door', 5_000, ['The paint']),
+            line('replace_the_kitchen_tap', 'Replace the kitchen tap', 17_900),
+            line('board_over_the_hole', 'Board over the hole', 12_000),
+          ],
+          totalPence: 34_900,
+          later: null,
+          noDay: false,
+          ...(payerPage ? { payerPage } : {}),
+          ...over,
+        },
+      });
+    const listOf = async () =>
+      within(
+        within(await screen.findByRole('region', { name: 'Extra work' })).getByRole('region', {
+          name: 'Lines',
+        }),
+      );
+
+    it('lists agreed, changed and new lines, the new total beside the old, and the deposit off the balance', async () => {
+      renderQuote([offer(true)]);
+      const extra = await screen.findByRole('region', { name: 'Extra work' });
+      expect(extra).toHaveAttribute('data-screen', 'payer-approval');
+      const list = await listOf();
+      const agreed = list.getByText('Sand the door').closest('li')!;
+      expect(agreed).toHaveTextContent('£50');
+      expect(agreed).not.toHaveTextContent('New');
+      const changed = list.getByText('Replace the kitchen tap').closest('li')!;
+      expect(changed).toHaveTextContent('Changed');
+      expect(changed).toHaveTextContent('Instead of Fix the dripping tap');
+      expect(changed).toHaveTextContent('£179');
+      const added = list.getByText('Board over the hole').closest('li')!;
+      expect(added).toHaveTextContent('New');
+      expect(added).toHaveTextContent('£120');
+      expect(extra).toHaveTextContent('New total');
+      expect(extra).toHaveTextContent('£349');
+      expect(extra).toHaveTextContent('Was £204');
+      expect(extra).toHaveTextContent('Fixed price, VAT included');
+      expect(extra).toHaveTextContent('Your £69 deposit stands');
+      expect(extra).toHaveTextContent('becomes £280');
+      expect(within(extra).getByLabelText('Sam’s video of the work')).toHaveAttribute(
+        'src',
+        'https://api.example.invalid/video-1',
+      );
+      expect(extra.textContent).not.toMatch(/\bAI\b|Handy AI/i);
+    });
+
+    // The finish line: a taken-off line is not in the list that adds up to the new total.
+    it('shows the taken-off work apart from the lines that make the new total', async () => {
+      renderQuote([offer(true)]);
+      const totalled = (await screen.findByRole('region', { name: 'Extra work' })).querySelector(
+        'section ul',
+      )!;
+      expect(totalled).not.toHaveTextContent('Put up three shelves');
+      const off = screen.getByText(/Taken off your original quote/).parentElement!;
+      expect(off).toHaveTextContent('Put up three shelves−£111');
+    });
+
+    it('keeps the scope details, and the timing of the other work, before the decision', async () => {
+      renderQuote([offer(true)]);
+      const extra = await screen.findByRole('region', { name: 'Extra work' });
+      expect(extra).toHaveTextContent('The time for the other work has been updated too.');
+      const included = within(extra).getByText('What is included').closest('details')!;
+      expect(included).toHaveTextContent('Labour £179 · Materials £0 included');
+      expect(included).toHaveTextContent('No materials needed for this work.');
+    });
+
+    it('names a line by its key when two lines share a description', async () => {
+      renderQuote([
+        offer(true, {
+          changes: [{ change: 'added', title: 'Fix the tap', pricePence: 4_000, lineKey: 'extra_tap' }],
+          lines: [line('fix_the_tap', 'Fix the tap', 5_000), line('extra_tap', 'Fix the tap', 4_000)],
+          totalPence: 9_000,
+        }),
+      ]);
+      const items = (await listOf()).getAllByText('Fix the tap').map((title) => title.closest('li')!);
+      expect(items[0]).not.toHaveTextContent('New');
+      expect(items[1]).toHaveTextContent('New');
+    });
+
+    it('lets him keep the original work when no day fits, and blocks only the approval', async () => {
+      renderQuote([offer(true, { noDay: true })]);
+      const extra = await screen.findByRole('region', { name: 'Extra work' });
+      expect(within(extra).getByRole('button', { name: /^Yes, make the change/ })).toBeDisabled();
+      expect(within(extra).getByRole('button', { name: 'No, keep the work as agreed' })).toBeEnabled();
+    });
+
+    it('sends Keep the original as today’s decline', async () => {
+      const user = userEvent.setup();
+      const harness = renderQuote([offer(true)]);
+      const extra = await screen.findByRole('region', { name: 'Extra work' });
+      await user.click(within(extra).getByRole('button', { name: 'No, keep the work as agreed' }));
+      await waitFor(() => expect(harness.answers).toEqual([`decline:${EXTRA_ID}`]));
+    });
+
+    it('sends Approve as today’s accept', async () => {
+      const user = userEvent.setup();
+      const harness = renderQuote([offer(true)]);
+      const extra = await screen.findByRole('region', { name: 'Extra work' });
+      await user.click(within(extra).getByRole('button', { name: 'Yes, make the change · £349 in all' }));
+      await waitFor(() => expect(harness.answers).toEqual([`accept:${EXTRA_ID}`]));
+    });
+
+    it('shows today’s section when the offer does not carry it', async () => {
+      renderQuote([offer(undefined)]);
+      const extra = await screen.findByRole('region', { name: 'Extra work' });
+      expect(extra).not.toHaveAttribute('data-screen');
+      expect(extra).toHaveTextContent('All-in fixed price.');
+    });
+  });
+
   it('says extra work that cannot be accepted online will be taken up by Handy', async () => {
     const user = userEvent.setup();
     const paidInFull = view({

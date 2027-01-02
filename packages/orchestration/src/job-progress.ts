@@ -739,7 +739,14 @@ export interface ExtraWorkOffer {
   title: string;
   /** What the price changes by: the new lines' own price less the agreed lines that come off. */
   pricePence: number;
-  changes: Array<{ change: FoundWorkChangeKind; title: string; was?: string; pricePence: number }>;
+  /** `lineKey` is the quote line the change is about, so a page can tell two lines of one name apart. */
+  changes: Array<{
+    change: FoundWorkChangeKind;
+    title: string;
+    was?: string;
+    pricePence: number;
+    lineKey?: string;
+  }>;
   /** The handyman's video of the work. */
   videoId: string | null;
   /** He also changed the time of a line that stood. */
@@ -822,7 +829,10 @@ async function offerOf(
     extraWorkId: row.id,
     title: titleOf(changes, offered, row.lineKey),
     pricePence: changes.reduce((sum, change) => sum + changePence(change), 0),
-    changes: shownChanges(changes),
+    changes: shownChanges(changes).map((shown, index) => ({
+      ...shown,
+      lineKey: changes[index]!.line.lineKey,
+    })),
     videoId: row.videoId ?? null,
     otherWorkChanged: kept.some((line) => before.get(line.lineKey)?.minutes !== line.minutes),
     version: offered,
