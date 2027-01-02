@@ -225,6 +225,7 @@ import {
   postExtraDecline,
   postExtraReplies,
   postExtraWork,
+  postSiteQuote,
   postExtraSend,
   postExtraNotRight,
   postJobFile,
@@ -2237,6 +2238,7 @@ export function createApp(options: AppOptions): Hono<Env> {
       | 'jobRunningLate'
       | 'jobComplete'
       | 'jobExtraWork'
+      | 'jobSiteQuote'
       | 'jobExtraWorkReplies'
       | 'jobExtraWorkSend'
       | 'jobExtraWorkNotRight'
@@ -2360,6 +2362,7 @@ export function createApp(options: AppOptions): Hono<Env> {
   });
   command('jobComplete', (principal, jobId, request) => postComplete(commands, principal, jobId, request));
   command('jobExtraWork', (principal, jobId, request) => postExtraWork(commands, principal, jobId, request));
+  command('jobSiteQuote', (principal, jobId, request) => postSiteQuote(commands, principal, jobId, request));
   command('jobExtraWorkReplies', (principal, jobId, request) =>
     postExtraReplies(commands, principal, jobId, request),
   );

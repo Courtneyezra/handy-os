@@ -271,6 +271,7 @@ const {
   quoteVersions,
   quoteLines,
   quoteLineMaterials,
+  siteQuotes,
 } = schema;
 
 /** The actor a draft names: the engine. It drafts; it never approves. */
@@ -2750,6 +2751,15 @@ async function manualTarget(scope: BusinessScope, jobId: string) {
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)))
     .for('update');
   if (!job) throw new JobNotFoundError(jobId);
+  // K6: a quote made on site whose note names gas work or asbestos is never priced, by hand or otherwise.
+  const [regulated] = await scope.tx
+    .select({ regulated: siteQuotes.regulated })
+    .from(siteQuotes)
+    .where(and(eq(siteQuotes.businessId, scope.businessId), eq(siteQuotes.jobId, job.id)));
+  if (regulated?.regulated)
+    throw new QuoteEditRejectedError([
+      `This job names ${regulated.regulated === 'gas' ? 'gas work' : 'asbestos'}, which Handy does not price.`,
+    ]);
   const [quote] = await scope.tx
     .select({ id: quotes.id })
     .from(quotes)

@@ -78,7 +78,7 @@ const read = () =>
 
 describe('HandyCam list with the setting off', () => {
   it('is off by default: no button and no jobs, though jobs are booked to him', async () => {
-    expect(await read()).toEqual({ enabled: false, jobs: [] });
+    expect(await read()).toEqual({ enabled: false, jobs: [], customers: [] });
   });
 });
 
@@ -122,6 +122,15 @@ describe('HandyCam list with the setting on', () => {
     expect((await read()).jobs.map((job) => job.step)).toEqual(['arrived', null]);
   });
 
+  it('lists the customers of his jobs this week, once each, at a home on record (New quote, acceptance 1)', async () => {
+    const { customers } = HandycamView.parse(await read());
+    expect(customers.map((c) => [c.fromJobId, c.address, c.today])).toEqual([
+      [today, '2 Test Street, Nottingham, NG1 2BB', true],
+      [later, '2 Test Street, Nottingham, NG1 1AA', false],
+    ]);
+    expect(customers.map((c) => c.fromJobId)).not.toContain(past);
+  });
+
   it('shows no customer price: the view holds no money field at all', async () => {
     const text = JSON.stringify(await read());
     expect(text).not.toMatch(/pence|price|pay|£/i);
@@ -131,6 +140,6 @@ describe('HandyCam list with the setting on', () => {
     const other = await withBusiness(t.db, seeded.second, (scope) =>
       handymanHandycam(scope, seeded.second.parties.contractor, NOW),
     );
-    expect(other).toEqual({ enabled: false, jobs: [] });
+    expect(other).toEqual({ enabled: false, jobs: [], customers: [] });
   });
 });

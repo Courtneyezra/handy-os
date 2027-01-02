@@ -1000,6 +1000,41 @@ describe("the customer's words on the job's own records", () => {
     if (again.outcome === 'erased') expect(Object.values(again.redacted).every((n) => n === 0)).toBe(true);
   });
 
+  // Review finding 3 (HAO-2144): the raw words of a quote made on site are the customer's home and wishes.
+  it('takes the words typed for a quote made on site', async () => {
+    const { files, history, by } = await withJobRecords(61);
+    const typed = 'Swap the cracked basin at the back bedroom, Odalys says ring first';
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      const siteQuoteId = randomUUID();
+      await scope.tx.insert(schema.siteQuotes).values({
+        id: siteQuoteId,
+        businessId: scope.businessId,
+        jobId: history.jobId,
+        fromJobId: history.jobId,
+        byPartyId: seeded.first.parties.contractor,
+        description: typed,
+      });
+      await appendEvent(scope, {
+        type: 'site_quote.briefed',
+        actor: by,
+        subjectId: siteQuoteId,
+        payload: { jobId: history.jobId },
+        idempotencyKey: `words:site_quote:${siteQuoteId}`,
+        jobId: history.jobId,
+      });
+    });
+
+    const ask = { partyId: history.partyId, verifiedBy: 'call_back' as const, by, now };
+    const outcome = await eraseParty(t.db, seeded.first, ask, { files });
+    expect(outcome).toMatchObject({ outcome: 'erased', redacted: { site_quotes: 1 } });
+
+    const [row] = await t.admin<{ description: string }>(
+      'select description from site_quotes where job_id = $1',
+      [history.jobId],
+    );
+    expect(row).toEqual({ description: ERASED_WORDS });
+  });
+
   it('leaves a completion with nothing of theirs on it alone', async () => {
     const files = new Files();
     const history = await seedCustomerHistory(t.db, seeded.first.businessId, { ...person(61), files });

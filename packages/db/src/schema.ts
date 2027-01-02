@@ -104,6 +104,7 @@ import {
   ESTIMATE_CONFIDENCES,
   EXTRA_WORK_STATUSES,
   FOUND_WORK_BEN_REASONS,
+  SITE_QUOTE_REGULATED,
   IDENTIFIER_KINDS,
   INVOICE_STATUSES,
   JOB_CATEGORIES,
@@ -3138,6 +3139,38 @@ export const jobCompletions = pgTable(
  * only then are its tasks created and those of work taken off cancelled. Extra materials raised from
  * a receipt carry no description.
  */
+/**
+ * A quote a handyman makes from site (HandyCam's New quote) for the customer of a job he is with: the
+ * new job's own record, made in the same transaction as the job and Ben's card. It holds the words he
+ * typed and whether they name gas or asbestos; it holds no quote, which Ben prices by hand.
+ */
+export const siteQuotes = pgTable(
+  'site_quotes',
+  {
+    id: id(),
+    businessId: businessId(),
+    /** The new job the quote is for. One site quote per job. */
+    jobId: uuid('job_id').notNull(),
+    /** The job of his that named the customer, for the record only. */
+    fromJobId: uuid('from_job_id').notNull(),
+    /** The handyman who is with the customer. */
+    byPartyId: uuid('by_party_id').notNull(),
+    /** The handyman's typed words, or the erased marker after an erasure. */
+    description: text('description').notNull(),
+    /** Gas or asbestos named in the note: Ben reads it and the job is never priced by hand (K6). */
+    regulated: text('regulated', { enum: SITE_QUOTE_REGULATED }),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within('site_quotes_job_fk', [t.businessId, t.jobId], [jobs.businessId, jobs.id]),
+    within('site_quotes_from_job_fk', [t.businessId, t.fromJobId], [jobs.businessId, jobs.id]),
+    within('site_quotes_by_party_fk', [t.businessId, t.byPartyId], [parties.businessId, parties.id]),
+    uniqueIndex('site_quotes_job_key').on(t.businessId, t.jobId),
+    oneOf('site_quotes_regulated_check', t.regulated, SITE_QUOTE_REGULATED),
+  ],
+);
+
 export const extraWork = pgTable(
   'extra_work',
   {

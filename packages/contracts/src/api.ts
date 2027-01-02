@@ -682,12 +682,28 @@ export const HandycamJob = z.object({
 export type HandycamJob = z.infer<typeof HandycamJob>;
 
 /**
+ * One customer New quote lists: a customer of one of his jobs today or this week, at a home on record
+ * for them. `fromJobId` is the job of his that names them; the new quote is for their home, not that job.
+ * A name and a place, never a price.
+ */
+export const HandycamCustomer = z.object({
+  fromJobId: id,
+  customerName: z.string(),
+  address: z.string(),
+  day: z.iso.date(),
+  today: z.boolean(),
+});
+export type HandycamCustomer = z.infer<typeof HandycamCustomer>;
+
+/**
  * What HandyCam's button shows. `enabled` follows the setting `handyman.handycam`; with it off the
  * list is empty and the app draws no button.
  */
 export const HandycamView = z.object({
   enabled: z.boolean(),
   jobs: z.array(HandycamJob),
+  /** Whose quote New quote can be: the customers of his jobs today and this week, at a home on record. */
+  customers: z.array(HandycamCustomer),
 });
 export type HandycamView = z.infer<typeof HandycamView>;
 
@@ -1421,6 +1437,8 @@ export const HeldException = z.object({
     .optional(),
   /** The video of what is left to fix that a night visit's handyman filed (`night_visit_more`); `url` is null when the store does not hold it. */
   nightVisitVideo: z.object({ documentId: id, url: z.string().nullable() }).optional(),
+  /** The handyman's typed words about work he quoted on site (`site_quote_*` cards): what Ben needs to price or read it. */
+  siteNote: z.string().optional(),
   /** The home visit a card is about: it has no job. */
   homeVisit: z
     .object({ visitId: id, landlordId: id, address: z.string(), day: z.iso.date().nullable() })
@@ -4663,6 +4681,13 @@ export const ExtraWorkRequest = z
   });
 export type ExtraWorkRequest = z.infer<typeof ExtraWorkRequest>;
 
+/**
+ * A quote made on site (HandyCam's New quote). The handyman sends his words about the work; they are saved as the
+ * new job's site note and Ben has the job. He never gives a time, a part or a price.
+ */
+export const SiteQuoteRequest = z.strictObject({ description: extraWorkWords });
+export type SiteQuoteRequest = z.infer<typeof SiteQuoteRequest>;
+
 /** The handyman sends Handy's price on to the customer. */
 export const ExtraWorkSendRequest = z.strictObject({ extraWorkId: id });
 export type ExtraWorkSendRequest = z.infer<typeof ExtraWorkSendRequest>;
@@ -4750,6 +4775,9 @@ const RunningLateResponse = z.object({
   toMove: z.number().int().min(0),
 });
 export type RunningLateResponse = z.infer<typeof RunningLateResponse>;
+/** The new job and record a quote made on site made; Ben has it. */
+const SiteQuoteBriefedResponse = z.object({ jobId: id, siteQuoteId: id });
+
 const ExtraFoundResponse = z.object({
   extraWorkId: id,
   status: z.enum(['pricing', 'asking', 'checking', 'held', 'proposed']),
@@ -5659,6 +5687,16 @@ export const API_ROUTES = {
     method: 'POST',
     anyOf: ['jobs.report_progress'],
     response: ExtraFoundResponse,
+  },
+  /**
+   * HandyCam's New quote: he sends his words for the customer of this job of his (`:jobId`). The new job, its
+   * site note and Ben's card are made together, and nothing else is written.
+   */
+  jobSiteQuote: {
+    path: '/v1/jobs/:jobId/site-quote',
+    method: 'POST',
+    anyOf: ['jobs.report_progress'],
+    response: SiteQuoteBriefedResponse,
   },
   jobExtraWorkSend: {
     path: '/v1/jobs/:jobId/extra-work/send',

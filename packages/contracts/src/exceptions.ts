@@ -757,6 +757,8 @@ export const exceptionKey = {
     `late_visit:${visitId}:${day}:${why}`,
   /** A home visit's finding Handy gave up pricing: one card per finding. */
   findingUnpriced: (checkId: string) => `finding_unpriced:${checkId}`,
+  /** A quote a handyman made on site that Handy did not send: one card per site quote. */
+  siteQuote: (siteQuoteId: string) => `site_quote:${siteQuoteId}`,
   /** A night make-safe visit whose handyman filed a video of what is left: one card per visit. */
   nightVisitMore: (visitId: string) => `night_visit_more:${visitId}`,
   /** A night make-safe visit sent before its card charge was paid: one card per visit. */
