@@ -269,15 +269,17 @@ export {
   holdsNeededSkill,
   jobNeeds,
   normaliseSkill,
+  soldLines,
   type JobNeeds,
   type NeededLine,
+  type SoldWork,
 } from './job-needs';
 export {
   leadDayEmpty,
-  PARTNER_MINUTES_MAX,
-  partnerFits,
+  partFits,
   partnerSlot,
   placeTeamPart,
+  TEAM_PART_MINUTES_MAX,
   teamPartOf,
   type TeamPart,
 } from './team-parts';

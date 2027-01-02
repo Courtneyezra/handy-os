@@ -15,7 +15,7 @@ import {
 } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { longestPickMinutes, onSiteMinutes, ownPriceOf } from '@handy-os/quoting';
-import { and, desc, eq, ne } from 'drizzle-orm';
+import { and, desc, eq, inArray, ne } from 'drizzle-orm';
 import { collectionTripMinutes, withCollectionTrip } from './availability-settings';
 import { loadJobBooking } from './bookings';
 import type { LatLng } from './distance';
@@ -43,7 +43,7 @@ export class JobNotFoundError extends Error {
   }
 }
 
-/** One kept quote line and what doing it needs. */
+/** One quote line of the work sold and what doing it needs. */
 export interface NeededLine {
   id: string;
   /** The line's trade, as `skills` reads it. */
@@ -70,10 +70,11 @@ export interface JobNeeds {
   /** The skills in `skills` that `subcategories` stand for; a handyman's answers replace his tick for them. */
   subcategorySkills: string[];
   /**
-   * The lines the customer keeps (not declined), each with what it alone needs: a team day splits a job between two
-   * handymen by these, never inside one. Empty when tasks, not the quote, own the job's work.
+   * The standing quote version's work as quoted, before anything is sold: every counted line not declined,
+   * service options left out. Null with no such version. A team day's quote-time days read it; what is
+   * booked reads the work actually sold (`soldLines`).
    */
-  lines: NeededLine[];
+  quoted: SoldWork | null;
   /** The diary minutes the job takes, as estimated so far: the work, and any materials trip. */
   minutes: number;
   /**
@@ -125,11 +126,11 @@ export async function jobNeeds(scope: BusinessScope, jobId: string): Promise<Job
   let categories: string[] = [];
   const needed = new Set<string>();
   const neededSkills = new Set<string>();
-  const neededLines: NeededLine[] = [];
   let quoteMinutes = 0;
   let longestQuoteMinutes = 0;
   let tripMinutes = 0;
   let longestTripMinutes = 0;
+  let quoted: SoldWork | null = null;
   // The tasks a booking makes from the quote's lines name no skill: the quote still says what the work is.
   const unskilled = work.every((task) => task.requiredSkills.length === 0);
   const [quote] = await scope.tx
@@ -155,6 +156,8 @@ export async function jobNeeds(scope: BusinessScope, jobId: string): Promise<Job
       const lines = await scope.tx
         .select({
           id: quoteLines.id,
+          lineKey: quoteLines.lineKey,
+          priceBasis: quoteLines.priceBasis,
           category: quoteLines.category,
           subcategories: quoteLines.subcategories,
           status: quoteLines.status,
@@ -167,6 +170,12 @@ export async function jobNeeds(scope: BusinessScope, jobId: string): Promise<Job
         .from(quoteLines)
         .where(and(eq(quoteLines.businessId, scope.businessId), eq(quoteLines.quoteVersionId, version.id)));
       const counted = lines.filter((line) => !line.spare);
+      quoted = {
+        versionId: version.id,
+        lineKeys: counted
+          .filter((line) => line.status !== 'declined' && line.priceBasis !== 'service_option')
+          .map((line) => line.lineKey),
+      };
       const kept = booked ? counted.filter((line) => line.status !== 'declined') : counted;
       const open = booked ? [] : lines.filter((line) => line.spare && line.status !== 'declined');
       tripMinutes = await collectionTripMinutes(scope, kept);
@@ -174,21 +183,9 @@ export async function jobNeeds(scope: BusinessScope, jobId: string): Promise<Job
       if (unskilled) {
         categories = [...kept, ...open].map((line) => line.category.replace(/_minor$/, ''));
         for (const line of [...kept, ...open]) {
-          const category = line.category as JobCategory;
-          const own = subcategoriesFor(category, line.subcategories);
-          const keys = own.length ? own : subcategoriesOf(category).map((entry) => entry.key);
+          const keys = subcategoriesNeeded(line);
           for (const key of keys) needed.add(key);
-          if (keys.length) neededSkills.add(normaliseSkill(category.replace(/_minor$/, '')));
-          if (kept.includes(line) && line.status !== 'declined')
-            neededLines.push({
-              id: line.id,
-              skill: normaliseSkill(category.replace(/_minor$/, '')),
-              subcategories: keys,
-              status: line.status,
-              minutes: line.minutes,
-              allowanceMinutes: line.allowanceMinutes,
-              requiresMaterialCollection: line.requiresMaterialCollection,
-            });
+          if (keys.length) neededSkills.add(skillOf(line));
         }
         quoteMinutes = onSiteMinutes(kept);
         longestQuoteMinutes = longestPickMinutes(kept, open);
@@ -209,7 +206,7 @@ export async function jobNeeds(scope: BusinessScope, jobId: string): Promise<Job
     ]),
     subcategories: [...needed].sort(),
     subcategorySkills: [...neededSkills].sort(),
-    lines: neededLines,
+    quoted,
     minutes: withCollectionTrip(work.length ? taskMinutes : quoteMinutes, tripMinutes),
     longestMinutes: withCollectionTrip(work.length ? taskMinutes : longestQuoteMinutes, longestTripMinutes),
     location:
@@ -219,4 +216,74 @@ export async function jobNeeds(scope: BusinessScope, jobId: string): Promise<Job
     locationFromDistrict:
       job.latitude !== null && job.longitude !== null && job.locationSource === 'district',
   };
+}
+
+/** A quote line's trade, as `skills` reads it. */
+const skillOf = (line: { category: string }): string => normaliseSkill(line.category.replace(/_minor$/, ''));
+
+/** The sub-categories a line needs a yes for: its own, or every one of its category when it names none. */
+function subcategoriesNeeded(line: { category: string; subcategories: readonly string[] }): string[] {
+  const category = line.category as JobCategory;
+  const own = subcategoriesFor(category, line.subcategories);
+  return own.length ? own : subcategoriesOf(category).map((entry) => entry.key);
+}
+
+/** The work a customer buys: the quote version and the keys of the lines she keeps on it. */
+export interface SoldWork {
+  versionId: string;
+  lineKeys: readonly string[];
+}
+
+/**
+ * The work sold as lines, each with what it alone needs, as `jobNeeds` reads a line: exactly the lines she
+ * keeps on the version she buys, whichever option of an either-or pair that is, in the order she was shown
+ * them. A service option is no trade's work, so it is no line here; its minutes are the job's. Empty when the
+ * version is not this job's.
+ */
+export async function soldLines(scope: BusinessScope, jobId: string, sold: SoldWork): Promise<NeededLine[]> {
+  if (!isUuid(sold.versionId) || !sold.lineKeys.length) return [];
+  const rows = await scope.tx
+    .select({
+      id: quoteLines.id,
+      lineKey: quoteLines.lineKey,
+      category: quoteLines.category,
+      subcategories: quoteLines.subcategories,
+      status: quoteLines.status,
+      minutes: quoteLines.minutes,
+      allowanceMinutes: quoteLines.allowanceMinutes,
+      requiresMaterialCollection: quoteLines.requiresMaterialCollection,
+    })
+    .from(quoteLines)
+    .innerJoin(
+      quoteVersions,
+      and(
+        eq(quoteVersions.businessId, quoteLines.businessId),
+        eq(quoteVersions.id, quoteLines.quoteVersionId),
+      ),
+    )
+    .innerJoin(
+      quotes,
+      and(eq(quotes.businessId, quoteVersions.businessId), eq(quotes.id, quoteVersions.quoteId)),
+    )
+    .where(
+      and(
+        eq(quoteLines.businessId, scope.businessId),
+        eq(quoteLines.quoteVersionId, sold.versionId),
+        eq(quotes.jobId, jobId),
+        inArray(quoteLines.lineKey, [...sold.lineKeys]),
+        ne(quoteLines.priceBasis, 'service_option'),
+      ),
+    );
+  const order = (key: string) => sold.lineKeys.indexOf(key);
+  return rows
+    .sort((a, b) => order(a.lineKey) - order(b.lineKey))
+    .map((line) => ({
+      id: line.id,
+      skill: skillOf(line),
+      subcategories: subcategoriesNeeded(line),
+      status: line.status,
+      minutes: line.minutes,
+      allowanceMinutes: line.allowanceMinutes,
+      requiresMaterialCollection: line.requiresMaterialCollection,
+    }));
 }

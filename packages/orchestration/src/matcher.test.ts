@@ -227,7 +227,7 @@ describe('skills', () => {
       accreditations: [],
       subcategories: [],
       subcategorySkills: [],
-      lines: [],
+      quoted: null,
       minutes: 90,
       // Either-or booking: tasks leave no choice open, so the most it may come to is what it comes to.
       longestMinutes: 90,

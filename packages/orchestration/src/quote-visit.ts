@@ -12,14 +12,15 @@ import {
   capacityOverDays,
   diaryMinutes,
   distanceMiles,
-  partnerFits,
+  jobNeeds,
+  SLOT_CAPACITY_MIN,
   ukDay,
 } from '@handy-os/scheduling';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { packedOrder, packerSettings, type PackedContext } from './allocation';
 import { firstToPrice, type BestFit } from './day';
 import { eligibleHandymen, MAX_ROUTED_HANDYMEN, placesFor } from './places';
-import { teamPlansFor } from './team-days';
+import { teamDayOpen, teamPlansFor } from './team-days';
 import { suggestSlots } from './suggest-slots';
 import type { TravelTimeProvider } from './travel';
 import type { VroomSolver } from './vroom';
@@ -141,10 +142,11 @@ export async function suggestTierDays(
 }
 
 /**
- * The days a date tier suggests for a job that needs a team: the lead's own empty days, in the tier's
- * reach, on which the partner's part also fits, each named to the lead so checkout books them. Null
- * while team days are off, when a single handyman can do the job, or when no pair has a day, and then
- * the caller suggests its days as before.
+ * The days Pick a Day suggests for a job that needs a team: the lead's own empty days in the tier's reach
+ * that `teamDayOpen` finds open to the pair, each named to the lead so checkout books them. Nothing is sold
+ * yet, so the work read is the standing version's as quoted (`JobNeeds.quoted`); what is booked is weighed
+ * again on the work she buys. Null for any other tier, while team days are off, when a single handyman can
+ * do the job, or when no pair has a day, and then the caller suggests its days as before.
  */
 export async function suggestTeamTierDays(
   scope: BusinessScope,
@@ -152,30 +154,27 @@ export async function suggestTeamTierDays(
   now: Date,
   deps: QuoteDayDeps,
 ) {
-  const plans = await teamPlansFor(scope, input.jobId, now);
+  if (input.tier !== 'pick_a_day') return null;
+  const quoted = (await jobNeeds(scope, input.jobId)).quoted;
+  if (!quoted) return null;
+  const plans = await teamPlansFor(scope, input.jobId, { sold: quoted, minutes: input.minutes }, now);
   if (!plans) return null;
   type Day = Awaited<ReturnType<typeof suggestTierDays>>[number] & { handyman?: string };
   const out = new Map<string, Day>();
   for (const plan of plans) {
     const leadDays = await suggestTierDays(
       scope,
-      { ...input, handyman: plan.leadPartyId, minutes: plan.leadDiaryMinutes },
+      { ...input, handyman: plan.leadPartyId, minutes: plan.leadMinutes },
       now,
       deps,
     );
     for (const day of leadDays) {
-      if (out.has(`${day.date}/${day.slot ?? ''}`) || day.jobsThatDay !== 0) continue;
-      const fits = await partnerFits(
-        scope,
-        {
-          partnerPartyId: plan.partnerPartyId,
-          day: day.date,
-          leadSlot: (day.slot as 'am' | 'pm' | 'full_day' | undefined) ?? 'full_day',
-          minutes: plan.partnerDiaryMinutes,
-        },
-        now,
-      );
-      if (fits) out.set(`${day.date}/${day.slot ?? ''}`, { ...day, handyman: plan.leadPartyId });
+      // The part of the day she is offered is the one her calendar would list for the whole job.
+      const slot = input.minutes > SLOT_CAPACITY_MIN.am ? 'full_day' : day.slot === 'pm' ? 'pm' : 'am';
+      const key = `${day.date}/${slot}`;
+      if (out.has(key) || day.jobsThatDay !== 0) continue;
+      if (await teamDayOpen(scope, { jobId: input.jobId, plan, day: day.date, slot }, now))
+        out.set(key, { ...day, slot, handyman: plan.leadPartyId });
     }
   }
   return out.size ? [...out.values()].sort((a, b) => a.date.localeCompare(b.date)) : null;
