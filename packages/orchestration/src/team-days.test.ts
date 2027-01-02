@@ -12,17 +12,28 @@ import {
   type SeededBusinesses,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { createFakeModel } from '@handy-os/quoting/testing';
-import { draftEstimateUnsent } from '@handy-os/quoting/testing';
+import { createFakeModel, draftEstimateUnsent, draftTestQuote } from '@handy-os/quoting/testing';
+import { overrideInstantPrice } from '@handy-os/quoting';
+import { openCheckout, paymentTermsOf } from '@handy-os/money';
+import { REPAIR_LINES } from '@handy-os/money/testing';
 import {
+  answerAbility,
   dayCapacity,
   heldTeamParts,
+  holdSlot,
   loadJobBooking,
   releaseBooking,
   setTypedDay,
 } from '@handy-os/scheduling';
 import { and, eq } from 'drizzle-orm';
-import { holdClaimDay, vetHandyman } from './picks';
+import {
+  attachClaimCheckout,
+  holdClaimDay,
+  instantBookingPaid,
+  picksDiary,
+  startInstantBooking,
+  vetHandyman,
+} from './picks';
 import { suggestTeamTierDays } from './quote-visit';
 import { setAllocationSetting } from './settings';
 import { addTestHandyman, addTestJob } from './testing';
@@ -56,13 +67,15 @@ async function vetted(skills: string[]): Promise<string> {
 }
 
 /** A job with two lines: five hours of tiling and one hour of small plumbing, so neither trade can do it alone. */
-async function tileAndPlumbJob(): Promise<{ jobId: string; plumbingLineId: string }> {
+async function tileAndPlumbJob(
+  second: 'plumbing_minor' | 'other' = 'plumbing_minor',
+): Promise<{ jobId: string; plumbingLineId: string }> {
   const jobId = await addTestJob(t.db, seeded.first, {
     customerPartyId: seeded.first.parties.customer,
     skills: [],
     minutes: 60,
   });
-  const line = (lineId: string, category: 'tiling' | 'plumbing_minor', minutes: number) => ({
+  const line = (lineId: string, category: 'tiling' | 'plumbing_minor' | 'other', minutes: number) => ({
     lineId,
     title: `Invented ${category}`,
     category,
@@ -92,7 +105,7 @@ async function tileAndPlumbJob(): Promise<{ jobId: string; plumbingLineId: strin
         confidence: 'high',
         model: 'fake',
         job: { setupMinutes: 0, cleanupMinutes: 0, accessNotes: [] },
-        lines: [line('tile', 'tiling', 300), line('plumb', 'plumbing_minor', 60)],
+        lines: [line('tile', 'tiling', 300), line('plumb', second, 60)],
       },
     },
     { llm: createFakeModel(), retryDelayMs: 0 },
@@ -117,10 +130,11 @@ async function tileAndPlumbJob(): Promise<{ jobId: string; plumbingLineId: strin
       )
       .where(eq(schema.quotes.jobId, jobId)),
   );
-  return { jobId, plumbingLineId: lines.find((l) => l.category === 'plumbing_minor')!.id };
+  return { jobId, plumbingLineId: lines.find((l) => l.category === second)!.id };
 }
 
-const hold = (jobId: string, day = THURSDAY) =>
+/** The customer's own booking of the day she bought, the one route a team day may be held through. */
+const hold = (jobId: string, day = THURSDAY, team = true) =>
   inFirst((scope) =>
     holdClaimDay(
       scope,
@@ -128,6 +142,10 @@ const hold = (jobId: string, day = THURSDAY) =>
       BY,
       new Date(NOW.getTime() + 20 * 60_000),
       NOW,
+      false,
+      undefined,
+      undefined,
+      team,
     ),
   );
 const partRows = (jobId: string) =>
@@ -157,7 +175,8 @@ describe('team days', () => {
 
     expect(held).toMatchObject({ days: [THURSDAY], slot: 'full_day' });
     const booking = await inFirst((scope) => loadJobBooking(scope, jobId));
-    expect(booking).toMatchObject({ contractorPartyId: tiler, firstDay: THURSDAY, minutes: 360 });
+    // The lead's booking is the lead's own lines (five hours of tiling), not the whole job's six.
+    expect(booking).toMatchObject({ contractorPartyId: tiler, firstDay: THURSDAY, minutes: 300 });
     expect(await partRows(jobId)).toMatchObject([
       {
         leadPartyId: tiler,
@@ -235,6 +254,127 @@ describe('team days', () => {
     expect((await inFirst((scope) => loadJobBooking(scope, jobId)))?.contractorPartyId).toBe(both);
   });
 
+  it('holds a team day only for the customer’s own booking of the day, never for a move or a re-pack', async () => {
+    await turnOn();
+    await vetted(['tiling']);
+    await vetted(['plumbing']);
+    const { jobId } = await tileAndPlumbJob();
+
+    expect(await hold(jobId, THURSDAY, false)).toBeNull();
+    expect(await partRows(jobId)).toEqual([]);
+  });
+
+  it('counts the partner only while the booking the part was placed with stands', async () => {
+    await turnOn();
+    const tiler = await vetted(['tiling']);
+    const plumber = await vetted(['plumbing']);
+    const { jobId } = await tileAndPlumbJob();
+    await hold(jobId);
+    expect(await inFirst((scope) => heldTeamParts(scope, plumber, NOW))).toHaveLength(1);
+
+    // The same lead takes the same day again as another booking, for the whole job: a new booking, so the
+    // part left behind belongs to one that no longer stands.
+    await inFirst((scope) =>
+      holdSlot(
+        scope,
+        { jobId, contractorPartyId: tiler, day: THURSDAY, slot: 'full_day', minutes: 361, by: BY },
+        NOW,
+      ),
+    );
+
+    expect(await inFirst((scope) => heldTeamParts(scope, plumber, NOW))).toEqual([]);
+  });
+
+  it('matches each kept line by the rule a single handyman is, a line no sub-category answers for by the tick alone', async () => {
+    await turnOn();
+    await vetted(['tiling']);
+    // Answers a plumbing question, so is judged on answers; holds no tick for an Other line.
+    const answerer = await vetted(['plumbing']);
+    await inFirst((scope) =>
+      answerAbility(
+        scope,
+        { partyId: answerer, subcategory: 'taps', answer: 'yes', by: 'handyman', actor: BY },
+        NOW,
+      ),
+    );
+    const { jobId } = await tileAndPlumbJob('other');
+
+    expect(await hold(jobId)).toBeNull();
+    expect(await partRows(jobId)).toEqual([]);
+  });
+
+  it('takes a team day from the page’s dates through payment to a confirmed booking', async () => {
+    await turnOn();
+    const tiler = await vetted(['tiling']);
+    const plumber = await vetted(['plumbing']);
+    const jobId = await addTestJob(t.db, seeded.first, {
+      customerPartyId: seeded.first.parties.customer,
+      skills: [],
+      minutes: 60,
+      postcode: 'NG1 1AA',
+    });
+    const quote = await inFirst((scope) =>
+      draftTestQuote(
+        scope,
+        jobId,
+        [
+          { title: 'Tile the bathroom floor', category: 'tiling', pricePence: 60_000, minutes: 300 },
+          { title: 'Swap a tap', category: 'plumbing_minor', pricePence: 9_000, minutes: 60 },
+        ],
+        NOW,
+      ),
+    );
+    await inFirst((scope) => overrideInstantPrice(scope, { jobId, instant: true, by: BY }, NOW));
+
+    // Her page lists the team's day only where the booking route for it is open, and a lone day is not offered.
+    const without = await inFirst((scope) => picksDiary(scope, jobId, 360, NOW));
+    const offered = await inFirst((scope) => picksDiary(scope, jobId, 360, NOW, false, false, true));
+    expect(without.dates).toEqual([]);
+    expect(offered.dates.map((date) => date.day)).toContain(FRIDAY);
+
+    const claimed = await inFirst(async (scope) => {
+      const { claimId } = await startInstantBooking(
+        scope,
+        {
+          jobId,
+          day: FRIDAY,
+          slot: 'full_day',
+          by: BY,
+          minutes: 360,
+          holdMinutes: 60,
+          quoteVersionId: quote.versionId,
+        },
+        NOW,
+      );
+      const { checkout } = await openCheckout(
+        scope,
+        {
+          jobId,
+          quoteVersionId: quote.versionId,
+          lines: REPAIR_LINES,
+          bookingId: null,
+          paymentOption: 'pay_in_full',
+          expiresAt: new Date(NOW.getTime() + 3_600_000),
+          terms: paymentTermsOf(30, 5),
+          by: BY,
+        },
+        NOW,
+      );
+      await attachClaimCheckout(scope, { claimId, checkoutId: checkout.id, by: BY }, NOW);
+      await instantBookingPaid(scope, { jobId, checkoutId: checkout.id }, NOW);
+      return checkout;
+    });
+
+    const booking = (await inFirst((scope) => loadJobBooking(scope, jobId)))!;
+    expect(booking).toMatchObject({ status: 'confirmed', contractorPartyId: tiler, firstDay: FRIDAY });
+    expect(booking.minutes).toBeLessThan(360);
+    const [part] = await partRows(jobId);
+    expect(part).toMatchObject({ bookingId: booking.id, partnerPartyId: plumber, day: FRIDAY });
+    expect(await inFirst((scope) => heldTeamParts(scope, plumber, NOW, true))).toHaveLength(1);
+    // What she paid is what the checkout took for the lines she bought: one charge for the one visit (the test lines' £101.00, less the 5% pay-in-full discount the terms give).
+    expect(claimed.amountPence).toBe(9_595);
+  });
+
   it('offers a team’s days on the lead’s empty days where the partner is free, and none where they are not', async () => {
     await turnOn();
     const tiler = await vetted(['tiling']);
@@ -262,8 +402,9 @@ describe('team days', () => {
     expect(days).not.toBeNull();
     expect(days!.map((day) => day.date)).not.toContain(THURSDAY);
     expect(days!.map((day) => day.date)).toContain(FRIDAY);
-    // Each day is the lead's own empty day, priced as one, and named to the lead so checkout books it.
-    expect(days!.every((day) => day.jobsThatDay === 0 && day.handyman === tiler)).toBe(true);
+    // Each day is a lead's own empty day, priced as one, and named to whoever leads it so checkout books it.
+    expect(days!.every((day) => day.jobsThatDay === 0 && !!day.handyman)).toBe(true);
+    expect(days!.find((day) => day.date === FRIDAY && day.slot === 'full_day')?.handyman).toBe(tiler);
   });
 });
 

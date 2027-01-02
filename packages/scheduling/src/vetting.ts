@@ -187,7 +187,8 @@ export async function teamCandidates(
             skills: [line.skill],
             quoteSkills: [line.skill],
             subcategories: line.subcategories,
-            subcategorySkills: [line.skill],
+            // As `jobNeeds` counts it: a line with no sub-category to answer is matched on the tick alone.
+            subcategorySkills: line.subcategories.length ? [line.skill] : [],
           },
           has,
           answers.get(handyman.partyId),

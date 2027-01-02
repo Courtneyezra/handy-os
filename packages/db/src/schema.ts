@@ -1778,9 +1778,9 @@ export const handymanAbilities = pgTable(
 /**
  * A team day's second part (HAO-876, team days): the lines of a job the lead has no yes for, done by a
  * partner on the lead's first day. A job has one booking, the lead's, so this is a row of its own that
- * the resolver counts in the partner's diary while the lead's booking stands (`heldTeamParts` in
- * @handy-os/scheduling); it is never confirmed or released itself. At most one per job: holding the job
- * again moves it.
+ * the resolver counts in the partner's diary while that booking stands (`heldTeamParts` in
+ * @handy-os/scheduling); it is never confirmed or released itself. A new booking of the job, team or
+ * not, leaves it behind uncounted. At most one per job: holding the job again moves it.
  */
 export const jobParts = pgTable(
   'job_parts',
@@ -1788,6 +1788,8 @@ export const jobParts = pgTable(
     id: id(),
     businessId: businessId(),
     jobId: uuid('job_id').notNull(),
+    /** The lead's booking this part was placed with: it stands only while that very booking does. */
+    bookingId: uuid('booking_id').notNull(),
     leadPartyId: uuid('lead_party_id').notNull(),
     partnerPartyId: uuid('partner_party_id').notNull(),
     day: date('day').notNull(),
@@ -1802,6 +1804,7 @@ export const jobParts = pgTable(
     primaryKey({ columns: [t.businessId, t.id] }),
     unique('job_parts_job_key').on(t.businessId, t.jobId),
     within('job_parts_job_fk', [t.businessId, t.jobId], [jobs.businessId, jobs.id]),
+    within('job_parts_booking_fk', [t.businessId, t.bookingId], [bookings.businessId, bookings.id]),
     within('job_parts_lead_fk', [t.businessId, t.leadPartyId], [parties.businessId, parties.id]),
     within('job_parts_partner_fk', [t.businessId, t.partnerPartyId], [parties.businessId, parties.id]),
     index('job_parts_partner_idx').on(t.businessId, t.partnerPartyId, t.day),

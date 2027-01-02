@@ -70,7 +70,7 @@ export interface JobNeeds {
   /** The skills in `skills` that `subcategories` stand for; a handyman's answers replace his tick for them. */
   subcategorySkills: string[];
   /**
-   * The lines the customer keeps, each with what it alone needs: a team day splits a job between two
+   * The lines the customer keeps (not declined), each with what it alone needs: a team day splits a job between two
    * handymen by these, never inside one. Empty when tasks, not the quote, own the job's work.
    */
   lines: NeededLine[];
@@ -179,7 +179,7 @@ export async function jobNeeds(scope: BusinessScope, jobId: string): Promise<Job
           const keys = own.length ? own : subcategoriesOf(category).map((entry) => entry.key);
           for (const key of keys) needed.add(key);
           if (keys.length) neededSkills.add(normaliseSkill(category.replace(/_minor$/, '')));
-          if (kept.includes(line))
+          if (kept.includes(line) && line.status !== 'declined')
             neededLines.push({
               id: line.id,
               skill: normaliseSkill(category.replace(/_minor$/, '')),

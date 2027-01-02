@@ -152,12 +152,17 @@ export async function suggestTeamTierDays(
   now: Date,
   deps: QuoteDayDeps,
 ) {
-  const plans = await teamPlansFor(scope, input.jobId, input.minutes, now);
+  const plans = await teamPlansFor(scope, input.jobId, now);
   if (!plans) return null;
   type Day = Awaited<ReturnType<typeof suggestTierDays>>[number] & { handyman?: string };
   const out = new Map<string, Day>();
   for (const plan of plans) {
-    const leadDays = await suggestTierDays(scope, { ...input, handyman: plan.leadPartyId }, now, deps);
+    const leadDays = await suggestTierDays(
+      scope,
+      { ...input, handyman: plan.leadPartyId, minutes: plan.leadDiaryMinutes },
+      now,
+      deps,
+    );
     for (const day of leadDays) {
       if (out.has(`${day.date}/${day.slot ?? ''}`) || day.jobsThatDay !== 0) continue;
       const fits = await partnerFits(

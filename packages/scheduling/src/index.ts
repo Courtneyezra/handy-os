@@ -272,7 +272,15 @@ export {
   type JobNeeds,
   type NeededLine,
 } from './job-needs';
-export { PARTNER_MINUTES_MAX, partnerFits, partnerSlot, placeTeamPart, type TeamPart } from './team-parts';
+export {
+  leadDayEmpty,
+  PARTNER_MINUTES_MAX,
+  partnerFits,
+  partnerSlot,
+  placeTeamPart,
+  teamPartOf,
+  type TeamPart,
+} from './team-parts';
 export { priorityWithheldOn } from './priority';
 export {
   eligibleForJob,

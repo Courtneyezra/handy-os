@@ -107,6 +107,7 @@ import {
   jobNeeds,
   daysNeeded,
   keptToTenantDays,
+  leadDayEmpty,
   quoteDiary,
   holdSlot,
   loadJobBooking,
@@ -134,7 +135,7 @@ import { gapViewFor, pendingGapOf, voidGapOffer } from './gap-offers';
 import { handBackBarEnds, packedOrder, packerSettings, pricedForOf } from './allocation';
 import { packedPlaceOrder, packerFits, resolverAccepts, toldWindowOf } from './day';
 import { eligibleHandymen, placeAccepts, placesFor, type PicksHandyman } from './places';
-import { teamPlansFor } from './team-days';
+import { leadSlotFor, teamDiaryDates, teamPlansFor, type TeamSplitPlan } from './team-days';
 import { clearProgress } from './job-progress';
 import { readHandBackMinutes } from './settings';
 import { supplierPartsFor } from './supplier-orders';
@@ -442,6 +443,8 @@ export async function picksDiary(
   /** An emergency on a landlord's plan: every day a diary has, whatever days the tenant gave. */
   anyDay = false,
   evenings = false,
+  /** The customer's own booking (the page, its checkout): team days, where switched on, add their dates. */
+  team = false,
 ): Promise<{ dates: Array<{ day: string; slots: DiarySlot[] }>; nextWorkingDay: string | null }> {
   const byDay = new Map<string, Set<DiarySlot>>();
   let nextWorkingDay: string | null = null;
@@ -460,6 +463,12 @@ export async function picksDiary(
       byDay.set(day, held);
     }
   }
+  if (team)
+    for (const { day, slots } of await teamDiaryDates(scope, jobId, minutes, now, evenings)) {
+      const held = byDay.get(day) ?? new Set<DiarySlot>();
+      for (const slot of slots) held.add(slot);
+      byDay.set(day, held);
+    }
   const diary = {
     dates: [...byDay.entries()]
       .sort(([a], [b]) => a.localeCompare(b))
@@ -531,7 +540,7 @@ async function instantPageDiary(scope: BusinessScope, jobId: string, version: Qu
   const lead = await leadOf(scope, jobId);
   const diary = lead
     ? await quoteDiary(scope, lead, minutes, now)
-    : await picksDiary(scope, jobId, minutes, now);
+    : await picksDiary(scope, jobId, minutes, now, false, false, true);
   const [job] = await scope.tx
     .select({ timeframe: jobs.customerTimeframe, tenantPartyId: jobs.tenantPartyId })
     .from(jobs)
@@ -744,6 +753,8 @@ export async function holdClaimDay(
   only?: string,
   /** The allocation settings the caller ranked its places with; read here only when not given. */
   snapshot?: Awaited<ReturnType<typeof packerSettings>>,
+  /** The customer's own booking of the day she bought: where team days are on, two handymen may share it. */
+  team = false,
 ) {
   const { jobId, day, slot, minutes } = claim;
   if (day < ukDay(now)) return null;
@@ -803,8 +814,12 @@ export async function holdClaimDay(
         (a.miles ?? Infinity) - (b.miles ?? Infinity) ||
         a.partyId.localeCompare(b.partyId),
     );
-  // Every diary this may write, locked in one order, so two bookings cannot wait on each other.
-  for (const partyId of candidates.map((h) => h.partyId).sort()) await lockDiary(scope, partyId);
+  // A team day, if one is open, is weighed before any lock so every diary this may write, a lead's and a
+  // partner's too, is locked once in the one sorted order and two bookings cannot wait on each other.
+  const teams = team && only === undefined ? await teamPlansFor(scope, jobId, now) : null;
+  const diaries = new Set(candidates.map((h) => h.partyId));
+  for (const plan of teams ?? []) diaries.add(plan.leadPartyId).add(plan.partnerPartyId);
+  for (const partyId of [...diaries].sort()) await lockDiary(scope, partyId);
   // Today is held only where he can still get there and finish in that part of the day.
   const lead = day === ukDay(now) ? await betweenJobsMinutes(scope) : null;
   for (const { partyId: contractorPartyId } of candidates) {
@@ -860,23 +875,34 @@ export async function holdClaimDay(
       now,
     );
   }
-  return only === undefined ? holdTeamDay(scope, claim, by, until, now) : null;
+  return teams ? holdTeamDay(scope, claim, teams, by, until, now, own?.id) : null;
 }
 
 /**
  * Where no single handyman could hold the day, and team days are on (`allocation.team_days`) with none of
- * them able to do the job in her time frame: the lead's diary holds the job as any booking does, and
- * the partner's part is put in theirs on the same day, both or neither. Null, with nothing changed,
- * when team days are off, a single handyman can do the job, or no pair has the day.
+ * them able to do the job in the customer's time frame: the lead's diary holds the job, for the lead's own
+ * lines, on a day the lead has nothing else, and the partner's part is put in theirs on the same day, both
+ * or neither. Every diary of the plans is already locked by the caller. Null, with nothing changed, when
+ * no pair has the day.
  */
-async function holdTeamDay(scope: BusinessScope, claim: ClaimDay, by: Actor, until: Date, now: Date) {
-  const { jobId, day, slot, minutes } = claim;
-  const plans = await teamPlansFor(scope, jobId, minutes, now);
-  if (!plans) return null;
+async function holdTeamDay(
+  scope: BusinessScope,
+  claim: ClaimDay,
+  plans: TeamSplitPlan[],
+  by: Actor,
+  until: Date,
+  now: Date,
+  ownBookingId?: string,
+) {
+  const { jobId, day } = claim;
   for (const plan of plans) {
+    const slot = leadSlotFor(claim.slot, plan.leadDiaryMinutes);
     const bar = await barredUntil(scope, plan.leadPartyId, now);
     if (bar && bar > bookedStart(day, slot)) continue;
-    for (const partyId of [plan.leadPartyId, plan.partnerPartyId].sort()) await lockDiary(scope, partyId);
+    if (
+      !(await leadDayEmpty(scope, { leadPartyId: plan.leadPartyId, day, ignoreBookingId: ownBookingId }, now))
+    )
+      continue;
     try {
       // A savepoint: a partner who cannot take their part leaves the lead's hold unwritten too.
       return await scope.tx.transaction(async (tx) => {
@@ -888,7 +914,7 @@ async function holdTeamDay(scope: BusinessScope, claim: ClaimDay, by: Actor, unt
             contractorPartyId: plan.leadPartyId,
             day,
             slot,
-            minutes,
+            minutes: plan.leadDiaryMinutes,
             by,
             holdMinutes: (until.getTime() - now.getTime()) / MINUTE,
             ...(claim.earlyStartRequest ? { earlyStartRequest: claim.earlyStartRequest } : {}),
@@ -899,6 +925,7 @@ async function holdTeamDay(scope: BusinessScope, claim: ClaimDay, by: Actor, unt
           inner,
           {
             jobId,
+            bookingId: held.bookingId,
             leadPartyId: plan.leadPartyId,
             partnerPartyId: plan.partnerPartyId,
             day,
@@ -961,6 +988,37 @@ async function holdFlexiblePlace(
   now: Date,
   paid = false,
   /** The allocation settings the caller decided with; read here only when not given. */
+  snapshot?: Awaited<ReturnType<typeof packerSettings>>,
+): Promise<{ day: string; slot: DiarySlot } | null> {
+  const single = await holdSingleFlexiblePlace(scope, terms, by, until, now, paid, snapshot);
+  if (single) return single;
+  // No single handyman has a place: a team day, soonest first, on the days she left open.
+  const excluded = new Set(terms.excludedDays ?? []);
+  const from = addDays(ukDay(now), paid ? FLEXIBLE_DAY_NOTICE_HOURS / 24 : FLEXIBLE_HELD_FROM_DAYS);
+  for (const { day, slots } of await teamDiaryDates(scope, terms.jobId, terms.minutes, now)) {
+    if (day < from || day > terms.flexThrough || excluded.has(day)) continue;
+    for (const slot of slots) {
+      const place = {
+        jobId: terms.jobId,
+        day,
+        slot,
+        minutes: terms.minutes,
+        earlyStartRequest: terms.earlyStartRequest,
+      };
+      if (await holdClaimDay(scope, place, by, until(place), now, paid, undefined, snapshot, true))
+        return { day, slot };
+    }
+  }
+  return null;
+}
+
+async function holdSingleFlexiblePlace(
+  scope: BusinessScope,
+  terms: FlexTerms & Pick<ClaimRow, 'earlyStartRequest'>,
+  by: Actor,
+  until: (place: ClaimDay) => Date,
+  now: Date,
+  paid: boolean,
   snapshot?: Awaited<ReturnType<typeof packerSettings>>,
 ): Promise<{ day: string; slot: DiarySlot } | null> {
   const handymen = await eligibleHandymen(scope, terms.jobId, now);
@@ -1034,7 +1092,7 @@ async function holdPaidDay(
   // A flexible place too near to tell her of is no place at all.
   if (
     (!flexThrough || inTimeToTell(claim, now)) &&
-    (await holdClaimDay(scope, claim, by, paidHoldEnds(claim), now, true, undefined, packer))
+    (await holdClaimDay(scope, claim, by, paidHoldEnds(claim), now, true, undefined, packer, true))
   )
     return recordClaimHold(scope, claim, by, now);
   if (flexThrough) {
@@ -1210,7 +1268,7 @@ export async function startInstantBooking(
     const days =
       input.day === ukDay(now)
         ? [await picksToday(scope, input.jobId, minutes, now)].filter((d) => d !== null)
-        : (await picksDiary(scope, input.jobId, minutes, now, input.anyDay, input.evenings)).dates;
+        : (await picksDiary(scope, input.jobId, minutes, now, input.anyDay, input.evenings, true)).dates;
     const slot = slotFor(input.slot!, minutes);
     if (days.some((d) => d.day === input.day && d.slots.includes(slot))) place = { day: input.day!, slot };
     if (!place) throw new PicksBookRefusal('slot_unavailable');
@@ -1243,6 +1301,7 @@ export async function startInstantBooking(
       false,
       undefined,
       input.packer,
+      true,
     ))
   )
     place = null;

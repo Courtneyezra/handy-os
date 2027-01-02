@@ -2120,6 +2120,7 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       id: jobPartId,
       businessId,
       jobId,
+      bookingId,
       leadPartyId: parties.contractor,
       partnerPartyId: parties.vatContractor,
       day: '2026-10-07',

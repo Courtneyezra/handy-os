@@ -167,7 +167,13 @@ export async function takenMinutes(
   const visits = (await heldHomeVisits(scope, query.contractorPartyId)).filter(
     (visit) => visit.visitId !== query.ignoreHomeVisitId,
   );
-  const parts = await heldTeamParts(scope, query.contractorPartyId, now, query.bookedOnly);
+  const parts = await heldTeamParts(
+    scope,
+    query.contractorPartyId,
+    now,
+    query.bookedOnly,
+    query.ignoreBookingId,
+  );
   const gap = await betweenJobsMinutes(scope);
   const taken = new Map<string, TakenDay>();
   for (const row of [...booked, ...later, ...visits, ...parts])
@@ -224,15 +230,17 @@ export async function heldExtraVisits(scope: BusinessScope, contractorPartyId?: 
 }
 
 /**
- * The partner parts of team days that stand in a partner's diary, one per job. A part stands while its
- * job's booking with the lead is confirmed, or held and not run out, on the part's day, so a released or
- * lapsed booking frees the partner with nothing else written. `bookedOnly` counts confirmed bookings'.
+ * The partner parts of team days that stand in a partner's diary, one per job. A part stands while the
+ * very booking it was placed with is confirmed, or held and not run out, with the lead on the part's day,
+ * so a released, lapsed or replaced booking frees the partner with nothing else written. `bookedOnly` counts confirmed bookings'.
  */
 export async function heldTeamParts(
   scope: BusinessScope,
   partnerPartyId: string,
   now: Date,
   bookedOnly = false,
+  /** A booking being replaced or re-held: the part placed with it is not counted against itself. */
+  ignoreBookingId?: string,
 ) {
   const rows = await scope.tx
     .select({
@@ -246,7 +254,7 @@ export async function heldTeamParts(
       bookings,
       and(
         eq(bookings.businessId, jobParts.businessId),
-        eq(bookings.jobId, jobParts.jobId),
+        eq(bookings.id, jobParts.bookingId),
         eq(bookings.contractorPartyId, jobParts.leadPartyId),
         eq(bookings.firstDay, jobParts.day),
         isNull(bookings.changeOfBookingId),
@@ -264,6 +272,7 @@ export async function heldTeamParts(
       and(
         eq(jobParts.businessId, scope.businessId),
         eq(jobParts.partnerPartyId, partnerPartyId),
+        ignoreBookingId ? ne(jobParts.bookingId, ignoreBookingId) : undefined,
         notInArray(jobs.stage, ['verifying', 'done', 'closed', 'cancelled']),
       ),
     );

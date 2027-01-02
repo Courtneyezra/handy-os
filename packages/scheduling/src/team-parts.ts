@@ -32,7 +32,14 @@ export function partnerSlot(leadSlot: SlotType, minutes: number): SlotType {
 /** Whether the partner's diary can take `minutes` on `day` in the part `partnerSlot` gives, now. */
 export async function partnerFits(
   scope: BusinessScope,
-  input: { partnerPartyId: string; day: string; leadSlot: SlotType; minutes: number; jobId?: string },
+  input: {
+    partnerPartyId: string;
+    day: string;
+    leadSlot: SlotType;
+    minutes: number;
+    /** The lead's booking this part goes with, whose own part is not counted against it. */
+    ignoreBookingId?: string;
+  },
   now: Date,
 ): Promise<boolean> {
   const slot = partnerSlot(input.leadSlot, input.minutes);
@@ -41,6 +48,7 @@ export async function partnerFits(
     {
       contractorPartyId: input.partnerPartyId,
       from: input.day,
+      ...(input.ignoreBookingId ? { ignoreBookingId: input.ignoreBookingId } : {}),
       days: Math.max(1, Math.ceil(input.minutes / SLOT_CAPACITY_MIN.full_day)) + MULTI_DAY_SLACK_DAYS,
     },
     now,
@@ -48,8 +56,41 @@ export async function partnerFits(
   return daysFor(capacities, slot, input.minutes)?.length === 1;
 }
 
+/**
+ * Whether the lead has no work of any kind on `day`, apart from the booking being replaced: a team day
+ * is sold only on a day the lead starts fresh, which is the day whose route band the quote priced.
+ */
+export async function leadDayEmpty(
+  scope: BusinessScope,
+  input: { leadPartyId: string; day: string; ignoreBookingId?: string },
+  now: Date,
+): Promise<boolean> {
+  const [capacity] = await capacityOverDays(
+    scope,
+    {
+      contractorPartyId: input.leadPartyId,
+      from: input.day,
+      days: 1,
+      ...(input.ignoreBookingId ? { ignoreBookingId: input.ignoreBookingId } : {}),
+    },
+    now,
+  );
+  return !!capacity?.offered && (capacity.bookedMinutes ?? 0) === 0;
+}
+
+/** The team part placed with a booking, or null: a booking with one is the lead's share of the job, not all of it. */
+export async function teamPartOf(scope: BusinessScope, bookingId: string) {
+  const [part] = await scope.tx
+    .select()
+    .from(jobParts)
+    .where(and(eq(jobParts.businessId, scope.businessId), eq(jobParts.bookingId, bookingId)));
+  return part ?? null;
+}
+
 export interface TeamPart {
   jobId: string;
+  /** The lead's booking (held or confirmed) this part goes with. */
+  bookingId: string;
   leadPartyId: string;
   partnerPartyId: string;
   /** The lead's first day, on which the partner works. */
@@ -68,13 +109,15 @@ export interface TeamPart {
 export async function placeTeamPart(scope: BusinessScope, input: TeamPart, now: Date): Promise<string> {
   await lockDiary(scope, input.partnerPartyId);
   const slot = partnerSlot(input.leadSlot, input.minutes);
-  if (!(await partnerFits(scope, input, now))) throw new SlotUnavailableError(input.day, slot);
+  if (!(await partnerFits(scope, { ...input, ignoreBookingId: input.bookingId }, now)))
+    throw new SlotUnavailableError(input.day, slot);
   const [standing] = await scope.tx
     .select()
     .from(jobParts)
     .where(and(eq(jobParts.businessId, scope.businessId), eq(jobParts.jobId, input.jobId)));
   const id = standing?.id ?? crypto.randomUUID();
   const values = {
+    bookingId: input.bookingId,
     leadPartyId: input.leadPartyId,
     partnerPartyId: input.partnerPartyId,
     day: input.day,
@@ -85,6 +128,7 @@ export async function placeTeamPart(scope: BusinessScope, input: TeamPart, now: 
   // The same part asked again, as a hold kept for longer does, changes nothing and records nothing.
   if (
     standing &&
+    standing.bookingId === values.bookingId &&
     standing.leadPartyId === values.leadPartyId &&
     standing.partnerPartyId === values.partnerPartyId &&
     standing.day === values.day &&
