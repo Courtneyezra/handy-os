@@ -50,8 +50,6 @@ export interface ChargedChoice {
   workCount: number;
   /** Handy's cost of this Let us pick, where the charge is on (`letUsPickCost`). */
   letUsPick?: LetUsPickCost;
-  /** This is a Let us pick: a payment in progress resumes from what it saved. */
-  flexible?: true;
   /** What the £50 price step took off the labour so the total sits £1 under the step; set where the API applied it. */
   stepPence?: number;
 }
@@ -159,7 +157,6 @@ export async function chargeQuoteChoice(
     tier === 'relax' && emergency === null ? await letUsPickCost(scope, version, kept, gift) : undefined;
   return {
     ...charged,
-    ...(tier === 'relax' ? { flexible: true as const } : {}),
     ...(letUsPick ? { letUsPick } : {}),
     lines: [...charged.lines, ...added, ...fees, ...evening],
     workCount: charged.lines.length,
@@ -240,7 +237,6 @@ export async function steppedCharge(
   choice: {
     routeBandPence?: number;
     letUsPick?: LetUsPickCost;
-    flexible?: boolean;
     gift?: EconomicsGift | null;
     /** The payment in progress: its price is honoured as agreed, so the stepped price is judged as that, not as fresh. */
     commitment?: EconomicsCommitment | null;
@@ -252,18 +248,6 @@ export async function steppedCharge(
   const exact = { lines: [...lines], stepPence: 0 };
   const dropPence = priceStepDropPence(sumPence(lines.map((line) => line.grossPence)));
   if (dropPence === 0) return exact;
-  const saved = choice.flexible && choice.commitment?.terms?.letUsPick ? choice.commitment.lines : undefined;
-  const sameAsSaved = (candidate: readonly PricedLine[]) =>
-    saved?.length === candidate.length &&
-    saved.every(
-      (line, i) =>
-        line.category === candidate[i]!.category &&
-        line.kind === candidate[i]!.kind &&
-        line.grossPence === candidate[i]!.grossPence &&
-        line.vatRateBps === candidate[i]!.vatRateBps,
-    );
-  // A Let us pick payment in progress resumes from the charge it saved, whatever the switch now says.
-  if (sameAsSaved(lines)) return exact;
   const work = lines.slice(0, workCount);
   const labour = work.map((line) => (line.kind === 'labour' ? line.grossPence : 0));
   if (sumPence(labour) < dropPence) return exact;
@@ -272,7 +256,6 @@ export async function steppedCharge(
     ...work.map((line, i) => ({ ...line, grossPence: line.grossPence - off[i]! })),
     ...lines.slice(workCount),
   ];
-  if (sameAsSaved(stepped)) return { lines: stepped, stepPence: dropPence };
   try {
     for (const paymentOption of choice.commitment
       ? [choice.commitment.paymentOption]

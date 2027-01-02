@@ -99,7 +99,6 @@ import {
   quotePageInteractionDetail,
   QuoteRefusalReason,
   type QuoteBookingStep,
-  type PaymentOption,
   type QuotePageInteractionDetail,
   type QuotePageInteractionName,
   type QuoteChoicePrice,
@@ -2124,52 +2123,37 @@ async function startCheckout(
     );
     if (refusal) throw refusal;
   }
-  // A new Let us pick is sold only where both payment options pass, as the offer judged it; the chosen option is
-  // checked last, for its basis. A payment in progress resumes from its saved sale instead.
-  const retrying = Boolean(inProgress?.payUrl && inProgress.expiresAt > now);
-  const checking: PaymentOption[] =
-    choice.charged.letUsPick && !retrying
-      ? [
-          request.paymentOption === 'pay_in_full' ? 'deposit_then_balance' : 'pay_in_full',
-          request.paymentOption,
-        ]
-      : [request.paymentOption];
-  let checkedEconomics!: Awaited<ReturnType<typeof customerContribution>>;
-  for (const paymentOption of checking)
-    checkedEconomics = await customerContribution(
-      scope,
-      choice.version,
-      choice.accepted,
-      choice.charged.lines,
-      {
-        paymentOption,
-        commitment: retrying ? (inProgress ?? null) : null,
-        // The evening fee goes on to the handyman as a route band does, so the floor counts it as pay.
-        routeBandPence: choice.charged.routeBandPence + (choice.charged.eveningPence ?? 0),
-        letUsPick: choice.charged.letUsPick,
-        gift,
-        extraLines: optionEconomicsLines(
-          choice.options,
-          serviceOptionVatRateBps(
-            choice.version.lines.filter((line) => choice.accepted.includes(line.lineKey)),
-          ),
+  const checkedEconomics = await customerContribution(
+    scope,
+    choice.version,
+    choice.accepted,
+    choice.charged.lines,
+    {
+      paymentOption: request.paymentOption,
+      commitment: inProgress?.payUrl && inProgress.expiresAt > now ? inProgress : null,
+      // The evening fee goes on to the handyman as a route band does, so the floor counts it as pay.
+      routeBandPence: choice.charged.routeBandPence + (choice.charged.eveningPence ?? 0),
+      gift,
+      extraLines: optionEconomicsLines(
+        choice.options,
+        serviceOptionVatRateBps(
+          choice.version.lines.filter((line) => choice.accepted.includes(line.lineKey)),
         ),
-      },
-    );
+      ),
+    },
+  );
   if (inProgress?.payUrl && inProgress.expiresAt > now) {
     // A retry from an older page still carries its tick: kept as that page's version 1 unless a yes is already on file.
     if (olderPageRequest) {
       await recordEarlyStartRequest(scope, { jobId: standing.jobId, how: 'older_page', by }, now);
     }
-    // A retry of a Let us pick opened with the charge on never overwrites the receipt its sale wrote.
-    if (!inProgress.terms.letUsPick)
-      await recordCheckoutEconomics(scope, {
-        versionId: version.id,
-        jobId: standing.jobId,
-        checkoutId: inProgress.id,
-        basis: checkedEconomics.basis,
-        by,
-      });
+    await recordCheckoutEconomics(scope, {
+      versionId: version.id,
+      jobId: standing.jobId,
+      checkoutId: inProgress.id,
+      basis: checkedEconomics.basis,
+      by,
+    });
     return { standing, checkout: inProgress, holdExpiresAt: inProgress.expiresAt, by };
   }
 
@@ -2275,7 +2259,6 @@ async function startCheckout(
         terms: {
           ...checkedEconomics.terms,
           tier: choice.tier,
-          ...(choice.charged.letUsPick ? { letUsPick: true as const } : {}),
           price: {
             tier: choice.tier,
             discountPence: choice.charged.discountPence,
@@ -3795,7 +3778,6 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
           accepted,
           options: added.priced,
           routeBandPence: charged.routeBandPence + (charged.eveningPence ?? 0),
-          letUsPick: whole.letUsPick,
           gift,
           commitment,
         });

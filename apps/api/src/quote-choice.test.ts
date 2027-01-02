@@ -1205,10 +1205,8 @@ describe("Pick a Day's route bands", () => {
       return { fixture, version, keys: version.lines.map((line) => line.lineKey) };
     }
     const tiers = async (token: string) => (await page(token)).quote!.dateTiers!.map((tier) => tier.tier);
-    const instant = (token: string) =>
-      post(routes, path('bookInstant', token), { tier: 'relax', paymentOption: 'deposit_then_balance' });
 
-    it('offers no Let us pick on the default one-hour job at £75, on the page, the price, the booking and the desk', async () => {
+    it('offers no Let us pick on the default one-hour job at £75, on the page and the desk', async () => {
       await setCharge(true);
       const { fixture, version, keys } = await job();
       const shown = await tiers(fixture.token);
@@ -1220,11 +1218,6 @@ describe("Pick a Day's route bands", () => {
       await setCharge(true);
       expect(shown).toEqual(main.filter((tier) => tier !== 'relax'));
       expect(shown).toContain('pick_a_day');
-      expect(await (await post(routes, path('price', fixture.token), { tier: 'relax' })).json()).toEqual({
-        needsConfirmation: true,
-      });
-      const booked = await instant(fixture.token);
-      expect([booked.status, await booked.json()]).toEqual([409, { error: 'quote_changed' }]);
       // The desk words the offer from the same gate.
       expect(await withBusiness(t.db, business, (scope) => flexibleSaleAllowed(scope, version, keys))).toBe(
         false,
@@ -1237,10 +1230,10 @@ describe("Pick a Day's route bands", () => {
     });
 
     // Intent: HAO-1908 Part 4: a Let us pick is sold only where both payment options pass. A price that passes under
-    // one option only is refused at the offer and at a fresh booking, including when the customer picks the passing one.
-    it('refuses a Let us pick that passes under one payment option only, at the offer and at the booking', async () => {
+    // one option only is withdrawn at the offer.
+    it('refuses a Let us pick that passes under one payment option only, at the offer', async () => {
       await setCharge(true, 2_500);
-      const { fixture, version, keys } = await job();
+      const { version, keys } = await job();
       const fixedFee = (providerFixedPence: number) =>
         withBusiness(t.db, business, (scope) =>
           setCostAssumptions(
@@ -1275,11 +1268,6 @@ describe("Pick a Day's route bands", () => {
         expect(await withBusiness(t.db, business, (scope) => flexibleSaleAllowed(scope, version, keys))).toBe(
           false,
         );
-        const booked = await post(routes, path('bookInstant', fixture.token), {
-          tier: 'relax',
-          paymentOption: split!.deposit ? 'deposit_then_balance' : 'pay_in_full',
-        });
-        expect([booked.status, await booked.json()]).toEqual([409, { error: 'quote_changed' }]);
       } finally {
         await withBusiness(t.db, business, (scope) =>
           setCostAssumptions(scope, DEFAULT_COST_ASSUMPTIONS, TEST),
@@ -1288,7 +1276,7 @@ describe("Pick a Day's route bands", () => {
     });
 
     // Intent: the captain's call on HAO-2181: the tier display costs the gift in both of its checks, so the page offers
-    // Let us pick exactly where the booking's own judgement (gift included) would sell it.
+    // Let us pick exactly where the gift-inclusive judgement allows it.
     it('shows Let us pick where the gift-inclusive judgement sells it', async () => {
       const gift = { minutes: 60, listPricePence: 3_000, vatPence: 500, handymanPayBps: 10_000 };
       const { fixture, version, keys } = await job();
@@ -1512,42 +1500,6 @@ describe("Pick a Day's route bands", () => {
       await costs(500_000);
       const again = await checkoutOf(fixture.token, lone);
       expect(QuoteCheckoutStarted.parse(await again.json()).payUrl).toBe(started.payUrl);
-    });
-
-    // Intent: the captain's call on HAO-2181: a Let us pick payment in progress resumes from the charge it saved,
-    // whatever the switch now says; any other retry is judged as on main, stepping again under today's costs.
-    it('resumes an open flexible payment from its saved charge', async () => {
-      const { fixture, worked } = await offered();
-      const version = (await withBusiness(t.db, business, (scope) =>
-        loadQuoteVersion(scope, fixture.versionId),
-      ))!;
-      const keys = version.lines.map((line) => line.lineKey);
-      const retry = (flexible: boolean, flagged: boolean) =>
-        withBusiness(t.db, business, async (scope) => {
-          const charged = await chargeQuoteChoice(scope, version, {
-            accepted: keys,
-            tier: 'pick_a_day',
-            day: worked.day,
-          });
-          const commitment = {
-            quoteVersionId: version.id,
-            paymentOption: 'deposit_then_balance' as const,
-            welcomeGift: null,
-            lines: charged.lines,
-            terms: flagged ? { letUsPick: true as const } : {},
-          };
-          return steppedCharge(scope, version, keys, charged.lines, charged.workCount, {
-            routeBandPence: charged.routeBandPence,
-            commitment,
-            flexible,
-          });
-        });
-      expect((await retry(true, true)).stepPence, 'the saved unstepped charge is kept').toBe(0);
-      expect(
-        (await retry(true, false)).stepPence,
-        'a Relax opened with the charge off steps as on main',
-      ).toBeGreaterThan(0);
-      expect((await retry(false, true)).stepPence, 'another tier steps as on main').toBeGreaterThan(0);
     });
 
     // Intent: HAO-2056 Part 2 cut: the one shared decision tests both payment options, so a lifted date that only

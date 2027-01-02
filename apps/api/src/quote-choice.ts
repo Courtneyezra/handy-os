@@ -371,7 +371,6 @@ export async function stepWhole(
     {
       routeBandPence: work.routeBandPence,
       letUsPick,
-      flexible: work.flexible,
       ...context,
       extraLines: optionEconomicsLines(
         added.priced,
