@@ -75,6 +75,8 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
   'growth.drafting': flag('orchestration'),
   /** The most a month of Google Maps rank checks may cost at DataForSEO, in US dollars (2). */
   'growth.maps_rank_cap_usd': value('orchestration'),
+  /** The most a month of treg calls of every kind may cost, in US dollars: 5 by default, 0 to 50. */
+  'growth.treg_cap_usd': value('orchestration'),
   'quoting.website_tests': value('quoting'),
   'quoting.customer_price': value('quoting'),
   'quoting.reviews': value('quoting'),
@@ -432,6 +434,13 @@ export const FOUNDER_SETTINGS: readonly FounderSettingEntry[] = [
     signer: 'founder',
   },
   {
+    id: 'growth_treg_cap',
+    group: 'policies',
+    label: 'Monthly cap on calls through the treg caller',
+    keys: ['growth.treg_cap_usd'],
+    signer: 'founder',
+  },
+  {
     id: 'review_link',
     group: 'policies',
     label: 'Review link',
@@ -447,6 +456,7 @@ export const FOUNDER_SETTINGS: readonly FounderSettingEntry[] = [
  */
 export const FOUNDER_SETTING_CAPABILITY: Readonly<Record<string, Capability>> = {
   growth_drafts: 'growth.approve',
+  growth_treg_cap: 'growth.approve',
 };
 
 /**

@@ -143,6 +143,7 @@ import { RETURNED_PAPER_OUTCOMES } from './team-paper';
 import { SEARCH_CONSOLE_STATES } from './search-console';
 import { MAPS_RANK_STATES } from './maps-rank';
 import { PAGE_INDEXING_HOSTS } from './page-indexing';
+import { TREG_OUTCOMES, TREG_REFUSALS } from './treg';
 import type { Actor } from './actors';
 
 /**
@@ -228,6 +229,7 @@ export const DOMAIN_TABLES = [
   'maps_rank_points',
   'page_indexing_reads',
   'page_indexing_weeks',
+  'treg_calls',
   'state_config',
   'masked_sessions',
   'material_imports',
@@ -1587,6 +1589,22 @@ export const EVENT_REGISTRY = {
     subject: 'page_indexing_weeks',
     version: 1,
     payload: z.strictObject({}),
+  },
+  /** A send to treg was reserved at its ceiling, answered, held unread, not sent for the monthly cap, refused, or failed; the charge is the figure counted for the month, in millionths of a dollar. */
+  'treg.call': {
+    subject: 'treg_calls',
+    version: 1,
+    payload: z.strictObject({
+      tool: z.string().min(1).max(120),
+      outcome: z.enum(TREG_OUTCOMES),
+      chargeMicro: z.number().int().min(0),
+    }),
+  },
+  /** The panel showed the founder that treg calls stopped (the cap, a refusal, or a call whose answer was lost). */
+  'treg.stop_shown': {
+    subject: 'treg_calls',
+    version: 1,
+    payload: z.strictObject({ refusal: z.enum(TREG_REFUSALS).nullable() }),
   },
   /** The founder was shown that Google refused the Search Console key. */
   'search_console.refusal_shown': {

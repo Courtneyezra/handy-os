@@ -12,6 +12,7 @@ import {
   offerGiftRevision,
   type GrowthDraftsView,
   type PageRecordsView,
+  type TregStop,
 } from '@handy-os/contracts';
 import { emptyFounderView, job, meAs, sheet } from '../test/fixtures';
 import { answer, refusal, renderApp } from '../test/harness';
@@ -22,6 +23,7 @@ const waiting: GrowthDraftsView = {
   max: 3,
   searchConsoleRefused: null,
   mapsRankCapped: null,
+  tregStops: [],
   mapsRank: null,
   pageIndexing: null,
   jobs: [{ jobId: job(1).jobId, title: 'Hang a door' }],
@@ -191,6 +193,53 @@ describe('Waiting for your yes', () => {
     );
   });
 
+  // HAO-2130: the panel says, in words a founder can act on, why treg stopped, and whether part of the week had been sent.
+  const STOP_ID = '5d1f5c52-3a55-4c6f-9a0e-2a9f5b7c0c11';
+  const told = (
+    ...stops: {
+      reason: 'cap' | 'refused' | 'uncertain';
+      refusal: TregStop['refusal'];
+      partial?: boolean;
+      at?: string;
+    }[]
+  ) =>
+    renderApp({
+      answers: {
+        ...answer('me', meAs('owner', 'Test Owner')),
+        ...answer('founderView', emptyFounderView()),
+        ...answer('growthDrafts', {
+          ...waiting,
+          waiting: [],
+          tregStops: stops.map((stop, i) => ({
+            at: '2027-01-11T06:00:00.000Z',
+            partial: false,
+            ids: [STOP_ID.replace(/.$/, String(i))],
+            ...stop,
+          })),
+        }),
+        ...answer('growthTregStopsShown', { shown: stops.length }),
+      },
+    });
+  it.each([
+    [
+      { reason: 'cap', refusal: null },
+      /On 11 January 2027 the monthly cap on calls through the treg caller stopped the agent, so nothing was sent to treg that week/,
+    ],
+    [
+      { reason: 'cap', refusal: null, partial: true },
+      /stopped the agent, part-way through that week’s reads, so some were sent/,
+    ],
+    [{ reason: 'refused', refusal: 'insufficient_balance' }, /add funds to the treg account/],
+    [
+      { reason: 'refused', refusal: 'member_spend_cap_reached', partial: true },
+      /daily spend limit on treg was reached, part-way through that week’s reads/,
+    ],
+  ] as const)('tells the founder why treg stopped (%j)', async (stop, words) => {
+    told(stop);
+    const panel = await screen.findByRole('region', { name: 'Waiting for your yes' });
+    expect(await within(panel).findByRole('alert')).toHaveTextContent(words);
+  });
+
   it('says how many listed pages Google has and names each page that left or gained a reason, as the site’s fault or Google’s', async () => {
     renderApp({
       answers: {
@@ -236,6 +285,48 @@ describe('Waiting for your yes', () => {
     const panel = await screen.findByRole('region', { name: 'Waiting for your yes' });
     expect(await within(panel).findByText('No page or offer is waiting for you.')).toBeInTheDocument();
     expect(within(panel).queryByRole('status', { name: 'Google listing' })).not.toBeInTheDocument();
+  });
+
+  it('words a call treg never answered as unknown money that is counted at its most and not sent again', async () => {
+    told({ reason: 'uncertain', refusal: null, partial: true });
+    const panel = await screen.findByRole('region', { name: 'Waiting for your yes' });
+    expect(await within(panel).findByRole('alert')).toHaveTextContent(
+      /got no answer, part-way through that week’s reads.*could not tell whether it was billed.*was not sent again by itself/,
+    );
+  });
+
+  it('dates each stop and never words an old one as happening now', async () => {
+    told(
+      { reason: 'cap', refusal: null, at: '2026-11-02T06:00:00.000Z' },
+      { reason: 'uncertain', refusal: null, at: '2026-12-21T06:00:00.000Z' },
+    );
+    const panel = await screen.findByRole('region', { name: 'Waiting for your yes' });
+    const alerts = await within(panel).findAllByRole('alert');
+    expect(alerts[0]).toHaveTextContent(/^On 2 November 2026 the monthly cap/);
+    expect(alerts[1]).toHaveTextContent(/^On 21 December 2026 a call to treg got no answer/);
+    for (const alert of alerts) expect(alert.textContent).not.toMatch(/this week|this month|will not/);
+  });
+
+  it('tells the server a stop was shown only once it is drawn, and sends each stop’s records once', async () => {
+    const { calls } = told(
+      { reason: 'cap', refusal: null },
+      { reason: 'refused', refusal: 'funds_required' },
+    );
+    const panel = await screen.findByRole('region', { name: 'Waiting for your yes' });
+    await within(panel).findAllByRole('alert');
+    await vi.waitFor(() => expect(calls.filter((c) => c.path.endsWith('/treg-stops/shown'))).toHaveLength(1));
+    expect(calls.find((c) => c.path.endsWith('/treg-stops/shown'))?.body).toEqual({
+      ids: [STOP_ID.replace(/.$/, '0'), STOP_ID.replace(/.$/, '1')],
+    });
+  });
+
+  it('tells each distinct stop, a cap and a refusal together, one line apiece', async () => {
+    told({ reason: 'cap', refusal: null }, { reason: 'refused', refusal: 'funds_required' });
+    const panel = await screen.findByRole('region', { name: 'Waiting for your yes' });
+    const alerts = await within(panel).findAllByRole('alert');
+    expect(alerts).toHaveLength(2);
+    expect(alerts[0]).toHaveTextContent(/monthly cap on calls through the treg caller/);
+    expect(alerts[1]).toHaveTextContent(/add funds to the treg account/);
   });
 
   it('approves, changes then approves, and rejects only with a reason', async () => {

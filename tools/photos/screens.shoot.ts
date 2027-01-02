@@ -97,12 +97,14 @@ async function shoot(browser: Browser, info: TestInfo, shot: Shot, fixture: Fixt
     await settle(page, pending);
     for (const words of BROKEN)
       if (await page.getByText(words).count()) throw new Error(`${shot.name}: the screen says "${words}"`);
-    for (const name of shot.press ?? [])
+    for (const [index, name] of (shot.press ?? []).entries()) {
+      if (shot.fill?.afterPress === index) await page.getByLabel(shot.fill.label).fill(shot.fill.text);
       await page
         .getByRole('button', { name, exact: true })
         .or(page.getByRole('menuitem', { name, exact: true }))
         .first()
         .click();
+    }
     if (shot.expect) await page.getByText(shot.expect).first().waitFor({ state: 'visible' });
     for (const words of shot.open ?? []) await page.locator('summary', { hasText: words }).first().click();
     // A press or a fold can ask for more (Oversee's Team record reads its own route once opened); the page

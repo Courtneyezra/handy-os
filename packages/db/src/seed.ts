@@ -2283,6 +2283,25 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       createdAt: growthDraftAt,
     });
     await record('page_indexing.kept', indexedWeekId, { listed: 1, inGoogle: 1 });
+    const tregCallId = randomUUID();
+    await tx.insert(s.tregCalls).values({
+      id: tregCallId,
+      businessId,
+      job: 'growth.maps_rank',
+      runOn: '2026-10-05',
+      tool: 'dataforseo.serp.google.maps',
+      idempotencyKey: 'growth.maps_rank:2026-10-05:task_post:0',
+      outcome: 'ok',
+      status: 200,
+      chargeMicro: 90_000,
+      callId: 'call-seed-0001',
+      createdAt: growthDraftAt,
+    });
+    await record('treg.call', tregCallId, {
+      tool: 'dataforseo.serp.google.maps',
+      outcome: 'ok',
+      chargeMicro: 90_000,
+    });
     const offerHoldId = randomUUID();
     const pickOfferedAt = new Date('2026-10-03T10:00:00Z');
     await tx.insert(s.bookings).values({

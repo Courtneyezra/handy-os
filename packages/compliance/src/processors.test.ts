@@ -25,7 +25,13 @@ describe('the processor register', () => {
   it('lists treg (for DataForSEO) as taking search words and map points and no personal data', () => {
     const entry = PROCESSORS.find((p) => p.id === 'treg');
     expect(entry?.name).toBe('treg (for DataForSEO)');
-    expect(entry?.location).toMatch(/United States.*logs every call/);
+    // HAO-2130: the entry names who runs treg, where it processes, what it logs and that it is early access.
+    expect(entry?.location).toMatch(/Superdesign Dev Pty Ltd \(Australia\)/);
+    expect(entry?.location).toMatch(/processes in the United States/);
+    expect(entry?.location).toMatch(/call log of our token, the tool, method, path, status and time/);
+    expect(entry?.location).toMatch(/as long as our team exists/);
+    expect(entry?.location).toMatch(/early access/);
+    expect(entry?.noTraining).toBe(true);
     expect(entry?.data).toHaveLength(1);
     expect(entry?.data[0]).toMatch(/^none/);
     expect(page).toContain('| treg (for DataForSEO)');

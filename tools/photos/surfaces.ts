@@ -51,6 +51,8 @@ export interface Shot {
   pictures?: Record<string, string>;
   /** Buttons pressed, by name and in order, before the picture is taken. */
   press?: string[];
+  /** Text typed into the field with this label just before the press at index `afterPress`. */
+  fill?: { afterPress: number; label: string; text: string };
   /** Words that must be on the screen before the picture, so it is not taken of the wrong state. */
   expect?: string;
   /** Folds opened, by the words on them and in order, before the picture is taken. */
@@ -621,6 +623,26 @@ const GROWTH_INDEXING_DRAFTS = GrowthDraftsView.parse({
     ],
   },
 });
+/** An invented stop of treg's calls (no treg call is made anywhere in this command): a cap stop, and a lost answer part-way through a week. */
+const GROWTH_TREG_STOPS_DRAFTS = GrowthDraftsView.parse({
+  ...GROWTH_PAGE_DRAFTS,
+  tregStops: [
+    {
+      at: '2026-11-02T06:00:00.000Z',
+      reason: 'cap',
+      refusal: null,
+      partial: false,
+      ids: ['5d1f5c52-3a55-4c6f-9a0e-2a9f5b7c0c10'],
+    },
+    {
+      at: '2026-12-21T06:00:00.000Z',
+      reason: 'uncertain',
+      refusal: null,
+      partial: true,
+      ids: ['5d1f5c52-3a55-4c6f-9a0e-2a9f5b7c0c11'],
+    },
+  ],
+});
 const GROWTH_DRAFT_SHOT: Partial<Shot> = {
   person: 'owner',
   path: () => '/founder',
@@ -921,6 +943,20 @@ export const SURFACES: Record<string, Shot[]> = {
       press: ['Show review link', 'Change review link'],
       tall: true,
     },
+    {
+      name: 'settings-treg-cap',
+      person: 'owner',
+      path: () => '/founder/settings',
+      press: [
+        'Show monthly cap on calls through the treg caller',
+        'Change monthly cap on calls through the treg caller',
+        'Preview the change',
+      ],
+      // A different amount, so the preview shows a before and an after; nothing is saved.
+      fill: { afterPress: 2, label: 'Most a month of calls through the treg caller', text: '12.50' },
+      expect: 'past $12.5',
+      tall: true,
+    },
     ...as('owner', FOUNDER_OTHER),
     {
       name: 'metrics-allocation',
@@ -940,6 +976,16 @@ export const SURFACES: Record<string, Shot[]> = {
       name: 'growth-drafts-indexing',
       answers: { ...GROWTH_DRAFT_SHOT.answers, [API_ROUTES.growthDrafts.path]: GROWTH_INDEXING_DRAFTS },
       open: ['2 pages to look at'],
+    } as Shot,
+    {
+      ...GROWTH_DRAFT_SHOT,
+      name: 'growth-drafts-treg-stops',
+      answers: {
+        ...GROWTH_DRAFT_SHOT.answers,
+        [API_ROUTES.growthDrafts.path]: GROWTH_TREG_STOPS_DRAFTS,
+        [API_ROUTES.growthTregStopsShown.path]: { shown: 2 },
+      },
+      expect: 'got no answer',
     } as Shot,
     {
       ...GROWTH_DRAFT_SHOT,
