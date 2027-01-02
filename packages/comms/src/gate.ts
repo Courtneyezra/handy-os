@@ -73,6 +73,7 @@ import {
   EXTRA_WORK_ASK_TEMPLATE,
   VISIT_RUNNING_LATE_TEMPLATE,
   QUOTE_READY_TEMPLATE,
+  QUOTE_REMINDER_TEMPLATE,
   LANDLORD_PRICE_TEMPLATE,
   VIDEO_REQUEST_JOB_TEMPLATE,
   POST_CALL_QUOTE_TEMPLATE,
@@ -120,6 +121,7 @@ import {
   optOutBarring,
   hasMarketingConsent,
   marketingNeedsConsent,
+  reminderOfferedOnForm,
   reminderOptOutOffered,
   type PartyIdentifier,
   repairLandlordStands,
@@ -265,8 +267,9 @@ interface MessageContent {
   /**
    * A quote reminder that needs the offer first (the second follow-up, the day-3 reminder), about the
    * quote version named: it goes only by the channel it is asked for, never by a text or an email in
-   * WhatsApp's place, and only to an address an offer was delivered to there before that quote went;
-   * elsewhere it is refused `reminder_not_offered`.
+   * WhatsApp's place, and only to an address an offer was delivered to there before that quote went,
+   * or, for the day-3 reminder's template on `jobId`, an address the web form's unticked box offered
+   * the refusal to (`reminderOfferedOnForm`); elsewhere it is refused `reminder_not_offered`.
    */
   quoteReminder?: QuoteReminder;
   mediaReplyRequired?: boolean;
@@ -996,11 +999,24 @@ async function decide(
       message.toPartyId,
       { channel: requested, identifierId: target.identifierId },
       message.quoteReminder.quoteVersionId,
-    ))
+    )) &&
+    // The day-3 reminder's approved template carries its own way to stop, so the unticked box of the
+    // web form that made this customer and address is the offer for it (HAO-1997). The second
+    // follow-up's words carry none, so only a delivered offer line releases it (HAO-2180).
+    !(
+      message.template?.id === QUOTE_REMINDER_TEMPLATE &&
+      message.jobId &&
+      (await reminderOfferedOnForm(
+        scope,
+        message.toPartyId,
+        { identifierId: target.identifierId },
+        message.jobId,
+      ))
+    )
   )
     return refuse(
       'reminder_not_offered',
-      'a quote reminder goes only to an address the offer to refuse reminders was delivered to',
+      'a quote reminder goes only to an address the offer to refuse reminders reached',
       { channel: requested, purpose },
     );
 

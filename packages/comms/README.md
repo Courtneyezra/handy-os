@@ -129,9 +129,13 @@ same lock on the party.
 
 A quote reminder (`quoteReminder: { quoteVersionId }`: the second follow-up and the day-3 reminder) is
 refused `reminder_not_offered` unless an offer was reported delivered to the channel and address it
-goes to before that quote first went (`reminderOptOutOffered`, @handy-os/identity). It goes by the
-channel it is asked for only: never a text or an email in WhatsApp's place, at once or after a later
-failed receipt. Proved by `src/reminder-offer.test.ts` and the worker's `reminder-offer.test.ts`.
+goes to before that quote first went (`reminderOptOutOffered`, @handy-os/identity). The day-3
+reminder's approved template carries its own way to stop, so for it, on its `jobId`, the unticked box
+of the web form that made the customer and that address is the offer too (`reminderOfferedOnForm`,
+HAO-1997); the second follow-up's words carry none, so only a delivered line releases it (HAO-2180).
+It goes by the channel it is asked for only: never a text or an email in WhatsApp's place, at once or
+after a later failed receipt. Proved by `src/reminder-offer.test.ts`, the worker's
+`reminder-offer.test.ts`, and for the form the worker's `quote-follow-up.test.ts`.
 
 ## A message intake could not take in (`src/inbound-receipts.ts`)
 
