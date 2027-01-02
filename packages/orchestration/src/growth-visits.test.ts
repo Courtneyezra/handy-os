@@ -53,7 +53,7 @@ const TOUCH = {
 async function job(
   business: SeededBusinesses['first'],
   at: Date,
-  touch: Partial<typeof TOUCH>,
+  touch: { [K in keyof typeof TOUCH]?: string },
   paidAt?: Date,
 ) {
   const jobId = randomUUID();
