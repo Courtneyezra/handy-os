@@ -14,7 +14,7 @@ import {
   UNSURE_STOP_QUESTION,
   type Actor,
 } from '@handy-os/contracts';
-import { withBusiness, writeSetting, type Database } from '@handy-os/db';
+import { schema, withBusiness, writeSetting, type BusinessScope, type Database } from '@handy-os/db';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -138,18 +138,60 @@ function turnOf(result: SendResult): string {
   return result.turnId;
 }
 
+/**
+ * The database, with `change` made in the same transaction just after the gate's first read of an
+ * address record through it: what a change committed then looks like to the rest of that transaction.
+ */
+function changedAfterFirstAddressRead(change: (scope: BusinessScope) => Promise<unknown>): Database {
+  let armed = true;
+  const hooked = <T extends object>(tx: T): T =>
+    new Proxy(tx, {
+      get(target, key) {
+        const value = Reflect.get(target, key, target) as unknown;
+        if (typeof value !== 'function') return value;
+        if (key !== 'select') return value.bind(target);
+        return (...fields: unknown[]) => {
+          const builder = value.apply(target, fields);
+          const from = builder.from.bind(builder);
+          builder.from = (table: unknown) => {
+            const query = from(table);
+            if (armed && table === schema.partyIdentifiers) {
+              armed = false;
+              const then = query.then.bind(query);
+              query.then = (ok: (rows: unknown) => unknown, ko: (error: unknown) => unknown) =>
+                then(async (rows: unknown) => {
+                  await change({ businessId: seeded.first.businessId, tx: target as never });
+                  return rows;
+                }).then(ok, ko);
+            }
+            return query;
+          };
+          return builder;
+        };
+      },
+    });
+  return new Proxy(t.db, {
+    get(database, key) {
+      if (key !== 'transaction') return Reflect.get(database, key, database);
+      return (work: (tx: unknown) => Promise<unknown>) =>
+        database.transaction((tx) => work(hooked(tx)) as Promise<never>);
+    },
+  });
+}
+
 /** Every provider message of the turn reported with this status (a failure with this provider code). */
 async function report(
   turnId: string,
   status: 'delivered' | 'failed',
   only?: (index: number) => boolean,
   code: number | null = null,
+  db: Database = t.db,
 ) {
   const parts = [...providers.messaging.sent, ...providers.email.sent].filter((m) => m.turnId === turnId);
   for (const [index, part] of parts.entries())
     if (!only || only(index))
       await deliveryReported(
-        t.db,
+        db,
         seeded.first,
         { deliveryId: part.id, status, ...(status === 'failed' ? { code } : {}) },
         { providers, now: () => NOW },
@@ -329,7 +371,11 @@ describe('the offer to refuse quote reminders (HAO-2015)', () => {
       withBusiness(t.db, seeded.first, (scope) =>
         writeSetting(scope, { key: 'quoting.second_follow_up.enabled', value, by: TEST, at: NOW }),
       );
-    const reminderFailsLater = async (textOffered: boolean, switchedOffMeanwhile = false) => {
+    const reminderFailsLater = async (
+      textOffered: boolean,
+      meanwhile?: 'switched off' | 'number changed while planned',
+    ) => {
+      const switchedOffMeanwhile = meanwhile === 'switched off';
       const customer = await writesIn('whatsapp', mobile());
       await writesIn('sms', customer.phone, 'Hello by text');
       await report(turnOf(await send(await deskReply(customer.partyId))), 'delivered');
@@ -351,9 +397,26 @@ describe('the offer to refuse quote reminders (HAO-2015)', () => {
       expect(reminder).toMatchObject({ outcome: 'sent', channel: 'whatsapp' });
       if (switchedOffMeanwhile) await secondFollowUp(false);
       const texts = sentTo(customer.phone).filter((m) => m.channel === 'sms').length;
+      // Staff change the number just after the gate reads it to plan the text, before it judges the rest.
+      const changed = mobile();
+      const db =
+        meanwhile === 'number changed while planned'
+          ? changedAfterFirstAddressRead((scope) =>
+              replaceIdentifier(scope, {
+                partyId: customer.partyId,
+                address: { kind: 'phone_e164', value: changed },
+                source: 'staff',
+                by: TEST,
+              }),
+            )
+          : t.db;
       // WhatsApp's callback says the number is not on WhatsApp: the gate plans the text itself.
-      await report(turnOf(reminder), 'failed', undefined, 63003);
-      return { texts: sentTo(customer.phone).filter((m) => m.channel === 'sms').length - texts, reminder };
+      await report(turnOf(reminder), 'failed', undefined, 63003, db);
+      return {
+        texts: sentTo(customer.phone).filter((m) => m.channel === 'sms').length - texts,
+        reminder,
+        changedTexts: sentTo(changed).length,
+      };
     };
     const whatsappOnly = await reminderFailsLater(false);
     expect(whatsappOnly.texts).toBe(0);
@@ -363,7 +426,12 @@ describe('the offer to refuse quote reminders (HAO-2015)', () => {
     });
     expect((await reminderFailsLater(true)).texts).toBe(1);
     // The second follow-up the business switched off after it went by WhatsApp goes on by no text.
-    expect((await reminderFailsLater(true, true)).texts).toBe(0);
+    expect((await reminderFailsLater(true, 'switched off')).texts).toBe(0);
+    // A number changed while the text was planned gets nothing, nor does the number the plan read.
+    expect(await reminderFailsLater(true, 'number changed while planned')).toMatchObject({
+      texts: 0,
+      changedTexts: 0,
+    });
   });
 
   it('counts the offer by its own bubble: another bubble failing neither repeats it nor keeps a reminder back', async () => {
@@ -407,6 +475,47 @@ describe('the offer to refuse quote reminders (HAO-2015)', () => {
     });
     expect(await send(quoted)).toMatchObject({ outcome: 'sent' });
     expect(await offered(customer.partyId, 'whatsapp', customer.identifierId, quote)).toBe(true);
+  });
+
+  it('holds an offer whose own bubble is on its way when the rest of its reply goes by email, and takes its late word', async () => {
+    const fallsBackFirst = async (late: 'delivered' | 'failed') => {
+      const customer = await writesIn('whatsapp', mobile());
+      await withBusiness(t.db, seeded.first, (scope) =>
+        addIdentifier(scope, {
+          partyId: customer.partyId,
+          address: { kind: 'email', value: `ash.${serial++}@example.invalid` },
+          source: 'staff',
+          by: TEST,
+        }),
+      );
+      const first = turnOf(
+        await send(await deskReply(customer.partyId, { body: 'Got that.\n---\nWhat is the postcode?' })),
+      );
+      await report(first, 'failed', (index) => index === 0, 63003);
+      expect(await turnRow(first)).toMatchObject({ channel: 'email' });
+      // They write on WhatsApp again, so the next reply goes there: the offer on its way is not repeated.
+      await writesIn('whatsapp', customer.phone, 'Back on WhatsApp now');
+      const again = await send(await deskReply(customer.partyId, { body: 'No problem.' }));
+      expect(again).toMatchObject({ outcome: 'sent', channel: 'whatsapp' });
+      expect(again).not.toHaveProperty('offer');
+      await report(first, late, (index) => index === 2);
+      return customer;
+    };
+    const arrived = await fallsBackFirst('delivered');
+    const quote = randomUUID();
+    const quoted = await deskReply(arrived.partyId, {
+      body: 'Your quote: https://handy.invalid/q/abc',
+      quoteVersionId: quote,
+    });
+    expect(await send(quoted)).toMatchObject({ outcome: 'sent' });
+    expect(await offered(arrived.partyId, 'whatsapp', arrived.identifierId, quote)).toBe(true);
+
+    const lost = await fallsBackFirst('failed');
+    expect(await send(await deskReply(lost.partyId, { body: 'Thanks, noted.' }))).toMatchObject({
+      outcome: 'sent',
+      channel: 'whatsapp',
+      offer: OFFER,
+    });
   });
 
   it('neither repeats nor counts an offer whose hand-off got no answer', async () => {

@@ -113,6 +113,7 @@ import {
 } from '@handy-os/db';
 import {
   addressesOfParty,
+  addressAt,
   addressRevision,
   can,
   isUkNonMobile,
@@ -148,7 +149,7 @@ import {
   type SenderKey,
 } from './sender-registry';
 
-const { assignments, events, jobs, parties, partyIdentifiers, settings, turns } = schema;
+const { assignments, events, jobs, parties, settings, turns } = schema;
 
 /**
  * Twilio's codes for "this recipient cannot be reached on WhatsApp": 63003 (no such WhatsApp
@@ -2685,19 +2686,21 @@ async function recordedSend(scope: BusinessScope, turnId: string): Promise<Recor
 }
 
 /**
- * A delivered receipt for the part of a reply that carried the offer: its last WhatsApp bubble, or
- * the one text or email, on the channel the offer was claimed for. It goes on the record once and
- * stays (`reminder.offer_delivered`): what arrived keeps counting, and keeps the offer from going
- * again there, whatever befalls the rest of the reply, another bubble failing or its words going on
- * by text or email, which takes the line off the turn's own words.
+ * A receipt for the part of a reply that carried the offer: its last WhatsApp bubble, or the one text
+ * or email, on the channel the offer was claimed for. A delivery goes on the record once and stays
+ * (`reminder.offer_delivered`): what arrived keeps counting, and keeps the offer from going again there,
+ * whatever befalls the rest of the reply. A failure is recorded the same way (`reminder.offer_failed`)
+ * when it comes after the rest of the reply moved to another channel, whose receipts the turn follows
+ * instead. False when the receipt is not the offer's.
  */
-async function offerArrived(
+async function offerReported(
   scope: BusinessScope,
   turnId: string,
   receipts: Receipt[],
   channel: MessageChannel,
   deliveryId: string,
-): Promise<void> {
+  status: 'delivered' | 'failed',
+): Promise<boolean> {
   const [claim] = await scope.tx
     .select({ payload: events.payload, partyId: events.partyId })
     .from(events)
@@ -2709,21 +2712,22 @@ async function offerArrived(
       ),
     );
   const offered = claim?.payload as EventPayload<'reminder.offered'> | undefined;
-  if (!offered || offered.channel !== channel) return;
+  if (!offered || offered.channel !== channel) return false;
   const bubbles = receipts.filter((r) => r.channel === channel && r.bubble !== undefined);
   const last = bubbles.reduce<Receipt | undefined>(
     (latest, r) => (latest === undefined || r.bubble! > latest.bubble! ? r : latest),
     undefined,
   );
-  if (last && last.deliveryId !== deliveryId) return;
-  const idempotencyKey = `reminder.offer_delivered:${turnId}:${deliveryId}`;
+  if (last && last.deliveryId !== deliveryId) return false;
+  const type = status === 'delivered' ? 'reminder.offer_delivered' : 'reminder.offer_failed';
+  const idempotencyKey = `${type}:${turnId}:${deliveryId}`;
   const [already] = await scope.tx
     .select({ id: events.id })
     .from(events)
     .where(and(eq(events.businessId, scope.businessId), eq(events.idempotencyKey, idempotencyKey)));
-  if (already) return;
+  if (already) return true;
   await appendEvent(scope, {
-    type: 'reminder.offer_delivered',
+    type,
     actor: systemGate,
     subjectId: turnId,
     payload: { identifierId: offered.identifierId, channel, revision: offered.revision, deliveryId },
@@ -2731,6 +2735,7 @@ async function offerArrived(
     ...(claim!.partyId ? { partyId: claim!.partyId } : {}),
     channel,
   });
+  return true;
 }
 
 async function noteReport(
@@ -2794,7 +2799,7 @@ async function noteReport(
       channel,
       occurredAt: now,
     });
-    await offerArrived(scope, turn.id, receipts, channel, report.deliveryId);
+    await offerReported(scope, turn.id, receipts, channel, report.deliveryId, 'delivered');
     await noticeReachedHandyman(scope, turn, systemGate, now);
     return { outcome: 'unchanged', turnId: turn.id };
   }
@@ -2811,6 +2816,15 @@ async function noteReport(
     return { outcome: 'unchanged', turnId: turn.id };
   if (!multipart && receipts.some((r) => r.channel === channel && r.deliveryId !== report.deliveryId))
     return { outcome: 'unknown' };
+  // The offer's own bubble answers after the rest of the reply moved on: its word still decides
+  // whether the offer counts or may go again there, and changes nothing else on the turn.
+  if (
+    prior &&
+    channel !== turn.channel &&
+    report.status !== 'accepted' &&
+    (await offerReported(scope, turn.id, receipts, channel, report.deliveryId, report.status))
+  )
+    return { outcome: 'unchanged', turnId: turn.id };
   if (
     channel !== turn.channel &&
     !(
@@ -2871,7 +2885,7 @@ async function noteReport(
       })
       .where(mine);
     if (report.status === 'delivered')
-      await offerArrived(scope, turn.id, deliveryReceipts, channel, report.deliveryId);
+      await offerReported(scope, turn.id, deliveryReceipts, channel, report.deliveryId, 'delivered');
     if (
       report.status === 'delivered' &&
       (!multipart || deliveryReceipts.every((r) => r.status === 'delivered'))
@@ -3131,12 +3145,9 @@ async function fallbackPlan(
   if (!entry || (!entry.smsWhenWhatsAppFails && !isLandlordNotice(words) && !fallsBackToSms(whatsappFailure)))
     return null;
   if (!turn.partyIdentifierId || !turn.approver || !words.trim()) return null;
-  const [to] = await scope.tx
-    .select({ partyId: partyIdentifiers.partyId, value: partyIdentifiers.value })
-    .from(partyIdentifiers)
-    .where(
-      and(eq(partyIdentifiers.businessId, scope.businessId), eq(partyIdentifiers.id, turn.partyIdentifierId)),
-    );
+  // The number, its revision and what is judged at it come from one read: the hand-off then sends to
+  // that number only while the record is still at that revision (`contactMayDeliver`).
+  const to = await addressAt(scope, turn.partyIdentifierId);
   const masked =
     sender === 'contractor.message' && turn.jobId
       ? ((await maskedSessionForJob(scope, turn.jobId, now))?.poolNumber ?? null)
@@ -3163,7 +3174,7 @@ async function fallbackPlan(
       (await reminderOptOutOffered(
         scope,
         to.partyId,
-        { channel: 'sms', identifierId: turn.partyIdentifierId },
+        { channel: 'sms', identifierId: turn.partyIdentifierId, revision: to.revision },
         recorded.quoteReminder.quoteVersionId,
       )));
   const standIn =
@@ -3175,16 +3186,18 @@ async function fallbackPlan(
           (await conversationOf(scope, to.partyId))?.emailThread ?? null,
         )
       : null;
+  const mailbox = standIn && (await addressAt(scope, standIn.identifierId));
   const letter =
     standIn &&
+    mailbox &&
     (!recorded.quoteReminder ||
       (await reminderOptOutOffered(
         scope,
         to.partyId,
-        { channel: 'email', identifierId: standIn.identifierId },
+        { channel: 'email', identifierId: standIn.identifierId, revision: mailbox.revision },
         recorded.quoteReminder.quoteVersionId,
       )))
-      ? standIn
+      ? { ...standIn, to: mailbox.value }
       : null;
   if (!text && !letter) return null;
   // The purpose the turn left with, from its own record: an opt-out since then still bars either.
@@ -3217,10 +3230,9 @@ async function fallbackPlan(
     ...(letter ? { emailInstead: letter } : {}),
     ...(recorded.quoteReminder
       ? {
-          addressOf: {
-            identifierId: text ? turn.partyIdentifierId : letter!.identifierId,
-            revision: await addressRevision(scope, text ? turn.partyIdentifierId : letter!.identifierId),
-          },
+          addressOf: text
+            ? { identifierId: turn.partyIdentifierId, revision: to.revision }
+            : { identifierId: letter!.identifierId, revision: mailbox!.revision },
         }
       : {}),
     template: null,

@@ -1339,6 +1339,21 @@ export const EVENT_REGISTRY = {
       deliveryId: z.string().min(1),
     }),
   },
+  /**
+   * The offer's own part on this turn, its last WhatsApp bubble, was reported failed after the rest of
+   * the reply had moved to another channel, where the turn's own receipts no longer follow it. Only
+   * now may the offer go again at that address.
+   */
+  'reminder.offer_failed': {
+    subject: 'turns',
+    version: 1,
+    payload: z.strictObject({
+      identifierId: id,
+      channel: z.enum(['whatsapp', 'sms', 'email']),
+      revision: z.number().int().nonnegative(),
+      deliveryId: z.string().min(1),
+    }),
+  },
   'document.recorded': {
     subject: 'documents',
     version: 1,

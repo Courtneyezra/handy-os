@@ -110,15 +110,19 @@ someone with a marketing or all-contact stop. Under the contact's lock the gate 
 stands at that address and claims its once-only key on the event record (`reminder.offered`) before
 the turn is written, so a reply and a receipt for photos never both carry it. On WhatsApp the offer is
 judged by its own bubble's receipt: another bubble failing neither repeats it nor counts against it,
-and a bubble whose hand-off got no answer is neither counted nor sent again. An offer reported
-delivered is recorded once as `reminder.offer_delivered`, an event never taken back, so a later
-failure of another bubble or the reply going on by email leaves it counted. An offer that failed, or
-whose words went by another channel or address instead (a text or an email in WhatsApp's place, even
-where that message's receipt came before the send settled), is taken off the turn and goes again on
-the next reply; so does one to an address that has since changed (`party.identifier_changed`). A send
-that carries the offer, and a quote reminder, checks at hand-off that the address is still at the
-revision it was decided for (`addressRevision`, @handy-os/identity), so a change and a change back
-refuses it too, and a change of address takes the same lock on the party.
+and a bubble whose hand-off got no answer is neither counted nor sent again. An offer claimed at an
+address stands, and no other goes there, until its own part has a definitive failure: its bubble
+reported failed, or never handed over because the words went by text or email in WhatsApp's place
+first (even where that message's receipt came before the send settled). The rest of the reply moving
+to another channel frees nothing, and the offer bubble's receipt is still recorded after it:
+`reminder.offer_delivered` once, an event never taken back, so what arrived keeps counting, or
+`reminder.offer_failed`, which lets the offer go again. One claimed before the address changed
+(`party.identifier_changed`) no longer stands. A send that carries the offer, and a quote reminder,
+checks at hand-off that the address is still at the revision it was decided for (`addressRevision`,
+@handy-os/identity), so a change and a change back refuses it too, and a change of address takes the
+same lock on the party. A later fallback reads the number or email address with its revision in one
+statement (`addressAt`) and judges the offer at that revision, so the words go only to the value read
+with the revision the hand-off checks.
 
 A quote reminder (`quoteReminder: { quoteVersionId }`: the second follow-up and the day-3 reminder) is
 refused `reminder_not_offered` unless an offer was reported delivered to the channel and address it
