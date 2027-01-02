@@ -709,10 +709,13 @@ export async function customerContribution(
     version.pricedFor,
     committed,
   );
-  const costLines = [
-    ...version.lines.filter((line) => accepted.includes(line.lineKey)),
-    ...(choice.extraLines ?? []),
-  ];
+  // A costed top-up is worked on the lines as the live agreed pay reckons them (repriced on what is kept), so the
+  // pay in the check is the same work set. Imported late: the price writer imports this file.
+  const keptLines =
+    topUpPence === undefined
+      ? version.lines.filter((line) => accepted.includes(line.lineKey))
+      : (await import('./price-writer')).keptLinesPriced(version, accepted);
+  const costLines = [...keptLines, ...(choice.extraLines ?? [])];
   const terms = await quotePaymentTerms(scope, version.pricing);
   const basis = await checkQuoteEconomics(
     { ...context, committedRoutePayPence: 0, committedGiftPayPence: 0 },
