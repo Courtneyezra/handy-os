@@ -23,7 +23,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Actor, Channel, ConsentScope, OutboundPurpose, StopLiftReason } from '@handy-os/contracts';
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
-import { and, asc, desc, eq, gt, isNull, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, isNull, or, sql } from 'drizzle-orm';
 
 const { consents, events, partyIdentifiers, settings, turns } = schema;
 
@@ -323,11 +323,20 @@ export interface ReminderRecipient {
 }
 
 /**
- * How long a claimed offer holds its address with no word that it arrived: its own part's hand-off may
- * have had no answer, so no receipt can ever place it. After this, an offer may go there again; one
- * that arrives late still counts.
+ * How long a claimed offer whose own part the provider never confirmed taking holds its address: that
+ * hand-off had no answer, so no receipt can ever place it. After this, an offer may go there again; one
+ * that arrives late still counts. An offer the provider took holds until its receipt says how it went,
+ * so a phone that is off for a day is not sent the line twice.
  */
 const REMINDER_OFFER_HOLD_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Whether the provider confirmed taking an offer's own part: the claim's turn's last receipt on the
+ * claimed channel carries the provider's id. A WhatsApp bubble keeps its `pending:` slot until the gate
+ * stores that id, and a text or an email of unknown outcome has no receipt at all.
+ */
+const offerTaken = (channel: ReminderRecipient['channel']) =>
+  sql<boolean>`coalesce((select r.value->>'deliveryId' not like 'pending:%' from jsonb_array_elements(${turns.deliveryReceipts}) r where r.value->>'channel' = ${channel} order by (r.value->>'bubble')::int desc nulls last limit 1), false)`;
 
 /**
  * Whether an offer claimed at an address still stands: its own part has no definitive failure. The
@@ -479,10 +488,10 @@ export async function reminderRefusedOnEnquiry(scope: BusinessScope, jobId: stri
 /**
  * Where the offer stands at an address, for the gate deciding whether a reply carries it at `at`.
  * `standing` is an offer claimed there since the address last changed that arrived
- * (`reminder.offer_delivered`, kept whatever befell the rest of its reply), or one claimed within the
- * last `REMINDER_OFFER_HOLD_MS` whose own part has no definitive failure: pending, taken by the
- * provider or of unknown outcome, whatever channel the rest of its reply moved to. Only the offer's
- * own part failing, never going, or no word of it in that time lets another go. `key` is the once-only
+ * (`reminder.offer_delivered`, kept whatever befell the rest of its reply), or one whose own part has
+ * no definitive failure, whatever channel the rest of its reply moved to: taken by the provider, or
+ * pending or of unknown outcome and claimed within the last `REMINDER_OFFER_HOLD_MS`. Only the offer's
+ * own part failing, never going, or going unconfirmed for that long lets another go. `key` is the once-only
  * key of the next offer there: one per channel, address revision and attempt, so a second claim of it
  * is refused by the event record.
  */
@@ -518,7 +527,10 @@ export async function reminderOfferStanding(
             sql`${events.payload}->>'channel' = ${to.channel}`,
             sql`${events.payload}->>'identifierId' = ${to.identifierId}`,
             sql`(${events.payload}->>'revision')::bigint = ${revision}`,
-            gt(events.occurredAt, new Date(at.getTime() - REMINDER_OFFER_HOLD_MS)),
+            or(
+              gt(events.occurredAt, new Date(at.getTime() - REMINDER_OFFER_HOLD_MS)),
+              offerTaken(to.channel),
+            ),
             offerStands(to.channel),
           ),
         )

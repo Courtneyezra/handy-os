@@ -471,6 +471,29 @@ describe('the offer to refuse quote reminders (HAO-2015)', () => {
     expect((await offerClaims(customer.identifierId)).map((claim) => claim.payload.attempt)).toEqual([0, 1]);
   });
 
+  it('holds an offer the provider took beyond a day with no word of it, until its receipt says it failed', async () => {
+    const customer = await writesIn('whatsapp', mobile());
+    const first = turnOf(await send(await deskReply(customer.partyId, { body: 'Got that.' })));
+    const replyAt = async (at: Date, body: string) => {
+      await writesIn('whatsapp', customer.phone, 'Any news?', at);
+      return sendMessage(t.db, seeded.first, await deskReply(customer.partyId, { body }), {
+        providers,
+        now: () => at,
+      });
+    };
+    // Their phone is off, so no receipt comes for either bubble; a day and an hour on they write again.
+    const dayLater = new Date(NOW.getTime() + 25 * 60 * 60 * 1000);
+    const held = await replyAt(dayLater, 'Yes, Tuesday works.');
+    expect(held).toMatchObject({ outcome: 'sent', channel: 'whatsapp' });
+    expect(held).not.toHaveProperty('offer');
+    // The offer's bubble is then reported failed: the next reply carries it.
+    await report(first, 'failed', (index) => index === 1);
+    expect(await replyAt(new Date(dayLater.getTime() + 60_000), 'See you then.')).toMatchObject({
+      outcome: 'sent',
+      offer: OFFER,
+    });
+  });
+
   it("finds a bubble's receipt only by the provider's id stored on it, when the answer to its hand-off was lost", async () => {
     const customer = await writesIn('whatsapp', mobile());
     // The provider takes the first bubble but its answer is lost on the way back, so the offer's bubble
