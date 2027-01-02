@@ -3814,8 +3814,9 @@ export const FormEnquiryRequest = z.strictObject({
   /**
    * The unticked box "Don't send me reminders about my quote": true when ticked, false when shown and
    * left alone. It is kept on the enquiry and never changes an existing customer's record, since a form's
-   * address proves no one. A page cached before the box existed leaves the field out; the pages also send
-   * the enquiry again without it when a route deployed earlier refuses the field.
+   * address proves no one. A page cached before the box existed leaves the field out; an unticked
+   * submission alone may be sent again without the field when a route deployed earlier refuses it; a
+   * ticked one is never dropped, and ticking it on a retry of the same submission id is kept.
    */
   noReminders: z.boolean().optional(),
   /** The hidden field a person never sees: a bot fills it in (the router's pre-filter, WP1). */

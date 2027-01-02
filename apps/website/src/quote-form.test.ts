@@ -71,7 +71,7 @@ it('groups the box with the phone number in one grid cell', () => {
 
 it('says the details are also used for reminders', () => {
   expect(window.document.querySelector('.form-note')!.textContent).toBe(
-    'We use what you send to reply, do the job and remind you about your quote. Privacy',
+    'We use what you send to reply, do the job and remind you about your quote, unless you tick the box. Privacy',
   );
 });
 

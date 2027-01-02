@@ -71,7 +71,7 @@ import type { EmailProvider, ReceivedEmail } from './providers/types';
 import { holdUnclearMaskedTurn, placeOnMaskedLine } from './masked-relay';
 import { isOwnAddress, senderIdentityFor } from './sender-identities';
 
-const { businesses, calls, documents, turns } = schema;
+const { businesses, calls, conversations, documents, events, turns } = schema;
 
 /** The system, taking a turn in: the bookkeeping round an arrival. The turn itself is the person's. */
 const INTAKE: Actor = systemActor('intake');
@@ -624,6 +624,82 @@ export interface FormEnquiry {
 export const formMessageOf = (body: string): string => body.replace(/\n\nPostcode: [^\n]*$/, '');
 
 /**
+ * A customer whose unticked enquiry was recorded but whose answer was lost ticks the box and sends it
+ * again under the same submission id: the tick is kept on that enquiry, and for a customer the form
+ * made it is the marketing-only refusal. It adds no enquiry, and a refusal already kept is not kept twice.
+ */
+async function honourLateTick(scope: BusinessScope, submissionId: string): Promise<void> {
+  const [turn] = await scope.tx
+    .select({
+      id: turns.id,
+      partyIdentifierId: turns.partyIdentifierId,
+      partyId: conversations.partyId,
+    })
+    .from(turns)
+    .innerJoin(
+      conversations,
+      and(eq(conversations.businessId, turns.businessId), eq(conversations.id, turns.conversationId)),
+    )
+    .where(
+      and(
+        eq(turns.businessId, scope.businessId),
+        eq(turns.channel, 'form'),
+        eq(turns.deliveryId, submissionId),
+      ),
+    )
+    .limit(1);
+  if (!turn?.partyIdentifierId) return;
+  const kept = await scope.tx
+    .select({ payload: events.payload })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.type, 'enquiry.reminder_choice'),
+        eq(events.subjectId, turn.id),
+      ),
+    );
+  if (!kept.length || kept.some((e) => (e.payload as { noReminders: boolean }).noReminders)) return;
+  await appendEvent(scope, {
+    type: 'enquiry.reminder_choice',
+    actor: INTAKE,
+    subjectId: turn.id,
+    payload: { noReminders: true, offeredTo: [] },
+    idempotencyKey: `enquiry.reminder_choice:${turn.id}:ticked`,
+    partyId: turn.partyId,
+    channel: 'form',
+  });
+  const madeByForm = kept.some((e) => ((e.payload as { offeredTo: string[] }).offeredTo ?? []).length > 0);
+  if (!madeByForm) return;
+  await recordFormRefusal(scope, {
+    identifierId: turn.partyIdentifierId,
+    partyId: turn.partyId,
+    turnId: turn.id,
+  });
+}
+
+/** The marketing-only refusal a ticked box records for a customer the form made, marked as the reminder refusal. */
+async function recordFormRefusal(
+  scope: BusinessScope,
+  refusal: { identifierId: string; partyId: string; turnId: string },
+): Promise<void> {
+  const recorded = await recordOptOut(scope, {
+    ...refusal,
+    scope: 'marketing',
+    channel: 'form',
+    by: partyActor(refusal.partyId),
+  });
+  if (recorded.recorded)
+    await recordReminderRefusal(scope, {
+      consentId: recorded.consentId,
+      partyId: refusal.partyId,
+      turnId: refusal.turnId,
+      channel: 'form',
+      by: partyActor(refusal.partyId),
+    });
+}
+
+/**
  * Take in a web form. It is the one channel that gives a phone number and an email together, and
  * the one whose addresses anybody could have typed. So a typed address finds the party who already
  * holds it, but proves nothing and adds nothing to them (ruling 126): only a turn that arrives from
@@ -653,7 +729,10 @@ export async function receiveForm(
   return withBusiness(db, context, async (scope) => {
     const [business] = await scope.tx.select({ id: businesses.id }).from(businesses).limit(1);
     if (!business) return { outcome: 'refused', reason: 'unknown_business' };
-    if (await alreadyReceived(scope, 'form', form.submissionId)) return { outcome: 'duplicate' };
+    if (await alreadyReceived(scope, 'form', form.submissionId)) {
+      if (form.noReminders === true) await honourLateTick(scope, form.submissionId);
+      return { outcome: 'duplicate' };
+    }
 
     let from = await findPartyByAddress(scope, first);
     const newParty = !from;
@@ -708,24 +787,12 @@ export async function receiveForm(
         partyId: from!.partyId,
         channel: 'form',
       });
-      if (form.noReminders && newParty) {
-        const refusal = await recordOptOut(scope, {
+      if (form.noReminders && newParty)
+        await recordFormRefusal(scope, {
           identifierId: from!.identifierId,
           partyId: from!.partyId,
-          scope: 'marketing',
-          channel: 'form',
           turnId: turn.turnId,
-          by: partyActor(from!.partyId),
         });
-        if (refusal.recorded)
-          await recordReminderRefusal(scope, {
-            consentId: refusal.consentId,
-            partyId: from!.partyId,
-            turnId: turn.turnId,
-            channel: 'form',
-            by: partyActor(from!.partyId),
-          });
-      }
     }
     return { outcome: 'recorded', ...turn, partyId: from!.partyId, newParty, optOut: null };
   });

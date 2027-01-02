@@ -126,9 +126,9 @@ stage has no nudge.
   @handy-os/identity), reported delivered to the channel and address the quote went to, or the
   unticked "Don't send me reminders about my quote" box of a web form that made this customer and
   that address (`reminderOfferedOnForm`: the form's `enquiry.reminder_choice` names the addresses it
-  offered in `offeredTo`, and only once a message from the address has proved it; a form never counts
+  offered in `offeredTo`, and only for the day-3 reminder, once the customer has answered our reply to that enquiry by text or email; a form never counts
   for a customer already on record, whose number anyone could have typed, ruling 126). A ticked box
-  on the enquiry the quote answers holds both back (`reminderRefusedOnEnquiry`, without touching a
+  on the enquiry the job began from (`reminderRefusedOnEnquiry`, read from the job) holds both back (without touching a
   customer's record), and for a customer the form made it is also a marketing-only refusal. No sender
   carries the offer line yet. They stop for any opt-out and for no marketing consent where
   the business asks for it, and `mayStillSend` reads all of it, the switch included, again as the

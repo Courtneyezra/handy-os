@@ -168,7 +168,7 @@ describe('the web form', () => {
     expect(
       box.compareDocumentPosition(screen.getByLabelText('Email')) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
-    expect(screen.getByText(/remind you about your quote/)).toBeInTheDocument();
+    expect(screen.getByText(/remind you about your quote, unless you tick the box/)).toBeInTheDocument();
 
     await user.type(phone, PHONE);
     await user.type(screen.getByLabelText('Postcode'), 'NG11 8DR');

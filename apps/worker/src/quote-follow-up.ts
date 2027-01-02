@@ -212,17 +212,18 @@ export async function sendQuoteFollowUp(
  * follow-up and the day-3 reminder read as marketing. The second goes only while the business has it
  * switched on (`quoting.second_follow_up.enabled`): it shares the first's sender, so that sender's
  * switch cannot hold it back alone. The day-3 reminder has a sender of its own, which the gate
- * switches. Both also need the refusal to have been offered to the address the quote went to: in a
- * delivered message that carried it, or in the unticked box of the web form that made this customer
- * and that address, once a message from it has proved it (an offer seen on another channel or number
- * says nothing about this one). A box ticked on the enquiry the quote answers holds them back, and so
- * does consent where the business asks for it. Read at the send boundary again, so a refusal or a switch
+ * switches. Both also need the refusal to have been offered to the address the quote went to, in a
+ * delivered message that carried it; the day-3 reminder alone also accepts the unticked box of the web
+ * form that made this customer and that address, once they have answered our reply to that enquiry
+ * (the second follow-up's own words carry no refusal, so a form does not release it). A box ticked on
+ * the enquiry this job began from holds both back, and so does consent where the business asks for it.
+ * Read at the send boundary again, so a refusal or a switch
  * turned off while the words are written wins.
  */
 async function mayStillSend(
   scope: BusinessScope,
   partyId: string,
-  { step, anchorTurnId }: Pick<QueueWork<'quote.follow_up'>['payload'], 'step' | 'anchorTurnId'>,
+  { step, anchorTurnId, jobId }: Pick<QueueWork<'quote.follow_up'>['payload'], 'step' | 'anchorTurnId' | 'jobId'>,
 ): Promise<boolean> {
   if (step === 'second' && !(await loadSecondFollowUpEnabled(scope))) return false;
   const stops = (
@@ -237,10 +238,10 @@ async function mayStillSend(
     .from(turns)
     .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, anchorTurnId)));
   if (!quoteSent) return false;
-  if (await reminderRefusedOnEnquiry(scope, anchorTurnId)) return false;
+  if (await reminderRefusedOnEnquiry(scope, jobId)) return false;
   const offered =
     (await reminderOptOutOffered(scope, partyId, quoteSent)) ||
-    (await reminderOfferedOnForm(scope, partyId, quoteSent));
+    (step === 'day_three' && (await reminderOfferedOnForm(scope, partyId, quoteSent)));
   if (!offered) return false;
   return !(await marketingNeedsConsent(scope)) || (await hasMarketingConsent(scope, partyId));
 }
@@ -449,7 +450,7 @@ async function followUpDue(
   // A chat handed back after this schedule's own clock began is timed again from that handback.
   if (await handedBackSince(scope, anchor.conversationId, payload, anchor.at)) return null;
 
-  if (!(await mayStillSend(scope, partyId, { step, anchorTurnId }))) return null;
+  if (!(await mayStillSend(scope, partyId, { step, anchorTurnId, jobId }))) return null;
   const conversation = await conversationOf(scope, partyId);
   if (conversation?.control === 'human' || conversation?.humanHoldsThread) return null;
   // The gate's own reading of a handyman holding the thread, so a quote given back to the desk is followed up.

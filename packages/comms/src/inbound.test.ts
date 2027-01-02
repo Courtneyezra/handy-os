@@ -1159,10 +1159,10 @@ describe('the web form', () => {
   // HAO-1956, as the captain settled it: a form's address proves no one (ruling 126), so the box's
   // answer stays on the enquiry and never reaches an existing customer's record.
   describe('the reminder box', () => {
-    const phoneIdentifier = async (partyId: string) =>
+    const emailIdentifier = async (partyId: string) =>
       (
         await t.admin<{ id: string; value: string }>(
-          `select id, value from party_identifiers where party_id = $1 and kind = 'phone_e164'`,
+          `select id, value from party_identifiers where party_id = $1 and kind = 'email'`,
           [partyId],
         )
       )[0]!;
@@ -1174,12 +1174,46 @@ describe('the web form', () => {
           refusals: all.length - (await optOutsExceptReminderRefusals(scope, partyId)).length,
         };
       });
-    /** Whether the form counts as the offer; `proved` has the customer write from the number first, as the desk's intake proves it. */
-    const offeredOnForm = async (partyId: string, proved: boolean) => {
-      const phone = await phoneIdentifier(partyId);
-      if (proved) await receive(whatsapp(phone.value));
+    /**
+     * Whether the form counts as the offer at the customer's email address. `answered` has us reply to the
+     * enquiry there and the customer write back from it; `unasked` has them write with no reply from us.
+     */
+    const offeredOnForm = async (partyId: string, how: 'answered' | 'unasked' | 'none') => {
+      const address = await emailIdentifier(partyId);
+      if (how === 'answered')
+        await sendMessage(
+          t.db,
+          seeded.first,
+          {
+            preparedThrough: await withBusiness(t.db, seeded.first, (scope) =>
+              customerInputSequence(scope, partyId),
+            ),
+            sender: 'desk.human_reply',
+            approver: partyActor(seeded.first.parties.operator),
+            toPartyId: partyId,
+            channel: 'email',
+            body: 'Thanks, what is the postcode?',
+            idempotencyKey: `test:${randomUUID()}`,
+          },
+          { providers, now },
+        );
+      if (how !== 'none') {
+        const id = randomUUID();
+        providers.email.inbox.set(id, {
+          id,
+          from: address.value,
+          to: [seeded.first.businessEmail],
+          subject: 'Re: your enquiry',
+          text: 'It is 7 Example Road.',
+          html: null,
+          headers: {},
+          messageId: `<${id}@mail.example.invalid>`,
+          attachments: [],
+        });
+        await receiveEmail(t.db, seeded.first, { emailId: id }, { email: providers.email, now });
+      }
       return withBusiness(t.db, seeded.first, (scope) =>
-        reminderOfferedOnForm(scope, partyId, { identifierId: phone.id }),
+        reminderOfferedOnForm(scope, partyId, { identifierId: address.id }),
       );
     };
     const choiceOn = async (turnId: string) =>
@@ -1195,8 +1229,9 @@ describe('the web form', () => {
       if (result.outcome !== 'recorded') throw new Error(result.outcome);
       expect(await choiceOn(result.turnId)).toEqual([false]);
       expect(await stateOf(result.partyId)).toEqual({ optOuts: [], refusals: 0 });
-      expect(await offeredOnForm(result.partyId, false)).toBe(false);
-      expect(await offeredOnForm(result.partyId, true)).toBe(true);
+      expect(await offeredOnForm(result.partyId, 'none')).toBe(false);
+      expect(await offeredOnForm(result.partyId, 'unasked')).toBe(false);
+      expect(await offeredOnForm(result.partyId, 'answered')).toBe(true);
     });
 
     it('makes a new customer who ticked it a marketing-only refusal, marked as the reminder refusal, and no offer', async () => {
@@ -1204,7 +1239,7 @@ describe('the web form', () => {
       if (result.outcome !== 'recorded') throw new Error(result.outcome);
       expect(await choiceOn(result.turnId)).toEqual([true]);
       expect(await stateOf(result.partyId)).toEqual({ optOuts: ['marketing'], refusals: 1 });
-      expect(await offeredOnForm(result.partyId, true)).toBe(false);
+      expect(await offeredOnForm(result.partyId, 'answered')).toBe(false);
     });
 
     it.each([true, false])(
@@ -1218,16 +1253,41 @@ describe('the web form', () => {
         expect(again).toMatchObject({ partyId: known.partyId, newParty: false });
         expect(await choiceOn(again.turnId)).toEqual([noReminders]);
         expect(await stateOf(known.partyId)).toEqual({ optOuts: [], refusals: 0 });
-        expect(await offeredOnForm(known.partyId, true)).toBe(false);
+        expect(await offeredOnForm(known.partyId, 'answered')).toBe(false);
       },
     );
+
+    it('keeps the tick of a customer whose unticked submission was recorded but answered in a lost response, once and with no second enquiry', async () => {
+      const enquiry = { ...form(), noReminders: false };
+      const recorded = await submit(enquiry);
+      if (recorded.outcome !== 'recorded') throw new Error(recorded.outcome);
+      expect(await submit({ ...enquiry, noReminders: true })).toMatchObject({ outcome: 'duplicate' });
+      expect(await submit({ ...enquiry, noReminders: true })).toMatchObject({ outcome: 'duplicate' });
+      expect(await choiceOn(recorded.turnId)).toEqual([false, true]);
+      expect(await stateOf(recorded.partyId)).toEqual({ optOuts: ['marketing'], refusals: 1 });
+      expect(await offeredOnForm(recorded.partyId, 'answered')).toBe(false);
+      const [{ count }] = await t.admin<{ count: string }>(
+        `select count(*) from turns where business_id = $1 and channel = 'form' and delivery_id = $2`,
+        [seeded.first.businessId, enquiry.submissionId],
+      );
+      expect(Number(count)).toBe(1);
+    });
+
+    it('never lifts a tick that was kept when the same submission is sent again unticked', async () => {
+      const enquiry = { ...form(), noReminders: true };
+      const recorded = await submit(enquiry);
+      if (recorded.outcome !== 'recorded') throw new Error(recorded.outcome);
+      await submit({ ...enquiry, noReminders: false });
+      expect(await choiceOn(recorded.turnId)).toEqual([true]);
+      expect(await stateOf(recorded.partyId)).toEqual({ optOuts: ['marketing'], refusals: 1 });
+    });
 
     it('keeps nothing from a form that never showed the box', async () => {
       const result = await submit(form());
       if (result.outcome !== 'recorded') throw new Error(result.outcome);
       expect(await choiceOn(result.turnId)).toEqual([]);
       expect(await stateOf(result.partyId)).toEqual({ optOuts: [], refusals: 0 });
-      expect(await offeredOnForm(result.partyId, true)).toBe(false);
+      expect(await offeredOnForm(result.partyId, 'answered')).toBe(false);
     });
   });
 
