@@ -346,6 +346,11 @@ describe('two visits', () => {
     expect(placed.lead.start.toISOString()).toBe('2026-10-08T07:00:00.000Z');
     expect(placed.lead.finish.toISOString()).toBe('2026-10-08T12:00:00.000Z');
     expect(placed.partnerHalves).toContain(`${FRIDAY} pm`);
+    // The partner's standard 09:00 to 18:00 Friday has its afternoon from 14:00 local (13:00Z), an hour's work.
+    const friday = placed.partners.find(({ partner }) => partner.slot === 'pm' && partner.day === FRIDAY)!;
+    expect(friday.partner.start.toISOString()).toBe('2026-10-09T13:00:00.000Z');
+    expect(friday.partner.finish.toISOString()).toBe('2026-10-09T14:00:00.000Z');
+    expect(friday.hoursFromLeadFinish).toBe(25);
   });
 
   it('tries every part of the day the lead may take for the part sold, and none for a part it has not', async () => {
