@@ -6,10 +6,6 @@
  *
  * Also HAO-2124's maps-rank-check part: the queue's `growth.maps_rank` asks DataForSEO the same way, reads nothing
  * on staging or with no key, and neither a DataForSEO failure nor its being off touches the Search Console read.
- *
- * Also HAO-2130's treg-caller part: treg's caller is built by the worker alone, never on staging and never
- * without the token; a treg failure reaches the queue as an error, tried once more with the same key, and
- * past that the week goes on with the latest good Maps read still the one growth.weekly sees.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { ProductionConfig } from '@handy-os/contracts';
@@ -27,10 +23,7 @@ import {
   TEST_PLACE_ID,
   testServiceAccount,
 } from '@handy-os/orchestration/testing';
-import { enqueueJob, withBusiness } from '@handy-os/db';
-import { latestMapsRank, mapsRankFromEnv, tregFromEnv } from '@handy-os/orchestration';
 import { workerComposition } from './production';
-import { runDueQueue } from './testing';
 
 let t: TestDatabase;
 let seeded: SeededBusinesses;
@@ -239,24 +232,7 @@ describe('the Google Maps rank check on the worker', () => {
     expect(dataForSeo.requests).toEqual([]);
   });
 
-  it('asks nothing on staging when the treg token is set, and nothing with no token', async () => {
-    const dataForSeo = fakeDataForSeo({ lists: () => [] });
-    for (const [staging, tokenEnv] of [
-      [true, mapsEnv],
-      [false, { ...mapsEnv, TREG_KEY: undefined }],
-    ] as const) {
-      const parts = workerComposition(
-        t.db,
-        config(seeded.second.businessId, staging),
-        dataForSeo.fetchImpl,
-        tokenEnv,
-      );
-      expect(await mapsRun(parts, seeded.second)).toEqual({ outcome: 'skipped' });
-    }
-    expect(dataForSeo.requests).toEqual([]);
-  });
-
-  it('keeps the Search Console read running when DataForSEO answers no search', async () => {
+  it('keeps the Search Console read running when DataForSEO fails', async () => {
     const google = fakeGoogle({});
     const failing = fakeDataForSeo({ lists: () => 'fail' });
     const fetchImpl: typeof fetch = (input, init) =>
@@ -270,45 +246,5 @@ describe('the Google Maps rank check on the worker', () => {
     expect(await mapsRun(parts, seeded.second)).toEqual({ outcome: 'unavailable' });
     expect(await mapsRows(seeded.second)).toEqual([]);
     expect(await run(parts, seeded.second, '2026-12-14')).toEqual({ outcome: 'read', rows: 4 });
-  });
-
-  it('tries a failed week once more with the same key, and then lets the week go on with the last good read', async () => {
-    const down = fakeDataForSeo({ lists: () => [], post: 503 });
-    const mapsRank = mapsRankFromEnv(mapsEnv, tregFromEnv(mapsEnv, down.fetchImpl), {
-      sleep: async () => {},
-      pollMs: 0,
-    });
-    let clock = new Date('2027-05-10T06:00:00Z');
-    await withBusiness(t.db, seeded.first, (scope) =>
-      enqueueJob(
-        scope,
-        {
-          type: 'growth.maps_rank',
-          payload: { runOn: '2027-05-10' },
-          dedupeKey: 'test:maps:2027-05-10',
-          runAt: clock,
-        },
-        clock,
-      ),
-    );
-    const job = async () =>
-      (
-        await t.admin<{ status: string; attempts: number }>(
-          `select status, attempts from queue.jobs where business_id = $1 and dedupe_key = 'test:maps:2027-05-10'`,
-          [seeded.first.businessId],
-        )
-      )[0]!;
-    const goodBefore = await withBusiness(t.db, seeded.first, (scope) => latestMapsRank(scope));
-    await runDueQueue(t.db, { clock: () => clock, mapsRank });
-    expect(await job()).toMatchObject({ status: 'pending', attempts: 1 });
-    clock = new Date(clock.getTime() + 86_400_000);
-    await runDueQueue(t.db, { clock: () => clock, mapsRank });
-    expect(await job()).toMatchObject({ status: 'dead', attempts: 2 });
-    expect(down.requests.map((r) => r.idempotencyKey)).toEqual([
-      'growth.maps_rank:2027-05-10:task_post:0',
-      'growth.maps_rank:2027-05-10:task_post:0',
-    ]);
-    expect(await withBusiness(t.db, seeded.first, (scope) => latestMapsRank(scope))).toEqual(goodBefore);
-    expect(goodBefore).not.toBeNull();
   });
 });

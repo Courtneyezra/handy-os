@@ -272,7 +272,7 @@ describe('the founder’s growth drafts', () => {
         MAPS_RANK_PLACE_ID: TEST_PLACE_ID,
         MAPS_RANK_CENTRE: TEST_MAPS_CENTRE,
       },
-      tregFromEnv({ TREG_KEY: 'test-treg-key' }, dataForSeo.fetchImpl),
+      dataForSeo.fetchImpl,
       { sleep: async () => {}, pollMs: 0 },
     )!;
     const view = async (as: string, business = seeded.first) =>
@@ -326,32 +326,32 @@ describe('the founder’s growth drafts', () => {
     expect((await view('owner')).pageIndexing).toBeNull();
   });
 
-  // HAO-2130: the panel tells the founder once that treg's monthly cap stopped a read, and only for their own business.
-  it('tells the founder once that the treg cap stopped a read', async () => {
+  // HAO-2130: the panel tells the founder until it has drawn it that treg's monthly cap stopped a call, and only for their own business.
+  it('lists a treg cap stop until the panel says it drew it', async () => {
     const view = async (as: string, business = seeded.first) =>
       (await (await ask('growthDrafts', as, {}, undefined, business)).json()) as GrowthDraftsView;
-    const fake = fakeDataForSeo({ lists: () => [] });
-    // The Maps check's own cap, cut to a cent by the test before, would stop the run before treg's does.
-    await withBusiness(t.db, seeded.first, (scope) =>
-      setMapsRankCapUsd(scope, 2, partyActor(seeded.first.parties.owner), NOW),
-    );
     await withBusiness(t.db, seeded.first, (scope) =>
       setTregCapUsd(scope, 0.01, partyActor(seeded.first.parties.owner), NOW),
     );
-    const treg = tregFromEnv({ TREG_KEY: 'test-treg-key' }, fake.fetchImpl)!;
-    const config = mapsRankFromEnv(
-      {
-        MAPS_RANK_PLACE_ID: TEST_PLACE_ID,
-        MAPS_RANK_CENTRE: TEST_MAPS_CENTRE,
+    let sent = 0;
+    const treg = tregFromEnv(
+      { TREG_KEY: 'test-treg-key' },
+      async () => {
+        sent += 1;
+        return Response.json({});
       },
-      treg,
-      { sleep: async () => {}, pollMs: 0 },
+      () => NOW,
     )!;
-    expect(await runMapsRankRead(t.db, seeded.first, { config, now: NOW, runOn: '2027-02-01' })).toEqual({
-      outcome: 'stopped',
-      reason: 'cap',
+    const call = await treg.call(t.db, seeded.first, {
+      job: 'growth.test',
+      runOn: '2027-02-01',
+      request: 'call:0',
+      tool: 'test.tool',
+      path: 'test/tool/run',
+      maxCostUsd: 0.02,
     });
-    expect(fake.requests).toEqual([]);
+    expect(call).toEqual({ kind: 'stopped', reason: 'cap' });
+    expect(sent).toBe(0);
     expect((await view('otherOwner', seeded.second)).tregStops).toEqual([]);
     const stops = (await view('owner')).tregStops;
     expect(stops).toEqual([

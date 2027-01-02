@@ -651,9 +651,8 @@ six searches (`MAPS_RANK_SEARCHES`) at each point of a 5 by 5 grid 2 km apart ce
 and keeps one row a point and search in `maps_rank_points`, under one `maps_rank_runs` row a week: the profile's rank by its
 place id (null when it is not listed), the result count and the first result's place id; figures and place ids only. The
 worker alone holds `TREG_KEY`, `MAPS_RANK_PLACE_ID` and `MAPS_RANK_CENTRE` ("lat,lng"); with any
-missing, or on staging, nothing runs. Every call goes through the one treg caller (below). A search DataForSEO could not
-answer is left out of the week; a treg failure that treg answered, or a call never sent, throws, so the queue tries the week once more with the same keys, and past
-that the week goes on with the latest good read. A stop by treg's cap, a refusal or a call whose answer was lost ends the run `stopped`. Each look at a pending task is a new key (`nextObservation`), so treg never answers it from an earlier look. The setting `growth.maps_rank_cap_usd` (default 2) is the most a calendar month
+missing, or on staging, nothing runs. A search that fails is left out of the week, a run where every search failed keeps
+nothing and ends quietly, and nothing throws. The setting `growth.maps_rank_cap_usd` (default 2) is the most a calendar month
 of runs may send at $0.0006 a search, every search sent counting; a run that would pass it sends nothing, is kept as
 `capped`, and the founder's panel says so once (`takeMapsRankCap`). `read_growth` returns the latest week and the one before
 (`mapsRank`); the panel draws one grid for each search and names a change only for a search where a rank moved. Proved in
@@ -677,15 +676,16 @@ latest check. Nothing ranks or drafts from it: indexing-driven ranking and revis
 `src/page-indexing.test.ts` and `src/page-indexing-boundaries.test.ts`.
 
 The treg caller (`treg.ts`, HAO-2130): treg (treg.to) is a pay-per-call tool service in early access with no uptime promise,
-and every call the worker makes to it goes through `TregCaller.call`, which only the worker builds (`tregFromEnv`, from
-`TREG_KEY`; null without the token and on staging, whatever is set). A call sends the token, an `Idempotency-Key` of
+and every call the worker makes to it is to go through `TregCaller.call`, which only the worker builds (`tregFromEnv`, from
+`TREG_KEY`; null without the token). Nothing calls it yet: the Maps rank check above still sends its own calls and keeps its
+own cap, until a later change moves it onto the caller and builds the caller in the worker, never on staging. A call sends the token, an `Idempotency-Key` of
 `<job>:<week>:<request>` and
 `X-Treg-Route-Max-Cost`, and keeps one `treg_calls` row a send with a `treg.call` event in one transaction: the tool, the
 charge (`X-Treg-Cost-Micro`), its call id (`X-Treg-Call-Id`) and the outcome. The setting `growth.treg_cap_usd` (default 5,
 0 to 50, changed in Founder settings by `growth.approve` alone) holds a calendar month: a call is written `reserved` at its
 ceiling before it is sent, so a call in flight holds its room, and a call whose ceiling added to the month's charges would
 pass the cap is not sent and is kept as `capped`. An answer replaces the ceiling with the charge it names, in the month the
-call was sent; nothing is reconciled afterwards. A call whose outcome is uncertain (timeout, a lost or cut-short answer, a
+call is really sent (the caller's own clock, never the job's queue time); nothing is reconciled afterwards. A call whose outcome is uncertain (timeout, a lost or cut-short answer, a
 body that is not JSON, a gateway's answer that carries nothing of treg's, a worker that died mid-call) is kept as `held` at
 its ceiling, is never sent again by itself, and ends the job `stopped` for that week (`uncertain`); only a connection proven
 never made (`ECONNREFUSED`, `ENOTFOUND`, `EAI_AGAIN`) is a free `failed` row that throws `TregProviderError` for the queue's one
@@ -693,7 +693,7 @@ retry, as is a failure treg itself answered (424, any other 429, 5xx, with its c
 mends (401; 402 `insufficient_balance` or `route_max_cost`; 403 `funds_required`; 429 `member_spend_cap_reached`), read from a
 JSON body, is kept as `refused`, ends the job `stopped` and stops every later call for that job and week. The growth panel
 lists each kind of stop until it says it has drawn it (`tregStopsToShow`, then `markTregStopsShown`), never marking one on
-a read. The caller never follows a redirect, as the token would go with it. Proved in `src/treg.test.ts`.
+a read, and no later call, answered or not, hides one. The caller never follows a redirect, as the token would go with it. Proved in `src/treg.test.ts`.
 
 `growth` is the eleventh skill on the register (piece 8): no job stage, no card kind from Ben's pile, a clock as
 its one wake, the sign-offs as its seat. The queue job `growth.weekly` (`RULE_SKILL` growth) is put on the queue

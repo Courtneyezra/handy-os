@@ -1,13 +1,13 @@
 /**
- * Intent: HAO-2130's treg-caller part, with HAO-2147's engineering call. Every call to treg goes through one
- * caller that sends the token, an Idempotency-Key built from job, week and request, and
+ * Intent: HAO-2130's treg-caller part, with the engineering calls taken at HAO-2147's stops. Every call to
+ * treg goes through one caller that sends the token, an Idempotency-Key built from job, week and request, and
  * X-Treg-Route-Max-Cost, and keeps the tool, the charge treg names, its call id and the outcome with an
  * event. A month's spend is held under `growth.treg_cap_usd` ($5 by default) by reserving each call's ceiling
- * before it is sent. A call whose outcome is uncertain counts at its ceiling in the month it was sent and is
- * never sent again by itself: the week stops and says so. Only a call proven never sent is tried again.
- * treg's refusals are kept, never retried, and told once; a notice is marked shown only after it was shown;
- * the token is never sent on a redirect. treg is played by a fake server that bills and replays as treg
- * does: no live call is made.
+ * before it is sent, in the month of the real send. A call whose outcome is uncertain counts at its ceiling
+ * and is never sent again by itself: the week stops and says so. Only a call proven never sent is tried
+ * again. treg's refusals are kept, never retried, and told once shown; a stop stays listed until the panel
+ * says it drew it, whatever happens after; the token is never sent on a redirect. treg is played by a fake
+ * that bills as treg does: no live call is made.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { partyActor } from '@handy-os/contracts';
@@ -20,7 +20,6 @@ import {
 } from '@handy-os/db/testing';
 import {
   markTregStopsShown,
-  nextObservation,
   setTregCapUsd,
   tregCapUsd,
   tregFromEnv,
@@ -28,7 +27,6 @@ import {
   TregProviderError,
   type TregRequest,
 } from './index';
-import { fakeDataForSeo, FAKE_TREG_TASK_COST_MICRO } from './testing';
 
 let t: TestDatabase;
 let seeded: SeededBusinesses;
@@ -39,24 +37,58 @@ beforeAll(async () => {
 afterAll(() => t.close());
 
 type Business = SeededBusinesses['first'];
-const batch = (n: number) =>
-  Array.from({ length: n }, (_, i) => ({
-    keyword: 'handyman',
-    location_coordinate: '52.95,-1.15,15z',
-    tag: `0:${i}:handyman`,
-  }));
 const at = (day: string) => new Date(`${day}T10:00:00Z`);
-const ask = (runOn: string, overrides: Partial<TregRequest> = {}): TregRequest => ({
-  job: 'growth.test',
-  runOn,
-  request: 'task_post:0',
-  tool: 'dataforseo.serp.google.maps',
-  path: 'dataforseo/serp/google/maps/task_post',
-  body: batch(3),
-  maxCostUsd: 0.01,
-  now: at(runOn),
-  ...overrides,
-});
+/** The clock the caller reads: the moment a call is really sent, which a test moves with `ask`. */
+let clockNow = at('2027-01-01');
+/** A request for a week's run; `when` is the moment it is really sent, which is not the week's own day when a queue is late. */
+const ask = (runOn: string, overrides: Partial<TregRequest> = {}, when = runOn): TregRequest => {
+  clockNow = at(when);
+  return {
+    job: 'growth.test',
+    runOn,
+    request: 'call:0',
+    tool: 'test.tool',
+    path: 'test/tool/run',
+    body: { input: 'x' },
+    maxCostUsd: 0.01,
+    ...overrides,
+  };
+};
+/** The bill the fake treg names for each call it answers, in millionths of a dollar. */
+const BILLED_MICRO = 840;
+/** A treg that bills and names each call, as the real one does; `reply` answers in its place, and a call listed in `dropAfterBilling` is billed and its answer lost. */
+function fakeTreg(
+  options: { reply?: (index: number) => Response | undefined; dropAfterBilling?: number[] } = {},
+) {
+  const requests: {
+    url: string;
+    token: string;
+    idempotencyKey: string;
+    maxCost: string;
+    redirect: string;
+  }[] = [];
+  const fetchImpl: typeof fetch = async (input, init) => {
+    const index = requests.length;
+    const headers = new Headers(init?.headers);
+    requests.push({
+      url: String(input),
+      token: headers.get('x-treg-token') ?? '',
+      idempotencyKey: headers.get('idempotency-key') ?? '',
+      maxCost: headers.get('x-treg-route-max-cost') ?? '',
+      redirect: String(init?.redirect),
+    });
+    if (options.dropAfterBilling?.includes(index))
+      throw new TypeError('fetch failed', { cause: { code: 'ECONNRESET' } });
+    return (
+      options.reply?.(index) ??
+      Response.json(
+        { result: 'done' },
+        { headers: { 'x-treg-call-id': `call-${index + 1}`, 'x-treg-cost-micro': String(BILLED_MICRO) } },
+      )
+    );
+  };
+  return { fetchImpl, requests };
+}
 /** The rows of a week in the order they were made; rows of one call share the clock the test gave it, so ties fall to their outcome. */
 const rows = (business: Business, runOn: string) =>
   t.admin<{
@@ -84,9 +116,10 @@ const monthMicro = async (business: Business, month: string) =>
       )
     )[0]!.micro,
   );
-const lists = () => ['a'];
-const caller = (fake: ReturnType<typeof fakeDataForSeo>) =>
-  tregFromEnv({ TREG_KEY: 'test-treg-key' }, fake.fetchImpl)!;
+const caller = (fake: ReturnType<typeof fakeTreg>) =>
+  tregFromEnv({ TREG_KEY: 'test-treg-key' }, fake.fetchImpl, () => clockNow)!;
+const callerOf = (fetchImpl: typeof fetch) =>
+  tregFromEnv({ TREG_KEY: 'test-treg-key' }, fetchImpl, () => clockNow)!;
 const founder = (business: Business) => partyActor(business.parties.owner);
 const peek = (business: Business) => withBusiness(t.db, business, (scope) => tregStopsToShow(scope));
 /** What the panel does: read the stops, draw them, then say it has. */
@@ -107,7 +140,7 @@ const answered = (body: unknown, status: number, micro = 0) =>
   });
 /** A call that treg bills `micro` for, as an earlier week's read would have been. */
 const spend = (business: Business, runOn: string, micro: number) =>
-  caller(fakeDataForSeo({ lists, reply: () => answered({}, 200, micro) })).call(
+  caller(fakeTreg({ reply: () => answered({}, 200, micro) })).call(
     t.db,
     business,
     ask(runOn, { request: 'spent', maxCostUsd: 0.001 }),
@@ -120,18 +153,18 @@ describe('the one treg caller', () => {
   });
 
   it('sends the token, a job-week-request key and the ceiling, and records the charge treg names with an event', async () => {
-    const fake = fakeDataForSeo({ lists });
+    const fake = fakeTreg();
     const result = await caller(fake).call(t.db, seeded.first, ask('2027-03-01'));
     expect(result).toMatchObject({
       kind: 'ok',
-      chargeMicro: 3 * FAKE_TREG_TASK_COST_MICRO,
+      chargeMicro: BILLED_MICRO,
       callId: 'call-1',
     });
     expect(fake.requests).toEqual([
       {
-        url: 'https://treg.to/call/dataforseo/serp/google/maps/task_post',
+        url: 'https://treg.to/call/test/tool/run',
         token: 'test-treg-key',
-        idempotencyKey: 'growth.test:2027-03-01:task_post:0',
+        idempotencyKey: 'growth.test:2027-03-01:call:0',
         maxCost: '0.01',
         redirect: 'manual',
       },
@@ -144,8 +177,8 @@ describe('the one treg caller', () => {
         status: 200,
         charge_micro: 840,
         call_id: 'call-1',
-        idempotency_key: 'growth.test:2027-03-01:task_post:0',
-        tool: 'dataforseo.serp.google.maps',
+        idempotency_key: 'growth.test:2027-03-01:call:0',
+        tool: 'test.tool',
         partial: false,
       },
     ]);
@@ -157,8 +190,8 @@ describe('the one treg caller', () => {
     expect(events.map((e) => e.payload)).toHaveLength(2);
     expect(events.map((e) => e.payload)).toEqual(
       expect.arrayContaining([
-        { tool: 'dataforseo.serp.google.maps', outcome: 'reserved', chargeMicro: 10_000 },
-        { tool: 'dataforseo.serp.google.maps', outcome: 'ok', chargeMicro: 840 },
+        { tool: 'test.tool', outcome: 'reserved', chargeMicro: 10_000 },
+        { tool: 'test.tool', outcome: 'ok', chargeMicro: 840 },
       ]),
     );
     expect(await rows(seeded.second, '2027-03-01')).toEqual([]);
@@ -184,7 +217,7 @@ describe('the monthly cap', () => {
 
   it('sends nothing for a $0.02 call in a month at $4.99, and keeps the stop', async () => {
     await spend(seeded.first, '2027-04-05', 4_990_000);
-    const fake = fakeDataForSeo({ lists });
+    const fake = fakeTreg();
     const result = await caller(fake).call(t.db, seeded.first, ask('2027-04-12', { maxCostUsd: 0.02 }));
     expect(result).toEqual({ kind: 'stopped', reason: 'cap' });
     expect(fake.requests).toEqual([]);
@@ -193,17 +226,17 @@ describe('the monthly cap', () => {
     ]);
   });
 
-  it('sends a call that just fits, and counts a charge in the month its call was made', async () => {
+  it('sends a call that just fits, and counts it in the month it is really sent, not the month its job was queued for', async () => {
     await spend(seeded.first, '2027-05-05', 4_980_000);
-    const fake = fakeDataForSeo({ lists });
+    const fake = fakeTreg();
     expect((await caller(fake).call(t.db, seeded.first, ask('2027-05-12', { maxCostUsd: 0.02 }))).kind).toBe(
       'ok',
     );
-    // A call made on 1 June for the week of 31 May spends June's room, not May's.
+    // A run queued for the week of 31 May and really sent on 1 June spends June's room, not May's.
     const june = await caller(fake).call(
       t.db,
       seeded.first,
-      ask('2027-05-31', { request: 'june', maxCostUsd: 0.02, now: at('2027-06-01') }),
+      ask('2027-05-31', { request: 'june', maxCostUsd: 0.02 }, '2027-06-01'),
     );
     expect(june.kind).toBe('ok');
     expect(await monthMicro(seeded.first, '2027-06')).toBe(840);
@@ -211,7 +244,7 @@ describe('the monthly cap', () => {
 
   it('reserves each call’s ceiling before it is sent, so two calls at once cannot spend the same $0.02', async () => {
     await spend(seeded.second, '2027-10-05', 4_970_000);
-    const fake = fakeDataForSeo({ lists });
+    const fake = fakeTreg();
     let inFlight: { outcome: string; charge_micro: number }[] = [];
     const slow: typeof fetch = async (input, init) => {
       if (inFlight.length === 0)
@@ -222,7 +255,7 @@ describe('the monthly cap', () => {
       await new Promise((resolve) => setTimeout(resolve, 25));
       return fake.fetchImpl(input, init);
     };
-    const treg = tregFromEnv({ TREG_KEY: 'test-treg-key' }, slow)!;
+    const treg = callerOf(slow);
     const results = await Promise.all(
       ['12', '13'].map((day) => treg.call(t.db, seeded.second, ask(`2027-10-${day}`, { maxCostUsd: 0.02 }))),
     );
@@ -237,19 +270,11 @@ describe('the monthly cap', () => {
 describe('a call whose outcome is uncertain', () => {
   it('counts at its ceiling in the month it was sent, is never sent again, and stops the week', async () => {
     // treg bills the call and the answer is lost on 31 January; the queue's retry comes on 1 February.
-    const fake = fakeDataForSeo({ lists, dropAfterBilling: [0] });
+    const fake = fakeTreg({ dropAfterBilling: [0] });
     const treg = caller(fake);
-    const lost = await treg.call(
-      t.db,
-      seeded.first,
-      ask('2028-01-31', { maxCostUsd: 0.05, now: at('2028-01-31') }),
-    );
+    const lost = await treg.call(t.db, seeded.first, ask('2028-01-31', { maxCostUsd: 0.05 }));
     expect(lost).toEqual({ kind: 'stopped', reason: 'uncertain' });
-    const again = await treg.call(
-      t.db,
-      seeded.first,
-      ask('2028-01-31', { maxCostUsd: 0.05, now: at('2028-02-01') }),
-    );
+    const again = await treg.call(t.db, seeded.first, ask('2028-01-31', { maxCostUsd: 0.05 }, '2028-02-01'));
     expect(again).toEqual({ kind: 'stopped', reason: 'uncertain' });
     expect(fake.requests).toHaveLength(1);
     expect((await rows(seeded.first, '2028-01-31')).map((r) => [r.outcome, r.charge_micro])).toEqual([
@@ -258,9 +283,7 @@ describe('a call whose outcome is uncertain', () => {
     expect(await monthMicro(seeded.first, '2028-01')).toBe(50_000);
     expect(await monthMicro(seeded.first, '2028-02')).toBe(0);
     // The next week is its own: it is asked.
-    expect((await treg.call(t.db, seeded.first, ask('2028-02-07', { now: at('2028-02-07') }))).kind).toBe(
-      'ok',
-    );
+    expect((await treg.call(t.db, seeded.first, ask('2028-02-07'))).kind).toBe('ok');
   });
 
   const uncertain: [string, () => Promise<Response>][] = [
@@ -307,10 +330,10 @@ describe('a call whose outcome is uncertain', () => {
     async (_name, answer, index) => {
       const runOn = `2027-11-${String(index + 1).padStart(2, '0')}`;
       let sent = 0;
-      const treg = tregFromEnv({ TREG_KEY: 'test-treg-key' }, async () => {
+      const treg = callerOf(async () => {
         sent += 1;
         return answer();
-      })!;
+      });
       expect(await treg.call(t.db, seeded.first, ask(runOn))).toEqual({
         kind: 'stopped',
         reason: 'uncertain',
@@ -329,11 +352,11 @@ describe('a call whose outcome is uncertain', () => {
   it('holds a call that was reserved and never settled, as a worker that died mid-call leaves it', async () => {
     const runOn = '2027-11-20';
     // A worker that died after reserving: its fetch never returns, so its row stays reserved.
-    const dead = tregFromEnv({ TREG_KEY: 'test-treg-key' }, () => new Promise<Response>(() => {}))!;
+    const dead = callerOf(() => new Promise<Response>(() => {}));
     void dead.call(t.db, seeded.first, ask(runOn)).catch(() => {});
     await new Promise((resolve) => setTimeout(resolve, 300));
     expect((await rows(seeded.first, runOn)).map((r) => r.outcome)).toEqual(['reserved']);
-    const fake = fakeDataForSeo({ lists });
+    const fake = fakeTreg();
     expect(await caller(fake).call(t.db, seeded.first, ask(runOn))).toEqual({
       kind: 'stopped',
       reason: 'uncertain',
@@ -351,11 +374,11 @@ describe('a call that was never sent', () => {
     async (code) => {
       const runOn = `2027-12-${code === 'ECONNREFUSED' ? '01' : '02'}`;
       let refusing = true;
-      const fake = fakeDataForSeo({ lists });
-      const treg = tregFromEnv({ TREG_KEY: 'test-treg-key' }, async (input, init) => {
+      const fake = fakeTreg();
+      const treg = callerOf(async (input, init) => {
         if (refusing) throw new TypeError('fetch failed', { cause: { code } });
         return fake.fetchImpl(input, init);
-      })!;
+      });
       await expect(treg.call(t.db, seeded.first, ask(runOn))).rejects.toBeInstanceOf(TregProviderError);
       expect((await rows(seeded.first, runOn)).map((r) => [r.outcome, r.charge_micro])).toEqual([
         ['failed', 0],
@@ -366,7 +389,7 @@ describe('a call that was never sent', () => {
         ['failed', 0],
         ['ok', 840],
       ]);
-      expect(fake.requests.map((r) => r.idempotencyKey)).toEqual([`growth.test:${runOn}:task_post:0`]);
+      expect(fake.requests.map((r) => r.idempotencyKey)).toEqual([`growth.test:${runOn}:call:0`]);
     },
   );
 });
@@ -383,8 +406,7 @@ describe('a failure treg itself answered', () => {
     async (status, body, micro) => {
       const runOn = `2027-08-${String(status % 100).padStart(2, '0')}`;
       let failing = true;
-      const fake = fakeDataForSeo({
-        lists,
+      const fake = fakeTreg({
         reply: () => (failing ? answered(body, status, micro) : undefined),
       });
       const treg = caller(fake);
@@ -392,8 +414,8 @@ describe('a failure treg itself answered', () => {
       failing = false;
       expect((await treg.call(t.db, seeded.first, ask(runOn))).kind).toBe('ok');
       expect(fake.requests.map((r) => r.idempotencyKey)).toEqual([
-        `growth.test:${runOn}:task_post:0`,
-        `growth.test:${runOn}:task_post:0`,
+        `growth.test:${runOn}:call:0`,
+        `growth.test:${runOn}:call:0`,
       ]);
       // The failed send keeps the charge treg named, and the answered one its own: each is counted once.
       expect((await rows(seeded.first, runOn)).map((r) => [r.outcome, r.charge_micro])).toEqual([
@@ -405,15 +427,12 @@ describe('a failure treg itself answered', () => {
 
   it('never follows a redirect, so the token goes to no other host, and keeps it as a failure', async () => {
     const runOn = '2027-09-04';
-    const fake = fakeDataForSeo({
-      lists,
+    const fake = fakeTreg({
       reply: () =>
         new Response(null, { status: 302, headers: { location: 'https://elsewhere.example.invalid/steal' } }),
     });
     await expect(caller(fake).call(t.db, seeded.first, ask(runOn))).rejects.toThrow(/redirect/);
-    expect(fake.requests.map((r) => r.url)).toEqual([
-      'https://treg.to/call/dataforseo/serp/google/maps/task_post',
-    ]);
+    expect(fake.requests.map((r) => r.url)).toEqual(['https://treg.to/call/test/tool/run']);
     expect((await rows(seeded.first, runOn)).map((r) => r.outcome)).toEqual(['failed']);
   });
 });
@@ -432,7 +451,7 @@ describe("treg's refusals", () => {
     async (status, body, name) => {
       const runOn = `2029-07-${String(10 + refusals.findIndex((r) => r[2] === name)).padStart(2, '0')}`;
       await show(seeded.second);
-      const fake = fakeDataForSeo({ lists, reply: () => Response.json(body, { status }) });
+      const fake = fakeTreg({ reply: () => Response.json(body, { status }) });
       const treg = caller(fake);
       expect(await treg.call(t.db, seeded.second, ask(runOn))).toEqual({
         kind: 'stopped',
@@ -455,7 +474,7 @@ describe("treg's refusals", () => {
   );
 
   it('reads a 429 that is not the member spend limit, from treg, as a failure to try again', async () => {
-    const fake = fakeDataForSeo({ lists, reply: () => answered({ error: 'org_rate_limit' }, 429) });
+    const fake = fakeTreg({ reply: () => answered({ error: 'org_rate_limit' }, 429) });
     await expect(caller(fake).call(t.db, seeded.first, ask('2027-11-25'))).rejects.toBeInstanceOf(
       TregProviderError,
     );
@@ -465,7 +484,7 @@ describe("treg's refusals", () => {
 describe('what the founder is told of a stop', () => {
   it('does not mark a stop told until the panel says it showed it', async () => {
     await show(seeded.first);
-    await caller(fakeDataForSeo({ lists })).call(t.db, seeded.first, ask('2028-03-06', { maxCostUsd: 6 }));
+    await caller(fakeTreg()).call(t.db, seeded.first, ask('2028-03-06', { maxCostUsd: 6 }));
     const first = await peek(seeded.first);
     expect(first).toMatchObject([{ reason: 'cap', refusal: null, partial: false }]);
     // Read again before it was drawn, as a page that failed to render would: it is still there.
@@ -477,33 +496,35 @@ describe('what the founder is told of a stop', () => {
     expect(await peek(seeded.second)).toEqual([]);
   });
 
-  it('tells a cap once however many weeks it goes on, and folds a stop not yet shown into the first', async () => {
-    const treg = caller(fakeDataForSeo({ lists }));
-    // An answered call ends the earlier stop, so the next one is told afresh.
-    await treg.call(t.db, seeded.first, ask('2028-03-10', { request: 'reset' }));
+  it('keeps a stop listed after a later call succeeds, until the panel says it was shown', async () => {
+    await show(seeded.second);
+    const treg = caller(fakeTreg());
+    await treg.call(t.db, seeded.second, ask('2031-06-02', { maxCostUsd: 6 }));
+    expect((await treg.call(t.db, seeded.second, ask('2031-06-09'))).kind).toBe('ok');
+    expect(await peek(seeded.second)).toMatchObject([{ reason: 'cap' }]);
+    expect(await show(seeded.second)).toHaveLength(1);
+    expect(await peek(seeded.second)).toEqual([]);
+  });
+
+  it('folds the weeks of one kind of stop that are not yet shown into one line', async () => {
+    await show(seeded.first);
+    const treg = caller(fakeTreg());
     await treg.call(t.db, seeded.first, ask('2028-03-13', { maxCostUsd: 6 }));
     await treg.call(t.db, seeded.first, ask('2028-03-20', { maxCostUsd: 6 }));
     const told = await peek(seeded.first);
     expect(told).toHaveLength(1);
     expect(told[0]!.ids).toHaveLength(2);
-    await show(seeded.first);
-    await treg.call(t.db, seeded.first, ask('2028-03-27', { maxCostUsd: 6 }));
-    expect(await peek(seeded.first)).toEqual([]);
   });
 
-  it('tells each distinct stop once, a refusal apart from a cap, and an uncertain call apart from both', async () => {
-    // An answered call ends the earlier stops, so this week's are told afresh.
-    await caller(fakeDataForSeo({ lists })).call(t.db, seeded.first, ask('2028-04-01', { request: 'reset' }));
+  it('tells each distinct stop, a refusal apart from a cap, and an uncertain call apart from both', async () => {
     await show(seeded.first);
-    await caller(fakeDataForSeo({ lists })).call(t.db, seeded.first, ask('2028-04-03', { maxCostUsd: 6 }));
-    await caller(
-      fakeDataForSeo({ lists, reply: () => Response.json({ error: 'funds_required' }, { status: 403 }) }),
-    ).call(t.db, seeded.first, ask('2028-04-10'));
-    await caller(fakeDataForSeo({ lists, dropAfterBilling: [0] })).call(
+    await caller(fakeTreg()).call(t.db, seeded.first, ask('2028-04-03', { maxCostUsd: 6 }));
+    await caller(fakeTreg({ reply: () => Response.json({ error: 'funds_required' }, { status: 403 }) })).call(
       t.db,
       seeded.first,
-      ask('2028-04-17'),
+      ask('2028-04-10'),
     );
+    await caller(fakeTreg({ dropAfterBilling: [0] })).call(t.db, seeded.first, ask('2028-04-17'));
     const told = await show(seeded.first);
     expect(told.map((s) => [s.reason, s.refusal]).sort()).toEqual([
       ['cap', null],
@@ -515,59 +536,16 @@ describe('what the founder is told of a stop', () => {
 
   it('says a run was cut short, not skipped, when calls of its week had already been answered', async () => {
     await show(seeded.second);
-    const fake = fakeDataForSeo({
-      lists,
-      reply: (_url, index) =>
+    const fake = fakeTreg({
+      reply: (index) =>
         index === 1 ? Response.json({ error: 'insufficient_balance' }, { status: 402 }) : undefined,
     });
     const treg = caller(fake);
     expect((await treg.call(t.db, seeded.second, ask('2030-01-01'))).kind).toBe('ok');
-    const second = await treg.call(t.db, seeded.second, ask('2030-01-01', { request: 'task_post:1' }));
+    const second = await treg.call(t.db, seeded.second, ask('2030-01-01', { request: 'call:1' }));
     expect(second).toEqual({ kind: 'stopped', reason: 'refused' });
     expect(await show(seeded.second)).toEqual([
       { at: expect.any(String), reason: 'refused', refusal: 'insufficient_balance', partial: true },
-    ]);
-  });
-
-  it('does not tell a stop that treg has answered past', async () => {
-    await show(seeded.second);
-    const refused = caller(fakeDataForSeo({ lists, reply: () => Response.json({}, { status: 401 }) }));
-    await refused.call(t.db, seeded.second, ask('2031-06-05'));
-    await caller(fakeDataForSeo({ lists })).call(t.db, seeded.second, ask('2031-06-13'));
-    expect(await peek(seeded.second)).toEqual([]);
-  });
-});
-
-describe('looking again at something that changes', () => {
-  it('gives each look its own key once the last was answered, and the same key to a look never sent', async () => {
-    const runOn = '2028-07-03';
-    const look = (treg: ReturnType<typeof caller>, request: string) =>
-      treg.call(
-        t.db,
-        seeded.first,
-        ask(runOn, {
-          request,
-          path: 'dataforseo/serp/google/maps/task_get/advanced/task-9',
-          body: undefined,
-        }),
-      );
-    const name = () => nextObservation(t.db, seeded.first, 'growth.test', runOn, 'task_get:task-9');
-    expect(await name()).toBe('task_get:task-9:1');
-    let refusing = true;
-    const fake = fakeDataForSeo({ lists });
-    const treg = tregFromEnv({ TREG_KEY: 'test-treg-key' }, async (input, init) => {
-      if (refusing) throw new TypeError('fetch failed', { cause: { code: 'ECONNREFUSED' } });
-      return fake.fetchImpl(input, init);
-    })!;
-    await expect(look(treg, await name())).rejects.toBeInstanceOf(TregProviderError);
-    expect(await name()).toBe('task_get:task-9:1');
-    refusing = false;
-    await look(treg, await name());
-    expect(await name()).toBe('task_get:task-9:2');
-    await look(treg, await name());
-    expect(fake.requests.map((r) => r.idempotencyKey)).toEqual([
-      `growth.test:${runOn}:task_get:task-9:1`,
-      `growth.test:${runOn}:task_get:task-9:2`,
     ]);
   });
 });

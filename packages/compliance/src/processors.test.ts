@@ -22,21 +22,18 @@ describe('the processor register', () => {
   });
 
   // HAO-2124: the Maps rank check sends search words and map points, and no person's data.
-  // HAO-2130: treg's entry names who runs it, where it processes, what it logs and that it is early access.
-  it('lists treg as taking search words and map points and no personal data, and says who runs it and what it keeps', () => {
+  it('lists treg (for DataForSEO) as taking search words and map points and no personal data', () => {
     const entry = PROCESSORS.find((p) => p.id === 'treg');
-    expect(entry?.name).toBe('treg');
+    expect(entry?.name).toBe('treg (for DataForSEO)');
+    // HAO-2130: the entry names who runs treg, where it processes, what it logs and that it is early access.
     expect(entry?.location).toMatch(/Superdesign Dev Pty Ltd \(Australia\)/);
     expect(entry?.location).toMatch(/processes in the United States/);
     expect(entry?.location).toMatch(/call log of our token, the tool, method, path, status and time/);
     expect(entry?.location).toMatch(/as long as our team exists/);
     expect(entry?.location).toMatch(/early access/);
     expect(entry?.noTraining).toBe(true);
-    expect(entry?.status).toBe('off');
     expect(entry?.data).toHaveLength(1);
     expect(entry?.data[0]).toMatch(/^none/);
-    const row = rows.find((line) => line.split('|')[1]!.trim() === 'treg');
-    expect(row).toContain('Superdesign Dev Pty Ltd (Australia)');
-    expect(row).toContain('call log of our token, the tool, method, path, status and time');
+    expect(page).toContain('| treg (for DataForSEO)');
   });
 });

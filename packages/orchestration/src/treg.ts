@@ -26,8 +26,6 @@
  *   `failed` row at the charge named, and throws `TregProviderError` so the queue tries again with the same
  *   key.
  * - A redirect is never followed: the token would go with it. It is kept as a failure.
- * - A read of something that changes, such as a pending task, is named by `nextObservation`: a fresh key for
- *   each look, so treg cannot answer it from an earlier look's stored answer, and the same key for a retry.
  *
  * The token is held by the worker alone (`TREG_KEY`); it is not logged, stored or put in an error.
  */
@@ -48,7 +46,7 @@ import {
   type BusinessScope,
   type Database,
 } from '@handy-os/db';
-import { and, desc, eq, gte, inArray, isNotNull, isNull, lt, ne, sql } from 'drizzle-orm';
+import { and, eq, gte, inArray, isNull, lt, sql } from 'drizzle-orm';
 
 const { tregCalls, settings } = schema;
 
@@ -70,7 +68,7 @@ export class TregProviderError extends Error {
 }
 
 export interface TregRequest {
-  /** The queue job asking, such as `growth.maps_rank`. */
+  /** The queue job asking, such as `growth.search_console`. */
   job: string;
   /** The week the job runs for. */
   runOn: string;
@@ -83,8 +81,6 @@ export interface TregRequest {
   body?: unknown;
   /** The most this call may cost, in US dollars: sent as the route ceiling, reserved, and counted against the cap. */
   maxCostUsd: number;
-  /** When the call is made; the month's cap counts by it. The caller's clock when not given. */
-  now?: Date;
   assertCurrent?: (scope: BusinessScope) => Promise<void>;
 }
 
@@ -160,14 +156,9 @@ export async function setTregCapUsd(
 
 /**
  * What the month `at` falls in has cost so far, in millionths of a dollar: the charge of every row made in
- * it, reserved and held ones at their ceiling. `job` narrows it to one job; `exceptRunOn` leaves out one week of it,
- * which a retried run of that week is about to spend again.
+ * it, reserved and held ones at their ceiling.
  */
-export async function tregMonthSpentMicro(
-  scope: BusinessScope,
-  at: Date,
-  only: { job?: string; exceptRunOn?: string } = {},
-): Promise<number> {
+export async function tregMonthSpentMicro(scope: BusinessScope, at: Date): Promise<number> {
   const { from, to } = monthBounds(at);
   const [spent] = await scope.tx
     .select({ micro: sql<number>`coalesce(sum(${tregCalls.chargeMicro}), 0)::bigint` })
@@ -177,8 +168,6 @@ export async function tregMonthSpentMicro(
         eq(tregCalls.businessId, scope.businessId),
         gte(tregCalls.createdAt, from),
         lt(tregCalls.createdAt, to),
-        only.job ? eq(tregCalls.job, only.job) : undefined,
-        only.exceptRunOn ? ne(tregCalls.runOn, only.exceptRunOn) : undefined,
       ),
     );
   return Number(spent?.micro ?? 0);
@@ -211,16 +200,8 @@ async function event(
   });
 }
 
-/**
- * Whether calls of this job and week had been answered before a stop, and whether the same stop was already
- * shown since treg last answered: that one is not told again. A stop not yet shown is told with the first.
- */
-async function stopFacts(
-  scope: BusinessScope,
-  request: TregRequest,
-  outcome: 'capped' | 'refused' | 'held',
-  refusal: TregRefusal | null,
-) {
+/** Whether treg answered a call of this job and week before the stop, so the stop leaves the week partly done. */
+async function answeredBefore(scope: BusinessScope, request: TregRequest): Promise<boolean> {
   const [answered] = await scope.tx
     .select({ id: tregCalls.id })
     .from(tregCalls)
@@ -233,26 +214,7 @@ async function stopFacts(
       ),
     )
     .limit(1);
-  const [lastOk] = await scope.tx
-    .select({ at: tregCalls.createdAt })
-    .from(tregCalls)
-    .where(and(eq(tregCalls.businessId, scope.businessId), eq(tregCalls.outcome, 'ok')))
-    .orderBy(desc(tregCalls.createdAt))
-    .limit(1);
-  const [told] = await scope.tx
-    .select({ id: tregCalls.id })
-    .from(tregCalls)
-    .where(
-      and(
-        eq(tregCalls.businessId, scope.businessId),
-        eq(tregCalls.outcome, outcome),
-        refusal ? eq(tregCalls.refusal, refusal) : isNull(tregCalls.refusal),
-        isNotNull(tregCalls.shownAt),
-        lastOk ? gte(tregCalls.createdAt, lastOk.at) : undefined,
-      ),
-    )
-    .limit(1);
-  return { partial: answered !== undefined, told: told !== undefined };
+  return answered !== undefined;
 }
 
 type Held = typeof tregCalls.$inferSelect;
@@ -267,14 +229,14 @@ async function callTreg(
 ): Promise<TregResult> {
   const key = `${request.job}:${request.runOn}:${request.request}`;
   const ceilingMicro = Math.ceil(request.maxCostUsd * 1_000_000);
-  const now = request.now ?? clock();
+  // The moment the call is reserved and sent, never the queue's: the month it counts in follows this clock.
+  const now = clock();
 
-  /** Moves a row to `held` at its ceiling, with the facts the panel tells it by. */
+  /** Moves a row to `held` at its ceiling, and notes whether the week was partly done. */
   const hold = async (scope: BusinessScope, row: Held) => {
-    const facts = await stopFacts(scope, request, 'held', null);
     const [held] = await scope.tx
       .update(tregCalls)
-      .set({ outcome: 'held', partial: facts.partial, shownAt: facts.told ? now : null })
+      .set({ outcome: 'held', partial: await answeredBefore(scope, request) })
       .where(and(eq(tregCalls.businessId, scope.businessId), eq(tregCalls.id, row.id)))
       .returning();
     await event(scope, held!, 'held', held!.chargeMicro, now);
@@ -304,7 +266,6 @@ async function callTreg(
     const spent = await tregMonthSpentMicro(scope, now);
     await request.assertCurrent?.(scope);
     if (spent + ceilingMicro > capMicro) {
-      const facts = await stopFacts(scope, request, 'capped', null);
       const [capped] = await scope.tx
         .insert(tregCalls)
         .values({
@@ -314,8 +275,7 @@ async function callTreg(
           tool: request.tool,
           idempotencyKey: key,
           outcome: 'capped',
-          partial: facts.partial,
-          shownAt: facts.told ? now : null,
+          partial: await answeredBefore(scope, request),
           createdAt: now,
         })
         .returning();
@@ -349,10 +309,7 @@ async function callTreg(
     withBusiness(db, business, async (scope) => {
       await lockBusiness(scope);
       await request.assertCurrent?.(scope);
-      const facts =
-        outcome === 'refused' || outcome === 'held'
-          ? await stopFacts(scope, request, outcome, change.refusal ?? null)
-          : null;
+      const stops = outcome === 'refused' || outcome === 'held';
       const chargeMicro = outcome === 'held' ? reserved.chargeMicro : (change.chargeMicro ?? 0);
       const [row] = await scope.tx
         .update(tregCalls)
@@ -362,7 +319,7 @@ async function callTreg(
           status: change.status ?? null,
           callId: change.callId ?? null,
           ...(change.refusal ? { refusal: change.refusal } : {}),
-          ...(facts ? { partial: facts.partial, shownAt: facts.told ? now : null } : {}),
+          ...(stops ? { partial: await answeredBefore(scope, request) } : {}),
         })
         .where(and(eq(tregCalls.businessId, scope.businessId), eq(tregCalls.id, reserved.id)))
         .returning();
@@ -443,48 +400,11 @@ async function callTreg(
 }
 
 /**
- * The name of the next look at something that changes, such as a task still pending: `name` and the number of
- * looks already made that treg answered or may have answered. A look that failed before it was sent does not
- * count, so its retry carries the same key, and a look after an answered one carries a new key, which treg
- * cannot answer from the earlier one's stored answer.
- */
-export async function nextObservation(
-  db: Database,
-  business: { businessId: string },
-  job: string,
-  runOn: string,
-  name: string,
-): Promise<string> {
-  const prefix = `${job}:${runOn}:${name}:`;
-  const [made] = await withBusiness(db, business, (scope) =>
-    scope.tx
-      .select({ n: sql<number>`count(*)::int` })
-      .from(tregCalls)
-      .where(
-        and(
-          eq(tregCalls.businessId, scope.businessId),
-          sql`starts_with(${tregCalls.idempotencyKey}, ${prefix})`,
-          ne(tregCalls.outcome, 'failed'),
-          ne(tregCalls.outcome, 'capped'),
-        ),
-      ),
-  );
-  return `${name}:${(made?.n ?? 0) + 1}`;
-}
-
-/**
  * The stops treg calls ran into that the founder has not been shown: a cap, each refusal, and a call whose
- * answer was lost, each once however many records it has. Nothing is marked: the panel says, in
- * `markTregStopsShown`, that it has drawn them. A stop is left out when treg has answered a call since, as the
- * trouble is over.
+ * answer was lost, each kind once however many records it has. Nothing is marked: a stop stays listed until
+ * the panel says, in `markTregStopsShown`, that it has drawn it. No later call, answered or not, hides one.
  */
 export async function tregStopsToShow(scope: BusinessScope): Promise<TregStop[]> {
-  const [lastOk] = await scope.tx
-    .select({ at: tregCalls.createdAt })
-    .from(tregCalls)
-    .where(and(eq(tregCalls.businessId, scope.businessId), eq(tregCalls.outcome, 'ok')))
-    .orderBy(desc(tregCalls.createdAt))
-    .limit(1);
   const rows = await scope.tx
     .select({
       id: tregCalls.id,
@@ -499,7 +419,6 @@ export async function tregStopsToShow(scope: BusinessScope): Promise<TregStop[]>
         eq(tregCalls.businessId, scope.businessId),
         inArray(tregCalls.outcome, ['capped', 'refused', 'held']),
         isNull(tregCalls.shownAt),
-        lastOk ? gte(tregCalls.createdAt, lastOk.at) : undefined,
       ),
     )
     .orderBy(tregCalls.createdAt, tregCalls.id);
