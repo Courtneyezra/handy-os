@@ -1443,6 +1443,20 @@
       "when": 1798857678469,
       "tag": "0205_voice_found_work",
       "breakpoints": true
+    },
+    {
+      "idx": 206,
+      "version": "7",
+      "when": 1798864702613,
+      "tag": "0206_job_parts",
+      "breakpoints": true
+    },
+    {
+      "idx": 207,
+      "version": "7",
+      "when": 1798864705522,
+      "tag": "0207_guard_job_parts",
+      "breakpoints": true
     }
   ]
 }

@@ -10,7 +10,7 @@ import { and, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { distanceMiles } from './distance';
 import { coversNeeds, loadAbilities } from './abilities';
 import { accreditationsOf, currentGasCards, gasWorkOn } from './gas-card';
-import { jobNeeds, normaliseSkill } from './job-needs';
+import { jobNeeds, normaliseSkill, type JobNeeds } from './job-needs';
 import { ukDay } from './uk-time';
 
 const { contractorProfiles, parties, roleAssignments } = schema;
@@ -135,18 +135,67 @@ export async function eligibleForJob(
   for (const handyman of await vettedHandymen(scope, now)) {
     const has = new Set(handyman.skills.map(normaliseSkill));
     if (!coversNeeds(needs, [...has], answers.get(handyman.partyId))) continue;
-    const accredited = new Set(handyman.accreditations.map(normaliseSkill));
-    if (!needs.accreditations.every((a) => accredited.has(a))) continue;
-    let miles: number | null = null;
-    if (needs.location) {
-      if (handyman.baseLatitude === null || handyman.baseLongitude === null) continue;
-      miles = distanceMiles(
-        { latitude: handyman.baseLatitude, longitude: handyman.baseLongitude },
-        needs.location,
-      );
-      if (miles > handyman.radiusMiles) continue;
-    }
-    out.push({ ...handyman, miles });
+    const reach = withinReach(needs, handyman);
+    if (reach) out.push({ ...handyman, miles: reach.miles });
   }
   return out;
+}
+
+/**
+ * Whether a handyman holds every accreditation the job needs and has it inside his radius, and how far
+ * it is. Null when either fails. A job with no place yet is inside every handyman's reach that has a base.
+ */
+function withinReach(needs: JobNeeds, handyman: VettedHandyman): { miles: number | null } | null {
+  const accredited = new Set(handyman.accreditations.map(normaliseSkill));
+  if (!needs.accreditations.every((a) => accredited.has(a))) return null;
+  if (!needs.location) return { miles: null };
+  if (handyman.baseLatitude === null || handyman.baseLongitude === null) return null;
+  const miles = distanceMiles(
+    { latitude: handyman.baseLatitude, longitude: handyman.baseLongitude },
+    needs.location,
+  );
+  return miles > handyman.radiusMiles ? null : { miles };
+}
+
+export interface TeamCandidate extends EligibleHandyman {
+  /** The job's kept quote lines he has a yes for, each judged on its own skills and sub-categories. */
+  coveredLineIds: string[];
+}
+
+/**
+ * The vetted handymen inside the job's reach, holding its accreditations, who cover at least one of
+ * its lines, with the lines each covers. Whoever covers every line is also an `eligibleForJob`
+ * handyman; a team day is sought only when none of those can do the job (HAO-876).
+ */
+export async function teamCandidates(
+  scope: BusinessScope,
+  jobId: string,
+  now: Date,
+): Promise<{ lines: JobNeeds['lines']; candidates: TeamCandidate[] }> {
+  const needs = await jobNeeds(scope, jobId);
+  const answers = await loadAbilities(scope);
+  const candidates: TeamCandidate[] = [];
+  if (!needs.lines.length) return { lines: [], candidates };
+  for (const handyman of await vettedHandymen(scope, now)) {
+    const reach = withinReach(needs, handyman);
+    if (!reach) continue;
+    const has = handyman.skills.map(normaliseSkill);
+    const coveredLineIds = needs.lines
+      .filter((line) =>
+        coversNeeds(
+          {
+            skills: [line.skill],
+            quoteSkills: [line.skill],
+            subcategories: line.subcategories,
+            // As `jobNeeds` counts it: a line with no sub-category to answer is matched on the tick alone.
+            subcategorySkills: line.subcategories.length ? [line.skill] : [],
+          },
+          has,
+          answers.get(handyman.partyId),
+        ),
+      )
+      .map((line) => line.id);
+    if (coveredLineIds.length) candidates.push({ ...handyman, miles: reach.miles, coveredLineIds });
+  }
+  return { lines: needs.lines, candidates };
 }

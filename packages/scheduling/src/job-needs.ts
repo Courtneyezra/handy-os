@@ -43,6 +43,19 @@ export class JobNotFoundError extends Error {
   }
 }
 
+/** One kept quote line and what doing it needs. */
+export interface NeededLine {
+  id: string;
+  /** The line's trade, as `skills` reads it. */
+  skill: string;
+  /** The sub-categories a handyman needs a yes for: the line's own, or every one of its trade when it names none. */
+  subcategories: string[];
+  status: string;
+  minutes: number;
+  allowanceMinutes: number;
+  requiresMaterialCollection: boolean;
+}
+
 export interface JobNeeds {
   customerTimeframe: CustomerTimeframe | null;
   skills: string[];
@@ -56,6 +69,11 @@ export interface JobNeeds {
   subcategories: string[];
   /** The skills in `skills` that `subcategories` stand for; a handyman's answers replace his tick for them. */
   subcategorySkills: string[];
+  /**
+   * The lines the customer keeps (not declined), each with what it alone needs: a team day splits a job between two
+   * handymen by these, never inside one. Empty when tasks, not the quote, own the job's work.
+   */
+  lines: NeededLine[];
   /** The diary minutes the job takes, as estimated so far: the work, and any materials trip. */
   minutes: number;
   /**
@@ -107,6 +125,7 @@ export async function jobNeeds(scope: BusinessScope, jobId: string): Promise<Job
   let categories: string[] = [];
   const needed = new Set<string>();
   const neededSkills = new Set<string>();
+  const neededLines: NeededLine[] = [];
   let quoteMinutes = 0;
   let longestQuoteMinutes = 0;
   let tripMinutes = 0;
@@ -135,6 +154,7 @@ export async function jobNeeds(scope: BusinessScope, jobId: string): Promise<Job
       const booked = (await loadJobBooking(scope, jobId))?.status === 'confirmed';
       const lines = await scope.tx
         .select({
+          id: quoteLines.id,
           category: quoteLines.category,
           subcategories: quoteLines.subcategories,
           status: quoteLines.status,
@@ -159,6 +179,16 @@ export async function jobNeeds(scope: BusinessScope, jobId: string): Promise<Job
           const keys = own.length ? own : subcategoriesOf(category).map((entry) => entry.key);
           for (const key of keys) needed.add(key);
           if (keys.length) neededSkills.add(normaliseSkill(category.replace(/_minor$/, '')));
+          if (kept.includes(line) && line.status !== 'declined')
+            neededLines.push({
+              id: line.id,
+              skill: normaliseSkill(category.replace(/_minor$/, '')),
+              subcategories: keys,
+              status: line.status,
+              minutes: line.minutes,
+              allowanceMinutes: line.allowanceMinutes,
+              requiresMaterialCollection: line.requiresMaterialCollection,
+            });
         }
         quoteMinutes = onSiteMinutes(kept);
         longestQuoteMinutes = longestPickMinutes(kept, open);
@@ -179,6 +209,7 @@ export async function jobNeeds(scope: BusinessScope, jobId: string): Promise<Job
     ]),
     subcategories: [...needed].sort(),
     subcategorySkills: [...neededSkills].sort(),
+    lines: neededLines,
     minutes: withCollectionTrip(work.length ? taskMinutes : quoteMinutes, tripMinutes),
     longestMinutes: withCollectionTrip(work.length ? taskMinutes : longestQuoteMinutes, longestTripMinutes),
     location:

@@ -1710,7 +1710,7 @@ async function pageBody(
           standing.jobId,
           await quoteDiary(scope, standing.handyman.partyId, minutes, now, held?.id, evenings),
         )
-      : await picksDiary(scope, standing.jobId, minutes, now, false, evenings);
+      : await picksDiary(scope, standing.jobId, minutes, now, false, evenings, true);
   // The dates stay inside the customer's window; the page says which, and offers a wider one.
   const windowed = await windowOf(scope, standing.jobId, now);
   const { dates: diaryDates, nextWorkingDay } = insideWindow(diary, windowed);
@@ -2069,7 +2069,7 @@ async function startCheckout(
           standing.jobId,
           await quoteDiary(scope, handyman.partyId, minutes, now, own, evenings),
         )
-      : await picksDiary(scope, standing.jobId, minutes, now, false, evenings),
+      : await picksDiary(scope, standing.jobId, minutes, now, false, evenings, true),
     window,
   );
   const choice = await resolveChoice(
@@ -3845,6 +3845,7 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
                 now,
                 false,
                 await versionOffersEvenings(scope, version),
+                true,
               ),
           await windowOf(scope, standing.jobId, now),
         );
