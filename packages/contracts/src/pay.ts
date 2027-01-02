@@ -57,11 +57,23 @@ export const LeftJobPartView = z.object({
 });
 export type LeftJobPartView = z.infer<typeof LeftJobPartView>;
 
+/**
+ * A team day's partner, who did their own lines of the job beside its lead, and their own payout: agreed
+ * on those lines alone, approved with the lead's at sign-off, and recorded as its own transfer.
+ */
+export const PartnerMoneyView = DeskVisitMoneyView.extend({
+  contractorPartyId: id,
+  handymanName: z.string(),
+});
+export type PartnerMoneyView = z.infer<typeof PartnerMoneyView>;
+
 /** A job's payout also waits for its customer; a visit has none to wait for. */
 export const DeskJobMoneyView = DeskVisitMoneyView.extend({
   customerPaid: z.boolean(),
   /** Handymen who left the job after starting it; absent when none did. */
   leftJob: z.array(LeftJobPartView).optional(),
+  /** A team day's partner; absent when the lead did the whole job. */
+  partner: PartnerMoneyView.optional(),
 });
 export type DeskJobMoneyView = z.infer<typeof DeskJobMoneyView>;
 

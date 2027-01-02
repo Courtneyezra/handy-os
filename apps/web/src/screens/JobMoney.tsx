@@ -58,6 +58,7 @@ export const BLOCKER_WORDS: Record<string, string> = {
   agreement_missing: 'Agreement missing',
   cis_verification_missing: 'Not yet verified with HMRC',
   receipt_not_checked: 'Receipt waiting for Ben to check',
+  partner_not_ready: 'The partner’s payment is not ready: see their payment below',
 };
 
 const CHANGED_BY_JOB_PAY = [
@@ -71,9 +72,16 @@ const CHANGED_BY_JOB_PAY = [
 
 /**
  * A job's payments as Ben pays them. `only` narrows it to one payee's line, as a Payments due row shows
- * it: the lead's own, or the part of the handyman who left (by his id). The job's page shows them all.
+ * it: the lead's own, a team day partner's, or the part of the handyman who left (by his id). The job's
+ * page shows them all.
  */
-export function DeskJobMoney({ jobId, only }: { jobId: string; only?: 'lead' | { part: string } }) {
+export function DeskJobMoney({
+  jobId,
+  only,
+}: {
+  jobId: string;
+  only?: 'lead' | 'partner' | { part: string };
+}) {
   const view = useRoute('deskJobMoney', { jobId }, { refetchInterval: LIVE_REFRESH_MS });
   const sign = usePost('signOffJob', { jobId }, CHANGED_BY_JOB_PAY);
   const record = usePost('recordManualPayout', { jobId }, CHANGED_BY_JOB_PAY);
@@ -98,6 +106,23 @@ export function DeskJobMoney({ jobId, only }: { jobId: string; only?: 'lead' | {
           unpaidByCustomer={!money.customerPaid}
         >
           <p>{money.customerPaid ? 'Customer paid in full.' : 'Customer balance outstanding.'}</p>
+        </DeskPayment>
+      )}
+      {money.partner && (only === undefined || only === 'partner') && (
+        <DeskPayment
+          money={money.partner}
+          busy={busy}
+          approve={() => sign.mutateAsync({})}
+          record={(transfer) => record.mutateAsync({ ...transfer, payoutId: money.partner!.payoutId! })}
+          changes={CHANGED_BY_JOB_PAY}
+          waiting="Payout approval is waiting on completion, payment, receipts or paperwork. Check the records and try again."
+          unpaidByCustomer={!money.customerPaid}
+          title={`${money.partner.handymanName}’s payment`}
+        >
+          <p>
+            {money.partner.handymanName} did their own part of this job beside the lead. Their pay is for
+            their own lines, and is approved with the lead’s when you approve the job’s payout.
+          </p>
         </DeskPayment>
       )}
       {only === 'lead' &&

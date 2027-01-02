@@ -328,6 +328,8 @@ export const DeskPayoutsView = z.object({
       handymanName: z.string().nullable(),
       /** Set on the line of a part owed to a handyman who left the job; absent on the lead's own. */
       leftJobPartyId: id.optional(),
+      /** Set on the line of a team day's partner's own payout; absent on the lead's own. */
+      partnerPartyId: id.optional(),
       money: DeskJobMoneyView,
     }),
   ),

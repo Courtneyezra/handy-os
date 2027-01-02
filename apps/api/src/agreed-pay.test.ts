@@ -2114,7 +2114,7 @@ describe('a team day’s partner', () => {
    * A team day standing on the job: Joel's confirmed booking of the tap's hour on a Thursday `day`, and
    * Callum's part of it beside him, the shelves, as a team day's hold and payment leave them.
    */
-  const teamDay = (jobId: string, day: string) =>
+  const teamDay = (jobId: string, day: string, partnerPartyId = callum()) =>
     first(async (scope) => {
       const held = await holdSlot(
         scope,
@@ -2146,7 +2146,7 @@ describe('a team day’s partner', () => {
           jobId,
           bookingId: held.bookingId,
           leadPartyId: joel(),
-          partnerPartyId: callum(),
+          partnerPartyId,
           day,
           leadSlot: 'am',
           minutes: 90,
@@ -2261,5 +2261,84 @@ describe('a team day’s partner', () => {
 
     expect(await liveRoles(jobId)).toEqual([{ role: 'lead', party: joel() }]);
     expect((await first((scope) => liveAgreedPayOf(scope, jobId)))!.totalPence).toBe(AGREED);
+  });
+
+  it('pays each at sign-off on their own row, and queues the partner’s payout as their own line', async () => {
+    const { jobId, versionId } = await unheldJob();
+    await payByTiers(versionId);
+    await teamDay(jobId, '2026-11-12');
+    await take(jobId, joel());
+    await readyToSignOff(jobId);
+
+    const before = await first((scope) => deskJobMoney(scope, jobId, NOW));
+    expect(before.partner).toMatchObject({
+      contractorPartyId: callum(),
+      approvedPayPence: 5_400,
+      status: 'awaiting_sign_off',
+      blockers: [],
+    });
+    const signed = await signOff(jobId);
+    // The two figures of the first test above: the tap at the specialist tier's minimum, the shelves at 45%.
+    expect(signed).toMatchObject({ status: 'owed', approvedPayPence: 6_000 });
+    expect(signed.partner).toMatchObject({ status: 'owed', approvedPayPence: 5_400, materialsPence: 0 });
+    expect(
+      await rows(
+        `select contractor_party_id as party, labour_pence, materials_pence from payouts where job_id = $1 order by labour_pence`,
+        [jobId],
+      ),
+    ).toEqual([
+      { party: callum(), labour_pence: 5_400, materials_pence: 0 },
+      { party: joel(), labour_pence: 6_000, materials_pence: 0 },
+    ]);
+    // Each payout pays the row it was agreed at: nothing differs for Ben to look at.
+    expect(
+      await rows(`select reason from exceptions where job_id = $1 and kind = 'anomaly'`, [jobId]),
+    ).toEqual([]);
+    const queued = (await first((scope) => deskPayouts(scope, NOW))).jobs.filter(
+      (row) => row.jobId === jobId,
+    );
+    expect(queued.map((row) => [row.partnerPartyId, row.leftJobPartyId, row.money.payoutId])).toEqual([
+      [undefined, undefined, signed.payoutId],
+      [callum(), undefined, signed.partner!.payoutId],
+    ]);
+  });
+
+  it('holds the sign-off while the partner’s own paperwork is missing, and pays nobody', async () => {
+    // A handyman who never had a tax record taken.
+    const newcomer = await first(async (scope) => {
+      const id = randomUUID();
+      await scope.tx.insert(schema.parties).values({
+        id,
+        businessId: scope.businessId,
+        kind: 'person',
+        displayName: 'Newcomer',
+        createdFrom: 'seed',
+      });
+      await appendEvent(scope, {
+        type: 'party.created',
+        actor: BY,
+        subjectId: id,
+        payload: { kind: 'person', createdFrom: 'seed' },
+        idempotencyKey: `test:party:${id}`,
+        partyId: id,
+      });
+      await assignRole(scope, { partyId: id, role: 'contractor', by: BY });
+      await setStandingDay(
+        scope,
+        { partyId: id, dayOfWeek: 4, startTime: '09:00', endTime: '18:00', isActive: true, by: BY },
+        NOW,
+      );
+      return id;
+    });
+    const { jobId } = await unheldJob();
+    await teamDay(jobId, '2026-11-19', newcomer);
+    await take(jobId, joel());
+    await readyToSignOff(jobId);
+
+    const view = await first((scope) => deskJobMoney(scope, jobId, NOW));
+    expect(view.blockers).toEqual(['partner_not_ready']);
+    expect(view.partner!.blockers).toContain('tax_profile_missing');
+    await expect(signOff(jobId)).rejects.toThrow('partner_not_ready');
+    expect(await rows(`select 1 from payouts where job_id = $1`, [jobId])).toEqual([]);
   });
 });

@@ -16,6 +16,7 @@ import {
   type LeftJobPartRequest,
   type LeftJobPartView,
   type ManualPayoutRequest,
+  type PartnerMoneyView,
   type PayoutRecipientRequest,
   type PayoutRecipientView,
   type WelcomeGiftGrant,
@@ -25,12 +26,14 @@ import { can, PermissionDeniedError, type Principal } from '@handy-os/identity';
 import { recheckLonePay } from '@handy-os/orchestration';
 import {
   addDays,
+  agreePay,
   cisReturnFor,
   completionVouched,
   flagPayDifferingFromAgreed,
   liveAgreedPay,
   leftJobRows,
   liveAgreedPayOf,
+  livePartnerPay,
   approvePayout,
   partWaived,
   previewLeftJobPart,
@@ -260,15 +263,86 @@ async function facts(scope: BusinessScope, jobId: string, now: Date, lock = fals
       blockers.push(...(error instanceof PayoutNotDueError ? error.blockers : ['payout_paperwork_missing']));
     }
   }
+  const partner = await partnerFacts(scope, jobId, blockers, now);
+  // The partner's payout is approved with the lead's, so their paperwork holds the sign-off.
+  if (!payout && partner?.own.length) blockers.push('partner_not_ready');
   return {
     job,
     lead,
     payout,
+    partner,
     customerPaid,
     blockers: [...new Set(blockers)],
     labourPence: amounts.labourPence,
     materialsPence: amounts.materialsPence,
     approvedPayPence: amounts.approvedPayPence,
+  };
+}
+
+/**
+ * A team day's partner (HAO-876): their agreed row, their own payout, and what would hold it. Their pay
+ * is their own lines alone; the receipts of the job stay on the lead's payout. Held by their own
+ * paperwork, and by the job's own holds, which hold the lead's too.
+ */
+async function partnerFacts(scope: BusinessScope, jobId: string, jobBlockers: readonly string[], now: Date) {
+  const partner = await livePartnerPay(scope, jobId);
+  if (!partner) return null;
+  const { assignmentId, contractorPartyId, row } = partner;
+  const [payout] = await scope.tx
+    .select()
+    .from(payouts)
+    .where(
+      and(
+        eq(payouts.businessId, scope.businessId),
+        eq(payouts.jobId, jobId),
+        eq(payouts.contractorPartyId, contractorPartyId),
+      ),
+    );
+  const [party] = await scope.tx
+    .select({ name: parties.displayName })
+    .from(parties)
+    .where(and(eq(parties.businessId, scope.businessId), eq(parties.id, contractorPartyId)));
+  const jobHolds = jobBlockers.filter((word) => JOB_BLOCKERS.includes(word));
+  // Their own paperwork, which alone holds the lead's sign-off back for them.
+  const own: string[] = [];
+  if (!payout) {
+    if (!row) own.push('approved_pay_missing');
+    if (!(await getContractorTaxProfile(scope, contractorPartyId))) own.push('tax_profile_missing');
+    if (!(await latestAcceptedAgreement(scope, contractorPartyId))?.clauses.includes('statements'))
+      own.push('agreement_missing');
+    if (!(await latestCisVerification(scope, contractorPartyId))) own.push('cis_verification_missing');
+    if (!own.length && row && !jobHolds.length)
+      try {
+        await previewPayout(scope, {
+          jobId,
+          contractorPartyId,
+          labourPence: row.totalPence,
+          materialsPence: 0,
+          signedOffAt: now,
+          by: partyActor(contractorPartyId),
+        });
+      } catch (error) {
+        if (!(error instanceof MoneyRuleError)) throw error;
+        own.push(...(error instanceof PayoutNotDueError ? error.blockers : ['payout_paperwork_missing']));
+      }
+  }
+  const blockers = payout ? approvedPartHolds(payout, jobHolds) : [...new Set([...jobHolds, ...own])];
+  return { assignmentId, contractorPartyId, name: party?.name ?? 'The partner', row, payout, own, blockers };
+}
+
+function partnerView(f: NonNullable<Awaited<ReturnType<typeof partnerFacts>>>): PartnerMoneyView {
+  return {
+    ...payView({
+      payout: f.payout,
+      approvedPayPence: f.row?.totalPence ?? null,
+      labourPence: f.row?.totalPence ?? null,
+      materialsPence: 0,
+    }),
+    contractorPartyId: f.contractorPartyId,
+    handymanName: f.name,
+    payoutId: f.payout?.id ?? null,
+    blockers: f.payout?.status === 'paid' ? [] : f.blockers,
+    transferReference: f.payout?.providerReference ?? null,
   };
 }
 
@@ -414,6 +488,7 @@ export async function deskJobMoney(
     blockers: f.payout?.status === 'paid' ? [] : f.blockers,
     transferReference: f.payout?.providerReference ?? null,
     ...(left.length ? { leftJob: left } : {}),
+    ...(f.partner ? { partner: partnerView(f.partner) } : {}),
   };
 }
 
@@ -553,8 +628,30 @@ export async function signOffFromDesk(scope: BusinessScope, principal: Principal
       await recheckLonePay(scope, { jobId, by: partyActor(principal.partyId), now });
       f = await facts(scope, jobId, now, true);
     }
+    // A partner placed before the job had an approved version is agreed on today's figure, as a lead is.
+    if (f.partner && !f.partner.row && !f.partner.payout) {
+      const agreed = await agreePay(scope, {
+        assignmentId: f.partner.assignmentId,
+        jobId,
+        contractorPartyId: f.partner.contractorPartyId,
+        basis: 'assigned',
+        by: partyActor(principal.partyId),
+        at: now,
+      });
+      if (agreed?.written) f = await facts(scope, jobId, now, true);
+    }
     if (f.blockers.length || !f.lead || f.labourPence === null)
       throw new MoneyRuleError(`payout approval is waiting: ${f.blockers.join(', ')}`);
+    // Each part is paid on its own row; the partner's before the lead's sign-off closes the job.
+    if (f.partner && !f.partner.payout && f.partner.row)
+      await approvePayout(scope, {
+        jobId,
+        contractorPartyId: f.partner.contractorPartyId,
+        labourPence: f.partner.row.totalPence,
+        materialsPence: 0,
+        signedOffAt: now,
+        by: partyActor(principal.partyId),
+      });
     const signed = await signOffJob(scope, {
       jobId,
       contractorPartyId: f.lead.partyId,
@@ -584,7 +681,8 @@ export async function recordManualFromDesk(
   if (!can(principal, 'approvals.decide'))
     throw new PermissionDeniedError(principal.partyId, 'approvals.decide');
   const f = await facts(scope, jobId, now, true);
-  // A part of a handyman who left is its own payout of the job, settled by name; the lead's is the default.
+  // A part of a handyman who left, or a team day partner's payout, is its own payout of the job, settled by
+  // name; the lead's is the default.
   const [named] = input.payoutId
     ? await scope.tx
         .select()
@@ -701,9 +799,14 @@ export async function deskPayouts(
       },
     });
   }
-  // A part owed to a handyman who left stays in the queue until its transfer is recorded, whoever holds the job.
+  // A part owed to a handyman who left stays in the queue until its transfer is recorded, whoever holds the job,
+  // and so does a team day partner's own payout.
   const owedParts = await scope.tx
-    .select({ payout: payouts, name: parties.displayName })
+    .select({
+      payout: payouts,
+      name: parties.displayName,
+      partner: sql<boolean>`exists (select 1 from assignments a where a.business_id = ${payouts.businessId} and a.job_id = ${payouts.jobId} and a.contractor_party_id = ${payouts.contractorPartyId} and a.role = 'specialist' and a.released_at is null)`,
+    })
     .from(payouts)
     .innerJoin(
       parties,
@@ -727,7 +830,7 @@ export async function deskPayouts(
         .from(jobs)
         .where(and(eq(jobs.businessId, scope.businessId), inArray(jobs.id, partJobIds)))
     : [];
-  for (const { payout, name } of owedParts) {
+  for (const { payout, name, partner } of owedParts) {
     const f = await facts(scope, payout.jobId!, now);
     ordered.push({
       at: partJobs.find((job) => job.id === payout.jobId)!.createdAt,
@@ -736,7 +839,9 @@ export async function deskPayouts(
         jobId: payout.jobId!,
         title: partRecords.get(payout.jobId!)?.card.title ?? 'Finished job',
         handymanName: name,
-        leftJobPartyId: payout.contractorPartyId,
+        ...(partner
+          ? { partnerPartyId: payout.contractorPartyId }
+          : { leftJobPartyId: payout.contractorPartyId }),
         money: {
           ...payView({ payout, approvedPayPence: null, materialsPence: 0 }),
           payoutId: payout.id,

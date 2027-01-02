@@ -512,6 +512,15 @@ invoice collection and its stricter opt-out rules are owned by
   id cannot be matched and is held for Ben, not retried. A changed-work notice whose final failure, the one the queue reports when it gives up, was a wait for pay (or a lost lease), with its own acceptance identifiable (its result still unrecorded, or already recorded since) and no answer from the send gate for its message key (a known send is never queued again), is queued again, unchanged and under the same message key, every hour, whether or not Ben's held message was raised yet and whether its amount was recorded before or after the queue gave up; it goes out once with its amount, and the held message then closes. A notice Ben closed, one that failed for another reason, an unmatched older one, one for no accepted change and one already sent are not resumed. A lead with no row keeps the changes the records prove for his tenure (each against the acceptance before it;
   the job's first acceptance has none), recorded as `recovered` results whichever path writes his first row, without altering his current pay.
 
+  A team day (HAO-876 Part 3, switched off by `allocation.team_days`) has two: while its part stands with the
+  lead's booking, placing the lead gives the partner the job's `specialist` assignment, and each agrees to
+  their own lines alone (`TeamShare`, by line key, so a later version splits the same way and a line new to
+  the job is the lead's). Each is worked out at the version's own pay rule, so each part meets its own visit
+  minimum; the route band and the gift stay with the lead. An acceptance agrees both again, the partner is
+  released with the lead, and `liveAgreedPay` without a `partyId` stays the lead's row (`livePartnerPay` reads
+  the partner's). Proved by `apps/api/src/agreed-pay.test.ts` ("a team day’s partner") and
+  `src/agreed-pay.test.ts`.
+
 - A row may also store `floor_pence`, a floor granted to the assignment by the lone-visit top-up (`packages/orchestration`, `lone-pay.ts`); 0 is no grant. The top-up is never stored: it is the floor less the labour and gift of the work the row pays (`topUpOf`), added to the total, so extra work shrinks it. Every later write carries the newest row's floor forward, and the grant is never withdrawn for that assignment. The floor is stored even when the work already pays it (top-up 0). Proved by `apps/api/src/agreed-pay.test.ts` and `packages/orchestration/src/lone-pay.test.ts`.
 
 - The agreed pay is worked out from the approved quote through quoting's one work-pay reckoning (`workPayOfVersion`: labour without receipts or the stored band, plus gift pay) and the route band the checkout charged (see
@@ -534,6 +543,11 @@ invoice collection and its stricter opt-out rules are owned by
   recorded against its own payout (`payoutId` on the job's manual-payout request, which the lead's
   default keeps with all its checks) and reversed through the same reversal. Neither closes the job:
   `signOffJob` stays the lead's.
+  A team day's partner is paid at the lead's sign-off, at their own row with no materials, in the same
+  transaction, and their missing paperwork holds the sign-off (`partner_not_ready`). The job's money view
+  shows their payment beside the lead's (`partner`); once approved it is its own line in the list
+  (`partnerPartyId`), held, recorded and reversed as a part is. The receipts of the job stay on the lead's
+  payout.
   Payout approval requires validated dual completion, completion photos, full customer payment,
   approved pay, a lead handyman and checked receipts; a balance presented on a staff member's word
   stands in for the completion and the photos. The money package's read-only `previewPayout`

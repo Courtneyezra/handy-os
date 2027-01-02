@@ -160,9 +160,11 @@ freeing his held day and withdrawing his price (`lapseOffer`).
   under it) hold a team (`holdClaimDay`'s `team`), never a move, a re-pack or a handyman's claim; they take
   the capacity fence first (`lockCapacity`: the business lock, then every diary that can take work, in id
   order), so every later diary lock is already held, and `holdTeamDay` writes the lead's hold and the
-  partner's part both or neither. Not built, and why the switch stays off: the partner's pay, their visit
-  notice, hand-back, repost and move per part (HAO-2203), the £75 lone-visit charge for a team day
-  (HAO-1912, HAO-1914, HAO-2200), and a first AI draft's Pick a Day days (priced before its version exists,
+  partner's part both or neither. Placing the lead on the booking the part stands with (`assignLead`) gives
+  the partner the job's `specialist` assignment and their own agreed pay, for their own lines (see
+  @handy-os/money's agreed pay), and `releaseLead` lets both go. Not built, and why the switch stays off:
+  the partner's visit shown to them and its notice, hand-back, repost and move per part, the £75 lone-visit
+  charge for a team day (HAO-1912, HAO-1914, HAO-2200), and a first AI draft's Pick a Day days (priced before its version exists,
   so a route-banded Pick a Day has no band to offer a team day on). The operator's settings table refuses `only_when_needed` until those land.
   Proved by `team-days.test.ts`, `team-days-locks.test.ts` (the lock order on a real PostgreSQL) and,
   through her page and payment, `apps/api/src/picks-journeys.test.ts` ("books a team day").

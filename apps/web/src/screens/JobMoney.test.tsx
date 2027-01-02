@@ -293,3 +293,55 @@ it('reverses a paid part against its own payout, not the lead’s', async () => 
     ]),
   );
 });
+
+// Intent (HAO-2203, from HAO-876 Part 3's plan: "Pay: each part is paid on its own lines"): a team day's
+// partner has their own payment beside the lead's, recorded against their own payout.
+const partner = {
+  ...money,
+  approvedPayPence: 5400,
+  agreedPayPence: 5400,
+  materialsPence: 0,
+  contractorPartyId: '00000000-0000-4000-8000-000000000c33',
+  handymanName: 'Casey Example',
+};
+
+it('shows a team day partner’s payment beside the lead’s, and what holds the sign-off for them', async () => {
+  open({
+    ...money,
+    blockers: ['partner_not_ready'],
+    partner: { ...partner, blockers: ['tax_profile_missing'] },
+  });
+  const lead = await screen.findByRole('region', { name: 'Handyman payment' });
+  expect(lead).toHaveTextContent('The partner’s payment is not ready: see their payment below');
+  expect(within(lead).getByRole('button', { name: 'Approve handyman payout' })).toBeDisabled();
+  const theirs = screen.getByRole('region', { name: 'Casey Example’s payment' });
+  expect(theirs).toHaveTextContent('Handyman pay £54.00');
+  expect(theirs).toHaveTextContent('Tax paperwork missing');
+});
+
+it('records the partner’s transfer against their own payout, not the lead’s', async () => {
+  const owed = {
+    ...partner,
+    payoutId: '00000000-0000-4000-8000-000000000c44',
+    status: 'owed' as const,
+    owedPence: 5400,
+  };
+  const { calls } = open(
+    { ...money, payoutId: '00000000-0000-4000-8000-000000000b11', status: 'owed', partner: owed },
+    answer('recordManualPayout', { ...money, partner: { ...owed, status: 'paid' as const } }, params),
+  );
+  const region = await screen.findByRole('region', { name: 'Casey Example’s payment' });
+  await userEvent.type(within(region).getByLabelText('Bank transfer reference'), 'PARTNER-REF');
+  await userEvent.type(within(region).getByLabelText('Transfer date'), '2026-10-06');
+  await userEvent.click(within(region).getByRole('checkbox'));
+  await userEvent.click(within(region).getByRole('button', { name: 'Record bank transfer' }));
+  await waitFor(() =>
+    expect(calls.find((call) => call.path.endsWith('/manual-payout'))?.body).toEqual({
+      reference: 'PARTNER-REF',
+      paidOn: '2026-10-06',
+      amountPence: 5400,
+      verified: true,
+      payoutId: owed.payoutId,
+    }),
+  );
+});

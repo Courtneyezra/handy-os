@@ -256,6 +256,54 @@ it('opens a part owed to a handyman who left with only his payment controls, not
   expect(within(card).queryByRole('region', { name: 'Handyman payment' })).toBeNull();
 });
 
+// Intent (HAO-2203, from HAO-876 Part 3's plan: "Pay: each part is paid on its own lines"): a team day
+// partner's payout is its own line of the queue, opened with only their payment controls.
+it('opens a team day partner’s payout with only their payment controls, not the lead’s', async () => {
+  const ready = job(12);
+  const partyId = '00000000-0000-4000-8000-000000000c33';
+  const partner = {
+    ...money,
+    approvedPayPence: 5400,
+    materialsPence: 0,
+    owedPence: 5400,
+    payoutId: job(15).jobId,
+    contractorPartyId: partyId,
+    handymanName: 'Casey Example',
+  };
+  renderApp({
+    at: '/desk',
+    answers: {
+      ...answer('me', meAs('operator')),
+      ...answer('deskHome', emptyDeskHome()),
+      ...answer('deskExceptions', { items: [] }),
+      ...answer('settingProposals', { proposals: [] }),
+      ...answer('deskPayouts', {
+        jobs: [
+          { jobId: ready.jobId, title: 'Finished shelves', handymanName: 'Taylor Example', money },
+          {
+            jobId: ready.jobId,
+            title: 'Finished shelves',
+            handymanName: 'Casey Example',
+            partnerPartyId: partyId,
+            money: { ...money, payoutId: partner.payoutId, owedPence: 5400 },
+          },
+        ],
+        visits: [],
+      }),
+      ...answer('deskJobMoney', { ...money, partner }, { jobId: ready.jobId }),
+    },
+  });
+  const card = await screen.findByRole('region', { name: 'Payments due' });
+  const [lead, theirs] = within(card)
+    .getAllByText('Finished shelves')
+    .map((title) => title.closest('li')!);
+  await userEvent.click(within(theirs!).getByText('Finished shelves'));
+  expect(await within(theirs!).findByRole('region', { name: 'Casey Example’s payment' })).toBeVisible();
+  expect(within(theirs!).queryByRole('region', { name: 'Handyman payment' })).toBeNull();
+  // The lead's own line keeps the lead's payment alone.
+  expect(within(lead!).queryByRole('region', { name: 'Casey Example’s payment' })).toBeNull();
+});
+
 it('tells Ben at the lead’s sign-off that a handyman who left still needs a decision on a part', async () => {
   const ready = job(12);
   const partyId = '00000000-0000-4000-8000-000000000a11';

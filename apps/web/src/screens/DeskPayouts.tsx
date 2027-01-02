@@ -90,13 +90,16 @@ export function PaymentsDue({ view }: { view: ApiResponse<'deskPayouts'> }) {
     <section aria-label="Payments due" className="hs-stack">
       <h2>Payments due</h2>
       <ul className="dd-list">
-        {view.jobs.map(({ jobId, title, handymanName, leftJobPartyId, money }) => (
-          <li key={`${jobId}:${leftJobPartyId ?? 'lead'}`}>
+        {view.jobs.map(({ jobId, title, handymanName, leftJobPartyId, partnerPartyId, money }) => (
+          <li key={`${jobId}:${leftJobPartyId ?? partnerPartyId ?? 'lead'}`}>
             {row(
               title,
               handymanName ?? 'No lead handyman',
               money,
-              <DeskJobMoney jobId={jobId} only={leftJobPartyId ? { part: leftJobPartyId } : 'lead'} />,
+              <DeskJobMoney
+                jobId={jobId}
+                only={partnerPartyId ? 'partner' : leftJobPartyId ? { part: leftJobPartyId } : 'lead'}
+              />,
             )}
           </li>
         ))}
@@ -169,8 +172,8 @@ export function DeskPayouts() {
       )}
       {jobs.length > 0 && (
         <ul className="hs-stack">
-          {jobs.map(({ jobId, title, handymanName, leftJobPartyId, money }) => (
-            <li key={`${jobId}:${leftJobPartyId ?? 'lead'}`}>
+          {jobs.map(({ jobId, title, handymanName, leftJobPartyId, partnerPartyId, money }) => (
+            <li key={`${jobId}:${leftJobPartyId ?? partnerPartyId ?? 'lead'}`}>
               <OwedCard
                 href={jobHref(jobId)}
                 title={title}
