@@ -15,6 +15,7 @@ import {
   API_ROUTES,
   BUSINESS_HEADER,
   CancelJobResult,
+  EARLIER_REFUND_OUTSTANDING,
   exceptionKey,
   JobSheet,
   partyActor,
@@ -537,9 +538,10 @@ describe('a refund of one held payment, which Ben signs', () => {
 
   // The review of HAO-1848: a refund Ben chooses cannot use a payment a card is giving back, so one the
   // other payments cannot cover is refused by the provider before anything is sent. The first mate's
-  // call at HAO-2170's review: that refusal, as any, leaves the refund pending on the card under its key,
-  // with Ben, so it holds up the Handy Guarantee until a later change decides it.
-  it('keeps a refund the other payments cannot cover pending with Ben when the provider refuses it', async () => {
+  // call at HAO-2170's review: that refusal, as any, leaves the refund on the card under its key, with
+  // Ben, so it holds up the Handy Guarantee until a later change decides it. Nothing was sent, so the
+  // refusal is of the whole refund, and the card says the provider refused it.
+  it('keeps a refund the other payments cannot cover with Ben, refused, when the provider refuses it', async () => {
     const { jobId, first, second } = await paidTwice();
     await matched(jobId, first);
     const booked = (await fake.getPayment(second))!.amountPence;
@@ -553,7 +555,7 @@ describe('a refund of one held payment, which Ben signs', () => {
     expect(await refunds(jobId)).toContainEqual(
       expect.objectContaining({
         id: 'refund:asked',
-        refundFailed: 'refund_pending',
+        refundFailed: 'exceeds_payments',
         pendingPence: booked + 100,
       }),
     );
@@ -733,6 +735,10 @@ describe('a refund of one held payment, which Ben signs', () => {
 
     expect((await resolve('refund:asked', 'refunded')).status).toBe(502);
     expect(looked).toEqual([request]);
+    // The refused part it read is not the whole refund, so the card does not say the provider refused it.
+    expect(await refunds(jobId)).toContainEqual(
+      expect.objectContaining({ id: 'refund:asked', refundFailed: 'refund_pending', pendingPence: 1500 }),
+    );
     expect((await resolve('refund:asked', 'refunded')).status).toBe(502);
     release();
     expect((await pressing).status).toBe(502);
@@ -749,6 +755,100 @@ describe('a refund of one held payment, which Ben signs', () => {
     expect(await refunds(jobId)).toContainEqual(
       expect.objectContaining({ id: 'refund:asked', refundFailed: 'refund_pending', pendingPence: 1500 }),
     );
+  });
+
+  // The first mate's call at HAO-2170's mixed-version stop: the fence is in the database. While Ben's
+  // £15 split is paused after its refused part, a release from before this one, still serving, reads
+  // that part as the whole refund and writes its refusal, as it does, which would move the card to a new
+  // key. The database refuses the write, so that press fails, the card keeps its key and its refund
+  // out, and nothing is asked under a new key while the £10 part can still be made.
+  it('refuses that release’s refusal while a split refund is paused, so nothing is asked under a new key', async () => {
+    const { jobId, first, second } = await paidTwice();
+    await askedFor(jobId, 1500);
+    const cardId = await idOf('refund:asked');
+    let reached!: () => void;
+    const stopped = new Promise<void>((resolve) => (reached = resolve));
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    splitting = { refused: first, made: second, reached, gate };
+    const pressing = resolve('refund:asked', 'refunded');
+    await stopped;
+    const [request] = asked;
+    expect(request).toMatchObject({ idempotencyKey: `refund:${cardId}:0`, amountPence: 1500 });
+    const card = await refunds(jobId);
+
+    const refused = await olderReleaseNotesRefusal(cardId, 'insufficient_funds').then(
+      () => null,
+      (error: unknown) => error,
+    );
+    expect(String(refused) + String((refused as { cause?: unknown } | null)?.cause)).toMatch(
+      /would move it to a new refund attempt key/,
+    );
+    expect(await inside((scope) => refundAttemptKey(scope, cardId))).toBe(request!.idempotencyKey);
+    expect(await refunds(jobId)).toEqual(card);
+
+    release();
+    expect((await pressing).status).toBe(502);
+    expect((await resolve('refund:asked', 'refunded')).status).toBe(502);
+
+    // The provider was asked once, and made £10 of the £15 under the card's one key: within the £15.
+    expect(asked).toEqual([request]);
+    expect(split).toEqual(
+      new Map([
+        [first, 'refused'],
+        [second, 'made'],
+      ]),
+    );
+    expect(await inside((scope) => refundAttemptKey(scope, cardId))).toBe(request!.idempotencyKey);
+  });
+
+  // HAO-1848's review: Ben refunds a refund another way, and closes its card as handled another way,
+  // though the refund it asked is still out. The close sends nothing to the provider and is recorded as
+  // an event. While that refund's answer is unknown, the job's other refunds stay held, as they would be
+  // with its card still open.
+  it('closes a card whose refund is out as handled another way, sending nothing, and keeps the job’s other refunds held', async () => {
+    const { jobId } = await paidTwice();
+    await askedFor(jobId, 1500);
+    const cardId = await idOf('refund:asked');
+    refundsPending = true;
+    expect((await resolve('refund:asked', 'refunded')).status).toBe(502);
+    refundsPending = false;
+    const [request] = asked;
+    const effect = await t.admin<{ state: string }>(
+      'select state from effect_intents where effect_key = $1',
+      [`refund:${request!.idempotencyKey}`],
+    );
+    expect(effect).toEqual([{ state: 'submitted_unknown' }]);
+
+    expect((await resolve('refund:asked', 'cleared')).status).toBe(200);
+
+    expect(asked).toEqual([request]);
+    expect(looked).toEqual([]);
+    expect(await closedAs(cardId)).toEqual({ resolution: 'cleared', reason: null });
+    expect(
+      await t.admin<{ resolution: string }>(
+        `select payload->>'resolution' as resolution from events
+          where subject_id = $1 and type = 'exception.resolved'`,
+        [cardId],
+      ),
+    ).toEqual([{ resolution: 'cleared' }]);
+    expect(await refunds(jobId)).toEqual([]);
+
+    await inside((scope) =>
+      raiseRefund(scope, {
+        jobId,
+        subjectId: 'again',
+        amountPence: 1000,
+        refundedPence: 0,
+        by: TEST,
+        at: clock,
+      }),
+    );
+    expect((await resolve('refund:again', 'refunded')).status).toBe(502);
+    expect(asked).toEqual([request]);
+    expect(await refunds(jobId)).toEqual([
+      expect.objectContaining({ id: 'refund:again', refundFailed: EARLIER_REFUND_OUTSTANDING }),
+    ]);
   });
 
   /**
@@ -1209,8 +1309,23 @@ const olderReleaseReads = async (cardId: string) => {
 /**
  * What a release from before the claim records when the provider refused a refund (`noteRefundFailed`
  * as that release has it): the reason on the card, and a refund failure, which moves it to a new key.
+ * The database refuses it since this release's migration (`events_refund_key_fence`); `beforeFence`
+ * writes it as that release did before the migration ran, the fence off for that one write.
  */
-const olderReleaseNotesRefusal = (cardId: string, reason: string) =>
+const olderReleaseNotesRefusal = async (
+  cardId: string,
+  reason: string,
+  { beforeFence = false }: { beforeFence?: boolean } = {},
+) => {
+  if (beforeFence) await t.admin('alter table events disable trigger events_refund_key_fence');
+  try {
+    await olderReleaseWritesRefusal(cardId, reason);
+  } finally {
+    if (beforeFence) await t.admin('alter table events enable trigger events_refund_key_fence');
+  }
+};
+
+const olderReleaseWritesRefusal = (cardId: string, reason: string) =>
   inside(async (scope) => {
     const [row] = await scope.tx
       .select()
@@ -1472,11 +1587,11 @@ describe('a refund while a release from before the refund claim still runs', () 
   );
 
   // The first mate's call at that review, on the cutover boundary: this release does not trust a move to
-  // a new key it did not make. A press of that release that looked up the booking payment alone reads
-  // the refund there as refused and notes that on the card, which moves it to a new key, though the
-  // part on the late payment was made. A press here under the new key reads the keys before it on every
-  // payment of the job first, and sends nothing.
-  it('sends nothing under a key that release moved the card to while a part under the key before it was made', async () => {
+  // a new key it did not make. Before this release's migration fenced it, a press of that release that
+  // looked up the booking payment alone read the refund there as refused and noted that on the card,
+  // which moved it to a new key, though the part on the late payment was made. A press here under the
+  // new key reads the keys before it on every payment of the job first, and sends nothing.
+  it('sends nothing under a key that release moved the card to before the fence while a part under the key before it was made', async () => {
     const { jobId, first, second } = await paidTwice({ tellFirst: false });
     await askedFor(jobId, 1500);
     const cardId = await idOf('refund:asked');
@@ -1513,7 +1628,7 @@ describe('a refund while a release from before the refund claim still runs', () 
       status: 'failed',
       failure: 'insufficient_funds',
     });
-    await olderReleaseNotesRefusal(cardId, 'insufficient_funds');
+    await olderReleaseNotesRefusal(cardId, 'insufficient_funds', { beforeFence: true });
     const moved = await inside((scope) => refundAttemptKey(scope, cardId));
     expect(moved).toBe(`refund:${cardId}:1`);
 
@@ -1585,12 +1700,12 @@ describe('a refund while a release from before the refund claim still runs', () 
     );
 
     expect(await olderReleaseReads(cardId)).toEqual({ out: { amountPence: 1500 }, reason: 'goodwill' });
-    // Nor does this release close it any way but refunded.
-    expect((await resolve('refund:asked', 'cleared')).status).toBe(400);
+    // Nor does this release close it but as refunded, or as handled another way: it is not refused.
+    expect((await resolve('refund:asked', 'declined')).status).toBe(400);
     expect(await closedAs(cardId)).toEqual({ resolution: null, reason: null });
   });
 
-  it("still reads an attempt kept only as the card's claim as out, and closes the card only as refunded", async () => {
+  it("still reads an attempt kept only as the card's claim as out, and never closes the card as refused", async () => {
     const { jobId, first, second } = await paidTwice();
     await goodwill(jobId, 1500);
     const cardId = await idOf('refund:asked');
@@ -1620,7 +1735,7 @@ describe('a refund while a release from before the refund claim still runs', () 
       });
     });
 
-    expect((await resolve('refund:asked', 'cleared')).status).toBe(400);
+    expect((await resolve('refund:asked', 'declined')).status).toBe(400);
     expect(await closedAs(cardId)).toEqual({ resolution: null, reason: null });
   });
 

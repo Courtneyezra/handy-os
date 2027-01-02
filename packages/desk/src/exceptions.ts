@@ -49,6 +49,7 @@ import {
   type Escalation,
   type UnassignedReason,
   quoteLinkSendKeys,
+  REFUND_PENDING,
 } from '@handy-os/contracts';
 import { ensureConversation, sendStatusesByKey } from '@handy-os/comms';
 import { appendEvent, enqueueJob, schema, type BusinessScope } from '@handy-os/db';
@@ -58,6 +59,7 @@ import {
   count,
   desc,
   eq,
+  gt,
   inArray,
   isNotNull,
   isNull,
@@ -66,6 +68,7 @@ import {
   ne,
   not,
   notExists,
+  or,
   sql,
 } from 'drizzle-orm';
 import { closeFile, OPT_OUT_HOLD, releaseItem, SCOPE_CHANGED_HOLD, type CaseFile } from './case-file';
@@ -82,7 +85,7 @@ import {
 import { BEN } from './guards';
 import { readRefundLimit } from './refund-limit';
 
-const { events, exceptions, ledgerPostings, quoteVersions, turns } = schema;
+const { effectIntents, events, exceptions, ledgerPostings, quoteVersions, turns } = schema;
 
 /** The completion check's own card. */
 const COMPLETION_CARD = 'completion_validation_failed';
@@ -722,8 +725,7 @@ export async function reassignException(
 export const isRefundReason = (word: string): word is RefundReason =>
   (REFUND_REASONS as readonly string[]).includes(word);
 
-/** A refund the provider may still confirm. Trying again asks after the same one, not a new one. */
-export const REFUND_PENDING = 'refund_pending';
+export { REFUND_PENDING };
 
 async function refundFailures(scope: BusinessScope, exceptionId: string) {
   const [row] = await scope.tx
@@ -766,17 +768,55 @@ const lockJob = (scope: BusinessScope, jobId: string) =>
     .for('update');
 
 /**
+ * How long after the provider refused a refund a part of it may still be being made: a lookup can read
+ * a split refund's refused part while its sender is still asking for the next part, and no sender's
+ * request to the provider lasts this long.
+ */
+export const REFUND_SETTLING_MS = 24 * 60 * 60 * 1000;
+
+/**
  * Whether an open card on this job has a refund out that the provider has not settled: one it may
  * still confirm, or one asked for whose answer was never recorded. Until that is known nobody can say
- * what is left to give back, so no second refund starts (`besides`, the card about to refund), and
- * the card itself closes only as refunded (`on`). The job is locked first, so two refunds on it, or a
- * refund and a closing of its card, take turns.
+ * what is left to give back, so no second refund starts (`besides`, the card about to refund, at `at`),
+ * and the card itself closes only as refunded, or as handled another way (`on`). A card closed while
+ * its refund was out still holds the job's other refunds while any part of that refund is unknown: its
+ * effect not yet answered, or refused within `REFUND_SETTLING_MS`. The job is locked first, so two
+ * refunds on it, or a refund and a closing of its card, take turns.
  */
 export async function refundOutstandingOnJob(
   scope: BusinessScope,
-  input: { jobId: string } & ({ besides: string } | { on: string }),
+  input: { jobId: string } & ({ besides: string; at: Date } | { on: string }),
 ): Promise<boolean> {
   await lockJob(scope, input.jobId);
+  if ('besides' in input) {
+    const [closed] = await scope.tx
+      .select({ id: exceptions.id })
+      .from(exceptions)
+      .innerJoin(
+        effectIntents,
+        and(
+          eq(effectIntents.businessId, exceptions.businessId),
+          like(effectIntents.effectKey, sql`'refund:refund:' || ${exceptions.id} || ':%'`),
+        ),
+      )
+      .where(
+        and(
+          eq(exceptions.businessId, scope.businessId),
+          eq(exceptions.jobId, input.jobId),
+          isNotNull(exceptions.resolvedAt),
+          inArray(exceptions.kind, ['refund', 'complaint']),
+          or(
+            inArray(effectIntents.state, ['intent', 'submitting', 'submitted_unknown']),
+            and(
+              eq(effectIntents.state, 'failed'),
+              gt(effectIntents.updatedAt, new Date(input.at.getTime() - REFUND_SETTLING_MS)),
+            ),
+          ),
+        ),
+      )
+      .limit(1);
+    if (closed) return true;
+  }
   const others = await scope.tx
     .select()
     .from(exceptions)
@@ -907,7 +947,9 @@ export async function prepareRefundAttempt(
  * only while it is still the card's current attempt, so a late copy of an answer already recorded, or
  * one about an attempt another has followed, never wipes the newer refund's record. It never moves the
  * card to a new attempt key: a refused part the provider shows may sit beside one it can still make
- * under this key, so a refusal is recorded as `REFUND_PENDING` and stays with Ben.
+ * under this key. A refund the caller cannot show was refused whole is recorded as `REFUND_PENDING`;
+ * one it can keeps its refusal as the reason, a change of the card's context that no key counts. Either
+ * way the attempt stays out under its key, with Ben.
  */
 export async function noteRefundFailed(
   scope: BusinessScope,

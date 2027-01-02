@@ -187,11 +187,16 @@ a release from before the refund claim still runs"). A first send, and a lookup 
 read every paid payment of the job as it holds them at that read. Whether it spent a held payment is read from the
 provider, not from these (`askRefundDraws` in
 `@handy-os/orchestration`, proved by `apps/api/src/held-payment.test.ts`). No refund failure noted in
-this release moves the card to a new attempt: a refusal is noted as `REFUND_PENDING`, and another reason
-(`EARLIER_REFUND_OUTSTANDING`) as a change of the card's context, never as a failure `refundFailures`
-counts (`src/refund-attempts.test.ts`, "keeps the card on its attempt key"). A release from before this
-one moved it after a refusal; nothing is sent under the key it moved to while a key before it
-(`pastRefundAttemptKeys`) holds a part made or not yet settled. Proved by
+this release moves the card to a new attempt: a refund not shown to be refused whole is noted as
+`REFUND_PENDING`, and a whole refusal, or another reason (`EARLIER_REFUND_OUTSTANDING`), as a change of
+the card's context, never as a failure `refundFailures` counts (`src/refund-attempts.test.ts`, "keeps the
+card on its attempt key"). A release from before this one moved it after a refusal; the database now
+refuses that write (migration `0209_refund_key_fence`, `docs/deploy.md`), and nothing is sent under a key
+it moved to before the fence while a key before it (`pastRefundAttemptKeys`) holds a part made or not yet
+settled. A card whose refund is out closes as refunded, for that amount, or as handled another way
+(`cleared`), which sends nothing; while a part asked under a closed card's key is unknown, or refused
+within `REFUND_SETTLING_MS`, `refundOutstandingOnJob` holds the job's other refunds as it does an open
+card's (rule H15). Proved by
 `apps/api/src/quote-page.test.ts` ("keeps the first refund reason…"),
 `src/exceptions.test.ts` ("records why a refund was given…") and `apps/api/src/routes.test.ts`.
 

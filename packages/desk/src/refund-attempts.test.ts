@@ -37,6 +37,9 @@ afterAll(() => t.close());
 
 describe('a late answer to an older refund attempt', () => {
   it('records nothing once a newer attempt is on the card, which keeps its pending refund', async () => {
+    // A newer attempt comes only from a refusal a release from before this one recorded before this
+    // release's migration fenced it (`events_refund_key_fence`): the fence is off for this history.
+    await t.admin('alter table events disable trigger events_refund_key_fence');
     const result = await withBusiness(t.db, seeded.first, async (scope) => {
       const card = await raiseRefund(scope, {
         jobId: seeded.first.jobId,
@@ -86,7 +89,7 @@ describe('a late answer to an older refund attempt', () => {
       const pending = await answer(newer);
       const stale = await answer(older);
       return { older, newer, pending: pending?.context, stale };
-    });
+    }).finally(() => t.admin('alter table events enable trigger events_refund_key_fence'));
     expect(result.newer).not.toBe(result.older);
     expect(result.pending).toMatchObject({ refundFailed: REFUND_PENDING, pendingPence: 1_000 });
     expect(result.stale).toBeNull();

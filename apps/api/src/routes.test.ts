@@ -1242,10 +1242,11 @@ describe('POST /v1/desk/exceptions', () => {
     expect(await taken(jobId)).toBe(before - 4_000);
   });
 
-  // The first mate's call at HAO-2170's review: a refund the provider refused stays pending on the card
-  // under its key, and no press asks for it again until a later change makes a new try safe. Isolated:
-  // the card stays open with its refund out, which would hold up a later test's refund on its job.
-  it('posts a refund only once the provider confirms it, and keeps the card with the refund pending when it does not', async () => {
+  // The first mate's call at HAO-2170's review: a refund the provider refused stays out on the card under
+  // its key, with the provider's reason, and no press asks for it again until a later change makes a new
+  // try safe. Isolated: the card stays open with its refund out, which would hold up a later test's
+  // refund on its job.
+  it('posts a refund only once the provider confirms it, and keeps the card with the refund out when it does not', async () => {
     await isolatedRouteFixtures(async () => {
       const subjectId = randomUUID();
       const key = exceptionKey.refund(subjectId);
@@ -1277,7 +1278,7 @@ describe('POST /v1/desk/exceptions', () => {
       }
       expect(await taken(jobId)).toBe(before);
       const card = (await read('deskExceptions', { as: 'operator' })).items.find((item) => item.id === key);
-      expect(card).toMatchObject({ kind: 'refund', refundFailed: 'refund_pending', pendingPence: 2_500 });
+      expect(card).toMatchObject({ kind: 'refund', refundFailed: 'insufficient_funds', pendingPence: 2_500 });
       const retried = await post(
         'resolveException',
         key,
@@ -1293,9 +1294,9 @@ describe('POST /v1/desk/exceptions', () => {
   });
 
   // The first mate's call at HAO-2170's review: a refund the provider cancelled is a refusal, which
-  // leaves the refund pending under its key; no retry asks anew, and the card closes only as refunded.
+  // leaves the refund out under its key; no retry asks anew, and the card is never closed as refused.
   // Isolated: the card stays open with its refund out, which would hold up a later test's refund on its job.
-  it('keeps a refund the provider cancelled pending on the card, asking nothing anew', async () => {
+  it('keeps a refund the provider cancelled out on the card, asking nothing anew', async () => {
     await isolatedRouteFixtures(async () => {
       const subjectId = randomUUID();
       const key = exceptionKey.refund(subjectId);
@@ -1319,7 +1320,7 @@ describe('POST /v1/desk/exceptions', () => {
       try {
         expect((await press()).status).toBe(502);
         const card = (await read('deskExceptions', { as: 'operator' })).items.find((item) => item.id === key);
-        expect(card).toMatchObject({ refundFailed: 'refund_pending', pendingPence: 2_000 });
+        expect(card).toMatchObject({ refundFailed: 'refund_cancelled', pendingPence: 2_000 });
       } finally {
         payments.cancelRefunds(false);
       }

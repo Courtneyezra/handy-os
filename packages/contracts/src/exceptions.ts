@@ -292,6 +292,14 @@ export type RefundReason = (typeof REFUND_REASONS)[number];
  */
 export const EARLIER_REFUND_OUTSTANDING = 'earlier_refund_outstanding';
 
+/**
+ * A card's `refundFailed` when the provider has not made its refund and it cannot be shown to have
+ * refused all of it: one it may still confirm, or one whose answer never came. The refund stays out
+ * under the card's key, and trying again asks after the same one, not a new one. Any other reason
+ * while a refund is out is a refusal of the whole refund.
+ */
+export const REFUND_PENDING = 'refund_pending';
+
 /** Why a paid payout is reversed (PRD 25: nothing reverses without a human). A closed word. */
 export const PAYOUT_REVERSAL_REASONS = [
   'paid_in_error',

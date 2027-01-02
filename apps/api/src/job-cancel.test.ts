@@ -676,9 +676,9 @@ describe('Ben cancels a booked job before its work starts', () => {
 
   // Intent: HAO-453, the cancel's refund stays on Ben's list until the provider confirms it, at any
   // amount; review: it cannot be moved to the founder, from whose list he could not try it again. The
-  // first mate's call at HAO-2170's review: a refused refund stays pending under its key, and his press
-  // asks for it no more, until a later change makes a new try safe.
-  it('keeps the cancel when the provider refuses the refund, and the refund pending on Ben’s list, never the founder’s', async () => {
+  // first mate's call at HAO-2170's review: a refused refund stays out under its key, and his press asks
+  // for it no more, until a later change makes a new try safe.
+  it('keeps the cancel when the provider refuses the refund, and the refused refund on Ben’s list, never the founder’s', async () => {
     // Past the limit too: the card stays Ben's, as the cancel's refund always is.
     await inside((scope) => setRefundLimit(scope, { pence: 0, by: TEST }));
     const job = await booked();
@@ -697,13 +697,13 @@ describe('Ben cancels a booked job before its work starts', () => {
       assignee: 'desk',
       amountPence: job.paidPence,
       reason: 'cancelled',
-      refundFailed: 'refund_pending',
+      refundFailed: 'insufficient_funds',
       pendingPence: job.paidPence,
       guarantee: true,
     });
-    // The Handy Guarantee owes it, so it closes only as refunded: never refused or put away.
-    for (const resolution of ['declined', 'cleared'])
-      expect((await resolve(card!.id, resolution, 'Not refunding this one.')).status).toBe(400);
+    // The Handy Guarantee owes it, so it is never refused: it closes as refunded, or once Ben has
+    // refunded it another way (`held-payment.test.ts` owns that close).
+    expect((await resolve(card!.id, 'declined', 'Not refunding this one.')).status).toBe(400);
     const moved = await app.request(
       `${API}${API_ROUTES.reassignException.path.replace(':exceptionId', card!.id)}`,
       { method: 'POST', body: JSON.stringify({ to: 'founder' }), headers: as('ben') },

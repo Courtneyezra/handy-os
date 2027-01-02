@@ -13,6 +13,7 @@ import {
   BEN_REFUND_LIMIT_PENCE,
   EARLIER_REFUND_OUTSTANDING,
   HANDYMAN_NOTICE_REFUSAL,
+  REFUND_PENDING,
   isNoteItem,
   refundAssignee,
   SENDABLE_UNSENT_QUOTE_STATES,
@@ -1203,6 +1204,17 @@ export const CALL_CARDS: Readonly<Record<string, { happened: string; stopped: st
     },
   };
 
+/**
+ * A refund out on its card that the payment provider refused whole: it is never asked for again, so Ben
+ * refunds it another way and closes the card. Any other reason while a refund is out, `REFUND_PENDING`,
+ * is one the provider may still make.
+ */
+const refusedOut = (reason: string | undefined, pendingPence: number | undefined) =>
+  pendingPence !== undefined &&
+  reason !== undefined &&
+  reason !== REFUND_PENDING &&
+  reason !== EARLIER_REFUND_OUTSTANDING;
+
 /** Why the last refund tried on a card did not go back to the customer, or why it waits. */
 function RefundFailed({
   reason,
@@ -1216,15 +1228,17 @@ function RefundFailed({
 }) {
   return (
     <p className="hs-alert">
-      {pendingPence !== undefined
-        ? `A refund of ${poundsLabel(pendingPence)} may already have gone back. Try it again for that amount.`
-        : reason === EARLIER_REFUND_OUTSTANDING
-          ? `The last try waited for an earlier refund on this job that the payment provider had not settled. ${
-              guarantee
-                ? 'Trying again gives back only what is left.'
-                : 'Trying again asks for the amount in full, and is refused if less than that is left to give back.'
-            }`
-          : `The last refund did not go through (${wordsOf(reason).toLowerCase()}). Nothing was refunded.`}
+      {pendingPence !== undefined && refusedOut(reason, pendingPence)
+        ? `The payment provider refused this refund of ${poundsLabel(pendingPence)}. Refund it another way, then close this card.`
+        : pendingPence !== undefined
+          ? `A refund of ${poundsLabel(pendingPence)} may already have gone back. Try it again for that amount.`
+          : reason === EARLIER_REFUND_OUTSTANDING
+            ? `The last try waited for an earlier refund on this job that the payment provider had not settled. ${
+                guarantee
+                  ? 'Trying again gives back only what is left.'
+                  : 'Trying again asks for the amount in full, and is refused if less than that is left to give back.'
+              }`
+            : `The last refund did not go through (${wordsOf(reason).toLowerCase()}). Nothing was refunded.`}
     </p>
   );
 }
@@ -1390,15 +1404,33 @@ const keepItHeld: Action = {
   body: { resolution: 'declined' },
 };
 
-/** While a refund may still go back, the card closes only as refunded, for that same amount. */
+/** Closing a card whose refund is out, once Ben has refunded it another way: nothing is sent. */
+const HANDLED_ANOTHER_WAY = 'Close, handled another way';
+
+/**
+ * While a refund is out on the card, it closes as refunded, for that same amount, or once Ben has
+ * refunded it another way, which sends nothing. One the provider refused is never asked for again, so
+ * only the second is left.
+ */
 function actionsFor(item: ExceptionItem, canManage: boolean): Action[] {
   const choices = choicesFor(item, canManage);
   if ((item.kind !== 'complaint' && item.kind !== 'refund') || item.pendingPence === undefined)
     return choices;
-  return choices.filter(
-    (next) =>
-      next.key !== 'resolveException' || ('resolution' in next.body && next.body.resolution === 'refunded'),
-  );
+  if (!choices.length) return choices;
+  const refused = refusedOut(item.refundFailed, item.pendingPence);
+  return [
+    ...choices.filter(
+      (next) =>
+        next.key !== 'resolveException' ||
+        (!refused && 'resolution' in next.body && next.body.resolution === 'refunded'),
+    ),
+    {
+      label: HANDLED_ANOTHER_WAY,
+      key: 'resolveException',
+      body: { resolution: 'cleared' },
+      ...(item.kind === 'complaint' ? { needs: 'note' as const } : {}),
+    },
+  ];
 }
 
 function choicesFor(item: ExceptionItem, canManage: boolean): Action[] {
@@ -1725,7 +1757,10 @@ export function ExceptionCard({
   const pendingPence = item.kind === 'complaint' ? item.pendingPence : undefined;
   const refundPence = item.kind === 'complaint' ? (pendingPence ?? poundsToPence(refundPounds)) : null;
   const canRefundComplaint =
-    item.kind === 'complaint' && item.job !== null && (item.assignee !== 'founder' || canManage);
+    item.kind === 'complaint' &&
+    item.job !== null &&
+    (item.assignee !== 'founder' || canManage) &&
+    !refusedOut(item.refundFailed, item.pendingPence);
   const given = { note: note.trim(), handyman };
   // A refund names why it is given when Ben picks a reason; otherwise the card's own is recorded.
   const withReason = (body: Record<string, unknown>) =>

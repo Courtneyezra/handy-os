@@ -1110,7 +1110,9 @@ describe('the exceptions queue', () => {
     expect(screen.getByRole('button', { name: 'Send to the founder' })).toBeInTheDocument();
   });
 
-  it('holds a complaint whose refund may already have gone to that amount, with no other way to close it', async () => {
+  // Intent: HAO-1848's review, a refund that may already have gone back closes only as refunded, for that
+  // same amount, or once Ben has refunded it another way, which sends nothing.
+  it('holds a complaint whose refund may already have gone to that amount, closing it as refunded or handled another way', async () => {
     const item: ExceptionItem = {
       id: 'complaint:complaint-3',
       kind: 'complaint',
@@ -1134,6 +1136,7 @@ describe('the exceptions queue', () => {
     expect(await screen.findByText(/A refund of £100.00 may already have gone back/)).toBeInTheDocument();
     expect(screen.getByLabelText('Refund, in pounds')).toHaveValue('100.00');
     expect(screen.queryByRole('button', { name: 'Close, no refund' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Close, handled another way' })).toBeInTheDocument();
     await userEvent.type(
       screen.getByLabelText('What you did to put it right (include any refund or return visit)'),
       'Return visit arranged.',
@@ -1145,6 +1148,71 @@ describe('the exceptions queue', () => {
       }),
     );
   });
+
+  // Intent: HAO-1848's review, a refund the payment provider refused says so, and the card offers only to
+  // close it once Ben has refunded it another way: it is never asked for again.
+  it.each([
+    [
+      'a complaint',
+      {
+        id: 'complaint:complaint-5',
+        kind: 'complaint',
+        reason: 'complaint',
+        job: job(8, { title: 'Fix the dripping kitchen tap' }),
+        customerName: 'Test Customer',
+        since: minutesAgo(15),
+        urgency: 90,
+        assignee: 'desk',
+        refundedPence: 0,
+        refundFailed: 'insufficient_funds',
+        pendingPence: 10_000,
+      },
+      { resolution: 'cleared', note: 'Paid back by bank transfer.' },
+    ],
+    [
+      'a refund we owe because we cancelled',
+      {
+        id: 'refund:cancelled:job-9',
+        kind: 'refund',
+        job: job(9, { title: 'Re-grout the bathroom tiles' }),
+        customerName: 'Test Customer',
+        since: minutesAgo(8),
+        urgency: 80,
+        assignee: 'desk',
+        amountPence: 10_000,
+        refundFailed: 'refund_failed',
+        pendingPence: 10_000,
+        guarantee: true,
+      },
+      { resolution: 'cleared' },
+    ],
+  ] satisfies [string, ExceptionItem, Record<string, unknown>][])(
+    'says the provider refused the refund on %s, offering only to close it as handled another way',
+    async (_, item, closed) => {
+      const { calls } = renderApp({
+        answers: {
+          ...ME,
+          ...answer('deskExceptions', { items: [item] }),
+          ...answer('resolveException', { id: item.id, outcome: 'resolved' }, { exceptionId: item.id }),
+        },
+      });
+      expect(
+        await screen.findByText(
+          'The payment provider refused this refund of £100.00. Refund it another way, then close this card.',
+        ),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/may already have gone back/)).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Refund/ })).not.toBeInTheDocument();
+      expect(screen.queryByLabelText('Refund, in pounds')).not.toBeInTheDocument();
+      if (item.kind === 'complaint')
+        await userEvent.type(
+          screen.getByLabelText('What you did to put it right (include any refund or return visit)'),
+          'Paid back by bank transfer.',
+        );
+      await userEvent.click(screen.getByRole('button', { name: 'Close, handled another way' }));
+      expect(calls.filter((call) => call.method === 'POST').map((call) => call.body)).toEqual([closed]);
+    },
+  );
 
   it('reads the queue again when a refund fails, so the amount it may have sent is shown at once', async () => {
     const item: ExceptionItem = {

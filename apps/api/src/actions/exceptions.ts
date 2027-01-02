@@ -24,6 +24,7 @@ import type {
 import {
   type FoundWorkPriceRequest,
   EARLIER_REFUND_OUTSTANDING,
+  EXCEPTION_REASON,
   isNoteItem,
   isUuid,
   partyActor,
@@ -467,11 +468,13 @@ export async function resolveDeskException(
   }
   const by = partyActor(principal.partyId);
   // A refund the provider may still confirm, and one the Handy Guarantee owes because we cancelled,
-  // close only as refunded.
+  // close only as refunded, or, while a refund on the card is out, as handled another way: `cleared`,
+  // which sends nothing (checked under the job's lock below).
   if (
     (open.kind === 'complaint' || open.kind === 'refund') &&
     (open.context.pendingPence !== undefined || (open.kind === 'refund' && open.context.guarantee)) &&
-    resolution !== 'refunded'
+    resolution !== 'refunded' &&
+    resolution !== 'cleared'
   )
     throw new DeskActionError(400, 'bad_request');
   if ((open.kind === 'complaint' || open.kind === 'refund') && resolution === 'refunded') {
@@ -514,14 +517,16 @@ export async function resolveDeskException(
         })
       : undefined;
   const closed = await withBusiness(db, principal, async (scope) => {
-    // A refund asked of the provider whose answer never came may still go through, so its card closes
-    // only as refunded. Read under the job's lock a refund on it takes, the card is as it is now.
-    if (
-      (open.kind === 'complaint' || open.kind === 'refund') &&
-      open.jobId &&
-      (await refundOutstandingOnJob(scope, { jobId: open.jobId, on: open.id }))
-    )
-      throw new DeskActionError(400, 'bad_request');
+    // A refund asked of the provider that it did not make stays out under its key, which this release
+    // never moves, so Ben closes its card as refunded or, once he has refunded it another way, as
+    // `cleared`, which sends nothing; the job's other refunds stay held while any part of it is unknown
+    // (`refundOutstandingOnJob`). A guarantee refund with none out closes only as refunded. Read under
+    // the job's lock a refund on it takes, the card is as it is now.
+    if ((open.kind === 'complaint' || open.kind === 'refund') && open.jobId) {
+      const out = await refundOutstandingOnJob(scope, { jobId: open.jobId, on: open.id });
+      if (out ? resolution !== 'cleared' : open.kind === 'refund' && open.context.guarantee)
+        throw new DeskActionError(400, 'bad_request');
+    }
     const card = await resolveException(scope, {
       key: exceptionId,
       ...(open.kind === 'complaint' || open.kind === 'refund' ? { id: open.id } : {}),
@@ -727,8 +732,10 @@ async function paymentsOfJob(scope: BusinessScope, jobId: string, provider: stri
  * provider for that payment alone and is posted from what the job holds unallocated, never from what
  * it sold. Otherwise the provider is asked; only its confirmation is posted
  * to the ledger and closes the card. A refusal, or one still pending or whose answer never came,
- * stays on the card as pending, under the same key, with Ben; a retry asks after the same refund, from
- * the payments its claim names, and never under a new key. Nothing is sent under a later key a release
+ * stays out on the card under the same key, with Ben, its reason the refusal's only when that is of
+ * the whole refund; a retry asks after the same refund, from the payments its claim names, and never
+ * under a new key. Ben closes such a card as handled another way (`cleared`, in
+ * `resolveDeskException`), which sends nothing. Nothing is sent under a later key a release
  * from before this one moved the card to while a key before it holds a part made or not yet settled on
  * any payment the job holds: the card keeps the refund pending. One a release from before the claim
  * recorded is not asked after here. While another card's refund on the job is out unsettled, none is
@@ -771,7 +778,7 @@ export async function refundThroughProvider(
       const out = await refundOut(scope, card);
       if (out?.amountPence !== undefined && out.amountPence !== asked)
         throw new DeskActionError(400, 'bad_request');
-      if (!out && (await refundOutstandingOnJob(scope, { jobId, besides: card.id }))) {
+      if (!out && (await refundOutstandingOnJob(scope, { jobId, besides: card.id, at: now }))) {
         await noteRefundFailed(scope, {
           key: card.key,
           reason: EARLIER_REFUND_OUTSTANDING,
@@ -906,6 +913,14 @@ export async function refundThroughProvider(
   // attempt names no payments stays as that release left it, its refund out and its reason kept.
   if ('outstanding' in step || 'unnamed' in step) throw new DeskActionError(502, 'refund_failed');
 
+  // Every paid payment of the job as it stands when read.
+  const paymentsNow = () =>
+    withBusiness(db, principal, async (scope) => {
+      const { recorded, unallocated } = await paymentsOfJob(scope, jobId, payments!.name);
+      return [
+        ...new Set([...recorded, ...unallocated].flatMap((row) => (row.reference ? [row.reference] : []))),
+      ];
+    });
   const request = {
     idempotencyKey: step.attempt,
     amountPence: step.amountPence,
@@ -920,13 +935,7 @@ export async function refundThroughProvider(
     // A first send and a lookup read the refund on every paid payment of the job, since another
     // release may have sent the attempt from more, and read them as they are at that moment: one the
     // job took after the press may hold a part of it (`refundOnce`'s `lookFrom`).
-    lookFrom: () =>
-      withBusiness(db, principal, async (scope) => {
-        const { recorded, unallocated } = await paymentsOfJob(scope, jobId, payments!.name);
-        return [
-          ...new Set([...recorded, ...unallocated].flatMap((row) => (row.reference ? [row.reference] : []))),
-        ];
-      }),
+    lookFrom: paymentsNow,
     // The card may have moved to this key on another release's refusal: the keys before it are read
     // first, so the total given back under all of them stays within what was approved.
     pastKeys: step.pastKeys,
@@ -969,12 +978,29 @@ export async function refundThroughProvider(
   // part the provider can still make under the key may sit beside a refused one it shows, so this
   // release never asks again under a new key (HAO-2170's call; a safe new key waits for HAO-2191).
   if (refund?.status !== 'succeeded') {
+    // The card says the provider refused it only when the refusal is of the whole refund: refused before
+    // any of it was sent, or on the one payment it could draw on. One refused part of a refund split
+    // across payments may sit beside another the provider is still making, so that one stays pending.
+    // A read of the job's payments that fails cannot show there is only one.
+    const onOnePayment = () =>
+      paymentsNow().then(
+        (now) => new Set([...step.paymentReferences, ...now]).size <= 1,
+        () => false,
+      );
+    const refusal =
+      refund &&
+      (refund.status === 'failed' || refund.status === 'cancelled') &&
+      (refund.failure === 'exceeds_payments' || (await onOnePayment()))
+        ? refund.failure && EXCEPTION_REASON.test(refund.failure)
+          ? refund.failure
+          : `refund_${refund.status}`
+        : null;
     await withBusiness(db, principal, (scope) =>
       noteRefundFailed(scope, {
         key: open.key,
         id: open.id,
         attempt: step.attempt,
-        reason: REFUND_PENDING,
+        reason: refusal ?? REFUND_PENDING,
         amountPence: step.amountPence,
         by,
         at: now,
