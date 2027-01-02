@@ -4228,6 +4228,12 @@ export const jobClaims = pgTable(
     /** The way (tier) of the quote version the customer was sold, so a payment recovers the day's priced handyman. */
     soldTier: text('sold_tier'),
     /**
+     * Whether the booking was sold as two visits' eligible (Pick a Day or given days, never an emergency's
+     * any-day booking): a paid claim that is held again keeps the eligibility it started with. False for
+     * every claim made before two visits existed.
+     */
+    twoVisitsSold: boolean('two_visits_sold').notNull().default(false),
+    /**
      * Her express request to start inside the cancellation period, kept on the claim once she says it
      * (an older page's tick at checkout, else her yes after paying). Null until then.
      */

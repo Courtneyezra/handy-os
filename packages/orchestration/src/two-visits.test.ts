@@ -562,6 +562,11 @@ describe('two visits', () => {
       await instantBookingPaid(scope, { jobId, checkoutId: checkout.id }, NOW);
     });
 
+    // The claim keeps the eligibility it was sold with, for any paid recovery.
+    const [claim] = await inFirst((scope) =>
+      scope.tx.select().from(schema.jobClaims).where(eq(schema.jobClaims.jobId, jobId)),
+    );
+    expect(claim).toMatchObject({ twoVisitsSold: true });
     const booking = (await inFirst((scope) => loadJobBooking(scope, jobId)))!;
     expect(booking).toMatchObject({ status: 'confirmed', contractorPartyId: tiler, firstDay: THURSDAY });
     expect(await partRows(jobId)).toMatchObject([

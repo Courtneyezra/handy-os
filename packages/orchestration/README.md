@@ -169,9 +169,9 @@ freeing his held day and withdrawing his price (`lapseOffer`).
   first when they need drying, else the partner's when theirs do, and the later visit starts no sooner than
   the drying hours after the earlier visit's finish as the diary places it (`visitFinish`, past the lunch
   gap). With nothing to dry, either goes first. The lead takes the half of the day it really has open for
-  the part sold (`leadHalfFor`), the same in the picker, the quote and the hold, and both visits are checked
+  the part sold (`leadHalfFor`), placed by one rule (`twoVisitPlacement`) in the picker, the quote and the hold, and both visits are checked
   against her window, a done-by date as a hard end, and the tenant's days. Sold on Pick a Day and given days
-  only (`twoVisitsSold`), never Priority, Let us pick or an emergency's any-day booking. Proved by `two-visits.test.ts`. Not built, and
+  only (`twoVisitsSold`), never Priority, Let us pick or an emergency's any-day booking; the claim keeps that eligibility (`two_visits_sold`) for any paid recovery. Proved by `two-visits.test.ts`. Not built, and
   why the operator's settings table refuses `when_no_team_day`: the partner's pay, notice and hand-back
   (HAO-2203), and the customer's page and notices do not yet name the second visit (HAO-2215). The partner's half
   is ranked by the day packer's order (`packedPlaceOrder`) while it is on, and fullest diary first while it is off.

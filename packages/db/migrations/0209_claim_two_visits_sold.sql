@@ -1,0 +1,1 @@
+ALTER TABLE "job_claims" ADD COLUMN "two_visits_sold" boolean DEFAULT false NOT NULL;

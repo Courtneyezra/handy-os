@@ -136,9 +136,8 @@ import { handBackBarEnds, packedOrder, packerSettings, pricedForOf } from './all
 import { packedPlaceOrder, packerFits, resolverAccepts, toldWindowOf } from './day';
 import { eligibleHandymen, placeAccepts, placesFor, type PicksHandyman } from './places';
 import {
-  leadHalfOn,
   leadSlotFor,
-  secondVisitFor,
+  twoVisitPlacement,
   twoVisitsSold,
   teamDiaryDates,
   teamPlansFor,
@@ -936,7 +935,7 @@ export async function holdClaimDay(
  * them able to do the job in the customer's time frame: the lead's diary holds the job, for the lead's own
  * lines, on a day the lead has nothing else, and the partner's part is put in theirs on the same day, both
  * or neither. With `twoVisits` (`allocation.two_visits`, tried only when no team day held) the partner's
- * part is instead a half of their own on another day within a week, the drying wait kept (`secondVisitFor`). Every diary of the plans is already locked by the caller. Null, with nothing changed, when
+ * part is instead a half of their own on another day within a week, the drying wait kept (`twoVisitPlacement`). Every diary of the plans is already locked by the caller. Null, with nothing changed, when
  * no pair has the day.
  */
 async function holdTeamDay(
@@ -953,21 +952,19 @@ async function holdTeamDay(
   const { jobId, day } = claim;
   const window = twoVisits ? await windowFor(scope, jobId, now) : null;
   for (const plan of plans) {
-    // Two visits hold the lead's part of the day the lead really has open, as the picker offered it.
-    const slot = twoVisits
-      ? await leadHalfOn(scope, plan, day, claim.slot, now, ownBookingId)
-      : leadSlotFor(claim.slot, plan.leadDiaryMinutes);
-    if (!slot) continue;
+    // Two visits are placed as the picker and the quote placed them: one rule (`twoVisitPlacement`).
+    const placed = window
+      ? await twoVisitPlacement(scope, jobId, plan, { day, sold: claim.slot }, now, window, ownBookingId)
+      : null;
+    if (twoVisits && !placed) continue;
+    const slot = placed?.leadSlot ?? leadSlotFor(claim.slot, plan.leadDiaryMinutes);
+    const visit = placed?.visit ?? null;
     const bar = await barredUntil(scope, plan.leadPartyId, now);
     if (bar && bar > bookedStart(day, slot)) continue;
     if (
       !(await leadDayEmpty(scope, { leadPartyId: plan.leadPartyId, day, ignoreBookingId: ownBookingId }, now))
     )
       continue;
-    const visit = window
-      ? await secondVisitFor(scope, jobId, plan, { day, slot, sold: claim.slot }, now, window, ownBookingId)
-      : null;
-    if (twoVisits && !visit) continue;
     try {
       // A savepoint: a partner who cannot take their part leaves the lead's hold unwritten too.
       return await scope.tx.transaction(async (tx) => {
@@ -1179,7 +1176,7 @@ async function holdPaidDay(
       undefined,
       packer,
       true,
-      twoVisitsSold({ tier: claim.soldTier, priorityThrough, flexThrough }),
+      claim.twoVisitsSold,
     ))
   )
     return recordClaimHold(scope, claim, by, now);
@@ -1350,6 +1347,10 @@ export async function startInstantBooking(
         excludedDays: [],
       }
     : null;
+  // Decided once, at the first attempt, and kept on the claim for any paid recovery.
+  const twoVisits =
+    !flex &&
+    twoVisitsSold({ tier: input.tier, priorityThrough: input.priorityThrough, anyDay: input.anyDay });
   let place: { day: string; slot: DiarySlot } | null = null;
   if (!flex) {
     // Today is not the calendar's: only the parts of it somebody can still reach are on offer.
@@ -1390,11 +1391,7 @@ export async function startInstantBooking(
       undefined,
       input.packer,
       true,
-      twoVisitsSold({
-        tier: input.tier,
-        priorityThrough: input.priorityThrough,
-        anyDay: input.anyDay,
-      }),
+      twoVisits,
     ))
   )
     place = null;
@@ -1411,6 +1408,7 @@ export async function startInstantBooking(
     earlyStartRequest,
     priorityThrough: input.priorityThrough ?? null,
     soldTier: input.tier ?? null,
+    twoVisitsSold: twoVisits,
     holdBookingId: await heldBookingOf(scope, input.jobId),
     ...flex,
     createdAt: now,

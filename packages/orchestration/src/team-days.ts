@@ -15,7 +15,7 @@
  * partner's day holds. Nothing here changes that band or any price.
  *
  * Two visits (`twoVisitPlansFor`, `allocation.two_visits`) are the fallback where no team day is open in the
- * customer's window: the same lead and partner, the partner on a day of their own (`secondVisitFor`).
+ * customer's window: the same lead and partner, the partner on a day of their own (`twoVisitPlacement`).
  *
  * Not built yet, and why it stays off: the partner's pay, their own visit notice, hand-back and repost
  * per part. Until they are, the lead's agreed pay covers the whole job.
@@ -277,18 +277,39 @@ export function leadHalfFor(
   return (['am', 'pm'] as const).find((half) => open.includes(half)) ?? null;
 }
 
-/** `leadHalfFor` over the lead's diary on `day`, as a hold reads it under the diary locks. */
-export async function leadHalfOn(
+/**
+ * The one placement of a job as two visits, for the picker, the quote and the hold alike: the part of the
+ * day the lead takes for the part sold (`leadHalfFor`, among `at.open` or, when not given, the lead's open
+ * parts of `at.day` as a hold reads them under the diary locks) and the partner's visit that goes with it
+ * (`secondVisitFor`). Null when either is missing, so a day offered is a day that can be held and paid.
+ */
+export async function twoVisitPlacement(
   scope: BusinessScope,
+  jobId: string,
   plan: TeamSplitPlan,
-  day: string,
-  sold: DiarySlot,
+  at: { day: string; sold: DiarySlot; open?: readonly DiarySlot[] },
   now: Date,
+  window: CustomerWindow,
   ignoreBookingId?: string,
-): Promise<DiarySlot | null> {
-  const { dates } = await quoteDiary(scope, plan.leadPartyId, plan.leadDiaryMinutes, now, ignoreBookingId);
-  const open = dates.find((date) => date.day === day)?.slots as DiarySlot[] | undefined;
-  return open ? leadHalfFor(sold, plan.leadDiaryMinutes, open) : null;
+): Promise<{ leadSlot: DiarySlot; visit: { day: string; slot: DiarySlot } } | null> {
+  const open =
+    at.open ??
+    ((await quoteDiary(scope, plan.leadPartyId, plan.leadDiaryMinutes, now, ignoreBookingId)).dates.find(
+      (date) => date.day === at.day,
+    )?.slots as DiarySlot[] | undefined) ??
+    [];
+  const leadSlot = leadHalfFor(at.sold, plan.leadDiaryMinutes, open);
+  if (!leadSlot) return null;
+  const visit = await secondVisitFor(
+    scope,
+    jobId,
+    plan,
+    { day: at.day, slot: leadSlot, sold: at.sold },
+    now,
+    window,
+    ignoreBookingId,
+  );
+  return visit && { leadSlot, visit };
 }
 
 const HOUR = 3_600_000;
@@ -302,7 +323,7 @@ const HOUR = 3_600_000;
  * sooner than the drying hours after the earlier one's finish, each as the diary places it. With nothing
  * to dry, either may go first. Null when the lead's own day is outside the window or the tenant's days.
  */
-export async function secondVisitFor(
+async function secondVisitFor(
   scope: BusinessScope,
   jobId: string,
   plan: TeamSplitPlan,
@@ -411,9 +432,17 @@ export async function twoVisitDiaryDates(
         if (open === 'evening') continue;
         // The page sells a whole day for more than a half's work; the lead's own part may be a half of it.
         const sold: DiarySlot = minutes > SLOT_CAPACITY_MIN.am ? 'full_day' : open;
-        const slot = leadHalfFor(sold, plan.leadDiaryMinutes, slots as DiarySlot[]);
-        if (out.get(day)?.slots.includes(sold) || !slot) continue;
-        if (!(await secondVisitFor(scope, jobId, plan, { day, slot, sold }, now, window, ignored))) continue;
+        if (out.get(day)?.slots.includes(sold)) continue;
+        const placed = await twoVisitPlacement(
+          scope,
+          jobId,
+          plan,
+          { day, sold, open: slots as DiarySlot[] },
+          now,
+          window,
+          ignored,
+        );
+        if (!placed) continue;
         out.set(day, { day, slots: [...(out.get(day)?.slots ?? []), sold] });
       }
     }

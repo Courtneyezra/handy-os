@@ -19,7 +19,7 @@ import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { packedOrder, packerSettings, type PackedContext } from './allocation';
 import { firstToPrice, type BestFit } from './day';
 import { eligibleHandymen, MAX_ROUTED_HANDYMEN, placesFor } from './places';
-import { leadSlotFor, secondVisitFor, teamPlansFor, twoVisitPlansFor, windowFor } from './team-days';
+import { teamPlansFor, twoVisitPlacement, twoVisitPlansFor, windowFor } from './team-days';
 import { suggestSlots } from './suggest-slots';
 import type { TravelTimeProvider } from './travel';
 import type { VroomSolver } from './vroom';
@@ -178,11 +178,11 @@ export async function suggestTeamTierDays(
         if (out.has(`${day.date}/${day.slot ?? ''}`) || day.jobsThatDay !== 0) continue;
         const leadSlot = (day.slot as 'am' | 'pm' | 'full_day' | undefined) ?? 'full_day';
         const fits = twoVisits
-          ? !!(await secondVisitFor(
+          ? !!(await twoVisitPlacement(
               scope,
               input.jobId,
               plan,
-              { day: day.date, slot: leadSlotFor(leadSlot, plan.leadDiaryMinutes), sold: leadSlot },
+              { day: day.date, sold: leadSlot, open: [leadSlot] },
               now,
               window!,
             ))
