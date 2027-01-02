@@ -4930,6 +4930,25 @@ describe("a new web form enquiry is the desk's to answer, not Ben's (the founder
     30_000,
   );
 
+  // HAO-1997: the reminder offer counts a form only through the acknowledgement that names its enquiry,
+  // so the real desk has to produce that link on the send itself.
+  it('names the form enquiry on its acknowledgement, and on no reply to an ordinary message', async () => {
+    const enquiry = leadDoor([final('silent')]);
+    const { file } = await enquiry.door.message({
+      from: DRAMA_PHONE,
+      channel: 'form',
+      text: 'Kitchen tap dripping, please quote.',
+    });
+    const formTurn = file.turns.find((turn) => turn.kind === 'form')!;
+    expect(enquiry.door.gate.sent.map((message) => message.answersEnquiry)).toEqual([formTurn.id]);
+    const chat = leadDoor([
+      { tools: [{ name: 'send_message', input: { text: 'Thanks. What is the postcode?', template: null } }] },
+      final(),
+    ]);
+    await chat.door.message({ from: DRAMA_PHONE, channel: 'whatsapp', text: 'Kitchen tap dripping' });
+    expect(chat.door.gate.sent.map((message) => message.answersEnquiry)).toEqual([undefined]);
+  });
+
   // Scenario 115's sample quotes the customer's message alone, for a form with a postcode.
   it('quotes their message back without the postcode line the form adds', async () => {
     const { door } = leadDoor([final('silent')]);

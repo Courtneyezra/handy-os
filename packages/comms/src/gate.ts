@@ -291,6 +291,8 @@ interface MessageContent {
    * record, so a sent or delivered turn is itself the proof the question went, even after an interruption.
    */
   claimQuestionFor?: string;
+  /** The web form enquiry turn this send acknowledges, kept on its record for the reminder offer (HAO-1997). */
+  answersEnquiry?: string;
 }
 
 export type PreparedThrough = number | string | readonly string[];
@@ -1148,6 +1150,7 @@ async function decide(
       ...(message.mediaReplyRequired ? { mediaReplyRequired: true } : {}),
       ...(message.answersComplaint ? { answersComplaint: message.answersComplaint } : {}),
       ...(message.claimQuestionFor ? { claimQuestionFor: message.claimQuestionFor } : {}),
+      ...(message.answersEnquiry ? { answersEnquiry: message.answersEnquiry } : {}),
       ...(jobId ? { jobId } : {}),
     },
     idempotencyKey: recordedKey(key),

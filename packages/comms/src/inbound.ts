@@ -54,6 +54,7 @@ import {
   partyArrivedFrom,
   recordFirstTouch,
   recordOptOut,
+  recordReminderRefusal,
   type Address,
   type PartyIdentifier,
 } from '@handy-os/identity';
@@ -70,7 +71,7 @@ import type { EmailProvider, ReceivedEmail } from './providers/types';
 import { holdUnclearMaskedTurn, placeOnMaskedLine } from './masked-relay';
 import { isOwnAddress, senderIdentityFor } from './sender-identities';
 
-const { businesses, calls, documents, turns } = schema;
+const { businesses, calls, conversations, documents, events, turns } = schema;
 
 /** The system, taking a turn in: the bookkeeping round an arrival. The turn itself is the person's. */
 const INTAKE: Actor = systemActor('intake');
@@ -610,6 +611,8 @@ export interface FormEnquiry {
   postcode?: string | null;
   /** The offer key the page named; kept only if that offer is live (`InboundDeps.offerOf`). */
   offer?: string | null;
+  /** The reminder box: true ticked, false shown and left; undefined when the form never showed it. Kept on the enquiry. */
+  noReminders?: boolean;
   /** Where the customer first landed and the tags they came with; checked by `cleanTouch` before it is kept. */
   touch?: unknown;
   /** The bot check's signals (`formBotReason`): the hidden field, and how long the form was open. */
@@ -619,6 +622,84 @@ export interface FormEnquiry {
 
 /** The customer's own message in a recorded form, without the postcode line `receiveForm` adds. */
 export const formMessageOf = (body: string): string => body.replace(/\n\nPostcode: [^\n]*$/, '');
+
+/**
+ * A customer whose unticked enquiry was recorded but whose answer was lost ticks the box and sends it
+ * again under the same submission id: the tick is kept on that enquiry, and for a customer the form
+ * made it is the marketing-only refusal. It adds no enquiry, and a refusal already kept is not kept twice.
+ */
+async function honourLateTick(scope: BusinessScope, submissionId: string): Promise<void> {
+  const [turn] = await scope.tx
+    .select({
+      id: turns.id,
+      partyIdentifierId: turns.partyIdentifierId,
+      partyId: conversations.partyId,
+    })
+    .from(turns)
+    .innerJoin(
+      conversations,
+      and(eq(conversations.businessId, turns.businessId), eq(conversations.id, turns.conversationId)),
+    )
+    .where(
+      and(
+        eq(turns.businessId, scope.businessId),
+        eq(turns.channel, 'form'),
+        eq(turns.deliveryId, submissionId),
+      ),
+    )
+    .limit(1);
+  if (!turn?.partyIdentifierId) return;
+  const kept = await scope.tx
+    .select({ payload: events.payload })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.type, 'enquiry.reminder_choice'),
+        eq(events.subjectId, turn.id),
+      ),
+    );
+  if (kept.some((e) => (e.payload as { noReminders: boolean }).noReminders)) return;
+  await appendEvent(scope, {
+    type: 'enquiry.reminder_choice',
+    actor: INTAKE,
+    subjectId: turn.id,
+    payload: { noReminders: true, offeredTo: [] },
+    idempotencyKey: `enquiry.reminder_choice:${turn.id}:ticked`,
+    partyId: turn.partyId,
+    channel: 'form',
+  });
+  // Only the tick on this enquiry is written when nothing links the customer to it: an old route resent the
+  // form without the field, and what it made cannot be told from a customer another form made (ruling 126).
+  const madeByForm = kept.some((e) => ((e.payload as { offeredTo: string[] }).offeredTo ?? []).length > 0);
+  if (!madeByForm) return;
+  await recordFormRefusal(scope, {
+    identifierId: turn.partyIdentifierId,
+    partyId: turn.partyId,
+    turnId: turn.id,
+  });
+}
+
+/** The marketing-only refusal a ticked box records for a customer the form made, marked as the reminder refusal. */
+async function recordFormRefusal(
+  scope: BusinessScope,
+  refusal: { identifierId: string; partyId: string; turnId: string },
+): Promise<void> {
+  const recorded = await recordOptOut(scope, {
+    ...refusal,
+    scope: 'marketing',
+    channel: 'form',
+    by: partyActor(refusal.partyId),
+  });
+  if (recorded.recorded)
+    await recordReminderRefusal(scope, {
+      consentId: recorded.consentId,
+      partyId: refusal.partyId,
+      turnId: refusal.turnId,
+      channel: 'form',
+      by: partyActor(refusal.partyId),
+    });
+}
 
 /**
  * Take in a web form. It is the one channel that gives a phone number and an email together, and
@@ -650,10 +731,14 @@ export async function receiveForm(
   return withBusiness(db, context, async (scope) => {
     const [business] = await scope.tx.select({ id: businesses.id }).from(businesses).limit(1);
     if (!business) return { outcome: 'refused', reason: 'unknown_business' };
-    if (await alreadyReceived(scope, 'form', form.submissionId)) return { outcome: 'duplicate' };
+    if (await alreadyReceived(scope, 'form', form.submissionId)) {
+      if (form.noReminders === true) await honourLateTick(scope, form.submissionId);
+      return { outcome: 'duplicate' };
+    }
 
     let from = await findPartyByAddress(scope, first);
     const newParty = !from;
+    const created: string[] = [];
     if (!from) {
       const partyId = await createParty(scope, {
         displayName: form.name,
@@ -670,6 +755,7 @@ export async function receiveForm(
           at,
           by: INTAKE,
         });
+        created.push(identifierId);
         from ??= { ...address, identifierId, partyId, provenOn: null };
       }
     }
@@ -691,6 +777,25 @@ export async function receiveForm(
         ? await deps.offerOf(scope, { channel: 'form', body: form.message, offer: form.offer ?? null }, at)
         : null,
     });
+    // A form's address proves no one (ruling 126), so the box's answer stays on the enquiry. Only a
+    // customer this form created has no record it could change, and a refusal there only narrows.
+    if (form.noReminders !== undefined) {
+      await appendEvent(scope, {
+        type: 'enquiry.reminder_choice',
+        actor: INTAKE,
+        subjectId: turn.turnId,
+        payload: { noReminders: form.noReminders, offeredTo: form.noReminders ? [] : created },
+        idempotencyKey: `enquiry.reminder_choice:${turn.turnId}`,
+        partyId: from!.partyId,
+        channel: 'form',
+      });
+      if (form.noReminders && newParty)
+        await recordFormRefusal(scope, {
+          identifierId: from!.identifierId,
+          partyId: from!.partyId,
+          turnId: turn.turnId,
+        });
+    }
     return { outcome: 'recorded', ...turn, partyId: from!.partyId, newParty, optOut: null };
   });
 }

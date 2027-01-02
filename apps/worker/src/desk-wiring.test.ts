@@ -783,6 +783,29 @@ describe('every channel a lead can arrive on', () => {
     expect(file.turns[0]).toMatchObject({ kind: 'form', channel: 'form' });
     expect(file.parties[0]!.channels.map((c) => c.kind)).toEqual(['form', 'sms']);
   });
+
+  // HAO-1997: the reminder offer needs the enquiry routed to a job by the desk itself, never by a test.
+  it('routes a web enquiry to the job the desk opened from it', async () => {
+    const client = tapModels(["Thanks for getting in touch. What's the postcode for the job?"]);
+    const arrived = await receiveForm(
+      t.db,
+      business,
+      {
+        submissionId: randomUUID(),
+        name: 'Test Lead',
+        phone: mobile(),
+        message: 'My kitchen tap is leaking',
+      },
+      { now },
+    );
+    if (arrived.outcome !== 'recorded') throw new Error(`the form was ${arrived.outcome}`);
+    await workDeskQueue(t.db, business, worker(client));
+    const { jobId } = await storedFor(arrived.partyId);
+    const [turn] = await t.admin<{ job_id: string | null }>(`select job_id from turns where id = $1`, [
+      arrived.turnId,
+    ]);
+    expect(turn?.job_id).toBe(jobId);
+  });
 });
 
 describe('who the desk does not answer', () => {
