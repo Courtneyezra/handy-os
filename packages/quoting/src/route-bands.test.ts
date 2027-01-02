@@ -21,6 +21,8 @@ import {
   NO_PRICE_FACTORS,
   priceFactorBasis,
   type PriceCard,
+  type PriceFactorBasis,
+  replayPriceFactors,
 } from '@handy-os/domain';
 import { setTypedDay } from '@handy-os/scheduling';
 import { and, eq } from 'drizzle-orm';
@@ -419,6 +421,9 @@ describe('the lone-visit charge on a stored quote', () => {
   afterAll(async () => {
     await switchTo(false);
     await packerIs('as_built');
+    await withBusiness(t.db, business, (scope) =>
+      setLoneVisitSetting(scope, LONE_VISIT_SETTING_KEYS.floorPence, DEFAULT_LONE_VISIT_FLOOR_PENCE, TEST),
+    );
   });
 
   it('refuses a floor that is not a whole number of pence in range, and a switch that is not a boolean', async () => {
@@ -514,7 +519,14 @@ describe('the lone-visit charge on a stored quote', () => {
         { key: 'line_1', category: 'plumbing_minor', minutes: 60, materials: [], categoryMinimumPence: null },
         { key: 'line_2', category: 'shelving', minutes: 90, materials: [], categoryMinimumPence: null },
       ],
-      { ...DEFAULT_PRICE_CARD, version: 1 } as PriceCard,
+      {
+        ...DEFAULT_PRICE_CARD,
+        version: 1,
+        hourlyPence: 4000,
+        categoryHourlyPence: {},
+        categoryMinimumPence: {},
+        minimumChargePence: 0,
+      } as PriceCard,
       {
         ...NO_PRICE_FACTORS,
         commercial: { ...DEFAULT_COMMERCIAL_POLICY, enabled: true, startedAt: '2026-10-01T00:00:00Z' },
@@ -538,7 +550,7 @@ describe('the lone-visit charge on a stored quote', () => {
       },
     );
     await t.admin('update quote_versions set pricing = $1::jsonb where id = $2', [
-      JSON.stringify({ ...(stored.pricing as object), factorBasis: basis }),
+      JSON.stringify({ ...(stored.pricing as object), factorBasis: basis, payTiers: DEFAULT_PAY_TIERS }),
       versionId,
     ]);
     // The estimate path leaves the draft unassigned; the handyman who will work it is the route's, as the booking names them.
@@ -547,33 +559,40 @@ describe('the lone-visit charge on a stored quote', () => {
       versionId,
     ]);
     await t.admin('SET session_replication_role = origin');
+    await withBusiness(t.db, business, (scope) =>
+      setLoneVisitSetting(scope, LONE_VISIT_SETTING_KEYS.floorPence, 14000, TEST),
+    );
     expect(await renew(versionId, [day(DAYS[0]!, 2, 4), day(DAYS[2]!, 0, 12)], 60 + 12 + 90 + 18)).toBe(true);
     const band = (await bandOf(versionId, DAYS[2]!))!;
-    // The handyman's own pay here (£88) already covers the £75 floor, so the date needs no lift; the visit is
-    // still stored, by line, for the neutral reckoning to read at checkout.
-    expect(band.lonePence).toBeUndefined();
+    // The floor is raised over the handyman's £104 pay, so the empty day is lifted: a £23.20 lift over the £20 band.
+    expect(band.pence).toBe(4320);
+    expect(band.lonePence).toBe(2320);
     expect(band.loneVisit).toEqual({
-      payPence: 8800,
-      floorPence: 7500,
+      payPence: 10400,
+      floorPence: 14000,
       vatRateBps: 2000,
       lineVatRateBps: { line_1: 2000, line_2: 2000 },
       allowanceMinutes: { line_1: 12, line_2: 18 },
     });
-    // On tiers the neutral price pays £28 an hour for the tap's 60 + 12 minutes (£33.60) and £18 for the shelves'
-    // 90 + 18 (£32.40): £66 against the £75 floor, a £9 shortfall asking £10.80 with VAT at 20%. With the extra time
-    // dropped the pay is the £60 visit minimum, and the £15 shortfall asks £18.
-    const pricing = { payTiers: DEFAULT_PAY_TIERS };
-    const neutral = [
-      { key: 'line_1', labourPence: 3000 },
-      { key: 'line_2', labourPence: 3000 },
-    ];
-    const lines = [
-      { key: 'line_1', category: 'plumbing_minor', minutes: 60 },
-      { key: 'line_2', category: 'shelving', minutes: 90 },
-    ];
-    expect(neutralLoneFloorPence(pricing, band.loneVisit, neutral, lines)).toBe(1080);
+    const real = await load(versionId);
+    const realBasis = (real.pricing as { factorBasis: PriceFactorBasis }).factorBasis;
+    const neutralRun = replayPriceFactors({
+      ...realBasis,
+      config: { ...realBasis.config, commercial: { ...realBasis.config.commercial!, enabled: false } },
+    });
+    const neutralLines = neutralRun.lines.map((line) => ({ key: line.key, labourPence: line.labourPence }));
+    // The neutral price pays on tiers from the version's own record and the neutral lines of its own basis (£40 and £60
+    // of labour). Its floors bind: £28 an hour for the tap's 60 + 12 minutes is £33.60 and £18 for the shelves' 90 + 18
+    // is £32.40, £66 over the £60 visit minimum. Against the £140 floor the £74 shortfall asks £88.80 with VAT at 20%.
+    // With the draft's extra time left out the pay is the £60 minimum and the band £96.
+    expect(neutralLoneFloorPence(real.pricing, band.loneVisit, neutralLines, realBasis.lines)).toBe(8880);
     expect(
-      neutralLoneFloorPence(pricing, { ...band.loneVisit!, allowanceMinutes: undefined }, neutral, lines),
-    ).toBe(1800);
+      neutralLoneFloorPence(
+        real.pricing,
+        { ...band.loneVisit!, allowanceMinutes: undefined },
+        neutralLines,
+        realBasis.lines,
+      ),
+    ).toBe(9600);
   });
 });

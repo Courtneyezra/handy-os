@@ -414,6 +414,13 @@ describe('commercial composition with the neutral date and extras comparator', (
       // A £120 floor is £70 over the neutral £50 band on its own: only the neutral floor carried brings it inside.
       expect(run(12000)).not.toThrow();
     });
+    // At a £48 floor the neutral price keeps its own £50 Saturday band, £2 over the floor's, and the envelope's £60 edge is
+    // that much further off, the service options' share of it included: £2 of room only a comparison with the neutral extra
+    // (£20, not the treatment's £5) leaves.
+    it('compares a lifted Saturday with the neutral weekend extra, not the treatment extra', () => {
+      expect(run(4800, 3600)).not.toThrow();
+      expect(run(4800, 3640)).toThrow('combined envelope');
+    });
     it('refuses a lifted day whose band is more than the floor explains', () => {
       expect(run(12000, 7000)).toThrow('combined envelope');
     });
