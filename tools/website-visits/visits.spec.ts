@@ -24,14 +24,6 @@ const ENV = {
   WEBSITE_BUSINESS_ID: '00000000-0000-4000-8000-0000000000aa',
   WEBSITE_POSTHOG_KEY: 'phc_invented',
 };
-// posthog-js drops every event from a browser whose agent says it is headless, so the run presents an ordinary one.
-const VISITOR_AGENT =
-  'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36';
-/** posthog-js also drops events when the browser says it is automated (its webdriver flag and its headless brand), so the visitor in these runs is an ordinary one. */
-const ordinaryBrowser = () => {
-  Object.defineProperty(Navigator.prototype, 'webdriver', { get: () => false, configurable: true });
-  Object.defineProperty(Navigator.prototype, 'userAgentData', { get: () => undefined, configurable: true });
-};
 const TYPES: Record<string, string> = {
   '.html': 'text/html',
   '.js': 'text/javascript',
@@ -86,11 +78,12 @@ interface Sent {
 }
 
 /** Every request that leaves the site's own address, and what each carried. */
-function watch(context: BrowserContext, origin: string) {
+function watch(context: BrowserContext, origin: string, options: { failFirst?: boolean } = {}) {
   const left: URL[] = [];
   const sent: Sent[] = [];
   const all: string[] = [];
   const said: string[] = [];
+  const attempts = { ingest: 0 };
   context.on('page', (page) => {
     page.on('console', (m) => said.push(m.text()));
     page.on('pageerror', (e) => said.push(e.message));
@@ -103,14 +96,17 @@ function watch(context: BrowserContext, origin: string) {
     if (url.host === local) return route.continue();
     left.push(url);
     if (url.host !== INGEST_HOST) return route.abort();
+    attempts.ingest += 1;
+    // A network that is down for the first request and back for every later one.
+    if (options.failFirst && attempts.ingest === 1) return route.abort();
     const body = request.postDataBuffer();
     if (body) sent.push({ url, events: decode(url, body) });
     return route.fulfill({ status: 200, contentType: 'application/json', body: '{"status":1}' });
   });
-  return { left, sent, all, said };
+  return { left, sent, all, said, attempts };
 }
 
-/** PostHog posts an event, or a batch, as JSON that is gzipped or base64 coded; read whichever came. */
+/** The website posts one event as plain JSON text; a gzipped or base64 body is read too, so a change of sender shows up. */
 function decode(url: URL, body: Buffer): Sent['events'] {
   const compression = url.searchParams.get('compression');
   let text: string;
@@ -156,8 +152,7 @@ test.afterAll(async () => {
 test('a visit sends one page view to the EU cloud, with no address detail, and nothing else leaves', async ({
   browser,
 }) => {
-  const context = await browser.newContext({ userAgent: VISITOR_AGENT });
-  await context.addInitScript(ordinaryBrowser);
+  const context = await browser.newContext();
   const seen = watch(context, live.origin);
   const page = await context.newPage();
   await page.goto(`${live.origin}/privacy?email=x%40example.invalid&token=secret#private`);
@@ -178,7 +173,7 @@ test('a visit sends one page view to the EU cloud, with no address detail, and n
     expect(url.host, url.href).toBe(INGEST_HOST);
     expect(url.pathname, url.href).toMatch(/^\/(e|i\/v0\/e)\/?$/);
   }
-  // The library came from the site itself.
+  // The script came from the site itself.
   expect(seen.all.some((u) => /\/assets\/visits-[0-9a-f]{8}\.js$/.test(u))).toBe(true);
   await context.close();
 });
@@ -186,8 +181,7 @@ test('a visit sends one page view to the EU cloud, with no address detail, and n
 test('after Stop counting my visits nothing leaves, and Count my visits again brings it back', async ({
   browser,
 }) => {
-  const context = await browser.newContext({ userAgent: VISITOR_AGENT });
-  await context.addInitScript(ordinaryBrowser);
+  const context = await browser.newContext();
   const seen = watch(context, live.origin);
   const page = await context.newPage();
   await page.goto(`${live.origin}/privacy`);
@@ -216,8 +210,7 @@ test('after Stop counting my visits nothing leaves, and Count my visits again br
 test('a visitor who opted out on an earlier visit is not counted on return, before any script loads', async ({
   browser,
 }) => {
-  const context = await browser.newContext({ userAgent: VISITOR_AGENT });
-  await context.addInitScript(ordinaryBrowser);
+  const context = await browser.newContext();
   await context.addCookies([
     { name: 'hs_visits_off', value: '1', url: live.origin, expires: Math.floor(Date.now() / 1000) + 86_400 },
   ]);
@@ -235,8 +228,7 @@ test('a visitor who opted out on an earlier visit is not counted on return, befo
 test('a page that does not exist is counted under one fixed path, never the address that was typed', async ({
   browser,
 }) => {
-  const context = await browser.newContext({ userAgent: VISITOR_AGENT });
-  await context.addInitScript(ordinaryBrowser);
+  const context = await browser.newContext();
   const seen = watch(context, live.origin);
   const page = await context.newPage();
   await page.goto(`${live.origin}/quote/TOKEN-abc123?utm_source=mail&gclid=g1#frag`);
@@ -249,14 +241,44 @@ test('a page that does not exist is counted under one fixed path, never the addr
   await context.close();
 });
 
+test('a visitor who chose to stop on the old website, and only there, is kept out and the choice becomes the cookie', async ({
+  browser,
+}) => {
+  const context = await browser.newContext();
+  await context.addInitScript(() => localStorage.setItem('hs_visits_off', '1'));
+  const seen = watch(context, live.origin);
+  const page = await context.newPage();
+  await page.goto(`${live.origin}/privacy`);
+  await page.waitForTimeout(2500);
+  expect(seen.left.map((u) => u.href)).toEqual([]);
+  expect(seen.all.filter((u) => u.includes('/assets/visits-'))).toEqual([]);
+  expect((await context.cookies()).some((c) => c.name === 'hs_visits_off' && c.value === '1')).toBe(true);
+  await context.close();
+});
+
+test('a request that fails is not tried again, so Stop cannot be outlived by one that recovers', async ({
+  browser,
+}) => {
+  const context = await browser.newContext();
+  const seen = watch(context, live.origin, { failFirst: true });
+  const page = await context.newPage();
+  await page.goto(`${live.origin}/privacy`);
+  await expect.poll(() => seen.attempts.ingest, { timeout: 15_000 }).toBe(1);
+  await page.locator('.visit-toggle').first().click();
+  // The network is back from here on; a retry would now get through.
+  await page.waitForTimeout(8000);
+  expect(seen.attempts.ingest).toBe(1);
+  expect(seen.sent).toEqual([]);
+  await context.close();
+});
+
 test('a browser that sends Global Privacy Control loads nothing and is told why on the switch', async ({
   browser,
 }) => {
-  const context = await browser.newContext({ userAgent: VISITOR_AGENT });
+  const context = await browser.newContext();
   await context.addInitScript(() =>
     Object.defineProperty(navigator, 'globalPrivacyControl', { value: true }),
   );
-  await context.addInitScript(ordinaryBrowser);
   const seen = watch(context, live.origin);
   const page = await context.newPage();
   await page.goto(`${live.origin}/privacy`);
@@ -269,7 +291,7 @@ test('a browser that sends Global Privacy Control loads nothing and is told why 
 });
 
 test('a staging build given a key loads nothing and shows no switch', async ({ browser }) => {
-  const context = await browser.newContext({ userAgent: VISITOR_AGENT });
+  const context = await browser.newContext();
   const seen = watch(context, staging.origin);
   const page = await context.newPage();
   await page.goto(`${staging.origin}/privacy`);

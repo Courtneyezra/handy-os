@@ -8,8 +8,6 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { analyticsFooter, analyticsHead } from './analytics';
 import { readSiteConfig, useSiteConfig } from './config';
 import { renderPrivacy } from './pages/privacy';
-import { beforeSend } from './visits';
-import type { CaptureResult } from 'posthog-js';
 
 const ENV = {
   WEBSITE_ADDRESS: 'invented.example.com',
@@ -83,87 +81,15 @@ describe('Stop counting my visits', () => {
     expect(toggles.map((t) => t.textContent)).toEqual(['Stop counting my visits', 'Stop counting my visits']);
   });
 
-  it('stops the next page view when the choice is made after the page loaded', () => {
-    const view = () => beforeSend({ event: '$pageview', properties: {} } as unknown as CaptureResult);
-    expect(view()).not.toBeNull();
-    document.cookie = 'hs_visits_off=1; Path=/';
-    expect(view()).toBeNull();
-  });
-
-  // HAO-2160: a page view is rebuilt from an allowlist, so nothing the visitor arrived with can leave.
-  it('builds each page view afresh: the page declares its address and no campaign, entry address or set-once field leaves', () => {
-    document.head.innerHTML =
-      '<link rel="canonical" href="https://invented.example.com/boiler-repair/leeds">';
-    Object.defineProperty(document, 'referrer', {
-      value: 'https://search.example.invalid/results/q?email=x#frag',
-      configurable: true,
-    });
-    const send = (event: string, properties: Record<string, unknown>, rest: object = {}) =>
-      beforeSend({ event, properties, ...rest } as unknown as CaptureResult);
-    expect(send('$autocapture', {})).toBeNull();
-    expect(send('landing_view', {})).toBeNull();
-    expect(send('$pageleave', {})).toBeNull();
-    const kept = send(
-      '$pageview',
-      {
-        token: 'phc_invented',
-        distinct_id: 'id-1',
-        $session_id: 's-1',
-        $browser: 'Chrome',
-        $current_url: 'https://invented.example.com/a?email=x#top',
-        $pathname: '/a',
-        $session_entry_url: 'https://invented.example.com/b?q=1',
-        $session_entry_pathname: '/b',
-        $session_entry_referrer: 'https://x.example.invalid/?t=1',
-        $prev_pageview_pathname: '/c',
-        $referrer: 'https://x.example.invalid/p?t=1',
-        utm_source: 'mail',
-        gclid: 'g1',
-        title: 'Invented | page',
-        email: 'x@example.invalid',
-      },
-      { $set_once: { $initial_utm_source: 'mail' }, $set: { a: 1 }, uuid: 'u-1' },
-    )!;
-    expect(kept).toEqual({
-      uuid: 'u-1',
-      event: '$pageview',
-      properties: {
-        token: 'phc_invented',
-        distinct_id: 'id-1',
-        $session_id: 's-1',
-        $browser: 'Chrome',
-        $host: 'invented.example.com',
-        $pathname: '/boiler-repair/leeds',
-        $current_url: 'https://invented.example.com/boiler-repair/leeds',
-        $referrer: 'https://search.example.invalid',
-      },
-    });
-  });
-
-  it('sends one fixed path from a page that declares none, and the fixed error path from the not-found page', () => {
-    const view = () => beforeSend({ event: '$pageview', properties: {} } as unknown as CaptureResult)!;
-    expect(view().properties.$pathname).toBe('/other');
-    document.head.innerHTML = `<link rel="canonical" href="${new URL('/404', location.origin)}">`;
-    expect(view().properties.$pathname).toBe('/404');
-  });
-
-  it('calls the library opt-out when Stop is pressed and its opt-in when counting comes back', () => {
-    const calls: string[] = [];
-    (window as unknown as { hsVisits: object }).hsVisits = {
-      optOut: () => calls.push('out'),
-      optIn: () => calls.push('in'),
-    };
+  it('removes the old website\u2019s local-storage copy of the choice only when counting comes back', () => {
+    localStorage.setItem('hs_visits_off', '1');
     document.body.innerHTML = analyticsFooter();
     run(analyticsFooter());
     const button = document.querySelector<HTMLButtonElement>('.visit-toggle')!;
+    expect(button.textContent).toBe('Count my visits again');
     button.click();
-    button.click();
-    expect(calls).toEqual(['out', 'in']);
-  });
-
-  it('stops a page view for a browser signal even with no cookie', () => {
-    Object.defineProperty(navigator, 'globalPrivacyControl', { value: true, configurable: true });
-    expect(beforeSend({ event: '$pageview', properties: {} } as unknown as CaptureResult)).toBeNull();
+    expect(localStorage.getItem('hs_visits_off')).toBeNull();
+    expect(button.textContent).toBe('Stop counting my visits');
   });
 
   it('disables the switch and says why under a browser signal', () => {
@@ -191,6 +117,10 @@ describe('the page loads nothing for a visitor who is out', () => {
       () => (document.cookie = 'hs_visits_off=1; Path=/'),
     ],
     [
+      'chose to stop on the old website, which left only local storage',
+      () => localStorage.setItem('hs_visits_off', '1'),
+    ],
+    [
       'sends Do Not Track',
       () => Object.defineProperty(navigator, 'doNotTrack', { value: '1', configurable: true }),
     ],
@@ -204,4 +134,14 @@ describe('the page loads nothing for a visitor who is out', () => {
     expect((window as { hsVisits?: unknown }).hsVisits).toBeUndefined();
     expect(document.head.querySelector('script[src^="/assets/visits"]')).toBeNull();
   });
+});
+
+// HAO-2160: a choice the old website kept in local storage becomes the cookie, and the visitor stays out.
+it('writes the old local-storage choice as the cookie, drops the old copy and loads nothing', () => {
+  localStorage.setItem('hs_visits_off', '1');
+  run(analyticsHead());
+  expect(document.cookie).toContain('hs_visits_off=1');
+  expect(localStorage.getItem('hs_visits_off')).toBeNull();
+  expect((window as { hsVisits?: unknown }).hsVisits).toBeUndefined();
+  expect(document.head.querySelector('script[src^="/assets/visits"]')).toBeNull();
 });

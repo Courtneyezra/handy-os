@@ -1,6 +1,5 @@
-/** The counting script the pages load when the visitor is not out: the pinned library, started with the page's key. */
-import posthog from 'posthog-js/dist/module.no-external';
-import { start, type VisitsHooks } from './visits';
+/** The counting script the pages load when the visitor is not out: one page view for the page opened. */
+import { count } from './visits';
 
-const given = (window as { hsVisits?: VisitsHooks }).hsVisits;
-if (given) start(posthog, given);
+const given = (window as { hsVisits?: { key: string; host: string } }).hsVisits;
+if (given) count(given.key, given.host);

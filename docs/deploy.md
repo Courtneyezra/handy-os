@@ -144,7 +144,7 @@ coerce unknown to failed or replay it to make rollback appear complete.
 
 The same `CLERK_PUBLISHABLE_KEY` is passed into the web build, as `VITE_CLERK_PUBLISHABLE_KEY` on every service that builds the image; `railway.ts` sets it. It is a public key. Secret keys stay in Railway's variables and are not written into the image. The `web` service is given no provider secret at all.
 
-The website sends page views only, from a PostHog library bundled into its own build (nothing is loaded from PostHog's servers). The app counts nothing: PostHog is on the public website only, and the web build carries no PostHog code or variable (`WEBSITE_POSTHOG_KEY` reaches the website build alone). Counting the quote page, the customer pages or the app is deferred until it has its own agreement and register change.
+The website sends page views only, by its own script, one request to PostHog's capture address per page view (no PostHog library is used and nothing is loaded from PostHog's servers). The app counts nothing: PostHog is on the public website only, and the web build carries no PostHog code or variable (`WEBSITE_POSTHOG_KEY` reaches the website build alone). Counting the quote page, the customer pages or the app is deferred until it has its own agreement and register change.
 
 ### Production's keys need a person's yes
 

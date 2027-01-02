@@ -1,4 +1,4 @@
-/** The counting script as a file of the website: the pinned posthog-js bundled in, under an address that names its content. */
+/** The counting script as a file of the website: its own code, under an address that names its content. */
 import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';

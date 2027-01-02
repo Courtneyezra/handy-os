@@ -267,7 +267,7 @@ export const PROCESSORS: readonly Processor[] = [
     id: 'posthog',
     name: 'PostHog',
     purpose:
-      'Counting visits to the public website only, to see which pages are used and bring in work. One cookie tells one visit from another. The quote page, the customer pages and the app count nothing. No advertising. Only page views are sent: clicks, screen recordings and error reports are off, and the library is served from the website itself. A visitor can switch counting off from any page of the website, and a browser sending Global Privacy Control or Do Not Track is never counted',
+      'Counting visits to the public website only, to see which pages are used and bring in work. No cookie is set for counting: a random number kept only while the tab is open tells one visit from another. The quote page, the customer pages and the app count nothing. No advertising. Only page views are sent: clicks, screen recordings and error reports are off, and no PostHog library is used: the website sends each page view itself. A visitor can switch counting off from any page of the website, and a browser sending Global Privacy Control or Do Not Track is never counted',
     data: [
       'for every website visitor: their IP address, browser details, an anonymous visitor identifier and the approximate location PostHog looks up from the connection',
       'on the website: the page’s own address (never the address typed, its query or fragment; an unknown page is counted under one fixed path) and the site the visitor came from, without its path; never a name, address or message a person typed',

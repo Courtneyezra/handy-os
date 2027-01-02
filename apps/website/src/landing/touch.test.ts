@@ -5,11 +5,10 @@
  */
 import { splitTouchRef } from '@handy-os/contracts';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { CaptureResult } from 'posthog-js';
 import { analyticsHead } from '../analytics';
 import { readSiteConfig, useSiteConfig } from '../config';
 import { touchHead, TOUCH_KEY } from '../touch';
-import { beforeSend } from '../visits';
+import { pageview } from '../visits';
 
 const script = touchHead()
   .replace(/^\s*<script>/, '')
@@ -154,11 +153,10 @@ describe('visit counting', () => {
     useSiteConfig(readSiteConfig(env('true')));
     document.body.innerHTML = '<script></script>';
     document.head.innerHTML = '<meta name="hs-page-version" content="service-price-first">';
-    const page = (properties: Record<string, string>) =>
-      beforeSend({ event: '$pageview', properties } as unknown as CaptureResult);
-    expect(page({})!.properties.page_test_version).toBe('service-price-first');
+    const version = () => (pageview('phc_invented').properties as Record<string, unknown>).page_test_version;
+    expect(version()).toBe('service-price-first');
     document.head.innerHTML = '';
-    expect(page({})!.properties).not.toHaveProperty('page_test_version');
+    expect(version()).toBeUndefined();
   });
 
   it('loads PostHog on the live site and never on a staging build that was given its key', () => {
