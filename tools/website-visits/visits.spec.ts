@@ -75,10 +75,21 @@ async function serve(live: boolean): Promise<Served> {
 interface Sent {
   url: URL;
   events: { event: string; properties: Record<string, unknown> }[];
+  headers: Record<string, string>;
 }
 
 /** Every request that leaves the site's own address, and what each carried. */
-function watch(context: BrowserContext, origin: string, options: { failFirst?: boolean } = {}) {
+function watch(
+  context: BrowserContext,
+  origin: string,
+  options: {
+    failFirst?: boolean;
+    /** Every page of the site is answered with a page policy that sends the full address as the Referer. */
+    permissivePolicy?: boolean;
+    /** The counting script is held back until this resolves, as a slow network would. */
+    holdScript?: Promise<void>;
+  } = {},
+) {
   const left: URL[] = [];
   const sent: Sent[] = [];
   const all: string[] = [];
@@ -93,6 +104,18 @@ function watch(context: BrowserContext, origin: string, options: { failFirst?: b
     const request = route.request();
     const url = new URL(request.url());
     all.push(request.url());
+    if (url.host === local && options.holdScript && url.pathname.startsWith('/assets/visits-')) {
+      await options.holdScript;
+      return route.continue();
+    }
+    if (url.host === local && options.permissivePolicy && request.resourceType() === 'document') {
+      const reply = await route.fetch();
+      const html = (await reply.text()).replace(
+        '<head>',
+        '<head><meta name="referrer" content="unsafe-url">',
+      );
+      return route.fulfill({ response: reply, body: html });
+    }
     if (url.host === local) return route.continue();
     left.push(url);
     if (url.host !== INGEST_HOST) return route.abort();
@@ -100,7 +123,7 @@ function watch(context: BrowserContext, origin: string, options: { failFirst?: b
     // A network that is down for the first request and back for every later one.
     if (options.failFirst && attempts.ingest === 1) return route.abort();
     const body = request.postDataBuffer();
-    if (body) sent.push({ url, events: decode(url, body) });
+    if (body) sent.push({ url, events: decode(url, body), headers: request.headers() });
     return route.fulfill({ status: 200, contentType: 'application/json', body: '{"status":1}' });
   });
   return { left, sent, all, said, attempts };
@@ -276,6 +299,66 @@ test('a request that fails is not tried again, so Stop cannot be outlived by one
   await page.waitForTimeout(8000);
   expect(seen.attempts.ingest).toBe(1);
   expect(seen.sent).toEqual([]);
+  await context.close();
+});
+
+test('the counting request carries no Referer, even when the page’s own policy would send the full address', async ({
+  browser,
+}) => {
+  const context = await browser.newContext();
+  const seen = watch(context, live.origin, { permissivePolicy: true });
+  const page = await context.newPage();
+  await page.goto(`${live.origin}/privacy?token=secret`);
+  await counted(seen, page);
+  await page.waitForTimeout(1500);
+  expect(seen.sent.length).toBeGreaterThan(0);
+  for (const request of seen.sent) expect(request.headers.referer).toBeUndefined();
+  // The permissive policy is in force on the page, so a missing Referer is the request's own doing.
+  expect(
+    await page.evaluate(() => document.querySelector('meta[name="referrer"]')?.getAttribute('content')),
+  ).toBe('unsafe-url');
+  await context.close();
+});
+
+test('Stop in a browser that refuses cookies still stops counting on every later page', async ({
+  browser,
+}) => {
+  const context = await browser.newContext();
+  await context.addInitScript(() =>
+    Object.defineProperty(Document.prototype, 'cookie', { get: () => '', set: () => undefined }),
+  );
+  const seen = watch(context, live.origin);
+  const page = await context.newPage();
+  await page.goto(`${live.origin}/privacy`);
+  await counted(seen, page);
+  await page.locator('.visit-toggle').first().click();
+  seen.left.length = 0;
+  seen.all.length = 0;
+  for (const path of ['/', '/privacy', '/nottingham']) {
+    await page.goto(`${live.origin}${path}`);
+    await page.waitForTimeout(3000);
+  }
+  expect(seen.left.map((u) => u.href)).toEqual([]);
+  expect(seen.all.filter((u) => u.includes('/assets/visits-'))).toEqual([]);
+  expect(await page.evaluate(() => localStorage.getItem('hs_visits_off'))).toBe('1');
+  await context.close();
+});
+
+test('Stop pressed while the counting script is still loading sends nothing and stores nothing', async ({
+  browser,
+}) => {
+  const context = await browser.newContext();
+  let release!: () => void;
+  const held = new Promise<void>((done) => (release = done));
+  const seen = watch(context, live.origin, { holdScript: held });
+  const page = await context.newPage();
+  await page.goto(`${live.origin}/privacy`, { waitUntil: 'domcontentloaded' });
+  await page.locator('.visit-toggle').first().click();
+  release();
+  await page.waitForTimeout(4000);
+  expect(seen.all.some((u) => u.includes('/assets/visits-'))).toBe(true);
+  expect(seen.left.map((u) => u.href)).toEqual([]);
+  expect(await page.evaluate(() => sessionStorage.length)).toBe(0);
   await context.close();
 });
 

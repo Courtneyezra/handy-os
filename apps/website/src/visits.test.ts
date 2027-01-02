@@ -5,7 +5,7 @@
  * no library, queue or retry, and reads the visitor's choice again right before the request leaves.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { count, IDLE_MS, MAX_AGE_MS, out, pageview, uuidV7 } from './visits';
+import { count, out, pageview, uuidV7 } from './visits';
 
 const HOST = 'https://eu.i.posthog.com';
 const V7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -79,25 +79,25 @@ describe('the visit number', () => {
     expect(parseInt(id.replace(/-/g, '').slice(0, 12), 16)).toBe(at);
   });
 
-  it('is kept for 30 idle minutes and renewed after them, in session storage and no cookie', () => {
-    const at = Date.UTC(2027, 0, 1, 12, 0, 0);
-    const first = pageview('k', at).distinct_id;
-    expect(pageview('k', at + IDLE_MS - 1).distinct_id).toBe(first);
-    const renewed = pageview('k', at + IDLE_MS - 1 + IDLE_MS).distinct_id;
+  // The boundaries are written out in minutes and hours, so a change to the code's own constants shows here.
+  const MINUTE = 60_000;
+  const HOUR = 60 * MINUTE;
+  const T0 = Date.UTC(2027, 0, 1, 12, 0, 0);
+
+  it('is kept just under 30 idle minutes and renewed at 30, in session storage and no cookie', () => {
+    const first = pageview('k', T0).distinct_id;
+    expect(pageview('k', T0 + 30 * MINUTE - 1).distinct_id).toBe(first);
+    const renewed = pageview('k', T0 + 30 * MINUTE - 1 + 30 * MINUTE).distinct_id;
     expect(renewed).not.toBe(first);
     expect(renewed).toMatch(V7);
     expect(document.cookie).toBe('');
   });
 
-  it('is renewed after 24 hours even for a tab that was never idle for 30 minutes', () => {
-    const at = Date.UTC(2027, 0, 1, 12, 0, 0);
-    const first = pageview('k', at).distinct_id;
-    let now = at;
-    while (now - at < MAX_AGE_MS - IDLE_MS / 2) {
-      now += IDLE_MS / 2;
-      expect(pageview('k', now).distinct_id).toBe(first);
-    }
-    expect(pageview('k', at + MAX_AGE_MS + 1).distinct_id).not.toBe(first);
+  it('is kept by activity every 20 minutes up to 24 hours, and renewed at 24 hours', () => {
+    const first = pageview('k', T0).distinct_id;
+    for (let at = T0 + 20 * MINUTE; at < T0 + 24 * HOUR; at += 20 * MINUTE)
+      expect(pageview('k', at).distinct_id, `at ${(at - T0) / MINUTE} minutes`).toBe(first);
+    expect(pageview('k', T0 + 24 * HOUR).distinct_id).not.toBe(first);
   });
 });
 
