@@ -1,10 +1,11 @@
 /**
- * One handyman's day walked twice: as the diary believes it (each job takes its estimate, the drive
- * is the straight-line estimate) and as it really runs (the drawn overrun, a stop at a merchant's
- * counter before a job that needs parts, a traffic factor on the drive). The gap between the two is
+ * One handyman's day walked twice: as the diary believes it (each job takes its estimate, each drive
+ * the one the day was booked with) and as it really runs (the drawn overrun, a stop at a merchant's
+ * counter before a job that needs parts, the real drive with a traffic factor on it). The gap between the two is
  * what running late and an early finish are about. Nothing here reads a database or a clock.
  */
-import type { LatLng } from '@handy-os/scheduling';
+import type { SuggestedDayView } from '@handy-os/contracts';
+import { ukParts, type LatLng } from '@handy-os/scheduling';
 
 /** Weekday peaks in minutes from midnight: 07:30 to 09:30 and 16:00 to 18:30 (the plan's windows). */
 export const PEAKS = [
@@ -45,6 +46,24 @@ export interface WalkedVisit {
 export type Leg = (from: LatLng, to: LatLng, departs: number) => number;
 export type Drive = (from: LatLng, to: LatLng) => number;
 
+/** A place as a drive's legs name it. */
+export const placeKey = (place: LatLng) => `${place.latitude},${place.longitude}`;
+
+/** A drive read from its legs, each `[from, to, minutes]` between two places named by `placeKey`. */
+export function legsDrive(legs: ReadonlyArray<readonly [string, string, number]>): Drive {
+  const minutes = new Map(legs.map(([from, to, value]) => [`${from}>${to}`, value]));
+  return (from, to) => {
+    if (placeKey(from) === placeKey(to)) return 0;
+    const value = minutes.get(`${placeKey(from)}>${placeKey(to)}`);
+    if (value === undefined) throw new Error(`no drive is known from ${placeKey(from)} to ${placeKey(to)}`);
+    return value;
+  };
+}
+
+/**
+ * Walks the day's visits part by part, in booking order, each part's first visit expected as the part
+ * opens and each later one as the drive from the one before allows.
+ */
 export function walkDay(home: LatLng, visits: readonly WalkVisit[], drive: Drive, leg: Leg = drive) {
   const ordered = [...visits].sort(
     (a, b) => SLOT_HOURS[a.slot][0] - SLOT_HOURS[b.slot][0] || a.jobIndex - b.jobIndex,
@@ -81,4 +100,119 @@ export function walkDay(home: LatLng, visits: readonly WalkVisit[], drive: Drive
   }
   driven += leg(at, home, real);
   return { driven, late, walked };
+}
+
+/** One stop of the handyman's Day, as the app returned it. */
+export interface PlannedStop {
+  /** The month's job at this stop; null for a stop that is none of its jobs. */
+  jobIndex: number | null;
+  /** When the Day starts the work, in minutes from midnight on the UK wall clock. */
+  startMinute: number;
+  durationMinutes: number;
+  /** The Day's drive from the stop before; 0 for the first, as the Day holds no drive from home. */
+  driveMinutesBefore: number;
+}
+
+/** A handyman's Day as the app returned it: its day, and its stops in its own order. */
+export interface CapturedDay {
+  day: string;
+  stops: PlannedStop[];
+}
+
+/** The Day the app returned (`handymanDay`), kept stop for stop: nothing reordered and nothing retimed. */
+export function captureDay(
+  view: Pick<SuggestedDayView, 'day' | 'stops'>,
+  jobIndexOf: (jobId: string) => number | undefined,
+): CapturedDay {
+  return {
+    day: view.day,
+    stops: view.stops.map((stop) => {
+      const at = new Date(stop.startAt);
+      const wall = ukParts(at);
+      return {
+        jobIndex: (stop.jobId === null ? undefined : jobIndexOf(stop.jobId)) ?? null,
+        // UK offsets are whole hours, so the part of a minute past it is the same on either clock.
+        startMinute: wall.hour * 60 + wall.minute + (at.getTime() % 60_000) / 60_000,
+        durationMinutes: stop.durationMinutes,
+        driveMinutesBefore: stop.driveMinutesBefore,
+      };
+    }),
+  };
+}
+
+/**
+ * The Day's stops when they are exactly the day's visits, each once. Null when the Day showed the day
+ * only in part, held a stop that is not one of its visits, or was never shown: such a day is walked in
+ * booking order (`walkDay`) and is never counted as planned.
+ */
+export function planFor(
+  captured: CapturedDay | undefined,
+  visits: readonly { jobIndex: number }[],
+): PlannedStop[] | null {
+  if (!captured) return null;
+  const shown = captured.stops.map((stop) => stop.jobIndex);
+  const worked = new Set(visits.map((visit) => visit.jobIndex));
+  if (shown.length !== visits.length || worked.size !== visits.length || new Set(shown).size !== shown.length)
+    return null;
+  return shown.every((index) => index !== null && worked.has(index)) ? captured.stops : null;
+}
+
+/**
+ * Walks a day as the app's Day planned it (`planFor`): its stops in its order, each expected at the
+ * Day's own start for the Day's own minutes. The handyman sets off for each stop when the Day says to
+ * leave, its start less its drive before (`homeDrive` for the first, the one drive the Day does not
+ * hold), or when the visit before really ends if that is later. So a real drive longer than the Day's
+ * shows as a late arrival, and no visit starts before the Day's time for it.
+ */
+export function walkPlan(
+  home: LatLng,
+  visits: readonly WalkVisit[],
+  stops: readonly PlannedStop[],
+  homeDrive: number,
+  leg: Leg,
+) {
+  const byIndex = new Map(visits.map((visit) => [visit.jobIndex, visit]));
+  let driven = 0;
+  let late = 0;
+  let at = home;
+  let free = -Infinity;
+  const walked: WalkedVisit[] = [];
+  for (const [position, stop] of stops.entries()) {
+    const visit = stop.jobIndex === null ? undefined : byIndex.get(stop.jobIndex);
+    if (!visit) throw new Error(`the Day's stop for job ${stop.jobIndex} is not one of the day's visits`);
+    const real = Math.max(free, stop.startMinute - (position === 0 ? homeDrive : stop.driveMinutesBefore));
+    const counter = visit.counterDelay > 0 ? visit.counterDelay + MERCHANT_DETOUR_MINUTES : 0;
+    const minutes = leg(at, visit.place, real + counter);
+    const arrival = Math.max(real + counter + minutes, stop.startMinute);
+    const end = arrival + visit.minutes * visit.overrun;
+    const scheduledEnd = stop.startMinute + stop.durationMinutes;
+    driven += minutes;
+    if (arrival > SLOT_HOURS[visit.slot][1]) late += 1;
+    walked.push({
+      visit,
+      scheduledArrival: stop.startMinute,
+      scheduledEnd,
+      arrival,
+      end,
+      lateBy: Math.max(0, arrival - stop.startMinute),
+      earlyBy: Math.max(0, scheduledEnd - end),
+    });
+    free = end;
+    at = visit.place;
+  }
+  driven += leg(at, home, free);
+  return { driven, late, walked };
+}
+
+/** How a day is believed to run: on `planned` in booking order, or as the app's Day planned it. */
+export interface DayBelief {
+  planned: Drive;
+  stops?: readonly PlannedStop[] | null;
+}
+
+/** Walks a day as it is believed to run (`DayBelief`) against `leg`, its real drives. */
+export function walkBelieved(home: LatLng, visits: readonly WalkVisit[], belief: DayBelief, leg: Leg) {
+  if (!belief.stops) return walkDay(home, visits, belief.planned, leg);
+  const first = visits.find((visit) => visit.jobIndex === belief.stops![0]!.jobIndex)!;
+  return walkPlan(home, visits, belief.stops, belief.planned(home, first.place), leg);
 }

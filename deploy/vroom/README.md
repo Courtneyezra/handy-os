@@ -11,8 +11,10 @@ decision 15 chose VROOM, and decision 19 makes it a private service.
   (Railway's `*.railway.internal` included), or a host named in `HANDY_VROOM_ALLOWED_HOSTS`. The
   sidecar is sent matrix indices and seconds, never a location.
 - **Matrices come in with each request.** The worker builds the drive times from its own travel
-  provider: the self-hosted OSRM table (`HANDY_OSRM_URL`), or the local estimate when that is not
-  set. VROOM orders the day and looks no road up itself.
+  provider (`driveMinutes`): the drive cache first, then the self-hosted OSRM table
+  (`HANDY_OSRM_URL`) while `allocation.strategy` names a packer strategy, otherwise the local
+  estimate. Under `as_built`, or with no URL set, the table is never asked. VROOM orders the day and
+  looks no road up itself.
 - **Without it, nothing stops.** When `HANDY_VROOM_URL` is unset, or the sidecar fails, suggested
   days fall back to the estimate (`packages/orchestration/src/suggest-slots.ts`).
 - **A person deploys it.** Agents write this config and never deploy it.

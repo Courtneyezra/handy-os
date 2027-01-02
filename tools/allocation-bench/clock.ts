@@ -34,3 +34,13 @@ export function scenarioClock(start: Date): ScenarioClock {
     },
   };
 }
+
+/**
+ * Minutes from midnight as the wall clock reads them, `HH:MM`, to the nearest minute. The whole
+ * minute is rounded before it is split: a road time can put an arrival at 09:59.6, which is 10:00,
+ * never 09:60, a time `ukInstant` cannot read.
+ */
+export function clockWords(minutes: number): string {
+  const whole = Math.round(minutes);
+  return `${String(Math.floor(whole / 60)).padStart(2, '0')}:${String(whole % 60).padStart(2, '0')}`;
+}

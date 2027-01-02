@@ -8,6 +8,8 @@
 export interface Variant {
   name: string;
   settings: Record<string, unknown>;
+  /** Books with our own road table (`HANDY_OSRM_URL` set to `--roads`) in place of the straight-line estimate. */
+  roads?: boolean;
 }
 
 export const BASELINE: Variant = { name: 'as_built', settings: {} };
@@ -17,6 +19,17 @@ export const VARIANTS: readonly Variant[] = [
     name: strategy,
     settings: { 'allocation.strategy': strategy },
   })),
+];
+
+/**
+ * The road-times step (STRATEGY.md, booking engine step 6), played only with a real table (`--roads`):
+ * as built with the table named, which must never ask it, its difference from `as_built` printed to
+ * be read, and Full days booking with the table, read against `full_days` for the road times' own
+ * effect.
+ */
+export const ROAD_VARIANTS: readonly Variant[] = [
+  { name: 'as_built_roads', settings: {}, roads: true },
+  { name: 'road_times', settings: { 'allocation.strategy': 'full_days' }, roads: true },
 ];
 
 /** `name:key=value,key=value`, each value JSON, for comparing any founder setting by hand. */
