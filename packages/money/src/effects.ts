@@ -1,14 +1,17 @@
 /**
  * Every saved-card charge, every hosted payment put up for a customer to pay, and every refund asked of
  * the payment provider goes through here, under one effect key (`effect_intents`, @handy-os/db) recorded
- * before the provider is called. The provider's own idempotency key stays what it was; the effect key is
- * the durable record that the call was made.
+ * before the provider is called. The provider keeps its own idempotency key; the effect key is the
+ * durable record that the call was made.
  *
- *   - Only the caller that claims the key calls the provider's create. A repeat reads the record.
+ *   - Only the caller that claims the key calls the provider's create for a charge or a refund. A repeat
+ *     reads the record.
  *   - A create that threw, or answered `pending`, is held. A later caller never creates again: it asks
  *     the provider's read-only lookup what it holds under the same key, and records that answer.
  *   - A lookup that finds nothing, finds a refund made only in part, or names another amount leaves the
- *     effect held, and nothing is booked from it.
+ *     effect held, and nothing is booked from it (a Guarantee refund made in part: `settlePartialRefund`).
+ *   - A hosted payment moves no money when it is put up, so it is asked again under the provider's same
+ *     idempotency key, which hands back the same payable (`payableOnce`); its receipt settles it.
  *   - A claim another caller is still answering for is held: this caller asks nothing. One older than
  *     `EFFECT_STALE_MS` has nobody behind it and is held as unknown.
  */

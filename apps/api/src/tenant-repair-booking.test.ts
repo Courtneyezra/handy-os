@@ -1620,7 +1620,7 @@ describe("a plan landlord approving their tenant's repair on the price link", ()
   // whatever closed its checkout since. The hold running out must never lead to a second checkout whose
   // new key charges the card again and ignores the first.
   describe('when the hold runs out while a charge is unknown', () => {
-    const chargeThenDrop: PaymentProvider = {
+    const chargeThenDrop = (): PaymentProvider => ({
       ...payments,
       cards: {
         ...payments.cards!,
@@ -1629,7 +1629,7 @@ describe("a plan landlord approving their tenant's repair on the price link", ()
           throw new Error('the connection dropped before the card answered');
         },
       },
-    };
+    });
     const dropBeforeCharging = (): PaymentProvider => ({
       ...payments,
       cards: {
@@ -1664,7 +1664,7 @@ describe("a plan landlord approving their tenant's repair on the price link", ()
       vi.setSystemTime(NOW);
       const repair = await planned(25, { day: '2026-12-12' });
       const versionId = (await openedView(repair.token)).quote!.versionId!;
-      await pressCutShort(repair, versionId, () => chargeThenDrop);
+      await pressCutShort(repair, versionId, chargeThenDrop);
       await letHoldRunOut(repair.jobId);
 
       expect((await approve(repair.token, versionId)).status).toBe(200);
@@ -1676,7 +1676,7 @@ describe("a plan landlord approving their tenant's repair on the price link", ()
 
     it('charges nothing while the provider has not said whether the first charge was taken', async () => {
       vi.setSystemTime(NOW);
-      const repair = await planned(83, { day: '2026-12-13' });
+      const repair = await planned(29, { day: '2026-12-13' });
       const versionId = (await openedView(repair.token)).quote!.versionId!;
       await pressCutShort(repair, versionId, dropBeforeCharging);
       await letHoldRunOut(repair.jobId);

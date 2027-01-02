@@ -1,8 +1,8 @@
 /**
  * THE ONE EFFECT KEY. Every outside effect is recorded here, under one key, before the provider is asked,
- * and this is the only file that writes `effect_intents` (the lint refuses another). Charges and refunds
- * send under it (`chargeOnce`, `refundOnce` and `cardRefundOnce` in @handy-os/money); messages join it in
- * a later change.
+ * and this is the only file that writes `effect_intents` (the lint refuses another). Charges, hosted
+ * payments and refunds send under it (`chargeOnce`, `payableOnce`, `refundOnce` and `cardRefundOnce` in
+ * @handy-os/money); messages join it in a later change.
  *
  *   `recordEffect`      the intent, once per key. The same key again answers the first, and a key reused
  *                       for a different effect is refused.

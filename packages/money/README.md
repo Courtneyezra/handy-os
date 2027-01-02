@@ -234,8 +234,8 @@ dropped once the plan has ended and owes nothing. Proved by `src/landlord-plan.t
 
 A saved-card charge and every refund asked of the provider go through `chargeOnce`, `refundOnce` and
 `cardRefundOnce`, and every hosted payment through `payableOnce`. Each records the effect under its key (`effect_intents`, `@handy-os/db`) before the
-provider is called, and only the caller that claims the key calls. The provider's own idempotency key is
-unchanged; the effect key is the durable record that the call was made.
+provider is called, and for a charge or a refund only the caller that claims the key calls. The provider
+keeps its own idempotency key; the effect key is the durable record that the call was made.
 
 - A confirmed or refused effect answers a repeat from the record, with no call.
 - A call that threw or answered `pending` is held as unknown. A later caller only looks: the provider's
@@ -260,7 +260,9 @@ unchanged; the effect key is the durable record that the call was made.
   it made once it has been held five minutes (`settlePartialRefund`): the part is posted, and the rest is
   asked for once as a new refund. Any other refund made in part stays held, since asking again for its
   amount would give the part back twice.
-- A hosted payment is keyed as a payable before it is put up (`payableOnce`): a quote's checkout session
+- A hosted payment moves no money when it is put up, so a later caller asks for it again under the
+  provider's same idempotency key, which hands back the same payable; one answering with another is
+  refused. It is keyed as a payable before it is put up (`payableOnce`): a quote's checkout session
   or wallet intent under its checkout's id, a balance link under its invoice and amount, a card page that
   takes a month under a key from the plan's record (the pages opened so far), never a fresh one per call.
   The provider keeps the key with the payment, so its webhook settles the payable by it even when the

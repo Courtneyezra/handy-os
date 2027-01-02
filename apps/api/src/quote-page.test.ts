@@ -1779,15 +1779,15 @@ describe('book and pay in one step', () => {
   // settles that key even though its reference was never saved against it.
   it('keys the payment before the provider is asked, so a lost answer is the same payment and its notice settles it', async () => {
     const { token, jobId } = await quoted();
-    let loseOnce = true;
+    let lost: string | null = null;
     const lossy = createQuotePageRoutes({
       db: t.db,
       payments: {
         ...payments,
         requestPayment: async (request) => {
           const made = await payments.requestPayment(request);
-          if (!loseOnce) return made;
-          loseOnce = false;
+          if (lost) return made;
+          lost = made.reference;
           throw new Error('the answer was lost on the way back');
         },
       },
@@ -1822,9 +1822,10 @@ describe('book and pay in one step', () => {
       provider_reference: null,
     });
 
-    now = minutesOn(2);
+    // Pressed again at once, on the same checkout: the provider hands back the payment it made.
     const again = QuoteCheckoutStarted.parse(await (await press()).json());
     const reference = referenceOf(again.payUrl);
+    expect(reference).toBe(lost);
     expect(await t.admin(`select id, provider_reference from checkouts where job_id = $1`, [jobId])).toEqual([
       { id: checkoutId, provider_reference: reference },
     ]);

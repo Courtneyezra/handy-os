@@ -361,6 +361,83 @@ describe('Stripe provider (no network)', () => {
       expect(provider.readWebhook({ rawBody, secret, signature, now })).toMatchObject({ type: expected });
     }
   });
+  // Intent: HAO-1774 part effect-keys. A hosted payment's outcome carries the key it was asked under,
+  // so a payment whose reference was never saved is still found by it.
+  it('tells a hosted payment’s outcome with the key it was asked under', () => {
+    const { provider, sdk } = setup();
+    const secret = 'invented-offline-secret';
+    const keyed = {
+      ...session,
+      payment_status: 'paid',
+      metadata: { ...session.metadata, checkoutId: request.checkoutId },
+    };
+    const deliver = (type: string) => {
+      const rawBody = JSON.stringify({
+        id: 'evt_keyed',
+        type,
+        created: now.getTime() / 1000,
+        data: { object: keyed },
+      });
+      const signature = sdk.webhooks.generateTestHeaderString({
+        payload: rawBody,
+        secret,
+        timestamp: now.getTime() / 1000,
+      });
+      return provider.readWebhook({ rawBody, signature, secret, now });
+    };
+    expect(deliver('checkout.session.completed')).toMatchObject({
+      type: 'payment.succeeded',
+      reference: session.id,
+      checkoutId: request.checkoutId,
+    });
+    expect(deliver('checkout.session.expired')).toMatchObject({
+      type: 'payment.expired',
+      checkoutId: request.checkoutId,
+    });
+  });
+
+  // Intent: HAO-1774 part effect-keys. The landlord plan's card page keeps the key it was opened under,
+  // and reading the page tells it back with the page's address while it is open.
+  it('keeps a card page’s key with the page and reads it back', async () => {
+    const { provider, create, retrieve } = setup();
+    const pageKey = 'plan-card:plan-1:charge-1:0';
+    const page = {
+      ...session,
+      id: 'cs_page',
+      metadata: {
+        businessId: request.businessId,
+        flow: 'card_page',
+        planId: 'plan-1',
+        chargeId: 'charge-1',
+        pageKey,
+      },
+    };
+    create.mockResolvedValueOnce(page);
+    await provider.cards!.openPage({
+      idempotencyKey: pageKey,
+      businessId: request.businessId,
+      planId: 'plan-1',
+      chargeId: 'charge-1',
+      amountPence: 3000,
+      currency: 'GBP',
+      customerRef: null,
+      successUrl: 'https://example.invalid/done',
+      cancelUrl: 'https://example.invalid/cancelled',
+    });
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({ metadata: page.metadata }), {
+      idempotencyKey: `${request.businessId}:${pageKey}`,
+    });
+    retrieve.mockResolvedValueOnce(page);
+    expect(await provider.cards!.readPage('cs_page')).toEqual({
+      planId: 'plan-1',
+      chargeId: 'charge-1',
+      key: pageKey,
+      status: 'open',
+      card: null,
+      payment: null,
+      url: session.url,
+    });
+  });
   it('maps signed refund confirmation back to the approved request and ignores pending refunds', () => {
     const { provider, sdk } = setup();
     const refundRequest = {
