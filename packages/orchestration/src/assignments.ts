@@ -39,7 +39,7 @@ import {
   type Principal,
 } from '@handy-os/identity';
 import { agreePay, loadCheckout } from '@handy-os/money';
-import { loadQuoteForJob, loadQuoteVersion, priceDraft } from '@handy-os/quoting';
+import { loadQuoteForJob, loadQuoteVersion, priceDraft, readLoneVisitSettings } from '@handy-os/quoting';
 import {
   confirmBooking,
   holdSlot,
@@ -268,6 +268,18 @@ export async function assignLead(
         type: 'customer.handyman_assigned',
         payload: { assignmentId },
         dedupeKey: `customer.handyman_assigned:${assignmentId}`,
+      },
+      now,
+    );
+  // A new lead on a booking that stays as it is (the same handyman taking a job back, a booking passed on
+  // as it stands) writes no booking event, so the lead's own floor is checked from here.
+  if ((await readLoneVisitSettings(scope)).charge)
+    await enqueueJob(
+      scope,
+      {
+        type: 'lone_pay.recheck',
+        payload: { jobId: input.jobId },
+        dedupeKey: `lone_pay.recheck:${assignmentId}`,
       },
       now,
     );

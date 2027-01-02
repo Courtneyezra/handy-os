@@ -1169,6 +1169,11 @@ export const agreedPay = pgTable(
     routeBandPence: integer('route_band_pence').notNull().default(0),
     /** His pay for the welcome gift's visit time. */
     giftPence: integer('gift_pence').notNull().default(0),
+    /**
+     * The floor Handy granted this assignment for a visit the handyman stands alone on (Let us pick), or 0 for none.
+     * His top-up is never stored: it is this floor less the labour and gift of the same row, so it follows the work.
+     */
+    floorPence: integer('floor_pence').notNull().default(0),
     basis: text('basis', { enum: AGREED_PAY_BASES }).notNull(),
     /** The order of the assignment's rows: 1, 2, 3. A clock can tie or step back; a return to an earlier amount is still the newer row. */
     revision: integer('revision').notNull(),
@@ -1205,7 +1210,7 @@ export const agreedPay = pgTable(
     oneOf('agreed_pay_rule_check', t.payRule, PAY_RULES),
     check(
       'agreed_pay_pence_check',
-      sql`${t.labourPence} >= 0 and ${t.routeBandPence} >= 0 and ${t.giftPence} >= 0 and ${t.payRuleVersion} >= 0 and ${t.revision} >= 1`,
+      sql`${t.labourPence} >= 0 and ${t.routeBandPence} >= 0 and ${t.giftPence} >= 0 and ${t.floorPence} >= 0 and ${t.payRuleVersion} >= 0 and ${t.revision} >= 1`,
     ),
   ],
 );

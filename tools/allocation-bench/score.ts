@@ -40,6 +40,8 @@ export interface Visit {
   payPence: number;
   /** This day's share of the route band the booking charged, as he keeps it: net of its VAT. */
   premiumPence: number;
+  /** This day's share of Handy's top-up of a lone Let us pick visit: part of `payPence`, read from live agreed pay. */
+  topUpPence?: number;
   jobIndex: number;
 }
 
@@ -205,6 +207,8 @@ export interface Scores {
   daysUnderAim: number;
   loneVisits: number;
   loneVisitPremiumPounds: number;
+  /** What Handy topped lone Let us pick visits up by, in pounds, from live agreed pay. */
+  loneTopUpsPounds: number;
   movedAfterSickness: number;
   movedByCustomer: number;
   handedBackLate: number;
@@ -366,6 +370,7 @@ export function score(
     daysUnderAim: pay.filter((p) => p < DAY_AIM_PENCE).length,
     loneVisits: lone.length,
     loneVisitPremiumPounds: round(lone.reduce((sum, [v]) => sum + v!.premiumPence, 0) / 100)!,
+    loneTopUpsPounds: round(outcome.visits.reduce((sum, v) => sum + (v.topUpPence ?? 0), 0) / 100)!,
     movedAfterSickness: outcome.movedAfterSickness,
     movedByCustomer: outcome.movedByCustomer,
     handedBackLate: outcome.handedBackLate,

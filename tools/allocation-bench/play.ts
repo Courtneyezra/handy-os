@@ -1468,6 +1468,7 @@ export async function playMonth(input: {
         counterDelay: job.counterDelay,
         payPence: Math.round((agreed.totalPence * mainMinutes) / needs.minutes / dates.length),
         premiumPence: Math.round(agreed.routeBandPence / dates.length),
+        topUpPence: Math.round(agreed.topUpPence / dates.length),
         jobIndex: job.index,
       });
     for (const extra of extras) {

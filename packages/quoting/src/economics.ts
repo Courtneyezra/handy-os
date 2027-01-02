@@ -681,6 +681,12 @@ export async function customerContribution(
     routeBandPence?: number;
     extraLines?: readonly EconomicsLine[];
     gift?: EconomicsGift | null;
+    /** Handy's own top-up of the handyman's pay (a lone visit's floor): a cost the price must still cover. */
+    topUpPence?: number;
+    /** The route pay already agreed with the handyman, net of VAT: it replaces the version's own record, which a later date choice can rewrite. */
+    settledRoutePayPence?: number;
+    /** Cost the visit as this handyman's, over the one the version was priced for: whose day was confirmed, with his own tax position. */
+    contractorPartyId?: string;
     commitment?: EconomicsCommitment | null;
     /** Judge the price as a fresh one: a failure throws, where a committed agreed price is grandfathered and logged. */
     strict?: boolean;
@@ -726,7 +732,7 @@ export async function customerContribution(
     share,
     version.jobId,
     version.id,
-    version.pricedFor,
+    choice.contractorPartyId ? `party:${choice.contractorPartyId}` : version.pricedFor,
     committed,
   );
   const costLines = [
@@ -742,10 +748,14 @@ export async function customerContribution(
       terms,
       paymentOption: choice.paymentOption,
       routePayPence:
-        choice.routeBandPence === undefined
-          ? context.committedRoutePayPence
-          : routePayForEconomics(costLines, choice.routeBandPence),
-      extraPayPence: giftPayOf(choice.gift, share, context.payRateCard, context.payTiers ?? null),
+        choice.settledRoutePayPence !== undefined
+          ? choice.settledRoutePayPence
+          : choice.routeBandPence === undefined
+            ? context.committedRoutePayPence
+            : routePayForEconomics(costLines, choice.routeBandPence),
+      extraPayPence:
+        giftPayOf(choice.gift, share, context.payRateCard, context.payTiers ?? null) +
+        (choice.topUpPence ?? 0),
     },
   );
   if (!basis.passed) {

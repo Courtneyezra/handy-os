@@ -24,6 +24,8 @@ export interface AgreedReadout {
   labourPence: number;
   routeBandPence: number;
   giftPence: number;
+  /** Handy's top-up of a lone Let us pick visit, as live agreed pay reads it (zero with the charge off). */
+  topUpPence: number;
   totalPence: number;
   handymanPartyId: string;
 }
@@ -45,6 +47,7 @@ export async function moneyReadout(scope: BusinessScope, jobId: string): Promise
         labourPence: live.labourPence,
         routeBandPence: live.routeBandPence,
         giftPence: live.giftPence,
+        topUpPence: live.topUpPence,
         totalPence: live.totalPence,
         handymanPartyId: live.contractorPartyId,
       }

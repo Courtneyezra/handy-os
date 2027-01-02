@@ -534,9 +534,11 @@ function contextOf(item: ExceptionItem, now: Date, slim: boolean): Context {
               ? `The customer had ${poundsLabel(item.actualPence)} back after the handyman was paid for the job.`
               : item.check === 'agreed_band_unproven'
                 ? `The record cannot show the route band the customer was charged, so the handyman's agreed pay takes ${poundsLabel(item.actualPence)} of route band from the quote as it stands (nothing is held for it). Check it is right.`
-                : item.check === 'pay_differs_from_agreed'
-                  ? `The handyman agreed to ${poundsLabel(item.expectedPence)} for the job. The current quote works out to ${poundsLabel(item.actualPence)}. Sign-off approved the agreed figure.`
-                  : `The handyman was sent ${poundsLabel(item.actualPence)} for the job, more than the ${poundsLabel(item.expectedPence)} the customer has paid.`}
+                : item.check === 'lone_top_up_refused'
+                  ? `The visit stands alone on its day, so the handyman's pay should reach the ${poundsLabel(item.expectedPence)} floor. The price does not cover the top-up, so his pay stays at ${poundsLabel(item.actualPence)}. Decide whether Handy pays the difference.`
+                  : item.check === 'pay_differs_from_agreed'
+                    ? `The handyman agreed to ${poundsLabel(item.expectedPence)} for the job. The current quote works out to ${poundsLabel(item.actualPence)}. Sign-off approved the agreed figure.`
+                    : `The handyman was sent ${poundsLabel(item.actualPence)} for the job, more than the ${poundsLabel(item.expectedPence)} the customer has paid.`}
           </p>
         ),
         stopped: 'Nothing is reversed or held back on its own. A person decides.',

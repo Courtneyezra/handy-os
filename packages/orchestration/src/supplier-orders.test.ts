@@ -13,6 +13,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { systemActor, type MaterialSupplier } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness, type BusinessScope } from '@handy-os/db';
+import { appendBookingEvent } from '@handy-os/scheduling';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -341,7 +342,7 @@ describe('the lists made for a booked job', () => {
         .where(
           and(eq(schema.bookings.businessId, scope.businessId), eq(schema.bookings.id, first.bookingId)),
         );
-      await appendEvent(scope, {
+      await appendBookingEvent(scope, {
         type: 'booking.confirmed',
         actor: TEST,
         subjectId: first.bookingId,

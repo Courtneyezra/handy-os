@@ -638,3 +638,4 @@ export { packedOrder, packerSettings, lastAtProperty } from './allocation';
 export { placeAccepts, placesFor, type PlacesFor, type PlacesForInput } from './places';
 
 export { bookedCustomerJobs, customerJobOf, sendSiteQuote } from './site-quote';
+export { LONE_PAY, recheckLonePay, type LonePayOutcome } from './lone-pay';

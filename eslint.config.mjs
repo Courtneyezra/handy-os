@@ -10,6 +10,7 @@ const LEDGER_WRITER = 'packages/money/src/ledger.ts';
 const SEED = 'packages/db/src/seed.ts';
 const SETTINGS_WRITER = 'packages/db/src/settings.ts';
 const EFFECT_WRITER = 'packages/db/src/effect-intents.ts';
+const BOOKING_EVENT_WRITER = 'packages/scheduling/src/booking-events.ts';
 
 /** A call of `.insert(table)` or `.update(table)` on one of the named tables, however the table is reached. */
 const writeTo = (methods, tables) =>
@@ -50,6 +51,15 @@ const ONE_EFFECT_WRITER = {
   selector: writeTo('insert|update', 'effectIntents'),
   message:
     'An outside effect is recorded and moved only by the one effect key (packages/db/src/effect-intents.ts). Call recordEffect, claimEffect or settleEffect instead of writing an effect row.',
+};
+
+// The one booking-event door: the four events that move a handyman's day are appended only by the scheduling
+// helper that queues the lone-pay recheck with them.
+const ONE_BOOKING_EVENT = {
+  selector:
+    "CallExpression[callee.name='appendEvent'] > ObjectExpression > Property[key.name='type'][value.value=/^booking\\.(confirmed|moved|handyman_changed|released)$/]",
+  message:
+    'A booking confirmed, moved, handyman_changed or released event is written only by appendBookingEvent (@handy-os/scheduling), which queues the lone-pay recheck in the same transaction.',
 };
 
 // The one ledger: only postEntry writes a ledger entry or a posting.
@@ -151,10 +161,20 @@ export default tseslint.config(
   // whole list that applies to its files.
   {
     files: ['**/*.ts', '**/*.tsx'],
-    ignores: [EVENT_PATH, ...GATES, PUSH_DOOR, PRICE_WRITER, LEDGER_WRITER, SEED, SETTINGS_WRITER],
+    ignores: [
+      EVENT_PATH,
+      ...GATES,
+      PUSH_DOOR,
+      PRICE_WRITER,
+      LEDGER_WRITER,
+      SEED,
+      SETTINGS_WRITER,
+      BOOKING_EVENT_WRITER,
+    ],
     rules: {
       'no-restricted-syntax': [
         'error',
+        ONE_BOOKING_EVENT,
         ONE_EVENT_PATH,
         ONE_GATE,
         ONE_PUSH_DOOR,
@@ -171,6 +191,7 @@ export default tseslint.config(
     rules: {
       'no-restricted-syntax': [
         'error',
+        ONE_BOOKING_EVENT,
         ONE_EVENT_PATH,
         ONE_GATE,
         ONE_PRICE_WRITER,
@@ -186,6 +207,7 @@ export default tseslint.config(
     rules: {
       'no-restricted-syntax': [
         'error',
+        ONE_BOOKING_EVENT,
         ONE_GATE,
         ONE_PUSH_DOOR,
         ONE_PRICE_WRITER,
@@ -201,6 +223,7 @@ export default tseslint.config(
     rules: {
       'no-restricted-syntax': [
         'error',
+        ONE_BOOKING_EVENT,
         ONE_EVENT_PATH,
         ONE_PRICE_WRITER,
         ONE_LEDGER,
@@ -215,6 +238,7 @@ export default tseslint.config(
     rules: {
       'no-restricted-syntax': [
         'error',
+        ONE_BOOKING_EVENT,
         ONE_EVENT_PATH,
         ONE_GATE,
         ONE_PUSH_DOOR,
@@ -230,6 +254,7 @@ export default tseslint.config(
     rules: {
       'no-restricted-syntax': [
         'error',
+        ONE_BOOKING_EVENT,
         ONE_EVENT_PATH,
         ONE_GATE,
         ONE_PUSH_DOOR,
@@ -244,7 +269,14 @@ export default tseslint.config(
     // its ledger entry to the same rules (a balanced, append-only entry).
     files: [SEED],
     rules: {
-      'no-restricted-syntax': ['error', ONE_EVENT_PATH, ONE_GATE, ONE_PUSH_DOOR, ONE_SETTINGS_WRITER],
+      'no-restricted-syntax': [
+        'error',
+        ONE_BOOKING_EVENT,
+        ONE_EVENT_PATH,
+        ONE_GATE,
+        ONE_PUSH_DOOR,
+        ONE_SETTINGS_WRITER,
+      ],
     },
   },
   {
@@ -253,6 +285,7 @@ export default tseslint.config(
     rules: {
       'no-restricted-syntax': [
         'error',
+        ONE_BOOKING_EVENT,
         ONE_EVENT_PATH,
         ONE_GATE,
         ONE_PUSH_DOOR,
@@ -268,12 +301,29 @@ export default tseslint.config(
     rules: {
       'no-restricted-syntax': [
         'error',
+        ONE_BOOKING_EVENT,
         ONE_EVENT_PATH,
         ONE_GATE,
         ONE_PUSH_DOOR,
         ONE_PRICE_WRITER,
         ONE_LEDGER,
         ONE_SETTINGS_WRITER,
+      ],
+    },
+  },
+  {
+    // The booking-event door's own file appends the four events.
+    files: [BOOKING_EVENT_WRITER],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        ONE_EVENT_PATH,
+        ONE_GATE,
+        ONE_PUSH_DOOR,
+        ONE_PRICE_WRITER,
+        ONE_LEDGER,
+        ONE_SETTINGS_WRITER,
+        ONE_EFFECT_WRITER,
       ],
     },
   },

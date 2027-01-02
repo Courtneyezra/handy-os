@@ -72,6 +72,14 @@ export function workOutPay(
   };
 }
 
+/**
+ * What Handy adds so the work he does alone on a day pays him the floor he was granted: the floor less
+ * the labour and gift of the same row. The route band and receipts are never in it. Worked out where it
+ * is read and written, never stored, so it shrinks as the work he is paid for grows.
+ */
+export const topUpOf = (floorPence: number, work: Pick<WorkedOutPay, 'labourPence' | 'giftPence'>): number =>
+  Math.max(0, floorPence - work.labourPence - work.giftPence);
+
 export interface AgreedPayRow {
   id: string;
   assignmentId: string;
@@ -81,6 +89,10 @@ export interface AgreedPayRow {
   labourPence: number;
   routeBandPence: number;
   giftPence: number;
+  /** The floor Handy granted this assignment, or 0: the top-up below follows it. */
+  floorPence: number;
+  /** Handy's top-up of a lone visit, part of `totalPence`. */
+  topUpPence: number;
   totalPence: number;
   basis: AgreedPayBasis;
   payRule: PayRule;
@@ -99,7 +111,9 @@ const rowOf = (row: typeof agreedPay.$inferSelect): AgreedPayRow => ({
   labourPence: row.labourPence,
   routeBandPence: row.routeBandPence,
   giftPence: row.giftPence,
-  totalPence: row.labourPence + row.routeBandPence + row.giftPence,
+  floorPence: row.floorPence,
+  topUpPence: topUpOf(row.floorPence, row),
+  totalPence: row.labourPence + row.routeBandPence + row.giftPence + topUpOf(row.floorPence, row),
   basis: row.basis,
   payRule: row.payRule,
   payRuleVersion: row.payRuleVersion,
@@ -328,7 +342,7 @@ export const optionPurchaseCause = (versionId: string, options: readonly string[
   uuidOfKey(`quote.service_options_chosen:${versionId}:${options.join(',')}`);
 
 /** What an acceptance works out to for a lead, before anything is written: the version, its pay, and the checkout it settled. */
-async function workOutAgreement(
+export async function workOutAgreement(
   scope: BusinessScope,
   input: {
     jobId: string;
@@ -547,6 +561,8 @@ export async function agreePay(
     causeId?: string;
     /** What he held before the change when he has no row yet: the standing figure, so a first write is not counted as a raise from nothing. */
     baselinePence?: number;
+    /** Grant this assignment the floor; left out, the newest row's floor stands, so a revision never withdraws a grant. */
+    floorPence?: number;
   },
 ): Promise<AgreedPayWritten | null> {
   const agreement = await workOutAgreement(scope, input);
@@ -566,13 +582,15 @@ export async function agreePay(
       at: input.at,
     });
   const before = await newestRow(scope, input.assignmentId);
+  const floorPence = input.floorPence ?? before?.floorPence ?? 0;
   // The same version can work out differently once checkout or a payable extra changes it: only a row that
   // already says the same three figures is a repeat.
   if (
     before?.quoteVersionId === version.id &&
     before.labourPence === pay.labourPence &&
     before.routeBandPence === pay.routeBandPence &&
-    before.giftPence === pay.giftPence
+    before.giftPence === pay.giftPence &&
+    before.floorPence === floorPence
   ) {
     // The acceptance changed no figure: say so on the record, so its notice is sent as that and not held, and
     // a replay of an unchanged checkout is answered and cannot raise the premium flag again after Ben cleared it.
@@ -604,13 +622,15 @@ export async function agreePay(
     labourPence: pay.labourPence,
     routeBandPence: pay.routeBandPence,
     giftPence: pay.giftPence,
+    floorPence,
     basis: input.basis,
     payRule: pay.payRule,
     payRuleVersion: pay.payRuleVersion,
     revision: (latest?.revision ?? 0) + 1,
     agreedAt: input.at,
   });
-  const changePence = totalOf(pay) - (before?.totalPence ?? input.baselinePence ?? 0);
+  const topUpPence = topUpOf(floorPence, pay);
+  const changePence = totalOf(pay) + topUpPence - (before?.totalPence ?? input.baselinePence ?? 0);
   await appendEvent(scope, {
     type: 'pay.agreed',
     actor: input.by,
@@ -625,6 +645,7 @@ export async function agreePay(
       labourPence: pay.labourPence,
       routeBandPence: pay.routeBandPence,
       giftPence: pay.giftPence,
+      ...(floorPence > 0 ? { floorPence } : {}),
       changePence,
       ...(causeId ? { causeId } : {}),
     },
@@ -853,11 +874,12 @@ export async function flagPayDifferingFromAgreed(
   const version = (await loadCurrentQuoteVersions(scope, [input.jobId])).get(input.jobId);
   const gift = (await loadPaidCheckout(scope, input.jobId))?.welcomeGift ?? null;
   const now = workOutPay(version, gift);
-  if (!now || totalOf(now) === row.totalPence) return false;
+  // Handy's top-up is not in what the version works out to: it is compared without it.
+  if (!now || totalOf(now) === row.totalPence - row.topUpPence) return false;
   await raiseAnomaly(scope, {
     jobId: input.jobId,
     check: 'pay_differs_from_agreed',
-    expectedPence: row.totalPence,
+    expectedPence: row.totalPence - row.topUpPence,
     actualPence: totalOf(now),
     ...(input.payoutId ? { payoutId: input.payoutId } : {}),
     by: input.by,

@@ -547,6 +547,7 @@ export const RULE_SKILL = {
   'booking.day_move': 'booking',
   'booking.late_notice': 'booking',
   'booking.confirm_notice': 'booking',
+  'lone_pay.recheck': 'booking',
   'booking.address_ask': 'booking',
   'booking.paid_day_ask': 'booking',
   'booking.paid_day_fallback': 'booking',

@@ -76,6 +76,11 @@ export {
   type WorkOnClosingDay,
 } from './bookings';
 export {
+  appendBookingEvent,
+  BOOKING_EVENTS_THAT_MOVE_A_DAY,
+  type BookingDayEventType,
+} from './booking-events';
+export {
   extraVisitsOfJob,
   growVisit,
   placeExtraWork,
