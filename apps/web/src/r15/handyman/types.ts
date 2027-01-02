@@ -6,6 +6,7 @@
  * fills these from the screen contract.
  */
 import type { HeadlineProps, Obligation } from '@handy-os/ui';
+import type { ReactNode } from 'react';
 
 export type { Obligation };
 
@@ -65,7 +66,17 @@ export interface ScopeItem {
   changed: boolean;
 }
 
-export type CamStage = 'record' | 'read' | 'waiting' | 'approved' | 'declined' | 'no-signal' | 'checked';
+export type CamStage =
+  | 'record'
+  | 'read'
+  | 'waiting'
+  | 'approved'
+  | 'declined'
+  | 'no-signal'
+  | 'checked'
+  // Live finds only: Handy is reading it, or asks him first.
+  | 'pricing'
+  | 'asking';
 
 export interface Recording {
   /** Elapsed, such as "0:18". */
@@ -88,6 +99,17 @@ export interface HandyCamProps {
   obligation: Obligation;
   note?: string;
   actions: readonly Action[];
+  /** Handy's questions while it waits for his answers; the live screen puts the answer form after them. */
+  questions?: readonly string[];
+}
+
+/** What the live HandyCam adds to the drawn screen: its buttons act, and it sits inside the app's own bar. */
+export interface HandyCamLive {
+  onAction: (id: string) => void;
+  /** An action is under way: the buttons wait. */
+  busy?: boolean;
+  /** Drawn after Handy's read: the answer form, or the recorder for "Record again". */
+  children?: ReactNode;
 }
 
 export type FoundStepStatus = 'done' | 'current' | 'next';

@@ -69,7 +69,7 @@ import {
   ServiceAreas,
 } from './settings';
 import { CAPABILITIES, ROLES, type Capability } from './roles';
-import { ScreenView } from './screen-view';
+import { ScreenView, ViewSpec } from './screen-view';
 import { OverseeOutreach } from './oversee-outreach';
 import { OverseeTeam } from './oversee-team';
 import { OverseeWork } from './oversee-work';
@@ -688,6 +688,29 @@ export const HandycamView = z.object({
   jobs: z.array(HandycamJob),
 });
 export type HandycamView = z.infer<typeof HandycamView>;
+
+/**
+ * A find on a job as HandyCam draws it: the screen contract's view and layout for the handyman's
+ * role, already refused by the server if either carried a price or copy the role is not approved for.
+ * `view` and `spec` are absent for a find Handy never prices (gas, asbestos): its safety words stay
+ * on today's Found Work.
+ */
+export const HandycamFind = z.object({
+  extraWorkId: id,
+  /** He may say the reading is not right and record it again. */
+  canCorrect: z.boolean(),
+  /** Handy's questions, in order, while it waits for his answers. */
+  questions: z.array(z.string()),
+  view: ScreenView.optional(),
+  spec: ViewSpec.optional(),
+});
+export type HandycamFind = z.infer<typeof HandycamFind>;
+
+export const HandycamFindView = z.object({
+  enabled: z.boolean(),
+  find: HandycamFind.nullable(),
+});
+export type HandycamFindView = z.infer<typeof HandycamFindView>;
 
 // ---------------------------------------------------------------- the job sheet
 
@@ -4770,6 +4793,12 @@ export const API_ROUTES = {
     path: '/v1/handyman/handycam',
     anyOf: ['jobs.view_assigned'],
     response: HandycamView,
+  },
+  /** A job's latest find as HandyCam's screens draw it: read, waiting, approved or declined. */
+  handymanHandycamFind: {
+    path: '/v1/jobs/:jobId/handycam',
+    anyOf: ['jobs.view_assigned'],
+    response: HandycamFindView,
   },
   jobDates: {
     path: '/v1/jobs/:jobId/dates',
