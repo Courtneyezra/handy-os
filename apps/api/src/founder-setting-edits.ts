@@ -24,6 +24,7 @@ import {
   QUOTE_PAGE_TEST_WORDS,
   WEBSITE_PAGE_TESTS,
   WEBSITE_PAGE_TEST_WORDS,
+  isProfileReviewUrl,
   FOUNDER_SETTING_EDITS,
   FOUNDER_SETTINGS,
   refundAssignee,
@@ -37,6 +38,7 @@ import { schema, type BusinessScope } from '@handy-os/db';
 import {
   growthDraftingOn,
   isOpenableReviewUrl,
+  readGooglePlaceId,
   readReviewUrl,
   reviewWords,
   setGrowthDrafting,
@@ -1090,13 +1092,17 @@ const reviewLink: Editable<'review_link'> = {
   check: (edit) =>
     edit.url === '' || isOpenableReviewUrl(edit.url) ? [] : ['The review link is an https address.'],
   changes: (before, after) => changed('Review link', before.url || 'None', after.url || 'None'),
-  async effects(_scope, edit) {
+  async effects(scope, edit) {
+    const placeId = await readGooglePlaceId(scope);
     return {
       quotes: [],
       notes: edit.url
         ? [
             `Once a customer whose job went well has answered the check after it, the agent sends one message: “${reviewWords('Sam', edit.url)}”`,
             'It goes once per job, and only while the customer’s answer still holds the conversation open.',
+            ...(placeId && !isProfileReviewUrl(edit.url, placeId)
+              ? ['This link is not recognized as this business’s Google profile write-a-review address.']
+              : []),
           ]
         : ['No review is asked for: the agent still checks in after a job, then stops.'],
     };

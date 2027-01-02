@@ -35,6 +35,7 @@ import {
   QuoteWaitSettingError,
   setAllocationSetting,
   setHandBackMinutes,
+  setGooglePlaceId,
   setReviewUrl,
   setOfferTimeoutMinutes,
   setQuoteWaitSetting,
@@ -348,6 +349,14 @@ export const OPERATOR_SETTINGS: readonly SettingRule[] = [
       'the https link the aftercare skill sends once to a customer whose job went well, to leave a review; empty clears it and the ask stands down',
     blank: true,
     write: (scope, value, by) => setReviewUrl(scope, value, by),
+  },
+  {
+    key: 'aftercare.google_place_id',
+    kind: 'text',
+    about:
+      'the business\u2019s Google place id (ChIJ...): the Review link setting then proposes its write-a-review address; empty clears it',
+    blank: true,
+    write: (scope, value, by) => setGooglePlaceId(scope, value, by),
   },
   {
     key: 'outreach.enabled',
