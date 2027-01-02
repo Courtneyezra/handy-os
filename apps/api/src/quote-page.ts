@@ -316,6 +316,7 @@ import {
   raiseRepairHomeGone,
   recordedServiceOptions,
   namesAnotherGuaranteePeriod,
+  refuseUnderFloorLoneDate,
 } from '@handy-os/quoting';
 import {
   landlordOwnJobOf,
@@ -2091,6 +2092,15 @@ async function startCheckout(
       sameCharge(inProgress.lines as PricedLine[], choice.charged.lines);
     if (!same) throw new CheckoutRefused('payment_in_progress');
   }
+  if (choice.charged.lonePence && choice.places[0]) {
+    const refusal = await refuseUnderFloorLoneDate(
+      scope,
+      choice.version,
+      choice.accepted,
+      choice.places[0].day,
+    );
+    if (refusal) throw refusal;
+  }
   const checkedEconomics = await customerContribution(
     scope,
     choice.version,
@@ -3736,6 +3746,10 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
           charged.lines,
           (await serviceOptionsOffered(scope, version)).map((o) => o.option),
         );
+        if (charged.lonePence && day) {
+          const refusal = await refuseUnderFloorLoneDate(scope, version, accepted, day);
+          if (refusal) throw refusal;
+        }
         const whole = await stepWhole(scope, version, accepted, charged, added, { gift, commitment });
         const totals = await totalsOf(scope, whole.lines, await quotePaymentTerms(scope, version.pricing), {
           version,
