@@ -678,7 +678,7 @@ latest check. Nothing ranks or drafts from it: indexing-driven ranking and revis
 The treg caller (`treg.ts`, HAO-2130): treg (treg.to) is a pay-per-call tool service in early access with no uptime promise,
 and every call the worker makes to it is to go through `TregCaller.call`, which only the worker builds (`tregFromEnv`, from
 `TREG_KEY`; null without the token). Nothing calls it yet: the Maps rank check above still sends its own calls and keeps its
-own cap, until a later change moves it onto the caller and builds the caller in the worker, never on staging. A call sends the token, an `Idempotency-Key` of
+own cap, until a later change moves it onto the caller and builds the caller in the worker, never on staging. The caller ships inactive (`src/treg-inactive.test.ts`). Before that later change wires it, it must meet four conditions: the spend month is enforced at the send boundary; treg's documented refusal-code header is recognised; a notice's dates and facts stay together per run; and real notices are acknowledged in bounded batches. A call sends the token, an `Idempotency-Key` of
 `<job>:<week>:<request>` and
 `X-Treg-Route-Max-Cost`, and keeps one `treg_calls` row a send with a `treg.call` event in one transaction: the tool, the
 charge (`X-Treg-Cost-Micro`), its call id (`X-Treg-Call-Id`) and the outcome. The setting `growth.treg_cap_usd` (default 5,
