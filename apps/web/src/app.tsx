@@ -14,7 +14,6 @@ import { Redirect, Route, Switch, useLocation } from 'wouter';
 import { SignedOutHomes } from './landlord/LandlordApp';
 import { MyHomesApp } from './landlord/mine/MyHomesApp';
 import { claimInvitation, forgetInvitation, pendingInvitation, rememberInvitation } from './join/invitation';
-import { trackPage } from './analytics/analytics';
 import { createApiClient } from './api/client';
 import { useDeskLive } from './api/live';
 import { ApiProvider, createQueryClient, refusalOf, useRoute } from './api/hooks';
@@ -64,7 +63,6 @@ export interface AppProps {
 export function App({ api }: AppProps) {
   const { session, SignIn } = useSessionSeam();
   const [location, navigate] = useLocation();
-  useEffect(() => trackPage(location), [location]);
   // An invitation link is held on the device first, so it outlasts the provider's sign-up.
   const [pending, setPending] = useState(() => {
     const linked = joinTokenOf(location);

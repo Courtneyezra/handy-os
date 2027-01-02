@@ -22,7 +22,6 @@ import { isPrivacyPath } from './privacy/path';
 import { quoteTokenOf } from './quote/token';
 import { chooseSession } from './session/choose';
 import { watchForUpdates } from './lib/update';
-import { initAnalytics, trackPage } from './analytics/analytics';
 import {
   landlordRecapTokenOf,
   landlordTokenOf,
@@ -47,7 +46,6 @@ const baseUrl = import.meta.env.VITE_API_BASE_URL?.trim();
 const api = baseUrl ? { baseUrl } : undefined;
 const root = createRoot(document.getElementById('root')!);
 watchForUpdates();
-initAnalytics();
 
 // The signed-in app follows its own navigation (App), so only the pages below are counted here.
 async function renderApp() {
@@ -69,16 +67,6 @@ const landlordToken = landlordTokenOf(window.location.pathname);
 const reportToken = visitReportTokenOf(window.location.pathname);
 const recapToken = landlordRecapTokenOf(window.location.pathname);
 const tenantPickToken = tenantPickTokenOf(window.location.pathname);
-if (
-  quoteToken ||
-  enquiryBusinessId ||
-  landlordToken ||
-  reportToken ||
-  recapToken ||
-  tenantPickToken ||
-  isPrivacyPath(window.location.pathname)
-)
-  trackPage(window.location.pathname);
 if (quoteToken) {
   // The quote page loads on its own: its styles and animations never reach the signed-in app.
   void import('./quote/QuoteApp').then(({ QuoteApp }) =>

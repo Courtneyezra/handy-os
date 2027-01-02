@@ -4,10 +4,12 @@
  */
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
+import { buildVisitsAsset } from './visits-asset';
 
 const ENTRY = fileURLToPath(new URL('./seo/record-render.ts', import.meta.url));
 
 export async function buildRecordRenderer(): Promise<string> {
+  const visits = await buildVisitsAsset();
   const result = await build({
     entryPoints: [ENTRY],
     bundle: true,
@@ -16,6 +18,8 @@ export async function buildRecordRenderer(): Promise<string> {
     platform: 'node',
     target: 'node24',
     minify: false,
+    // The pages the renderer draws name the counting script the site build wrote.
+    define: { __HS_VISITS_PATH__: JSON.stringify(visits.path) },
     logLevel: 'silent',
   });
   const [file] = result.outputFiles;

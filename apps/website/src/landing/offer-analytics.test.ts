@@ -32,6 +32,7 @@ afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
   delete (window as { posthog?: unknown }).posthog;
+  delete (window as { hsVisits?: unknown }).hsVisits;
   useSiteConfig(null);
 });
 
@@ -45,16 +46,16 @@ async function loadHome(indexable: string): Promise<unknown[][]> {
   await import('./offer-strip-client');
   await vi.runAllTimersAsync();
   await Promise.resolve();
-  return ((window as { posthog?: unknown[][] & { _i?: unknown } }).posthog ?? []) as unknown[][];
+  return [];
 }
 
-it('counts a view of the New Year offer under its key on the live site', async () => {
-  const calls = await loadHome('true');
-  expect(calls).toContainEqual(['capture', 'offer_view', { variant: 'home', offer: 'new-year-2027' }]);
+it('records no custom event on the live site: the page exposes no PostHog, so the strip cannot send one', async () => {
+  await loadHome('true');
+  expect((window as { posthog?: unknown }).posthog).toBeUndefined();
 });
 
-it('counts nothing on a staging build, which carries no PostHog snippet', async () => {
-  const calls = await loadHome('false');
+it('counts nothing on a staging build, which carries no counting script', async () => {
+  await loadHome('false');
+  expect((window as { hsVisits?: unknown }).hsVisits).toBeUndefined();
   expect((window as { posthog?: unknown }).posthog).toBeUndefined();
-  expect(calls).toEqual([]);
 });

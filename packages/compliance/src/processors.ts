@@ -267,17 +267,15 @@ export const PROCESSORS: readonly Processor[] = [
     id: 'posthog',
     name: 'PostHog',
     purpose:
-      'Counting visits to the public website, the quote page and the app, to see which pages are used and bring in work. All three share one PostHog project and one cookie, which tells one visit from another and lets a visitor be followed from the website to a quote. No advertising. Screen recordings stay off unless a person agrees; a website visitor can switch counting off from any page',
+      'Counting visits to the public website only, to see which pages are used and bring in work. No cookie is set for counting: a random number kept only while the tab is open tells one visit from another. The quote page, the customer pages and the app count nothing. No advertising. Only page views are sent: clicks, screen recordings and error reports are off, and no PostHog library is used: the website sends each page view itself. A visitor can switch counting off from any page of the website, and a browser sending Global Privacy Control or Do Not Track is never counted',
     data: [
-      'for every visitor: their IP address, browser details, an anonymous visitor identifier and the approximate location PostHog looks up from the connection',
-      'on the website: page address and referrer',
-      'on the quote page and the app: a page name for each visit with ids left out, never a name, address or message',
-      'for a person who agrees to a screen recording on the app: the screen, with every word and field hidden',
+      'for every website visitor: their IP address, browser details, a visit identifier kept only in the tab’s session storage (renewed after 30 idle minutes or a day) and the approximate location PostHog looks up from the connection',
+      'on the website: the page’s own address (never the address typed, its query or fragment; an unknown page is counted under one fixed path) and the site the visitor came from, without its path; never a name, address or message a person typed',
     ],
-    location: 'United States (PostHog Cloud US); UK International Data Transfer Addendum',
+    location: 'Germany (PostHog Cloud EU, Frankfurt)',
     noTraining: true,
     status: 'in_use',
     agreement:
-      "PostHog's data processing agreement, with the UK addendum for the US Cloud project, accepted before the key is set; the website, the quote page and the app use that one project (WEBSITE_POSTHOG_KEY, shared with the web build as VITE_POSTHOG_KEY), with recordings off unless a person agrees; website visit counting relies on the statistics exemption of the Data (Use and Access) Act 2025, so it stays off for a website visitor who opts out or sends Global Privacy Control or Do Not Track",
+      "PostHog's data processing agreement, accepted before the key is set; the project is on PostHog Cloud EU in Frankfurt, so there is no UK transfer addendum; only the website counts (WEBSITE_POSTHOG_KEY), sending page views only, with clicks, recordings, feature flags, remote configuration and surveys off; counting relies on the statistics exemption of the Data (Use and Access) Act 2025, which the founder's adviser confirms before the key is set; it stays off for a visitor who opts out or sends Global Privacy Control or Do Not Track; counting on the quote page, the customer pages or the app needs its own agreement and register change first",
   },
 ];

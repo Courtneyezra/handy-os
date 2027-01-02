@@ -34,11 +34,6 @@ COPY . .
 ARG VITE_CLERK_PUBLISHABLE_KEY
 ENV VITE_CLERK_PUBLISHABLE_KEY=$VITE_CLERK_PUBLISHABLE_KEY
 ENV VITE_API_BASE_URL=
-# PostHog's project key is public and optional; with none the app sends no analytics.
-ARG VITE_POSTHOG_KEY
-ENV VITE_POSTHOG_KEY=$VITE_POSTHOG_KEY
-ARG VITE_POSTHOG_HOST
-ENV VITE_POSTHOG_HOST=$VITE_POSTHOG_HOST
 RUN test -n "$VITE_CLERK_PUBLISHABLE_KEY"
 RUN pnpm web:build
 # The website is written at build time from these names; the build stops if one the pages need is

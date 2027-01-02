@@ -36,4 +36,23 @@ describe('the processor register', () => {
     expect(entry?.data[0]).toMatch(/^none/);
     expect(page).toContain('| treg (for DataForSEO)');
   });
+
+  // HAO-2145 part 1: the PostHog project is on the EU cloud in Frankfurt, so no UK transfer addendum applies.
+  it('puts PostHog on its EU cloud in Frankfurt, in the data and in the register, with no transfer addendum', () => {
+    const posthog = PROCESSORS.find((p) => p.id === 'posthog')!;
+    expect(posthog.location).toBe('Germany (PostHog Cloud EU, Frankfurt)');
+    expect(posthog.agreement).not.toMatch(/addendum for the US/i);
+    const row = rows.find((r) => r.split('|')[1]!.trim() === 'PostHog')!;
+    expect(row).toContain('PostHog Cloud EU, Frankfurt');
+    expect(row).not.toMatch(/Cloud US|International Data Transfer Addendum/);
+  });
+
+  // HAO-2160 engineering call: version 1 counts the public website only, and the adviser confirms the exemption first.
+  it('says only the website is counted, and keeps the adviser confirmation', () => {
+    const posthog = PROCESSORS.find((p) => p.id === 'posthog')!;
+    const row = rows.find((r) => r.split('|')[1]!.trim() === 'PostHog')!;
+    for (const text of [posthog.purpose, row]) expect(text).toContain('public website only');
+    for (const text of [posthog.agreement, row]) expect(text).toMatch(/adviser confirms/);
+    expect(posthog.data.join(' ')).not.toMatch(/quote page|\bthe app\b/);
+  });
 });

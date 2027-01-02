@@ -289,7 +289,7 @@ describe('a published record', () => {
     expect(reply.body).toContain('utm_campaign=plumbing-nottingham');
     expect(reply.body).toContain('utm_source=seo');
     // PostHog is on a live build only; this build is indexable and has a key.
-    expect(reply.body).toContain('posthog.init("phc_invented"');
+    expect(reply.body).toContain('window.hsVisits={"key":"phc_invented"');
     // Facts come from the deployment through tokens: no token is left in the page.
     expect(reply.body).toContain('Invented Handy Co');
     expect(reply.body).toContain('12-month guarantee');
@@ -758,7 +758,7 @@ describe('the founder’s preview, analytics and referrers', () => {
   it('carries no visit counting and no attribution script, and sends no referrer, where a live page carries both', async () => {
     view = { published: [recordOf('/nottingham/plumbing/beeston', 'Beeston')], revisions: [] };
     const liveReply = await get('/nottingham/plumbing/beeston', asBrowser());
-    expect(liveReply.body).toContain('posthog.init(');
+    expect(liveReply.body).toContain('window.hsVisits=');
     previewToken = TOKEN;
     const shown = await get(`${PAGE_PREVIEW_URL_PREFIX}${TOKEN}`, asBrowser());
     expect(shown.status).toBe(200);

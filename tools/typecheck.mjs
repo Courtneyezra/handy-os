@@ -8,6 +8,8 @@ const projects = [
   'apps/web/tsconfig.json',
   'tools/preview/tsconfig.json',
   'apps/website/src/landing/tsconfig.json',
+  'apps/website/tsconfig.json',
+  'tools/website-visits/tsconfig.json',
 ];
 for (const project of projects) {
   const result = spawnSync(

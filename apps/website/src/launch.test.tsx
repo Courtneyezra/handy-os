@@ -42,9 +42,6 @@ beforeAll(async () => {
   await build('during-staging', '2027-01-10T09:00:00Z', 'false');
 }, 180_000);
 
-const viewsCounted = (queue: unknown): unknown[] =>
-  (Array.isArray(queue) ? queue : []).filter((call) => Array.isArray(call) && call[1] === 'offer_view');
-
 const BUSINESS = '00000000-0000-4000-8000-0000000000aa';
 const READ_PATH = `/public/v1/offer/${BUSINESS}`;
 const ENQUIRY_PATH = `/v1/forms/${BUSINESS}/enquiry`;
@@ -94,8 +91,7 @@ async function load(name: string, path: string, script: RegExp, visit: Visit) {
     stripHidden: window.document.querySelector('#offer-strip')?.getAttribute('hidden') !== null,
     stripText: text('#offer-strip a'),
     enquiryKey: window.document.querySelector('#quote')?.getAttribute('data-offer') ?? null,
-    queue: JSON.parse(String(window.eval('JSON.stringify(window.posthog||null)'))) as unknown,
-    counting: window.eval('typeof window.posthog') !== 'undefined',
+    counting: window.eval('typeof window.hsVisits') !== 'undefined',
   };
   // Fill the form as a visitor does and send it; the POST is what the business receives.
   window.eval(`(function(){
@@ -132,7 +128,6 @@ it('the home page built before the offer opens shows none on the day before it o
   const before = await loadHome('before-start-live', BEFORE_OPENING);
   expect(before.stripHidden).toBe(true);
   expect(before.enquiryKey).toBeNull();
-  expect(viewsCounted(before.queue)).toEqual([]);
   expect(before.enquiries).toHaveLength(1);
   expect(before.enquiries[0]!.offer).toBeUndefined();
 
@@ -140,35 +135,23 @@ it('the home page built before the offer opens shows none on the day before it o
   expect(live.stripHidden).toBe(false);
   expect(live.stripText).toBe(STRIP);
   expect(live.enquiryKey).toBe('new-year-2027');
-  expect(viewsCounted(live.queue)).toEqual([
-    ['capture', 'offer_view', { variant: 'home', offer: 'new-year-2027' }],
-  ]);
   expect(live.enquiries.map((e) => e.offer)).toEqual(['new-year-2027']);
 });
 
 it('the home page built while the offer is live shows it and sends its key with the enquiry', async () => {
   const home = await loadHome('during-live', WHILE_LIVE);
   expect(home.stripText).toBe(STRIP);
-  expect(viewsCounted(home.queue)).toEqual([
-    ['capture', 'offer_view', { variant: 'home', offer: 'new-year-2027' }],
-  ]);
   expect(home.enquiries.map((e) => e.offer)).toEqual(['new-year-2027']);
 });
 
 it('the Nottingham page built before the offer opens shows none before it opens and the offer once it is live, on the same build', async () => {
   const before = await loadNottingham('before-start-live', BEFORE_OPENING);
   expect(before.body).not.toContain('New Year fix list');
-  expect(viewsCounted(before.queue)).toEqual([]);
   expect(before.enquiries).toHaveLength(1);
   expect(before.enquiries[0]!.offer).toBeUndefined();
 
   const live = await loadNottingham('before-start-live', WHILE_LIVE);
   expect(live.body).toContain('The New Year fix list goes with this request');
-  expect(viewsCounted(live.queue)).toContainEqual([
-    'capture',
-    'offer_view',
-    expect.objectContaining({ offer: 'new-year-2027', city: 'nottingham' }),
-  ]);
   expect(live.enquiries.map((e) => e.offer)).toEqual(['new-year-2027']);
 });
 

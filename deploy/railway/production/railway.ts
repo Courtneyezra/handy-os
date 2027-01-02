@@ -116,8 +116,8 @@ const placed = {
   multiRegionConfig: { [REGION]: { numReplicas: 1 } },
 } as const;
 
-/** The one PostHog project's ingestion host: the website and the app count into the same project. */
-const POSTHOG_HOST = 'https://us.i.posthog.com';
+/** The PostHog project's ingestion host (Cloud EU, Frankfurt): only the public website counts into it. */
+const POSTHOG_HOST = 'https://eu.i.posthog.com';
 
 /**
  * What the image writes the public website from at build time, and the web service reads to tell the
@@ -209,9 +209,6 @@ export default defineRailway((ctx) => {
       WORKER_INTERNAL_URL: privateUrl('worker', PORTS.worker),
       VITE_CLERK_PUBLISHABLE_KEY: shared('CLERK_PUBLISHABLE_KEY'),
       ...websiteBuild(shared),
-      // The app's page views go to the website's project; the web build reads these two.
-      VITE_POSTHOG_KEY: shared('WEBSITE_POSTHOG_KEY'),
-      VITE_POSTHOG_HOST: POSTHOG_HOST,
     },
   });
 

@@ -31,6 +31,12 @@
     "apps/web",
     "tools/preview",
     "apps/website/src/landing",
+    "apps/website/src/analytics.test.ts",
+    "apps/website/src/launch.test.tsx",
+    "apps/website/src/visits-client.ts",
+    "apps/website/src/visits.test.ts",
+    "apps/website/src/visits.ts",
+    "tools/website-visits/visits.spec.ts",
     "packages/ui"
   ]
 }
