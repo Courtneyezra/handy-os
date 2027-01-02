@@ -5,7 +5,7 @@
  * no library, queue or retry, and reads the visitor's choice again right before the request leaves.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { count, IDLE_MS, out, pageview, uuidV7 } from './visits';
+import { count, IDLE_MS, MAX_AGE_MS, out, pageview, uuidV7 } from './visits';
 
 const HOST = 'https://eu.i.posthog.com';
 const V7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -88,6 +88,17 @@ describe('the visit number', () => {
     expect(renewed).toMatch(V7);
     expect(document.cookie).toBe('');
   });
+
+  it('is renewed after 24 hours even for a tab that was never idle for 30 minutes', () => {
+    const at = Date.UTC(2027, 0, 1, 12, 0, 0);
+    const first = pageview('k', at).distinct_id;
+    let now = at;
+    while (now - at < MAX_AGE_MS - IDLE_MS / 2) {
+      now += IDLE_MS / 2;
+      expect(pageview('k', now).distinct_id).toBe(first);
+    }
+    expect(pageview('k', at + MAX_AGE_MS + 1).distinct_id).not.toBe(first);
+  });
 });
 
 describe('a script that arrives after the visitor stopped', () => {
@@ -115,7 +126,12 @@ describe('sending it', () => {
     count('phc_invented', HOST);
     expect(sent).toHaveLength(1);
     expect(sent[0]!.url).toBe('https://eu.i.posthog.com/e/');
-    expect(sent[0]!.init).toMatchObject({ method: 'POST', keepalive: true, credentials: 'omit' });
+    expect(sent[0]!.init).toMatchObject({
+      method: 'POST',
+      keepalive: true,
+      credentials: 'omit',
+      referrerPolicy: 'no-referrer',
+    });
   });
 
   it.each([

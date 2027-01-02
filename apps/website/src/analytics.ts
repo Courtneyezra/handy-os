@@ -62,7 +62,7 @@ export function analyticsFooter(): string {
     `
             <script>(function(){var k=${key},a=${attributes};` +
     `function off(){return ${CHOSEN_OUT_JS}}` +
-    `function set(on){try{document.cookie=on?k+'=1; Max-Age=${OPT_OUT_SECONDS}'+a:k+'=; Max-Age=0'+a}catch(e){}if(!on)try{localStorage.removeItem(k)}catch(e){}if(on)try{sessionStorage.removeItem(${JSON.stringify(VISIT_KEY)})}catch(e){}}` +
+    `function set(on){try{document.cookie=on?k+'=1; Max-Age=${OPT_OUT_SECONDS}'+a:k+'=; Max-Age=0'+a}catch(e){}try{if(on)localStorage.setItem(k,'1');else localStorage.removeItem(k)}catch(e){}if(on)try{sessionStorage.removeItem(${JSON.stringify(VISIT_KEY)})}catch(e){}}` +
     `var bs=document.querySelectorAll('.visit-toggle'),sig=${SIGNAL_JS};` +
     // What the switch says is what happens: a browser signal counts nothing whatever the cookie says.
     `function show(){for(var i=0;i<bs.length;i++){bs[i].disabled=sig;bs[i].textContent=sig?'Your browser setting is stopping counting':off()?'Count my visits again':'Stop counting my visits'}}show();` +

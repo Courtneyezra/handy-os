@@ -13,6 +13,8 @@ export const out = (): boolean => reading(CHOSEN_OUT_JS) || reading(SIGNAL_JS);
 export const UNKNOWN_PATH = '/other';
 /** PostHog ends a session after this long with no activity, so the visit number is renewed at the same point. */
 export const IDLE_MS = 30 * 60 * 1000;
+/** ...and after this long whatever the activity, so one number never follows a tab for days. */
+export const MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
 /** The page's own address, as the page declares it. Nothing is read from the visitor's address, so a token or campaign in it cannot reach an event. */
 function declaredPath(): string {
@@ -44,14 +46,20 @@ export function uuidV7(now: number = Date.now()): string {
 }
 
 /**
- * This tab's visit number, kept only in session storage and renewed after 30 idle minutes, so no cookie
+ * This tab's visit number, kept only in session storage and renewed after 30 idle minutes or 24 hours, so no cookie
  * and no person profile. It is written only for a visitor who is not out at this moment.
  */
 function visitId(now: number): string {
   try {
-    const kept = JSON.parse(sessionStorage.getItem(VISIT_KEY) ?? 'null') as { id: string; at: number } | null;
-    const id = kept && now - kept.at < IDLE_MS ? kept.id : uuidV7(now);
-    if (!out()) sessionStorage.setItem(VISIT_KEY, JSON.stringify({ id, at: now }));
+    const kept = JSON.parse(sessionStorage.getItem(VISIT_KEY) ?? 'null') as {
+      id: string;
+      at: number;
+      since: number;
+    } | null;
+    const current = kept && now - kept.at < IDLE_MS && now - kept.since < MAX_AGE_MS;
+    const id = current ? kept.id : uuidV7(now);
+    if (!out())
+      sessionStorage.setItem(VISIT_KEY, JSON.stringify({ id, at: now, since: current ? kept.since : now }));
     return id;
   } catch {
     return uuidV7(now);
@@ -95,6 +103,7 @@ export function count(key: string, host: string): void {
     body,
     keepalive: true,
     credentials: 'omit',
+    referrerPolicy: 'no-referrer',
     headers: { 'content-type': 'text/plain' },
   }).catch(() => undefined);
 }

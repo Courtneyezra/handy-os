@@ -4,10 +4,11 @@
  * HAO-2145 part 1: the website counts page views into PostHog Cloud EU through its own bundled script,
  * and the visitor's one choice (a cookie, or a browser signal) stops it at load and again at each send.
  */
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { analyticsFooter, analyticsHead } from './analytics';
 import { readSiteConfig, useSiteConfig } from './config';
 import { renderPrivacy } from './pages/privacy';
+import { count } from './visits';
 
 const ENV = {
   WEBSITE_ADDRESS: 'invented.example.com',
@@ -28,7 +29,13 @@ const clearCookie = () => {
   document.cookie = 'hs_visits_off=; Max-Age=0; Path=/';
 };
 
+const sent: string[] = [];
 beforeEach(() => {
+  sent.length = 0;
+  vi.stubGlobal('fetch', (url: string) => {
+    sent.push(url);
+    return Promise.resolve(new Response('{}'));
+  });
   useSiteConfig(readSiteConfig(ENV));
   localStorage.clear();
   document.body.innerHTML = '<script></script>';
@@ -37,6 +44,7 @@ beforeEach(() => {
   document.head.innerHTML = '';
 });
 afterEach(() => {
+  vi.unstubAllGlobals();
   useSiteConfig(null);
   Object.defineProperty(navigator, 'globalPrivacyControl', { value: undefined, configurable: true });
   Object.defineProperty(navigator, 'doNotTrack', { value: null, configurable: true });
@@ -79,6 +87,36 @@ describe('Stop counting my visits', () => {
     toggles[1]!.click();
     expect(document.cookie).not.toContain('hs_visits_off');
     expect(toggles.map((t) => t.textContent)).toEqual(['Stop counting my visits', 'Stop counting my visits']);
+  });
+
+  it('writes the choice to the cookie and to local storage, and either one alone counts as out', () => {
+    document.body.innerHTML = analyticsFooter();
+    run(analyticsFooter());
+    document.querySelector<HTMLButtonElement>('.visit-toggle')!.click();
+    expect(document.cookie).toContain('hs_visits_off=1');
+    expect(localStorage.getItem('hs_visits_off')).toBe('1');
+    clearCookie();
+    count('phc_invented', 'https://eu.i.posthog.com');
+    expect(sent).toEqual([]);
+  });
+
+  it('still stops counting when the browser refuses the cookie', () => {
+    const write = vi.spyOn(document, 'cookie', 'set').mockImplementation(() => undefined);
+    document.body.innerHTML = analyticsFooter();
+    run(analyticsFooter());
+    document.querySelector<HTMLButtonElement>('.visit-toggle')!.click();
+    write.mockRestore();
+    expect(document.cookie).not.toContain('hs_visits_off');
+    count('phc_invented', 'https://eu.i.posthog.com');
+    expect(sent).toEqual([]);
+  });
+
+  it('removes the tab\u2019s visit number when counting is stopped', () => {
+    sessionStorage.setItem('hs_visit_id', '{"id":"x","at":1}');
+    document.body.innerHTML = analyticsFooter();
+    run(analyticsFooter());
+    document.querySelector<HTMLButtonElement>('.visit-toggle')!.click();
+    expect(sessionStorage.getItem('hs_visit_id')).toBeNull();
   });
 
   it('removes the old website\u2019s local-storage copy of the choice only when counting comes back', () => {
@@ -144,4 +182,15 @@ it('writes the old local-storage choice as the cookie, drops the old copy and lo
   expect(localStorage.getItem('hs_visits_off')).toBeNull();
   expect((window as { hsVisits?: unknown }).hsVisits).toBeUndefined();
   expect(document.head.querySelector('script[src^="/assets/visits"]')).toBeNull();
+});
+
+// HAO-2160: the public page names what the register lists, and says no cookie is used for counting.
+it('names the connection data and the tab’s visit identifier, and says no cookie is used for counting', () => {
+  const text = new DOMParser().parseFromString(renderPrivacy(), 'text/html').body.textContent ?? '';
+  expect(text).toContain('No cookie is used for counting');
+  expect(text).toContain('IP address');
+  expect(text).toContain('browser details');
+  expect(text).toContain('approximate location');
+  expect(text).toContain('random visit number');
+  expect(text).toContain('only while your tab is open');
 });
