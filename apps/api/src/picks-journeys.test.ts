@@ -128,7 +128,6 @@ import {
   overrideInstantPrice,
   retryApprovedQuoteLink,
   setOffers,
-  setLoneVisitSetting,
   setQuotingSetting,
   QUOTE_LINK_RETRY_DELAY_MS,
   tagJobWithOffer,
