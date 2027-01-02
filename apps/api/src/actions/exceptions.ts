@@ -873,8 +873,9 @@ export async function refundThroughProvider(
       });
       if (!attempt) throw new DeskActionError(404, 'not_found');
       // A retry of an attempt never sent asks from the payments it was first asked from, not those the
-      // job holds now: a held payment that attempt left out stays out of it. A lookup reads the refund on
-      // every paid payment of the job, since an older release may have sent the attempt from more.
+      // job holds now: a held payment that attempt left out stays out of it. A first send and a lookup
+      // read the refund on every paid payment of the job, since an older release may have sent the
+      // attempt from more, with no effect key here (`refundOnce`'s `lookFrom`).
       return {
         attempt,
         paymentReferences: (await refundAttemptReferences(scope, attempt)) ?? paymentReferences,

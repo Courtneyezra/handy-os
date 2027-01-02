@@ -859,9 +859,12 @@ export async function prepareRefundAttempt(
 }
 
 /**
- * The payments a refund attempt was first asked from, by their provider references: what the provider
- * may have given back from, so a retry asks after the same payments and a held payment it left out
- * stays held. Null for an attempt recorded before they were kept, or one never recorded.
+ * The payments a refund attempt was recorded as asked from, by their provider references, so a retry of
+ * an attempt never sent asks from the same payments. Not what the provider gave back from: a release
+ * from before they were kept asked from every payment the job held, so the provider is read on every
+ * paid payment of the job before a first send and on every lookup, and whether a refund spent a held
+ * payment is the provider's answer (`askRefundDraws`). Null for an attempt recorded before they were
+ * kept, or one never recorded.
  */
 export async function refundAttemptReferences(
   scope: BusinessScope,

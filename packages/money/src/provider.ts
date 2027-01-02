@@ -312,6 +312,13 @@ export interface PaymentProvider {
    */
   findRefund?(request: RefundRequest): Promise<ProviderRefund | null>;
   /**
+   * Whether the provider holds any part of a refund under this request's key on the payments it names,
+   * made, not yet settled or refused, read only: one read of each payment's paid charge. Null when it
+   * cannot find one of their paid charges, which says nothing of what is on it. A provider without it
+   * cannot say.
+   */
+  refundAsked?(request: RefundRequest): Promise<boolean | null>;
+  /**
    * Which of these keys hold a refund that drew on this payment, read only, in one read of its charge:
    * each with a part taken from it that the provider has not refused. This is what the provider was
    * actually asked for and gave from, whatever the desk recorded of the request. Null when the provider
@@ -776,6 +783,10 @@ export function createFakePaymentProvider(
             succeededAt: made.at,
           }
         : { ...refunds.get(seen)! };
+    },
+    async refundAsked(request) {
+      // It keeps no charges of its own, so any refund asked under the key counts, whatever it names.
+      return byKey.has(`refund:${request.idempotencyKey}`);
     },
     async refundDrewOn(request) {
       if (payments.get(request.paymentReference)?.status !== 'succeeded') return null;

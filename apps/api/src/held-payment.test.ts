@@ -79,6 +79,10 @@ let seeded: SeededBusinesses;
 let fake: FakePaymentProvider;
 /** Every refund the API asked of the payment provider, in order. */
 let asked: RefundRequest[];
+/** Every read of whether the provider holds any part of a refund under its key, in order. */
+let checked: RefundRequest[];
+/** How the provider answers whether it holds any part of a refund under a key: as it holds them, not at all, or without a charge. */
+let askedRead: 'answers' | 'does not answer' | 'cannot find a charge';
 /** Every refund the API read back from the provider under its key, asking for nothing, in order. */
 let looked: RefundRequest[];
 /** While set, the provider answers every refund as pending, as one it has not settled yet. */
@@ -134,6 +138,8 @@ beforeEach(async () => {
   asked = [];
   looked = [];
   refundsPending = false;
+  checked = [];
+  askedRead = 'answers';
   drawsRead = 'answers';
   split = null;
   askedFrom = null;
@@ -174,6 +180,12 @@ beforeEach(async () => {
       }
       const refund = await fake.findRefund!(request);
       return refund && asPending(refund);
+    },
+    refundAsked: async (request) => {
+      checked.push(request);
+      if (askedRead === 'does not answer') throw new Error('the provider did not answer');
+      if (askedRead === 'cannot find a charge') return null;
+      return fake.refundAsked!(request);
     },
     refundDrewOn: async (request) => {
       if (drawsRead === 'does not answer') throw new Error('the provider did not answer');
@@ -634,6 +646,91 @@ describe('a refund of one held payment, which Ben signs', () => {
     ]);
     expect(await refunds(jobId)).toEqual([expect.objectContaining({ id: 'refund:asked' })]);
   });
+
+  // The review of HAO-1848, on rolling back: a release from before effect keys asked the provider for a
+  // refund itself, from every payment the job held, recorded no effect key, and its answer never came. A
+  // first press here claims no key the provider holds any part under on a paid payment of the job, made,
+  // not yet settled or refused, nor one the provider's own telling recorded without claiming it: it
+  // sends nothing, and the card stays with Ben, saying the refund may have gone back. The held payment's
+  // card is open, so the press itself would ask from the booking payment alone.
+  it.each([
+    ['made', null, false],
+    ['refused', 'insufficient_funds', false],
+    ['not yet settled, and told of by the provider first', null, true],
+  ] as const)(
+    'sends nothing on a first press after an older release asked for the refund itself: its refund %s',
+    async (_, refusal, told) => {
+      const { jobId, first, second } = await paidTwice();
+      await matched(jobId, first);
+      await askedFor(jobId, 1500);
+      const askedId = await idOf('refund:asked');
+      // The older release's press: its attempt recorded without its payments, then the provider asked.
+      const attempt = await inside((scope) =>
+        prepareRefundAttempt(scope, {
+          key: 'refund:asked',
+          id: askedId,
+          reason: 'customer_request',
+          by: TEST,
+          at: clock,
+          amountPence: 1500,
+        }),
+      );
+      fake.failRefunds(refusal);
+      const older = {
+        idempotencyKey: attempt!,
+        amountPence: 1500,
+        currency: 'GBP' as const,
+        jobId,
+        businessId: seeded.first.businessId,
+        ledgerKey: askedId,
+        paymentReferences: [second, first],
+      };
+      await fake.refundPayment(older);
+      fake.failRefunds(null);
+      if (told) {
+        refundsPending = true;
+        telling = older;
+        await tell(second);
+      }
+
+      expect((await resolve('refund:asked', 'refunded')).status).toBe(502);
+      expect((await resolve('refund:asked', 'refunded')).status).toBe(502);
+
+      expect(asked).toEqual([]);
+      const read = expect.objectContaining({ idempotencyKey: attempt, paymentReferences: [second, first] });
+      expect(checked).toEqual([read, read]);
+      expect(
+        await t.admin('select state from effect_intents where effect_key = $1', [`refund:${attempt}`]),
+      ).toEqual(told ? [{ state: 'intent' }] : []);
+      expect(await refunds(jobId)).toContainEqual(
+        expect.objectContaining({ id: 'refund:asked', refundFailed: 'refund_pending', pendingPence: 1500 }),
+      );
+    },
+  );
+
+  // The review of HAO-1848: a first press claims its key only once every paid charge of the job was read
+  // and none holds a part under it. Until then it sends nothing; once it can, it sends.
+  it.each(['does not answer', 'cannot find a charge'] as const)(
+    'sends nothing on a first press while the provider %s, and sends once it reads every charge',
+    async (read) => {
+      const { jobId, first, second } = await paidTwice();
+      await askedFor(jobId, 1500);
+      askedRead = read;
+
+      expect((await resolve('refund:asked', 'refunded')).status).toBe(502);
+      expect(asked).toEqual([]);
+      askedRead = 'answers';
+      expect((await resolve('refund:asked', 'refunded')).status).toBe(200);
+
+      expect(checked).toEqual([
+        expect.objectContaining({ paymentReferences: [second, first] }),
+        expect.objectContaining({ paymentReferences: [second, first] }),
+      ]);
+      expect(asked).toEqual([
+        expect.objectContaining({ amountPence: 1500, paymentReferences: [second, first] }),
+      ]);
+    },
+  );
 
   // The review of HAO-1848: a refund Ben chose went back while the held payment's card held it off that
   // payment, and the provider cannot say what that refund drew on, either not answering or not finding the

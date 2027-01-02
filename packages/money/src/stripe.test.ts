@@ -784,6 +784,31 @@ describe('Stripe provider (no network)', () => {
       });
     });
 
+    // Intent: HAO-1848's review, on rolling back. A first press claims a refund's key only when Stripe
+    // holds no part under it on any payment of the job: a part made, not yet settled or refused counts,
+    // and a payment whose charge it cannot find leaves that unknown.
+    it.each(['succeeded', 'pending', 'failed'] as const)(
+      'says a refund was asked under the key when one part of it is %s, and never refunds',
+      async (status) => {
+        const { provider, create } = split([{ charge: 'ch_b', amount: 2000, status }]);
+        expect(await provider.refundAsked!(asked)).toBe(true);
+        expect(create).not.toHaveBeenCalled();
+      },
+    );
+
+    it('says no refund was asked under the key only once it read every payment’s charge', async () => {
+      const { provider, list } = split([{ charge: 'ch_b', amount: 2000, status: 'failed' }]);
+      expect(await provider.refundAsked!({ ...asked, idempotencyKey: 'another' })).toBe(false);
+      expect(list.mock.calls.map(([read]) => read.charge)).toEqual(['ch_a', 'ch_b']);
+      expect(
+        await provider.refundAsked!({
+          ...asked,
+          idempotencyKey: 'another',
+          paymentReferences: ['cs_a', 'cs_gone'],
+        }),
+      ).toBeNull();
+    });
+
     it('finds a saved card’s charge by what it was for, and never charges', async () => {
       const { provider, sdk } = setup();
       const intent = {

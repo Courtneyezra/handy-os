@@ -177,8 +177,8 @@ refund card was raised with one, `customer_request` when the conversation raised
 exception context records the selected reason before calling the provider; pending retries and both
 synchronous and webhook completion use the first reason recorded for that attempt. The attempt's
 `exception.refund_requested` also keeps the provider references of the payments it was asked from, and
-a retry of an attempt never sent asks from those same payments (`refundAttemptReferences`); a lookup of
-a pending one reads every paid payment of the job. Whether it spent a held payment is read from the
+a retry of an attempt never sent asks from those same payments (`refundAttemptReferences`). Its first
+send, and a lookup of a pending one, read every paid payment of the job. Whether it spent a held payment is read from the
 provider, not from these (`askRefundDraws` in
 `@handy-os/orchestration`, proved by `apps/api/src/held-payment.test.ts`). A definitive
 provider refusal permits a new attempt and reason. Proved by

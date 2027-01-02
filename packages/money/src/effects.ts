@@ -206,23 +206,34 @@ export const refundEffectKey = (request: Pick<RefundRequest, 'idempotencyKey'>) 
 /**
  * Ask the provider to give a job's money back, once for the request's key. Null while it is held with
  * nothing known. `readOnly` and `askAfterInFlight` are the provider's own telling (`confirmHeldRefund`).
- * `lookFrom` is every payment a lookup reads the refund on, when the one submission may have named
- * payments the request does not: a refund refused on the payments asked of it may have a part made on
- * another, and only every part refused ends it.
+ * `lookFrom` is every payment the one submission may have named, when it may have named payments the
+ * request does not: a lookup reads the refund on them, since a refund refused on the payments asked of
+ * it may have a part made on another, and only every part refused ends it. With it, a key nobody here
+ * has claimed is claimed only once the provider answers that it holds no part under the key on any of
+ * them (`refundAsked`): a release from before effect keys asked the provider itself, with no row here.
+ * Any part, or no answer, leaves it unsent and held.
  */
-export function refundOnce(
+export async function refundOnce(
   db: Database,
   business: BusinessContext,
-  payments: Pick<PaymentProvider, 'name' | 'refundPayment' | 'findRefund'>,
+  payments: Pick<PaymentProvider, 'name' | 'refundPayment' | 'findRefund' | 'refundAsked'>,
   request: RefundRequest,
   at: Date,
   by?: Actor,
   { lookFrom, ...options }: { askAfterInFlight?: boolean; readOnly?: boolean; lookFrom?: string[] } = {},
 ): Promise<ProviderRefund | null> {
+  const effectKey = refundEffectKey(request);
   const looked = lookFrom ? { ...request, paymentReferences: lookFrom } : request;
+  if (lookFrom && !options.readOnly) {
+    const row = await withBusiness(db, business, (scope) => readEffect(scope, effectKey));
+    if (!row || row.state === 'intent') {
+      const asked = payments.refundAsked ? await payments.refundAsked(looked).catch(() => null) : null;
+      if (asked !== false) return null;
+    }
+  }
   return once(db, business, {
     ...options,
-    effectKey: refundEffectKey(request),
+    effectKey,
     kind: 'refund',
     operation: 'refund_payment',
     subjectRef: `job:${request.jobId}`,

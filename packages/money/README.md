@@ -249,6 +249,10 @@ keeps its own idempotency key; the effect key is the durable record that the cal
   (`refundOnce`'s `lookFrom`), since an older release may have sent it from more payments than it
   recorded. A part made or not yet settled on any of them keeps the effect held, only every part
   refused ends it, and a payment whose charge the provider cannot find leaves it held.
+- A release from before effect keys asked the provider itself and kept no row here. So a press claims
+  a key nobody here has claimed only once the provider answers that it holds no part under it, made,
+  not yet settled or refused, on any paid payment of the job (`refundAsked`). Any part, or no answer,
+  sends nothing, and the card stays with Ben as a refund that may have gone back.
 - A claim another caller is still answering for is held, and nothing is asked. One older than five
   minutes is held as unknown by the caller that reaches it.
 - `chargeOnce` answers `held` when nothing is known, so a caller books no money it has not seen. Where a

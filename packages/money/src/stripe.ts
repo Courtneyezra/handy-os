@@ -930,6 +930,15 @@ export function createStripePaymentProvider(options: {
         succeededAt: succeeded ? new Date(Math.max(...made.map((refund) => refund.created)) * 1000) : null,
       };
     },
+    async refundAsked(request) {
+      const job = refundScope(request);
+      for (const reference of [...new Set(job.references)].sort()) {
+        const refunds = await refundsOn(reference, job);
+        if (!refunds) return null;
+        if (refunds.some((refund) => refund.metadata?.attempt === request.idempotencyKey)) return true;
+      }
+      return false;
+    },
     async refundDrewOn(request) {
       assertBusiness(request.businessId);
       const refunds = await refundsOn(request.paymentReference, request);
