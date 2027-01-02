@@ -12,9 +12,10 @@ import {
   type SeededBusinesses,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { assignLead, openSiteQuote, setHandycamEnabled } from '@handy-os/orchestration';
+import { assignLead, openSiteQuote, reportSiteQuote, setHandycamEnabled } from '@handy-os/orchestration';
 import { addTestJob, markTestJobScheduled } from '@handy-os/orchestration/testing';
 import { recordImportedBooking } from '@handy-os/scheduling';
+import { exceptionsQueue } from './views/desk';
 import { handymanHandycam } from './views/handycam';
 import { handymanSiteQuote } from './views/site-quote';
 
@@ -118,5 +119,52 @@ describe('whose quote he may make', () => {
     await expect(
       openSiteQuote(t.db, first, { fromJobId: unbooked, byPartyId: first.parties.contractor }, NOW),
     ).rejects.toThrow(/not_found/);
+  });
+});
+
+describe('Ben reads the handyman’s note', () => {
+  // HAO-2144: Ben cannot price or read a quote made on site without the note he was given.
+  it.each([
+    ['Price it card', 'Please replace the leaking bathroom tap cartridge', 'site_quote_unpriced'],
+    ['no-price review card', 'Please fit a new gas hob and move the gas pipe', 'site_quote_gas'],
+  ])('shows the typed note on the %s', async (_card, words, reason) => {
+    const { first } = seeded;
+    const from = await addTestJob(t.db, first, {
+      customerPartyId: first.parties.customer,
+      skills: [],
+      postcode: reason === 'site_quote_gas' ? 'NG1 3CC' : 'NG1 3DD',
+      title: 'Fix a tap',
+    });
+    await withBusiness(t.db, first, async (scope) => {
+      await recordImportedBooking(
+        scope,
+        {
+          jobId: from,
+          contractorPartyId: first.parties.contractor,
+          days: [reason === 'site_quote_gas' ? '2026-10-12' : '2026-10-13'],
+          slot: 'am',
+          minutes: 60,
+          by: TEST,
+        },
+        NOW,
+      );
+      await assignLead(scope, { jobId: from, contractorPartyId: first.parties.contractor, by: TEST }, NOW);
+      await markTestJobScheduled(scope, from);
+    });
+    const made = await openSiteQuote(
+      t.db,
+      first,
+      { fromJobId: from, byPartyId: first.parties.contractor },
+      NOW,
+    );
+    await reportSiteQuote(
+      t.db,
+      first,
+      { jobId: made.jobId, byPartyId: first.parties.contractor, description: words },
+      NOW,
+    );
+    const queue = await withBusiness(t.db, first, (scope) => exceptionsQueue(scope, NOW));
+    const card = queue.items.find((item) => item.kind === 'held' && item.job?.jobId === made.jobId);
+    expect(card).toMatchObject({ reason, siteNote: words });
   });
 });

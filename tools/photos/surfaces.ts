@@ -1,5 +1,6 @@
 import {
   API_ROUTES,
+  ExceptionsView,
   FounderBookings,
   HandycamFindView,
   GrowthDraftsView,
@@ -273,6 +274,33 @@ const EXTRA_WORK_SHOTS: Shot[] = [
 ];
 
 /** Amend job's list as the API would answer it: invented jobs and a street that does not exist. */
+/** A quote made on site as Ben's desk shows it: the handyman's note is all he has to price or read it by. */
+const siteQuoteCard = (reason: string, note: string) =>
+  ExceptionsView.parse({
+    items: [
+      {
+        id: `site_quote:${reason}`,
+        kind: 'held',
+        reason,
+        job: {
+          jobId: '00000000-0000-4000-8000-000000000b01',
+          title: 'Quote made on site',
+          stage: 'enquiry',
+          area: 'Nottingham NG1',
+          estimatedMinutes: null,
+          photoCount: 0,
+          materialCount: 0,
+          createdAt: '2026-10-07T08:30:00.000Z',
+        },
+        customerName: 'Ada Example',
+        since: '2026-10-07T08:30:00.000Z',
+        urgency: 30,
+        assignee: 'desk',
+        siteNote: note,
+      },
+    ],
+  });
+
 const HANDYCAM_LIST = {
   enabled: true,
   jobs: [
@@ -764,6 +792,29 @@ const REPAIR_DETAIL = MyRepairDetail.parse({
 /** One entry per design surface, in the order the rebuild takes them, then the component sheet. */
 export const SURFACES: Record<string, Shot[]> = {
   desk: [
+    // A quote made on site: Ben reads the handyman's note to price the job, or to read why it is not priced.
+    {
+      name: 'site-quote-price-it',
+      person: 'operator',
+      path: () => '/desk',
+      answers: {
+        '/v1/desk/exceptions': siteQuoteCard(
+          'site_quote_unpriced',
+          'Replace the leaking bathroom tap cartridge and re-seal the basin.',
+        ),
+      },
+    },
+    {
+      name: 'site-quote-no-price-review',
+      person: 'operator',
+      path: () => '/desk',
+      answers: {
+        '/v1/desk/exceptions': siteQuoteCard(
+          'site_quote_gas',
+          'Fit a new gas hob in the kitchen and move the gas pipe.',
+        ),
+      },
+    },
     ...as('operator', {
       today: '/desk',
       pipeline: '/desk/pipeline',

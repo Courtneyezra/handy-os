@@ -315,6 +315,13 @@ const done = (words: string) => (next: FaceAction) =>
     ? words
     : undefined;
 
+/** What the handyman typed about the work on site: all Ben has to read or price the job by. */
+function SiteNote({ note }: { note: string | undefined }) {
+  return (
+    <Panel title="The handyman’s note">{note ? <p>{note}</p> : <p>There is no note on this quote.</p>}</Panel>
+  );
+}
+
 export function faceOf(item: ExceptionItem, data: CardData, happened: ReactNode): Face {
   const { sheet, now } = data;
   const first = firstName(item.customerName);
@@ -1229,7 +1236,12 @@ export function faceOf(item: ExceptionItem, data: CardData, happened: ReactNode)
         ...base,
         decision: `Read this quote made on site: it names ${item.reason === 'site_quote_gas' ? 'gas work' : 'asbestos'}`,
         facts: [waiting],
-        panels: job,
+        panels: (
+          <>
+            {job}
+            <SiteNote note={item.siteNote} />
+          </>
+        ),
         gotIt: true,
       };
     case 'site_quote_unpriced':
@@ -1237,7 +1249,12 @@ export function faceOf(item: ExceptionItem, data: CardData, happened: ReactNode)
         ...base,
         decision: 'Price this quote made on site',
         facts: [waiting],
-        panels: job,
+        panels: (
+          <>
+            {job}
+            <SiteNote note={item.siteNote} />
+          </>
+        ),
         way: page('Price it', item.job ? `/desk/jobs/${item.job.jobId}/manual-quote` : undefined),
         rename: done('Close, it is priced'),
       };

@@ -238,6 +238,16 @@ export const storedExceptions: ExceptionSource = async (scope, now) => {
   for (const row of open)
     if (row.kind === 'held' && row.context.nightVisitVideoId)
       nightVideos.set(row.key, { documentId: row.context.nightVisitVideoId, url: null });
+  // A quote made on site: the handyman's typed note, which is all Ben has to price or read it by.
+  const siteNotes = new Map<string, string>();
+  for (const row of open) {
+    if (row.kind !== 'held' || !row.reason.startsWith('site_quote_') || !row.jobId) continue;
+    const [note] = await scope.tx
+      .select({ description: schema.siteQuotes.description })
+      .from(schema.siteQuotes)
+      .where(and(eq(schema.siteQuotes.businessId, scope.businessId), eq(schema.siteQuotes.jobId, row.jobId)));
+    if (note?.description) siteNotes.set(row.key, note.description);
+  }
   // A call card's words: the turn it names, else the conversation's latest call (a withheld caller's own).
   const callWords = new Map<string, string>();
   for (const row of open) {
@@ -606,6 +616,7 @@ export const storedExceptions: ExceptionSource = async (scope, now) => {
             ...(recoveries.get(item.id) ? { recovery: recoveries.get(item.id) } : {}),
             ...(callTasks.get(item.id) ? { callTask: callTasks.get(item.id) } : {}),
             ...(nightVideos.get(item.id) ? { nightVisitVideo: nightVideos.get(item.id) } : {}),
+            ...(siteNotes.get(item.id) ? { siteNote: siteNotes.get(item.id) } : {}),
             ...(callWords.get(item.id) ? { callWords: callWords.get(item.id) } : {}),
             ...(callThreads.get(item.id) ? { callThread: callThreads.get(item.id) } : {}),
             ...(callGaps.has(item.id) ? { callGap: callGaps.get(item.id) } : {}),
