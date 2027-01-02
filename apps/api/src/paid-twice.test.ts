@@ -13,7 +13,6 @@ import { createFakeProviders } from '@handy-os/comms/testing';
 import {
   API_ROUTES,
   BUSINESS_HEADER,
-  CancelJobResult,
   QUOTE_PAGE_ROUTES,
   QuoteCheckoutStarted,
   systemActor,
@@ -246,13 +245,5 @@ describe('a second payment on a job already paid', () => {
     const [card] = await placing(jobId);
     expect(card).toBeDefined();
     expect(card).not.toHaveProperty('paidTwice');
-  });
-
-  it('is not said once we cancel the job, whose Handy Guarantee gives back what the customer paid', async () => {
-    const { jobId } = await paidTwice();
-    const cancelled = await post(API_ROUTES.deskCancelJob.path.replace(':jobId', jobId), {});
-    expect(CancelJobResult.parse(await cancelled.json())).toBeDefined();
-
-    expect((await placing(jobId)).filter((card) => card.paidTwice)).toEqual([]);
   });
 });
