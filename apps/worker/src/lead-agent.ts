@@ -17,6 +17,7 @@ import {
   readProductLink,
   type LeadDecision,
   type LeadDeskDeps,
+  type LeadReplay,
   type LeadGateRecord,
   type LeadPorts,
   type ProductLinkReader,
@@ -581,6 +582,8 @@ export function leadAgentFor(
   links?: { providers: Providers; publicSiteOrigin?: string },
   /** How a landlord's papers are fetched and read. */
   papers: LandlordChatDeps = {},
+  /** A replay run's composer switches; production wires none. */
+  replay?: LeadReplay,
 ): LeadDeskDeps {
   // A held tree job drafts nothing, so its home and payer are placed here, once for the case as it
   // stands: the payer reads of one reply share that projection, which also makes the landlord handover.
@@ -603,6 +606,7 @@ export function leadAgentFor(
     return done;
   };
   return {
+    ...(replay ? { replay } : {}),
     ...(links
       ? {
           async sendHomesLink(_file, { partyId, tab, propertyId }) {

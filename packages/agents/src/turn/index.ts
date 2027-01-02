@@ -6,6 +6,7 @@ export * from './extract';
 export * from './loop';
 export * from './prompt';
 export * from './product-pages';
+export { quotedSplitApplies, type LeadReplay } from './quoted-split';
 export * from './putting-off';
 export { lengthOf, namesReading, replyStyleLine } from './reply-style';
 export { STYLE_CASES, type StyleCase } from './reply-style-cases';
