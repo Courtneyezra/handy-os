@@ -11,7 +11,7 @@ import {
  * quote routes over WP5's records: a quote drafted as the quote agent drafts it, with its explanation
  * and tiers, and an engine draft, which offers no tiers.
  */
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { createFakeProviders } from '@handy-os/comms/testing';
 import {
@@ -1159,6 +1159,210 @@ describe("Pick a Day's route bands", () => {
     expect(chosen.lonePence).toBeUndefined();
     const work = workPayOfVersion(version)!;
     expect(pays.agreedPayPence).toBe(work.labourPence + work.giftPence + 2000 - chosen.vatPence);
+  });
+  describe('a lifted lone date judged on live costs (HAO-2056 Part 2)', () => {
+    const TEST = systemActor('test');
+    const costs = (providerFixedPence: number) =>
+      withBusiness(t.db, business, (scope) =>
+        setCostAssumptions(
+          scope,
+          providerFixedPence
+            ? { ...DEFAULT_COST_ASSUMPTIONS, version: 3, providerFixedPence }
+            : DEFAULT_COST_ASSUMPTIONS,
+          TEST,
+        ),
+      );
+    beforeEach(async () => {
+      await withBusiness(t.db, business, async (scope) => {
+        await writeSetting(scope, { key: 'allocation.strategy', value: 'full_days', by: TEST });
+        await setLoneVisitSetting(scope, 'routing.lone_visit_floor_pence', 7_500, TEST);
+        await setLoneVisitSetting(scope, 'routing.lone_visit_charge', true, TEST);
+      });
+    });
+    afterEach(async () => {
+      await costs(0);
+      await withBusiness(t.db, business, async (scope) => {
+        await setLoneVisitSetting(scope, 'routing.lone_visit_charge', false, TEST);
+        await writeSetting(scope, { key: 'allocation.strategy', value: 'as_built', by: TEST });
+      });
+    });
+
+    /** An approved two-line quote offering one lone date (lifted to the floor) and one worked date. */
+    async function offered(only: 'both' | 'lone' | 'two_lone' = 'both') {
+      const handyman = await seedFixtureHandyman(t.db, business, 'Sam Sample', NOW);
+      const fixture = await seedQuoteFixture(t.db, business, {
+        handyman,
+        threeLines: false,
+        choice: { explanation: 'Two small jobs', now: NOW },
+      });
+      const open = past((await page(fixture.token)).dates);
+      await offerFlexDays(
+        t.db,
+        business,
+        fixture,
+        {
+          pick_a_day: [
+            { date: open[1]!.day, routeReason: 'Free', jobsThatDay: 0, addedDriveMinutes: 14 },
+            ...(only === 'lone'
+              ? []
+              : [
+                  {
+                    date: open[2]!.day,
+                    routeReason: only === 'two_lone' ? 'Also free' : 'Busy',
+                    jobsThatDay: only === 'two_lone' ? 0 : 1,
+                    addedDriveMinutes: only === 'two_lone' ? 14 : 10,
+                  },
+                ]),
+          ],
+        },
+        NOW,
+      );
+      return { fixture, handyman, lone: open[1]!, worked: open[2]! };
+    }
+    const checkoutOf = (token: string, day: { day: string; slots: string[] }) =>
+      post(routes, path('checkout', token), {
+        tier: 'pick_a_day',
+        day: day.day,
+        slot: day.slots[0],
+        paymentOption: 'deposit_then_balance',
+      });
+    const calendarOf = async (token: string, day: string) =>
+      (await price(token, { tier: 'pick_a_day', day })).dateTiers!.find((tier) => tier.tier === 'pick_a_day')!
+        .days;
+
+    // Intent: HAO-2056 Part 2, acceptance 3: costs rise after a lifted date was shown on an approved version, so
+    // it breaks the floor; the calendar leaves it off, and the exact price and a new checkout refuse it with the
+    // same answer, while the worked date an approved version grandfathers stays.
+    it('leaves a lifted date off the calendar, and refuses it at price and checkout alike, once costs break its floor', async () => {
+      const { fixture, lone, worked } = await offered();
+      expect((await calendarOf(fixture.token, worked.day)).map((d) => d.day)).toEqual([lone.day, worked.day]);
+      await costs(500_000);
+      expect((await calendarOf(fixture.token, worked.day)).map((d) => d.day)).toEqual([worked.day]);
+      const priced = await post(routes, path('price', fixture.token), { tier: 'pick_a_day', day: lone.day });
+      const checkout = await checkoutOf(fixture.token, lone);
+      expect([priced.status, await priced.json()]).toEqual([200, { needsConfirmation: true }]);
+      expect([checkout.status, await checkout.json()]).toEqual([200, { needsConfirmation: true }]);
+      expect(await bookingOf(fixture.jobId)).toBeNull();
+    });
+
+    // Intent: HAO-2056 Part 2 cut, switch-off parity: with the lone charge off, a checkout in progress for an
+    // ordinary date is kept through a cost rise and retried as the same payment, as on main.
+    it('retries an ordinary held date as the same payment when costs rise with the switch off', async () => {
+      await withBusiness(t.db, business, (scope) =>
+        setLoneVisitSetting(scope, 'routing.lone_visit_charge', false, TEST),
+      );
+      const { fixture, lone } = await offered();
+      const started = QuoteCheckoutStarted.parse(await (await checkoutOf(fixture.token, lone)).json());
+      await costs(500_000);
+      const again = await checkoutOf(fixture.token, lone);
+      expect(QuoteCheckoutStarted.parse(await again.json()).payUrl).toBe(started.payUrl);
+    });
+
+    // Intent: HAO-2056 Part 2 cut: the one shared decision tests both payment options, so a lifted date that only
+    // one option puts under the floor is off the calendar and refused at price and at checkout, whichever option
+    // the customer submits.
+    it('refuses a lifted date that fails under one payment option alone, at the calendar, price and checkout', async () => {
+      const { fixture, lone, worked } = await offered();
+      await costs(8_000);
+      expect((await calendarOf(fixture.token, worked.day)).map((d) => d.day)).toEqual([worked.day]);
+      const priced = await post(routes, path('price', fixture.token), { tier: 'pick_a_day', day: lone.day });
+      expect(await priced.json()).toEqual({ needsConfirmation: true });
+      for (const paymentOption of ['deposit_then_balance', 'pay_in_full'])
+        expect(
+          await (
+            await post(routes, path('checkout', fixture.token), {
+              tier: 'pick_a_day',
+              day: lone.day,
+              slot: lone.slots[0],
+              paymentOption,
+            })
+          ).json(),
+        ).toEqual({ needsConfirmation: true });
+    });
+
+    // Intent: HAO-2056 Part 2 cut, switch-off parity: a lift already priced on the version is allowed everywhere
+    // once the switch is off, as on main, even when costs have risen under it.
+    it('allows a stored lift at the calendar, price and checkout once the switch is off', async () => {
+      const { fixture, lone, worked } = await offered();
+      await costs(500_000);
+      await withBusiness(t.db, business, (scope) =>
+        setLoneVisitSetting(scope, 'routing.lone_visit_charge', false, TEST),
+      );
+      expect((await calendarOf(fixture.token, worked.day)).map((d) => d.day)).toEqual([lone.day, worked.day]);
+      expect((await price(fixture.token, { tier: 'pick_a_day', day: lone.day })).totalPence).toBeGreaterThan(
+        0,
+      );
+      expect(
+        QuoteCheckoutStarted.safeParse(await (await checkoutOf(fixture.token, lone)).json()).success,
+      ).toBe(true);
+    });
+
+    // Intent: HAO-2056 Part 2 cut, main's behaviour kept: a renewal that drops an ordinary date leaves it
+    // unsold, as before; the lone rule adds no fallback for it.
+    it('refuses a date a renewal dropped, ordinary as it was, as main does', async () => {
+      const { fixture, lone, worked } = await offered();
+      const current = (await withBusiness(t.db, business, (scope) =>
+        loadQuoteVersion(scope, fixture.versionId),
+      ))!;
+      expect(
+        await renewQuoteFlexDays(
+          t.db,
+          business,
+          {
+            versionId: current.id,
+            pricedFor: current.pricedFor!,
+            minutes: current.lines.reduce((sum, line) => sum + line.minutes + line.allowanceMinutes, 0),
+            days: {
+              pick_a_day: [{ date: lone.day, routeReason: 'Offered', jobsThatDay: 0, addedDriveMinutes: 14 }],
+            },
+          },
+          NOW,
+        ),
+      ).toBe(true);
+      const refused = await checkoutOf(fixture.token, worked);
+      expect([refused.status, await refused.json()]).toEqual([409, { error: 'slot_unavailable' }]);
+    });
+
+    // Intent: HAO-2056 Part 2 cut, main's behaviour kept: a payment opened on an ordinary date whose date a renewal
+    // then removes is answered as main answers it; no fallback revives the removed date for the held payment.
+    it('answers a held ordinary date a renewal removed as main does, with no fallback', async () => {
+      const { fixture, lone, worked } = await offered();
+      QuoteCheckoutStarted.parse(await (await checkoutOf(fixture.token, worked)).json());
+      const current = (await withBusiness(t.db, business, (scope) =>
+        loadQuoteVersion(scope, fixture.versionId),
+      ))!;
+      expect(
+        await renewQuoteFlexDays(
+          t.db,
+          business,
+          {
+            versionId: current.id,
+            pricedFor: current.pricedFor!,
+            minutes: current.lines.reduce((sum, line) => sum + line.minutes + line.allowanceMinutes, 0),
+            days: {
+              pick_a_day: [{ date: lone.day, routeReason: 'Offered', jobsThatDay: 0, addedDriveMinutes: 14 }],
+            },
+          },
+          NOW,
+        ),
+      ).toBe(true);
+      const retry = await checkoutOf(fixture.token, worked);
+      expect([retry.status, await retry.json()]).toEqual([409, { error: 'slot_unavailable' }]);
+    });
+
+    // Intent: HAO-2056 Part 2 cut, main's behaviour kept: an ordinary date (no lift) is not judged by the lone
+    // rule, so when costs rise it is priced and sold as before, grandfathered by the approved version.
+    it('keeps an ordinary date priced and sold as main does when costs rise', async () => {
+      const { fixture, worked } = await offered();
+      await costs(500_000);
+      // The approved version grandfathers it: still priced (not needsConfirmation) and sold, as on main.
+      expect(
+        (await price(fixture.token, { tier: 'pick_a_day', day: worked.day })).totalPence,
+      ).toBeGreaterThan(0);
+      const checkout = await checkoutOf(fixture.token, worked);
+      expect(checkout.status).toBe(200);
+      expect(QuoteCheckoutStarted.safeParse(await checkout.json()).success).toBe(true);
+    });
   });
 });
 
