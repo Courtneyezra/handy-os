@@ -704,6 +704,12 @@ describe('the census: the set is exactly what the provenance tables say', () => 
     turnQuestions: [{ turnId: x('TurnQuestions.turnId'), questions: [x('TurnQuestions.question')] }],
     callAskedAt: '2026-12-07T19:00:00.000Z',
     callbackOwedAt: '2026-12-07T19:05:00.000Z',
+    scopingCall: {
+      trigger: 'explicit_request',
+      at: '2026-12-07T19:06:00.000Z',
+      turnId: 'turn-1',
+      gap: { key: 'postcode', detail: 'a full postcode for the job' },
+    },
     callOffer: {
       state: 'taken',
       offeredAt: x('CallOffer.offeredAt'),

@@ -217,6 +217,11 @@ export const CASE_FILE: Census<CaseFile> = {
   },
   callAskedAt: { kind: 'value', why: 'a time' },
   callbackOwedAt: { kind: 'value', why: 'a time' },
+  scopingCall: {
+    kind: 'minted',
+    why: "the staff-call route's turn id; the trigger is a closed word, the time a value, and the gap's key and detail are the quote gate's words for staff, not read",
+    read: (c) => [c.turnId],
+  },
   callOffer: {
     kind: 'minted',
     why: "the call offer: its turn and bridge ids; state, menu visibility, slots and times are values, and its details are the desk's words, not read",
