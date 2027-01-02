@@ -51,6 +51,8 @@ export interface Shot {
   pictures?: Record<string, string>;
   /** Buttons pressed, by name and in order, before the picture is taken. */
   press?: string[];
+  /** Text typed into the field with this label just before the press at index `afterPress`. */
+  fill?: { afterPress: number; label: string; text: string };
   /** Words that must be on the screen before the picture, so it is not taken of the wrong state. */
   expect?: string;
   /** Folds opened, by the words on them and in order, before the picture is taken. */
@@ -950,6 +952,9 @@ export const SURFACES: Record<string, Shot[]> = {
         'Change monthly cap on calls through the treg caller',
         'Preview the change',
       ],
+      // A different amount, so the preview shows a before and an after; nothing is saved.
+      fill: { afterPress: 2, label: 'Most a month of calls through the treg caller', text: '12.50' },
+      expect: 'past $12.5',
       tall: true,
     },
     ...as('owner', FOUNDER_OTHER),
