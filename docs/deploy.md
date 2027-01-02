@@ -1071,10 +1071,31 @@ off until the key and the project are set on the **worker only**; the API never 
 | `POSTHOG_PROJECT_ID`       | The project's number, as it appears in its address.                                                                                       |
 
 The key is only ever sent to `https://eu.posthog.com`, the cloud Handy's project is on; leave `POSTHOG_APP_HOST` unset (any other host turns the read off).
-Save the SQL Endpoint `handy_growth_visits` in the project first: one row per landing page (`$entry_pathname`),
+Save the SQL Endpoint `handy_growth_visits` in the project first: one row per landing page (`$pathname`),
 `utm_source`, `utm_medium`, `utm_campaign` and `page_test_version` over the UK days from `{variables.date_from}` to
 `{variables.date_to}` inclusive (both string variables, `YYYY-MM-DD`), with columns
-`page_path`, `utm_source`, `utm_medium`, `utm_campaign`, `page_test_version`, `visitors` and `visits`; every column is needed. Button taps are not read: pageviews carry none. Set the two variables on the production worker alone with
+`page_path`, `utm_source`, `utm_medium`, `utm_campaign`, `page_test_version`, `visitors` and `visits`; every column is needed. Button taps are not read: pageviews carry none. The Endpoint's query, kept here so it can be saved again (its property names follow what the website captures; the live check
+confirms them and the dates against the real figures). Do not put a row limit below 500 keys: a read with more than 500 fails, it is never clipped.
+
+```sql
+SELECT
+  properties.$pathname AS page_path,
+  properties.utm_source AS utm_source,
+  properties.utm_medium AS utm_medium,
+  properties.utm_campaign AS utm_campaign,
+  properties.page_test_version AS page_test_version,
+  count(DISTINCT person_id) AS visitors,
+  count(DISTINCT properties.$session_id) AS visits
+FROM events
+WHERE event = '$pageview'
+  AND toDate(timestamp, 'Europe/London') >= toDate({variables.date_from})
+  AND toDate(timestamp, 'Europe/London') <= toDate({variables.date_to})
+GROUP BY page_path, utm_source, utm_medium, utm_campaign, page_test_version
+ORDER BY visits DESC
+LIMIT 2000
+```
+
+Set the two variables on the production worker alone with
 `railway variables` (a production variable needs a person's yes). When PostHog refuses the key the week's growth report says so in one line; nothing else changes.
 
 ## Search Console read

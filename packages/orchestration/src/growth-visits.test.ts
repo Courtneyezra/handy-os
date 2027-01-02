@@ -497,4 +497,16 @@ describe('improving a page before drafting a new one', () => {
     });
     expect(good.skipped.filter((text) => line.test(text))).toEqual([]);
   });
+
+  it('gives no rate for a key with no visits, at the read, though it has a paid job', async () => {
+    const business = seeded.second;
+    await readFor(business, '2027-01-11', 'read', [row({ page: 'derby/plasterer', visits: 0, visitors: 0 })]);
+    const { visits } = await withBusiness(t.db, business, (scope) =>
+      readGrowth(scope, new Date('2027-01-11T07:00:00Z')),
+    );
+    expect(visits!.runOn).toBe('2027-01-11');
+    expect(visits!.byPage).toEqual([
+      expect.objectContaining({ group: 'derby/plasterer', visits: 0, paid: 1, paidPer100Visits: null }),
+    ]);
+  });
 });

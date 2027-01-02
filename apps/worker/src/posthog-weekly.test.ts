@@ -146,5 +146,12 @@ describe('the PostHog read on the worker', () => {
         NOW,
       ),
     ).toEqual({ outcome: 'read', rows: 4 });
+    // The week's growth run is its own queue job: a PostHog failure before it leaves it to run and report.
+    expect(
+      await parts.handlers['growth.weekly']!(
+        { businessId: seeded.first.businessId, payload: { runOn: '2026-12-28' } } as never,
+        NOW,
+      ),
+    ).toMatchObject({ outcome: 'nothing', status: 'off', drafted: [] });
   });
 });
