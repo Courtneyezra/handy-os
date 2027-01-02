@@ -205,7 +205,8 @@ export async function postExtraWork(
     {
       jobId: jobOf(jobId),
       byPartyId: principal.partyId,
-      videoId: parsed.videoId,
+      ...(parsed.videoId ? { videoId: parsed.videoId } : {}),
+      ...(parsed.voiceId ? { voiceId: parsed.voiceId, voiceSeconds: parsed.voiceSeconds! } : {}),
       ...(parsed.description ? { description: parsed.description } : {}),
       ...(parsed.photoIds ? { photoIds: parsed.photoIds } : {}),
     },
@@ -259,6 +260,7 @@ export async function postExtraNotRight(
       byPartyId: principal.partyId,
       extraWorkId: parsed.extraWorkId,
       ...(parsed.videoId ? { videoId: parsed.videoId } : {}),
+      ...(parsed.voiceId ? { voiceId: parsed.voiceId, voiceSeconds: parsed.voiceSeconds! } : {}),
       ...(parsed.description ? { description: parsed.description } : {}),
       ...(parsed.photoIds ? { photoIds: parsed.photoIds } : {}),
     },

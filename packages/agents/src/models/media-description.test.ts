@@ -58,6 +58,52 @@ describe('the stored-media description route', () => {
     });
   });
 
+  // HAO-2059 part voice-only: a voice note gives the same "Said:" words a video's speech does.
+  it('writes out what a handyman says on a voice note of the work, metered by its seconds', async () => {
+    const said = 'Said: the back bedroom curtain rail has come off the wall, it needs refixing.';
+    const http = vi.fn<typeof fetch>(
+      async () =>
+        new Response(
+          JSON.stringify({
+            model: 'google/gemini-3.6-flash',
+            usage: { prompt_tokens: 40, completion_tokens: 30 },
+            choices: [{ message: { content: JSON.stringify({ description: said, confidence: 'high' }) } }],
+          }),
+        ),
+    );
+    const result = await createMediaDescriber({
+      read: async () => ({ bytes: new Uint8Array([7, 8, 9]), contentType: 'audio/mp4' }),
+      env: { OPENROUTER_API_KEY: 'test-key' },
+      fetch: http,
+    })({
+      ...call,
+      kind: 'audio',
+      mimeType: '',
+      purpose: 'found_work',
+      audioSeconds: 47,
+      customerContext: '',
+    });
+    expect(result).toMatchObject({ ok: true, description: said, audioSeconds: 47 });
+    const body = JSON.parse(String(http.mock.calls[0]![1]?.body));
+    expect(body.messages[0].content).toContain('voice note');
+    expect(body.messages[0].content).not.toContain('"Shown:"');
+    expect(body.messages[1].content[1]).toEqual({
+      type: 'input_audio',
+      input_audio: { data: 'BwgJ', format: 'm4a' },
+    });
+  });
+
+  it('reads audio only as found work', async () => {
+    const http = vi.fn<typeof fetch>();
+    const result = await createMediaDescriber({
+      read: async () => ({ ...stored, contentType: 'audio/mp4' }),
+      env: { OPENROUTER_API_KEY: 'test-key' },
+      fetch: http,
+    })({ ...call, kind: 'audio', mimeType: '' });
+    expect(result).toMatchObject({ ok: false, reason: 'media_type_mismatch' });
+    expect(http).not.toHaveBeenCalled();
+  });
+
   // A customer may send a photo or video up to WhatsApp's 100 MB, more than one request carries.
   it.each([
     { kind: 'video' as const, mimeType: 'video/quicktime', part: 'video_url', shrunk: 'video/mp4' },

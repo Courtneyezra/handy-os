@@ -19,8 +19,14 @@ import {
   type SeededBusiness,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { SAFETY_LINES } from '@handy-os/desk';
-import { approveInsurance, GOLDEN_INSURANCE_POLICY, GOLDEN_INSURANCE_WORDS } from '@handy-os/desk/testing';
+import { caseFileOfJob, createCaseFile, SAFETY_LINES } from '@handy-os/desk';
+import {
+  approveInsurance,
+  GOLDEN_INSURANCE_POLICY,
+  GOLDEN_INSURANCE_WORDS,
+  openConversation,
+} from '@handy-os/desk/testing';
+import { receiveMessage } from '@handy-os/comms';
 import {
   answerFoundQuestions,
   chaseFoundWork,
@@ -44,6 +50,7 @@ const BEN = '+447700900871';
 const FIND = 'Two more curtain rails are loose, in the back bedroom and the landing';
 const PHOTO_READ = 'A curtain rail hanging from one bracket above a window.';
 const VIDEO_READ = 'Said: both these rails need refixing. Shown: two rails hanging loose.';
+const VOICE_SECONDS = 47;
 const PNG = Uint8Array.from(
   Buffer.from(
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
@@ -93,7 +100,7 @@ afterAll(async () => {
 });
 
 /** A quoted job booked on a Monday, with the handyman arrived and a photo of the new work filed. */
-async function find(day: string, words = FIND) {
+async function find(day: string, words = FIND, via: 'video' | 'voice' = 'video') {
   const jobId = randomUUID();
   await withBusiness(t.db, business, async (scope) => {
     const objectiveId = randomUUID();
@@ -187,7 +194,10 @@ async function find(day: string, words = FIND) {
   });
   for (const step of ['on_my_way', 'arrived'] as const)
     await reportProgress(t.db, business, { jobId, byPartyId: handyman(), step }, notices());
-  const file = async (kind: 'extra_work_photo' | 'extra_work_video', contentType: string) => {
+  const file = async (
+    kind: 'extra_work_photo' | 'extra_work_video' | 'extra_work_voice',
+    contentType: string,
+  ) => {
     // The store holds any bytes under the declared type: nothing here decodes them.
     const bytes = Uint8Array.from([...PNG, ...Buffer.from(`${jobId}:${kind}`)]);
     const prepared = await prepareJobFile(
@@ -214,15 +224,22 @@ async function find(day: string, words = FIND) {
     );
     return prepared.documentId;
   };
-  const videoId = await file('extra_work_video', 'video/mp4');
+  const videoId = via === 'video' ? await file('extra_work_video', 'video/mp4') : undefined;
+  const voiceId = via === 'voice' ? await file('extra_work_voice', 'audio/mp4') : undefined;
   const photoId = await file('extra_work_photo', 'image/png');
   const reported = await reportFoundWork(
     t.db,
     business,
-    { jobId, byPartyId: handyman(), videoId, description: words, photoIds: [photoId] },
+    {
+      jobId,
+      byPartyId: handyman(),
+      ...(videoId ? { videoId } : { voiceId, voiceSeconds: VOICE_SECONDS }),
+      description: words,
+      photoIds: [photoId],
+    },
     NOW,
   );
-  return { jobId, extraWorkId: reported.extraWorkId, status: reported.status, videoId, photoId };
+  return { jobId, extraWorkId: reported.extraWorkId, status: reported.status, videoId, voiceId, photoId };
 }
 
 const describeMedia = (seen: DescribeCall[]) => async (input: DescribeCall) => {
@@ -684,5 +701,120 @@ describe('the knowledge base Handy prices extra work with', () => {
     const client = answering(ANSWER);
     expect(await price(found, client, VIDEO_READ)).toBe('priced');
     expect(client.calls[0]?.system).toContain(`- Are you insured? ${GOLDEN_INSURANCE_WORDS}`);
+  });
+});
+
+/**
+ * HAO-2059 part voice-only: a voice note of up to three minutes stands where a video would. The
+ * reader turns it into the words a video's speech gives, so pricing is one path; gas and asbestos go
+ * to Ben with no price; the reading is kept on the job's case file with its audio seconds.
+ */
+describe('a voice note of found work', () => {
+  const SAID = 'Said: the back bedroom curtain rail has come off the wall, it needs refixing.';
+  const readAs =
+    (words: string, seen: DescribeCall[] = []) =>
+    async (input: DescribeCall) => {
+      seen.push(input);
+      return {
+        ok: true as const,
+        description: input.kind === 'image' ? PHOTO_READ : words,
+        confidence: 'high' as const,
+        model: 'gemini-3.6-flash',
+        usage: { inputTokens: 900, outputTokens: 60 },
+        durationMs: 1_800,
+        route: 'gateway' as const,
+        ...(input.kind === 'audio' ? { audioSeconds: input.audioSeconds } : {}),
+      };
+    };
+  const priceVia = (
+    found: { extraWorkId: string },
+    client: FakeModelClient,
+    read: ReturnType<typeof readAs>,
+  ) =>
+    priceFoundWorkJob(t.db, business, { extraWorkId: found.extraWorkId, round: 0 }, NOW, {
+      quoteAgent: { client, vroom: null, now: () => NOW },
+      describe: read,
+      gate: { providers, now: () => NOW },
+    });
+
+  it('gives the pricing agent the same input as a video of the same words', async () => {
+    const video = await find('2027-06-07', FIND, 'video');
+    const voice = await find('2027-06-14', FIND, 'voice');
+    const byVideo = answering(ANSWER);
+    const byVoice = answering(ANSWER);
+    const seen: DescribeCall[] = [];
+    expect(await priceVia(video, byVideo, readAs(SAID))).toBe('priced');
+    expect(await priceVia(voice, byVoice, readAs(SAID, seen))).toBe('priced');
+    expect(byVoice.calls[0]!.user).toBe(byVideo.calls[0]!.user);
+    expect(seen.map((call) => [call.kind, call.purpose, call.audioSeconds])).toEqual([
+      ['audio', 'found_work', VOICE_SECONDS],
+      ['image', undefined, undefined],
+    ]);
+    expect(await t.admin('select video_words from extra_work where id = $1', [voice.extraWorkId])).toEqual([
+      { video_words: SAID },
+    ]);
+    expect(await reading(voice.jobId)).toMatchObject({ status: 'checking', hasVoice: true, hasVideo: false });
+  });
+
+  it.each([
+    ['gas', '2027-06-21', 'Said: the boiler keeps cutting out and there is a smell of gas round the pipe.'],
+    ['asbestos', '2027-06-28', 'Said: the ceiling panel looks like old asbestos board to me.'],
+  ] as const)(
+    'is never priced when it names %s: Ben is told and there is no price',
+    async (reason, day, said) => {
+      const found = await find(day, '', 'voice');
+      const client = answering(ANSWER);
+      const before = toBen().length;
+      expect(await priceVia(found, client, readAs(said))).toBe('held');
+      expect(client.calls).toHaveLength(0);
+      expect(toBen()).toHaveLength(before + 1);
+      expect(await card(found.extraWorkId)).toEqual([{ reason }]);
+      expect(await quoted(found.extraWorkId)).toEqual([{ quote_version_id: null }]);
+    },
+  );
+
+  it('keeps the reader’s model call on the job’s case file with its audio seconds', async () => {
+    const found = await find('2027-07-05', FIND, 'voice');
+    const inbound = await receiveMessage(
+      t.db,
+      business,
+      {
+        channel: 'whatsapp',
+        from: 'whatsapp:+447700900642',
+        to: `whatsapp:${business.businessPhone}`,
+        body: 'Curtain rails',
+        providerMessageId: randomUUID(),
+      },
+      { now: () => NOW },
+    );
+    if (inbound.outcome !== 'recorded') throw new Error(inbound.outcome);
+    await withBusiness(t.db, business, async (scope) => {
+      const { file } = openConversation(
+        { personId: inbound.partyId, address: '+447700900642', text: 'Curtain rails', at: NOW.toISOString() },
+        { now: () => NOW, newId: () => randomUUID() },
+      );
+      await createCaseFile(scope, {
+        file,
+        conversationId: inbound.conversationId,
+        partyId: inbound.partyId,
+        jobId: found.jobId,
+        by: TEST,
+      });
+    });
+    await priceVia(found, answering(ANSWER), readAs(SAID));
+    const held = await withBusiness(t.db, business, (scope) => caseFileOfJob(scope, found.jobId));
+    const runs = held!.file.runs ?? [];
+    expect(runs).toHaveLength(1);
+    expect(runs[0]).toMatchObject({ kind: 'found_work_read', turnId: null });
+    expect(runs[0]!.calls).toEqual([
+      expect.objectContaining({
+        role: 'vision',
+        model: 'gemini-3.6-flash',
+        inputTokens: 900,
+        outputTokens: 60,
+        audioSeconds: VOICE_SECONDS,
+        route: 'gateway',
+      }),
+    ]);
   });
 });

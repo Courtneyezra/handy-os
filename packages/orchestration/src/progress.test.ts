@@ -338,7 +338,8 @@ async function arrive(jobId: string) {
 }
 
 /** The store holds any bytes under the declared type: nothing here reads them. */
-const contentTypeOf = (kind: JobFileKind) => (kind === 'extra_work_video' ? 'video/mp4' : 'image/png');
+const contentTypeOf = (kind: JobFileKind) =>
+  kind === 'extra_work_video' ? 'video/mp4' : kind === 'extra_work_voice' ? 'audio/mp4' : 'image/png';
 
 async function upload(
   jobId: string,
@@ -1283,6 +1284,57 @@ describe('extra work found on site', () => {
       reportFoundWork(t.db, seeded.first, { jobId, byPartyId: handyman(), videoId: photoId }, NOW),
     ).rejects.toMatchObject({ code: 'invalid' });
     expect(await t.admin(`select id from extra_work where job_id = $1`, [jobId])).toEqual([]);
+  });
+
+  // HAO-2059 part voice-only: a voice note of up to 3 minutes stands in for the video.
+  it('takes a voice note in place of a video, with its seconds, and reads it to the pricer as audio', async () => {
+    const { jobId } = await onSiteJob('2028-09-04');
+    const voiceId = (await upload(jobId, 'extra_work_voice', null)).documentId;
+    const first = await reportFoundWork(
+      t.db,
+      seeded.first,
+      { jobId, byPartyId: handyman(), voiceId, voiceSeconds: 95, description: FIND },
+      NOW,
+    );
+    expect(first.status).toBe('pricing');
+    const toPrice = await withBusiness(t.db, seeded.first, (scope) =>
+      foundWorkToPrice(scope, { extraWorkId: first.extraWorkId, round: 0 }),
+    );
+    expect(toPrice).toMatchObject({ video: null, voice: { documentId: voiceId, seconds: 95 } });
+    expect(await reading(jobId)).toMatchObject({ hasVideo: false, hasVoice: true });
+  });
+
+  it('refuses a find with a voice note but no length, with both a video and a voice note, or with a video filed as its voice note', async () => {
+    const { jobId } = await onSiteJob('2028-09-11');
+    const voiceId = (await upload(jobId, 'extra_work_voice', null)).documentId;
+    const videoId = await video(jobId);
+    const report = (found: { videoId?: string; voiceId?: string; voiceSeconds?: number }) =>
+      reportFoundWork(t.db, seeded.first, { jobId, byPartyId: handyman(), ...found }, NOW);
+    await expect(report({ voiceId })).rejects.toMatchObject({ code: 'invalid' });
+    await expect(report({ voiceId, voiceSeconds: 30, videoId })).rejects.toMatchObject({ code: 'invalid' });
+    await expect(report({ voiceId: videoId, voiceSeconds: 30 })).rejects.toMatchObject({ code: 'invalid' });
+    expect(await t.admin(`select id from extra_work where job_id = $1`, [jobId])).toEqual([]);
+  });
+
+  it('refuses a voice note that is not audio, and one too large for three minutes of speech', async () => {
+    const { jobId } = await onSiteJob('2028-09-18');
+    const asked = (contentType: string, byteLength: number) =>
+      prepareJobFile(
+        t.db,
+        seeded.first,
+        {
+          jobId,
+          byPartyId: handyman(),
+          kind: 'extra_work_voice',
+          taskId: null,
+          contentType,
+          byteLength,
+          sha256: PNG_SHA256,
+        },
+        photos,
+      );
+    await expect(asked('image/png', PNG.byteLength)).rejects.toMatchObject({ code: 'invalid' });
+    await expect(asked('audio/mp4', 31 * 1024 * 1024)).rejects.toMatchObject({ code: 'too_large' });
   });
 
   it('refuses a photo that is not one of this find’s', async () => {

@@ -24,21 +24,19 @@ function Camera({ job, onClose }: { job: HandycamJob; onClose: () => void }) {
       <Describe
         jobId={job.jobId}
         autoRecord
+        allowVoice
         action="Get the price"
         busy={report.isPending}
         error={report.error}
-        onSubmit={({ videoId, ...found }, done) => {
-          if (!videoId) return;
-          report.mutate(
-            { videoId, ...found },
-            {
-              onSuccess: () => {
-                done();
-                onClose();
-                go(`/jobs/${job.jobId}/handycam`);
-              },
+        onSubmit={(found, done) => {
+          if (!found.videoId && !found.voiceId) return;
+          report.mutate(found, {
+            onSuccess: () => {
+              done();
+              onClose();
+              go(`/jobs/${job.jobId}/handycam`);
             },
-          );
+          });
         }}
       />
     </Sheet>

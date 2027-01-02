@@ -149,6 +149,12 @@ export const FOUND_WORK_VIDEO_MAX_BYTES = 100 * 1024 * 1024;
 /** The longest video of extra work: recording stops here, and Handy reads no further. */
 export const FOUND_WORK_VIDEO_MAX_SECONDS = 180;
 
+/** The longest voice note of extra work: it stops itself there, as a video does. */
+export const FOUND_WORK_VOICE_MAX_SECONDS = 180;
+
+/** The largest voice note of extra work. Three minutes of speech is about 2 MB; this leaves room for a phone's wav. */
+export const FOUND_WORK_VOICE_MAX_BYTES = 30 * 1024 * 1024;
+
 /** What a find does to the job: adds a line, redoes an agreed one, or takes an agreed one off. */
 export const FOUND_WORK_CHANGES = ['added', 'changed', 'removed'] as const;
 export type FoundWorkChangeKind = (typeof FOUND_WORK_CHANGES)[number];
@@ -257,6 +263,8 @@ export const DOCUMENT_KINDS = [
   'extra_work_photo',
   /** His video showing and saying what extra work is needed, or how agreed work changes. */
   'extra_work_video',
+  /** His voice note, in place of a video, saying what extra work is needed. Never played to a customer. */
+  'extra_work_voice',
   /**
    * A handyman's own photo, the face the customer's quote page shows for him once he holds the job.
    * Ben uploads it; it belongs to the handyman's party, not to a job.
