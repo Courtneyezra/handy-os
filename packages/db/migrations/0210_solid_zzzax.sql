@@ -1,0 +1,1 @@
+ALTER TABLE "maps_rank_runs" ADD COLUMN "rivals" jsonb DEFAULT '[]'::jsonb NOT NULL;

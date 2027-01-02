@@ -82,9 +82,70 @@ export const MapsRankPoint = z.strictObject({
 });
 export type MapsRankPoint = z.infer<typeof MapsRankPoint>;
 
+/** How many of a search's top places are kept for the grid's centre point. */
+export const MAPS_RIVALS_KEPT = 10;
+/** The grid's centre point, where the rivals are read. */
+export const MAPS_CENTRE_POINT = { row: 2, col: 2 } as const;
+
+const Rating = z.number().min(0).max(5).nullable();
+const ReviewCount = z.number().int().min(0).max(10_000_000).nullable();
+
+/** A business in a Maps list: its place id, name and the figures beside it. No phone, address or person. */
+export const MapsRival = z.strictObject({
+  placeId: z.string().min(1).max(200),
+  name: z.string().min(1).max(120),
+  rating: Rating,
+  reviewCount: ReviewCount,
+});
+export type MapsRival = z.infer<typeof MapsRival>;
+
+/**
+ * One item of DataForSEO's Maps answer, reduced to a `MapsRival`. The answer's phone, address, URL and
+ * the rest are not read into the result: this schema strips every key it does not name.
+ */
+export const MapsPlaceItem = z
+  .object({
+    type: z.literal('maps_search'),
+    place_id: z.string().min(1).max(200),
+    title: z.string().trim().min(1),
+    rating: z.object({ value: z.number().nullish(), votes_count: z.number().nullish() }).nullish(),
+  })
+  .transform((item) => ({
+    placeId: item.place_id,
+    name: item.title.slice(0, 120),
+    rating:
+      typeof item.rating?.value === 'number' && item.rating.value >= 0 && item.rating.value <= 5
+        ? item.rating.value
+        : null,
+    reviewCount:
+      typeof item.rating?.votes_count === 'number' &&
+      Number.isInteger(item.rating.votes_count) &&
+      item.rating.votes_count >= 0
+        ? item.rating.votes_count
+        : null,
+  }));
+
+/** One search's top places at the grid's centre point, and where the profile itself stands there. */
+export const MapsSearchRivals = z.strictObject({
+  search: z.string().min(1).max(80),
+  top: z.array(MapsRival).max(MAPS_RIVALS_KEPT),
+  own: z
+    .strictObject({ rank: z.number().int().min(1).max(200), rating: Rating, reviewCount: ReviewCount })
+    .nullable(),
+});
+export type MapsSearchRivals = z.infer<typeof MapsSearchRivals>;
+
+/** The rivals column as stored; a row that does not parse reads as none rather than holding back the week. */
+export function parseMapsRivals(stored: unknown): MapsSearchRivals[] {
+  const parsed = z.array(MapsSearchRivals).safeParse(stored);
+  return parsed.success ? parsed.data : [];
+}
+
 export const GrowthMapsWeek = z.strictObject({
   runOn: z.iso.date(),
   points: z.array(MapsRankPoint).max(MAPS_RUN_SEARCHES),
+  /** Each search's top ten at the centre point; empty for a week read before rivals were kept. */
+  rivals: z.array(MapsSearchRivals).max(MAPS_RANK_SEARCHES.length).default([]),
 });
 export type GrowthMapsWeek = z.infer<typeof GrowthMapsWeek>;
 
@@ -94,6 +155,17 @@ export const GrowthMapsRank = z.strictObject({
   lastWeek: GrowthMapsWeek.nullable(),
 });
 export type GrowthMapsRank = z.infer<typeof GrowthMapsRank>;
+
+/**
+ * How many more reviews the search's leader has than the profile, or null when either count is unknown or
+ * the profile leads or is the leader.
+ */
+export function mapsReviewGap(rivals: MapsSearchRivals): number | null {
+  const leader = rivals.top[0]?.reviewCount;
+  if (rivals.own === null || rivals.own.rank === 1 || leader == null || rivals.own.reviewCount == null)
+    return null;
+  return Math.max(0, leader - rivals.own.reviewCount);
+}
 
 export interface MapsRankMove {
   search: string;

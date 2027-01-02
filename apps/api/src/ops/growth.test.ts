@@ -266,7 +266,10 @@ describe('the founder’s growth drafts', () => {
 
   // HAO-2124: the panel's view carries the Maps rank grids and tells the founder once that the spend cap stopped a run.
   it('returns this week and last week of Maps rank, and tells the founder once that the cap stopped a run', async () => {
-    const dataForSeo = fakeDataForSeo({ lists: () => ['a', TEST_PLACE_ID] });
+    const dataForSeo = fakeDataForSeo({
+      lists: () => ['a', TEST_PLACE_ID],
+      details: (placeId) => ({ title: `Invented ${placeId}`, rating: { value: 4.5, votes_count: 10 } }),
+    });
     const config = mapsRankFromEnv(
       {
         TREG_KEY: 'test-treg-key',
@@ -284,6 +287,9 @@ describe('the founder’s growth drafts', () => {
     const read = (await view('owner')).mapsRank!;
     expect([read.thisWeek.runOn, read.lastWeek!.runOn]).toEqual(['2027-01-11', '2027-01-04']);
     expect(read.thisWeek.points).toHaveLength(150);
+    // HAO-2130 maps-rivals: the week carries the top places at the centre, with Handy's own standing.
+    expect(read.thisWeek.rivals[0]).toMatchObject({ top: [{ placeId: 'a' }, { placeId: TEST_PLACE_ID }] });
+    expect(read.thisWeek.rivals[0]!.own).toMatchObject({ rank: 2 });
     expect((await view('otherOwner', seeded.second)).mapsRank!.thisWeek.runOn).toBe('2026-10-05');
 
     // Six more weeks' searches would pass a one-cent cap, so the run is stopped before it asks.
