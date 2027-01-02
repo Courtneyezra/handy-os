@@ -23,8 +23,9 @@ export const VARIANTS: readonly Variant[] = [
 
 /**
  * The road-times step (STRATEGY.md, booking engine step 6), played only with a real table (`--roads`):
- * as built with the table named, which must play exactly as `as_built` and never ask it, and Full days
- * booking with the table, read against `full_days` for the road times' own effect.
+ * as built with the table named, which must never ask it, its difference from `as_built` printed to
+ * be read, and Full days booking with the table, read against `full_days` for the road times' own
+ * effect.
  */
 export const ROAD_VARIANTS: readonly Variant[] = [
   { name: 'as_built_roads', settings: {}, roads: true },

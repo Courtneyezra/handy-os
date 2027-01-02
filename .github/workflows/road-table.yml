@@ -123,9 +123,9 @@ jobs:
 
   bench:
     # Each variant plays in processes of its own, over the same seeds in the same order and split the
-    # same way, so the off-switch comparison in the summary meets the same months (a seed can still
-    # depend on the seeds played before it in one process). Two parts keep each job's seeds well
-    # inside its limit.
+    # same way (a seed can still depend on the seeds played before it in one process). The routing
+    # sidecar's misses can still part as_built from as_built_roads; the summary prints that difference
+    # to be read, gating nothing. Two parts keep each job's seeds well inside its limit.
     name: bench, ${{ matrix.scenario }}, ${{ matrix.variant }}, part ${{ matrix.part }}
     needs: images
     runs-on: ubuntu-latest
@@ -174,7 +174,7 @@ jobs:
           retention-days: 30
 
   summary:
-    name: road-times scores, every seed played, and the switched-off variant equal to as_built
+    name: road-times scores, every seed played, and the switched-off variant never asking the table
     needs: bench
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest

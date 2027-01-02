@@ -103,7 +103,7 @@ Without `--roads`, the belief and the drive are both the straight-line estimate 
 before.
 
 With `--roads`, two more variants play: `as_built_roads`, today's rules with the table named, which
-must score exactly as `as_built` and send the table no request (the bench stops if it does), and
+must send the table no request (the bench stops if it does), and
 `road_times`, Full days booking with the table, read against `full_days` for the road times' own
 effect. Every other variant plays with no table named, whatever the shell's `HANDY_OSRM_URL` says.
 The quote's days go to the routing sidecar when `HANDY_VROOM_URL` names one, as in production. Each
@@ -116,9 +116,17 @@ variants named.
 
 The Road table workflow (`.github/workflows/road-table.yml`) plays both months this way, seeds 1 to
 10 of each variant in two jobs of their own, split the same way for every variant, and
-`road-summary.ts` puts the logs together into one table of the road-times gate (`road-gate.ts`). It
-fails unless every month was played on seeds 1 to 10 by every variant once, and `as_built_roads`
-scored exactly as `as_built` and never asked the table.
+`road-summary.ts` puts the logs together into one table of the road-times gate (`road-gate.ts`),
+printed whatever the gate found. It fails unless every month was played on seeds 1 to 10 by every
+variant once, each scored on the table, and `as_built_roads` never asked the table.
+
+`as_built_roads` need not score exactly as `as_built`. A quote read drops the routing sidecar's
+answer when it misses the app's routing deadline and ranks its days on the estimate, so two
+processes playing the same seeds in the same order can meet different months. On the first
+real-image run, with 10 seeds, the two differed on 13 of 20 seeds while asking the table nothing.
+The table prints the difference they showed beside each score, to be read: it is not a bound on
+noise, it passes or fails nothing, and the table names no better variant. Until the months replay
+the same way, no `road_times` against `full_days` difference in it is a result.
 
 ## Baseline
 

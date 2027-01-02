@@ -2,26 +2,30 @@
  * Intent (the road-times step, STRATEGY.md booking engine step 6): the comparison is read only when
  * every month, variant and seed it expects was scored once. A run that played fewer seeds, or none,
  * must fail rather than pass on what it has. The unverified road trace is a diagnostic the gate does
- * not read.
+ * not read. Today's rules with the table named must never ask it (the goal: as_built never reaches
+ * the road table); their scores need not equal today's rules played in another process, which on
+ * the real images differed while asking the table nothing. The table prints that difference beside
+ * each score, whatever the gate found, as an observation: never a bound, and never naming a better
+ * variant.
  */
 import { expect, it } from 'vitest';
-import { gateFailures, readPlayed, SHOWN, type Played } from './road-gate';
+import { gateFailures, readPlayed, roadTable, SHOWN, type Played } from './road-gate';
 import type { Scores } from './score';
 
 const scores = { lateUnannounced: 2, 'driveMinutesPerJob@1': 21.4 } as unknown as Scores;
 /** The line `pnpm bench:allocation --roads` prints for one seed, as the summary reads it back. */
-const line = (variant: string, seed: number) =>
+const line = (variant: string, seed: number, played: { scores?: Scores; roadTableAsks?: number } = {}) =>
   JSON.stringify({
     scenario: 'busy-month',
     variant,
     seed,
     scoredOn: 'road table',
-    roadTableAsks: variant === 'road_times' ? 412 : 0,
+    roadTableAsks: played.roadTableAsks ?? (variant === 'road_times' ? 412 : 0),
     roadTableFailed: 0,
     vroomReads: variant === 'road_times' ? 9 : 0,
     unverifiedRoadTrace: { reads: 0, first: null },
     daysOffPlan: 0,
-    scores,
+    scores: played.scores ?? scores,
     problems: [],
   });
 const month = (seeds: number) =>
@@ -47,4 +51,42 @@ it('fails a run that expected no seeds, and a month that was never played', () =
   expect(gateFailures(read(month(1)), { scenarios: ['busy-month', 'quiet-month'], seeds: 1 })).toEqual(
     SHOWN.map((variant) => `quiet-month ${variant} seed 1 was not played`),
   );
+});
+
+it("reads a month where today's rules with the table named scored unlike today's rules, and fails one where they asked it", () => {
+  // A tenth of a drive minute apart, as busy month seed 1 was on the real images.
+  const off = { lateUnannounced: 2, 'driveMinutesPerJob@1': 21.3 } as unknown as Scores;
+  const others = month(1).filter((l) => l !== line('as_built_roads', 1));
+  expect(
+    gateFailures(read([...others, line('as_built_roads', 1, { scores: off })]), {
+      scenarios: ['busy-month'],
+      seeds: 1,
+    }),
+  ).toEqual([]);
+  expect(
+    gateFailures(read([...others, line('as_built_roads', 1, { roadTableAsks: 3 })]), {
+      scenarios: ['busy-month'],
+      seeds: 1,
+    }),
+  ).toEqual(['busy-month as_built_roads seed 1 asked the table 3 times']);
+});
+
+it("prints each variant's score and the difference the two runs of today's rules showed, naming no better variant, even when a seed is missing", () => {
+  // The busy month's late-unannounced totals of the first real-image run, on one seed each.
+  const late = (lateUnannounced: number) =>
+    ({ lateUnannounced, 'driveMinutesPerJob@1': 15.2 }) as unknown as Scores;
+  const lines = [
+    line('as_built', 1, { scores: late(103) }),
+    line('as_built_roads', 1, { scores: late(98) }),
+    line('full_days', 1, { scores: late(116) }),
+    line('road_times', 1, { scores: late(114) }),
+  ];
+  const table = roadTable(read(lines), 'busy-month', 2);
+  expect(table.lines).toContain('| lateUnannounced (total) | 103 | 98 | 116 | 114 | -5 |');
+  expect(table.lines).toContain('| driveMinutesPerJob@1 (mean) | 15.2 | 15.2 | 15.2 | 15.2 | 0 |');
+  expect(table.lines).toContain(
+    '| Score | as_built | as_built_roads | full_days | road_times | as_built_roads minus as_built, observed |',
+  );
+  expect(table.cards.map((card) => card.variant)).toEqual([...SHOWN]);
+  expect(gateFailures(read(lines), { scenarios: ['busy-month'], seeds: 2 })).toHaveLength(4);
 });

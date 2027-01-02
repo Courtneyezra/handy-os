@@ -1,17 +1,20 @@
 /**
  * `tsx tools/allocation-bench/road-summary.ts <out.json> --scenarios busy-month,quiet-month --seeds 10 <bench.log>...`
  * reads the lines `pnpm bench:allocation --roads` printed, one log per variant and part played in a
- * process of its own, and writes the scorecards to `out.json` and a table of the road-times gate
- * (README.md, "Engine step gates") to stdout and to the run's summary on GitHub.
+ * process of its own, and writes the scorecards to `out.json` and each month's table of the
+ * road-times gate (README.md, "Engine step gates"; `roadTable` in road-gate.ts) to stdout and to the
+ * run's summary on GitHub, whatever the gate found.
  *
  * It fails unless every month named was played on seeds 1 to `--seeds` by every variant compared,
  * once each, and the lines meet the rest of `gateFailures` (road-gate.ts). Each variant is played in
  * its own process because a seed's scores can still depend on the seeds played before it in the same
- * process; two processes that play the same seeds in the same order meet the same months.
+ * process. Even so, two processes that play the same seeds in the same order can meet different
+ * months where the routing sidecar missed its deadline in one and not the other: the difference
+ * as_built_roads showed from as_built is printed beside each score to be read, gating nothing.
  */
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
-import { gateFailures, readPlayed, SHOWN, type Played } from './road-gate';
-import { scorecard, type Scorecard } from './scorecard';
+import { gateFailures, readPlayed, roadTable, type Played } from './road-gate';
+import type { Scorecard } from './scorecard';
 
 const args = process.argv.slice(2);
 const valueOf = (name: string) => {
@@ -30,66 +33,19 @@ if (!out || logs.length === 0) {
 
 const played: Played[] = logs.flatMap((log) => readPlayed(readFileSync(log, 'utf8')));
 
-/** The step's own scores, then the counts no step may worsen, then the one it must not raise; lower is better in each. */
-const GATE: ReadonlyArray<{ key: string; read: 'mean' | 'total' }> = [
-  { key: 'lateUnannounced', read: 'total' },
-  { key: 'paidPromisesBroken', read: 'total' },
-  { key: 'driveMinutesPerJob@1', read: 'mean' },
-  { key: 'driveMinutesPerJob@1.3', read: 'mean' },
-  { key: 'driveMinutesPerJob@1.6', read: 'mean' },
-  { key: 'lateArrivals@1', read: 'total' },
-  { key: 'lateArrivals@1.3', read: 'total' },
-  { key: 'lateArrivals@1.6', read: 'total' },
-  { key: 'silentMoves', read: 'total' },
-  { key: 'duplicateCharges', read: 'total' },
-  { key: 'doubleHolds', read: 'total' },
-  { key: 'promiseMismatches', read: 'total' },
-  { key: 'unsafeGapFills', read: 'total' },
-  { key: 'sameDayTurnedAway', read: 'total' },
-];
-
 const failures = gateFailures(played, { scenarios, seeds });
 const cards: Scorecard[] = [];
 const lines: string[] = [];
-for (const scenario of failures.length ? [] : scenarios) {
-  const of = (variant: string) =>
-    played.filter((p) => p.scenario === scenario && p.variant === variant).sort((a, b) => a.seed - b.seed);
-  const card = Object.fromEntries(
-    SHOWN.map((variant) => [
-      variant,
-      scorecard(
-        scenario,
-        variant,
-        of(variant).map(({ seed, scores }) => ({ seed, scores })),
-      ),
-    ]),
-  );
-  cards.push(...Object.values(card));
-  const value = (variant: string, key: string, read: 'mean' | 'total') => card[variant]?.[read][key] ?? null;
-  lines.push(
-    `### ${scenario}: seeds 1 to ${seeds}, every variant driven on the road table`,
-    '',
-    `Road-table requests: ${SHOWN.map((v) => `${v} ${of(v).reduce((sum, p) => sum + p.roadTableAsks, 0)}`).join(', ')}.`,
-    '',
-    `| Score | ${SHOWN.join(' | ')} | road_times against full_days |`,
-    `| --- | ${SHOWN.map(() => '---:').join(' | ')} | --- |`,
-    ...GATE.map(({ key, read }) => {
-      const cells = SHOWN.map((variant) => String(value(variant, key, read) ?? '–'));
-      const step = value('road_times', key, read);
-      const packer = value('full_days', key, read);
-      const against =
-        step === null || packer === null ? '–' : step < packer ? 'better' : step > packer ? 'worse' : 'same';
-      return `| ${key} (${read}) | ${cells.join(' | ')} | ${against} |`;
-    }),
-    '',
-  );
+for (const scenario of scenarios) {
+  const table = roadTable(played, scenario, seeds);
+  cards.push(...table.cards);
+  lines.push(...table.lines);
 }
 
 if (failures.length) lines.push('### Failed', '', ...failures.map((failure) => `- ${failure}`), '');
 else
   lines.push(
-    'Every month was played on every seed by every variant once; as_built_roads scored exactly as as_built ' +
-      'and never asked the road table.',
+    'Every month was played on every seed by every variant once, and as_built_roads never asked the road table.',
     '',
   );
 const text = lines.join('\n');
