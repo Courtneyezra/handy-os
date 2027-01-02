@@ -4013,6 +4013,75 @@ describe('three ways to book', () => {
     expect(way(/Priority/)).toHaveAttribute('aria-checked', 'true');
   });
 
+  // Intent: HAO-2213 — the API judges a selection on the work as it would be sold, so the bare quote's own tiers do
+  // not veto a Let us pick that the selected read offers.
+  it('offers Let us pick that the read for a chosen extra passes, though the bare quote has none', async () => {
+    const bare = advised({ recommend: 'priority' });
+    const view = {
+      ...bare,
+      quote: { ...bare.quote!, dateTiers: bare.quote!.dateTiers.filter((t) => t.tier !== 'relax') },
+    };
+    const api = fakeApi(view);
+    const base = picksView().instant!;
+    const none = picksView({
+      instant: {
+        ...base,
+        priority: { totalPence: 23_700, depositPence: 7_000, premiumPence: 4_700, through: '2026-10-08' },
+      },
+    });
+    const client = withPicks(api.client, none);
+    const reads: Array<readonly string[] | undefined> = [];
+    client.picks = async (_declined = [], chosen) => {
+      reads.push(chosen?.options);
+      return chosen?.options?.length
+        ? picksView({
+            instant: {
+              ...none.instant!,
+              flexible: { totalPence: 19_000, depositPence: 6_000, through: '2026-10-21', days: [] },
+            },
+          })
+        : none;
+    };
+    const { user } = show(view, { api: { ...api, client } });
+    await ready();
+    expect(within(waysGroup()).queryByRole('radio', { name: /Let us pick/ })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Add Photo report' }));
+    await waitFor(() => expect(reads.at(-1)).toEqual(['photo_report']));
+    expect(await within(waysGroup()).findByRole('radio', { name: /Let us pick/ })).toBeInTheDocument();
+  });
+
+  // Intent: HAO-2213 — a gift waiting below the offer's floor is not asked of the read, which would refuse it and take
+  // the jobs' Priority offer away with it.
+  it('keeps Priority on a page whose gift is waiting below the offer’s floor', async () => {
+    const gifted = expressView({}, { ways: 'three_ways' });
+    const view = expressView(
+      {
+        wayAdvice: { recommend: 'priority' },
+        welcomeGift: { ...gifted.welcomeGift!, minQuotePence: 900_000 },
+      },
+      { ways: 'three_ways' },
+    );
+    const api = fakeApi(view);
+    const base = picksView().instant!;
+    const client = withPicks(
+      api.client,
+      picksView({
+        instant: {
+          ...base,
+          priority: { totalPence: 23_700, depositPence: 7_000, premiumPence: 4_700, through: '2026-10-08' },
+        },
+      }),
+    );
+    const read = client.picks!;
+    client.picks = async (declined = [], chosen) => {
+      if (chosen?.gift) throw new QuoteFailure(409, 'gift_unavailable');
+      return read(declined);
+    };
+    show(view, { api: { ...api, client }, storedGift: view.welcomeGift!.options[0]!.id });
+    await ready();
+    expect(await within(waysGroup()).findByRole('radio', { name: /Priority/ })).toBeInTheDocument();
+  });
+
   it('shows no Priority box where the job is withheld, and names the soonest day', async () => {
     const view = advised({ recommend: 'priority', priorityWithheld: true, soonestDay: '2026-10-09' });
     show({

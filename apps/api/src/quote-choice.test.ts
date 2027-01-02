@@ -43,6 +43,7 @@ import {
   draftAgentQuote,
   loadQuoteForJob,
   flexibleSaleAllowed,
+  letUsPickDecision,
   keptLinesPriced,
   letUsPickCost,
   serviceOptionVatRateBps,
@@ -1422,6 +1423,40 @@ describe("Pick a Day's route bands", () => {
       }
       expect(offered).toEqual(shown);
       expect(offered, 'the gift and option move where the offer is withdrawn').not.toEqual(bare);
+    });
+
+    // Intent: the captain's "with the charge off, exactly main's result": the server's one decision, asked with a gift and
+    // options chosen, is main's gate on the bare lines and carries no cost, at every floor.
+    it('decides as main does with the charge off, whatever gift and options are chosen', async () => {
+      const gift = { minutes: 60, listPricePence: 3_000, vatPence: 500, handymanPayBps: 10_000 };
+      const { version, keys } = await job();
+      const mainsGate = (scope: Parameters<Parameters<typeof withBusiness>[2]>[0]) =>
+        chargeQuoteChoice(scope, version, { accepted: keys, tier: 'relax' }).then(
+          async ({ lines, discountPence }) => {
+            if (!discountPence) return false;
+            try {
+              for (const paymentOption of ['deposit_then_balance', 'pay_in_full'] as const)
+                await customerContribution(scope, version, keys, lines, { paymentOption });
+              return true;
+            } catch (error) {
+              if (error instanceof QuoteEconomicsError) return false;
+              throw error;
+            }
+          },
+        );
+      const decided: unknown[] = [];
+      const main: boolean[] = [];
+      for (const floor of [2_500, 7_500, 15_000]) {
+        await setCharge(false, floor);
+        await withBusiness(t.db, business, async (scope) => {
+          const charged = await chargeQuoteChoice(scope, version, { accepted: keys, tier: 'relax' });
+          const added = await chargeOptions(scope, version, keys, charged.lines, ['alarm_check']);
+          decided.push(await letUsPickDecision(scope, version, keys, { gift, options: added.priced }));
+          main.push(await mainsGate(scope));
+        });
+      }
+      expect(decided).toEqual(main.map((offered) => ({ offered })));
+      expect(main).toContain(true);
     });
 
     it('costs a chosen option once, whether or not the extra lines are passed again', async () => {

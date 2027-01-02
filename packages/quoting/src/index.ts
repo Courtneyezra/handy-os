@@ -486,7 +486,12 @@ export {
   TierUnavailableError,
   type ChargedChoice,
 } from './choice-charge';
-export { flexibleSaleAllowed } from './flexible-sale';
+export {
+  flexibleSaleAllowed,
+  letUsPickDecision,
+  type LetUsPickChoice,
+  type LetUsPickDecision,
+} from './flexible-sale';
 export { cueKeysOfVersion } from './cue-lines';
 export { daytimeOnly, priorityPlaces, priorityReachEnds, tierDays, type TierDaysRule } from './date-tiers';
 export {

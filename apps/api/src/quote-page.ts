@@ -325,6 +325,7 @@ import {
   recordedServiceOptions,
   namesAnotherGuaranteePeriod,
   refuseUnderFloorLoneDate,
+  readLoneVisitSettings,
 } from '@handy-os/quoting';
 import {
   landlordOwnJobOf,
@@ -2939,15 +2940,11 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     }
     // The work as it would be sold: one charge, with the gift and options chosen, that the gate, the price shown and
     // checkout all read.
-    const gift = await giftFor(
-      scope,
-      selection.standing,
-      chosen.version,
-      selection.giftId,
-      chosen.accepted,
-      null,
-      now,
-    );
+    // With the charge off the gift costs Handy nothing to offer: main never read it here, and a gift the page has
+    // paused cannot refuse the read and take the jobs' other offers with it.
+    const gift = (await readLoneVisitSettings(scope)).charge
+      ? await giftFor(scope, selection.standing, chosen.version, selection.giftId, chosen.accepted, null, now)
+      : null;
     const sold = await chargeChoice(
       scope,
       choices,

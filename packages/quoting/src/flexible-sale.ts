@@ -12,7 +12,7 @@ import { chargeQuoteChoice, TierUnavailableError } from './choice-charge';
 import { CommercialScopeError } from './commercial-policy';
 import { steppedCharge } from './choice-charge';
 import { customerContribution, QuoteEconomicsError, type EconomicsGift } from './economics';
-import { letUsPickCost } from './lone-visit';
+import { letUsPickCost, type LetUsPickCost } from './lone-visit';
 import type { QuoteVersionView } from './quotes';
 import {
   optionEconomicsLines,
@@ -21,15 +21,28 @@ import {
   type PricedServiceOption,
 } from './service-options';
 
-export async function flexibleSaleAllowed(
+/** The gift and service options the customer has chosen: the top-up is costed on the work as it would be sold. */
+export type LetUsPickChoice = { gift?: EconomicsGift | null; options?: readonly PricedServiceOption[] };
+
+/**
+ * The server's one decision on a Let us pick: whether it is offered on the lines kept with the gift and
+ * options chosen, and the cost it is sold at. The page, `/picks`, the desk and the checkout read this; none
+ * decides on its own. With the charge off it is main's decision, with no cost.
+ */
+export interface LetUsPickDecision {
+  offered: boolean;
+  /** Handy's cost of the sale (its top-up and the work lines): undefined while the charge is off. */
+  cost?: LetUsPickCost;
+}
+
+export async function letUsPickDecision(
   scope: BusinessScope,
   version: QuoteVersionView,
   accepted: readonly string[],
-  /** The gift and service options the customer has chosen: the top-up is costed on the work as it would be sold. */
-  chosen: { gift?: EconomicsGift | null; options?: readonly PricedServiceOption[] } = {},
-): Promise<boolean> {
+  chosen: LetUsPickChoice = {},
+): Promise<LetUsPickDecision> {
   // A tenant's repair is booked on a day the tenant gave: there is no day for Handy to choose.
-  if (await isTenantsRepair(scope, version.jobId)) return false;
+  if (await isTenantsRepair(scope, version.jobId)) return { offered: false };
   try {
     const { lines, discountPence, letUsPick, routeBandPence, workCount } = await chargeQuoteChoice(
       scope,
@@ -40,7 +53,7 @@ export async function flexibleSaleAllowed(
         gift: chosen.gift,
       },
     );
-    if (!discountPence) return false;
+    if (!discountPence) return { offered: false };
     // With the charge on, the price is the one a sale is made at, the £50 step as on main, judged on its own band.
     // The options chosen are sold with the work, and the £50 step (main's) rounds them together, as `stepWhole` does.
     const vatRateBps = serviceOptionVatRateBps(
@@ -74,7 +87,7 @@ export async function flexibleSaleAllowed(
         letUsPick: costed,
         ...(costed ? { routeBandPence, gift: chosen.gift } : {}),
       });
-    return true;
+    return { offered: true, ...(costed ? { cost: costed } : {}) };
   } catch (error) {
     if (
       error instanceof TierUnavailableError ||
@@ -82,7 +95,17 @@ export async function flexibleSaleAllowed(
       error instanceof CommercialScopeError ||
       error instanceof CommercialEnvelopeError
     )
-      return false;
+      return { offered: false };
     throw error;
   }
+}
+
+/** Whether a Let us pick is offered (`letUsPickDecision`). */
+export async function flexibleSaleAllowed(
+  scope: BusinessScope,
+  version: QuoteVersionView,
+  accepted: readonly string[],
+  chosen: LetUsPickChoice = {},
+): Promise<boolean> {
+  return (await letUsPickDecision(scope, version, accepted, chosen)).offered;
 }

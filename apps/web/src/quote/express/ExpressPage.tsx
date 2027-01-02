@@ -244,7 +244,11 @@ export function ExpressPage({
   const declined = declinedKeys(quote, chosenDeclines);
   // The offers are priced again for the jobs she keeps, with the gift and options she has chosen, as booking that
   // choice would charge them.
-  const pickedGift = offer ? gift : null;
+  // A gift waiting below the offer's floor is not booked (`useExpressChoice`), so it is not asked of the API either:
+  // the read would refuse it and leave the jobs kept without their other offers.
+  const keptPence = visitLines(quote.lines, declined).reduce((sum, line) => sum + line.pricePence, 0);
+  const giftWaits = Boolean(offer && keptPence < offer.minQuotePence);
+  const pickedGift = offer && !giftWaits ? gift : null;
   const selected = declined.length > 0 || Boolean(pickedGift) || picked.length > 0;
   const kept = useQuery({
     queryKey: ['picks-kept', declined.join(','), pickedGift ?? '', picked.join(',')],
@@ -273,7 +277,8 @@ export function ExpressPage({
     null;
   // Let us pick on Handy's price, the same way: only as the API offers it for the jobs she keeps.
   const flexibleOffer =
-    (tierNamed(quote.dateTiers, 'relax') &&
+    // The API judged a selection on the work as it would be sold: the bare quote's tiers do not veto it.
+    ((selected || tierNamed(quote.dateTiers, 'relax')) &&
       (selected ? kept.data?.instant?.flexible : picks?.instant?.flexible)) ||
     null;
   // Today on Handy's price, the same way, and priced as Priority: only with the Priority tier the

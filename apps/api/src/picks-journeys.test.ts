@@ -3457,6 +3457,91 @@ describe('a paid instant job keeps its day', () => {
       expect((await job.app.request(`${API}${job.quotePath('picks')}`)).status).toBe(200);
     }, 300_000);
 
+    // Intent: off-path parity (HAO-2213): with the charge off, a gift the page has paused (the jobs kept come to less
+    // than the offer asks) cannot refuse the picks read and take the job's Priority and Let us pick offers with it.
+    it('keeps the job’s offers on a picks read that names a paused gift, with the charge off', async () => {
+      const offerWith = (minQuotePence: number) =>
+        scoped((scope) =>
+          setOffers(
+            scope,
+            {
+              offers: [
+                {
+                  key: 'christmas-2026',
+                  name: 'Christmas offer',
+                  pageWords: 'Book a job over £100 and get one small job on us.',
+                  whatsappWords: 'Hi Handy, I’d like the Christmas offer',
+                  start: new Date(Date.now() - DAY).toISOString(),
+                  end: new Date(Date.now() + 30 * DAY).toISOString(),
+                  snow: true,
+                  gift: {
+                    minQuotePence,
+                    firstTimeOnly: false,
+                    excludeQuotedCategories: false,
+                    maxMinutes: 45,
+                    handymanPayBps: 10_000,
+                  },
+                },
+              ],
+            },
+            BY,
+          ),
+        );
+      const job = await herJob({
+        drafted: true,
+        beforeSheOpens: async ({ jobId }) => {
+          const profiles = await t.admin<{
+            party_id: string;
+            skills: string[];
+            accreditations: string[];
+            radius_miles: number;
+            base_latitude: number | null;
+            base_longitude: number | null;
+          }>(
+            `select party_id, skills, accreditations, radius_miles, base_latitude, base_longitude from contractor_profiles where business_id = $1`,
+            [business.businessId],
+          );
+          await scoped(async (scope) => {
+            for (const profile of profiles)
+              await setContractorProfile(
+                scope,
+                {
+                  partyId: profile.party_id,
+                  skills: [...profile.skills, 'silicone_sealant'],
+                  accreditations: profile.accreditations,
+                  radiusMiles: profile.radius_miles,
+                  base:
+                    profile.base_latitude === null || profile.base_longitude === null
+                      ? null
+                      : { latitude: profile.base_latitude, longitude: profile.base_longitude },
+                  by: BY,
+                },
+                new Date(Date.now() + 60_000),
+              );
+          });
+          await offerWith(10_000);
+          await scoped((scope) =>
+            tagJobWithOffer(scope, {
+              jobId,
+              offerKey: 'christmas-2026',
+              source: 'form',
+              by: BY,
+              at: new Date(),
+              whileLive: false,
+            }),
+          );
+        },
+      });
+      const gift = QuotePageView.parse(await (await job.app.request(`${API}${job.quotePath('view')}`)).json())
+        .welcomeGift!.options[0]!.id;
+      const bare = (await picksPage(job)).instant!;
+      expect(bare.flexible).not.toBeNull();
+      await offerWith(900_000);
+      const read = await job.app.request(`${API}${job.quotePath('picks')}?gift=${gift}`);
+      expect(read.status).toBe(200);
+      expect(QuotePicksView.parse(await read.json()).instant).toEqual(bare);
+    }, 300_000);
+
     // Intent: HAO-1908 Part 4 cases 1 and 2 on the default one-hour general-fixing job (no part, the business's tariff,
     // nobody holds it): the charge on takes Let us pick from the page, /picks and the desk's gate and leaves Pick a Day
     // and Priority; the charge off offers it as on main.
