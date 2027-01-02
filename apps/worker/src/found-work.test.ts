@@ -312,7 +312,7 @@ describe('pricing extra work found on site', () => {
 
   // HAO-1908 part lets-pick-top-up: a handyman topped up to a floor is shown the pay the write will make.
   it('shows no change in his pay for extra work a floor he holds already covers', async () => {
-    const found = await find('2027-06-07');
+    const found = await find('2027-07-12');
     const client = new FakeModelClient({ specialist: () => ANSWER });
     await priceFoundWorkJob(t.db, business, { extraWorkId: found.extraWorkId, round: 0 }, NOW, {
       quoteAgent: { client, vroom: null, now: () => NOW },
