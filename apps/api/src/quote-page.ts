@@ -2188,13 +2188,15 @@ async function startCheckout(
     if (olderPageRequest) {
       await recordEarlyStartRequest(scope, { jobId: standing.jobId, how: 'older_page', by }, now);
     }
-    await recordCheckoutEconomics(scope, {
-      versionId: version.id,
-      jobId: standing.jobId,
-      checkoutId: inProgress.id,
-      basis: checkedEconomics.basis,
-      by,
-    });
+    // A Let us pick's retry keeps the receipt its sale wrote: it ignores the top-up, so its basis is not the sale's.
+    if (choice.charged.topUpPence === undefined)
+      await recordCheckoutEconomics(scope, {
+        versionId: version.id,
+        jobId: standing.jobId,
+        checkoutId: inProgress.id,
+        basis: checkedEconomics.basis,
+        by,
+      });
     return { standing, checkout: inProgress, holdExpiresAt: inProgress.expiresAt, by };
   }
 

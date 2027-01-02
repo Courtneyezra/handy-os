@@ -250,7 +250,8 @@ export async function steppedCharge(
   const exact = { lines: [...lines], stepPence: 0 };
   const dropPence = priceStepDropPence(sumPence(lines.map((line) => line.grossPence)));
   if (dropPence === 0) return exact;
-  const saved = choice.commitment?.lines;
+  // Only a Let us pick with the charge on keeps its saved step; every other retry is judged as it always was.
+  const saved = choice.topUpPence === undefined ? undefined : choice.commitment?.lines;
   const sameAsSaved = (candidate: readonly PricedLine[]) =>
     saved !== undefined &&
     saved.length === candidate.length &&

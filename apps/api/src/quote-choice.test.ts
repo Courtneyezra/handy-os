@@ -1252,6 +1252,33 @@ describe("Pick a Day's route bands", () => {
       expect((await offered(fixture.token)).price).toMatchObject({ dateTiers: expect.any(Array) });
     });
 
+    // Intent: the captain's call on HAO-2181: the offer is costed on the choice's own band, never a route payment an
+    // earlier Pick a Day booking left on the version.
+    it('does not count a prior route payment in the Let us pick offer', async () => {
+      await setCharge(true, 2_500);
+      const fixture = await oneHourJob();
+      expect(await sale(fixture)).toBe(true);
+      await withBusiness(t.db, business, async (scope) => {
+        const version = (await loadQuoteVersion(scope, fixture.versionId))!;
+        const line = version.lines[0]!;
+        await setTestQuotePricing(
+          scope,
+          version.id,
+          {
+            ...(version.pricing as Record<string, unknown>),
+            dateRouteChosen: { day: '2026-10-09', band: 'new_day', bandPence: 6_000, vatPence: 1_000 },
+          },
+          {
+            id: line.id,
+            labourPence: line.labourPence,
+            materialsPence: line.materialsPence,
+            adjustmentPence: line.adjustmentPence,
+          },
+        );
+      });
+      expect(await sale(fixture)).toBe(true);
+    });
+
     it('keeps Let us pick offered, with no top-up, on a job that already pays £75', async () => {
       await setCharge(true);
       const fixture = await oneHourJob(false, 480);
@@ -1600,45 +1627,39 @@ describe("Pick a Day's route bands", () => {
       expect(QuoteCheckoutStarted.parse(await again.json()).payUrl).toBe(started.payUrl);
     });
 
-    // Intent: the captain's call on HAO-2181: a retry of an unchanged payment compares the charge it saved before any
-    // £50-step re-evaluation, so costs that move after the payment opened never turn it into a different price.
-    it('retries a payment that took no step as the same payment once today’s costs would take the step', async () => {
-      await withBusiness(t.db, business, (scope) =>
-        setLoneVisitSetting(scope, 'routing.lone_visit_charge', false, TEST),
-      );
+    // Intent: the captain's call on HAO-2181: only a Let us pick with the charge on keeps the step its payment saved;
+    // any other retry (a Pick a Day, or the charge off) is judged as on main, stepping again under today's costs.
+    it('keeps a saved step only for a Let us pick with the charge on', async () => {
       const { fixture, worked } = await offered();
       const version = (await withBusiness(t.db, business, (scope) =>
         loadQuoteVersion(scope, fixture.versionId),
       ))!;
       const keys = version.lines.map((line) => line.lineKey);
-      const stepTaken = () =>
+      const retry = (topUpPence: number | undefined) =>
         withBusiness(t.db, business, async (scope) => {
           const charged = await chargeQuoteChoice(scope, version, {
             accepted: keys,
             tier: 'pick_a_day',
             day: worked.day,
           });
-          const { stepPence } = await steppedCharge(scope, version, keys, charged.lines, charged.workCount, {
+          const saved = {
+            quoteVersionId: version.id,
+            paymentOption: 'deposit_then_balance' as const,
+            welcomeGift: null,
+            lines: charged.lines,
+          };
+          const out = await steppedCharge(scope, version, keys, charged.lines, charged.workCount, {
             routeBandPence: charged.routeBandPence,
+            commitment: saved,
+            topUpPence,
           });
-          return stepPence > 0;
+          return { saved: saved.lines, ...out };
         });
-      let hi = -1;
-      for (const fee of [0, 100, 200, 400, 800, 1_600, 3_200, 6_400, 12_800]) {
-        await costs(fee);
-        if (!(await stepTaken())) {
-          hi = fee;
-          break;
-        }
-      }
-      expect(hi, 'a fee at which the £50 step is refused').toBeGreaterThan(0);
-      await costs(0);
-      expect(await stepTaken(), 'the step is taken at the default costs').toBe(true);
-      await costs(hi);
-      const started = QuoteCheckoutStarted.parse(await (await checkoutOf(fixture.token, worked)).json());
-      await costs(0);
-      const again = await checkoutOf(fixture.token, worked);
-      expect(QuoteCheckoutStarted.parse(await again.json()).payUrl).toBe(started.payUrl);
+      const on = await retry(0);
+      expect(on.stepPence, 'the saved unstepped lines are kept').toBe(0);
+      expect(on.lines).toEqual(on.saved);
+      const off = await retry(undefined);
+      expect(off.stepPence, 'main steps again').toBeGreaterThan(0);
     });
 
     // Intent: HAO-2056 Part 2 cut: the one shared decision tests both payment options, so a lifted date that only

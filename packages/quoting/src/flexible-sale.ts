@@ -31,7 +31,12 @@ export async function flexibleSaleAllowed(
         ? { lines }
         : await steppedCharge(scope, version, accepted, lines, workCount, { routeBandPence, topUpPence });
     for (const paymentOption of ['deposit_then_balance', 'pay_in_full'] as const)
-      await customerContribution(scope, version, accepted, sold.lines, { paymentOption, topUpPence });
+      await customerContribution(scope, version, accepted, sold.lines, {
+        paymentOption,
+        topUpPence,
+        // The choice's own band (none on a Let us pick), never a route payment a past booking left on the version.
+        ...(topUpPence === undefined ? {} : { routeBandPence }),
+      });
     return true;
   } catch (error) {
     if (
