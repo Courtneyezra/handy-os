@@ -23,6 +23,7 @@ import { CASE_ROUTER_SYSTEM, COMMUNICATION_SYSTEM, type LeadDeskDeps } from '@ha
 import { FakeModelClient, routerReading } from '@handy-os/agents/testing';
 import { receiveForm, receiveMessage } from '@handy-os/comms';
 import { createFakeProviders } from '@handy-os/comms/testing';
+import { REMINDER_OPT_OUT_LINE } from '@handy-os/contracts';
 import { withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -145,8 +146,12 @@ function bench(
     }),
   });
   const work = async () => (await workDeskQueue(t.db, business, deskDeps)).turns.map((turn) => turn.outcome);
+  // The offer to refuse quote reminders under the first reply to each number (rulebook A14) is
+  // reminder-offer.test.ts's to prove; what the customer heard here leaves it out.
   const sentTo = (phone: string) =>
-    providers.messaging.sent.filter((m) => m.to === phone || m.to === `whatsapp:${phone}`);
+    providers.messaging.sent.filter(
+      (m) => (m.to === phone || m.to === `whatsapp:${phone}`) && m.body !== REMINDER_OPT_OUT_LINE,
+    );
   return { worker, work, sentTo };
 }
 

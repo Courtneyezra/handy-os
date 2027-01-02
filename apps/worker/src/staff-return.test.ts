@@ -26,7 +26,7 @@ import {
 import { newJob } from '@handy-os/money/testing';
 import { deliveryReported, receiveMessage, sendDeskMessage, sendProposedReply } from '@handy-os/comms';
 import { createFakeProviders } from '@handy-os/comms/testing';
-import { autonomySettingKey, partyActor, systemActor } from '@handy-os/contracts';
+import { autonomySettingKey, partyActor, REMINDER_OPT_OUT_LINE, systemActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness, writeSetting } from '@handy-os/db';
 import { and, eq, sql } from 'drizzle-orm';
 import {
@@ -158,8 +158,12 @@ async function chat(phone: string) {
     later(8_000);
     await workDeskQueue(t.db, business, deskDeps);
   };
+  // The offer to refuse quote reminders under the first reply to each number (rulebook A14) is
+  // reminder-offer.test.ts's to prove; what the customer heard here leaves it out.
   const toCustomer = () =>
-    providers.messaging.sent.filter((m) => m.to === `whatsapp:${phone}` || m.to === phone).map((m) => m.body);
+    providers.messaging.sent
+      .filter((m) => (m.to === `whatsapp:${phone}` || m.to === phone) && m.body !== REMINDER_OPT_OUT_LINE)
+      .map((m) => m.body);
   /** The message arrives and the desk has not read it yet. */
   const arrives = async (body: string) => {
     const message = await receiveMessage(

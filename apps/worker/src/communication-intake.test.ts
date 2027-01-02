@@ -30,6 +30,7 @@ import {
 } from '@handy-os/db/testing';
 import {
   PREFERENCE_CONFIRMATIONS,
+  REMINDER_OPT_OUT_LINE,
   STOP_RESUME_QUESTION,
   UNSURE_STOP_QUESTION,
   partyActor,
@@ -120,7 +121,10 @@ const clientFor = (kind = 'none', confidence = 1, reply = 'What work do you need
     specialist: () => scopingReading({ facts: [], answeredSubjects: [] }),
     composer: () => composerWrites(reply),
   });
-async function run(client: FakeModelClient, options: Pick<DeskWorkerDeps, 'caseRouter' | 'leadAgent'> = {}) {
+async function run(
+  client: FakeModelClient,
+  options: Pick<DeskWorkerDeps, 'caseRouter' | 'leadAgent' | 'reminderOffer'> = {},
+) {
   clock += 10_000;
   const result = await workDeskQueue(db.db, business, {
     providers,
@@ -1134,9 +1138,9 @@ it('asks a customer who writes again after a stop one question, once, and sends 
   expect(await questionJobs(stop.partyId)).toHaveLength(1);
 });
 
-// HAO-1956 engineering call: no first reply offers the refusal of reminders until its words are
-// agreed, so a first email on the production desk is the desk's own words in the letter, and no more.
-it('answers a first email on the production desk with its words in the letter and nothing after them', async () => {
+// HAO-2015: the production desk's first reply to an address offers the refusal of quote reminders, in an
+// email as the letter's last paragraph before the sign-off, and nothing follows the sign-off.
+it('answers a first email on the production desk with its words and the offer in the letter, and nothing after them', async () => {
   const words = 'Thanks for getting in touch. Is the drip from the spout or from the base of the tap?';
   const client = new FakeModelClient({
     router: ({ system }) =>
@@ -1159,7 +1163,7 @@ it('answers a first email on the production desk with its words in the letter an
   await inbound('email', 'Hello, can you fix a leaking kitchen tap?', undefined, 'Leaking tap');
   await run(client, PRODUCTION_DESK_FLAGS);
   expect(providers.email.sent.slice(before).map((email) => email.text)).toEqual([
-    `Hi there,\n\n${words}\n\n${EMAIL_SIGN_OFF}`,
+    `Hi there,\n\n${words}\n\n${REMINDER_OPT_OUT_LINE}\n\n${EMAIL_SIGN_OFF}`,
   ]);
 });
 

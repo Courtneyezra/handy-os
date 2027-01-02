@@ -85,13 +85,15 @@ import { deskInputGuard, type DeskClaimGuard } from './desk-currentness';
 
 /**
  * The desk as production runs it: the case router before the desk, and the lead agent answering each
- * turn, SMS and email included on their own channel (the founder's decision of 18 Nov 2026). The production worker and every runner
+ * turn, SMS and email included on their own channel (the founder's decision of 18 Nov 2026), with the
+ * offer to refuse quote reminders on the first reply to each address (HAO-2015). The production worker and every runner
  * that claims to exercise the production path spread this one value, so they cannot drift apart.
  */
 export const PRODUCTION_DESK_FLAGS = {
   caseRouter: true,
   leadAgent: true,
-} as const satisfies Pick<DeskWorkerDeps, 'caseRouter' | 'leadAgent'>;
+  reminderOffer: true,
+} as const satisfies Pick<DeskWorkerDeps, 'caseRouter' | 'leadAgent' | 'reminderOffer'>;
 
 export interface DeskWorkerDeps {
   /** The business's providers: what the gate sends through. */
@@ -130,8 +132,7 @@ export interface DeskWorkerDeps {
   caseRouter?: boolean;
   /**
    * The gate puts the offer to refuse quote reminders on the desk's replies and the router's greeting,
-   * once to each address (HAO-2015). The production worker switches it on; it stays out of
-   * `PRODUCTION_DESK_FLAGS` so the tests that spread those flags keep the bubbles they count.
+   * once to each address (HAO-2015). The production worker switches it on.
    */
   reminderOffer?: boolean;
   /**
