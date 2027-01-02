@@ -1,3 +1,4 @@
+/// <reference lib="dom" />
 // @vitest-environment jsdom
 // @vitest-environment-options {"url": "https://invented.example.com/quote/TOKEN-abc123?utm_source=mail&gclid=g1#frag"}
 /**

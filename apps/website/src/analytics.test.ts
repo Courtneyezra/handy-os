@@ -1,3 +1,4 @@
+/// <reference lib="dom" />
 // @vitest-environment jsdom
 // @vitest-environment-options {"url": "https://invented.example.com/privacy"}
 /**

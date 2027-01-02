@@ -1,3 +1,4 @@
+/// <reference lib="dom" />
 /**
  * HAO-2160 engineering call: the website counts page views into PostHog Cloud EU and nothing else leaves,
  * and a visitor who opts out (or whose browser asks not to be counted) sends nothing afterwards.

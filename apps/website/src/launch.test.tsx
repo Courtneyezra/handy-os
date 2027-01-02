@@ -1,3 +1,4 @@
+/// <reference lib="dom" />
 /**
  * HAO-1707, launch of the New Year offer: the built home and Nottingham pages, loaded on 10 January, show
  * the offer whether they were built before it opened (26 December) or while it was on, carry its key to

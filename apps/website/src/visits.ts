@@ -1,3 +1,4 @@
+/// <reference lib="dom" />
 /**
  * What the website's counting script sends: one page view, as one request to PostHog Cloud EU's capture
  * address, and nothing else. There is no PostHog library, no queue and no retry, so a request that fails
