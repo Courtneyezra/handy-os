@@ -416,15 +416,18 @@ export async function reminderOptOutOffered(
  * address, and the customer then wrote after that delivery receipt (never after the reservation), on the channel
  * the delivery went by and from the address it was reserved to, so after a fallback to email the reserved phone
  * never qualifies. A reply to any other send, a call, a message nobody asked for, and a customer already on
- * record all prove nothing.
+ * record all prove nothing. The proof is of the reminder's own channel and of the address at its current
+ * revision (`addressRevision`): `replaceIdentifier` keeps the record when a number changes, so every link
+ * must come after the last change, and a form, acknowledgement or reply of the old value proves nothing
+ * for the new one (HAO-2015).
  */
 export async function reminderOfferedOnForm(
   scope: BusinessScope,
   partyId: string,
-  to: { identifierId: string | null },
+  to: ReminderRecipient,
   jobId: string,
 ): Promise<boolean> {
-  if (!to.identifierId) return false;
+  const revision = await addressRevision(scope, to.identifierId);
   const rows = (await scope.tx.execute(sql`
     select e.id
       from events e
@@ -435,6 +438,7 @@ export async function reminderOfferedOnForm(
        and f.job_id = ${jobId}
        and (e.payload -> 'noReminders') = 'false'::jsonb
        and (e.payload -> 'offeredTo') @> ${JSON.stringify([to.identifierId])}::jsonb
+       and e.seq > ${revision}
        and not exists (
          select 1 from events x
           where x.business_id = e.business_id and x.subject_id = e.subject_id
@@ -451,6 +455,8 @@ export async function reminderOfferedOnForm(
             and o.party_identifier_id = ${to.identifierId}
             and (o.job_id = ${jobId} or o.job_id is null)
             and (orr.payload ->> 'answersEnquiry') = f.id::text
+            and d.payload ->> 'channel' = ${to.channel}
+            and d.seq > ${revision}
             and exists (
               select 1
                 from turns i
@@ -460,7 +466,8 @@ export async function reminderOfferedOnForm(
                  and i.party_identifier_id = o.party_identifier_id
                  and i.channel = d.payload ->> 'channel'
                  and (i.job_id = ${jobId} or i.job_id is null)
-                 and ir.seq > d.seq))
+                 and ir.seq > d.seq
+                 and ir.seq > ${revision}))
      limit 1`)) as unknown as { rows: unknown[] };
   return rows.rows.length > 0;
 }

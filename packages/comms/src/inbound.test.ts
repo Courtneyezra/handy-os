@@ -1294,7 +1294,7 @@ describe('the web form', () => {
           { providers, now },
         );
       return withBusiness(t.db, seeded.first, (scope) =>
-        reminderOfferedOnForm(scope, partyId, { identifierId: address.id }, jobId),
+        reminderOfferedOnForm(scope, partyId, { channel: 'email', identifierId: address.id }, jobId),
       );
     };
     const choiceOn = async (turnId: string) =>
@@ -1342,7 +1342,7 @@ describe('the web form', () => {
         reminderOfferedOnForm(
           scope,
           seeded.first.parties.contractor,
-          { identifierId: randomUUID() },
+          { channel: 'whatsapp', identifierId: randomUUID() },
           landlordMade,
         ),
       );

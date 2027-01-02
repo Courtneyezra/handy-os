@@ -34,6 +34,7 @@ import {
   APPROVED_TEMPLATES,
   partyActor,
   QUOTE_PAGE_BASELINE,
+  QUOTE_REMINDER_TEMPLATE,
   systemActor,
   type QuotePageInteractionDetail,
   type QuotePageInteractionName,
@@ -62,7 +63,14 @@ import { COMMUNICATION_SYSTEM, FakeModelClient, type ModelClient } from '@handy-
 import { routerReading } from '@handy-os/agents/testing';
 import { openConversation } from '@handy-os/desk/testing';
 import { PresentationDirectives } from '@handy-os/contracts';
-import { addIdentifier, recordOptOut, MARKETING_CONSENT_SETTING } from '@handy-os/identity';
+import {
+  addIdentifier,
+  addressesOfParty,
+  recordOptOut,
+  MARKETING_CONSENT_SETTING,
+  reminderOfferedOnForm,
+  replaceIdentifier,
+} from '@handy-os/identity';
 import { createFakePaymentProvider } from '@handy-os/money';
 import { assignByOperator } from '@handy-os/orchestration';
 import {
@@ -2909,5 +2917,71 @@ describe('the reminder box on the web form (HAO-1997)', () => {
       requeueQuoteFollowUps(scope, { jobId: customer.jobId, anchorTurnId: reply.turnId }, now()),
     );
     expect(await steps(customer)).toEqual(['first']);
+  });
+
+  // HAO-2015 (review of the rebuilt change): the form proves the number it made, at that value, on the
+  // channel it was proved on. A number replaced in place keeps its record, so the proof ends there.
+  const formProves = (customer: Customer, channel: 'whatsapp' | 'sms') =>
+    withBusiness(t.db, business, async (scope) => {
+      const phone = (await addressesOfParty(scope, customer.partyId)).find((a) => a.kind === 'phone_e164')!;
+      return reminderOfferedOnForm(
+        scope,
+        customer.partyId,
+        { channel, identifierId: phone.identifierId },
+        customer.jobId,
+      );
+    });
+
+  it('counts a proved form no longer once its number is replaced in place, and no day-3 template reaches the new number', async () => {
+    const customer = await withForm({ noReminders: false });
+    expect(await formProves(customer, 'whatsapp')).toBe(true);
+    const newNumber = mobile();
+    await withBusiness(t.db, business, (scope) =>
+      replaceIdentifier(scope, {
+        partyId: customer.partyId,
+        address: { kind: 'phone_e164', value: newNumber },
+        source: 'staff',
+        by: systemActor('test'),
+      }),
+    );
+    expect(await formProves(customer, 'whatsapp')).toBe(false);
+    expect(await steps(customer)).not.toContain('day_three');
+    // Asked for it directly, the gate sends the day-3 template to the new number no more than the job does.
+    await configureReminder(true);
+    const direct = await sendMessage(
+      t.db,
+      business,
+      {
+        sender: 'system.lead_followup',
+        approver: systemActor('lead_followup'),
+        toPartyId: customer.partyId,
+        channel: 'whatsapp',
+        jobId: customer.jobId,
+        body: '',
+        template: { id: QUOTE_REMINDER_TEMPLATE, variables: { '1': 'Alex', '2': `${ORIGIN}/q/reminder` } },
+        quoteReminder: { quoteVersionId: customer.versionId },
+        preparedThrough: await withBusiness(t.db, business, (scope) =>
+          customerInputSequence(scope, customer.partyId),
+        ),
+        idempotencyKey: `test:day-three:${randomUUID()}`,
+      },
+      { providers, now },
+    );
+    await configureReminder(false);
+    expect(direct).toMatchObject({ outcome: 'refused', reason: 'reminder_not_offered' });
+    expect(
+      providers.messaging.sent.filter((m) => m.to === newNumber && templateOf(m)?.id === TEMPLATE_SID),
+    ).toEqual([]);
+  });
+
+  it('still sends the day-3 template to the number the form proved while it is unchanged, and proves nothing for a text there', async () => {
+    const customer = await withForm({ noReminders: false });
+    // Our acknowledgement and their reply went by WhatsApp: the same number by text is another recipient.
+    expect([await formProves(customer, 'whatsapp'), await formProves(customer, 'sms')]).toEqual([
+      true,
+      false,
+    ]);
+    expect(await steps(customer)).toEqual(['first', 'day_three']);
+    expect(customer.heard().filter((m) => templateOf(m)?.id === TEMPLATE_SID)).toHaveLength(1);
   });
 });

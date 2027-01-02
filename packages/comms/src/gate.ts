@@ -1009,7 +1009,7 @@ async function decide(
       (await reminderOfferedOnForm(
         scope,
         message.toPartyId,
-        { identifierId: target.identifierId },
+        { channel: requested, identifierId: target.identifierId },
         message.jobId,
       ))
     )
