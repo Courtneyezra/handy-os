@@ -191,6 +191,8 @@ import {
   PicksBookRefusal,
   picksDiary,
   picksToday,
+  datesForTier,
+  teamDiaryDates,
   answerGap,
   quotePicksView,
   closeInstantCheckout,
@@ -823,6 +825,8 @@ async function quoteOnPage(
       nextWorkingDay: string | null;
       today?: boolean;
       unnamed?: boolean;
+      /** The days a team day adds, which only Pick a Day offers (`teamDiaryDates`). */
+      teamDates?: DiaryDate[];
     };
     /** The welcome gift booked with the visit: a £0 line, and its minutes on site. */
     gift?: WelcomeGiftGrant | null;
@@ -887,7 +891,7 @@ async function quoteOnPage(
           options.dates.nextWorkingDay,
           [],
           options.dates.today ?? false,
-          { unnamed: options.dates.unnamed },
+          { unnamed: options.dates.unnamed, teamDates: options.dates.teamDates ?? [] },
         )
       : [],
     headline: said(messaging?.contextualHeadline),
@@ -1710,7 +1714,17 @@ async function pageBody(
           standing.jobId,
           await quoteDiary(scope, standing.handyman.partyId, minutes, now, held?.id, evenings),
         )
-      : await picksDiary(scope, standing.jobId, minutes, now, false, evenings, true);
+      : await picksDiary(scope, standing.jobId, minutes, now, false, evenings);
+  // Nobody holds the job: Pick a Day may also offer a team day for the lines she keeps, already kept to her window.
+  const teamDates =
+    payable && !standing.handyman
+      ? await teamDiaryDates(
+          scope,
+          standing.jobId,
+          { sold: { versionId: version.id, lineKeys: accepted }, minutes },
+          now,
+        )
+      : [];
   // The dates stay inside the customer's window; the page says which, and offers a wider one.
   const windowed = await windowOf(scope, standing.jobId, now);
   const { dates: diaryDates, nextWorkingDay } = insideWindow(diary, windowed);
@@ -1727,6 +1741,7 @@ async function pageBody(
             nextWorkingDay,
             today: Boolean(today),
             unnamed: !standing.handyman,
+            teamDates,
           },
         }
       : {},
@@ -1737,7 +1752,7 @@ async function pageBody(
     choices,
     version,
     accepted,
-    diaryDates,
+    datesForTier(null, diaryDates, teamDates),
     quote.dateTiers,
     await quotePaymentTerms(scope, version.pricing),
   );
@@ -2069,9 +2084,13 @@ async function startCheckout(
           standing.jobId,
           await quoteDiary(scope, handyman.partyId, minutes, now, own, evenings),
         )
-      : await picksDiary(scope, standing.jobId, minutes, now, false, evenings, true),
+      : await picksDiary(scope, standing.jobId, minutes, now, false, evenings),
     window,
   );
+  // The work she buys, which a team day on Pick a Day shares and nothing else: the lines she keeps.
+  const sold = { versionId: version.id, lineKeys: accepted };
+  const teamDates =
+    handyman && !instant ? [] : await teamDiaryDates(scope, standing.jobId, { sold, minutes }, now);
   const choice = await resolveChoice(
     scope,
     choices,
@@ -2093,6 +2112,7 @@ async function startCheckout(
     {
       gift,
       commitment: inProgress?.payUrl && inProgress.expiresAt > now ? inProgress : null,
+      teamDates,
     },
   );
   // Checkout asks for no tick: the yes to an early start comes after paying (`recordEarlyStartRequest`).
@@ -2201,6 +2221,7 @@ async function startCheckout(
                 quoteVersionId: version.id,
                 tier: choice.tier,
                 packer,
+                sold,
               },
               now,
             )
@@ -3845,10 +3866,17 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
                 now,
                 false,
                 await versionOffersEvenings(scope, version),
-                true,
               ),
           await windowOf(scope, standing.jobId, now),
         );
+        const teamDates = standing.handyman
+          ? []
+          : await teamDiaryDates(
+              scope,
+              standing.jobId,
+              { sold: { versionId: version.id, lineKeys: accepted }, minutes },
+              now,
+            );
         const today = !standing.handyman && (await picksToday(scope, standing.jobId, minutes, now));
         // A job Handy sells by guide range only shows the range round this choice's price.
         const guide =
@@ -3876,14 +3904,14 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
           nextWorkingDay,
           adding,
           Boolean(today),
-          { gift, commitment, unnamed: !standing.handyman },
+          { gift, commitment, unnamed: !standing.handyman, teamDates },
         );
         const dates = await bookableDates(
           scope,
           choices,
           version,
           accepted,
-          diaryDates,
+          datesForTier(null, diaryDates, teamDates),
           dateTiers,
           await quotePaymentTerms(scope, version.pricing),
           adding,

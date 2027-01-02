@@ -144,19 +144,28 @@ freeing his held day and withdrawing his price (`lapseOffer`).
   `apps/api/src/picks-journeys.test.ts` ("a free time inside 48 hours").
 - **Team days** (`team-days.ts`, HAO-876 Part 3, off): with `allocation.team_days` = `only_when_needed`, a
   job that no single handyman can do in the customer's time frame may go to two handymen on one day. Only
-  the lines the customer keeps are shared, each judged by the rule a single handyman is (`teamCandidates`):
-  the lead takes every line they have a yes for and the partner the rest, whole lines only, at most one day
-  of work, on the lead's first day (`teamSplits` in @handy-os/domain). Each diary is sized for its own
-  share: the lead's booking holds the lead's lines' minutes and the partner's part (`job_parts`, tied to that
-  booking) theirs. The dates are the lead's empty days where the partner is free (`teamDiaryDates`, which
-  `picksDiary` adds only for the customer's own page and checkout, and `suggestTeamTierDays` for the quote's
-  Pick a Day days), so the customer pays an empty day's band. Only her booking of the day she bought holds
-  a team (`holdClaimDay`'s `team`: `startInstantBooking`, a paid claim's re-hold, a flexible place), never a
-  move, a re-pack or a handyman's claim; `holdTeamDay` writes the lead's hold and the partner's part both or
-  neither, under the one sorted lock of every diary the attempt may write. Not built, and why the switch
-  stays off: the partner's pay, their visit notice, hand-back, repost and move per part (HAO-2203), the
-  £75 lone-visit floor for a team day (it waits for its writer), and a first AI draft (its days are priced
-  before its lines exist). The operator's settings table refuses `only_when_needed` until those land. Proved by `team-days.test.ts` and, through her page and payment, `apps/api/src/picks-journeys.test.ts` ("books a team day").
+  the work she buys is shared: the lines she keeps on the version she pays for, the option of a pair she
+  picked, never a service option (`soldLines` in @handy-os/scheduling; on a payment, the lines her answers
+  accepted on the checkout's version).
+  Each line is judged by the rule a single handyman is (`teamCandidates`): the lead takes every line they
+  have a yes for and the partner the rest, whole lines only (`teamSplits` in @handy-os/domain). The partner's
+  part is their lines' time on site; the lead's booking holds the rest of what she bought, with the
+  materials trip, her gift and the service options. Each part is one day or less, on the same day. A team
+  day is Pick a Day's alone, a day after today she named in the daytime: Priority, today, Let us pick, Flex
+  and the night stay on the single handyman's paths (`datesForTier` adds `teamDiaryDates` to Pick a Day's
+  days only; `suggestTeamTierDays` suggests Pick a Day's only). One rule offers and holds it
+  (`teamDayOpen`): inside her window and a tenant's days, neither handyman barred, the lead with no other
+  work that day (so she pays an empty day's band), and each part fitting that day; and only where the single
+  handymen's own days (`picksDiary`) have none in her window. Her booking and its payment (or a day shut
+  under it) hold a team (`holdClaimDay`'s `team`), never a move, a re-pack or a handyman's claim; they take
+  the capacity fence first (`lockCapacity`: the business lock, then every diary that can take work, in id
+  order), so every later diary lock is already held, and `holdTeamDay` writes the lead's hold and the
+  partner's part both or neither. Not built, and why the switch stays off: the partner's pay, their visit
+  notice, hand-back, repost and move per part (HAO-2203), the £75 lone-visit charge for a team day
+  (HAO-1912, HAO-1914, HAO-2200), and a first AI draft's Pick a Day days (priced before its version exists,
+  so a route-banded Pick a Day has no band to offer a team day on). The operator's settings table refuses `only_when_needed` until those land.
+  Proved by `team-days.test.ts`, `team-days-locks.test.ts` (the lock order on a real PostgreSQL) and,
+  through her page and payment, `apps/api/src/picks-journeys.test.ts` ("books a team day").
 - **A dropped claim** (one claimed from the Feed, or booked straight and given back after his time)
   goes back up urgent; inside 48 hours his penalty is, with the packer on, `allocation.late_handback`: last in line for 7 days and still bookable, or barred from claiming for a week. With `allocation.strategy` = as_built it is always the week's bar (`dropClaim`). The free time is `picks.hand_back_minutes`, also given to a sick-day replacement.
   `dropped-claim`. A job given back after he tapped on my way or arrived stays in progress without

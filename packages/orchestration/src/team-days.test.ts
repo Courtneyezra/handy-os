@@ -1,11 +1,14 @@
 /**
  * Intent (HAO-876 Part 3, the captain's Approve and build): book two handymen on one day only when no
  * single handyman can do the job in the customer's time frame, with the switch off until the captain
- * turns it on. Invented handymen, jobs and places; a tiler and a plumber, and a job that needs both.
+ * turns it on. HAO-2209, the conditions before it is turned on: each part is exactly the work sold,
+ * one rule for the day and the customer's window, and Pick a Day the only way a team day is sold.
+ * Invented handymen, jobs and places; a tiler and a plumber, and a job that needs both.
  */
+import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { systemActor } from '@handy-os/contracts';
-import { schema, withBusiness, type BusinessScope } from '@handy-os/db';
+import { appendEvent, schema, withBusiness, type BusinessScope } from '@handy-os/db';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -13,7 +16,7 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import { createFakeModel, draftEstimateUnsent, draftTestQuote } from '@handy-os/quoting/testing';
-import { overrideInstantPrice } from '@handy-os/quoting';
+import { approveOrEditQuote, decideQuoteLines, overrideInstantPrice } from '@handy-os/quoting';
 import { openCheckout, paymentTermsOf } from '@handy-os/money';
 import { REPAIR_LINES } from '@handy-os/money/testing';
 import {
@@ -24,18 +27,21 @@ import {
   loadJobBooking,
   releaseBooking,
   setTypedDay,
+  type SoldWork,
 } from '@handy-os/scheduling';
 import { and, eq } from 'drizzle-orm';
 import {
   attachClaimCheckout,
   holdClaimDay,
   instantBookingPaid,
+  PicksBookRefusal,
   picksDiary,
   startInstantBooking,
   vetHandyman,
 } from './picks';
 import { suggestTeamTierDays } from './quote-visit';
 import { setAllocationSetting } from './settings';
+import { teamDiaryDates } from './team-days';
 import { addTestHandyman, addTestJob } from './testing';
 
 // Every diary lock this package takes, in order, so a test can read the order they were taken in.
@@ -81,16 +87,25 @@ async function vetted(skills: string[]): Promise<string> {
   return partyId;
 }
 
-/** A job with two lines: five hours of tiling and one hour of small plumbing, so neither trade can do it alone. */
+type Category = 'tiling' | 'plumbing_minor' | 'other' | 'electrical_minor';
+
+/**
+ * A job with two lines by default: five hours of tiling and one hour of small plumbing, so neither trade can
+ * do it alone. `lines` replaces them. The work sold is every line unless the test sells fewer.
+ */
 async function tileAndPlumbJob(
   second: 'plumbing_minor' | 'other' = 'plumbing_minor',
-): Promise<{ jobId: string; plumbingLineId: string }> {
+  lines: Array<[string, Category, number]> = [
+    ['tile', 'tiling', 300],
+    ['plumb', second, 60],
+  ],
+): Promise<{ jobId: string; plumbingLineId: string; sold: SoldWork; lineIds: Record<string, string> }> {
   const jobId = await addTestJob(t.db, seeded.first, {
     customerPartyId: seeded.first.parties.customer,
     skills: [],
     minutes: 60,
   });
-  const line = (lineId: string, category: 'tiling' | 'plumbing_minor' | 'other', minutes: number) => ({
+  const line = (lineId: string, category: Category, minutes: number) => ({
     lineId,
     title: `Invented ${category}`,
     category,
@@ -120,14 +135,19 @@ async function tileAndPlumbJob(
         confidence: 'high',
         model: 'fake',
         job: { setupMinutes: 0, cleanupMinutes: 0, accessNotes: [] },
-        lines: [line('tile', 'tiling', 300), line('plumb', second, 60)],
+        lines: lines.map(([key, category, minutes]) => line(key, category, minutes)),
       },
     },
     { llm: createFakeModel(), retryDelayMs: 0 },
   );
-  const lines = await inFirst((scope) =>
+  const rows = await inFirst((scope) =>
     scope.tx
-      .select({ id: schema.quoteLines.id, category: schema.quoteLines.category })
+      .select({
+        id: schema.quoteLines.id,
+        lineKey: schema.quoteLines.lineKey,
+        category: schema.quoteLines.category,
+        versionId: schema.quoteLines.quoteVersionId,
+      })
       .from(schema.quoteLines)
       .innerJoin(
         schema.quoteVersions,
@@ -145,22 +165,87 @@ async function tileAndPlumbJob(
       )
       .where(eq(schema.quotes.jobId, jobId)),
   );
-  return { jobId, plumbingLineId: lines.find((l) => l.category === second)!.id };
+  return {
+    jobId,
+    plumbingLineId: rows.find((l) => l.category === second)?.id ?? '',
+    sold: { versionId: rows[0]!.versionId, lineKeys: rows.map((l) => l.lineKey) },
+    lineIds: Object.fromEntries(rows.map((l) => [l.lineKey, l.id])),
+  };
 }
 
-/** The customer's own booking of the day she bought, the one route a team day may be held through. */
-const hold = (jobId: string, day = THURSDAY, team = true) =>
+/** The customer's window: by a day, as the desk records it when she names one. */
+const byDate = (jobId: string, day: string) =>
+  inFirst(async (scope) => {
+    await scope.tx
+      .update(schema.jobs)
+      .set({ customerTimeframe: { urgency: 'by_date', byDate: day, label: 'invented preference' } })
+      .where(eq(schema.jobs.id, jobId));
+    await appendEvent(scope, {
+      type: 'job.customer_timeframe_recorded',
+      actor: BY,
+      subjectId: jobId,
+      payload: {},
+      idempotencyKey: `test:timeframe:${jobId}:${day}`,
+    });
+  });
+
+/** A late hand-back, as allocation's tests make one: a dropped claim that bars the handyman for seven days. */
+async function lateHandBack(partyId: string) {
+  const jobId = await addTestJob(t.db, seeded.first, {
+    customerPartyId: seeded.first.parties.customer,
+    skills: [],
+    minutes: 60,
+  });
+  const day = '2026-10-20';
+  await inFirst(async (scope) => {
+    const id = randomUUID();
+    const held = await holdSlot(
+      scope,
+      { jobId, contractorPartyId: partyId, day, slot: 'am', minutes: 60, by: BY },
+      NOW,
+    );
+    await scope.tx.insert(schema.jobClaims).values({
+      id,
+      businessId: scope.businessId,
+      jobId,
+      status: 'dropped',
+      day,
+      slot: 'am',
+      minutes: 60,
+      contractorPartyId: partyId,
+      claimedAt: NOW,
+      bookingId: held.bookingId,
+      openedAt: NOW,
+      droppedAt: NOW,
+      closedAt: NOW,
+      barsUntil: new Date(NOW.getTime() + 7 * 86_400_000),
+    });
+    await appendEvent(scope, {
+      type: 'job_claim.opened',
+      actor: BY,
+      subjectId: id,
+      payload: { jobId, urgent: false, status: 'dropped' },
+      idempotencyKey: `team-days-test:late:${id}`,
+    });
+  });
+}
+
+/**
+ * The customer's own booking of the day she bought, the one route a team day may be held through: `sold` the
+ * work she buys (none for any other booking), `minutes` all she books with it.
+ */
+const hold = (jobId: string, sold: SoldWork | undefined, day = THURSDAY, minutes = 360) =>
   inFirst((scope) =>
     holdClaimDay(
       scope,
-      { jobId, day, slot: 'full_day', minutes: 360, earlyStartRequest: null },
+      { jobId, day, slot: 'full_day', minutes, earlyStartRequest: null },
       BY,
       new Date(NOW.getTime() + 20 * 60_000),
       NOW,
       false,
       undefined,
       undefined,
-      team,
+      sold,
     ),
   );
 const partRows = (jobId: string) =>
@@ -171,8 +256,8 @@ describe('team days', () => {
     await turnOff();
     await vetted(['tiling']);
     await vetted(['plumbing']);
-    const { jobId } = await tileAndPlumbJob();
-    expect(await hold(jobId)).toBeNull();
+    const { jobId, sold } = await tileAndPlumbJob();
+    expect(await hold(jobId, sold)).toBeNull();
     expect(await inFirst((scope) => loadJobBooking(scope, jobId))).toBeNull();
     expect(await partRows(jobId)).toEqual([]);
   });
@@ -181,12 +266,12 @@ describe('team days', () => {
     await turnOn();
     const tiler = await vetted(['tiling']);
     const plumber = await vetted(['plumbing']);
-    const { jobId, plumbingLineId } = await tileAndPlumbJob();
+    const { jobId, plumbingLineId, sold } = await tileAndPlumbJob();
     const before = await inFirst((scope) =>
       dayCapacity(scope, { contractorPartyId: plumber, day: THURSDAY }, NOW),
     );
 
-    const held = await hold(jobId);
+    const held = await hold(jobId, sold);
 
     expect(held).toMatchObject({ days: [THURSDAY], slot: 'full_day' });
     const booking = await inFirst((scope) => loadJobBooking(scope, jobId));
@@ -215,8 +300,8 @@ describe('team days', () => {
     await turnOn();
     const tiler = await vetted(['tiling']);
     const plumber = await vetted(['plumbing']);
-    const { jobId } = await tileAndPlumbJob();
-    await hold(jobId);
+    const { jobId, sold } = await tileAndPlumbJob();
+    await hold(jobId, sold);
     expect(await inFirst((scope) => heldTeamParts(scope, plumber, NOW))).toHaveLength(1);
 
     const booking = (await inFirst((scope) => loadJobBooking(scope, jobId)))!;
@@ -233,12 +318,12 @@ describe('team days', () => {
     await inFirst((scope) =>
       setTypedDay(scope, { partyId: plumber, day: THURSDAY, isAvailable: false, by: BY }, NOW),
     );
-    const { jobId } = await tileAndPlumbJob();
+    const { jobId, sold } = await tileAndPlumbJob();
 
-    expect(await hold(jobId)).toBeNull();
+    expect(await hold(jobId, sold)).toBeNull();
     expect(await inFirst((scope) => loadJobBooking(scope, jobId))).toBeNull();
     expect(await partRows(jobId)).toEqual([]);
-    expect(await hold(jobId, FRIDAY)).not.toBeNull();
+    expect(await hold(jobId, sold, FRIDAY)).not.toBeNull();
   });
 
   it('books no team where one handyman can do the whole job in the customer’s time frame', async () => {
@@ -246,9 +331,9 @@ describe('team days', () => {
     await vetted(['tiling']);
     await vetted(['plumbing']);
     const both = await vetted(['tiling', 'plumbing']);
-    const { jobId } = await tileAndPlumbJob();
+    const { jobId, sold } = await tileAndPlumbJob();
 
-    expect(await hold(jobId)).not.toBeNull();
+    expect(await hold(jobId, sold)).not.toBeNull();
     expect((await inFirst((scope) => loadJobBooking(scope, jobId)))?.contractorPartyId).toBe(both);
     expect(await partRows(jobId)).toEqual([]);
   });
@@ -261,11 +346,11 @@ describe('team days', () => {
     await inFirst((scope) =>
       setTypedDay(scope, { partyId: both, day: THURSDAY, isAvailable: false, by: BY }, NOW),
     );
-    const { jobId } = await tileAndPlumbJob();
+    const { jobId, sold } = await tileAndPlumbJob();
 
-    expect(await hold(jobId, THURSDAY)).toBeNull();
+    expect(await hold(jobId, sold, THURSDAY)).toBeNull();
     expect(await partRows(jobId)).toEqual([]);
-    expect(await hold(jobId, FRIDAY)).not.toBeNull();
+    expect(await hold(jobId, sold, FRIDAY)).not.toBeNull();
     expect((await inFirst((scope) => loadJobBooking(scope, jobId)))?.contractorPartyId).toBe(both);
   });
 
@@ -275,7 +360,7 @@ describe('team days', () => {
     await vetted(['plumbing']);
     const { jobId } = await tileAndPlumbJob();
 
-    expect(await hold(jobId, THURSDAY, false)).toBeNull();
+    expect(await hold(jobId, undefined, THURSDAY)).toBeNull();
     expect(await partRows(jobId)).toEqual([]);
   });
 
@@ -283,8 +368,8 @@ describe('team days', () => {
     await turnOn();
     const tiler = await vetted(['tiling']);
     const plumber = await vetted(['plumbing']);
-    const { jobId } = await tileAndPlumbJob();
-    await hold(jobId);
+    const { jobId, sold } = await tileAndPlumbJob();
+    await hold(jobId, sold);
     expect(await inFirst((scope) => heldTeamParts(scope, plumber, NOW))).toHaveLength(1);
 
     // The same lead takes the same day again as another booking, for the whole job: a new booking, so the
@@ -312,32 +397,100 @@ describe('team days', () => {
         NOW,
       ),
     );
-    const { jobId } = await tileAndPlumbJob('other');
+    const { jobId, sold } = await tileAndPlumbJob('other');
 
-    expect(await hold(jobId)).toBeNull();
+    expect(await hold(jobId, sold)).toBeNull();
     expect(await partRows(jobId)).toEqual([]);
   });
 
-  // Intent: HAO-913 review: every diary a flexible booking may write is locked once, sorted, at the start.
-  it('locks every diary a flexible team booking may write once and in sorted order, before any is read', async () => {
+  // Intent: HAO-2209, the work sold: a line she takes off at checkout is in neither part. Nobody here does
+  // electrics, so counting the line she declined would leave no pair for the job.
+  it('shares only the lines she buys, never one she took off', async () => {
     await turnOn();
     const tiler = await vetted(['tiling']);
-    const plumber = await vetted(['plumbing']);
-    // A handyman with both trades whose id sorts last, and who has no day at all, so no single can do the
-    // job but his diary is still one the booking looks at first.
-    let both: string;
-    do {
-      both = await addTestHandyman(t.db, seeded.first, { skills: ['tiling', 'plumbing'], now: NOW });
-    } while (both < tiler || both < plumber);
-    await inFirst((scope) =>
-      vetHandyman(scope, { partyId: both, approved: true, insuredUntil: '2027-11-01', by: BY }, NOW),
-    );
-    for (let day = 0; day < 120; day++) {
-      const date = new Date(Date.UTC(2026, 9, 7 + day)).toISOString().slice(0, 10);
-      await inFirst((scope) =>
-        setTypedDay(scope, { partyId: both, day: date, isAvailable: false, by: BY }, NOW),
-      );
-    }
+    await vetted(['plumbing']);
+    const { jobId, sold, lineIds } = await tileAndPlumbJob('plumbing_minor', [
+      ['tile', 'tiling', 300],
+      ['plumb', 'plumbing_minor', 60],
+      ['wire', 'electrical_minor', 60],
+    ]);
+    const kept = { versionId: sold.versionId, lineKeys: ['tile', 'plumb'] };
+
+    expect(await hold(jobId, sold, THURSDAY, 420)).toBeNull();
+    expect(await hold(jobId, kept)).not.toBeNull();
+    expect((await inFirst((scope) => loadJobBooking(scope, jobId)))?.contractorPartyId).toBe(tiler);
+    expect(await partRows(jobId)).toMatchObject([{ lineIds: [lineIds.plumb] }]);
+  });
+
+  // Intent: HAO-2209, the work sold: the lead holds the job's one booking, so the lead's share is all she bought
+  // but the partner's lines, a materials trip or a service option included; the partner's is their line alone.
+  it('gives the lead everything she bought but the partner’s lines', async () => {
+    await turnOn();
+    await vetted(['tiling']);
+    await vetted(['plumbing']);
+    const { jobId, sold } = await tileAndPlumbJob();
+
+    // Twenty minutes more than the two lines: what a materials trip adds to what she books.
+    expect(await hold(jobId, sold, THURSDAY, 380)).not.toBeNull();
+    expect(await inFirst((scope) => loadJobBooking(scope, jobId))).toMatchObject({ minutes: 320 });
+    expect(await partRows(jobId)).toMatchObject([{ minutes: 60 }]);
+  });
+
+  // Intent: HAO-2209, one day: each handyman's part is one day or less, the lead's as well as the partner's.
+  it('books no team where the lead’s share is more than one day', async () => {
+    await turnOn();
+    await vetted(['tiling']);
+    await vetted(['plumbing']);
+    const { jobId, sold } = await tileAndPlumbJob('plumbing_minor', [
+      ['tile', 'tiling', 500],
+      ['plumb', 'plumbing_minor', 60],
+    ]);
+
+    expect(await inFirst((scope) => teamDiaryDates(scope, jobId, { sold, minutes: 560 }, NOW))).toEqual([]);
+    expect(await hold(jobId, sold, THURSDAY, 560)).toBeNull();
+    expect(await partRows(jobId)).toEqual([]);
+  });
+
+  // Intent: HAO-2209, the customer's window: a team day is offered and held only inside it, by the one rule.
+  it('offers and holds a team day only inside the customer’s window', async () => {
+    await turnOn();
+    await vetted(['tiling']);
+    await vetted(['plumbing']);
+    const { jobId, sold } = await tileAndPlumbJob();
+    await byDate(jobId, THURSDAY);
+
+    // By Thursday: tomorrow and Thursday, never Friday.
+    const days = await inFirst((scope) => teamDiaryDates(scope, jobId, { sold, minutes: 360 }, NOW));
+    expect(days.map((date) => date.day)).toEqual(['2026-10-07', THURSDAY]);
+    expect(await hold(jobId, sold, FRIDAY)).toBeNull();
+    expect(await partRows(jobId)).toEqual([]);
+    expect(await hold(jobId, sold, THURSDAY)).not.toBeNull();
+  });
+
+  // Intent: HAO-2209, one rule: whether a single handyman can do the job reads his own calendar, bars and all.
+  // The one handyman with both trades handed a job back late, so he cannot take a day this week.
+  it('books a team where the one handyman who could do it is barred for the customer’s window', async () => {
+    await turnOn();
+    const tiler = await vetted(['tiling']);
+    await vetted(['plumbing']);
+    const both = await vetted(['tiling', 'plumbing']);
+    await lateHandBack(both);
+    const { jobId, sold } = await tileAndPlumbJob();
+
+    // With her window open-ended, his days after the bar are hers, so no team is needed.
+    expect(await inFirst((scope) => teamDiaryDates(scope, jobId, { sold, minutes: 360 }, NOW))).toEqual([]);
+    await byDate(jobId, FRIDAY);
+    expect(await hold(jobId, sold, FRIDAY)).not.toBeNull();
+    expect((await inFirst((scope) => loadJobBooking(scope, jobId)))?.contractorPartyId).toBe(tiler);
+    expect(await partRows(jobId)).toHaveLength(1);
+  });
+
+  // Intent: HAO-2209, one rule: a team day is sold only as Pick a Day. Let us pick, Priority and Flex stay with
+  // the single handymen, who have no day here.
+  it('sells a team day only as Pick a Day', async () => {
+    await turnOn();
+    await vetted(['tiling']);
+    await vetted(['plumbing']);
     const jobId = await addTestJob(t.db, seeded.first, {
       customerPartyId: seeded.first.parties.customer,
       skills: [],
@@ -356,26 +509,36 @@ describe('team days', () => {
       ),
     );
     await inFirst((scope) => overrideInstantPrice(scope, { jobId, instant: true, by: BY }, NOW));
+    const sold = { versionId: quote.versionId, lineKeys: ['line_1', 'line_2'] };
+    const book = (way: { flexible?: { notDays: string[] }; priorityThrough?: string; tier?: string }) =>
+      inFirst((scope) =>
+        startInstantBooking(
+          scope,
+          {
+            jobId,
+            ...(way.flexible ? {} : { day: FRIDAY, slot: 'full_day' as const }),
+            ...way,
+            by: BY,
+            minutes: 360,
+            holdMinutes: 60,
+            quoteVersionId: quote.versionId,
+            sold,
+          },
+          NOW,
+        ),
+      );
+    const refusal = (way: Parameters<typeof book>[0]) =>
+      book(way).then(
+        () => null,
+        (error: unknown) => (error instanceof PicksBookRefusal ? error.refusal : error),
+      );
 
-    locked.calls.length = 0;
-    await inFirst((scope) =>
-      startInstantBooking(
-        scope,
-        {
-          jobId,
-          flexible: { notDays: [] },
-          by: BY,
-          minutes: 360,
-          holdMinutes: 60,
-          quoteVersionId: quote.versionId,
-        },
-        NOW,
-      ),
-    );
-
-    const firstSeen = [...new Set(locked.calls)];
-    expect(firstSeen).toEqual([...firstSeen].sort());
-    expect(firstSeen).toEqual(expect.arrayContaining([tiler, plumber, both]));
+    expect(await refusal({ flexible: { notDays: [] } })).toBe('no_day_left');
+    expect(await refusal({ priorityThrough: FRIDAY, tier: 'priority' })).toBe('slot_unavailable');
+    expect(await refusal({ tier: 'flex' })).toBe('slot_unavailable');
+    expect(await partRows(jobId)).toEqual([]);
+    expect(await refusal({ tier: 'pick_a_day' })).toBeNull();
+    expect(await partRows(jobId)).toHaveLength(1);
   });
 
   // Intent: the engineering call on HAO-913: with team days off, or never set, a fresh and a paid flexible
@@ -483,12 +646,19 @@ describe('team days', () => {
       ),
     );
     await inFirst((scope) => overrideInstantPrice(scope, { jobId, instant: true, by: BY }, NOW));
+    await approveOrEditQuote(
+      t.db,
+      seeded.first,
+      { versionId: quote.versionId, byPartyId: seeded.first.parties.operator },
+      NOW,
+    );
 
     // Her page lists the team's day only where the booking route for it is open, and a lone day is not offered.
+    const sold = { versionId: quote.versionId, lineKeys: ['line_1', 'line_2'] };
     const without = await inFirst((scope) => picksDiary(scope, jobId, 360, NOW));
-    const offered = await inFirst((scope) => picksDiary(scope, jobId, 360, NOW, false, false, true));
+    const offered = await inFirst((scope) => teamDiaryDates(scope, jobId, { sold, minutes: 360 }, NOW));
     expect(without.dates).toEqual([]);
-    expect(offered.dates.map((date) => date.day)).toContain(FRIDAY);
+    expect(offered.map((date) => date.day)).toContain(FRIDAY);
 
     const claimed = await inFirst(async (scope) => {
       const { claimId } = await startInstantBooking(
@@ -501,9 +671,12 @@ describe('team days', () => {
           minutes: 360,
           holdMinutes: 60,
           quoteVersionId: quote.versionId,
+          sold,
         },
         NOW,
       );
+      // Her answers go on the record with the checkout, as her page's checkout records them: she keeps both lines.
+      await decideQuoteLines(scope, { versionId: quote.versionId, declined: [], by: BY });
       const { checkout } = await openCheckout(
         scope,
         {
@@ -580,9 +753,9 @@ describe('the dates a customer is offered', () => {
       expect(rows.length).toBe(mode === 'unset' ? 0 : 1);
       const tiler = await vetted(['tiling']);
       await vetted(['plumbing']);
-      const { jobId } = await tileAndPlumbJob();
+      const { jobId, sold } = await tileAndPlumbJob();
 
-      const page = await inFirst((scope) => picksDiary(scope, jobId, 360, NOW, false, false, true));
+      const page = await inFirst((scope) => teamDiaryDates(scope, jobId, { sold, minutes: 360 }, NOW));
       const tiers = await inFirst((scope) =>
         suggestTeamTierDays(
           scope,
@@ -599,10 +772,10 @@ describe('the dates a customer is offered', () => {
       );
 
       if (mode === 'on') {
-        expect(page.dates.map((d) => d.day)).toContain(FRIDAY);
+        expect(page.map((d) => d.day)).toContain(FRIDAY);
         expect(tiers!.map((d) => d.date)).toContain(FRIDAY);
       } else {
-        expect(page.dates).toEqual([]);
+        expect(page).toEqual([]);
         expect(tiers ?? []).toEqual([]);
       }
     },

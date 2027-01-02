@@ -10,7 +10,14 @@ import { and, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { distanceMiles } from './distance';
 import { coversNeeds, loadAbilities } from './abilities';
 import { accreditationsOf, currentGasCards, gasWorkOn } from './gas-card';
-import { jobNeeds, normaliseSkill, type JobNeeds } from './job-needs';
+import {
+  jobNeeds,
+  normaliseSkill,
+  soldLines,
+  type JobNeeds,
+  type NeededLine,
+  type SoldWork,
+} from './job-needs';
 import { ukDay } from './uk-time';
 
 const { contractorProfiles, parties, roleAssignments } = schema;
@@ -158,29 +165,31 @@ function withinReach(needs: JobNeeds, handyman: VettedHandyman): { miles: number
 }
 
 export interface TeamCandidate extends EligibleHandyman {
-  /** The job's kept quote lines he has a yes for, each judged on its own skills and sub-categories. */
+  /** The sold lines he has a yes for, each judged on its own skills and sub-categories. */
   coveredLineIds: string[];
 }
 
 /**
  * The vetted handymen inside the job's reach, holding its accreditations, who cover at least one of
- * its lines, with the lines each covers. Whoever covers every line is also an `eligibleForJob`
- * handyman; a team day is sought only when none of those can do the job (HAO-876).
+ * the lines sold, with the lines each covers. A team day splits exactly the work the customer buys
+ * (`soldLines`), never a line she took off or the option of a pair she did not pick (HAO-876).
  */
 export async function teamCandidates(
   scope: BusinessScope,
   jobId: string,
+  sold: SoldWork,
   now: Date,
-): Promise<{ lines: JobNeeds['lines']; candidates: TeamCandidate[] }> {
+): Promise<{ lines: NeededLine[]; candidates: TeamCandidate[] }> {
+  const lines = await soldLines(scope, jobId, sold);
+  const candidates: TeamCandidate[] = [];
+  if (!lines.length) return { lines, candidates };
   const needs = await jobNeeds(scope, jobId);
   const answers = await loadAbilities(scope);
-  const candidates: TeamCandidate[] = [];
-  if (!needs.lines.length) return { lines: [], candidates };
   for (const handyman of await vettedHandymen(scope, now)) {
     const reach = withinReach(needs, handyman);
     if (!reach) continue;
     const has = handyman.skills.map(normaliseSkill);
-    const coveredLineIds = needs.lines
+    const coveredLineIds = lines
       .filter((line) =>
         coversNeeds(
           {
@@ -197,5 +206,5 @@ export async function teamCandidates(
       .map((line) => line.id);
     if (coveredLineIds.length) candidates.push({ ...handyman, miles: reach.miles, coveredLineIds });
   }
-  return { lines: needs.lines, candidates };
+  return { lines, candidates };
 }
