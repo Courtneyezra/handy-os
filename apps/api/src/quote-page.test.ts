@@ -48,6 +48,7 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import {
+  addInvoiceLine,
   completeJob,
   createFakeDocumentStore,
   createFakePaymentProvider,
@@ -3385,8 +3386,10 @@ describe('extra work found on site, answered on the quote page', () => {
       await reportProgress(t.db, seeded.first, { jobId, byPartyId: handyman, step }, notices);
     return {
       token,
+      jobId,
       versionId,
-      takeOff: (place: 'first' | 'last', quoteVersionId: string) =>
+      /** With no version, the removal names no quote line, as when no accepted version is found. */
+      takeOff: (place: 'first' | 'last', quoteVersionId: string | null) =>
         withBusiness(t.db, seeded.first, async (scope) => {
           const [invoice] = await scope.tx
             .select({ lines: schema.invoices.lines })
@@ -3397,7 +3400,7 @@ describe('extra work found on site, answered on the quote page', () => {
             jobId,
             index,
             grossPence: invoice!.lines[index]!.grossPence,
-            quote: quotedLinesOf((await loadQuoteVersion(scope, quoteVersionId))!),
+            quote: quoteVersionId ? quotedLinesOf((await loadQuoteVersion(scope, quoteVersionId))!) : [],
             by: partyActor(seeded.first.parties.admin),
             at: now,
           });
@@ -3438,6 +3441,27 @@ describe('extra work found on site, answered on the quote page', () => {
     expect(tap.quoteLine?.lineKey).toBe('line_1');
     const board = await job.judged((await job.propose('Board over the hole')).extraWorkId);
     expect(board.version.totalPence).toBe(tap.totalGrossPence + board.extraPence);
+    expect(board.grossPence).toBe(tap.totalGrossPence + board.extraPence);
+    expect(errors).toEqual([]);
+  });
+
+  it('prices extra work on the invoice once, when a line staff took off names no quote line', async () => {
+    const job = await paidJobOnSite();
+    await withBusiness(t.db, seeded.first, (scope) =>
+      addInvoiceLine(scope, {
+        jobId: job.jobId,
+        category: 'general_repairs',
+        kind: 'labour',
+        grossPence: 2500,
+        by: partyActor(seeded.first.parties.admin),
+        at: now,
+      }),
+    );
+    const tap = await job.takeOff('first', null);
+    expect(tap.quoteLine).toBeNull();
+    const board = await job.judged((await job.propose('Board over the hole')).extraWorkId);
+    // The added £25 stays on the invoice beside the quote's lines, and is charged once.
+    expect(board.version.totalPence).toBe(tap.totalGrossPence - 2500 + board.extraPence);
     expect(board.grossPence).toBe(tap.totalGrossPence + board.extraPence);
     expect(errors).toEqual([]);
   });

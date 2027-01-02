@@ -969,7 +969,8 @@ export async function moveEveningOnInvoice(
  * The lines an invoice keeps when accepted extra work prices it again from the quote: its fees, and
  * lines staff added for work agreed outside the quote. The quote carries neither.
  */
-const keptBeyondQuote = (line: PricedLine): boolean => line.kind === 'fee' || line.outsideQuote === true;
+export const keptBeyondQuote = (line: PricedLine): boolean =>
+  line.kind === 'fee' || line.outsideQuote === true;
 
 async function eventRecorded(scope: BusinessScope, idempotencyKey: string): Promise<boolean> {
   const [found] = await scope.tx

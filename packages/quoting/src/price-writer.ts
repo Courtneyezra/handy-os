@@ -139,6 +139,7 @@ import {
 import {
   closeCheckoutsOfVersion,
   IMPORTED_FLAG,
+  keptBeyondQuote,
   linesTakenOffByHand,
   noteReplacedPaidVersion,
   optionPurchaseCause,
@@ -4233,6 +4234,9 @@ async function priceEdit(
     const takenOff = new Set(
       (await linesTakenOffByHand(scope, paid.invoiceId)).map((part) => `${part.lineKey}:${part.kind}`),
     );
+    // Fees and lines staff added sit after the quote's lines and stay on the invoice beside any revision;
+    // a removal whose quote line is not known would otherwise read one of them as an agreed line's charge.
+    const quoteCharges = paid.lines.filter((line) => !keptBeyondQuote(line));
     let position = 0;
     for (const line of answered) {
       if (line.status === 'declined') continue;
@@ -4251,7 +4255,7 @@ async function priceEdit(
       const count = pricedLinesOfQuote([line]).filter(
         (part) => !takenOff.has(`${line.lineKey}:${part.kind}`),
       ).length;
-      const charged = paid.lines.slice(position, position + count);
+      const charged = quoteCharges.slice(position, position + count);
       const gross = charged.reduce((sum, part) => sum + part.grossPence, 0);
       line.materialsPence = charged
         .filter((part) => part.kind === 'materials')
