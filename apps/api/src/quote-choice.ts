@@ -1,5 +1,10 @@
 import { CommercialEnvelopeError } from '@handy-os/domain';
-import { CommercialScopeError, isEveningFeeLine, isInstantFeeLine } from '@handy-os/quoting';
+import {
+  CommercialScopeError,
+  isEveningFeeLine,
+  isInstantFeeLine,
+  refuseUnderFloorLoneDate,
+} from '@handy-os/quoting';
 /**
  * The customer's choice on the quote page, in order (PRD requirements 20 and 21):
  *
@@ -641,6 +646,10 @@ export async function tiersOnPage(
           null,
           context.gift,
         );
+        if (work.lonePence) {
+          const refusal = await refuseUnderFloorLoneDate(scope, version, accepted, day.day);
+          if (refusal) throw refusal;
+        }
         const extra = await chargeOptions(scope, version, accepted, work.lines, options);
         const stepped = await stepWhole(scope, version, accepted, work, extra);
         const price = await totalsOf(scope, stepped.lines, terms, {

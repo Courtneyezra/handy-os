@@ -277,6 +277,7 @@ export {
   readLoneVisitSettings,
   setLoneVisitSetting,
 } from './lone-visit';
+export { refuseUnderFloorLoneDate } from './lone-floor';
 export { APPROVED_CLAIMS, BANNED_PHRASES, MODEL_FALLBACK_MULTIPLIER } from './pricing-model';
 export { namesAnotherGuaranteePeriod } from './guarantee';
 export {
