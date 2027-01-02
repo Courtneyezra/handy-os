@@ -221,7 +221,18 @@ async function startCluster(
     password: PASSWORD,
     persistent: true,
     createPostgresUser: false,
-    postgresFlags: ['-h', '127.0.0.1', '-c', 'unix_socket_directories=', ...flags],
+    // handy_apply_guards() alters every table in one transaction, so the locks it holds grow with
+    // the table count; the default of 64 per transaction ran out ("out of shared memory", 53200)
+    // once the schema passed its ceiling.
+    postgresFlags: [
+      '-h',
+      '127.0.0.1',
+      '-c',
+      'unix_socket_directories=',
+      '-c',
+      'max_locks_per_transaction=512',
+      ...flags,
+    ],
     onLog: record,
     onError: record,
   });

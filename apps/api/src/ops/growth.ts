@@ -35,6 +35,8 @@ import {
   takePageIndexingNews,
   takeSearchConsoleRefusal,
   takeMapsRankCap,
+  tregStopsToShow,
+  markTregStopsShown,
   latestMapsRank,
   unpublishPageRecord,
 } from '@handy-os/orchestration';
@@ -82,6 +84,7 @@ async function viewOf(
     // Told here and marked told in the same transaction, so the founder sees a refused key once.
     searchConsoleRefused: await takeSearchConsoleRefusal(scope, by, now),
     mapsRankCapped: await takeMapsRankCap(scope, by, now),
+    tregStops: await tregStopsToShow(scope),
     mapsRank: await latestMapsRank(scope),
     pageIndexing: await takePageIndexingNews(scope, by, now),
   };
@@ -205,6 +208,15 @@ export function mountGrowth(ctx: OpsContext): void {
       ),
     ),
   );
+
+  opsWrite(ctx, 'growthTregStopsShown', async ({ scope, principal, now, body }) => ({
+    shown: await markTregStopsShown(
+      scope,
+      (body as { ids: string[] }).ids,
+      partyActor(principal.partyId),
+      now,
+    ),
+  }));
 
   opsWrite(ctx, 'growthDraftReject', ({ scope, principal, now, params, body }) =>
     answer(params.id ?? '', 'rejected', () =>

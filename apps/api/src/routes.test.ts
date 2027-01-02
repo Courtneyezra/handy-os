@@ -84,6 +84,8 @@ import {
   readReviewUrl,
   setGooglePlaceId,
   setGrowthDrafting,
+  setTregCapUsd,
+  tregCapUsd,
 } from '@handy-os/orchestration';
 import { addTestHandyman, addTestJob } from '@handy-os/orchestration/testing';
 import {
@@ -3034,7 +3036,7 @@ describe('the 8am brief, the handymen, and the founder’s week', () => {
     ]);
     const setting = (view: typeof before, id: string) =>
       view.groups.flatMap((group) => group.settings).find((s) => s.id === id)!;
-    expect(before.groups.flatMap((group) => group.settings)).toHaveLength(27);
+    expect(before.groups.flatMap((group) => group.settings)).toHaveLength(28);
     // The captain's floor for tagging spam, 10 Dec 2026: 70%.
     expect(setting(before, 'spam_floor')).toMatchObject({
       source: 'default',
@@ -3244,6 +3246,60 @@ describe('the 8am brief, the handymen, and the founder’s week', () => {
       await withBusiness(t.db, business, (scope) =>
         setGrowthDrafting(scope, false, systemActor('test'), new Date()),
       );
+      await withBusiness(t.db, business, (scope) => revokeRole(scope, admin));
+    }
+  });
+
+  // HAO-2130: the monthly cap on treg calls is money the worker spends, so only who may approve a growth draft changes it.
+  it('lets the owner set the treg cap from 0 to 50 dollars, and refuses an admin and a figure outside it', async () => {
+    const business = seeded.second;
+    const path = (preview: boolean) => `/v1/founder/settings/growth_treg_cap${preview ? '/preview' : ''}`;
+    const post = (as: 'owner' | 'operator', body: unknown, preview: boolean) =>
+      ask(path(preview), { as, in: business, method: 'POST', body });
+    const admin = { partyId: business.parties.operator, role: 'admin' as const, by: systemActor('test') };
+    await withBusiness(t.db, business, (scope) => assignRole(scope, admin));
+    try {
+      expect(
+        (await read('founderSettings', { as: 'operator', in: business })).groups
+          .flatMap((g) => g.settings)
+          .find((s) => s.id === 'growth_treg_cap')!.edit,
+      ).toBeNull();
+      expect((await post('operator', { usd: 10 }, true)).status).toBe(403);
+      expect(
+        (await post('operator', { edit: { usd: 10 }, previewKey: 'x', reason: 'up' }, false)).status,
+      ).toBe(403);
+      expect((await post('owner', { usd: 50.5 }, true)).status).toBe(400);
+      expect((await post('owner', { usd: -1 }, true)).status).toBe(400);
+      expect(
+        (await read('founderSettings', { as: 'owner', in: business })).groups
+          .flatMap((g) => g.settings)
+          .find((s) => s.id === 'growth_treg_cap')!.edit,
+      ).toEqual({ usd: 5 });
+      // The cap covers only the treg caller: its label, summary and previews each say the Maps check is not under it.
+      const entry = (await read('founderSettings', { as: 'owner', in: business })).groups
+        .flatMap((g) => g.settings)
+        .find((s) => s.id === 'growth_treg_cap')!;
+      expect(entry.label).toBe('Monthly cap on calls through the treg caller');
+      expect(entry.summary).toMatch(/Maps rank check is not one of/);
+      for (const usd of [12.5, 0]) {
+        const shown = API_ROUTES.founderSettingPreview.response.parse(
+          await (await post('owner', { usd }, true)).json(),
+        );
+        expect(shown.changes[0]!.label).toBe('Monthly cap on calls through the treg caller');
+        expect(shown.notes.join(' ')).toMatch(/Maps rank check is not one of/);
+      }
+      const previewed = API_ROUTES.founderSettingPreview.response.parse(
+        await (await post('owner', { usd: 12.5 }, true)).json(),
+      );
+      const saved = await post(
+        'owner',
+        { edit: { usd: 12.5 }, previewKey: previewed.previewKey, reason: 'More room for reads' },
+        false,
+      );
+      expect(saved.status).toBe(200);
+      expect(await withBusiness(t.db, business, (scope) => tregCapUsd(scope))).toBe(12.5);
+    } finally {
+      await withBusiness(t.db, business, (scope) => setTregCapUsd(scope, 5, systemActor('test'), new Date()));
       await withBusiness(t.db, business, (scope) => revokeRole(scope, admin));
     }
   });

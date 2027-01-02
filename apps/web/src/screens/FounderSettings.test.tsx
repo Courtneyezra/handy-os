@@ -281,6 +281,57 @@ describe('the founder’s settings', () => {
     ).toMatchObject({ edit: { enabled: true }, previewKey: 'key-growth' });
   });
 
+  // HAO-2130: the founder sets the monthly cap on calls through the treg caller in dollars, and the page sends it as a number.
+  it('previews the treg cap in dollars and saves only what was previewed', async () => {
+    const entry = (usd: number) => ({
+      id: 'growth_treg_cap',
+      label: 'Monthly cap on calls through the treg caller',
+      source: 'default' as const,
+      signer: 'founder' as const,
+      summary:
+        'At most $5 a month on calls through the treg caller, which the Maps rank check is not one of; a call that would pass it is not sent',
+      facts: [],
+      edit: { usd },
+      lastChange: null,
+    });
+    const view = settings();
+    view.groups[0]!.settings.push(entry(5));
+    const preview = {
+      previewKey: 'key-treg',
+      changes: [{ label: 'Monthly cap on calls through the treg caller', before: '$5', after: '$12.5' }],
+      quotes: [],
+      notes: ['A call that would take the calendar month’s treg spend past $12.5 is not sent.'],
+    };
+    const { calls } = renderApp({
+      at: '/founder/settings',
+      answers: {
+        ...owner,
+        ...answer('founderSettings', view),
+        ...answer('founderSettingPreview', preview, { settingId: 'growth_treg_cap' }),
+        ...answer('founderSettingSave', entry(12.5), { settingId: 'growth_treg_cap' }),
+      },
+    });
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Show monthly cap on calls through the treg caller' }),
+    );
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Change monthly cap on calls through the treg caller' }),
+    );
+    const form = screen.getByRole('form', { name: 'Change monthly cap on calls through the treg caller' });
+    const field = within(form).getByRole('textbox');
+    expect(field).toHaveValue('5');
+    await userEvent.clear(field);
+    await userEvent.type(field, '12.50');
+    await userEvent.click(within(form).getByRole('button', { name: 'Preview the change' }));
+    expect(await within(form).findByText(/past \$12\.5 is not sent/)).toBeInTheDocument();
+    await userEvent.click(within(form).getByRole('button', { name: 'Make it live' }));
+    expect(
+      calls.find(
+        (call) => call.method === 'POST' && call.path.endsWith('/v1/founder/settings/growth_treg_cap'),
+      )?.body,
+    ).toMatchObject({ edit: { usd: 12.5 }, previewKey: 'key-treg' });
+  });
+
   // HAO-1940 milestone 7 and HAO-725 part review-ask: the server prepares the profile's own address for the
   // business that owns it, so the founder opens the form, sees its preview and confirms once.
   describe('the Review link', () => {

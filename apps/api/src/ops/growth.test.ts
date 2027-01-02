@@ -4,6 +4,7 @@
  * founder's edit that types a figure is refused and the draft keeps waiting; one business's founder
  * cannot answer another business's draft.
  */
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   agentActor,
@@ -25,6 +26,8 @@ import {
   saveGrowthDraft,
   searchConsoleFromEnv,
   setMapsRankCapUsd,
+  setTregCapUsd,
+  tregFromEnv,
 } from '@handy-os/orchestration';
 import {
   fakeDataForSeo,
@@ -322,5 +325,55 @@ describe('the founder’s growth drafts', () => {
       pages: [{ path: '/nottingham/fencing', change: 'new_reason', reason: 'unknown_to_google' }],
     });
     expect((await view('owner')).pageIndexing).toBeNull();
+  });
+
+  // HAO-2130: the panel tells the founder until it has drawn it that treg's monthly cap stopped a call, and only for their own business.
+  it('lists a treg cap stop until the panel says it drew it', async () => {
+    const view = async (as: string, business = seeded.first) =>
+      (await (await ask('growthDrafts', as, {}, undefined, business)).json()) as GrowthDraftsView;
+    await withBusiness(t.db, seeded.first, (scope) =>
+      setTregCapUsd(scope, 0.01, partyActor(seeded.first.parties.owner), NOW),
+    );
+    let sent = 0;
+    const treg = tregFromEnv(
+      { TREG_KEY: 'test-treg-key' },
+      async () => {
+        sent += 1;
+        return Response.json({});
+      },
+      () => NOW,
+    )!;
+    const call = await treg.call(t.db, seeded.first, {
+      job: 'growth.test',
+      runOn: '2027-02-01',
+      request: 'call:0',
+      tool: 'test.tool',
+      path: 'test/tool/run',
+      maxCostUsd: 0.02,
+    });
+    expect(call).toEqual({ kind: 'stopped', reason: 'cap' });
+    expect(sent).toBe(0);
+    expect((await view('otherOwner', seeded.second)).tregStops).toEqual([]);
+    const stops = (await view('owner')).tregStops;
+    expect(stops).toEqual([
+      { at: expect.any(String), reason: 'cap', refusal: null, partial: false, ids: [expect.any(String)] },
+    ]);
+    // A read marks nothing told: the panel says so itself, once it has drawn the stop.
+    expect((await view('owner')).tregStops).toEqual(stops);
+    const ids = stops[0]!.ids;
+    // Another business cannot mark this one's record, and a person without growth.approve cannot mark any.
+    const other = await ask('growthTregStopsShown', 'otherOwner', {}, { ids }, seeded.second);
+    expect(await other.json()).toEqual({ shown: 0 });
+    expect((await ask('growthTregStopsShown', 'operator', {}, { ids })).status).toBe(403);
+    expect((await view('owner')).tregStops).toEqual(stops);
+    // The route accepts a request of more than 200 ids; none of these 300 is a real record, so it clears none. Clearing a backlog in bounded batches is a condition of the work that wires the caller.
+    const many = Array.from({ length: 300 }, () => randomUUID());
+    expect(await (await ask('growthTregStopsShown', 'owner', {}, { ids: many })).json()).toEqual({
+      shown: 0,
+    });
+    const marked = await ask('growthTregStopsShown', 'owner', {}, { ids });
+    expect(await marked.json()).toEqual({ shown: 1 });
+    expect((await view('owner')).tregStops).toEqual([]);
+    expect(await (await ask('growthTregStopsShown', 'owner', {}, { ids })).json()).toEqual({ shown: 0 });
   });
 });
