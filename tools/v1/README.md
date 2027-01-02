@@ -15,16 +15,21 @@ Existing catalogue doors retain job-pack projection, manual quote, photo/video i
 handoff, accepted contact/review, approved/held alerts, reasoning-led scoping, STOP, rescheduling,
 extra work, completion and rebooking coverage. No signed journey is changed by this package.
 
-`effect-journeys.test.ts` plays Revision 15's money cases C42 and F42-emergency through the same API
-and worker. C42: a job booked and paid on the quote page, a complaint raised on it and a callback
-booked on its chat, then Ben's refund press whose provider answer is lost, a worker restart that runs
-its own sweep and queue on the same fake provider, and the provider's signed refund webhook, twice.
+`effect-journeys.test.ts` plays the money cases of Revision 15's C42 and F42 through the same API
+and worker; it does not cover either case whole. C42: a job booked and paid on the quote page, a
+complaint raised on it and a callback booked on its chat, then Ben's refund press whose provider
+answer is lost, a worker restart that runs its own sweep and queue on the same fake provider, and the
+provider's signed refund webhook, twice.
 F42-emergency: a tenant's night emergency at a plan home, Ada's accept on the handyman's night visit
 route stopped before or after the provider took the landlord's card, the worker's queue running the
-visit's clocks, and either her next press or the provider's signed receipts of the charge. After every
-beat it reads the effect key, the provider's creates and reads about the job or the card under any
-key, the promises it made, the ledger's refunds, and the red lines `duplicated effect` and
-`unrecoverable promise` ([the evals guide](../../packages/evals/README.md)).
+visit's clocks, and either her next press or the provider's receipts: the charge's signed webhook,
+the provider's own earlier notice of a refused attempt delivered after it, and the webhook again.
+After every beat it reads the effect key, the provider's creates and reads about the job or the card
+under any key, the promises it made, the ledger's refunds, the visit's live lead assignment, and the
+red lines `duplicated effect` and `unrecoverable promise` ([the evals guide](../../packages/evals/README.md)).
+F42's callback, booking, defect and before-submit-still-lawful cases are messages, and C42's urgent
+no-visit duty needs a scoped grant; neither is played here, and both wait for the effect key on
+messages.
 
 ## Real PostgreSQL overlap
 

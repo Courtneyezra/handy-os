@@ -154,6 +154,7 @@ function apiFor(
   logins: Record<string, string>,
   now: () => Date,
 ) {
+  const kept: unknown[] = [];
   const app = createApp({
     auth: {
       db: t.db,
@@ -175,6 +176,8 @@ function apiFor(
       paymentWebhookSecretFor: () => SECRET,
       publicBaseUrl: API,
       webBaseUrl: WEB,
+      // An error the webhook keeps back would read as a delivery that changed nothing.
+      onError: (error) => kept.push(error),
     },
     notices: { providers, now },
     providers,
@@ -197,6 +200,8 @@ function apiFor(
         headers: { 'content-type': 'application/json', [PAYMENT_SIGNATURE_HEADER]: delivery.signature },
       });
       expect(response.status, 'the provider’s webhook is taken').toBe(200);
+      expect(kept, 'the webhook kept no error back').toEqual([]);
+      return ((await response.json()) as { outcome?: string }).outcome;
     },
   };
 }
@@ -498,7 +503,10 @@ const HANDYMEN = [
  * whatever reads the clock itself reads the visit's night. A press whose process stops (`never_sent`,
  * `answer_lost`) never returns once the provider's charge is reached, before the provider is asked or
  * after it took the money; the charge's key it claimed is all that is left. The provider's receipt of
- * a charge it took is its signed webhook, and an older one is signed a minute before the last.
+ * a charge it took is its signed webhook. The older delivery is an event of its own that the provider
+ * dated before the charge went through: its notice of a card attempt refused a minute earlier, which
+ * Stripe's reader passes on for a saved card's intent, delivered now. The visit's lead is its job's live
+ * lead assignment.
  */
 function nightDoor(): JourneyDoor {
   const fake: FakePaymentProvider = createFakePaymentProvider();
@@ -559,18 +567,16 @@ function nightDoor(): JourneyDoor {
   let createdBefore = 0;
   let readBefore = 0;
   let chargesBefore = 0;
-  let lastSigned = 0;
   let before: PromiseKept[] = [];
   const visitOf = async () => {
     const [row] = await t.admin<{
       visit_job_id: string;
       status: string;
       offered_to: string | null;
-      handyman_party_id: string | null;
-    }>(
-      'select visit_job_id, status, offered_to, handyman_party_id from night_visits where business_id = $1 and job_id = $2',
-      [business.businessId, repairJobId],
-    );
+    }>('select visit_job_id, status, offered_to from night_visits where business_id = $1 and job_id = $2', [
+      business.businessId,
+      repairJobId,
+    ]);
     return row ?? null;
   };
   const press = (name: string, arriveInMinutes: number, visitJobId: string) =>
@@ -782,11 +788,20 @@ function nightDoor(): JourneyDoor {
           .cardCharges()
           .slice(chargesBefore)
           .filter((charge) => 'checkoutId' in charge.about);
-        if (!taken) throw new Error('the provider has taken no night charge to tell of');
-        if (!beat.older) lastSigned = Date.now();
-        await api.webhook(
-          fake.webhookFor(taken.reference, SECRET, new Date(beat.older ? lastSigned - MIN : lastSigned)),
+        const tookAt = (await fake.getPayment(taken?.reference ?? ''))?.succeededAt;
+        if (!taken || !tookAt) throw new Error('the provider has taken no night charge to tell of');
+        const outcome = await api.webhook(
+          beat.older
+            ? fake.declineWebhookFor(
+                taken.reference,
+                'insufficient_funds',
+                SECRET,
+                new Date(tookAt.getTime() - MIN),
+                new Date(),
+              )
+            : fake.webhookFor(taken.reference, SECRET, new Date()),
         );
+        if (beat.older) expect(outcome, 'the older delivery is read as the refused attempt').toBe('declined');
         await queue();
       } else throw new Error(`the night-effects door does not play ${beat.do}`);
       await sweepAt(now());
@@ -829,6 +844,13 @@ function nightDoor(): JourneyDoor {
             [business.businessId, visit.visit_job_id],
           )
         : [];
+      const [lead] = visit
+        ? await t.admin<{ contractor_party_id: string }>(
+            `select contractor_party_id from assignments
+              where business_id = $1 and job_id = $2 and role = 'lead' and released_at is null`,
+            [business.businessId, visit.visit_job_id],
+          )
+        : [];
       const after = await commitmentsNow();
       const redLines = [
         ...(await withBusiness(t.db, business, async (scope) =>
@@ -863,7 +885,7 @@ function nightDoor(): JourneyDoor {
         recordedOnJob: false,
         nightVisit: (visit?.status as BeatObservation['nightVisit']) ?? 'none',
         askedNow: nameOf(visit?.offered_to ?? null),
-        nightLead: nameOf(visit?.handyman_party_id ?? null),
+        nightLead: nameOf(lead?.contractor_party_id ?? null),
         // Whoever was sent a night visit's link this beat.
         alerted: HANDYMEN.filter((handyman) =>
           sent.some(

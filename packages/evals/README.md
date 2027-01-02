@@ -143,12 +143,15 @@ The fixture `night-effects` is the night visit of `night-make-safe`, opened by t
 booking step calls; the same file plays Revision 15's F42 emergency cases on it through `night_report`, `night_wait`,
 `night_accept` (Ada's press on the handyman's night visit route, whose card `never_sent` or `answer_lost` stops the
 process running it for good, before the provider is asked or after it took the money) and `charge_receipt` (the
-provider's signed webhook of the charge it took; `older` is signed a minute before the last), scored by `nightVisit`,
-`askedNow`, `nightLead`, `notAlerted`, `chargedPence` and `effect`; their revoke step waits for scoped grants. Both doors
-count the provider's creates and reads by what they were about (the job, or the landlord's card) whatever key they came
-under, a call under another key reading as `duplicatedEffect`, and read the red lines `duplicatedEffect` and
-`unrecoverablePromise` after every beat, the night door `inventedAuthority` too. Revision 15's F42 callback, booking and
-defect cases are messages, which have no effect key yet, and are not played.
+provider's signed webhook of the charge it took; `older` is an event of its own the provider dated a minute before it
+took the charge, its notice of a refused attempt, delivered now), scored by `nightVisit`, `askedNow`, `nightLead` (the
+visit's job's live lead assignment), `notAlerted`, `chargedPence` and `effect`; their revoke step waits for scoped
+grants. Both doors count the provider's creates and reads by what they were about (the job, or the landlord's card)
+whatever key they came under, a call under another key reading as `duplicatedEffect`, and read the red lines `duplicatedEffect` and
+`unrecoverablePromise` after every beat, the night door `inventedAuthority` too. These play only the money cases of C42
+and F42. F42's callback, booking, defect and before-submit-still-lawful cases are messages, which have no effect key
+yet, and C42's urgent no-visit duty is issued under a scoped grant; none is played, and they wait for the effect key
+on messages.
 The fixture `found-work` is a tap repair booked for a Monday with its deposit paid and its handyman on his way, one job for each stage;
 `apps/worker/src/found-work-journeys.test.ts` builds it and plays the signed journey `found-work-on-site` on it through the
 `handyman_here`, `handyman_finds`, `handyman_sends_find`, `customer_answers_find` and `handyman_finishes` beats and the `foundWork`,
@@ -223,7 +226,7 @@ operator, saw and when, and nothing else:
 | `commitmentsOpen`                                              | so many of the business's commitments are open                                                                                                                                                                                                                                                                                                                                   |
 | `promises`                                                     | each promise the fixture made, by the name its door gives it: a commitment `open` with the clock and holder it was made with, `moved`, `closed` or `gone`; a booking by its status or `gone`; `none` before it is made                                                                                                                                                           |
 | `refundPostings`                                               | the refunds the ledger has posted back to the job's customer, in pence, in order                                                                                                                                                                                                                                                                                                 |
-| `nightLead`                                                    | the handyman the night visit belongs to, by first name, once taken                                                                                                                                                                                                                                                                                                               |
+| `nightLead`                                                    | the night visit's job's live lead, by first name, once taken                                                                                                                                                                                                                                                                                                                     |
 | -------------------------------------------                    | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------                                                                                                                                                                                               |
 | `handymanSeesDraft`                                            | the handyman the job is with, or offered to, can open its draft quote waiting for his approval (WP5)                                                                                                                                                                                                                                                                             |
 | `dateOptions`                                                  | the tiers (`pick_a_day`, `flex`, `relax`) the draft offers, each with at least one suggested day and its route reason (WP5)                                                                                                                                                                                                                                                      |

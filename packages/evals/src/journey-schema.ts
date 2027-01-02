@@ -324,7 +324,7 @@ export interface Checkpoint {
   promises?: Record<string, string>;
   /** What the ledger has posted as refunded to the job's customer, each posting in pence, in order. */
   refundPostings?: number[];
-  /** The handyman the night visit belongs to, by first name, once taken. */
+  /** The night visit's job's live lead, by first name, once taken. */
   nightLead?: string;
   /** The handyman the visit is offered to, by first name, right now. */
   askedNow?: string;
@@ -644,8 +644,8 @@ export type Beat =
   /** The payment provider's signed webhook tells of the refund Ben last pressed for, as made. */
   | (BeatBase & { do: 'refund_receipt' })
   /**
-   * The payment provider's signed webhook tells of the night visit's charge as taken; `older` is a
-   * delivery signed before the last one that arrives after it.
+   * The payment provider's signed webhook tells of the night visit's charge as taken; `older` is an
+   * event of its own the provider dated before it took the charge, delivered after it.
    */
   | (BeatBase & { do: 'charge_receipt'; older?: boolean })
   /**

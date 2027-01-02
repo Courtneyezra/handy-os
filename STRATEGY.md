@@ -165,7 +165,8 @@ The job is done, extra work is agreed on site, and the bill is paid with nothing
 **Journeys that must work live**
 
 - found-work-on-site
-- money cases C42 and F42, played by HAO-1983
+- money cases C42 and F42-emergency, played by HAO-1983: C42's held refund, restart, promises and refund receipt, and F42's emergency charge stopped before submit and after applied
+- F42's callback, booking, defect and before-submit-still-lawful message cases, and C42's urgent no-visit duty, sequenced to HAO-2230 after HAO-1986
 - aftercare-failed-completion
 - complaint
 - aftercare-guarantee-claim

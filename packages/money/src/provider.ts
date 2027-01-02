@@ -357,12 +357,16 @@ export interface FakePaymentProvider extends PaymentProvider {
   startBankCheck(reference: string): void;
   /** The customer abandons or fails the bank's check: the payment waits to be confirmed again. */
   endBankCheck(reference: string): void;
-  /** The webhook a real provider posts when one card attempt on a checkout's payment is declined. */
+  /**
+   * The webhook a real provider posts when one card attempt on a checkout's payment is declined, at
+   * `at`. One dated before the payment succeeded may still be delivered after it, signed at `signedAt`.
+   */
   declineWebhookFor(
     reference: string,
     reason: CardDeclineReason,
     secret: string,
     at?: Date,
+    signedAt?: Date,
   ): { rawBody: string; signature: string };
   /** Make the next payouts fail, as a provider with no balance would. */
   failPayouts(fail: boolean): void;
@@ -910,9 +914,10 @@ export function createFakePaymentProvider(
     endBankCheck(reference) {
       bankChecks.delete(reference);
     },
-    declineWebhookFor(reference, declineReason, secret, at = now()) {
+    declineWebhookFor(reference, declineReason, secret, at = now(), signedAt = at) {
       const payment = known(reference);
-      if (payment.status !== 'pending')
+      const beforeItSucceeded = payment.succeededAt !== null && at < payment.succeededAt;
+      if (payment.status !== 'pending' && !beforeItSucceeded)
         throw new Error(`payment ${reference} is ${payment.status}: it takes no further attempt`);
       const rawBody = JSON.stringify({
         id: `fake_evt_${reference}_declined_${declineReason}`,
@@ -923,7 +928,7 @@ export function createFakePaymentProvider(
         declineReason,
         occurredAt: at.toISOString(),
       });
-      return { rawBody, signature: signFakeWebhook(secret, rawBody, at) };
+      return { rawBody, signature: signFakeWebhook(secret, rawBody, signedAt) };
     },
     failPayouts(fail) {
       payoutsFail = fail;

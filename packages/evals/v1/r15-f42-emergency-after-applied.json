@@ -1,6 +1,6 @@
 {
   "id": "r15-f42-emergency-after-applied",
-  "title": "F42-emergency-after-applied - the provider takes the night visit's charge and the process running Ada's press stops before its answer comes back: the provider's receipt settles the charge once and sends Ada, and an older receipt and the same receipt again change nothing",
+  "title": "F42-emergency-after-applied - the provider takes the night visit's charge and the process running Ada's press stops before its answer comes back: the provider's receipt settles the charge once and sends Ada as the job's lead, and an older delivery of the provider's own and the same receipt again change nothing",
   "kind": "regression",
   "tags": ["night", "make-safe", "money", "effect-keys", "restart"],
   "fixture": "night-effects",
@@ -77,7 +77,7 @@
     },
     {
       "id": "receipts",
-      "title": "The provider's receipts arrive: the charge taken, an older delivery of it, and the same again",
+      "title": "The provider's deliveries arrive: the charge taken, an older event of its own, and the charge again",
       "beats": [
         {
           "do": "charge_receipt",
@@ -105,7 +105,7 @@
           "checkpoints": [
             {
               "id": "older-changes-nothing",
-              "title": "A delivery signed before the last one, arriving after it, changes nothing: still Ada's, charged once, the provider neither asked nor read",
+              "title": "An older delivery with its own event, the provider's notice of a card attempt refused a minute before it took the charge, arrives after the receipt and changes nothing: still Ada's, charged once, the provider neither asked nor read",
               "nightVisit": "accepted",
               "nightLead": "Ada",
               "chargedPence": 9000,
@@ -143,5 +143,5 @@
       ]
     }
   ],
-  "note": "Revision 15's case F42-emergency-after-applied, played on main's night visit through the API and the worker (tools/v1/effect-journeys.test.ts): Ada presses accept on the handyman's night visit route, the worker's queue runs the visit's clocks, and the provider's receipts are its signed webhooks to the API. The emergency charge is the night make-safe visit's charge of the landlord's saved card, at main's emergency rate, under its one effect key. The case revokes new effects on the visit after the provider applied the charge; main issues no scoped grant yet, so the revoke step is not played and the grant version is not read. Its recovery holds the charge until the provider's receipt confirms it, and the applied, older and repeated receipts are played as the provider's webhooks."
+  "note": "Revision 15's case F42-emergency-after-applied, played on main's night visit through the API and the worker (tools/v1/effect-journeys.test.ts): Ada presses accept on the handyman's night visit route, the worker's queue runs the visit's clocks, and the provider's receipts are its signed webhooks to the API. The emergency charge is the night make-safe visit's charge of the landlord's saved card, at main's emergency rate, under its one effect key. The case revokes new effects on the visit after the provider applied the charge; main issues no scoped grant yet, so the revoke step is not played and the grant version is not read. Its recovery holds the charge until the provider's receipt confirms it, and the applied, older and repeated receipts are played as the provider's webhooks: the older one is the case's older, contradictory receipt, an event of the provider's own dated before it took the charge, its notice of a refused attempt, which Stripe's reader passes on for a saved card's intent. The visit is Ada's by its job's live lead assignment. This journey plays the money half of F42 only: its callback, booking, defect and before-submit-still-lawful cases are messages, which have no effect key yet, and wait for the effect key on messages."
 }

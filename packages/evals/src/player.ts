@@ -192,7 +192,7 @@ export interface BeatObservation {
   promises?: Record<string, string>;
   /** Each refund the ledger posted to the job's customer, in pence, in order; when the door looks. */
   refundPostings?: number[];
-  /** Whose the night visit is, by first name, or null while nobody's; when the door looks. */
+  /** The night visit's job's live lead, by first name, or null while nobody's; when the door looks. */
   nightLead?: string | null;
   askAnswered?: 'answer' | 'refused';
   askCountsPile?: boolean;
