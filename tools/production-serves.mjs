@@ -4,7 +4,7 @@
 // deployment Railway counts active that the listing does not show, a serving deployment with no
 // running instance, and an instance of any other deployment that is not torn down each fail it. It runs
 // Railway's deployment list and status, and git's merge-base; Node's own modules only, so it installs
-// nothing. It is a readiness check: the refund claim, which an older build cannot write, is the barrier.
+// nothing. It reads one moment: nothing it reads stops a deployment starting later.
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import process from 'node:process';

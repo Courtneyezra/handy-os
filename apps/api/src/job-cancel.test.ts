@@ -1133,7 +1133,7 @@ describe('Ben cancels a booked job before its work starts', () => {
       }))!;
       await scope.tx
         .update(schema.exceptions)
-        .set({ refundClaim: { key: prepared, reason: 'complaint' } })
+        .set({ context: { ...card.context, refundAttempt: { key: prepared, reason: 'complaint' } } })
         .where(and(eq(schema.exceptions.businessId, scope.businessId), eq(schema.exceptions.id, card.id)));
       return prepared;
     });

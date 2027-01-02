@@ -376,12 +376,12 @@ const minutes = z.number().int().min(0);
 const pence = z.number().int().min(0);
 const reasonWord = z.string().regex(EXCEPTION_REASON);
 /**
- * The refund last asked of the provider on a refund or complaint card, under its idempotency key: the
- * card's claim on it, kept in the card's own `refund_claim` column, never in its context. `amountPence`
- * is what it asked for, so a retry while its answer has not come asks for that again; absent on one
- * asked before it was kept. A release from before the claim kept it in the context as `refundAttempt`,
- * which the database now refuses, so such a release cannot record an attempt and never asks the
- * provider for a refund (docs/deploy.md, "Before the held payment refund release").
+ * The refund last asked of the provider on a refund or complaint card, under its idempotency key.
+ * `amountPence` is what it asked for, so a retry while its answer has not come asks for that again;
+ * absent on one asked before it was kept. Written twice: as the card's claim, in its own
+ * `refund_claim` column, and as `refundAttempt` in its context, which a release from before the claim
+ * reads to see a refund out and the reason it was asked for, and writes when it asks for one
+ * (docs/deploy.md, "Before the held payment refund release").
  */
 export const REFUND_CLAIM = z.strictObject({
   key: z.string(),
@@ -460,9 +460,11 @@ export const EXCEPTION_CONTEXT = {
   complaint: z.strictObject({
     refundFailed: reasonWord.optional(),
     pendingPence: pence.optional(),
+    refundAttempt: REFUND_CLAIM.optional(),
   }),
   refund: z.strictObject({
     amountPence: pence,
+    refundAttempt: REFUND_CLAIM.optional(),
     refundFailed: reasonWord.optional(),
     pendingPence: pence.optional(),
     /**

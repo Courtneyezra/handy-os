@@ -269,9 +269,16 @@ const toOpen = <K extends ExceptionKind>(row: {
     context: EXCEPTION_CONTEXT[row.kind].parse(row.context) as ExceptionContext<K>,
   }) as OpenException<K>;
 
-/** A card's claim on the refund last asked of the provider on it, or null when none was asked. */
-const claimOf = (row: { refundClaim: unknown }): RefundClaim | null =>
-  row.refundClaim == null ? null : REFUND_CLAIM.parse(row.refundClaim);
+/**
+ * The refund attempts recorded on a refund or complaint card, newest first: `refundAttempt` in its
+ * context, which a release from before the claim reads and writes, then its claim. Both releases write
+ * the context copy on every attempt and that release writes nothing else, so the claim is never the
+ * newer; it is the one record on a card whose context holds none.
+ */
+const recordedAttempts = (row: { refundClaim: unknown; context: unknown }): RefundClaim[] =>
+  [(row.context as { refundAttempt?: unknown } | null)?.refundAttempt, row.refundClaim].flatMap((attempt) =>
+    attempt == null ? [] : [REFUND_CLAIM.parse(attempt)],
+  );
 
 /**
  * Raise an exception. An open row with the same key is returned as it stands: a retried command
@@ -472,7 +479,9 @@ export async function resolveException(
   const refundReason =
     input.resolution !== 'refunded'
       ? undefined
-      : ((open.kind === 'complaint' || open.kind === 'refund' ? claimOf(open)?.reason : undefined) ??
+      : ((open.kind === 'complaint' || open.kind === 'refund'
+          ? recordedAttempts(open)[0]?.reason
+          : undefined) ??
         input.refundReason ??
         (isRefundReason(open.reason) ? open.reason : undefined));
   await scope.tx
@@ -787,11 +796,14 @@ export async function refundOut(
     .select({ refundClaim: exceptions.refundClaim })
     .from(exceptions)
     .where(and(eq(exceptions.businessId, scope.businessId), eq(exceptions.id, card.id)));
-  const claim = row ? claimOf(row) : null;
-  if (!claim || claim.key !== (await refundAttemptKey(scope, card.id))) return null;
+  const current = await refundAttemptKey(scope, card.id);
+  const attempt = recordedAttempts({ refundClaim: row?.refundClaim, context: card.context }).find(
+    (recorded) => recorded.key === current,
+  );
+  if (!attempt) return null;
   // A refund card's own amount was what any attempt on it asked, until attempts kept theirs.
   return {
-    amountPence: claim.amountPence ?? (card.kind === 'refund' ? card.context.amountPence : undefined),
+    amountPence: attempt.amountPence ?? (card.kind === 'refund' ? card.context.amountPence : undefined),
   };
 }
 
@@ -813,11 +825,13 @@ export async function lockedRefundCard(
 
 /**
  * Record the refund about to be asked of the provider on this card (`id`), under its attempt key, with
- * the amount it asks for and the payments it may be given back from (`paymentReferences`): the card's
- * claim on it, then the event, which the database refuses without that claim. A new
- * attempt on a refund card may carry a new amount: a guarantee refund gives back what is left when it
- * is tried. A retry of the same attempt keeps its amount and its payments, as the provider's key does
- * (`refundAttemptReferences`). Null once that card is closed.
+ * the amount it asks for and the payments it may be given back from (`paymentReferences`): as the
+ * card's claim and as `refundAttempt` in its context, where a release from before the claim sees a
+ * refund out and its reason. An attempt either release recorded under the current key is asked again
+ * as it stands, writing nothing: both key an attempt alike, so the provider makes one refund however
+ * many ask under it. A new attempt on a refund card may carry a new amount: a guarantee refund gives
+ * back what is left when it is tried. A retry of the same attempt keeps its amount and its payments, as
+ * the provider's key does (`refundAttemptReferences`). Null once that card is closed.
  */
 export async function prepareRefundAttempt(
   scope: BusinessScope,
@@ -841,13 +855,17 @@ export async function prepareRefundAttempt(
   if (open.kind !== 'refund' && open.kind !== 'complaint')
     throw new TypeError('refund attempt needs an open refund or complaint');
   const attempt = await refundAttemptKey(scope, open.id);
-  if (claimOf(open)?.key === attempt) return attempt;
+  if (recordedAttempts(open).some((recorded) => recorded.key === attempt)) return attempt;
   const context = (toOpen(open) as OpenException<'complaint' | 'refund'>).context;
   const claim: RefundClaim = { key: attempt, reason: input.reason, amountPence: input.amountPence };
   await scope.tx
     .update(exceptions)
     .set({
-      context: { ...context, ...(open.kind === 'refund' ? { amountPence: input.amountPence } : {}) },
+      context: {
+        ...context,
+        ...(open.kind === 'refund' ? { amountPence: input.amountPence } : {}),
+        refundAttempt: claim,
+      },
       refundClaim: claim,
     })
     .where(and(eq(exceptions.businessId, scope.businessId), eq(exceptions.id, open.id)));
@@ -922,7 +940,8 @@ export async function noteRefundFailed(
     throw new TypeError(`a ${open.kind} card is not refunded`);
   if (
     input.attempt !== undefined &&
-    (claimOf(open)?.key !== input.attempt || (await refundAttemptKey(scope, open.id)) !== input.attempt)
+    (!recordedAttempts(open).some((recorded) => recorded.key === input.attempt) ||
+      (await refundAttemptKey(scope, open.id)) !== input.attempt)
   )
     return null;
   const at = input.at ?? new Date();

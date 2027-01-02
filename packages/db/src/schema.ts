@@ -4850,9 +4850,11 @@ export const exceptions = pgTable(
     /** What the person who closed it wrote about how. A person's words: never in an event. */
     resolutionNote: text('resolution_note'),
     /**
-     * A refund or complaint card's claim on the refund last asked of the provider. Its own column, so a
-     * release from before it, which reads and writes the attempt in `context`, sees none and cannot
-     * record one: the database refuses a context that carries one (migration 0209).
+     * A refund or complaint card's claim on the refund last asked of the provider, written beside the
+     * same attempt in `context.refundAttempt`, which a release from before the claim reads and writes.
+     * Its own column because such a release refuses a context key it does not know. An attempt that
+     * release records is in the context alone, so a reader takes whichever of the two is the card's
+     * current attempt.
      */
     refundClaim: jsonb('refund_claim').$type<RefundClaim>(),
   },

@@ -20,12 +20,13 @@ import {
   partyActor,
   QUOTE_PAGE_ROUTES,
   QuoteCheckoutStarted,
+  REFUND_REASONS,
   systemActor,
+  type RefundReason,
 } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
-  failure,
   seedTestBusinesses,
   snapshotTestDatabase,
   type SeededBusinesses,
@@ -45,12 +46,15 @@ import { createStubAuthProvider } from '@handy-os/identity';
 import {
   acceptContractorAgreement,
   approvePayout,
+  confirmHeldRefund,
   createFakeDocumentStore,
   createFakePaymentProvider,
   invoiceBalance,
   jobMoneyBreaks,
   liveInvoiceId,
   markPayoutPaid,
+  refundCustomer,
+  refundOnce,
   setContractorTaxProfile,
   setMoneySetting,
   type FakePaymentProvider,
@@ -61,6 +65,7 @@ import {
 import { addCompletionPhoto, addValidatedCompletion, pay } from '@handy-os/money/testing';
 import { TEST_CENTRE } from '@handy-os/orchestration/testing';
 import { and, eq, isNull } from 'drizzle-orm';
+import { z } from 'zod';
 import { createApp } from './app';
 import { seedFixtureCustomer, seedFixtureHandyman, seedQuoteFixture } from './quote-fixtures';
 import { PAYMENT_SIGNATURE_HEADER } from './quote-page';
@@ -974,13 +979,32 @@ describe('a refund of one held payment, which Ben signs', () => {
   });
 });
 
+/** A refund card's context as a release from before the claim reads it: strictly, so a key it does not know fails its read. */
+const OLDER_REFUND_CONTEXT = z.strictObject({
+  amountPence: z.number().int().min(0),
+  refundAttempt: z
+    .strictObject({
+      key: z.string(),
+      reason: z.enum(REFUND_REASONS),
+      amountPence: z.number().int().min(0).optional(),
+    })
+    .optional(),
+  refundFailed: z.string().optional(),
+  pendingPence: z.number().int().min(0).optional(),
+  guarantee: z.literal(true).optional(),
+});
+
 /**
- * A refund press as a release from before the refund claim made it: its `prepareRefundAttempt` read the
- * attempt from the card's context and, unless it found the card's current attempt there, recorded it
- * there with its event; once that had committed, it asked the provider under that attempt's key, the
- * key this release gives it too.
+ * What a release from before the refund claim records for a refund press before it asks the provider
+ * (`prepareRefundAttempt` as that release has it): the attempt in the card's context, unless it finds
+ * the card's current attempt there, with its event. Answers the request it then asks under, from every
+ * payment the job holds, as that release asks.
  */
-const olderReleasePresses = async (cardKey: string, paymentReferences: string[]) => {
+const olderReleaseRecords = async (
+  cardKey: string,
+  reason: RefundReason,
+  paymentReferences: string[],
+): Promise<RefundRequest> => {
   const card = await inside(async (scope) => {
     const [row] = await scope.tx
       .select()
@@ -993,23 +1017,20 @@ const olderReleasePresses = async (cardKey: string, paymentReferences: string[])
         ),
       )
       .for('update');
-    const context = row!.context as { amountPence: number; refundAttempt?: { key: string } };
+    const context = OLDER_REFUND_CONTEXT.parse(row!.context);
     const attempt = await refundAttemptKey(scope, row!.id);
     if (context.refundAttempt?.key !== attempt) {
       await scope.tx
         .update(schema.exceptions)
         .set({
-          context: {
-            ...context,
-            refundAttempt: { key: attempt, reason: 'customer_request', amountPence: context.amountPence },
-          },
+          context: { ...context, refundAttempt: { key: attempt, reason, amountPence: context.amountPence } },
         })
         .where(and(eq(schema.exceptions.businessId, scope.businessId), eq(schema.exceptions.id, row!.id)));
       await appendEvent(scope, {
         type: 'exception.refund_requested',
         actor: TEST,
         subjectId: row!.id,
-        payload: { attempt, refundReason: 'customer_request' },
+        payload: { attempt, refundReason: reason },
         idempotencyKey: `exception.refund_requested:${attempt}`,
         occurredAt: clock,
         jobId: row!.jobId!,
@@ -1017,7 +1038,7 @@ const olderReleasePresses = async (cardKey: string, paymentReferences: string[])
     }
     return { id: row!.id, jobId: row!.jobId!, attempt, amountPence: context.amountPence };
   });
-  await payments.refundPayment({
+  return {
     idempotencyKey: card.attempt,
     amountPence: card.amountPence,
     currency: 'GBP',
@@ -1025,79 +1046,223 @@ const olderReleasePresses = async (cardKey: string, paymentReferences: string[])
     businessId: seeded.first.businessId,
     ledgerKey: card.id,
     paymentReferences,
-  });
+  };
 };
 
-/** A card's claim on its refund, its context, and the refund attempts recorded on it. */
-const claimed = async (cardId: string) => {
-  const [card] = await t.admin<{ claim: unknown; context: Record<string, unknown> }>(
-    'select refund_claim as claim, context from exceptions where id = $1',
-    [cardId],
+/** What that release books of a refund the provider made, under the card's ledger key, as this one does. */
+const olderReleaseBooks = (
+  request: RefundRequest,
+  refund: { amountPence: number; succeededAt: Date | null },
+) =>
+  inside((scope) =>
+    refundCustomer(scope, {
+      jobId: request.jobId,
+      amountPence: refund.amountPence,
+      by: TEST,
+      at: refund.succeededAt ?? clock,
+      idempotencyKey: request.ledgerKey!,
+    }),
   );
-  const attempts = await t.admin<{ attempt: string }>(
-    "select payload->>'attempt' as attempt from events where type = 'exception.refund_requested' and subject_id = $1 order by seq",
-    [cardId],
-  );
-  return { ...card!, attempts: attempts.map((row) => row.attempt) };
+
+/**
+ * A refund card as a release from before the claim reads it (`refundOut` and `resolveException` as that
+ * release has them): the refund out on it, which keeps that release from closing it any way but
+ * refunded, and the reason it closes a refund with.
+ */
+const olderReleaseReads = async (cardId: string) => {
+  const [card] = await t.admin<{ context: unknown }>('select context from exceptions where id = $1', [
+    cardId,
+  ]);
+  const context = OLDER_REFUND_CONTEXT.parse(card!.context);
+  const current = await inside((scope) => refundAttemptKey(scope, cardId));
+  const out =
+    context.pendingPence !== undefined
+      ? { amountPence: context.pendingPence }
+      : context.refundAttempt?.key === current
+        ? { amountPence: context.refundAttempt.amountPence ?? context.amountPence }
+        : null;
+  return { out, reason: context.refundAttempt?.reason };
 };
+
+/** How a card was closed, and the refund reason its close recorded. */
+const closedAs = async (cardId: string) => {
+  const [closed] = await t.admin<{ resolution: string | null; reason: string | null }>(
+    `select x.resolution, e.payload->>'refundReason' as reason from exceptions x
+      left join events e on e.subject_id = x.id and e.type = 'exception.resolved' where x.id = $1`,
+    [cardId],
+  );
+  return closed;
+};
+
+/** A goodwill refund Ben chooses to give on the job, of the payment that booked it. */
+const goodwill = (jobId: string, amountPence: number) =>
+  inside((scope) =>
+    raiseRefund(scope, {
+      jobId,
+      subjectId: 'asked',
+      amountPence,
+      refundedPence: 0,
+      reason: 'goodwill',
+      by: TEST,
+      at: clock,
+    }),
+  );
 
 // The review of HAO-1848, on the cutover: a release from before the refund claim may still run or drain
-// beside this one, and no deployment status proves it has stopped. Its refund press records its attempt
-// in the card's context, and asks the provider only once that has committed, so the database refusing
-// that record is what keeps it from asking; this release claims the attempt in a column of its own.
-describe('a refund press by a release from before the refund claim', () => {
-  it('is refused before it asks the provider for anything, and records nothing', async () => {
-    const { jobId, first, second } = await paidTwice();
-    await askedFor(jobId, 1500);
-    const cardId = await idOf('refund:asked');
+// beside this one. It reads and writes a card's refund attempt in the card's context, so this release
+// writes the attempt there as well as in its claim, and asks the provider under the same key.
+describe('a refund while a release from before the refund claim still runs', () => {
+  it.each([
+    ['before it claims the effect key', false],
+    ['at the provider, once it has claimed the effect key', true],
+  ])(
+    "asks the provider once when that release's press is held past its commit, %s",
+    async (_, atProvider) => {
+      const { jobId, first, second } = await paidTwice();
+      await askedFor(jobId, 1500);
+      const cardId = await idOf('refund:asked');
+      // That release records a goodwill refund on the card and commits, and its send is held.
+      const request = await olderReleaseRecords('refund:asked', 'goodwill', [second, first]);
+      let reached!: () => void;
+      let release!: () => void;
+      const sending = new Promise<void>((resolve) => (reached = resolve));
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      const olderSend = () =>
+        refundOnce(
+          t.db,
+          seeded.first,
+          {
+            ...payments,
+            refundPayment: async (asking) => {
+              reached();
+              await gate;
+              return payments.refundPayment(asking);
+            },
+          },
+          request,
+          clock,
+          TEST,
+        );
 
-    expect(await failure(olderReleasePresses('refund:asked', [second, first]))).toMatch(
-      /carries a refund attempt in its context/,
-    );
+      if (atProvider) {
+        const held = olderSend();
+        await sending;
+        // Ben presses Refund here meanwhile: the key is out with the provider, so nothing is sent.
+        expect((await resolve('refund:asked', 'refunded')).status).toBe(502);
+        expect(asked).toEqual([]);
+        release();
+        const made = await held;
+        expect(made).toMatchObject({ status: 'succeeded', amountPence: 1500 });
+        expect(await olderReleaseBooks(request, made!)).toMatchObject({ recorded: true });
+        telling = request;
+        expect(await tell(first)).toEqual({ ok: true, outcome: 'already_refunded' });
+      } else {
+        // Ben presses Refund here first: it asks under that release's attempt, as that release would.
+        expect((await resolve('refund:asked', 'refunded')).status).toBe(200);
+        release();
+        const made = await olderSend();
+        expect(made).toMatchObject({ status: 'succeeded', amountPence: 1500 });
+        expect(await olderReleaseBooks(request, made!)).toMatchObject({ recorded: false });
+      }
 
-    expect(asked).toEqual([]);
-    expect(await claimed(cardId)).toEqual({
-      claim: null,
-      context: expect.not.objectContaining({ refundAttempt: expect.anything() }),
-      attempts: [],
-    });
-    // Nor is an attempt recorded without the card's claim on it, whoever writes its event.
-    expect(
-      await failure(
-        inside((scope) =>
-          appendEvent(scope, {
-            type: 'exception.refund_requested',
-            actor: TEST,
-            subjectId: cardId,
-            payload: { attempt: `refund:${cardId}:0`, refundReason: 'customer_request' },
-            idempotencyKey: `exception.refund_requested:refund:${cardId}:0`,
-            occurredAt: clock,
-            jobId,
-          }),
-        ),
-      ),
-    ).toMatch(/has no claim/);
-    expect((await claimed(cardId)).attempts).toEqual([]);
-  });
+      expect(asked).toEqual([request]);
+      expect(await inside((scope) => refundedOnJob(scope, jobId))).toBe(1500);
+      // It closes as refunded for the reason that release's press recorded, not the card's own.
+      expect(await closedAs(cardId)).toEqual({ resolution: 'refunded', reason: 'goodwill' });
+    },
+  );
 
-  it('cannot retry an attempt this release recorded, and asks nothing more', async () => {
-    const { jobId, first, second } = await paidTwice();
-    await askedFor(jobId, 1500);
+  it("asks nothing when that release hears of this release's refund from the provider, and books it once", async () => {
+    const { jobId, second, first } = await paidTwice();
+    await goodwill(jobId, 1500);
     const cardId = await idOf('refund:asked');
     refundsPending = true;
     expect((await resolve('refund:asked', 'refunded')).status).toBe(502);
     refundsPending = false;
-    expect(asked).toEqual([expect.objectContaining({ idempotencyKey: `refund:${cardId}:0` })]);
+    const request: RefundRequest = {
+      idempotencyKey: `refund:${cardId}:0`,
+      amountPence: 1500,
+      currency: 'GBP',
+      jobId,
+      businessId: seeded.first.businessId,
+      ledgerKey: cardId,
+      paymentReferences: [second, first],
+    };
+    expect(asked).toEqual([request]);
+    // While it is out, that release sees it, and the reason it would close it with.
+    expect(await olderReleaseReads(cardId)).toEqual({ out: { amountPence: 1500 }, reason: 'goodwill' });
 
-    expect(await failure(olderReleasePresses('refund:asked', [second, first]))).toMatch(
-      /carries a refund attempt in its context/,
-    );
+    // The provider's webhook reaches that release: it reads the refund under its key and books it.
+    const { refund } = await confirmHeldRefund(t.db, seeded.first, payments, request, clock);
+    expect(refund).toMatchObject({ status: 'succeeded', amountPence: 1500 });
+    expect(await olderReleaseBooks(request, refund!)).toMatchObject({ recorded: true });
+    // Its next delivery reaches this release, which books nothing more and closes the card.
+    telling = request;
+    expect(await tell(first)).toEqual({ ok: true, outcome: 'already_refunded' });
 
-    expect(asked).toHaveLength(1);
-    expect((await claimed(cardId)).attempts).toEqual([`refund:${cardId}:0`]);
+    expect(asked).toEqual([request]);
+    expect(await inside((scope) => refundedOnJob(scope, jobId))).toBe(1500);
+    expect(await closedAs(cardId)).toEqual({ resolution: 'refunded', reason: 'goodwill' });
   });
 
-  it("leaves this release's press asking once, under the claim it records", async () => {
+  it('keeps a card whose refund answer never came from being closed by that release, with its reason', async () => {
+    const { jobId, first, second } = await paidTwice();
+    await goodwill(jobId, 1500);
+    const cardId = await idOf('refund:asked');
+    // This release recorded the attempt as a press does before asking the provider, and stopped there.
+    await inside((scope) =>
+      prepareRefundAttempt(scope, {
+        key: 'refund:asked',
+        id: cardId,
+        reason: 'goodwill',
+        by: TEST,
+        at: clock,
+        amountPence: 1500,
+        paymentReferences: [second, first],
+      }),
+    );
+
+    expect(await olderReleaseReads(cardId)).toEqual({ out: { amountPence: 1500 }, reason: 'goodwill' });
+    // Nor does this release close it any way but refunded.
+    expect((await resolve('refund:asked', 'cleared')).status).toBe(400);
+    expect(await closedAs(cardId)).toEqual({ resolution: null, reason: null });
+  });
+
+  it("still reads an attempt kept only as the card's claim as out, and closes the card only as refunded", async () => {
+    const { jobId, first, second } = await paidTwice();
+    await goodwill(jobId, 1500);
+    const cardId = await idOf('refund:asked');
+    await inside(async (scope) => {
+      await prepareRefundAttempt(scope, {
+        key: 'refund:asked',
+        id: cardId,
+        reason: 'goodwill',
+        by: TEST,
+        at: clock,
+        amountPence: 1500,
+        paymentReferences: [second, first],
+      });
+      // The context copy gone, the claim beside it left as it was written.
+      await scope.tx
+        .update(schema.exceptions)
+        .set({ context: { amountPence: 1500 } })
+        .where(and(eq(schema.exceptions.businessId, scope.businessId), eq(schema.exceptions.id, cardId)));
+      await appendEvent(scope, {
+        type: 'exception.context_changed',
+        actor: TEST,
+        subjectId: cardId,
+        payload: {},
+        idempotencyKey: `exception.context_changed:${cardId}:0`,
+        occurredAt: clock,
+        jobId,
+      });
+    });
+
+    expect((await resolve('refund:asked', 'cleared')).status).toBe(400);
+    expect(await closedAs(cardId)).toEqual({ resolution: null, reason: null });
+  });
+
+  it("writes this release's attempt as the card's claim and in its context, and asks once", async () => {
     const { jobId, first, second } = await paidTwice();
     await askedFor(jobId, 1500);
     const cardId = await idOf('refund:asked');
@@ -1112,10 +1277,11 @@ describe('a refund press by a release from before the refund claim', () => {
         paymentReferences: [second, first],
       }),
     ]);
-    expect(await claimed(cardId)).toEqual({
-      claim: { key: `refund:${cardId}:0`, reason: 'customer_request', amountPence: 1500 },
-      context: expect.not.objectContaining({ refundAttempt: expect.anything() }),
-      attempts: [`refund:${cardId}:0`],
-    });
+    const attempt = { key: `refund:${cardId}:0`, reason: 'customer_request', amountPence: 1500 };
+    const [card] = await t.admin<{ claim: unknown; context: Record<string, unknown> }>(
+      'select refund_claim as claim, context from exceptions where id = $1',
+      [cardId],
+    );
+    expect(card).toEqual({ claim: attempt, context: { amountPence: 1500, refundAttempt: attempt } });
   });
 });
