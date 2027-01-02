@@ -90,6 +90,7 @@ import {
   type MessageChannel,
   type OutboundPurpose,
   type SendRefusal,
+  type EventPayload,
   type ThreadUndelivered,
   type TurnStatus,
   type WhatsAppFailure,
@@ -112,6 +113,7 @@ import {
 } from '@handy-os/db';
 import {
   addressesOfParty,
+  addressRevision,
   can,
   isUkNonMobile,
   loadPrincipal,
@@ -264,8 +266,10 @@ interface MessageContent {
    * A quote reminder that needs the offer first (the second follow-up, the day-3 reminder), about the
    * quote version named: it goes only to a channel and address an offer was delivered to before that
    * quote went, whichever channel finally carries it, and is refused `reminder_not_offered` elsewhere.
+   * `switchKey` names the business switch it goes under (the second follow-up's), which a text or an
+   * email carrying it after a later WhatsApp failure reads again as it goes.
    */
-  quoteReminder?: { quoteVersionId: string };
+  quoteReminder?: QuoteReminder;
   mediaReplyRequired?: boolean;
   /**
    * The business's fixed lines the words carry (the gas line, a call offer and its times). Kept
@@ -412,6 +416,8 @@ export interface GateDeps {
  */
 const SMS_ANSWERERS: ReadonlySet<string> = new Set<SenderKey>(['agent.desk', 'system.case_router']);
 
+type QuoteReminder = NonNullable<EventPayload<'turn.recorded'>['quoteReminder']>;
+
 /**
  * Lines that make a reply about someone's safety, a call we are ringing them on now (an emergency's
  * included), or their own wish about contact (a stop, its one question, a preference confirmed),
@@ -506,10 +512,11 @@ interface Plan {
    */
   offer?: { without: string };
   /**
-   * The address record whose value, `to`, an offer or a quote reminder was decided for: at the hand-off
-   * to the provider the words go only while the record still holds that value.
+   * The address record, and its revision (`addressRevision`), an offer was claimed for or a quote
+   * reminder was decided for: at the hand-off to the provider the words go only while the record is at
+   * that revision, so a change since, even one back to the same value, refuses them.
    */
-  addressOf?: string;
+  addressOf?: { identifierId: string; revision: number };
 }
 
 interface EmailStandIn {
@@ -1229,9 +1236,7 @@ async function decide(
       ...(message.quoteVersionId ? { quoteVersionId: message.quoteVersionId } : {}),
       ...(postCallFollowup ? { postCallFollowup: true } : {}),
       ...(firstQuoteCheckIn ? { firstQuoteCheckIn: true } : {}),
-      ...(message.quoteReminder
-        ? { quoteReminder: { quoteVersionId: message.quoteReminder.quoteVersionId } }
-        : {}),
+      ...(message.quoteReminder ? { quoteReminder: { ...message.quoteReminder } } : {}),
       ...(message.mediaReplyRequired ? { mediaReplyRequired: true } : {}),
       ...(message.answersComplaint ? { answersComplaint: message.answersComplaint } : {}),
       ...(message.claimQuestionFor ? { claimQuestionFor: message.claimQuestionFor } : {}),
@@ -1281,7 +1286,14 @@ async function decide(
       ...(refusedNumber ? { refusedNumber } : {}),
       ...(emailInstead ? { emailInstead } : {}),
       ...(offer ? { offer: { without: offer.without } } : {}),
-      ...(offer || message.quoteReminder ? { addressOf: target.identifierId } : {}),
+      ...(offer || message.quoteReminder
+        ? {
+            addressOf: {
+              identifierId: target.identifierId,
+              revision: offer ? offer.revision : await addressRevision(scope, target.identifierId),
+            },
+          }
+        : {}),
     },
   };
 }
@@ -1830,13 +1842,13 @@ async function contactMayDeliver(
   )
     return false;
   await lockContact(scope, plan.partyId, plan.jobId);
-  // An offer, or a reminder an offer allows, was decided for the address as it stood: a new value since
-  // (`replaceIdentifier`, which waits on the lock held here until the provider has the words) stops it.
-  // An email in a text's place goes to another record, which its own decision read.
+  // An offer, or a reminder an offer allows, was decided for the address at one revision: a change
+  // since (`replaceIdentifier`, which waits on the lock held here until the provider has the words)
+  // stops it. An email in a text's place goes to another record, which its own decision read.
   if (
     plan.addressOf &&
     (channel === 'email') === (plan.channel === 'email') &&
-    !(await stillAddressed(scope, plan.addressOf, plan.to))
+    (await addressRevision(scope, plan.addressOf.identifierId)) !== plan.addressOf.revision
   )
     return false;
   if (plan.sender === 'contractor.message' && channel === 'sms') {
@@ -1947,14 +1959,6 @@ async function contactMayDeliver(
     }
   }
   return true;
-}
-
-async function stillAddressed(scope: BusinessScope, identifierId: string, value: string): Promise<boolean> {
-  const [held] = await scope.tx
-    .select({ value: partyIdentifiers.value })
-    .from(partyIdentifiers)
-    .where(and(eq(partyIdentifiers.businessId, scope.businessId), eq(partyIdentifiers.id, identifierId)));
-  return held?.value === value;
 }
 
 /**
@@ -2638,7 +2642,7 @@ interface RecordedSend {
   quoteVersionId?: string;
   postCallFollowup?: boolean;
   firstQuoteCheckIn?: boolean;
-  quoteReminder?: { quoteVersionId: string };
+  quoteReminder?: QuoteReminder;
   mediaReplyRequired?: boolean;
   datePicker?: boolean;
   unansweredSince?: string;
@@ -2670,8 +2674,7 @@ async function recordedSend(scope: BusinessScope, turnId: string): Promise<Recor
     quoteVersionId: payload?.quoteVersionId,
     postCallFollowup: (recorded?.payload as { postCallFollowup?: boolean } | undefined)?.postCallFollowup,
     firstQuoteCheckIn: (recorded?.payload as { firstQuoteCheckIn?: boolean } | undefined)?.firstQuoteCheckIn,
-    quoteReminder: (recorded?.payload as { quoteReminder?: { quoteVersionId: string } } | undefined)
-      ?.quoteReminder,
+    quoteReminder: (recorded?.payload as { quoteReminder?: QuoteReminder } | undefined)?.quoteReminder,
     mediaReplyRequired: (recorded?.payload as { mediaReplyRequired?: boolean } | undefined)
       ?.mediaReplyRequired,
     datePicker: (recorded?.payload as { datePicker?: boolean } | undefined)?.datePicker,
@@ -2679,6 +2682,55 @@ async function recordedSend(scope: BusinessScope, turnId: string): Promise<Recor
     sender: sender ?? null,
     idempotencyKey: recorded?.key.startsWith(prefix) ? recorded.key.slice(prefix.length) : null,
   };
+}
+
+/**
+ * A delivered receipt for the part of a reply that carried the offer: its last WhatsApp bubble, or
+ * the one text or email, on the channel the offer was claimed for. It goes on the record once and
+ * stays (`reminder.offer_delivered`): what arrived keeps counting, and keeps the offer from going
+ * again there, whatever befalls the rest of the reply, another bubble failing or its words going on
+ * by text or email, which takes the line off the turn's own words.
+ */
+async function offerArrived(
+  scope: BusinessScope,
+  turnId: string,
+  receipts: Receipt[],
+  channel: MessageChannel,
+  deliveryId: string,
+): Promise<void> {
+  const [claim] = await scope.tx
+    .select({ payload: events.payload, partyId: events.partyId })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.type, 'reminder.offered'),
+        eq(events.subjectId, turnId),
+      ),
+    );
+  const offered = claim?.payload as EventPayload<'reminder.offered'> | undefined;
+  if (!offered || offered.channel !== channel) return;
+  const bubbles = receipts.filter((r) => r.channel === channel && r.bubble !== undefined);
+  const last = bubbles.reduce<Receipt | undefined>(
+    (latest, r) => (latest === undefined || r.bubble! > latest.bubble! ? r : latest),
+    undefined,
+  );
+  if (last && last.deliveryId !== deliveryId) return;
+  const idempotencyKey = `reminder.offer_delivered:${turnId}:${deliveryId}`;
+  const [already] = await scope.tx
+    .select({ id: events.id })
+    .from(events)
+    .where(and(eq(events.businessId, scope.businessId), eq(events.idempotencyKey, idempotencyKey)));
+  if (already) return;
+  await appendEvent(scope, {
+    type: 'reminder.offer_delivered',
+    actor: systemGate,
+    subjectId: turnId,
+    payload: { identifierId: offered.identifierId, channel, revision: offered.revision, deliveryId },
+    idempotencyKey,
+    ...(claim!.partyId ? { partyId: claim!.partyId } : {}),
+    channel,
+  });
 }
 
 async function noteReport(
@@ -2742,6 +2794,7 @@ async function noteReport(
       channel,
       occurredAt: now,
     });
+    await offerArrived(scope, turn.id, receipts, channel, report.deliveryId);
     await noticeReachedHandyman(scope, turn, systemGate, now);
     return { outcome: 'unchanged', turnId: turn.id };
   }
@@ -2817,6 +2870,8 @@ async function noteReport(
         deliveryReceipts,
       })
       .where(mine);
+    if (report.status === 'delivered')
+      await offerArrived(scope, turn.id, deliveryReceipts, channel, report.deliveryId);
     if (
       report.status === 'delivered' &&
       (!multipart || deliveryReceipts.every((r) => r.status === 'delivered'))
@@ -2929,6 +2984,8 @@ async function noteReport(
 async function fallbackCurrent(scope: BusinessScope, plan: Plan): Promise<boolean> {
   const recorded = await recordedSend(scope, plan.turnId);
   if (recorded.seq === undefined || !recorded.sender || !recorded.idempotencyKey) return false;
+  if (recorded.quoteReminder?.switchKey && !(await switchSetOn(scope, recorded.quoteReminder.switchKey)))
+    return false;
   const [job] = plan.jobId
     ? await scope.tx
         .select({
@@ -3042,6 +3099,23 @@ async function fallbackCurrent(scope: BusinessScope, plan: Plan): Promise<boolea
   return !newer;
 }
 
+/**
+ * Whether the business switch a quote reminder goes under is set on: only once set true, as the
+ * owner's reader (`loadSecondFollowUpEnabled`, @handy-os/quoting) reads it. That package imports this
+ * one, so the gate reads the setting's row itself; the follow-up job reads it through its owner before
+ * the first send, and this read holds a text or an email that carries the reminder later to it too.
+ */
+async function switchSetOn(
+  scope: BusinessScope,
+  key: NonNullable<QuoteReminder['switchKey']>,
+): Promise<boolean> {
+  const [row] = await scope.tx
+    .select({ value: settings.value })
+    .from(settings)
+    .where(and(eq(settings.businessId, scope.businessId), eq(settings.key, key)));
+  return row?.value === true;
+}
+
 /** The SMS or email that may carry a failed WhatsApp turn's words, or null when neither may go. */
 async function fallbackPlan(
   scope: BusinessScope,
@@ -3141,7 +3215,14 @@ async function fallbackPlan(
           emailThread: letter!.thread,
         }),
     ...(letter ? { emailInstead: letter } : {}),
-    ...(recorded.quoteReminder ? { addressOf: text ? turn.partyIdentifierId : letter!.identifierId } : {}),
+    ...(recorded.quoteReminder
+      ? {
+          addressOf: {
+            identifierId: text ? turn.partyIdentifierId : letter!.identifierId,
+            revision: await addressRevision(scope, text ? turn.partyIdentifierId : letter!.identifierId),
+          },
+        }
+      : {}),
     template: null,
     postCallFollowup: false,
     smsFallbackAllowed: true,

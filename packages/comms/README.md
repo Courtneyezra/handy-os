@@ -110,17 +110,22 @@ someone with a marketing or all-contact stop. Under the contact's lock the gate 
 stands at that address and claims its once-only key on the event record (`reminder.offered`) before
 the turn is written, so a reply and a receipt for photos never both carry it. On WhatsApp the offer is
 judged by its own bubble's receipt: another bubble failing neither repeats it nor counts against it,
-and a bubble whose hand-off got no answer is neither counted nor sent again. An offer that failed, or
+and a bubble whose hand-off got no answer is neither counted nor sent again. An offer reported
+delivered is recorded once as `reminder.offer_delivered`, an event never taken back, so a later
+failure of another bubble or the reply going on by email leaves it counted. An offer that failed, or
 whose words went by another channel or address instead (a text or an email in WhatsApp's place, even
 where that message's receipt came before the send settled), is taken off the turn and goes again on
-the next reply; so does one to an address whose value has since changed (`party.identifier_changed`).
-A send that carries the offer checks at hand-off that the address still holds the value it was
-decided for, and a change of address takes the same lock on the party.
+the next reply; so does one to an address that has since changed (`party.identifier_changed`). A send
+that carries the offer, and a quote reminder, checks at hand-off that the address is still at the
+revision it was decided for (`addressRevision`, @handy-os/identity), so a change and a change back
+refuses it too, and a change of address takes the same lock on the party.
 
 A quote reminder (`quoteReminder: { quoteVersionId }`: the second follow-up and the day-3 reminder) is
 refused `reminder_not_offered` unless an offer was reported delivered to the channel and address it
 goes to before that quote first went (`reminderOptOutOffered`, @handy-os/identity), and it falls back
-to a text or an email, at once or on a later failed receipt, only where the same holds there. Proved
+to a text or an email, at once or on a later failed receipt, only where the same holds there. The
+second follow-up carries its switch (`switchKey`), and its later fallback goes only while
+`quoting.second_follow_up.enabled` is still on. Proved
 by `src/reminder-offer.test.ts` and the worker's `reminder-offer.test.ts`.
 
 ## A message intake could not take in (`src/inbound-receipts.ts`)

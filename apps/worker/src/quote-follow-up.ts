@@ -179,10 +179,18 @@ export async function sendQuoteFollowUp(
         jobId: work.payload.jobId,
         idempotencyKey: key,
         // The first check-in is a service message: the gate lets it past a refusal of quote reminders.
-        // The others are reminders, which the gate sends only where the offer to refuse them went.
+        // The others are reminders, which the gate sends only where the offer to refuse them went; the
+        // second names its switch, so a text carrying it after WhatsApp fails later is held to it too.
         ...(work.payload.step === 'first'
           ? { firstQuoteCheckIn: true }
-          : { quoteReminder: { quoteVersionId: work.payload.versionId } }),
+          : {
+              quoteReminder: {
+                quoteVersionId: work.payload.versionId,
+                ...(work.payload.step === 'second'
+                  ? { switchKey: 'quoting.second_follow_up.enabled' as const }
+                  : {}),
+              },
+            }),
       },
       {
         ...deps.gate,

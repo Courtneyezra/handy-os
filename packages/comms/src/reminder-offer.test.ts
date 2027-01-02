@@ -14,7 +14,7 @@ import {
   UNSURE_STOP_QUESTION,
   type Actor,
 } from '@handy-os/contracts';
-import { withBusiness, type Database } from '@handy-os/db';
+import { withBusiness, writeSetting, type Database } from '@handy-os/db';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -208,7 +208,7 @@ describe('the offer to refuse quote reminders (HAO-2015)', () => {
     expect(await send(first)).toMatchObject({ duplicate: true, lines: [OFFER] });
     expect(sentTo(customer.phone)).toHaveLength(4);
     expect(await offerClaims(customer.identifierId)).toEqual([
-      { payload: { identifierId: customer.identifierId, channel: 'whatsapp', attempt: 0 } },
+      { payload: { identifierId: customer.identifierId, channel: 'whatsapp', revision: 0, attempt: 0 } },
     ]);
   });
 
@@ -325,7 +325,11 @@ describe('the offer to refuse quote reminders (HAO-2015)', () => {
   });
 
   it('keeps a quote reminder WhatsApp refuses later off a text, unless an offer reached the text too', async () => {
-    const reminderFailsLater = async (textOffered: boolean) => {
+    const secondFollowUp = (value: boolean) =>
+      withBusiness(t.db, seeded.first, (scope) =>
+        writeSetting(scope, { key: 'quoting.second_follow_up.enabled', value, by: TEST, at: NOW }),
+      );
+    const reminderFailsLater = async (textOffered: boolean, switchedOffMeanwhile = false) => {
       const customer = await writesIn('whatsapp', mobile());
       await writesIn('sms', customer.phone, 'Hello by text');
       await report(turnOf(await send(await deskReply(customer.partyId))), 'delivered');
@@ -335,8 +339,17 @@ describe('the offer to refuse quote reminders (HAO-2015)', () => {
           'delivered',
         );
       const quote = await quoteGoes(customer.partyId, { channel: 'whatsapp' });
-      const reminder = await send(await quoteReminder(customer.partyId, quote, { channel: 'whatsapp' }));
+      if (switchedOffMeanwhile) await secondFollowUp(true);
+      const reminder = await send(
+        await quoteReminder(customer.partyId, quote, {
+          channel: 'whatsapp',
+          ...(switchedOffMeanwhile
+            ? { quoteReminder: { quoteVersionId: quote, switchKey: 'quoting.second_follow_up.enabled' } }
+            : {}),
+        }),
+      );
       expect(reminder).toMatchObject({ outcome: 'sent', channel: 'whatsapp' });
+      if (switchedOffMeanwhile) await secondFollowUp(false);
       const texts = sentTo(customer.phone).filter((m) => m.channel === 'sms').length;
       // WhatsApp's callback says the number is not on WhatsApp: the gate plans the text itself.
       await report(turnOf(reminder), 'failed', undefined, 63003);
@@ -349,6 +362,8 @@ describe('the offer to refuse quote reminders (HAO-2015)', () => {
       status: 'failed',
     });
     expect((await reminderFailsLater(true)).texts).toBe(1);
+    // The second follow-up the business switched off after it went by WhatsApp goes on by no text.
+    expect((await reminderFailsLater(true, true)).texts).toBe(0);
   });
 
   it('counts the offer by its own bubble: another bubble failing neither repeats it nor keeps a reminder back', async () => {
@@ -367,6 +382,31 @@ describe('the offer to refuse quote reminders (HAO-2015)', () => {
       outcome: 'sent',
       channel: 'whatsapp',
     });
+  });
+
+  it('keeps an offer that arrived on the record when the rest of its reply goes on by email', async () => {
+    const customer = await writesIn('whatsapp', mobile());
+    await withBusiness(t.db, seeded.first, (scope) =>
+      addIdentifier(scope, {
+        partyId: customer.partyId,
+        address: { kind: 'email', value: `kit.${serial++}@example.invalid` },
+        source: 'staff',
+        by: TEST,
+      }),
+    );
+    const first = turnOf(
+      await send(await deskReply(customer.partyId, { body: 'Got that.\n---\nWhat is the postcode?' })),
+    );
+    await report(first, 'delivered', (index) => index === 2);
+    await report(first, 'failed', (index) => index === 0, 63003);
+    expect(await turnRow(first)).toMatchObject({ channel: 'email' });
+    const quote = randomUUID();
+    const quoted = await deskReply(customer.partyId, {
+      body: 'Your quote: https://handy.invalid/q/abc',
+      quoteVersionId: quote,
+    });
+    expect(await send(quoted)).toMatchObject({ outcome: 'sent' });
+    expect(await offered(customer.partyId, 'whatsapp', customer.identifierId, quote)).toBe(true);
   });
 
   it('neither repeats nor counts an offer whose hand-off got no answer', async () => {
@@ -494,10 +534,11 @@ describe('the offer to refuse quote reminders (HAO-2015)', () => {
     expect(sentTo(changed).at(-1)?.body).toBe(REMINDER_OPT_OUT_LINE);
   });
 
-  it('sends nothing to a number that changed after the reply was decided, and offers again at the new one', async () => {
+  it('sends nothing to a number changed, even back again, after the reply was decided, and offers again there', async () => {
     const customer = await writesIn('whatsapp', mobile());
     const changed = mobile();
-    // Staff change the number once the gate has decided the reply and claimed the offer for the old one.
+    // Staff change the number once the gate has decided the reply and claimed the offer for it, then
+    // change it back: the value is the one decided, the record is not.
     let moved = false;
     const db = new Proxy(t.db, {
       get(database, key) {
@@ -509,14 +550,15 @@ describe('the offer to refuse quote reminders (HAO-2015)', () => {
           const result = await database.transaction(work);
           if (!moved && (await offerClaims(customer.identifierId)).length > 0) {
             moved = true;
-            await withBusiness(t.db, seeded.first, (scope) =>
-              replaceIdentifier(scope, {
-                partyId: customer.partyId,
-                address: { kind: 'phone_e164', value: changed },
-                source: 'staff',
-                by: TEST,
-              }),
-            );
+            for (const value of [changed, customer.phone])
+              await withBusiness(t.db, seeded.first, (scope) =>
+                replaceIdentifier(scope, {
+                  partyId: customer.partyId,
+                  address: { kind: 'phone_e164', value },
+                  source: 'staff',
+                  by: TEST,
+                }),
+              );
           }
           return result;
         };
@@ -528,12 +570,12 @@ describe('the offer to refuse quote reminders (HAO-2015)', () => {
     expect(sentTo(customer.phone)).toEqual([]);
     expect(sentTo(changed)).toEqual([]);
 
-    await writesIn('whatsapp', changed, 'This is my new number');
+    await writesIn('whatsapp', customer.phone, 'Still this number');
     expect(await send(await deskReply(customer.partyId, { body: 'Thanks, noted.' }))).toMatchObject({
       outcome: 'sent',
       offer: OFFER,
     });
-    expect(sentTo(changed).at(-1)?.body).toBe(REMINDER_OPT_OUT_LINE);
+    expect(sentTo(customer.phone).at(-1)?.body).toBe(REMINDER_OPT_OUT_LINE);
   });
 
   it('goes without the offer by email where WhatsApp refuses the number, and the email then carries it', async () => {

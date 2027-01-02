@@ -1309,8 +1309,9 @@ export const EVENT_REGISTRY = {
   },
   /**
    * The refusal of quote reminders offered on this outbound turn, to the address it names (HAO-2015).
-   * Its idempotency key is the offer's once-only key for that channel, address and attempt, so the gate
-   * can never offer twice where one offer still stands. Whether it reached them is the turn's to say.
+   * Its idempotency key is the offer's once-only key for that channel, address revision and attempt,
+   * so the gate can never offer twice where one offer still stands. `revision` is the address record's
+   * revision it was claimed at: the seq of its last `party.identifier_changed`, or 0.
    */
   'reminder.offered': {
     subject: 'turns',
@@ -1318,7 +1319,24 @@ export const EVENT_REGISTRY = {
     payload: z.strictObject({
       identifierId: id,
       channel: z.enum(['whatsapp', 'sms', 'email']),
+      revision: z.number().int().nonnegative(),
       attempt: z.number().int().nonnegative(),
+    }),
+  },
+  /**
+   * The offer on this turn was reported delivered to the address and revision it was claimed for: its
+   * own WhatsApp bubble, or the one text or email carrying it (`deliveryId`). The record a quote
+   * reminder is allowed by. It is never taken back: a later failure of another bubble, or the rest of
+   * the reply going by text or email, leaves what already arrived.
+   */
+  'reminder.offer_delivered': {
+    subject: 'turns',
+    version: 1,
+    payload: z.strictObject({
+      identifierId: id,
+      channel: z.enum(['whatsapp', 'sms', 'email']),
+      revision: z.number().int().nonnegative(),
+      deliveryId: z.string().min(1),
     }),
   },
   'document.recorded': {
@@ -1412,9 +1430,15 @@ export const EVENT_REGISTRY = {
       firstQuoteCheckIn: z.boolean().optional(),
       /**
        * A quote reminder about this quote version: it goes by another channel later only to an address
-       * an offer to refuse reminders reached before that quote went (@handy-os/comms, HAO-2015).
+       * an offer to refuse reminders reached before that quote went (@handy-os/comms, HAO-2015), and
+       * only while the business switch it names (`switchKey`, the second follow-up's) is still on.
        */
-      quoteReminder: z.strictObject({ quoteVersionId: id }).optional(),
+      quoteReminder: z
+        .strictObject({
+          quoteVersionId: id,
+          switchKey: z.literal('quoting.second_follow_up.enabled').optional(),
+        })
+        .optional(),
       mediaReplyRequired: z.boolean().optional(),
       /**
        * A handyman's job-thread reply sent as the answer to this complaint (its first turn). Only such a reply, once

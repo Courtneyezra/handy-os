@@ -26,7 +26,7 @@ import type { Actor, Channel, ConsentScope, OutboundPurpose, StopLiftReason } fr
 import { appendEvent, schema, type BusinessScope } from '@handy-os/db';
 import { and, asc, desc, eq, gt, isNull, sql } from 'drizzle-orm';
 
-const { consents, conversations, events, partyIdentifiers, settings, turns } = schema;
+const { consents, events, partyIdentifiers, settings, turns } = schema;
 
 export interface OptOut {
   consentId: string;
@@ -333,34 +333,46 @@ const sentBeforeAddressChanged = sql`exists (select 1 from ${events} changed joi
 const carriesOffer = sql`${turns.lines} @> ${JSON.stringify([{ kind: REMINDER_OPT_OUT_LINE_KIND }])}::jsonb`;
 
 /**
- * The offer's own receipt on a turn that carries it. On WhatsApp the offer is the reply's last bubble,
- * with a receipt of its own, so another bubble's failure says nothing of it, and a bubble whose hand-off
- * got no answer stays on its way (`'accepted'`). A text or an email is one message, whose status is
- * the offer's.
+ * The offer's own receipt on a turn that carries it, for whether an offer is on its way there. On
+ * WhatsApp the offer is the reply's last bubble, with a receipt of its own, so another bubble's failure
+ * says nothing of it, and a bubble whose hand-off got no answer stays on its way (`'accepted'`). A text
+ * or an email is one message, whose status is the offer's.
  */
 const offerBubble = sql`(select r.value from jsonb_array_elements(${turns.deliveryReceipts}) r where r.value ? 'bubble' order by (r.value->>'bubble')::int desc limit 1)`;
 const offerStatus = sql`coalesce(${offerBubble}->>'status', case ${turns.status} when 'delivered' then 'delivered' when 'failed' then 'failed' else 'accepted' end)`;
-const offerDeliveryId = sql`coalesce(${offerBubble}->>'deliveryId', ${turns.deliveryId})`;
 
 /**
- * The offer's delivery was on the record before the quote it would cover first went to the party: an
- * offer that reached them only after the quote never covers a reminder about it, since the refusal is
- * offered when the details are taken, ahead of the marketing. Told by the order of the events: the
- * delivery's (`turn.delivered`, or `turn.delivery_receipt_reconciled` for one bubble of several) and
- * the quote's first `turn.recorded`.
+ * An address record's revision: the seq of its last `party.identifier_changed`, or 0 while it keeps
+ * the value it was added with. `replaceIdentifier` keeps the record when a number or email address
+ * changes, so an offer is claimed, and counts, for the record at one revision; told by the event
+ * record's order, never by clocks or by the value, which a change and a change back would repeat.
  */
-const deliveredBeforeQuote = (partyId: string, quoteVersionId: string) =>
-  sql`exists (select 1 from ${events} delivered where delivered.business_id = ${turns.businessId} and delivered.subject_id = ${turns.id} and delivered.type in ('turn.delivered', 'turn.delivery_receipt_reconciled') and (delivered.payload->>'deliveryId' = ${offerDeliveryId} or delivered.idempotency_key = 'turn.delivered:' || ${turns.id} || ':' || ${offerDeliveryId}) and delivered.seq < (select min(quoted.seq) from ${events} quoted where quoted.business_id = ${turns.businessId} and quoted.type = 'turn.recorded' and quoted.party_id = ${partyId} and quoted.payload->>'quoteVersionId' = ${quoteVersionId}))`;
+export async function addressRevision(scope: BusinessScope, identifierId: string): Promise<number> {
+  const [changed] = await scope.tx
+    .select({ seq: events.seq })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.type, 'party.identifier_changed'),
+        eq(events.subjectId, identifierId),
+      ),
+    )
+    .orderBy(desc(events.seq))
+    .limit(1);
+  return changed?.seq ?? 0;
+}
 
 /**
  * Whether the customer was shown the way to refuse reminders about this quote at this very address:
- * the offer's line was reported delivered there before the quote went, never merely accepted by the
- * provider. A reminder is marketing sent under the soft opt-in, which needs a simple refusal offered
- * when the details were taken (PECR reg 22; HAO-1956), so only an offer delivered to the channel and
- * address the reminder itself goes to counts (HAO-2015): one seen by email says nothing about their
- * phone, and one sent to a number the record has since changed from says nothing about the new one.
- * A web form's unticked box is the other offer (`reminderOfferedOnForm`). It reads the gate's own record of the send, so a delivery that fails, or a retried send, changes
- * the answer with the turn and nothing else is kept.
+ * the offer was reported delivered there (`reminder.offer_delivered`), at the address's current
+ * revision, before the quote first went to them. A reminder is marketing sent under the soft opt-in,
+ * which needs a simple refusal offered when the details were taken, ahead of the marketing (PECR reg
+ * 22; HAO-1956), so only an offer delivered to the channel and address the reminder itself goes to
+ * counts (HAO-2015): one seen by email says nothing about their phone, and one sent before the number
+ * changed says nothing about the new one. The record is append-only, so an offer that arrived keeps
+ * counting whatever happens to the rest of its reply. A web form's unticked box is the other offer
+ * (`reminderOfferedOnForm`).
  */
 export async function reminderOptOutOffered(
   scope: BusinessScope,
@@ -368,24 +380,20 @@ export async function reminderOptOutOffered(
   to: ReminderRecipient,
   quoteVersionId: string,
 ): Promise<boolean> {
+  const revision = await addressRevision(scope, to.identifierId);
+  const quoted = sql`(select min(quoted.seq) from ${events} quoted where quoted.business_id = ${scope.businessId} and quoted.type = 'turn.recorded' and quoted.party_id = ${partyId} and quoted.payload->>'quoteVersionId' = ${quoteVersionId})`;
   const [offered] = await scope.tx
-    .select({ id: turns.id })
-    .from(turns)
-    .innerJoin(
-      conversations,
-      and(eq(conversations.businessId, turns.businessId), eq(conversations.id, turns.conversationId)),
-    )
+    .select({ id: events.id })
+    .from(events)
     .where(
       and(
-        eq(turns.businessId, scope.businessId),
-        eq(conversations.partyId, partyId),
-        eq(turns.direction, 'outbound'),
-        carriesOffer,
-        sql`${offerStatus} = 'delivered'`,
-        eq(turns.channel, to.channel),
-        eq(turns.partyIdentifierId, to.identifierId),
-        sql`not ${sentBeforeAddressChanged}`,
-        deliveredBeforeQuote(partyId, quoteVersionId),
+        eq(events.businessId, scope.businessId),
+        eq(events.type, 'reminder.offer_delivered'),
+        eq(events.partyId, partyId),
+        sql`${events.payload}->>'channel' = ${to.channel}`,
+        sql`${events.payload}->>'identifierId' = ${to.identifierId}`,
+        sql`(${events.payload}->>'revision')::bigint = ${revision}`,
+        sql`${events.seq} < ${quoted}`,
       ),
     )
     .limit(1);
@@ -472,43 +480,49 @@ export async function reminderRefusedOnEnquiry(scope: BusinessScope, jobId: stri
 
 /**
  * Where the offer stands at an address, for the gate deciding whether a reply carries it. `standing`
- * is an offer on its way or arrived there, since the address last changed: still pending, taken by the
- * provider, delivered or of unknown outcome, read from the offer's own receipt. Only one that failed,
- * or whose reply left for another channel without it, lets another go. `key` is the once-only key of the next offer there: one
- * per channel, address value and attempt, so a second claim of it is refused by the event record.
+ * is an offer there since the address last changed that arrived (`reminder.offer_delivered`, kept
+ * whatever befell the rest of its reply) or is on its way: still pending, taken by the provider or of
+ * unknown outcome, read from the offer's own receipt. Only one that failed, or whose reply left for
+ * another channel without it, lets another go. `key` is the once-only key of the next offer there:
+ * one per channel, address revision and attempt, so a second claim of it is refused by the event
+ * record.
  */
 export async function reminderOfferStanding(
   scope: BusinessScope,
   to: ReminderRecipient,
-): Promise<{ standing: boolean; key: string; attempt: number }> {
-  const [standing] = await scope.tx
-    .select({ id: turns.id })
-    .from(turns)
-    .where(
-      and(
-        eq(turns.businessId, scope.businessId),
-        eq(turns.direction, 'outbound'),
-        eq(turns.channel, to.channel),
-        eq(turns.partyIdentifierId, to.identifierId),
-        carriesOffer,
-        sql`${offerStatus} <> 'failed'`,
-        sql`not ${sentBeforeAddressChanged}`,
-      ),
-    )
-    .limit(1);
-  const [changed] = await scope.tx
-    .select({ seq: events.seq })
+): Promise<{ standing: boolean; key: string; attempt: number; revision: number }> {
+  const revision = await addressRevision(scope, to.identifierId);
+  const [arrived] = await scope.tx
+    .select({ id: events.id })
     .from(events)
     .where(
       and(
         eq(events.businessId, scope.businessId),
-        eq(events.type, 'party.identifier_changed'),
-        eq(events.subjectId, to.identifierId),
+        eq(events.type, 'reminder.offer_delivered'),
+        sql`${events.payload}->>'channel' = ${to.channel}`,
+        sql`${events.payload}->>'identifierId' = ${to.identifierId}`,
+        sql`(${events.payload}->>'revision')::bigint = ${revision}`,
       ),
     )
-    .orderBy(desc(events.seq))
     .limit(1);
-  const prefix = `reminder.offered:${to.identifierId}:${to.channel}:${changed?.seq ?? 0}:`;
+  const [onItsWay] = arrived
+    ? [arrived]
+    : await scope.tx
+        .select({ id: turns.id })
+        .from(turns)
+        .where(
+          and(
+            eq(turns.businessId, scope.businessId),
+            eq(turns.direction, 'outbound'),
+            eq(turns.channel, to.channel),
+            eq(turns.partyIdentifierId, to.identifierId),
+            carriesOffer,
+            sql`${offerStatus} <> 'failed'`,
+            sql`not ${sentBeforeAddressChanged}`,
+          ),
+        )
+        .limit(1);
+  const prefix = `reminder.offered:${to.identifierId}:${to.channel}:${revision}:`;
   const [{ attempts } = { attempts: 0 }] = await scope.tx
     .select({ attempts: sql<number>`count(*)::int` })
     .from(events)
@@ -519,7 +533,7 @@ export async function reminderOfferStanding(
         sql`starts_with(${events.idempotencyKey}, ${prefix})`,
       ),
     );
-  return { standing: !!standing, key: `${prefix}${attempts}`, attempt: attempts };
+  return { standing: !!onItsWay, key: `${prefix}${attempts}`, attempt: attempts, revision };
 }
 
 /** Mark a live marketing opt-out as the customer's refusal of reminders, once, when it was just recorded. */

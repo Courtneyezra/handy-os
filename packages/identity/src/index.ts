@@ -88,6 +88,7 @@ export {
   recordMarketingConsent,
   recordOptOut,
   recordReminderRefusal,
+  addressRevision,
   reminderOfferedOnForm,
   reminderOptOutOffered,
   reminderRefusedOnEnquiry,

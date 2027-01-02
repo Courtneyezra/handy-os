@@ -33,6 +33,8 @@ export interface PlacedOffer {
   without: string;
   key: string;
   attempt: number;
+  /** The address record's revision the offer was claimed at (`addressRevision`). */
+  revision: number;
 }
 
 /**
@@ -80,7 +82,12 @@ export async function placeReminderOffer(
       type: 'reminder.offered',
       actor: to.by,
       subjectId: to.turnId,
-      payload: { identifierId: to.identifierId, channel: to.channel, attempt: at.attempt },
+      payload: {
+        identifierId: to.identifierId,
+        channel: to.channel,
+        revision: at.revision,
+        attempt: at.attempt,
+      },
       idempotencyKey: at.key,
       partyId: to.partyId,
       channel: to.channel,
@@ -89,7 +96,7 @@ export async function placeReminderOffer(
     if (error instanceof DuplicateEventError) return null;
     throw error;
   }
-  return { ...placed, without: words.body, key: at.key, attempt: at.attempt };
+  return { ...placed, without: words.body, key: at.key, attempt: at.attempt, revision: at.revision };
 }
 
 /**
