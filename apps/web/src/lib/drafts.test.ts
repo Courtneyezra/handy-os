@@ -11,6 +11,9 @@ import {
   draftsOf,
   forgetDrafts,
   putDraft,
+  DraftsClosedError,
+  reopenDrafts,
+  whileClosing,
   whileWorking,
   type Draft,
 } from './drafts';
@@ -34,6 +37,7 @@ const draft = (over: Partial<Draft> = {}): Draft => ({
 
 afterEach(async () => {
   localStorage.clear();
+  reopenDrafts();
   await indexedDB.databases().then((all) => Promise.all(all.map((db) => indexedDB.deleteDatabase(db.name!))));
 });
 
@@ -93,6 +97,36 @@ describe('the drafts kept on the phone', () => {
     await expect(forgetDrafts()).rejects.toThrow('refuses storage');
     opened.mockRestore();
     await forgetDrafts();
+  });
+
+  it('start no send once sign-out has begun, until a new sign-in', async () => {
+    await putDraft(draft());
+    await forgetDrafts();
+    await expect(whileWorking(async () => 'sent')).rejects.toBeInstanceOf(DraftsClosedError);
+    reopenDrafts();
+    await expect(whileWorking(async () => 'sent')).resolves.toBe('sent');
+  });
+
+  it('start no send while a discard is under way, and no discard under a send', async () => {
+    let finish!: () => void;
+    const gate = new Promise<void>((resolve) => (finish = resolve));
+    const discarding = whileClosing(() => gate);
+    await expect(whileWorking(async () => 'sent')).rejects.toBeInstanceOf(DraftsClosedError);
+    finish();
+    await discarding;
+    let end!: () => void;
+    const sending = whileWorking(() => new Promise<void>((resolve) => (end = resolve)));
+    await expect(whileClosing(async () => 'gone')).rejects.toBeInstanceOf(DraftsBusyError);
+    end();
+    await sending;
+  });
+
+  it('list what the store holds, whatever the separate marker says', async () => {
+    const kept = draft();
+    await putDraft(kept);
+    localStorage.clear();
+    reopenDrafts();
+    expect((await draftsOf(ME)).map((held) => held.effectKey)).toEqual([kept.effectKey]);
   });
 
   it('hand one person only their own, and drop what another left', async () => {

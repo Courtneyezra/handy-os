@@ -294,13 +294,13 @@ test('customer and handyman: quote, deposit, visit, extra work, photos, receipt,
   });
   await page.getByRole('button', { name: 'HandyCam' }).tap();
   await shot(page, info, '06b-handycam-menu');
+  // Signal is gone before he records: nothing of the find can have reached the server.
+  await page.context().setOffline(true);
   await page.getByRole('menuitem', { name: 'Amend job' }).tap();
   await expect(page.getByLabel('Camera preview')).toBeVisible();
   await shot(page, info, '06c-handycam-camera');
   await page.getByRole('button', { name: 'Stop recording' }).tap();
   await expect(page.getByText('Video added', { exact: true })).toBeVisible();
-  // Signal goes before he adds his words and a photo: everything is kept on the phone together.
-  await page.context().setOffline(true);
   await page.getByLabel(/Anything to add in words/).fill('The shelf needs two more brackets.');
   await page.getByLabel('Photos (optional)').setInputFiles(photo);
   await expect(page.getByText('1 photo added')).toBeVisible();
@@ -334,8 +334,12 @@ test('customer and handyman: quote, deposit, visit, extra work, photos, receipt,
   let replies = 0;
   await page.route('**/extra-work', async (route) => {
     const real = await route.fetch();
-    if (replies++ === 0) await route.fulfill({ status: 200, body: '{"extraWo' });
-    else await route.fulfill({ response: real });
+    if (replies++ === 0) {
+      // The server really committed the find under the draft's key; only the reply is lost.
+      expect(real.status()).toBe(200);
+      expect(attempts[0]).toContain('"effectKey"');
+      await route.fulfill({ status: 200, body: '{"extraWo' });
+    } else await route.fulfill({ response: real });
   });
   await page.evaluate("window.dispatchEvent(new Event('online'))");
   expect(attempts).toEqual([]);
@@ -351,6 +355,11 @@ test('customer and handyman: quote, deposit, visit, extra work, photos, receipt,
   const keys = attempts.map((body) => (JSON.parse(body) as { effectKey: string }).effectKey);
   expect(keys).toHaveLength(2);
   expect(new Set(keys).size).toBe(1);
+  // The find that went is the one he saved: his exact words, one photo and the recording.
+  const sent = JSON.parse(attempts[1]!) as { description?: string; photoIds?: string[]; videoId?: string };
+  expect(sent.description).toBe('The shelf needs two more brackets.');
+  expect(sent.photoIds).toHaveLength(1);
+  expect(sent.videoId).toBeTruthy();
   // What reached the job is what he recorded: the same bytes of the video and the photo.
   const sentBytes = uploaded.map((bytes) => bytes.toString('latin1'));
   expect(sentBytes).toContain('synthetic video of an extra shelf');

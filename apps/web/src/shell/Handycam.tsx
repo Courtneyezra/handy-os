@@ -19,7 +19,7 @@ import { useOutbox, type Outbox, type OutboxOutcome } from './outbox';
 const SLOT_WORDS = { am: 'morning', pm: 'afternoon', full_day: 'full day', evening: 'evening' } as const;
 
 /** What each answer other than sent and the two that keep him on the form says. */
-type Kept = Exclude<OutboxOutcome, 'sent' | 'busy' | 'unsaved'>;
+type Kept = Exclude<OutboxOutcome, 'sent' | 'busy' | 'unsaved' | 'closed'>;
 const WHY_KEPT: Record<Kept, string> = {
   offline: 'Open Saved on your phone and tap Send when you have signal.',
   waiting: 'Another find on this job is still with Handy. Tap Send again once that is answered.',
@@ -43,15 +43,16 @@ function Camera({
   const [, go] = useLocation();
   const [sending, setSending] = useState(false);
   const [kept, setKept] = useState<Kept>();
-  // What the job agreed when he opened the camera is what the find is checked against: a later refresh
-  // of his list (every half minute) does not move it under a recording he is making.
-  const [opened] = useState({ scopeVersion: job.scopeVersion, title: job.title });
+  // The job and what it had agreed when he opened the camera are what the find is made for and checked
+  // against: a later refresh of his list (every half minute) moves neither under a recording he is making.
+  const [opened] = useState({ jobId: job.jobId, scopeVersion: job.scopeVersion, title: job.title });
   // One key for this recording however often Get the price is tapped after a failed save.
   const key = useRef(crypto.randomUUID());
   const [unsaved, setUnsaved] = useState(false);
   return (
-    <Sheet title="HandyCam" full onClose={onClose}>
-      <p>{job.title}</p>
+    // Closing it mid-send would leave him not knowing whether the find went: it waits for the answer.
+    <Sheet title="HandyCam" full onClose={sending ? () => undefined : onClose}>
+      <p>{opened.title}</p>
       {kept ? (
         <div className="hs-stack">
           <p role="status">
@@ -61,7 +62,7 @@ function Camera({
         </div>
       ) : (
         <Describe
-          jobId={job.jobId}
+          jobId={opened.jobId}
           autoRecord
           allowVoice
           hold
@@ -76,7 +77,7 @@ function Camera({
             const draft: Draft = {
               effectKey: key.current,
               partyId,
-              jobId: job.jobId,
+              jobId: opened.jobId,
               title: opened.title,
               scopeVersion: opened.scopeVersion,
               state: 'pending',
@@ -91,11 +92,11 @@ function Camera({
               .then((outcome) => {
                 setUnsaved(outcome === 'unsaved');
                 // Not saved and not sent: he still holds the recording, and it is not cleared.
-                if (outcome === 'unsaved' || outcome === 'busy') return;
+                if (outcome === 'unsaved' || outcome === 'busy' || outcome === 'closed') return;
                 done();
                 if (outcome === 'sent') {
                   onClose();
-                  go(`/jobs/${job.jobId}/handycam`);
+                  go(`/jobs/${opened.jobId}/handycam`);
                 } else setKept(outcome);
               })
               .finally(() => setSending(false));
@@ -257,7 +258,7 @@ function ReviewDraft({ draft, outbox }: { draft: Draft; outbox: Outbox }) {
 function Saved({ outbox, onClose }: { outbox: Outbox; onClose: () => void }) {
   const [stuck, setStuck] = useState(false);
   return (
-    <Sheet title="Saved on your phone" full onClose={onClose}>
+    <Sheet title="Saved on your phone" full onClose={outbox.sending ? () => undefined : onClose}>
       {outbox.drafts.length === 0 ? (
         <p role="status">Nothing is waiting on your phone.</p>
       ) : (

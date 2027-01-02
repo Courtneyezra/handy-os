@@ -10,16 +10,10 @@ import { readHandycamEnabled } from '@handy-os/orchestration';
 import { loadCurrentQuoteVersions } from '@handy-os/quoting';
 import { ukDay } from '@handy-os/scheduling';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
+import { agreedWorkOf } from './agreed-work';
 import { loadJobs } from './jobs';
 
 const { assignments, bookings, jobs } = schema;
-
-/** A line's words as the handyman reads them: no currency amount, which is the customer's. */
-export const withoutPrices = (words: string): string =>
-  words
-    .replace(/£\s?\d[\d,]*(?:\.\d+)?/g, '')
-    .replace(/\s{2,}/g, ' ')
-    .trim();
 
 /** Stages where a job is booked to him and still to do or being done; verifying and later have nothing to amend. */
 const BOOKED = ['accepted', 'scheduled', 'in_progress'] as const;
@@ -74,6 +68,7 @@ export async function handymanHandycam(
     const isToday = day === today;
     const address = await serviceAddressOf(scope, row.jobId);
     const standing = current.get(row.jobId);
+    const agreed = standing?.status === 'approved' ? await agreedWorkOf(scope, row.jobId) : null;
     list.push({
       jobId: row.jobId,
       title: record.card.title,
@@ -86,13 +81,8 @@ export async function handymanHandycam(
       slot: row.slot,
       step: isToday ? row.progressStep : null,
       scopeVersion: standing?.status === 'approved' ? standing.versionNo : null,
-      scopeLines:
-        standing?.status === 'approved'
-          ? standing.lines
-              .filter((line) => line.status !== 'declined')
-              .map((line) => withoutPrices(line.description))
-              .filter(Boolean)
-          : [],
+      // The job's own agreed-work view, so no price or declined work reaches him in any form.
+      scopeLines: agreed ? agreed.lines.map((line) => line.description) : [],
     });
   }
   list.sort((a, b) => a.day.localeCompare(b.day) || a.slot.localeCompare(b.slot));

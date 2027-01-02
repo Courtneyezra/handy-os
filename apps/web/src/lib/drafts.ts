@@ -93,18 +93,40 @@ const markHeld = (on: boolean): void => {
   }
 };
 
-/** The sends and first writes under way on this page. Sign-out never clears the store under one. */
+/**
+ * The one session lock. A send is a foreground job that starts only while nothing is closing the
+ * session's drafts, and discard and sign-out start only while no send is under way. Each decision is
+ * made in one synchronous step, so a send and a discard cannot both begin.
+ */
 const working = new Set<Promise<unknown>>();
+let closing = 0;
+let signedOut = false;
 export class DraftsBusyError extends Error {}
+export class DraftsClosedError extends Error {}
 export const draftsBusy = (): boolean => working.size > 0;
-/** Run one foreground send (its first write included) so that sign-out sees it. */
+/** Start one foreground send (its first write included). Refused once a discard or sign-out has begun. */
 export function whileWorking<T>(work: () => Promise<T>): Promise<T> {
+  if (closing > 0 || signedOut) return Promise.reject(new DraftsClosedError('the drafts are being cleared'));
   const running = work();
   working.add(running);
   const done = () => void working.delete(running);
   running.then(done, done);
   return running;
 }
+/** Run a discard or a sign-out's clearing: refused under a send, and no send starts until it ends. */
+export async function whileClosing<T>(work: () => Promise<T>): Promise<T> {
+  if (draftsBusy()) throw new DraftsBusyError('a find is still being sent');
+  closing += 1;
+  try {
+    return await work();
+  } finally {
+    closing -= 1;
+  }
+}
+/** A new sign-in on this page: the drafts may be kept and sent again. */
+export const reopenDrafts = (): void => {
+  signedOut = false;
+};
 
 export async function putDraft(draft: Draft): Promise<void> {
   const { video, voice, photos, ...rest } = draft;
@@ -133,7 +155,6 @@ export const allDrafts = async (): Promise<Draft[]> =>
     .sort((a, b) => a.savedAt - b.savedAt);
 /** Drafts of one person; anyone else's are the phone's previous owner's and are dropped here. */
 export async function draftsOf(partyId: string): Promise<Draft[]> {
-  if (!holdsAny()) return [];
   const held = await allDrafts();
   await Promise.all(
     held.filter((draft) => draft.partyId !== partyId).map((draft) => removeDraft(draft.effectKey)),
@@ -141,12 +162,19 @@ export async function draftsOf(partyId: string): Promise<Draft[]> {
   return held.filter((draft) => draft.partyId === partyId);
 }
 /**
- * Sign-out: nothing of his stays on the phone. Refused while a send is under way, whose first write
- * could otherwise land after the store is cleared. With no draft held it never opens the store.
+ * Sign-out: nothing of his stays on the phone. Refused while a send is under way, and no send starts
+ * once it has begun. With no draft held it never opens the store.
  */
 export async function forgetDrafts(): Promise<void> {
-  if (draftsBusy()) throw new DraftsBusyError('a find is still being sent');
-  if (!holdsAny()) return;
-  await run('readwrite', (store) => store.clear());
-  markHeld(false);
+  await whileClosing(async () => {
+    signedOut = true;
+    try {
+      if (!holdsAny()) return;
+      await run('readwrite', (store) => store.clear());
+      markHeld(false);
+    } catch (error) {
+      signedOut = false;
+      throw error;
+    }
+  });
 }

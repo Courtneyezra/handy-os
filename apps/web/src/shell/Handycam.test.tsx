@@ -535,23 +535,83 @@ describe('with no signal', () => {
     expect(await allDrafts()).toHaveLength(1);
   });
 
-  it('reuses the one effect key when Get the price is tapped again after the phone could not keep it', async () => {
+  it('sends nothing when the phone would not keep the draft, and sends it under the same key once it can', async () => {
     standInCamera();
     RETRY.up = true;
-    const answers = on([grout({ step: 'arrived' })]);
-    answers[`POST /v1/jobs/${TAP.jobId}/extra-work`] = refusal(503, 'unavailable');
-    const { calls } = renderApp({ at: '/work', answers });
+    const { calls } = renderApp({ at: '/work', answers: on([grout({ step: 'arrived' })]) });
     const refuse = vi.spyOn(indexedDB, 'open').mockImplementation(() => {
       throw new Error('storage refused');
     });
     await film();
     expect(await screen.findByText(/Your phone could not keep this/)).toBeVisible();
+    // No save, no send: the server was never asked while the phone held nothing.
+    expect(posted(calls)).toEqual([]);
+    expect(bodies(calls, '/files')).toEqual([]);
     refuse.mockRestore();
     await userEvent.click(screen.getByRole('button', { name: 'Get the price' }));
-    await waitFor(() => expect(posted(calls)).toHaveLength(2));
-    const keys = posted(calls).map((call) => (call.body as { effectKey: string }).effectKey);
-    expect(new Set(keys).size).toBe(1);
-    expect((await allDrafts())[0]!.effectKey).toBe(keys[0]);
+    await waitFor(() => expect(posted(calls)).toHaveLength(1));
+    const key = (posted(calls)[0]!.body as { effectKey: string }).effectKey;
+    expect(key).toMatch(/^[0-9a-f-]{36}$/);
+  });
+
+  it('keeps the camera sheet open until the send answers', async () => {
+    standInCamera();
+    RETRY.up = true;
+    const answers = on([grout({ step: 'arrived' })]);
+    let release!: (response: Response) => void;
+    Object.defineProperty(answers, `POST /v1/jobs/${TAP.jobId}/extra-work`, {
+      configurable: true,
+      enumerable: true,
+      value: new Promise<Response>((resolve) => (release = resolve)),
+    });
+    const { calls } = renderApp({ at: '/work', answers });
+    await film();
+    await waitFor(() => expect(posted(calls)).toHaveLength(1));
+    await userEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.getByRole('dialog', { name: 'HandyCam' })).toBeInTheDocument();
+    release(new Response(JSON.stringify({ extraWorkId: EXTRA_ID, status: 'pricing' }), { status: 200 }));
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'HandyCam' })).toBeNull());
+  });
+
+  it('makes the find for the job the camera opened on, even when his list then names another on site', async () => {
+    standInCamera();
+    RETRY.up = true;
+    let onSite = TAP.jobId;
+    const answers: Record<string, unknown> = {
+      ...on([grout({ step: 'arrived' })]),
+      [`POST /v1/jobs/${TAP.jobId}/extra-work`]: { extraWorkId: EXTRA_ID, status: 'pricing' },
+      [`POST /v1/jobs/${LATER_ID}/extra-work`]: { extraWorkId: EXTRA_ID, status: 'pricing' },
+      [`POST /v1/jobs/${LATER_ID}/files`]: {
+        documentId: DOC,
+        uploadUrl: 'https://files.example.invalid/u',
+        headers: {},
+      },
+    };
+    Object.defineProperty(answers, '/v1/handyman/handycam', {
+      configurable: true,
+      enumerable: true,
+      get: () => ({
+        enabled: true,
+        jobs: [grout({ jobId: onSite, step: 'arrived' })],
+      }),
+    });
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { calls } = renderApp({ at: '/work', answers });
+    await open();
+    await screen.findByLabelText('Camera preview');
+    // His list refreshes while he films, and now names the other job as the one he is at.
+    onSite = LATER_ID;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(LIVE_REFRESH_MS + 1);
+    });
+    vi.useRealTimers();
+    await userEvent.click(screen.getByRole('button', { name: 'Stop recording' }));
+    await screen.findByText('Video added');
+    await userEvent.click(screen.getByRole('button', { name: 'Get the price' }));
+    await waitFor(() => expect(calls.some((call) => call.path.endsWith('/extra-work'))).toBe(true));
+    expect(calls.filter((call) => call.path.endsWith('/extra-work')).map((call) => call.path)).toEqual([
+      `/v1/jobs/${TAP.jobId}/extra-work`,
+    ]);
   });
 
   it('checks the find against the scope the camera opened with, not one a refresh brings in', async () => {

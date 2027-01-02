@@ -7,14 +7,23 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useApiClient } from '../api/hooks';
 import { sendDraft, type SendOutcome } from '../lib/draft-send';
-import { draftsOf, putDraft, removeDraft, whileWorking, type Draft } from '../lib/drafts';
+import {
+  DraftsClosedError,
+  draftsOf,
+  putDraft,
+  reopenDrafts,
+  removeDraft,
+  whileClosing,
+  whileWorking,
+  type Draft,
+} from '../lib/drafts';
 
 /**
- * `unsaved`: the phone would not keep it and the server did not take it, so he still holds the recording.
+ * `unsaved`: the phone would not keep it, so nothing was sent and he still holds the recording.
  * `stuck`: the server has it, but the phone could not delete its copy, which he is told to discard.
- * `busy`: another send is being waited on.
+ * `busy`: another send is being waited on. `closed`: a discard or sign-out has begun, so none starts.
  */
-export type OutboxOutcome = SendOutcome | 'unsaved' | 'stuck' | 'busy';
+export type OutboxOutcome = SendOutcome | 'unsaved' | 'stuck' | 'busy' | 'closed';
 
 export interface Outbox {
   drafts: readonly Draft[];
@@ -41,7 +50,10 @@ export function useOutbox(partyId: string | undefined): Outbox {
     setDrafts(await draftsOf(partyId).catch(() => [] as Draft[]));
   }, [partyId]);
   // A reload finds what the phone kept.
-  useEffect(() => void refresh(), [refresh]);
+  useEffect(() => {
+    reopenDrafts();
+    void refresh();
+  }, [refresh]);
 
   const settle = useCallback(
     async (draft: Draft, outcome: OutboxOutcome) => {
@@ -59,12 +71,12 @@ export function useOutbox(partyId: string | undefined): Outbox {
       setSending(true);
       try {
         return await whileWorking(async () => {
-          // Kept, key and all, before it is tried: a phone that loses signal or its page mid-send still holds it.
-          let kept = true;
+          // No save, no send: the draft and its key are on the phone before anything is tried, so a
+          // phone that loses signal or its page mid-send still holds it.
           try {
             await putDraft(draft);
           } catch {
-            kept = false;
+            return 'unsaved' as const;
           }
           // With no version to check it against, it is read again before it goes.
           const outcome = draft.scopeVersion === null ? ('review' as const) : await sendDraft(client, draft);
@@ -73,7 +85,6 @@ export function useOutbox(partyId: string | undefined): Outbox {
               queries.invalidateQueries({ queryKey: ['jobSheet'] }),
               queries.invalidateQueries({ queryKey: ['handymanHandycam'] }),
             ]);
-            if (!kept) return 'sent' as const;
             try {
               await removeDraft(draft.effectKey);
             } catch {
@@ -82,13 +93,15 @@ export function useOutbox(partyId: string | undefined): Outbox {
             await refresh();
             return 'sent' as const;
           }
-          if (!kept) return 'unsaved' as const;
           if (outcome === 'review') {
             await putDraft({ ...draft, state: 'review' }).catch(() => undefined);
             await queries.invalidateQueries({ queryKey: ['handymanHandycam'] });
           }
           return settle(draft, outcome);
         });
+      } catch (error) {
+        if (error instanceof DraftsClosedError) return 'closed';
+        throw error;
       } finally {
         running.current = false;
         setSending(false);
@@ -99,8 +112,7 @@ export function useOutbox(partyId: string | undefined): Outbox {
 
   const discard = useCallback(
     async (effectKey: string) => {
-      if (running.current) return false;
-      const removed = await removeDraft(effectKey).then(
+      const removed = await whileClosing(() => removeDraft(effectKey)).then(
         () => true,
         () => false,
       );

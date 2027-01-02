@@ -17,7 +17,7 @@ import { addTestJob } from '@handy-os/orchestration/testing';
 import { recordImportedBooking } from '@handy-os/scheduling';
 import { and, eq } from 'drizzle-orm';
 import { commandFailure } from './commands';
-import { handymanHandycam, withoutPrices } from './views/handycam';
+import { handymanHandycam } from './views/handycam';
 
 const TEST = systemActor('test');
 /** Wednesday 7 October 2026, 09:30 in the UK. */
@@ -139,15 +139,6 @@ describe('HandyCam list with the setting on', () => {
       handymanHandycam(scope, seeded.second.parties.contractor, NOW),
     );
     expect(other).toEqual({ enabled: false, jobs: [] });
-  });
-});
-
-// HAO-2059 part offline-drafts, acceptance 2: the scope he reads again holds no customer price.
-describe('the scope lines shown to the handyman', () => {
-  it('lose any currency amount the line’s words carry', () => {
-    expect(withoutPrices('Fit the shelf for £45.50 each')).toBe('Fit the shelf for each');
-    expect(withoutPrices('Re-grout the bath, £1,250')).toBe('Re-grout the bath,');
-    expect(withoutPrices('Hang a door')).toBe('Hang a door');
   });
 });
 
