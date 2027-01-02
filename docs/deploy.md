@@ -571,13 +571,18 @@ one is missing.
   stay as they were. It is refused once the balance is presented (the customer holds a pay link for
   the whole of it), for the last line, and where what is left would be less than the customer paid.
   A confirmed run names the total its preview printed (`--total-before`), so running it again takes
-  nothing else off.
+  nothing else off. The run names the line of the accepted quote it takes off, if one charges for it:
+  an extra-work quote the customer accepts later prices the invoice again from the quote and leaves
+  that line off.
 - `invoice-line-add` also changes only the invoice, and sends nothing: the customer sees the line on
   the balance invoice. The line is labour or materials in one of the work categories the usage lists,
   never a fee, at the highest VAT rate the invoice already charges. It is refused once the balance is
   presented. An invoice paid in full opens again for what is now owed. A confirmed run names the
   total its preview printed, so running it again adds nothing. An extra-work quote the customer
-  accepts later prices the invoice again from that quote and keeps the added line, as it keeps fees.
+  accepts later prices the invoice again from that quote and keeps the added line, as it keeps fees,
+  and its margin check counts it.
+- A line added or taken off again exactly as it was once before, at the same place and amount on an
+  invoice of as many lines, is refused with nothing changed: the record keeps one of each change.
 - `balance-present` run again once the balance is presented hands its invoice to the outbound gate
   again, which sends only what never went: the way to finish a run that stopped before sending.
 - `job-refund` and `job-cancel` refund through Stripe and post only what it confirms. A refund Stripe
@@ -590,7 +595,8 @@ one is missing.
   it, since nobody in the container is signed in. The confirmed run records `job.money_fix_run` on the
   job (the command, who decided it, who ran it, the amount) before Stripe is asked, so a refund Stripe
   then refuses is on record as asked for; a run stopped after that point and run again by the same
-  people records nothing more.
+  people records nothing more. A cancel records it with the cancel itself, so a cancel the desk
+  refuses (Ben cancelled the job first, say) records nothing.
 - `invoice-void` is refused for an invoice Handy OS issued and for one with any payment against it,
   before its pay link is touched. Withdrawing the link deactivates it and expires any checkout the
   customer had already opened from it. If the customer paid first, nothing is voided: the payment is

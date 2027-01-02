@@ -63,6 +63,8 @@ import {
   addValidatedCompletion,
   addCompletionPhoto,
   BLINDS_LINES,
+  CARRIED_OVER_PENCE,
+  carriedOverInvoice,
   newJob,
   pay,
   REPAIR_LINES,
@@ -1060,34 +1062,14 @@ describe('accepted extra work on the invoice', () => {
 
 // Intent: docs/cutover.md, "Opening invoice payment links".
 describe('collecting opening invoices', () => {
+  /** A balance carried over at a cutover on 1 September 2026, due on `dueOn`. */
   const opening = (customerPartyId = seeded.first.parties.customer, dueOn = '2026-09-14') =>
-    first(async (scope) => {
-      const prepared = await readyJob(scope, 'deposit_then_balance', REPAIR_LINES, customerPartyId);
-      await scope.tx
-        .update(schema.invoices)
-        .set({ balancePresentedAt: new Date('2026-09-01T00:00:00Z'), balanceDueOn: dueOn })
-        .where(
-          and(
-            eq(schema.invoices.businessId, scope.businessId),
-            eq(schema.invoices.id, prepared.invoice.invoiceId),
-          ),
-        );
-      await appendEvent(scope, {
-        type: 'invoice.issued',
-        actor: TEST,
-        subjectId: prepared.invoice.invoiceId,
-        payload: {
-          jobId: prepared.jobId,
-          paymentOption: 'deposit_then_balance',
-          totalGrossPence: prepared.invoice.totalGrossPence,
-          vatPence: prepared.invoice.vatPence,
-          dueOnAcceptancePence: prepared.invoice.dueOnAcceptancePence,
-          cisInScope: false,
-        },
-        idempotencyKey: `cutover:invoices:${prepared.invoice.invoiceId}`,
-      });
-      return prepared;
-    });
+    first((scope) =>
+      carriedOverInvoice(scope, seeded.first, customerPartyId, {
+        dueOn,
+        cutoverAt: new Date('2026-09-01T00:00:00Z'),
+      }),
+    );
 
   it.each(
     [null, 7, 14, 21].flatMap((step) =>
@@ -1124,7 +1106,7 @@ describe('collecting opening invoices', () => {
           }),
         );
       const prepared = await opening(inbound.partyId);
-      const invoiceId = prepared.invoice.invoiceId;
+      const invoiceId = prepared.invoiceId;
       const providers = createFakeProviders(`unknown-${invoiceId}`);
       const whatsapp = providers.messaging.sendWhatsApp.bind(providers.messaging);
       const email = providers.email.sendEmail.bind(providers.email);
@@ -1215,7 +1197,7 @@ describe('collecting opening invoices', () => {
           await liftOptOut(scope, { consentId: consent.consentId, by: TEST });
       });
       const prepared = await opening();
-      const invoiceId = prepared.invoice.invoiceId;
+      const invoiceId = prepared.invoiceId;
       const provider = createFakePaymentProvider();
       const providers = createFakeProviders();
       let signalEntered!: () => void;
@@ -1332,7 +1314,7 @@ describe('collecting opening invoices', () => {
     async (path) => {
       const customerPartyId = await first((scope) => createParty(scope, { createdFrom: 'import', by: TEST }));
       const prepared = await opening(customerPartyId);
-      const invoiceId = prepared.invoice.invoiceId;
+      const invoiceId = prepared.invoiceId;
       const sent = recording();
       if (path === 'initial') {
         const deps = { provider: createFakePaymentProvider(), deliver: sent.deliver, at };
@@ -1364,7 +1346,7 @@ describe('collecting opening invoices', () => {
             subjectId: invoiceId,
             payload: {
               jobId: prepared.jobId,
-              balancePence: prepared.invoice.balancePence,
+              balancePence: CARRIED_OVER_PENCE,
               dueOn: '2026-09-14',
             },
             idempotencyKey: `test:invoice.balance_presented:${invoiceId}`,
@@ -1403,7 +1385,7 @@ describe('collecting opening invoices', () => {
         await liftOptOut(scope, { consentId: consent.consentId, by: TEST });
     });
     const prepared = await opening();
-    const invoiceId = prepared.invoice.invoiceId;
+    const invoiceId = prepared.invoiceId;
     const { provider, requests } = countingProvider();
     const sent = recording();
     const input = { invoiceId, by: TEST, dryRun: true };
@@ -1478,7 +1460,7 @@ describe('collecting opening invoices', () => {
         for (const consent of await optOutsOfParty(scope, seeded.first.parties.customer))
           await liftOptOut(scope, { consentId: consent.consentId, by: TEST });
       });
-      const invoiceId = (await opening(seeded.first.parties.customer, earlier)).invoice.invoiceId;
+      const invoiceId = (await opening(seeded.first.parties.customer, earlier)).invoiceId;
       const { provider, requests } = countingProvider();
       const sent = recording();
       const link = (linkedAt: Date) =>
@@ -1518,7 +1500,7 @@ describe('collecting opening invoices', () => {
 
   it('escalates a linked opening invoice from day 7 after STOP and resumes after lifting it', async () => {
     const prepared = await opening();
-    const invoiceId = prepared.invoice.invoiceId;
+    const invoiceId = prepared.invoiceId;
     const { provider } = countingProvider();
     const sent = recording();
     await requestOpeningBalances(
@@ -1560,7 +1542,7 @@ describe('collecting opening invoices', () => {
   // chased as ever, from the opening notice on.
   it('sends the opening invoice and its reminder to a customer who had refused quote reminders', async () => {
     const prepared = await opening();
-    const invoiceId = prepared.invoice.invoiceId;
+    const invoiceId = prepared.invoiceId;
     const { provider, requests } = countingProvider();
     const sent = recording();
     let refusal!: { consentId: string };
@@ -1613,7 +1595,7 @@ describe('collecting opening invoices', () => {
 
   it('skips every live opt-out, including STOP, and suppresses later reminders', async () => {
     const prepared = await opening();
-    const invoiceId = prepared.invoice.invoiceId;
+    const invoiceId = prepared.invoiceId;
     const { provider, requests } = countingProvider();
     const sent = recording();
     const consent = await first((scope) =>

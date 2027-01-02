@@ -113,6 +113,7 @@ export async function carriedOverInvoice(
   scope: BusinessScope,
   seeded: SeededBusiness,
   customerPartyId: string = seeded.parties.customer,
+  carried: { dueOn?: string; cutoverAt?: Date } = {},
 ): Promise<{ jobId: string; invoiceId: string }> {
   const jobId = await newJob(scope, { ...seeded, parties: { ...seeded.parties, customer: customerPartyId } });
   const invoiceId = randomUUID();
@@ -122,8 +123,8 @@ export async function carriedOverInvoice(
     jobId,
     customerPartyId,
     balancePence: CARRIED_OVER_PENCE,
-    dueOn: '2026-11-30',
-    cutoverAt: new Date('2026-11-16T09:00:00Z'),
+    dueOn: carried.dueOn ?? '2026-11-30',
+    cutoverAt: carried.cutoverAt ?? new Date('2026-11-16T09:00:00Z'),
   });
   return { jobId, invoiceId };
 }

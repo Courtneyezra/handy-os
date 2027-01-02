@@ -202,8 +202,11 @@ bound), and is recorded as unknown in the basis beside those assumptions. A reco
 Customer discounts never reduce agreed pay. Gift pay uses the shared `giftPayOf` rule: recorded
 hourly pay and gift minutes for rate-card quotes, or the labour share for share quotes, scaled by
 the gift's pay basis points. Paid-job revisions carry the existing gift and committed route pay
-once. They model existing receipts plus the remaining invoice balance, retaining invoice fees
-and applying no second pay-in-full discount or new date-tier choice. A revision that comes to less
+once. They model existing receipts plus the remaining invoice balance, retaining invoice fees and
+lines staff added by hand, leaving off each quote line's part staff took off by hand (known by its
+quote line's key), and applying no second pay-in-full discount or new date-tier choice. The first
+revision after the checkout prices each agreed line as the invoice charges it, in the quote's order,
+and a part taken off is charged nothing there. A revision that comes to less
 than was received (work taken off a paid job) is forecast as if the difference were handed back:
 VAT only on what is kept, by convention counting the latest receipts as the ones returned, while
 card fees stay on every receipt taken. The forecast posts nothing. Accepting such a revision is

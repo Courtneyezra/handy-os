@@ -40,6 +40,7 @@ import {
   completeJob,
   createFakeDocumentStore,
   createFakePaymentProvider,
+  recordOpeningInvoice,
   type DocumentStore,
   type FakePaymentProvider,
 } from '@handy-os/money';
@@ -254,43 +255,19 @@ async function movedOver(
   });
 }
 
-/** What the old app was still owed, as the cutover writes it. */
+/** What the old app was still owed, written by the cutover import's own writer. */
 async function openingBalance(partyId: string, jobId: string, pence: number) {
-  await withBusiness(t.db, seeded.first, async (scope) => {
-    const id = randomUUID();
-    await scope.tx.insert(schema.invoices).values({
-      id,
-      businessId: scope.businessId,
+  await withBusiness(t.db, seeded.first, (scope) =>
+    recordOpeningInvoice(scope, {
+      invoiceId: randomUUID(),
+      sourceId: randomUUID(),
       jobId,
       customerPartyId: partyId,
-      number: 900,
-      lines: [
-        { category: 'general_repairs', kind: 'labour', grossPence: pence, vatRate: 'zero', vatRateBps: 0 },
-      ],
-      paymentOption: 'deposit_then_balance',
-      totalGrossPence: pence,
-      vatPence: 0,
-      dueOnAcceptancePence: 0,
-      cisInScope: false,
-      balanceDueOn: '2026-10-20',
-      balancePresentedAt: NOW,
-    });
-    await appendEvent(scope, {
-      type: 'invoice.issued',
-      actor: systemActor('cutover'),
-      subjectId: id,
-      payload: {
-        jobId,
-        paymentOption: 'deposit_then_balance',
-        totalGrossPence: pence,
-        vatPence: 0,
-        dueOnAcceptancePence: 0,
-        cisInScope: false,
-      },
-      idempotencyKey: `cutover:invoices:${id}`,
-      jobId,
-    });
-  });
+      balancePence: pence,
+      dueOn: '2026-10-20',
+      cutoverAt: NOW,
+    }),
+  );
 }
 
 describe('a quote that went out', () => {
@@ -543,7 +520,7 @@ describe('what moved over from the old app', () => {
     await openingBalance(partyId, jobId, 32_000);
 
     const view = await customer(partyId);
-    expect(view.invoices).toMatchObject([{ number: 900, openingBalance: true, leftPence: 32_000 }]);
+    expect(view.invoices).toMatchObject([{ openingBalance: true, leftPence: 32_000 }]);
     expect(view.money).toEqual({ owedPence: 32_000, paidPence: 0 });
   });
 });

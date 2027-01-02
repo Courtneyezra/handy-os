@@ -21,10 +21,13 @@ import {
 } from '@handy-os/domain';
 import {
   allocate,
+  chargedAgainstInvoice,
   contributionSales,
   contractorContributionCost,
   getContractorTaxProfile,
   jobWithinCis,
+  keyedLinesOfQuote,
+  linesTakenOffByHand,
   loadPaymentTerms,
   loadPaidCheckout,
   type CheckoutRow,
@@ -32,6 +35,7 @@ import {
   paymentPlan,
   pricedLinesOfQuote,
   type PaymentTerms,
+  type TakenOffLine,
   type VatAccounting,
   type QuotedLine,
 } from '@handy-os/money';
@@ -113,7 +117,10 @@ export interface EconomicsContext {
   paidInvoice?: {
     paymentOption: PaymentOption;
     receiptsPence: readonly number[];
-    feeLines: readonly PricedLine[];
+    /** The invoice's lines as they stand, fees and lines staff added outside the quote among them. */
+    lines: readonly PricedLine[];
+    /** The parts of quote lines staff took off the invoice by hand, which a revision does not charge again. */
+    takenOff: readonly TakenOffLine[];
   };
   businessId?: string;
   jobId?: string;
@@ -284,7 +291,8 @@ export async function loadEconomicsContext(
     paidInvoice = {
       paymentOption: paid.paymentOption,
       receiptsPence: receipts.map((receipt) => receipt.amountPence),
-      feeLines: invoice!.lines.filter((line) => line.kind === 'fee'),
+      lines: invoice!.lines,
+      takenOff: await linesTakenOffByHand(scope, paid.invoiceId),
     };
   }
   const profile = partyId ? await getContractorTaxProfile(scope, partyId) : null;
@@ -310,10 +318,30 @@ export async function loadEconomicsContext(
     payTiers: payTiersOf(pricing),
   };
 }
+
+/**
+ * What a revision of a paid job charges once the customer accepts it, as its invoice will
+ * (`chargedAgainstInvoice`). The charged lines are the cost lines priced, in their order
+ * (`economicsLinesAtTotal`), which is how each is known by its quote line's key; lines priced any
+ * other way name no key, and no part staff took off comes off them.
+ */
+function chargedOnPaidInvoice(
+  choice: EconomicsChoice,
+  paid: NonNullable<EconomicsContext['paidInvoice']>,
+): PricedLine[] {
+  const keyed = keyedLinesOfQuote(choice.costLines);
+  const sameOrder = keyed.length === choice.chargedLines.length;
+  const charged = choice.chargedLines.map((line, at) => ({
+    lineKey: sameOrder ? keyed[at]!.lineKey : undefined,
+    line,
+  }));
+  return chargedAgainstInvoice(charged, paid.lines, paid.takenOff);
+}
+
 export function contributionBasis(context: EconomicsContext, choice: EconomicsChoice): ContributionBasis {
   const paid = context.paidInvoice;
   const plan = paid ? null : paymentPlan(choice.chargedLines, choice.paymentOption, choice.terms);
-  const chargedLines = paid ? [...choice.chargedLines, ...paid.feeLines] : plan!.lines;
+  const chargedLines = paid ? chargedOnPaidInvoice(choice, paid) : plan!.lines;
   const total = chargedLines.reduce((sum, line) => sum + line.grossPence, 0);
   const receivedPence = paid ? paid.receiptsPence.reduce((sum, amount) => sum + amount, 0) : 0;
   const chargesPence = (
