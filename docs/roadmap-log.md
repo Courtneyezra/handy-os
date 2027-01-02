@@ -4,6 +4,12 @@ One entry is added here each morning, newest first, and an older entry is never 
 An entry sorts the changes merged in the 24 hours before it by the stage of the [Roadmap](../STRATEGY.md#roadmap) they serve, and says for each part of the Vision whether that day brought Handy OS closer, held it steady or let it drift.
 The newest entry's milestone states are the Roadmap's state of play.
 
+## 1 January 2027
+
+This entry records a change to the plan, not a day of merged changes. HAO-2118's approved plan replaces the eight-milestone master plan (HAO-1940) in the Roadmap with five version 1 milestones, in order: Quote and Book, then Come back and Paid, then Landlords. Each has a finish line and a cap of 25 tasks and two weeks. The Roadmap also gains its build rules, a safety lane that runs three tasks at a time, and the captain's two answers: growth starts after Quote closes, and gas work is parked until after version 1.
+
+The state of play is that Quote and Book open on Monday 4 January 2027, and nothing else is open. The booking engine lane and the safety lane run beside them. The Vision is untouched, and this entry claims no Vision movement: no milestone's work is merged by it.
+
 ## 31 December 2026
 
 This entry records a change to the plan, not a day of merged changes: the master plan (HAO-1940) replaces the Roadmap's six slices and its "Where we stand" table, last written on 28 December, with eight milestones. Each names its loop stages, owner tasks, a path to try on staging, and how many of Ben's 16 card kinds still reach a person. The captain's two answers are recorded there too: the booking engine's steps 4 to 9 keep running, and the growth end switches on as soon as its consent and switch land, ahead of the money skill.
