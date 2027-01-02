@@ -180,7 +180,9 @@ export async function sendQuoteFollowUp(
         idempotencyKey: key,
         // The first check-in is a service message: the gate lets it past a refusal of quote reminders.
         // The others are reminders, which the gate sends only where the offer to refuse them went.
-        ...(work.payload.step === 'first' ? { firstQuoteCheckIn: true } : { quoteReminder: true }),
+        ...(work.payload.step === 'first'
+          ? { firstQuoteCheckIn: true }
+          : { quoteReminder: { quoteVersionId: work.payload.versionId } }),
       },
       {
         ...deps.gate,
@@ -219,13 +221,14 @@ const SECOND_FOLLOW_UP_WORDS_CARRY_REFUSAL = false;
  * follow-up and the day-3 reminder read as marketing. The second goes only while the business has it
  * switched on (`quoting.second_follow_up.enabled`): it shares the first's sender, so that sender's
  * switch cannot hold it back alone. The day-3 reminder has a sender of its own, which the gate
- * switches. Both also need the refusal to have been offered, in a message delivered to the address
- * the message they are timed from went to (an offer seen on another channel or number says nothing
+ * switches. Both also need the refusal to have been offered, in a message delivered before the quote
+ * went to the channel and address they go to: the channel of the message they are timed from, and the
+ * address the gate sends that channel to (an offer seen on another channel or number says nothing
  * about this one), or in the unticked box of the routed web form that made this customer and that
  * address, once that enquiry was really answered (HAO-1997). The second follow-up's own words carry
  * no refusal, so only the delivered line releases it until they do (HAO-2180). A box ticked on the
  * enquiry this job began from holds both back, and so does consent where the business asks for it.
- * The gate asks the same of the address it finally sends to (`quoteReminder`). Read at the send
+ * The gate asks the same of whatever finally carries them (`quoteReminder`). Read at the send
  * boundary again, so a refusal or a switch
  * turned off while the words are written wins.
  */
@@ -235,8 +238,9 @@ async function mayStillSend(
   {
     step,
     anchorTurnId,
+    versionId,
     jobId,
-  }: Pick<QueueWork<'quote.follow_up'>['payload'], 'step' | 'anchorTurnId' | 'jobId'>,
+  }: Pick<QueueWork<'quote.follow_up'>['payload'], 'step' | 'anchorTurnId' | 'versionId' | 'jobId'>,
 ): Promise<boolean> {
   if (step === 'second' && !(await loadSecondFollowUpEnabled(scope))) return false;
   const stops = (
@@ -247,15 +251,20 @@ async function mayStillSend(
   if (stops.length) return false;
   if (step === 'first') return true;
   const [timedFrom] = await scope.tx
-    .select({ channel: turns.channel, identifierId: turns.partyIdentifierId })
+    .select({ channel: turns.channel })
     .from(turns)
     .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, anchorTurnId)));
   const channel = timedFrom?.channel;
-  if (!timedFrom?.identifierId || (channel !== 'whatsapp' && channel !== 'sms' && channel !== 'email'))
-    return false;
+  if (channel !== 'whatsapp' && channel !== 'sms' && channel !== 'email') return false;
+  // The message they are timed from may have gone to another address than theirs (an email in a
+  // WhatsApp reply's place keeps the phone's record): the reminder goes where the gate sends it.
+  const address = (await addressesOfParty(scope, partyId)).find(
+    (a) => a.kind === (channel === 'email' ? 'email' : 'phone_e164'),
+  );
+  if (!address) return false;
   if (await reminderRefusedOnEnquiry(scope, jobId)) return false;
-  const to = { channel, identifierId: timedFrom.identifierId };
-  const byLine = await reminderOptOutOffered(scope, partyId, to);
+  const to = { channel, identifierId: address.identifierId };
+  const byLine = await reminderOptOutOffered(scope, partyId, to, versionId);
   const byForm = !byLine && (await reminderOfferedOnForm(scope, partyId, to, jobId));
   if (!byLine && !byForm) return false;
   // A form's box is the offer, but the second follow-up's own words carry no refusal yet (HAO-2180).
@@ -467,7 +476,7 @@ async function followUpDue(
   // A chat handed back after this schedule's own clock began is timed again from that handback.
   if (await handedBackSince(scope, anchor.conversationId, payload, anchor.at)) return null;
 
-  if (!(await mayStillSend(scope, partyId, { step, anchorTurnId, jobId }))) return null;
+  if (!(await mayStillSend(scope, partyId, { step, anchorTurnId, versionId, jobId }))) return null;
   const conversation = await conversationOf(scope, partyId);
   if (conversation?.control === 'human' || conversation?.humanHoldsThread) return null;
   // The gate's own reading of a handyman holding the thread, so a quote given back to the desk is followed up.

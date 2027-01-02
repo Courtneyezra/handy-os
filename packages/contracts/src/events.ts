@@ -1411,10 +1411,10 @@ export const EVENT_REGISTRY = {
       /** The first quote check-in, which a refusal of quote reminders does not bar (@handy-os/comms). */
       firstQuoteCheckIn: z.boolean().optional(),
       /**
-       * A quote reminder: it goes by another channel later only to an address the offer to refuse
-       * reminders reached by then (@handy-os/comms, HAO-2015).
+       * A quote reminder about this quote version: it goes by another channel later only to an address
+       * an offer to refuse reminders reached before that quote went (@handy-os/comms, HAO-2015).
        */
-      quoteReminder: z.literal(true).optional(),
+      quoteReminder: z.strictObject({ quoteVersionId: id }).optional(),
       mediaReplyRequired: z.boolean().optional(),
       /**
        * A handyman's job-thread reply sent as the answer to this complaint (its first turn). Only such a reply, once

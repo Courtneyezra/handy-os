@@ -261,11 +261,11 @@ interface MessageContent {
    */
   reminderOffer?: boolean;
   /**
-   * A quote reminder that needs the offer first (the second follow-up, the day-3 reminder): it goes only
-   * to a channel and address an offer was delivered to, whichever channel finally carries it, and is
-   * refused `reminder_not_offered` where none was.
+   * A quote reminder that needs the offer first (the second follow-up, the day-3 reminder), about the
+   * quote version named: it goes only to a channel and address an offer was delivered to before that
+   * quote went, whichever channel finally carries it, and is refused `reminder_not_offered` elsewhere.
    */
-  quoteReminder?: boolean;
+  quoteReminder?: { quoteVersionId: string };
   mediaReplyRequired?: boolean;
   /**
    * The business's fixed lines the words carry (the gas line, a call offer and its times). Kept
@@ -412,8 +412,19 @@ export interface GateDeps {
  */
 const SMS_ANSWERERS: ReadonlySet<string> = new Set<SenderKey>(['agent.desk', 'system.case_router']);
 
-/** Lines that make a reply about someone's safety, which carries no offer about reminders. */
-const SAFETY_LINE_KINDS: ReadonlySet<string> = new Set(['gas', 'asbestos', 'safety', 'emergency']);
+/**
+ * Lines that make a reply about someone's safety, a call we are ringing them on now (an emergency's
+ * included), or their own wish about contact (a stop, its one question, a preference confirmed),
+ * which carries no offer about reminders.
+ */
+const NO_OFFER_LINE_KINDS: ReadonlySet<string> = new Set([
+  'gas',
+  'asbestos',
+  'safety',
+  'emergency',
+  'call_offer_now',
+  'communication_preference',
+]);
 
 /** Whether this number has written to us by SMS on this conversation: the desk's evidence to answer by SMS. */
 async function wroteBySms(
@@ -494,6 +505,11 @@ interface Plan {
    * `without` is what a text or an email in their place carries.
    */
   offer?: { without: string };
+  /**
+   * The address record whose value, `to`, an offer or a quote reminder was decided for: at the hand-off
+   * to the provider the words go only while the record still holds that value.
+   */
+  addressOf?: string;
 }
 
 interface EmailStandIn {
@@ -963,9 +979,9 @@ async function decide(
   // A quote reminder reaches only an address where the customer was offered the way to refuse it
   // (PECR reg 22's soft opt-in; HAO-2015): by the channel and to the address it goes to, never
   // another, and never one the record has since changed.
-  const offeredAt = (channel: MessageChannel, identifierId: string) =>
-    reminderOptOutOffered(scope, message.toPartyId, { channel, identifierId });
-  if (message.quoteReminder && !(await offeredAt(requested, target.identifierId)))
+  const offeredAt = (reminder: { quoteVersionId: string }, channel: MessageChannel, identifierId: string) =>
+    reminderOptOutOffered(scope, message.toPartyId, { channel, identifierId }, reminder.quoteVersionId);
+  if (message.quoteReminder && !(await offeredAt(message.quoteReminder, requested, target.identifierId)))
     return refuse(
       'reminder_not_offered',
       'a quote reminder goes only to an address the offer to refuse reminders was delivered to',
@@ -1130,7 +1146,10 @@ async function decide(
       ? await emailStandIn(scope, message.sender, message.toPartyId, opened.emailThread)
       : null;
   const emailInstead =
-    standIn && (!message.quoteReminder || (await offeredAt('email', standIn.identifierId))) ? standIn : null;
+    standIn &&
+    (!message.quoteReminder || (await offeredAt(message.quoteReminder, 'email', standIn.identifierId)))
+      ? standIn
+      : null;
   const turnId = randomUUID();
   const offer =
     message.reminderOffer === true &&
@@ -1141,7 +1160,7 @@ async function decide(
     !emergency &&
     !emergencyFollowup &&
     (channel !== 'sms' || answersSms) &&
-    !lines.data.some((line) => SAFETY_LINE_KINDS.has(line.kind)) &&
+    !lines.data.some((line) => NO_OFFER_LINE_KINDS.has(line.kind)) &&
     !(addressedJobId && (await isTenantOf(scope, addressedJobId, message.toPartyId))) &&
     !(await optOutBarring(scope, message.toPartyId, 'marketing'))
       ? await placeReminderOffer(
@@ -1210,7 +1229,9 @@ async function decide(
       ...(message.quoteVersionId ? { quoteVersionId: message.quoteVersionId } : {}),
       ...(postCallFollowup ? { postCallFollowup: true } : {}),
       ...(firstQuoteCheckIn ? { firstQuoteCheckIn: true } : {}),
-      ...(message.quoteReminder ? { quoteReminder: true as const } : {}),
+      ...(message.quoteReminder
+        ? { quoteReminder: { quoteVersionId: message.quoteReminder.quoteVersionId } }
+        : {}),
       ...(message.mediaReplyRequired ? { mediaReplyRequired: true } : {}),
       ...(message.answersComplaint ? { answersComplaint: message.answersComplaint } : {}),
       ...(message.claimQuestionFor ? { claimQuestionFor: message.claimQuestionFor } : {}),
@@ -1242,7 +1263,9 @@ async function decide(
           (message.sender !== 'contractor.message' &&
             smsApproved &&
             (systemSms(message.sender) || (await hasInboundSms(scope, target.identifierId))))) &&
-        (!message.quoteReminder || channel !== 'whatsapp' || (await offeredAt('sms', target.identifierId))),
+        (!message.quoteReminder ||
+          channel !== 'whatsapp' ||
+          (await offeredAt(message.quoteReminder, 'sms', target.identifierId))),
       entry,
       sender: message.sender,
       from,
@@ -1258,6 +1281,7 @@ async function decide(
       ...(refusedNumber ? { refusedNumber } : {}),
       ...(emailInstead ? { emailInstead } : {}),
       ...(offer ? { offer: { without: offer.without } } : {}),
+      ...(offer || message.quoteReminder ? { addressOf: target.identifierId } : {}),
     },
   };
 }
@@ -1716,6 +1740,7 @@ async function guardedDelivery(
     plan.sender === 'system.masked_relay' ||
     plan.sender === 'system.masked_handover' ||
     plan.bursts ||
+    plan.addressOf ||
     assertCurrent ||
     plan.inboundSequence !== undefined ||
     plan.fallback ||
@@ -1805,6 +1830,15 @@ async function contactMayDeliver(
   )
     return false;
   await lockContact(scope, plan.partyId, plan.jobId);
+  // An offer, or a reminder an offer allows, was decided for the address as it stood: a new value since
+  // (`replaceIdentifier`, which waits on the lock held here until the provider has the words) stops it.
+  // An email in a text's place goes to another record, which its own decision read.
+  if (
+    plan.addressOf &&
+    (channel === 'email') === (plan.channel === 'email') &&
+    !(await stillAddressed(scope, plan.addressOf, plan.to))
+  )
+    return false;
   if (plan.sender === 'contractor.message' && channel === 'sms') {
     const session = plan.jobId ? await maskedSessionForJob(scope, plan.jobId, now()) : null;
     if (
@@ -1913,6 +1947,14 @@ async function contactMayDeliver(
     }
   }
   return true;
+}
+
+async function stillAddressed(scope: BusinessScope, identifierId: string, value: string): Promise<boolean> {
+  const [held] = await scope.tx
+    .select({ value: partyIdentifiers.value })
+    .from(partyIdentifiers)
+    .where(and(eq(partyIdentifiers.businessId, scope.businessId), eq(partyIdentifiers.id, identifierId)));
+  return held?.value === value;
 }
 
 /**
@@ -2139,6 +2181,34 @@ function mergeReceipt(receipts: Receipt[], receipt: Receipt): Receipt[] {
   return receipts.map((r) => (r === prior ? { ...r, status } : r));
 }
 
+/**
+ * The offer to refuse reminders was claimed for the channel the turn was recorded on: every write that
+ * moves the turn to another channel, whoever makes it (the send itself or a signed receipt that beat
+ * it), takes the offer off the words and lines in the same statement, since what went there was the
+ * words without it (`Plan.offer`).
+ */
+const offerLeaves = (turn: typeof turns.$inferSelect, channel: string) =>
+  channel !== turn.channel ? (withoutReminderOffer(turn) ?? {}) : {};
+
+/**
+ * A reply's bubble receipts once its sending stopped short. The bubbles are handed over in order and
+ * each one taken fills the first `pending:` slot, so the first still pending is the one the last
+ * attempt was for: it stays on its way when that hand-off got no answer (its receipt may yet come, and
+ * what it carried is neither counted nor sent again), and every other pending bubble failed.
+ */
+function stoppedBubbles(receipts: Receipt[], attempts: SendAttempt[]): Receipt[] {
+  const last = attempts.at(-1);
+  let open = last?.unknown === true && last.channel === 'whatsapp';
+  return receipts.map((r) => {
+    if (!r.deliveryId.startsWith('pending:')) return r;
+    if (open) {
+      open = false;
+      return r;
+    }
+    return { ...r, status: 'failed' as const };
+  });
+}
+
 async function unknownSend(
   scope: BusinessScope,
   turn: typeof turns.$inferSelect,
@@ -2146,6 +2216,7 @@ async function unknownSend(
   reason: 'provider_outcome_unknown' | 'pending_aged',
   by: Actor,
   at: Date,
+  receipts: Receipt[] = receiptsOf(turn),
 ) {
   await scope.tx
     .update(turns)
@@ -2153,8 +2224,9 @@ async function unknownSend(
       status: 'unknown',
       sendPendingAt: null,
       channel,
+      ...offerLeaves(turn, channel),
       deliveryId: null,
-      deliveryReceipts: receiptsOf(turn),
+      deliveryReceipts: receipts,
     })
     .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, turn.id)));
   await appendEvent(scope, {
@@ -2286,13 +2358,20 @@ async function settle(
   }
   if (!delivery.sent) {
     const channel = delivery.attempts.at(-1)?.channel ?? plan.channel;
+    const receipts = plan.bursts ? stoppedBubbles(receiptsOf(turn), delivery.attempts) : receiptsOf(turn);
     if (delivery.attempts.some((a) => a.unknown)) {
-      await unknownSend(scope, turn, channel, 'provider_outcome_unknown', plan.approver, now);
+      await unknownSend(scope, turn, channel, 'provider_outcome_unknown', plan.approver, now, receipts);
       return { outcome: 'unknown', turnId: plan.turnId, attempts: delivery.attempts };
     }
     await scope.tx
       .update(turns)
-      .set({ status: 'failed', sendPendingAt: null, channel, deliveryReceipts: receiptsOf(turn) })
+      .set({
+        status: 'failed',
+        sendPendingAt: null,
+        channel,
+        ...offerLeaves(turn, channel),
+        deliveryReceipts: receipts,
+      })
       .where(mine);
     await appendEvent(scope, {
       type: 'turn.send_failed',
@@ -2352,7 +2431,6 @@ async function settle(
   const movedFrom = plan.channel === 'whatsapp' && channel !== 'whatsapp';
   const fellBack = movedFrom && channel === 'sms';
   const offerWent = !!plan.offer && channel === plan.channel;
-  const bare = plan.offer && !offerWent ? withoutReminderOffer(turn) : null;
   const deliveryReceipts = mergeReceipt(receiptsOf(turn), { channel, deliveryId, status: 'accepted' });
   const incomplete =
     delivery.burstFailed ||
@@ -2369,11 +2447,9 @@ async function settle(
       channel,
       deliveryId,
       ...(channel === 'email' && plan.emailInstead ? { subject: plan.emailInstead.subject } : {}),
-      ...(bare ?? {}),
+      ...offerLeaves(turn, channel),
       deliveryReceipts: delivery.burstFailed
-        ? deliveryReceipts.map((r) =>
-            r.deliveryId.startsWith('pending:') ? { ...r, status: 'failed' as const } : r,
-          )
+        ? stoppedBubbles(deliveryReceipts, delivery.attempts)
         : deliveryReceipts,
     })
     .where(mine);
@@ -2562,7 +2638,7 @@ interface RecordedSend {
   quoteVersionId?: string;
   postCallFollowup?: boolean;
   firstQuoteCheckIn?: boolean;
-  quoteReminder?: boolean;
+  quoteReminder?: { quoteVersionId: string };
   mediaReplyRequired?: boolean;
   datePicker?: boolean;
   unansweredSince?: string;
@@ -2594,7 +2670,8 @@ async function recordedSend(scope: BusinessScope, turnId: string): Promise<Recor
     quoteVersionId: payload?.quoteVersionId,
     postCallFollowup: (recorded?.payload as { postCallFollowup?: boolean } | undefined)?.postCallFollowup,
     firstQuoteCheckIn: (recorded?.payload as { firstQuoteCheckIn?: boolean } | undefined)?.firstQuoteCheckIn,
-    quoteReminder: (recorded?.payload as { quoteReminder?: boolean } | undefined)?.quoteReminder,
+    quoteReminder: (recorded?.payload as { quoteReminder?: { quoteVersionId: string } } | undefined)
+      ?.quoteReminder,
     mediaReplyRequired: (recorded?.payload as { mediaReplyRequired?: boolean } | undefined)
       ?.mediaReplyRequired,
     datePicker: (recorded?.payload as { datePicker?: boolean } | undefined)?.datePicker,
@@ -2735,6 +2812,7 @@ async function noteReport(
             ? turn.sendPendingAt
             : null,
         channel,
+        ...offerLeaves(turn, channel),
         deliveryId: multipart && prior?.bubble !== 0 ? turn.deliveryId : report.deliveryId,
         deliveryReceipts,
       })
@@ -2811,7 +2889,7 @@ async function noteReport(
       sendPendingAt: plan ? now : null,
       channel: plan ? plan.channel : channel,
       ...(plan?.channel === 'email' ? { subject: plan.subject } : {}),
-      ...(plan ? (withoutReminderOffer(turn) ?? {}) : {}),
+      ...offerLeaves(turn, plan ? plan.channel : channel),
       deliveryId: plan ? null : report.deliveryId,
       deliveryReceipts,
     })
@@ -3008,10 +3086,12 @@ async function fallbackPlan(
       isLandlordNotice(words) ||
       (await notOnWhatsApp(scope, turn.partyIdentifierId, turn.id))) &&
     (!recorded.quoteReminder ||
-      (await reminderOptOutOffered(scope, to.partyId, {
-        channel: 'sms',
-        identifierId: turn.partyIdentifierId,
-      })));
+      (await reminderOptOutOffered(
+        scope,
+        to.partyId,
+        { channel: 'sms', identifierId: turn.partyIdentifierId },
+        recorded.quoteReminder.quoteVersionId,
+      )));
   const standIn =
     whatsappFailure === 'not_on_whatsapp'
       ? await emailStandIn(
@@ -3024,10 +3104,12 @@ async function fallbackPlan(
   const letter =
     standIn &&
     (!recorded.quoteReminder ||
-      (await reminderOptOutOffered(scope, to.partyId, {
-        channel: 'email',
-        identifierId: standIn.identifierId,
-      })))
+      (await reminderOptOutOffered(
+        scope,
+        to.partyId,
+        { channel: 'email', identifierId: standIn.identifierId },
+        recorded.quoteReminder.quoteVersionId,
+      )))
       ? standIn
       : null;
   if (!text && !letter) return null;
@@ -3059,6 +3141,7 @@ async function fallbackPlan(
           emailThread: letter!.thread,
         }),
     ...(letter ? { emailInstead: letter } : {}),
+    ...(recorded.quoteReminder ? { addressOf: text ? turn.partyIdentifierId : letter!.identifierId } : {}),
     template: null,
     postCallFollowup: false,
     smsFallbackAllowed: true,
