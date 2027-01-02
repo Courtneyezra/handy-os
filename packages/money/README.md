@@ -254,9 +254,10 @@ keeps its own idempotency key; the effect key is the durable record that the cal
   not yet settled or refused, on any paid payment of the job (`refundAsked`). Any part, or no answer,
   sends nothing. That refund is then read as the provider's own telling is: a complete read that finds
   every part refused records the refusal, so Ben can try again under a new key, and one that finds the
-  whole amount made books it as refunded. Anything else leaves the card with Ben as a refund that may
-  have gone back. This release deploys only after the effect-key release serves production
-  (`docs/deploy.md`, "Before the held payment refund release").
+  whole amount made books it as refunded, on the day the provider made it. Anything else leaves the
+  card with Ben as a refund that may have gone back. This release is offered for merging only once
+  `pnpm production:serves --contains 6a8a50374` shows the effect-key release serving production with
+  no older API or worker left (`docs/deploy.md`, "Before the held payment refund release").
 - A claim another caller is still answering for is held, and nothing is asked. One older than five
   minutes is held as unknown by the caller that reaches it.
 - `chargeOnce` answers `held` when nothing is known, so a caller books no money it has not seen. Where a
@@ -381,6 +382,9 @@ keeps every request it was asked. It refuses to exist on the production host.
   desk cancelled has no limit: it asks for what the job was paid and has not had back when it is
   tried. Only when the provider confirms it is it one ledger adjustment
   (`refundCustomer`): income already taken is reversed first, then anything still held unallocated.
+  A press books it, and takes its tax point, when the provider made it, as the provider's webhook
+  does, so a refund an older release or an earlier press asked for lands in the period it was made in;
+  the card closes when it was pressed.
   A refund the provider refuses, or has not yet confirmed, posts nothing.
   The invoice is not voided or reissued. Money that arrives for a checkout already closed is held
   unallocated and raised to the desk; deciding on it is still a person's, and this refund is how,

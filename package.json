@@ -17,6 +17,7 @@
     "preview:build": "vite build --config tools/preview/vite.config.ts",
     "preview:serve": "node tools/preview/serve.mjs",
     "staging:ready": "node tools/staging-ready.mjs",
+    "production:serves": "node tools/production-serves.mjs",
     "staging:demo": "tsx tools/staging-demo/cli.ts",
     "photos": "playwright test --config playwright.photos.config.ts",
     "design:md": "tsx packages/ui/src/write-design-md.ts",
