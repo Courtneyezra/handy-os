@@ -616,6 +616,41 @@ describe('with no signal', () => {
     expect(screen.getByRole('button', { name: 'HandyCam' })).toBeInTheDocument();
   });
 
+  it('keeps the camera open when a refresh of his own profile fails on a dropped connection', async () => {
+    standInCamera();
+    RETRY.up = true;
+    let down = false;
+    let reads = 0;
+    const answers = on([grout({ step: 'arrived' })]);
+    const profile = answers['/v1/me'];
+    Object.defineProperty(answers, '/v1/me', {
+      configurable: true,
+      enumerable: true,
+      get: () => {
+        reads += 1;
+        if (down) throw new TypeError('Failed to fetch');
+        return profile;
+      },
+    });
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    renderApp({ at: '/work', answers });
+    await open();
+    await screen.findByLabelText('Camera preview');
+    down = true;
+    const before = reads;
+    // Past the profile's freshness, the phone reports signal lost and found: it is read again, and fails.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(11_000);
+      window.dispatchEvent(new Event('offline'));
+      window.dispatchEvent(new Event('online'));
+      await vi.advanceTimersByTimeAsync(10_000);
+    });
+    await waitFor(() => expect(reads).toBeGreaterThan(before));
+    vi.useRealTimers();
+    expect(screen.queryByText('Handy could not be reached')).toBeNull();
+    expect(screen.getByLabelText('Camera preview')).toBeVisible();
+  });
+
   it('sends his words and photo with the recording, and turns away a photo the server would refuse while he can pick another', async () => {
     standInCamera();
     RETRY.up = true;

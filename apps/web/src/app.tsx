@@ -212,7 +212,10 @@ function Home({
   );
 
   if (me.isPending) return <Splash />;
-  if (me.isError)
+  // A refresh that fails on a dropped connection keeps the shell he has, and with it an open recording:
+  // only a first read that failed, or a refusal of his login, replaces it.
+  const refused = ['unauthenticated', 'forbidden'].includes(refusalOf(me.error) ?? '');
+  if (me.isError && (!me.data || refused))
     return refusalOf(me.error) === 'unauthenticated' ? (
       <Notice title="This login has not been invited" action={signOut}>
         Handy is by invitation. Ask whoever runs your business to invite you, then sign in with the login they
@@ -232,6 +235,7 @@ function Home({
       </Notice>
     );
 
+  if (!me.data) return <Splash />;
   return (
     <AppShell me={me.data} onSignOut={onSignOut}>
       {live.businessId && routeOpenTo('deskHome', me.data.capabilities) ? (

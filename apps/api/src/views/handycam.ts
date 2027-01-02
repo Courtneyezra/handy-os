@@ -14,6 +14,13 @@ import { loadJobs } from './jobs';
 
 const { assignments, bookings, jobs } = schema;
 
+/** A line's words as the handyman reads them: no currency amount, which is the customer's. */
+export const withoutPrices = (words: string): string =>
+  words
+    .replace(/£\s?\d[\d,]*(?:\.\d+)?/g, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+
 /** Stages where a job is booked to him and still to do or being done; verifying and later have nothing to amend. */
 const BOOKED = ['accepted', 'scheduled', 'in_progress'] as const;
 
@@ -81,7 +88,10 @@ export async function handymanHandycam(
       scopeVersion: standing?.status === 'approved' ? standing.versionNo : null,
       scopeLines:
         standing?.status === 'approved'
-          ? standing.lines.filter((line) => line.status !== 'declined').map((line) => line.description)
+          ? standing.lines
+              .filter((line) => line.status !== 'declined')
+              .map((line) => withoutPrices(line.description))
+              .filter(Boolean)
           : [],
     });
   }

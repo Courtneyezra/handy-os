@@ -273,7 +273,7 @@ test('customer and handyman: quote, deposit, visit, extra work, photos, receipt,
   await page.getByRole('button', { name: "I'm here" }).tap();
   await shot(page, info, '06-handyman-arrived');
   await page.evaluate(STAND_IN_CAMERA);
-  // The same generated single pixel as elsewhere in this file: no photograph of anyone.
+  // Generated single-pixel PNG: no customer photograph or external image host.
   const photo = {
     name: 'synthetic.png',
     mimeType: 'image/png',
@@ -385,15 +385,6 @@ test('customer and handyman: quote, deposit, visit, extra work, photos, receipt,
   await expect(page.getByText('Approved. Do the extra work.', { exact: true })).toBeVisible();
   await shot(page, info, '08b-handycam-approved');
   await page.goto(`/jobs/${fixture.quote.jobId}`);
-  // Generated single-pixel PNG: no customer photograph or external image host.
-  const photo = {
-    name: 'synthetic.png',
-    mimeType: 'image/png',
-    buffer: Buffer.from(
-      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=',
-      'base64',
-    ),
-  };
   await page.getByText('Add a receipt', { exact: true }).tap();
   await page.getByLabel('Material name').fill('Synthetic fixings');
   await page.getByLabel('Quantity', { exact: true }).fill('1');

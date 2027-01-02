@@ -1,13 +1,13 @@
 /**
  * HandyCam's find sent from the phone against an older scope (HAO-2059 part offline-drafts, acceptance 2):
- * the find route refuses it with a 409 that says scope_changed and adds nothing, the handyman's list then
+ * the real route refuses it with a 409 that says scope_changed and adds nothing, the handyman's list then
  * carries the latest scope for him to read, and the same find goes once it is sent against that. The
  * quote is a real one, drafted by the engine, approved, then raised to a newer version by extra work the
  * customer accepted. An embedded Postgres; everyone here is invented.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
-import { systemActor } from '@handy-os/contracts';
+import { API_ROUTES, BUSINESS_HEADER, systemActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -15,12 +15,13 @@ import {
   type SeededBusinesses,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { JobCommandError, setHandycamEnabled } from '@handy-os/orchestration';
+import { setHandycamEnabled } from '@handy-os/orchestration';
 import { acceptOfferedQuote, approveOrEditQuote, loadQuoteForJob } from '@handy-os/quoting';
 import { recordImportedBooking } from '@handy-os/scheduling';
-import { loadPrincipal } from '@handy-os/identity';
+import { createStubAuthProvider, linkLogin } from '@handy-os/identity';
+import { memoryObjectStore } from '@handy-os/money';
 import { and, eq } from 'drizzle-orm';
-import { commandFailure, postExtraWork } from './commands';
+import { createApp } from './app';
 import { seedQuoteFixture } from './quote-fixtures';
 import { handymanHandycam } from './views/handycam';
 
@@ -31,6 +32,7 @@ const DAY = '2026-10-21';
 let t: TestDatabase;
 let seeded: SeededBusinesses;
 let jobId: string;
+let app: ReturnType<typeof createApp>;
 
 beforeAll(async () => {
   t = await createTestDatabase();
@@ -75,27 +77,51 @@ beforeAll(async () => {
     });
   });
 });
+beforeAll(async () => {
+  await withBusiness(t.db, seeded.first, (scope) =>
+    linkLogin(scope, {
+      partyId: seeded.first.parties.contractor,
+      provider: 'clerk',
+      subject: 'stale-handyman',
+      by: TEST,
+    }),
+  );
+  app = createApp({
+    photos: memoryObjectStore(),
+    auth: {
+      db: t.db,
+      now: () => NOW,
+      clerkWebhookSigningSecret: null,
+      provider: createStubAuthProvider({
+        handyman: {
+          provider: 'clerk',
+          subject: 'stale-handyman',
+          expiresAt: new Date('2026-10-08T10:00:00Z'),
+        },
+      }),
+    },
+  });
+});
 afterAll(async () => {
   await t.close();
 });
 
 const list = () =>
   withBusiness(t.db, seeded.first, (scope) => handymanHandycam(scope, seeded.first.parties.contractor, NOW));
-const send = async (body: Record<string, unknown>) => {
-  const principal = (await withBusiness(t.db, seeded.first, (scope) =>
-    loadPrincipal(scope, seeded.first.parties.contractor),
-  ))!;
-  return postExtraWork(
-    { db: t.db, photos: null as never },
-    principal,
-    jobId,
-    new Request('http://api.invalid/x', { method: 'POST', body: JSON.stringify(body) }),
-  );
-};
+const send = (body: Record<string, unknown>) =>
+  app.request(API_ROUTES.jobExtraWork.path.replace(':jobId', jobId), {
+    method: 'POST',
+    headers: {
+      authorization: 'Bearer handyman',
+      [BUSINESS_HEADER]: seeded.first.businessId,
+      'content-type': 'application/json',
+    },
+    body: JSON.stringify(body),
+  });
 const finds = () =>
   t.admin(`select count(*)::int as n from extra_work where job_id = $1`, [jobId]) as Promise<{ n: number }[]>;
 
-describe('a find made against an older scope', () => {
+describe('a find posted against an older scope', () => {
   it('is refused with a 409 and adds nothing, and the list then shows the latest scope to read', async () => {
     const stood = (await list()).jobs.find((job) => job.jobId === jobId)!;
     expect(stood.scopeVersion).toBe(1);
@@ -121,12 +147,7 @@ describe('a find made against an older scope', () => {
       byPartyId: seeded.first.parties.customer,
     });
     const effectKey = randomUUID();
-    const refusal = await send({ effectKey, scopeVersion: 1, videoId: randomUUID() }).then(
-      () => null,
-      (error: unknown) => error,
-    );
-    expect(refusal).toBeInstanceOf(JobCommandError);
-    const response = commandFailure(refusal)!;
+    const response = await send({ effectKey, scopeVersion: 1, videoId: randomUUID() });
     expect([response.status, await response.json()]).toEqual([409, { error: 'scope_changed' }]);
     expect(await finds()).toEqual([{ n: 0 }]);
 
