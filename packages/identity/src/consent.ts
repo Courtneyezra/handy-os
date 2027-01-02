@@ -320,9 +320,14 @@ export async function optOutBarring(
 export interface ReminderRecipient {
   channel: 'whatsapp' | 'sms' | 'email';
   identifierId: string;
-  /** The record's revision the send was planned at, read with its value (`addressAt`); else the current one. */
-  revision?: number;
 }
+
+/**
+ * How long a claimed offer holds its address with no word that it arrived: its own part's hand-off may
+ * have had no answer, so no receipt can ever place it. After this, an offer may go there again; one
+ * that arrives late still counts.
+ */
+const REMINDER_OFFER_HOLD_MS = 24 * 60 * 60 * 1000;
 
 /**
  * Whether an offer claimed at an address still stands: its own part has no definitive failure. The
@@ -357,26 +362,6 @@ export async function addressRevision(scope: BusinessScope, identifierId: string
 }
 
 /**
- * An address record's party, value and revision, read in one statement: a value and a revision read
- * apart could pair a number with the revision a change committed between them wrote, which a later
- * check of the revision would then pass.
- */
-export async function addressAt(
-  scope: BusinessScope,
-  identifierId: string,
-): Promise<{ partyId: string; value: string; revision: number } | null> {
-  const [held] = await scope.tx
-    .select({
-      partyId: partyIdentifiers.partyId,
-      value: partyIdentifiers.value,
-      revision: sql<string>`coalesce((select max(changed.seq) from ${events} changed where changed.business_id = ${partyIdentifiers.businessId} and changed.type = 'party.identifier_changed' and changed.subject_id = ${partyIdentifiers.id}), 0)`,
-    })
-    .from(partyIdentifiers)
-    .where(and(eq(partyIdentifiers.businessId, scope.businessId), eq(partyIdentifiers.id, identifierId)));
-  return held ? { partyId: held.partyId, value: held.value, revision: Number(held.revision) } : null;
-}
-
-/**
  * Whether the customer was shown the way to refuse reminders about this quote at this very address:
  * the offer was reported delivered there (`reminder.offer_delivered`), at the address's current
  * revision, before the quote first went to them. A reminder is marketing sent under the soft opt-in,
@@ -393,7 +378,7 @@ export async function reminderOptOutOffered(
   to: ReminderRecipient,
   quoteVersionId: string,
 ): Promise<boolean> {
-  const revision = to.revision ?? (await addressRevision(scope, to.identifierId));
+  const revision = await addressRevision(scope, to.identifierId);
   const quoted = sql`(select min(quoted.seq) from ${events} quoted where quoted.business_id = ${scope.businessId} and quoted.type = 'turn.recorded' and quoted.party_id = ${partyId} and quoted.payload->>'quoteVersionId' = ${quoteVersionId})`;
   const [offered] = await scope.tx
     .select({ id: events.id })
@@ -492,17 +477,19 @@ export async function reminderRefusedOnEnquiry(scope: BusinessScope, jobId: stri
 }
 
 /**
- * Where the offer stands at an address, for the gate deciding whether a reply carries it. `standing`
- * is an offer claimed there since the address last changed that arrived (`reminder.offer_delivered`,
- * kept whatever befell the rest of its reply) or whose own part has no definitive failure: pending,
- * taken by the provider or of unknown outcome, whatever channel the rest of its reply moved to. Only
- * the offer's own part failing, or never going, lets another go. `key` is the once-only key of the next offer there:
- * one per channel, address revision and attempt, so a second claim of it is refused by the event
- * record.
+ * Where the offer stands at an address, for the gate deciding whether a reply carries it at `at`.
+ * `standing` is an offer claimed there since the address last changed that arrived
+ * (`reminder.offer_delivered`, kept whatever befell the rest of its reply), or one claimed within the
+ * last `REMINDER_OFFER_HOLD_MS` whose own part has no definitive failure: pending, taken by the
+ * provider or of unknown outcome, whatever channel the rest of its reply moved to. Only the offer's
+ * own part failing, never going, or no word of it in that time lets another go. `key` is the once-only
+ * key of the next offer there: one per channel, address revision and attempt, so a second claim of it
+ * is refused by the event record.
  */
 export async function reminderOfferStanding(
   scope: BusinessScope,
   to: ReminderRecipient,
+  at: Date,
 ): Promise<{ standing: boolean; key: string; attempt: number; revision: number }> {
   const revision = await addressRevision(scope, to.identifierId);
   const [arrived] = await scope.tx
@@ -531,6 +518,7 @@ export async function reminderOfferStanding(
             sql`${events.payload}->>'channel' = ${to.channel}`,
             sql`${events.payload}->>'identifierId' = ${to.identifierId}`,
             sql`(${events.payload}->>'revision')::bigint = ${revision}`,
+            gt(events.occurredAt, new Date(at.getTime() - REMINDER_OFFER_HOLD_MS)),
             offerStands(to.channel),
           ),
         )

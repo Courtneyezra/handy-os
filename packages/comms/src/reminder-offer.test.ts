@@ -14,7 +14,7 @@ import {
   UNSURE_STOP_QUESTION,
   type Actor,
 } from '@handy-os/contracts';
-import { schema, withBusiness, writeSetting, type BusinessScope, type Database } from '@handy-os/db';
+import { withBusiness, type Database } from '@handy-os/db';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -60,7 +60,12 @@ async function identifierOf(value: string) {
   return row!.id;
 }
 
-async function writesIn(channel: 'whatsapp' | 'sms', phone: string, body = 'Hi, can you fix my tap?') {
+async function writesIn(
+  channel: 'whatsapp' | 'sms',
+  phone: string,
+  body = 'Hi, can you fix my tap?',
+  at = NOW,
+) {
   const arrived = await receiveMessage(
     t.db,
     seeded.first,
@@ -71,7 +76,7 @@ async function writesIn(channel: 'whatsapp' | 'sms', phone: string, body = 'Hi, 
       body,
       providerMessageId: `SM${randomUUID().replaceAll('-', '')}`,
     },
-    { now: () => NOW },
+    { now: () => at },
   );
   if (arrived.outcome !== 'recorded') throw new Error(`the customer's message was ${arrived.outcome}`);
   return { phone, partyId: arrived.partyId, identifierId: await identifierOf(phone) };
@@ -138,60 +143,18 @@ function turnOf(result: SendResult): string {
   return result.turnId;
 }
 
-/**
- * The database, with `change` made in the same transaction just after the gate's first read of an
- * address record through it: what a change committed then looks like to the rest of that transaction.
- */
-function changedAfterFirstAddressRead(change: (scope: BusinessScope) => Promise<unknown>): Database {
-  let armed = true;
-  const hooked = <T extends object>(tx: T): T =>
-    new Proxy(tx, {
-      get(target, key) {
-        const value = Reflect.get(target, key, target) as unknown;
-        if (typeof value !== 'function') return value;
-        if (key !== 'select') return value.bind(target);
-        return (...fields: unknown[]) => {
-          const builder = value.apply(target, fields);
-          const from = builder.from.bind(builder);
-          builder.from = (table: unknown) => {
-            const query = from(table);
-            if (armed && table === schema.partyIdentifiers) {
-              armed = false;
-              const then = query.then.bind(query);
-              query.then = (ok: (rows: unknown) => unknown, ko: (error: unknown) => unknown) =>
-                then(async (rows: unknown) => {
-                  await change({ businessId: seeded.first.businessId, tx: target as never });
-                  return rows;
-                }).then(ok, ko);
-            }
-            return query;
-          };
-          return builder;
-        };
-      },
-    });
-  return new Proxy(t.db, {
-    get(database, key) {
-      if (key !== 'transaction') return Reflect.get(database, key, database);
-      return (work: (tx: unknown) => Promise<unknown>) =>
-        database.transaction((tx) => work(hooked(tx)) as Promise<never>);
-    },
-  });
-}
-
 /** Every provider message of the turn reported with this status (a failure with this provider code). */
 async function report(
   turnId: string,
   status: 'delivered' | 'failed',
   only?: (index: number) => boolean,
   code: number | null = null,
-  db: Database = t.db,
 ) {
   const parts = [...providers.messaging.sent, ...providers.email.sent].filter((m) => m.turnId === turnId);
   for (const [index, part] of parts.entries())
     if (!only || only(index))
       await deliveryReported(
-        db,
+        t.db,
         seeded.first,
         { deliveryId: part.id, status, ...(status === 'failed' ? { code } : {}) },
         { providers, now: () => NOW },
@@ -353,85 +316,45 @@ describe('the offer to refuse quote reminders (HAO-2015)', () => {
     });
   });
 
-  it('keeps a quote reminder off a text in place of WhatsApp where no offer reached the text', async () => {
-    const customer = await writesIn('whatsapp', mobile());
-    // They have texted us too, so the approved reminder words could go by text if WhatsApp refused them.
-    await writesIn('sms', customer.phone, 'Hello by text');
-    await report(turnOf(await send(await deskReply(customer.partyId))), 'delivered');
-    const quote = await quoteGoes(customer.partyId);
-    providers.messaging.failNext('whatsapp', customer.phone, 63003);
-    const result = await send(await quoteReminder(customer.partyId, quote, { channel: 'whatsapp' }));
-    providers.messaging.stopFailing('whatsapp', customer.phone);
-    expect(result).toMatchObject({ outcome: 'failed' });
-    expect(sentTo(customer.phone).filter((m) => m.channel === 'sms')).toEqual([]);
-  });
-
-  it('keeps a quote reminder WhatsApp refuses later off a text, unless an offer reached the text too', async () => {
-    const secondFollowUp = (value: boolean) =>
-      withBusiness(t.db, seeded.first, (scope) =>
-        writeSetting(scope, { key: 'quoting.second_follow_up.enabled', value, by: TEST, at: NOW }),
-      );
-    const reminderFailsLater = async (
-      textOffered: boolean,
-      meanwhile?: 'switched off' | 'number changed while planned',
-    ) => {
-      const switchedOffMeanwhile = meanwhile === 'switched off';
+  it("sends a quote reminder by no text in WhatsApp's place, at once, later or once WhatsApp refused the number, though an offer reached the text", async () => {
+    /** A customer on WhatsApp who has texted us too, the offer delivered on both, and a quote by WhatsApp. */
+    const offeredOnBoth = async () => {
       const customer = await writesIn('whatsapp', mobile());
       await writesIn('sms', customer.phone, 'Hello by text');
       await report(turnOf(await send(await deskReply(customer.partyId))), 'delivered');
-      if (textOffered)
-        await report(
-          turnOf(await send(await deskReply(customer.partyId, { channel: 'sms', body: 'Thanks, noted.' }))),
-          'delivered',
-        );
-      const quote = await quoteGoes(customer.partyId, { channel: 'whatsapp' });
-      if (switchedOffMeanwhile) await secondFollowUp(true);
-      const reminder = await send(
-        await quoteReminder(customer.partyId, quote, {
-          channel: 'whatsapp',
-          ...(switchedOffMeanwhile
-            ? { quoteReminder: { quoteVersionId: quote, switchKey: 'quoting.second_follow_up.enabled' } }
-            : {}),
-        }),
+      await report(
+        turnOf(await send(await deskReply(customer.partyId, { channel: 'sms', body: 'Thanks, noted.' }))),
+        'delivered',
       );
-      expect(reminder).toMatchObject({ outcome: 'sent', channel: 'whatsapp' });
-      if (switchedOffMeanwhile) await secondFollowUp(false);
-      const texts = sentTo(customer.phone).filter((m) => m.channel === 'sms').length;
-      // Staff change the number just after the gate reads it to plan the text, before it judges the rest.
-      const changed = mobile();
-      const db =
-        meanwhile === 'number changed while planned'
-          ? changedAfterFirstAddressRead((scope) =>
-              replaceIdentifier(scope, {
-                partyId: customer.partyId,
-                address: { kind: 'phone_e164', value: changed },
-                source: 'staff',
-                by: TEST,
-              }),
-            )
-          : t.db;
-      // WhatsApp's callback says the number is not on WhatsApp: the gate plans the text itself.
-      await report(turnOf(reminder), 'failed', undefined, 63003, db);
-      return {
-        texts: sentTo(customer.phone).filter((m) => m.channel === 'sms').length - texts,
-        reminder,
-        changedTexts: sentTo(changed).length,
-      };
+      const quote = await quoteGoes(customer.partyId, { channel: 'whatsapp' });
+      expect(await offered(customer.partyId, 'sms', customer.identifierId, quote)).toBe(true);
+      return { ...customer, quote };
     };
-    const whatsappOnly = await reminderFailsLater(false);
-    expect(whatsappOnly.texts).toBe(0);
-    expect(await turnRow(turnOf(whatsappOnly.reminder))).toMatchObject({
-      channel: 'whatsapp',
-      status: 'failed',
+    const texts = (phone: string) => sentTo(phone).filter((m) => m.channel === 'sms').length;
+
+    // WhatsApp's callback refuses the number after the reminder went.
+    const later = await offeredOnBoth();
+    const textsBefore = texts(later.phone);
+    const went = await send(await quoteReminder(later.partyId, later.quote, { channel: 'whatsapp' }));
+    expect(went).toMatchObject({ outcome: 'sent', channel: 'whatsapp' });
+    await report(turnOf(went), 'failed', undefined, 63003);
+    expect(await turnRow(turnOf(went))).toMatchObject({ channel: 'whatsapp', status: 'failed' });
+    expect(texts(later.phone)).toBe(textsBefore);
+
+    // WhatsApp refuses the number as the reminder is handed over, and the next is asked of a number it refused.
+    const atOnce = await offeredOnBoth();
+    const before = texts(atOnce.phone);
+    providers.messaging.failNext('whatsapp', atOnce.phone, 63003);
+    const refused = await send(await quoteReminder(atOnce.partyId, atOnce.quote, { channel: 'whatsapp' }));
+    providers.messaging.stopFailing('whatsapp', atOnce.phone);
+    expect(refused).toMatchObject({ outcome: 'failed' });
+    expect(
+      await send(await quoteReminder(atOnce.partyId, atOnce.quote, { channel: 'whatsapp' })),
+    ).toMatchObject({
+      outcome: 'refused',
+      reason: 'not_permitted',
     });
-    expect((await reminderFailsLater(true)).texts).toBe(1);
-    // The second follow-up the business switched off after it went by WhatsApp goes on by no text.
-    expect((await reminderFailsLater(true, 'switched off')).texts).toBe(0);
-    // A number changed while the text was planned gets nothing, nor does the number the plan read.
-    expect(await reminderFailsLater(true, 'number changed while planned')).toMatchObject({
-      texts: 0,
-      changedTexts: 0,
-    });
+    expect(texts(atOnce.phone)).toBe(before);
   });
 
   it('counts the offer by its own bubble: another bubble failing neither repeats it nor keeps a reminder back', async () => {
@@ -518,7 +441,7 @@ describe('the offer to refuse quote reminders (HAO-2015)', () => {
     });
   });
 
-  it('neither repeats nor counts an offer whose hand-off got no answer', async () => {
+  it('neither repeats nor counts an offer whose hand-off got no answer, and goes again after a day with no word of it', async () => {
     const customer = await writesIn('whatsapp', mobile());
     // The provider takes both bubbles, and the answer to the offer's hand-off is lost on the way back.
     const dropping = createFakeProviders('drop', (message) => {
@@ -534,6 +457,65 @@ describe('the offer to refuse quote reminders (HAO-2015)', () => {
     expect(await offerClaims(customer.identifierId)).toHaveLength(1);
     const quote = await quoteGoes(customer.partyId);
     expect(await offered(customer.partyId, 'whatsapp', customer.identifierId, quote)).toBe(false);
+
+    // A day and an hour on, still with no word of it, they write again: this reply carries the offer.
+    const dayLater = new Date(NOW.getTime() + 25 * 60 * 60 * 1000);
+    await writesIn('whatsapp', customer.phone, 'Any news?', dayLater);
+    const again = await sendMessage(
+      t.db,
+      seeded.first,
+      await deskReply(customer.partyId, { body: 'Yes, Tuesday works.' }),
+      { providers, now: () => dayLater },
+    );
+    expect(again).toMatchObject({ outcome: 'sent', channel: 'whatsapp', offer: OFFER });
+    expect((await offerClaims(customer.identifierId)).map((claim) => claim.payload.attempt)).toEqual([0, 1]);
+  });
+
+  it("finds a bubble's receipt only by the provider's id stored on it, when the answer to its hand-off was lost", async () => {
+    const customer = await writesIn('whatsapp', mobile());
+    // The provider takes the first bubble but its answer is lost on the way back, so the offer's bubble
+    // after it is never handed over.
+    const losing = createFakeProviders('lost', (message) => {
+      if (message.body === 'Got that.') throw new Error('socket hang up');
+    });
+    // The provider's signed word on that first bubble lands as soon as its hand-off ends, before the
+    // send settles.
+    let reported = false;
+    const db = new Proxy(t.db, {
+      get(database, key) {
+        if (key !== 'transaction') {
+          const value: unknown = Reflect.get(database, key);
+          return typeof value === 'function' ? value.bind(database) : value;
+        }
+        return async (work: Parameters<Database['transaction']>[0]) => {
+          const result = await database.transaction(work);
+          const taken = losing.messaging.sent.find((m) => m.to === customer.phone);
+          if (!reported && taken?.turnId) {
+            reported = true;
+            await deliveryReported(
+              t.db,
+              seeded.first,
+              {
+                deliveryId: taken.id,
+                status: 'delivered',
+                correlation: { turnId: taken.turnId, channel: 'whatsapp' },
+              },
+              { providers: losing, now: () => NOW },
+            );
+          }
+          return result;
+        };
+      },
+    });
+    const lost = await send(await deskReply(customer.partyId, { body: 'Got that.' }), db, losing);
+    expect(lost).toMatchObject({ outcome: 'unknown' });
+    expect(reported).toBe(true);
+    expect(losing.messaging.sent.map((m) => m.body)).toEqual(['Got that.']);
+    // The offer never went, so the next reply carries it.
+    expect(await send(await deskReply(customer.partyId, { body: 'Thanks for the photos.' }))).toMatchObject({
+      outcome: 'sent',
+      offer: OFFER,
+    });
   });
 
   it('leaves no offer on the text that carried a WhatsApp reply, even where its receipt came first', async () => {

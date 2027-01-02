@@ -179,18 +179,11 @@ export async function sendQuoteFollowUp(
         jobId: work.payload.jobId,
         idempotencyKey: key,
         // The first check-in is a service message: the gate lets it past a refusal of quote reminders.
-        // The others are reminders, which the gate sends only where the offer to refuse them went; the
-        // second names its switch, so a text carrying it after WhatsApp fails later is held to it too.
+        // The others are reminders, which the gate sends only where the offer to refuse them went, and
+        // never by text or email in WhatsApp's place.
         ...(work.payload.step === 'first'
           ? { firstQuoteCheckIn: true }
-          : {
-              quoteReminder: {
-                quoteVersionId: work.payload.versionId,
-                ...(work.payload.step === 'second'
-                  ? { switchKey: 'quoting.second_follow_up.enabled' as const }
-                  : {}),
-              },
-            }),
+          : { quoteReminder: { quoteVersionId: work.payload.versionId } }),
       },
       {
         ...deps.gate,
@@ -236,9 +229,8 @@ const SECOND_FOLLOW_UP_WORDS_CARRY_REFUSAL = false;
  * address, once that enquiry was really answered (HAO-1997). The second follow-up's own words carry
  * no refusal, so only the delivered line releases it until they do (HAO-2180). A box ticked on the
  * enquiry this job began from holds both back, and so does consent where the business asks for it.
- * The gate asks the same of whatever finally carries them (`quoteReminder`). Read at the send
- * boundary again, so a refusal or a switch
- * turned off while the words are written wins.
+ * The gate asks the same as they go, and sends them by that channel only (`quoteReminder`). Read at
+ * the send boundary again, so a refusal or a switch turned off while the words are written wins.
  */
 async function mayStillSend(
   scope: BusinessScope,

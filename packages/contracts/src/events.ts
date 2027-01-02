@@ -1444,16 +1444,10 @@ export const EVENT_REGISTRY = {
       /** The first quote check-in, which a refusal of quote reminders does not bar (@handy-os/comms). */
       firstQuoteCheckIn: z.boolean().optional(),
       /**
-       * A quote reminder about this quote version: it goes by another channel later only to an address
-       * an offer to refuse reminders reached before that quote went (@handy-os/comms, HAO-2015), and
-       * only while the business switch it names (`switchKey`, the second follow-up's) is still on.
+       * A quote reminder about this quote version, which goes by no other channel after a later
+       * failure (@handy-os/comms, HAO-2015).
        */
-      quoteReminder: z
-        .strictObject({
-          quoteVersionId: id,
-          switchKey: z.literal('quoting.second_follow_up.enabled').optional(),
-        })
-        .optional(),
+      quoteReminder: z.strictObject({ quoteVersionId: id }).optional(),
       mediaReplyRequired: z.boolean().optional(),
       /**
        * A handyman's job-thread reply sent as the answer to this complaint (its first turn). Only such a reply, once

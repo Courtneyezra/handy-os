@@ -64,18 +64,19 @@ export function withReminderOffer(
 /**
  * The offer put on a reply to this address, claimed under its once-only key, or null where it does not
  * go: an offer already stands there, or the line does not fit. Called under the contact's lock, with
- * the id the turn will be written under. A claim the event record refuses (a key another send has
- * taken) puts no offer on the words.
+ * the id the turn will be written under and the gate's clock, which times the claim's hold. A claim
+ * the event record refuses (a key another send has taken) puts no offer on the words.
  */
 export async function placeReminderOffer(
   scope: BusinessScope,
   to: { partyId: string; channel: MessageChannel; identifierId: string; turnId: string; by: Actor },
   words: { body: string; bursts?: string[] },
   smsText: (body: string) => string,
+  now: Date,
 ): Promise<PlacedOffer | null> {
   const placed = withReminderOffer(to.channel, words, smsText);
   if (!placed) return null;
-  const at = await reminderOfferStanding(scope, { channel: to.channel, identifierId: to.identifierId });
+  const at = await reminderOfferStanding(scope, { channel: to.channel, identifierId: to.identifierId }, now);
   if (at.standing) return null;
   try {
     await appendEvent(scope, {
@@ -91,6 +92,7 @@ export async function placeReminderOffer(
       idempotencyKey: at.key,
       partyId: to.partyId,
       channel: to.channel,
+      occurredAt: now,
     });
   } catch (error) {
     if (error instanceof DuplicateEventError) return null;
