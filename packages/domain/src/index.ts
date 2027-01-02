@@ -160,6 +160,7 @@ export {
   placeOrder,
   type PackerPlace,
 } from './packer-order';
+export { teamSplits, type SplitHandyman, type SplitLine, type TeamSplit } from './team-split';
 export { formatPence, priceStepDropPence, roundToWholePounds, totalAfterPriceStep } from './money';
 export { handymanPayPence, welcomeGiftPayPence } from './pay';
 export {

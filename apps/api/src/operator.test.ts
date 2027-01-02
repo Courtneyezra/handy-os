@@ -351,6 +351,7 @@ describe('setting-set', () => {
       'allocation.strategy': ['as_built', 'as_built'],
       'allocation.head_start_minutes': ['5', 5],
       'allocation.late_handback': ['bar', 'bar'],
+      'allocation.team_days': ['only_when_needed', 'only_when_needed'],
       'availability.vouch_days': ['21', 21],
       'availability.nudge_weekday': ['6', 6],
       'availability.nudge_uk_time': ['17:30', '17:30'],

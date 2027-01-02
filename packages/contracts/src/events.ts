@@ -267,6 +267,7 @@ export const DOMAIN_TABLES = [
   'supplier_orders',
   'supplier_order_lines',
   'handyman_abilities',
+  'job_parts',
   'commitments',
   'effect_intents',
   'access_grants',
@@ -3078,6 +3079,23 @@ export const EVENT_REGISTRY = {
     subject: 'quote_versions',
     version: 1,
     payload: z.strictObject({ jobId: id, quoteVersionId: id, outcome: z.enum(QUOTE_RING_OUTCOMES) }),
+  },
+  /**
+   * A team day's second part was placed in a partner's diary (`job_parts`): the lead holds the job's
+   * booking, the partner takes the lines the lead has no yes for, on the lead's day. Placing the same
+   * part again (a new hold of the job) moves the one row and records one more event.
+   */
+  'job.part_placed': {
+    subject: 'job_parts',
+    version: 1,
+    payload: z.strictObject({
+      leadPartyId: id,
+      partnerPartyId: id,
+      day,
+      slot: z.enum(DIARY_SLOTS),
+      minutes: z.number().int().min(1),
+      lines: z.number().int().min(1),
+    }),
   },
   'booking.held': {
     subject: 'bookings',

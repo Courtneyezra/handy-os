@@ -142,6 +142,15 @@ freeing his held day and withdrawing his price (`lapseOffer`).
   only between 8am and 8pm UK time, and once per job per day; an ask that could not be sent does not
   count. Anything else that moves the claim voids a waiting ask. Proved by
   `apps/api/src/picks-journeys.test.ts` ("a free time inside 48 hours").
+- **Team days** (`team-days.ts`, HAO-876 Part 3, off): with `allocation.team_days` = `only_when_needed`, a
+  job that no single handyman can do in the customer's time frame may go to two handymen on one day. The
+  lead takes every quote line they have a yes for and the partner the rest, whole lines only, at most one
+  day of work, on the lead's first day (`teamSplits` in @handy-os/domain). The quote's Pick a Day days are
+  the lead's own empty days where the partner is free, named to the lead, so the customer pays an empty
+  day's band (`suggestTeamTierDays`); `holdClaimDay` holds the lead's booking for the whole job and puts the
+  partner's part in their diary, both or neither (`holdTeamDay`). Not built, and why the switch stays off:
+  the partner's pay, their visit notice, hand-back and repost per part, and a first AI draft (its days are
+  priced before its lines exist). Proved by `team-days.test.ts`.
 - **A dropped claim** (one claimed from the Feed, or booked straight and given back after his time)
   goes back up urgent; inside 48 hours his penalty is, with the packer on, `allocation.late_handback`: last in line for 7 days and still bookable, or barred from claiming for a week. With `allocation.strategy` = as_built it is always the week's bar (`dropClaim`). The free time is `picks.hand_back_minutes`, also given to a sick-day replacement.
   `dropped-claim`. A job given back after he tapped on my way or arrived stays in progress without

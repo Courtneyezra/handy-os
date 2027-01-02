@@ -408,6 +408,13 @@ export const OPERATOR_SETTINGS: readonly SettingRule[] = [
       'a hand-back inside 48 hours while the packer is on: last_in_line for 7 days, or bar (last_in_line)',
     write: (scope, value, by) => setAllocationSetting(scope, 'allocation.late_handback', value, by),
   },
+  {
+    key: 'allocation.team_days',
+    kind: 'text',
+    about:
+      "two handymen on one day, only when no single handyman can do a job in the customer's time frame: off or only_when_needed (off)",
+    write: (scope, value, by) => setAllocationSetting(scope, 'allocation.team_days', value, by),
+  },
   availability(
     'availability.vouch_days',
     'integer',

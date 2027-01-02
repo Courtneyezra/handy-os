@@ -124,6 +124,7 @@ import {
   ukInstant,
   diaryMinutes,
   priorityWithheldOn,
+  placeTeamPart,
 } from '@handy-os/scheduling';
 import { customerWindow, publicRouteBand } from '@handy-os/domain';
 import { and, asc, desc, eq, gt, gte, inArray, isNotNull, isNull, ne, sql } from 'drizzle-orm';
@@ -133,6 +134,7 @@ import { gapViewFor, pendingGapOf, voidGapOffer } from './gap-offers';
 import { handBackBarEnds, packedOrder, packerSettings, pricedForOf } from './allocation';
 import { packedPlaceOrder, packerFits, resolverAccepts, toldWindowOf } from './day';
 import { eligibleHandymen, placeAccepts, placesFor, type PicksHandyman } from './places';
+import { teamPlansFor } from './team-days';
 import { clearProgress } from './job-progress';
 import { readHandBackMinutes } from './settings';
 import { supplierPartsFor } from './supplier-orders';
@@ -857,6 +859,62 @@ export async function holdClaimDay(
       },
       now,
     );
+  }
+  return only === undefined ? holdTeamDay(scope, claim, by, until, now) : null;
+}
+
+/**
+ * Where no single handyman could hold the day, and team days are on (`allocation.team_days`) with none of
+ * them able to do the job in her time frame: the lead's diary holds the job as any booking does, and
+ * the partner's part is put in theirs on the same day, both or neither. Null, with nothing changed,
+ * when team days are off, a single handyman can do the job, or no pair has the day.
+ */
+async function holdTeamDay(scope: BusinessScope, claim: ClaimDay, by: Actor, until: Date, now: Date) {
+  const { jobId, day, slot, minutes } = claim;
+  const plans = await teamPlansFor(scope, jobId, minutes, now);
+  if (!plans) return null;
+  for (const plan of plans) {
+    const bar = await barredUntil(scope, plan.leadPartyId, now);
+    if (bar && bar > bookedStart(day, slot)) continue;
+    for (const partyId of [plan.leadPartyId, plan.partnerPartyId].sort()) await lockDiary(scope, partyId);
+    try {
+      // A savepoint: a partner who cannot take their part leaves the lead's hold unwritten too.
+      return await scope.tx.transaction(async (tx) => {
+        const inner = { ...scope, tx };
+        const held = await holdSlot(
+          inner,
+          {
+            jobId,
+            contractorPartyId: plan.leadPartyId,
+            day,
+            slot,
+            minutes,
+            by,
+            holdMinutes: (until.getTime() - now.getTime()) / MINUTE,
+            ...(claim.earlyStartRequest ? { earlyStartRequest: claim.earlyStartRequest } : {}),
+          },
+          now,
+        );
+        await placeTeamPart(
+          inner,
+          {
+            jobId,
+            leadPartyId: plan.leadPartyId,
+            partnerPartyId: plan.partnerPartyId,
+            day,
+            leadSlot: slot,
+            minutes: plan.partnerDiaryMinutes,
+            lineIds: plan.partnerLineIds,
+            by,
+          },
+          now,
+        );
+        return held;
+      });
+    } catch (error) {
+      if (error instanceof SlotUnavailableError) continue;
+      throw error;
+    }
   }
   return null;
 }

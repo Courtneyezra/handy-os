@@ -20,8 +20,16 @@ import { HALF_DAYS, SLOT_CAPACITY_MIN, type DayPart } from './slot-times';
 import { readStandingWeek, type StandingWeek, type TypedDay } from './standing-availability';
 import { addDays, isDay, weekdayOf } from './uk-time';
 
-const { availabilityExceptions, availabilityPatterns, blockedDates, bookings, extraWork, homeVisits, jobs } =
-  schema;
+const {
+  availabilityExceptions,
+  availabilityPatterns,
+  blockedDates,
+  bookings,
+  extraWork,
+  homeVisits,
+  jobParts,
+  jobs,
+} = schema;
 
 /** The longest run of days one read answers for. */
 export const MAX_CAPACITY_DAYS = 92;
@@ -114,7 +122,7 @@ export interface TakenDay {
 
 /**
  * What is taken of each half of each day: by confirmed bookings, by the later visits accepted extra
- * work was given, and by holds that have not run out. A hold that has run out takes nothing, whether
+ * work was given, by the partner's part of a team day, and by holds that have not run out. A hold that has run out takes nothing, whether
  * or not anyone has tidied it away.
  */
 export async function takenMinutes(
@@ -159,9 +167,10 @@ export async function takenMinutes(
   const visits = (await heldHomeVisits(scope, query.contractorPartyId)).filter(
     (visit) => visit.visitId !== query.ignoreHomeVisitId,
   );
+  const parts = await heldTeamParts(scope, query.contractorPartyId, now, query.bookedOnly);
   const gap = await betweenJobsMinutes(scope);
   const taken = new Map<string, TakenDay>();
-  for (const row of [...booked, ...later, ...visits])
+  for (const row of [...booked, ...later, ...visits, ...parts])
     for (const day of row.days) {
       const on = taken.get(day) ?? {
         taken: { am: 0, pm: 0, evening: 0 },
@@ -212,6 +221,53 @@ export async function heldExtraVisits(scope: BusinessScope, contractorPartyId?: 
       ),
     );
   return rows.map((row) => ({ ...row, days: row.days!, slot: row.slot!, minutes: row.minutes! }));
+}
+
+/**
+ * The partner parts of team days that stand in a partner's diary, one per job. A part stands while its
+ * job's booking with the lead is confirmed, or held and not run out, on the part's day, so a released or
+ * lapsed booking frees the partner with nothing else written. `bookedOnly` counts confirmed bookings'.
+ */
+export async function heldTeamParts(
+  scope: BusinessScope,
+  partnerPartyId: string,
+  now: Date,
+  bookedOnly = false,
+) {
+  const rows = await scope.tx
+    .select({
+      partId: jobParts.id,
+      day: jobParts.day,
+      slot: jobParts.slot,
+      minutes: jobParts.minutes,
+    })
+    .from(jobParts)
+    .innerJoin(
+      bookings,
+      and(
+        eq(bookings.businessId, jobParts.businessId),
+        eq(bookings.jobId, jobParts.jobId),
+        eq(bookings.contractorPartyId, jobParts.leadPartyId),
+        eq(bookings.firstDay, jobParts.day),
+        isNull(bookings.changeOfBookingId),
+        eq(bookings.offerHold, false),
+        bookedOnly
+          ? eq(bookings.status, 'confirmed')
+          : or(
+              eq(bookings.status, 'confirmed'),
+              and(eq(bookings.status, 'held'), gt(bookings.holdExpiresAt, now)),
+            ),
+      ),
+    )
+    .innerJoin(jobs, and(eq(jobs.businessId, jobParts.businessId), eq(jobs.id, jobParts.jobId)))
+    .where(
+      and(
+        eq(jobParts.businessId, scope.businessId),
+        eq(jobParts.partnerPartyId, partnerPartyId),
+        notInArray(jobs.stage, ['verifying', 'done', 'closed', 'cancelled']),
+      ),
+    );
+  return rows.map((row) => ({ ...row, days: [row.day] }));
 }
 
 /** The booked home visits, each taking its time of one half day: every handyman's, or one's. */

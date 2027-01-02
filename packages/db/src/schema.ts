@@ -1776,6 +1776,42 @@ export const handymanAbilities = pgTable(
 );
 
 /**
+ * A team day's second part (HAO-876, team days): the lines of a job the lead has no yes for, done by a
+ * partner on the lead's first day. A job has one booking, the lead's, so this is a row of its own that
+ * the resolver counts in the partner's diary while the lead's booking stands (`heldTeamParts` in
+ * @handy-os/scheduling); it is never confirmed or released itself. At most one per job: holding the job
+ * again moves it.
+ */
+export const jobParts = pgTable(
+  'job_parts',
+  {
+    id: id(),
+    businessId: businessId(),
+    jobId: uuid('job_id').notNull(),
+    leadPartyId: uuid('lead_party_id').notNull(),
+    partnerPartyId: uuid('partner_party_id').notNull(),
+    day: date('day').notNull(),
+    slot: text('slot', { enum: DIARY_SLOTS }).notNull(),
+    /** The partner's minutes on the day, as the diary counts them. */
+    minutes: integer('minutes').notNull(),
+    /** The quote lines the partner does; a line is never split between the two. */
+    lineIds: jsonb('line_ids').$type<string[]>().notNull(),
+    updatedAt: at('updated_at').notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    unique('job_parts_job_key').on(t.businessId, t.jobId),
+    within('job_parts_job_fk', [t.businessId, t.jobId], [jobs.businessId, jobs.id]),
+    within('job_parts_lead_fk', [t.businessId, t.leadPartyId], [parties.businessId, parties.id]),
+    within('job_parts_partner_fk', [t.businessId, t.partnerPartyId], [parties.businessId, parties.id]),
+    index('job_parts_partner_idx').on(t.businessId, t.partnerPartyId, t.day),
+    oneOf('job_parts_slot_check', t.slot, DIARY_SLOTS),
+    check('job_parts_team_check', sql`${t.leadPartyId} <> ${t.partnerPartyId}`),
+    check('job_parts_minutes_check', sql`${t.minutes} > 0 and jsonb_array_length(${t.lineIds}) > 0`),
+  ],
+);
+
+/**
  * The desk's record of one conversation about one job (@handy-os/desk, `CaseFile`): the turns as the
  * desk read them, the facts with their sources, the ask ledger, the held items, every run and every
  * send. One is open per person at a time; a booked or finished job closes it and the person's next
