@@ -99,6 +99,7 @@ import {
   raiseIfNothingToBook,
   sendGapAsk,
   sendAvailabilityNotice,
+  setAllocationSetting,
   setContractorProfile,
   setHandBackMinutes,
   vetHandyman,
@@ -2115,6 +2116,102 @@ describe('a paid instant job keeps its day', () => {
     await job.runQueue();
     expect(await alertsFor(job.jobId)).toEqual([]);
     expect(await openCards(job.jobId)).not.toContain('unassigned');
+  }, 300_000);
+
+  // Intent: HAO-876 Part 3, review of HAO-913: a team day is bookable through her own page and payment,
+  // at the price her page showed, where no single handyman has both trades.
+  it('books a team day through her page and payment at the price her page showed, when no one handyman has both trades', async () => {
+    await scoped((scope) => setAllocationSetting(scope, 'allocation.team_days', 'only_when_needed', BY));
+    const job = await herJob();
+    // Joel does the tap, Dev the shelves; the other two are off customer picks.
+    wait(1);
+    await job.unvet('Callum');
+    await job.unvet('Tariq');
+    const profiles = await t.admin<{
+      party_id: string;
+      radius_miles: number;
+      base_latitude: number | null;
+      base_longitude: number | null;
+    }>(
+      `select party_id, radius_miles, base_latitude, base_longitude from contractor_profiles where business_id = $1`,
+      [business.businessId],
+    );
+    await scoped(async (scope) => {
+      for (const profile of profiles) {
+        const skills =
+          profile.party_id === job.handymanId('Joel')
+            ? ['plumbing']
+            : profile.party_id === job.handymanId('Dev')
+              ? ['shelving']
+              : null;
+        if (!skills) continue;
+        await setContractorProfile(
+          scope,
+          {
+            partyId: profile.party_id,
+            skills,
+            accreditations: [],
+            radiusMiles: profile.radius_miles,
+            base:
+              profile.base_latitude === null || profile.base_longitude === null
+                ? null
+                : { latitude: profile.base_latitude, longitude: profile.base_longitude },
+            by: BY,
+          },
+          new Date(Date.now() + 60_000),
+        );
+      }
+    });
+    wait(2);
+
+    const page = QuotePageView.parse(await (await job.app.request(`${API}${job.quotePath('view')}`)).json());
+    const offered = page.dates[0];
+    expect(offered).toBeDefined();
+    const started = await job.book({
+      day: offered!.day,
+      slot: offered!.slots[0],
+      paymentOption: 'deposit_then_balance',
+    });
+    expect(started.status).toBe(200);
+
+    // The charge is what her page showed for the one visit, in pounds.
+    const [checkout] = await t.admin<{ lines: PricedLine[]; due: number }>(
+      `select lines, amount_pence as due from checkouts where business_id = $1 and job_id = $2 order by created_at desc limit 1`,
+      [business.businessId, job.jobId],
+    );
+    const chargedPence = checkout!.lines.reduce((sum, line) => sum + line.grossPence, 0);
+    expect(chargedPence).toBe(page.quote!.totalPence);
+    // £199.00 for the quote, with the deposit as for any single visit at that price.
+    expect(chargedPence).toBe(19_900);
+    expect(checkout!.due).toBe(6_700);
+
+    // Held for both while she pays: the lead's booking and the partner's part.
+    const [held] = await placesOf(job.jobId);
+    expect(held).toMatchObject({ status: 'held', day: offered!.day });
+    const parts = await t.admin<{ partner: string; lead: string }>(
+      `select split_part(pp.display_name, ' ', 1) as partner, split_part(lp.display_name, ' ', 1) as lead
+         from job_parts j join parties pp on pp.business_id = j.business_id and pp.id = j.partner_party_id
+         join parties lp on lp.business_id = j.business_id and lp.id = j.lead_party_id
+        where j.business_id = $1 and j.job_id = $2`,
+      [business.businessId, job.jobId],
+    );
+    expect(parts).toHaveLength(1);
+    expect(new Set([parts[0]!.lead, parts[0]!.partner])).toEqual(new Set(['Joel', 'Dev']));
+
+    expect(await job.deliver(await job.settle(started))).toBe('booked');
+    await job.runQueue();
+    expect(await placesOf(job.jobId)).toEqual([
+      expect.objectContaining({ who: parts[0]!.lead, status: 'confirmed', day: offered!.day }),
+    ]);
+    expect(await stageOf(job.jobId)).toBe('scheduled');
+    // Paid, the partner's part stands beside the lead's confirmed booking, on the same day.
+    const kept = await t.admin<{ status: string; day: string }>(
+      `select b.status, to_char(j.day, 'YYYY-MM-DD') as day
+         from job_parts j join bookings b on b.business_id = j.business_id and b.id = j.booking_id
+        where j.business_id = $1 and j.job_id = $2`,
+      [business.businessId, job.jobId],
+    );
+    expect(kept).toEqual([{ status: 'confirmed', day: offered!.day }]);
   }, 300_000);
 
   it('puts a paid tree job up for the vetted tree team and on Ben’s queue, not to the diary holder', async () => {

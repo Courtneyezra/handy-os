@@ -351,6 +351,7 @@ describe('setting-set', () => {
       'allocation.strategy': ['as_built', 'as_built'],
       'allocation.head_start_minutes': ['5', 5],
       'allocation.late_handback': ['bar', 'bar'],
+      'allocation.team_days': ['off', 'off'],
       'availability.vouch_days': ['21', 21],
       'availability.nudge_weekday': ['6', 6],
       'availability.nudge_uk_time': ['17:30', '17:30'],
@@ -378,6 +379,11 @@ describe('setting-set', () => {
       expect(await loadRetentionPolicy(scope)).toMatchObject({ enabled: true, days: { call_recording: 60 } });
       expect((await loadCallSettings(scope)).poolNumbers).toEqual(['+447700900201', '+447700900202']);
     });
+    // Intent: HAO-913 review: team days cannot be switched on by the operator until a partner is paid and told.
+    await expect(set('allocation.team_days', 'only_when_needed', '--confirm')).rejects.toThrow(
+      /stays off until a partner is paid/,
+    );
+    expect(await settingRows('allocation.team_days')).toEqual([{ value: 'off' }]);
     // The review link is an https address, and an empty value clears it so the ask for a review stands down.
     for (const refused of [
       'http://reviews.example.invalid/handy',

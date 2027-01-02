@@ -355,11 +355,16 @@ export const ALLOCATION_SETTING_KEYS = {
   strategy: 'allocation.strategy',
   headStartMinutes: 'allocation.head_start_minutes',
   lateHandback: 'allocation.late_handback',
+  teamDays: 'allocation.team_days',
 } as const;
 
 /** What a hand-back inside 48 hours costs while the packer is on: last in line for 7 days, or today's bar. */
 export const LATE_HANDBACK_RULES = ['last_in_line', 'bar'] as const;
 export type LateHandbackRule = (typeof LATE_HANDBACK_RULES)[number];
+
+/** Whether two handymen may share one day's job: off, or only when no single handyman can do it in the customer's time frame. */
+export const TEAM_DAYS_RULES = ['off', 'only_when_needed'] as const;
+export type TeamDaysRule = (typeof TEAM_DAYS_RULES)[number];
 
 export const DEFAULT_HEAD_START_MINUTES = 10;
 export const HEAD_START_MINUTES_RANGE = { min: 0, max: 120 } as const;
@@ -397,6 +402,20 @@ export async function readAllocationSettings(scope: BusinessScope): Promise<Allo
   };
 }
 
+/** The team-days rule. A missing or unreadable row is `off`, never an error. */
+export async function readTeamDays(scope: BusinessScope): Promise<TeamDaysRule> {
+  const [row] = await scope.tx
+    .select({ value: schema.settings.value })
+    .from(schema.settings)
+    .where(
+      and(
+        eq(schema.settings.businessId, scope.businessId),
+        eq(schema.settings.key, ALLOCATION_SETTING_KEYS.teamDays),
+      ),
+    );
+  return TEAM_DAYS_RULES.find((name) => name === row?.value) ?? 'off';
+}
+
 /** Set one allocation setting, refusing a value outside its range. */
 export async function setAllocationSetting(
   scope: BusinessScope,
@@ -410,7 +429,9 @@ export async function setAllocationSetting(
       ? ALLOCATION_STRATEGIES.some((name) => name === value)
       : key === ALLOCATION_SETTING_KEYS.lateHandback
         ? LATE_HANDBACK_RULES.some((name) => name === value)
-        : typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max;
+        : key === ALLOCATION_SETTING_KEYS.teamDays
+          ? TEAM_DAYS_RULES.some((name) => name === value)
+          : typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max;
   if (!ok) throw new MatchingSettingError(`${key} does not take ${JSON.stringify(value)}`);
   const { changed } = await writeSetting(scope, { key, value, by });
   return { changed };

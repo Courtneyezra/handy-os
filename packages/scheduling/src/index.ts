@@ -148,6 +148,7 @@ export {
 export {
   capacityOverDays,
   heldExtraVisits,
+  heldTeamParts,
   heldHomeVisits,
   diaryHomeVisits,
   dayCapacity,
@@ -263,10 +264,28 @@ export {
   type AbilityAnswer,
   type AbilityAnswers,
 } from './abilities';
-export { JobNotFoundError, holdsNeededSkill, jobNeeds, normaliseSkill, type JobNeeds } from './job-needs';
+export {
+  JobNotFoundError,
+  holdsNeededSkill,
+  jobNeeds,
+  normaliseSkill,
+  type JobNeeds,
+  type NeededLine,
+} from './job-needs';
+export {
+  leadDayEmpty,
+  PARTNER_MINUTES_MAX,
+  partnerFits,
+  partnerSlot,
+  placeTeamPart,
+  teamPartOf,
+  type TeamPart,
+} from './team-parts';
 export { priorityWithheldOn } from './priority';
 export {
   eligibleForJob,
+  teamCandidates,
+  type TeamCandidate,
   possibleHandymen,
   vettedHandymen,
   type EligibleHandyman,

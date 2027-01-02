@@ -180,6 +180,8 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
   'allocation.head_start_minutes': value('orchestration'),
   // What a hand-back inside 48 hours costs under the packer: last_in_line for 7 days, or bar (today's).
   'allocation.late_handback': value('orchestration'),
+  // Two handymen on one day, only when no single handyman can do a job in the customer's time frame (HAO-876).
+  'allocation.team_days': value('orchestration'),
   'quote_wait.promise_minutes': value('orchestration'),
   'quote_wait.update_minutes': value('orchestration'),
   'quote_wait.alert_minutes': value('orchestration'),
@@ -275,6 +277,8 @@ export const ALLOCATION_STRATEGY_NAMES = [
 ] as const;
 /** What a hand-back inside 48 hours costs while the packer is on: last in line for 7 days, or the bar. */
 export const LATE_HANDBACK_RULE_NAMES = ['last_in_line', 'bar'] as const;
+/** Whether a job no single handyman can do in the customer's time frame may be booked to two handymen on one day. */
+export const TEAM_DAYS_NAMES = ['off', 'only_when_needed'] as const;
 
 export const FOUNDER_SETTING_SIGNERS = ['founder', 'ben', 'second_signer'] as const;
 export type FounderSettingSigner = (typeof FOUNDER_SETTING_SIGNERS)[number];
@@ -384,7 +388,12 @@ export const FOUNDER_SETTINGS: readonly FounderSettingEntry[] = [
     id: 'allocation',
     group: 'area',
     label: 'Who gets a booked day',
-    keys: ['allocation.strategy', 'allocation.head_start_minutes', 'allocation.late_handback'],
+    keys: [
+      'allocation.strategy',
+      'allocation.head_start_minutes',
+      'allocation.late_handback',
+      'allocation.team_days',
+    ],
     signer: 'ben',
   },
   {
