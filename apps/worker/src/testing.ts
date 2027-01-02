@@ -35,6 +35,7 @@ export async function runDueQueue(
       payments: createFakePaymentProvider(),
       clock: input.clock,
       ...(input.growthDrafter ? { growthDrafter: input.growthDrafter } : {}),
+      ...(input.searchConsole ? { searchConsole: input.searchConsole } : {}),
       ...(input.postHog
         ? { postHog: input.postHog.client, postHogBusinessId: input.postHog.businessId }
         : {}),

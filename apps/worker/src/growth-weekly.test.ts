@@ -234,6 +234,12 @@ describe('the growth weekly wake on the worker', () => {
     expect(failed.last_error).toMatch(/503/);
     expect(failedBeforeDrafting).toEqual([1]);
     expect(await job('test:2027-01-25:search')).toMatchObject({ status: 'done' });
+    expect(
+      await t.admin<{ state: string }>(
+        `select state from search_console_reads where business_id = $1 and run_on = '2027-01-25'`,
+        [seeded.first.businessId],
+      ),
+    ).toEqual([{ state: 'read' }]);
     expect(await job('test:2027-01-25:weekly')).toMatchObject({ status: 'done', attempts: 1 });
     expect(await drafts(seeded.first.businessId)).toBe(before + 1);
   });

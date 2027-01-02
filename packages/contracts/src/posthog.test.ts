@@ -146,6 +146,30 @@ describe('parsePostHogEndpoint', () => {
   });
 });
 
+describe('a visit whose landing page was untagged, then went on to a tagged page', () => {
+  // Intent (HAO-2161): a session lands untagged, and its later tagged pageview is not its landing. The Endpoint
+  // returns that visit as one untagged row, so the campaign's own row counts only visits that landed tagged.
+  it('keeps the untagged landing and the tagged landing on one page as two rows, never one borrowing the other’s campaign', () => {
+    const rows = parsePostHogEndpoint({
+      columns: COLUMNS,
+      results: [
+        ['/nottingham/fencing', null, null, null, null, 3, 3],
+        ['/nottingham/fencing', 'google', 'cpc', 'fencing-nottingham', null, 2, 2],
+      ],
+    });
+    expect(rows).toEqual([
+      expect.objectContaining({ page: 'nottingham/fencing', source: null, campaign: null, visits: 3 }),
+      expect.objectContaining({
+        page: 'nottingham/fencing',
+        source: 'google',
+        medium: 'cpc',
+        campaign: 'fencing-nottingham',
+        visits: 2,
+      }),
+    ]);
+  });
+});
+
 describe('paid jobs per 100 visits', () => {
   it('is paid over visits times a hundred to one decimal, and null with no visits', () => {
     expect(paidPer100Visits(2, 400)).toBe(0.5);
