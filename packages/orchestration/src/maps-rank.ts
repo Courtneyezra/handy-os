@@ -15,6 +15,11 @@
  * founder's panel says so once (`takeMapsRankCap`).
  */
 import {
+  MAPS_CENTRE_POINT,
+  MAPS_RIVALS_KEPT,
+  MapsPlaceItem,
+  MapsSearchRivals,
+  parseMapsRivals,
   MAPS_RANK_DEFAULT_CAP_USD,
   MAPS_RANK_SEARCHES,
   MAPS_RUN_SEARCHES,
@@ -23,6 +28,7 @@ import {
   mapsGridPoints,
   systemActor,
   type GrowthMapsRank,
+  type MapsRival,
   type GrowthMapsWeek,
 } from '@handy-os/contracts';
 import {
@@ -56,7 +62,7 @@ export interface MapsSearchRequest {
 }
 
 /** A search's answer: the place ids of the Maps list in order. Null for a search that failed. */
-export type MapsSearchAnswer = { placeIds: string[] } | null;
+export type MapsSearchAnswer = { placeIds: string[]; places?: MapsRival[] } | null;
 
 export interface MapsSearch {
   search(requests: MapsSearchRequest[]): Promise<Map<string, MapsSearchAnswer>>;
@@ -75,7 +81,7 @@ interface DataForSeoAnswer {
     id?: unknown;
     status_code?: unknown;
     data?: { tag?: unknown };
-    result?: { items?: { type?: unknown; place_id?: unknown }[] }[] | null;
+    result?: { items?: unknown[] }[] | null;
   }[];
 }
 
@@ -148,10 +154,16 @@ export function mapsRankFromEnv(
             const task = got?.tasks?.[0];
             if (task?.status_code === OK) {
               const items = Array.isArray(task.result?.[0]?.items) ? task.result[0].items : [];
-              const placeIds = items.flatMap((item) =>
-                item?.type === 'maps_search' && typeof item.place_id === 'string' ? [item.place_id] : [],
-              );
-              answers.set(tag, { placeIds });
+              // The same answer gives the ids and the businesses: no second call.
+              const places = items.flatMap((item) => {
+                const parsed = MapsPlaceItem.safeParse(item);
+                return parsed.success ? [parsed.data] : [];
+              });
+              const placeIds = items.flatMap((item) => {
+                const it = item as { type?: unknown; place_id?: unknown } | null;
+                return it?.type === 'maps_search' && typeof it.place_id === 'string' ? [it.place_id] : [];
+              });
+              answers.set(tag, { placeIds, places });
               pending.delete(id);
             } else if (task && task.status_code !== 40601 && task.status_code !== 40602) {
               pending.delete(id);
@@ -311,6 +323,7 @@ export async function runMapsRankRead(
       if (parsed.success) kept.push(parsed.data);
     }
   if (kept.length === 0) return { outcome: 'unavailable' };
+  const rivals = rivalsAtCentre(answers, config.placeId);
 
   return withBusiness(db, business, async (scope) => {
     await options.assertCurrent?.(scope);
@@ -322,6 +335,7 @@ export async function runMapsRankRead(
         state: 'read',
         // Every search sent is counted, answered or not, so the cap errs on the side of spending less.
         searches: requests.length,
+        rivals,
         createdAt: now,
       })
       .onConflictDoNothing()
@@ -363,7 +377,28 @@ export async function runMapsRankRead(
   });
 }
 
-async function weekOf(scope: BusinessScope, run: { id: string; runOn: string }): Promise<GrowthMapsWeek> {
+/** Each search's top ten at the grid's centre, from the answers already received, and the profile's own standing. */
+function rivalsAtCentre(answers: Map<string, MapsSearchAnswer>, ownPlaceId: string): MapsSearchRivals[] {
+  const out: MapsSearchRivals[] = [];
+  for (const search of MAPS_RANK_SEARCHES) {
+    const places = answers.get(`${MAPS_CENTRE_POINT.row}:${MAPS_CENTRE_POINT.col}:${search}`)?.places;
+    if (!places) continue;
+    const index = places.findIndex((p) => p.placeId === ownPlaceId);
+    const own = index === -1 ? null : places[index]!;
+    const parsed = MapsSearchRivals.safeParse({
+      search,
+      top: places.slice(0, MAPS_RIVALS_KEPT),
+      own: own ? { rank: index + 1, rating: own.rating, reviewCount: own.reviewCount } : null,
+    });
+    if (parsed.success) out.push(parsed.data);
+  }
+  return out;
+}
+
+async function weekOf(
+  scope: BusinessScope,
+  run: { id: string; runOn: string; rivals: unknown },
+): Promise<GrowthMapsWeek> {
   const rows = await scope.tx
     .select({
       search: mapsRankPoints.search,
@@ -376,13 +411,13 @@ async function weekOf(scope: BusinessScope, run: { id: string; runOn: string }):
     .from(mapsRankPoints)
     .where(and(eq(mapsRankPoints.businessId, scope.businessId), eq(mapsRankPoints.runId, run.id)))
     .orderBy(mapsRankPoints.search, mapsRankPoints.gridRow, mapsRankPoints.gridCol);
-  return { runOn: run.runOn, points: rows };
+  return { runOn: run.runOn, points: rows, rivals: parseMapsRivals(run.rivals) };
 }
 
 /** The latest good week and the one before it, as `read_growth` returns them; null when none has been read. */
 export async function latestMapsRank(scope: BusinessScope): Promise<GrowthMapsRank | null> {
   const [latest, before] = await scope.tx
-    .select({ id: mapsRankRuns.id, runOn: mapsRankRuns.runOn })
+    .select({ id: mapsRankRuns.id, runOn: mapsRankRuns.runOn, rivals: mapsRankRuns.rivals })
     .from(mapsRankRuns)
     .where(and(eq(mapsRankRuns.businessId, scope.businessId), eq(mapsRankRuns.state, 'read')))
     .orderBy(desc(mapsRankRuns.runOn))

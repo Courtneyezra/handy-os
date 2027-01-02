@@ -9,6 +9,7 @@ import {
   MAPS_GRID_SIZE,
   MAX_WAITING_GROWTH_DRAFTS,
   mapsRankMoves,
+  mapsReviewGap,
   type GrowthMapsRank,
   offerGiftRevision,
   pageIndexCause,
@@ -543,6 +544,9 @@ function tregStopWords(stop: TregStop): string {
   }
 }
 
+const figures = (f: { rating: number | null; reviewCount: number | null }) =>
+  `${f.rating === null ? 'no rating' : `${f.rating} stars`}, ${f.reviewCount === null ? 'reviews not shown' : `${f.reviewCount} reviews`}`;
+
 /**
  * Where the Business Profile ranks in the Google Maps list at each point of the grid around the premises,
  * one small grid for each search, north at the top. A change is named only for a search where a rank moved.
@@ -568,6 +572,32 @@ function MapsRank({ read }: { read: GrowthMapsRank }) {
             </li>
           ))}
         </ul>
+      ) : null}
+      {read.thisWeek.rivals.length > 0 ? (
+        <div aria-label="Top of the Maps list">
+          <h4>Who tops the list at the centre</h4>
+          {read.thisWeek.rivals.map((rivals) => {
+            const gap = mapsReviewGap(rivals);
+            return (
+              <div key={rivals.search}>
+                <p>
+                  <strong>{rivals.search}</strong>
+                  {rivals.own
+                    ? `: Handy is number ${rivals.own.rank}, ${figures(rivals.own)}`
+                    : ': Handy is not in the list'}
+                  {gap !== null && gap > 0 ? `; ${gap} reviews behind the leader` : ''}
+                </p>
+                <ol aria-label={`Top three for ${rivals.search}`}>
+                  {rivals.top.slice(0, 3).map((rival) => (
+                    <li key={rival.placeId}>
+                      {rival.name}, {figures(rival)}
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            );
+          })}
+        </div>
       ) : null}
       {searches.map((search) => (
         <table key={search} aria-label={`Rank for ${search}`}>

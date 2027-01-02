@@ -233,3 +233,46 @@ describe('the monthly spend cap', () => {
     expect(run).toEqual({ outcome: 'read', points: 150 });
   });
 });
+
+describe('the top ten kept at the centre', () => {
+  // HAO-2130 maps-rivals: the top ten at the centre point come from the answers already received.
+  it('keeps each search’s top ten at the centre with names, ratings and reviews, and no phone or address, with no extra call', async () => {
+    const invented = Array.from({ length: 12 }, (_, i) => `rival-${i + 1}`);
+    const google = fakeDataForSeo({
+      lists: (task) =>
+        task.keyword === 'handyman' ? [...invented.slice(0, 5), TEST_PLACE_ID, ...invented.slice(5)] : ['x'],
+      details: (placeId) => ({
+        title: placeId === TEST_PLACE_ID ? 'Handy Services' : `Invented Business ${placeId}`,
+        phone: '+447700900456',
+        address: '2 Made-up Road, Nottingham',
+        rating: {
+          value: placeId === TEST_PLACE_ID ? 4.8 : 4.2,
+          votes_count: placeId === TEST_PLACE_ID ? 27 : 150,
+        },
+      }),
+    });
+    await runMapsRankRead(t.db, seeded.first, {
+      config: configOn(google),
+      now: SUNDAY,
+      runOn: '2027-06-07',
+    });
+    expect(google.requests.filter((r) => r.url.endsWith('task_post'))).toHaveLength(2);
+    const [stored] = await t.admin<{ rivals: unknown }>(
+      `select rivals from maps_rank_runs where business_id = $1 and run_on = '2027-06-07'`,
+      [seeded.first.businessId],
+    );
+    const read = await withBusiness(t.db, seeded.first, (scope) => latestMapsRank(scope));
+    const handyman = read!.thisWeek.rivals.find((r) => r.search === 'handyman')!;
+    expect(handyman.top.map((r) => r.placeId)).toEqual(
+      invented.slice(0, 5).concat(TEST_PLACE_ID, invented.slice(5, 9)),
+    );
+    expect(handyman.top[0]).toEqual({
+      placeId: 'rival-1',
+      name: 'Invented Business rival-1',
+      rating: 4.2,
+      reviewCount: 150,
+    });
+    expect(handyman.own).toEqual({ rank: 6, rating: 4.8, reviewCount: 27 });
+    expect(JSON.stringify(stored!.rivals)).not.toMatch(/7700900456|Made-up Road/);
+  });
+});
