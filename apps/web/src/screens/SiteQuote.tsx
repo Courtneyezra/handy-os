@@ -1,7 +1,6 @@
 /**
- * A quote the handyman made on site, after his recording: whose it is, where it stands and what Handy
- * made of the work. The view carries no price, so there is none to show. Once the customer has paid, it
- * says where the job really stands: offered to him first, on the Feed, his or another's.
+ * A quote the handyman made on site, after his words: whose it is, where it stands and what Handy
+ * made of the work. The view carries no price, so there is none to show, and nothing here reaches the customer.
  */
 import { Link } from 'wouter';
 import { useRoute } from '../api/hooks';
@@ -10,9 +9,9 @@ import { useRoute } from '../api/hooks';
 const POLL_MS = 5_000;
 
 const STANDING = {
-  filming: 'Waiting for your recording.',
+  filming: 'Waiting for your words.',
   pricing: 'Handy is pricing the work.',
-  priced: 'Handy has priced it. Ben reads it before anything goes to the customer.',
+  priced: 'Handy has drafted it. Ben has it, and nothing has gone to the customer.',
   with_ben: 'Ben has this one. Nothing has gone to the customer.',
 } as const;
 

@@ -4681,10 +4681,10 @@ export const ExtraWorkRequest = z
 export type ExtraWorkRequest = z.infer<typeof ExtraWorkRequest>;
 
 /**
- * A quote made on site (HandyCam's New quote). The handyman sends his recording, words and photos, and
- * Handy drafts the new job's first quote from them. He never gives a time, a part or a price.
+ * A quote made on site (HandyCam's New quote). The handyman sends his words about the work, and Handy
+ * drafts the new job's first quote from them. He never gives a time, a part or a price.
  */
-export const SiteQuoteRequest = ExtraWorkRequest;
+export const SiteQuoteRequest = z.strictObject({ description: extraWorkWords });
 export type SiteQuoteRequest = z.infer<typeof SiteQuoteRequest>;
 
 /** The handyman sends Handy's price on to the customer. */
@@ -5718,7 +5718,7 @@ export const API_ROUTES = {
     anyOf: ['jobs.report_progress'],
     response: SiteQuoteStartedResponse,
   },
-  /** He sends the recording; `:jobId` is the new job. */
+  /** He sends his words; `:jobId` is the new job. */
   jobSiteQuote: {
     path: '/v1/jobs/:jobId/site-quote',
     method: 'POST',

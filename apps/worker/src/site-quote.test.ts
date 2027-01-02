@@ -1,14 +1,13 @@
 /**
  * A quote made on site, HandyCam's New quote (`docs/desk-rulebook.md` S1 to S6; the accepted plan's
- * part new-quote, acceptance 1 to 5): the handyman films a customer's new work at their home, Handy
- * drafts the job's first quote with the desk's drafter and the price writer holds it for Ben, who sends
- * it through the desk's Send; nothing reaches the customer otherwise. Ben has it unpriced for gas,
- * asbestos, tree work, a question to clarify or a price Handy will not hold. An embedded Postgres,
- * a scripted model and the real worker function; everyone is invented.
+ * part new-quote): the handyman types a customer's new work, Handy drafts the job's first quote with
+ * the desk's drafter, and the price writer keeps it a draft only Ben sees. Every path here ends with no
+ * message, no quote link and no approved version for the customer. An embedded Postgres, a scripted
+ * model and the real worker function; everyone is invented.
  */
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { FakeModelClient, type DescribeCall, type QuoteAgentOutput } from '@handy-os/agents';
+import { FakeModelClient, type QuoteAgentOutput } from '@handy-os/agents';
 import { queueMaxAttempts, systemActor } from '@handy-os/contracts';
 import { withBusiness } from '@handy-os/db';
 import {
@@ -19,17 +18,24 @@ import {
 } from '@handy-os/db/testing';
 import {
   assignLead,
-  confirmJobFile,
-  memoryObjectStore,
   openSiteQuote,
-  prepareJobFile,
   reportSiteQuote,
   setHandycamEnabled,
   siteQuoteOf,
   watchUnsentQuotes,
 } from '@handy-os/orchestration';
 import { addTestJob, markTestJobScheduled } from '@handy-os/orchestration/testing';
-import { loadQuoteForJob, releaseHeldPrice } from '@handy-os/quoting';
+import {
+  approveForPicks,
+  approveOrEditQuote,
+  loadQuoteForJob,
+  setHandymanRateCard,
+  previewManualQuote,
+  QuoteEditRejectedError,
+  releaseHeldPrice,
+  sendManualQuote,
+  reviseHeldPrice,
+} from '@handy-os/quoting';
 import { createFakePaymentProvider } from '@handy-os/money';
 import { recordImportedBooking } from '@handy-os/scheduling';
 import { queueHandlers } from './handlers';
@@ -39,8 +45,6 @@ const TEST = systemActor('test');
 /** Wednesday 7 October 2026, 09:30 in the UK. */
 const NOW = new Date('2026-10-07T08:30:00Z');
 const SAID = 'Please replace the leaking bathroom tap cartridge and re-seal the basin';
-const VIDEO_READ = 'Said: the tap drips and the seal is split. Shown: a basin tap with a wet base.';
-const PHOTO_READ = 'A basin tap with a worn handle.';
 
 const ANSWER: QuoteAgentOutput = {
   lines: [
@@ -62,7 +66,6 @@ const ANSWER: QuoteAgentOutput = {
 
 let t: TestDatabase;
 let business: SeededBusiness;
-const store = memoryObjectStore();
 const handyman = () => business.parties.contractor;
 let day = 0;
 
@@ -102,69 +105,22 @@ async function fromJob(): Promise<string> {
   return jobId;
 }
 
-async function file(
-  jobId: string,
-  kind: 'extra_work_video' | 'extra_work_photo' | 'receipt' | 'signature' | 'before',
-  contentType: string,
-) {
-  const bytes = Uint8Array.from(Buffer.from(`${jobId}:${kind}`));
-  const prepared = await prepareJobFile(
-    t.db,
-    business,
-    {
-      jobId,
-      byPartyId: handyman(),
-      kind,
-      taskId: null,
-      contentType,
-      byteLength: bytes.byteLength,
-      sha256: createHash('sha256').update(bytes).digest('hex'),
-    },
-    store,
-  );
-  if ('durability' in prepared) throw new Error('the file was already stored');
-  await store.receive(prepared.url.slice('/object-uploads/'.length), bytes, contentType);
-  await confirmJobFile(
-    t.db,
-    business,
-    { jobId, byPartyId: handyman(), documentId: prepared.documentId },
-    store,
-  );
-  return prepared.documentId;
-}
-
-/** He taps New quote for the customer, films, and sends it. */
-async function filmed(words = SAID) {
+/** He taps New quote for the customer, types what they want, and sends it. */
+async function typed(words = SAID) {
   const from = await fromJob();
   const opened = await openSiteQuote(t.db, business, { fromJobId: from, byPartyId: handyman() }, NOW);
-  const videoId = await file(opened.jobId, 'extra_work_video', 'video/mp4');
-  const photoId = await file(opened.jobId, 'extra_work_photo', 'image/png');
   const reported = await reportSiteQuote(
     t.db,
     business,
-    { jobId: opened.jobId, byPartyId: handyman(), videoId, description: words, photoIds: [photoId] },
+    { jobId: opened.jobId, byPartyId: handyman(), description: words },
     NOW,
   );
   return { ...opened, from, reported };
 }
 
-const describeAs =
-  (seen: DescribeCall[], video = VIDEO_READ, photo = PHOTO_READ) =>
-  async (input: DescribeCall) => {
-    seen.push(input);
-    return {
-      ok: true as const,
-      description: input.kind === 'video' ? video : photo,
-      confidence: 'high' as const,
-      model: 'vision-test',
-      usage: null,
-      durationMs: 1,
-    };
-  };
-const price = (siteQuoteId: string, client: FakeModelClient, describe = describeAs([])) =>
+const price = (siteQuoteId: string, client: FakeModelClient) =>
   priceSiteQuoteJob(t.db, business, { siteQuoteId }, NOW, {
     quoteAgent: { client, vroom: null, now: () => NOW },
-    describe,
   });
 const statusOf = async (jobId: string) =>
   withBusiness(t.db, business, async (scope) => (await siteQuoteOf(scope, jobId))!);
@@ -178,7 +134,7 @@ const cards = (jobId: string) =>
 const neverSentToCustomer = async (jobId: string) => {
   await watchUnsentQuotes(t.db, business, { now: new Date(NOW.getTime() + 3 * 60 * 60_000) });
   const quote = await withBusiness(t.db, business, (scope) => loadQuoteForJob(scope, jobId));
-  expect(quote?.current?.status).toBe('draft');
+  expect(quote?.current?.status ?? 'draft').toBe('draft');
   expect(
     await t.admin(
       "select type from queue.jobs where business_id = $1 and type like 'quote.%' and payload::text like $2",
@@ -188,22 +144,13 @@ const neverSentToCustomer = async (jobId: string) => {
 };
 
 describe('New quote through the worker', () => {
-  it('makes a separate job for the same customer and home, and prices it from his film and words', async () => {
-    const made = await filmed();
+  it('makes a separate job for the same customer and home, and drafts it from his words', async () => {
+    const made = await typed();
     expect(made.jobId).not.toBe(made.from);
     expect(made.reported.status).toBe('pricing');
-    const seen: DescribeCall[] = [];
     const client = new FakeModelClient({ specialist: () => ANSWER });
-    const outcome = await price(made.siteQuoteId, client, describeAs(seen));
-    expect(outcome).toBe('priced');
-    expect(seen.map((call) => [call.kind, call.purpose])).toEqual([
-      ['video', 'found_work'],
-      ['image', undefined],
-    ]);
-    const asked = client.calls[0]!.user;
-    expect(asked).toContain(SAID);
-    expect(asked).toContain(VIDEO_READ);
-    expect(asked).toContain(PHOTO_READ);
+    expect(await price(made.siteQuoteId, client)).toBe('priced');
+    expect(client.calls[0]!.user).toContain(SAID);
     const quote = await withBusiness(t.db, business, (scope) => loadQuoteForJob(scope, made.jobId));
     expect(quote?.current?.status).toBe('draft');
     expect(quote?.current?.lines.map((line) => line.description)).toEqual([
@@ -216,8 +163,8 @@ describe('New quote through the worker', () => {
     );
     expect(job).toEqual({ same_customer: true, same_home: true });
     expect((await statusOf(made.jobId)).status).toBe('priced');
-    // Ben has it as a held price, and only his Send can release it.
-    expect(await cards(made.jobId)).toEqual([{ reason: 'quote_review' }]);
+    // Ben's card is the one that lets him price it by hand; the held-price card would offer Send.
+    expect(await cards(made.jobId)).toEqual([{ reason: 'site_quote_unpriced' }]);
     await neverSentToCustomer(made.jobId);
     // A repeat finds nothing left to price.
     expect(await price(made.siteQuoteId, client)).toBe('skipped');
@@ -225,89 +172,127 @@ describe('New quote through the worker', () => {
   });
 });
 
-describe('what goes to Ben, and nothing sent', () => {
-  const neverSent = async (jobId: string, reason: string) => {
-    expect((await statusOf(jobId)).benReason).toBe(reason);
-    expect((await statusOf(jobId)).status).toBe('with_ben');
+describe('zero customer sends, on every path', () => {
+  const unsent = async (jobId: string, reason: string) => {
+    expect(await statusOf(jobId)).toMatchObject({ status: 'with_ben', benReason: reason });
     expect(await cards(jobId)).toEqual([{ reason: 'site_quote_unpriced' }]);
-    const quote = await withBusiness(t.db, business, (scope) => loadQuoteForJob(scope, jobId));
-    expect(quote?.current?.status ?? 'draft').not.toBe('approved');
+    await neverSentToCustomer(jobId);
   };
 
   it('sends gas work named in his words to Ben before any model is asked', async () => {
-    const made = await filmed('Please fit a new gas hob and move the gas pipe');
+    const made = await typed('Please fit a new gas hob and move the gas pipe');
     expect(made.reported.status).toBe('with_ben');
     const client = new FakeModelClient({ specialist: () => ANSWER });
     expect(await price(made.siteQuoteId, client)).toBe('skipped');
     expect(client.calls).toHaveLength(0);
-    await neverSent(made.jobId, 'gas');
+    await unsent(made.jobId, 'gas');
   });
 
-  it('sends asbestos that only the video shows to Ben', async () => {
-    const made = await filmed();
-    const client = new FakeModelClient({ specialist: () => ANSWER });
-    const video = 'Said: take this down. Shown: artex ceiling that may contain asbestos.';
-    expect(await price(made.siteQuoteId, client, describeAs([], video))).toBe('held');
-    expect(client.calls).toHaveLength(0);
-    await neverSent(made.jobId, 'asbestos');
+  it('sends asbestos named in his words to Ben', async () => {
+    const made = await typed('Take down the artex ceiling, it may contain asbestos');
+    await unsent(made.jobId, 'asbestos');
   });
 
   it('sends tree work to Ben', async () => {
-    const made = await filmed('Please fell the tree at the bottom of the garden');
-    await neverSent(made.jobId, 'tree_work');
+    const made = await typed('Please fell the tree at the bottom of the garden');
+    await unsent(made.jobId, 'tree_work');
   });
 
   it('sends a draft with a question the customer would have to answer to Ben to clarify', async () => {
-    const made = await filmed();
+    const made = await typed();
     const unsure: QuoteAgentOutput = {
       ...ANSWER,
       open_questions: [{ question: 'Is the basin ceramic or steel?', impact: 'high', field: null }],
     };
     expect(await price(made.siteQuoteId, new FakeModelClient({ specialist: () => unsure }))).toBe('held');
-    await neverSent(made.jobId, 'clarify');
-  });
-});
-
-describe('a quote Ben holds stays unsent until he sends it', () => {
-  // HAO-2144 stop: New quote sends nothing to the customer; the desk's own Send is the only way out.
-  it('is not sent by the ordinary quote watch when it waits on a question, and no message or link job is queued', async () => {
-    const made = await filmed();
-    const unsure: QuoteAgentOutput = {
-      ...ANSWER,
-      open_questions: [{ question: 'Is the basin ceramic or steel?', impact: 'high', field: null }],
-    };
-    expect(await price(made.siteQuoteId, new FakeModelClient({ specialist: () => unsure }))).toBe('held');
-    expect(await statusOf(made.jobId)).toMatchObject({ status: 'with_ben' });
-    await neverSentToCustomer(made.jobId);
+    await unsent(made.jobId, 'clarify');
   });
 
-  it("goes out through the desk's Send, by Ben, and by nothing else", async () => {
-    const made = await filmed();
+  it('never holds or sends a draft under the price floor: Ben has it unpriced', async () => {
+    // His own card pays more an hour than Handy's card charges for plumbing.
+    await withBusiness(t.db, business, (scope) =>
+      setHandymanRateCard(scope, {
+        partyId: business.parties.contractor,
+        hourlyPence: 8000,
+        minimumChargePence: 6000,
+        materialsMarkupBps: 2700,
+        by: TEST,
+      }),
+    );
+    try {
+      const made = await typed();
+      // The economics check reads the card of the handyman the job has.
+      await withBusiness(t.db, business, (scope) =>
+        assignLead(scope, { jobId: made.jobId, contractorPartyId: handyman(), by: TEST }, NOW),
+      );
+      expect(await price(made.siteQuoteId, new FakeModelClient({ specialist: () => ANSWER }))).toBe('held');
+      expect(await statusOf(made.jobId)).toMatchObject({ status: 'with_ben', benReason: 'outside' });
+      // The price writer's own below-floor card comes with Ben's; the draft under it still goes nowhere.
+      expect(await cards(made.jobId)).toEqual(
+        expect.arrayContaining([{ reason: 'site_quote_unpriced' }, { reason: 'quote_economics' }]),
+      );
+      await neverSentToCustomer(made.jobId);
+    } finally {
+      await withBusiness(t.db, business, (scope) =>
+        setHandymanRateCard(scope, {
+          partyId: business.parties.contractor,
+          hourlyPence: 1000,
+          minimumChargePence: 6000,
+          materialsMarkupBps: 1500,
+          by: TEST,
+        }),
+      );
+    }
+  });
+
+  it('refuses every Send of a priced draft, and the drafter never approves it', async () => {
+    const made = await typed();
     await price(made.siteQuoteId, new FakeModelClient({ specialist: () => ANSWER }));
+    const version = (await withBusiness(t.db, business, (scope) => loadQuoteForJob(scope, made.jobId)))!
+      .current!;
+    const operator = business.parties.operator;
+    await expect(
+      releaseHeldPrice(t.db, business, { versionId: version.id, byPartyId: operator }, NOW),
+    ).rejects.toBeInstanceOf(QuoteEditRejectedError);
+    await expect(
+      reviseHeldPrice(t.db, business, { versionId: version.id, byPartyId: operator, edit: {} }, NOW),
+    ).rejects.toBeInstanceOf(QuoteEditRejectedError);
+    await expect(
+      approveOrEditQuote(t.db, business, { versionId: version.id, byPartyId: operator }, NOW),
+    ).rejects.toBeInstanceOf(QuoteEditRejectedError);
+    expect(await withBusiness(t.db, business, (scope) => approveForPicks(scope, version.id, NOW))).toBe(
+      false,
+    );
     await neverSentToCustomer(made.jobId);
-    const version = await withBusiness(t.db, business, (scope) => loadQuoteForJob(scope, made.jobId));
-    await releaseHeldPrice(
-      t.db,
-      business,
-      { versionId: version!.current!.id, byPartyId: business.parties.operator },
-      NOW,
-    );
-    const sent = await t.admin(
-      "select type from queue.jobs where business_id = $1 and type = 'quote.send_link' and payload::text like $2",
-      [business.businessId, `%${made.jobId}%`],
-    );
-    expect(sent).toHaveLength(1);
   });
-});
 
-describe('what he may file while quoting', () => {
-  // Review finding 3 (HAO-2144): the recording and photos of the work, and no other file on the job.
-  it('takes his recording and photos and refuses a receipt or a signature on the job', async () => {
-    const from = await fromJob();
-    const made = await openSiteQuote(t.db, business, { fromJobId: from, byPartyId: handyman() }, NOW);
-    await expect(file(made.jobId, 'extra_work_video', 'video/mp4')).resolves.toEqual(expect.any(String));
-    for (const kind of ['receipt', 'signature', 'before'] as const)
-      await expect(file(made.jobId, kind, 'image/png')).rejects.toThrow(/not_found/);
+  it('leaves Ben free to set a manual price on an unpriced site job', async () => {
+    const made = await typed('Please fit a new gas hob and move the gas pipe');
+    const request = {
+      jobs: [
+        {
+          lineKey: 'work',
+          title: 'Fit the hob',
+          category: 'plumbing_minor',
+          minutes: 120,
+          materials: [],
+          steps: [],
+          assumptions: [],
+          notIncluded: [],
+        },
+      ],
+    };
+    const byPartyId = business.parties.operator;
+    const preview = await previewManualQuote(t.db, business, { jobId: made.jobId, byPartyId, request });
+    const sent = await sendManualQuote(t.db, business, {
+      jobId: made.jobId,
+      byPartyId,
+      request,
+      previewKey: preview.previewKey,
+    });
+    const quote = await withBusiness(t.db, business, (scope) => loadQuoteForJob(scope, made.jobId));
+    expect(quote?.current?.id).toBe(sent.versionId);
+    expect(quote?.current?.status).toBe('approved');
   });
 });
 
@@ -337,7 +322,6 @@ describe('opening it', () => {
   it('stops both writes while handyman.handycam is off, and takes them again once it is on', async () => {
     const from = await fromJob();
     const made = await openSiteQuote(t.db, business, { fromJobId: from, byPartyId: handyman() }, NOW);
-    const videoId = await file(made.jobId, 'extra_work_video', 'video/mp4');
     const off = () => withBusiness(t.db, business, (scope) => setHandycamEnabled(scope, false, TEST));
     await off();
     try {
@@ -345,7 +329,7 @@ describe('opening it', () => {
         openSiteQuote(t.db, business, { fromJobId: from, byPartyId: handyman() }, NOW),
       ).rejects.toThrow(/not_found/);
       await expect(
-        reportSiteQuote(t.db, business, { jobId: made.jobId, byPartyId: handyman(), videoId }, NOW),
+        reportSiteQuote(t.db, business, { jobId: made.jobId, byPartyId: handyman(), description: SAID }, NOW),
       ).rejects.toThrow(/not_found/);
     } finally {
       await withBusiness(t.db, business, (scope) => setHandycamEnabled(scope, true, TEST));
@@ -354,8 +338,20 @@ describe('opening it', () => {
       openSiteQuote(t.db, business, { fromJobId: from, byPartyId: handyman() }, NOW),
     ).resolves.toEqual(made);
     await expect(
-      reportSiteQuote(t.db, business, { jobId: made.jobId, byPartyId: handyman(), videoId }, NOW),
+      reportSiteQuote(t.db, business, { jobId: made.jobId, byPartyId: handyman(), description: SAID }, NOW),
     ).resolves.toMatchObject({ status: 'pricing' });
+  });
+
+  it('refuses his words for a job that has no quote being made on site', async () => {
+    const other = await addTestJob(t.db, business, {
+      customerPartyId: business.parties.customer,
+      skills: [],
+      postcode: 'NG1 8ZZ',
+      title: 'Not a site quote',
+    });
+    await expect(
+      reportSiteQuote(t.db, business, { jobId: other, byPartyId: handyman(), description: SAID }, NOW),
+    ).rejects.toThrow(/not_found/);
   });
 
   it('refuses a job that is not his booked job this week', async () => {
@@ -374,13 +370,17 @@ describe('opening it', () => {
 describe('pricing that cannot finish', () => {
   // Review finding 5 (HAO-2144): a screen must not say Handy is pricing for ever once the tries are spent.
   const run = async (siteQuoteId: string, attempt: number) => {
+    // A clock that throws fails every try the way an outage would.
     const failing = new FakeModelClient({ specialist: () => ANSWER });
     const handlers = queueHandlers({
       db: t.db,
       payments: createFakePaymentProvider(),
-      quoteAgent: { client: failing, vroom: null, now: () => NOW },
-      describeMedia: async () => {
-        throw new Error('the vision service is down');
+      quoteAgent: {
+        client: failing,
+        vroom: null,
+        now: () => {
+          throw new Error('the pricing service is down');
+        },
       },
     });
     return handlers['site_quote.price'](
@@ -396,7 +396,7 @@ describe('pricing that cannot finish', () => {
   };
 
   it('is tried again until the last try, then goes to Ben with nothing sent', async () => {
-    const made = await filmed();
+    const made = await typed();
     await expect(run(made.siteQuoteId, 1)).rejects.toThrow();
     expect((await statusOf(made.jobId)).status).toBe('pricing');
     expect(await run(made.siteQuoteId, queueMaxAttempts('site_quote.price'))).toBe('held');

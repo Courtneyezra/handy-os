@@ -25,8 +25,6 @@ export interface QuoteReview {
   /** Set once a person has passed the price; the system may then approve and send it. */
   releasedAt?: string;
   releasedBy?: string;
-  /** Gas work or asbestos named on a quote made on site: no Send releases the price. */
-  evidence?: 'gas' | 'asbestos';
 }
 
 export const reviewOf = (pricing: unknown): QuoteReview | null =>

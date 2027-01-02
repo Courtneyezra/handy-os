@@ -640,11 +640,9 @@ export { placeAccepts, placesFor, type PlacesFor, type PlacesForInput } from './
 export {
   bookedCustomerJobs,
   customerJobOf,
-  filesSiteQuote,
   holdPricedSiteQuote,
   holdSiteQuoteForBen,
   openSiteQuote,
-  recordSiteVideoWords,
   reportSiteQuote,
   sendSiteQuoteToBen,
   siteQuoteOf,

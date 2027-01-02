@@ -30,7 +30,6 @@ import { can, loadPrincipal, PermissionDeniedError } from '@handy-os/identity';
 import type { ObjectStore, SignedUpload } from '@handy-os/money';
 import { and, eq, isNull } from 'drizzle-orm';
 import { JobCommandError } from './job-progress';
-import { filesSiteQuote, siteQuoteOf } from './site-quote';
 import { documentStorageKey } from './storage';
 
 const { assignments, documents, jobCompletions, jobs, tasks } = schema;
@@ -72,12 +71,10 @@ export async function requireJobFileLead(
   context: BusinessContext,
   jobId: string,
   partyId: string,
-  /** The route files capture media, so the handyman quoting the job on site passes too. */
-  capture = false,
 ): Promise<void> {
   if (!isUuid(jobId)) throw new JobCommandError('not_found');
   await withBusiness(db, context, async (scope) => {
-    await assertLead(scope, partyId, jobId, capture ? null : 'receipt');
+    await assertLead(scope, partyId, jobId);
   });
 }
 
@@ -106,7 +103,7 @@ export async function prepareJobFile(
     sha256,
   });
   return withBusiness(db, context, async (scope) => {
-    await assertLead(scope, input.byPartyId, input.jobId, input.kind);
+    await assertLead(scope, input.byPartyId, input.jobId);
     // A receipt or a price photo backs a quote's material, so it may come before the job is booked.
     if (input.kind !== 'receipt' && input.kind !== 'price_photo') await assertBooked(scope, input.jobId);
     if (input.taskId) await assertTask(scope, input.jobId, input.taskId);
@@ -169,7 +166,7 @@ export async function confirmJobFile(
 ): Promise<StoredJobFile> {
   if (!isUuid(input.documentId)) throw new JobCommandError('not_found');
   const row = await withBusiness(db, context, async (scope) => {
-    await assertLead(scope, input.byPartyId, input.jobId, null);
+    await assertLead(scope, input.byPartyId, input.jobId);
     const [found] = await scope.tx
       .select({
         id: documents.id,
@@ -182,7 +179,6 @@ export async function confirmJobFile(
       .from(documents)
       .where(and(eq(documents.businessId, scope.businessId), eq(documents.id, input.documentId)));
     if (!found || found.jobId !== input.jobId) throw new JobCommandError('not_found');
-    await assertLead(scope, input.byPartyId, input.jobId, found.kind);
     return found;
   });
   if (!isJobFileKind(row.kind)) throw new JobCommandError('invalid');
@@ -195,7 +191,7 @@ export async function confirmJobFile(
   const hash = createHash('sha256').update(object.bytes).digest('hex');
   if (hash !== row.contentHash) throw new JobCommandError('not_uploaded');
   return withBusiness(db, context, async (scope) => {
-    await assertLead(scope, input.byPartyId, input.jobId, row.kind);
+    await assertLead(scope, input.byPartyId, input.jobId);
     let durability = row.durability;
     if (store.durability === 'stored' && row.durability !== 'stored') {
       const [flipped] = await scope.tx
@@ -283,19 +279,7 @@ function checkFile(
   }
 }
 
-/** The two kinds the handyman quoting a job on site may file before anyone leads it: his recording and photos. */
-const CAPTURE_KINDS: readonly string[] = ['extra_work_video', 'extra_work_photo'];
-
-/**
- * `kind` null: a file whose kind is checked once it is read, so only capture media may follow. Besides its
- * leader, the handyman quoting a job on site may file his capture media on it and nothing else.
- */
-async function assertLead(
-  scope: BusinessScope,
-  partyId: string,
-  jobId: string,
-  kind: string | null,
-): Promise<void> {
+async function assertLead(scope: BusinessScope, partyId: string, jobId: string): Promise<void> {
   const principal = isUuid(partyId) ? await loadPrincipal(scope, partyId) : null;
   if (
     !principal ||
@@ -315,10 +299,7 @@ async function assertLead(
         isNull(assignments.releasedAt),
       ),
     );
-  if (lead) return;
-  if ((kind === null || CAPTURE_KINDS.includes(kind)) && (await filesSiteQuote(scope, jobId, partyId)))
-    return;
-  throw new JobCommandError('not_found');
+  if (!lead) throw new JobCommandError('not_found');
 }
 
 async function assertBooked(scope: BusinessScope, jobId: string): Promise<void> {
@@ -340,8 +321,6 @@ async function assertBooked(scope: BusinessScope, jobId: string): Promise<void> 
       ),
     );
   if (booking) return;
-  const site = await siteQuoteOf(scope, jobId);
-  if (site?.status === 'filming') return;
   // A night make-safe visit is never booked in the diary: the handyman's accepted visit is the booking.
   const { nightVisits } = schema;
   const [night] = await scope.tx

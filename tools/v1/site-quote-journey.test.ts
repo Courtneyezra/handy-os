@@ -1,14 +1,13 @@
 /**
  * Intent: the accepted plan's part new-quote, cut to a draft held for Ben (HAO-2144 stop): the signed
  * journeys quote-from-site and quote-from-site-gas-work, played through the real worker. A handyman
- * films new work at a customer's home, the worker reads it and drafts the first quote with the desk's
+ * types new work at a customer's home, the worker drafts the first quote with the desk's
  * drafter, and the price writer holds it for Ben (gas work goes to Ben unpriced). On every path no
  * message reaches the customer and no quote link is queued, however long the sweep runs. The models
  * are scripted: they word what the code chose.
  */
-import { createHash } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { FakeModelClient, type DescribeCall, type QuoteAgentOutput } from '@handy-os/agents';
+import { FakeModelClient, type QuoteAgentOutput } from '@handy-os/agents';
 import { handymanSiteQuote } from '@handy-os/api';
 import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
 import { systemActor } from '@handy-os/contracts';
@@ -22,10 +21,7 @@ import {
 import { loadJourneys, playJourney, type BeatObservation, type JourneyDoor } from '@handy-os/evals';
 import {
   assignLead,
-  confirmJobFile,
-  memoryObjectStore,
   openSiteQuote,
-  prepareJobFile,
   reportSiteQuote,
   setHandycamEnabled,
   watchUnsentQuotes,
@@ -65,7 +61,6 @@ let business: SeededBusiness;
 let providers: FakeProviders;
 let clock = START;
 let booked = 0;
-const store = memoryObjectStore();
 const quoter = () => business.parties.contractor;
 
 beforeAll(async () => {
@@ -74,33 +69,6 @@ beforeAll(async () => {
   await withBusiness(t.db, business, (scope) => setHandycamEnabled(scope, true, TEST));
 }, 300_000);
 afterAll(() => t.close());
-
-async function file(jobId: string, kind: 'extra_work_video' | 'extra_work_photo', contentType: string) {
-  const bytes = Uint8Array.from(Buffer.from(`${jobId}:${kind}`));
-  const prepared = await prepareJobFile(
-    t.db,
-    business,
-    {
-      jobId,
-      byPartyId: quoter(),
-      kind,
-      taskId: null,
-      contentType,
-      byteLength: bytes.byteLength,
-      sha256: createHash('sha256').update(bytes).digest('hex'),
-    },
-    store,
-  );
-  if ('durability' in prepared) throw new Error('the file was already stored');
-  await store.receive(prepared.url.slice('/object-uploads/'.length), bytes, contentType);
-  await confirmJobFile(
-    t.db,
-    business,
-    { jobId, byPartyId: quoter(), documentId: prepared.documentId },
-    store,
-  );
-  return prepared.documentId;
-}
 
 /** The customer's job he is booked to today, at the home the new quote will be for. */
 async function customerJob(): Promise<string> {
@@ -143,20 +111,9 @@ function door(): JourneyDoor {
         vroom: null,
         now: () => clock,
       },
-      describeMedia: async (input: DescribeCall) => ({
-        ok: true as const,
-        description: input.kind === 'video' ? shows : 'A basin tap with a worn handle.',
-        confidence: 'high' as const,
-        model: 'vision-test',
-        usage: null,
-        durationMs: 1,
-      }),
     });
-  let shows = '';
   const observe = async (): Promise<BeatObservation> => {
-    const view = await withBusiness(t.db, business, (scope) =>
-      handymanSiteQuote(scope, quoter(), jobId, clock),
-    );
+    const view = await withBusiness(t.db, business, (scope) => handymanSiteQuote(scope, quoter(), jobId));
     const quote = await withBusiness(t.db, business, (scope) => loadQuoteForJob(scope, jobId));
     const [row] = await t.admin<{ status: string }>('select status from site_quotes where id = $1', [
       siteQuoteId,
@@ -188,20 +145,12 @@ function door(): JourneyDoor {
       clock = START;
     },
     play: async (beat) => {
-      if (beat.do === 'site_quote_films') {
-        shows = beat.shows;
+      if (beat.do === 'site_quote_types') {
         const from = await customerJob();
         const opened = await openSiteQuote(t.db, business, { fromJobId: from, byPartyId: quoter() }, clock);
         jobId = opened.jobId;
         siteQuoteId = opened.siteQuoteId;
-        const videoId = await file(jobId, 'extra_work_video', 'video/mp4');
-        const photoId = await file(jobId, 'extra_work_photo', 'image/png');
-        await reportSiteQuote(
-          t.db,
-          business,
-          { jobId, byPartyId: quoter(), videoId, description: beat.words, photoIds: [photoId] },
-          clock,
-        );
+        await reportSiteQuote(t.db, business, { jobId, byPartyId: quoter(), description: beat.words }, clock);
         await run();
       } else if (beat.do === 'site_quote_wait') {
         clock = new Date(clock.getTime() + beat.minutes * MINUTE);

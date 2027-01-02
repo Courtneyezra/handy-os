@@ -115,7 +115,7 @@ export async function postRunningLate(
 
 /** The assignee is checked before the body, so a handyman who does not lead the job cannot probe it. */
 export async function postJobFile(deps: CommandDeps, principal: Principal, jobId: string, request: Request) {
-  await requireJobFileLead(deps.db, principal, jobOf(jobId), principal.partyId, true);
+  await requireJobFileLead(deps.db, principal, jobOf(jobId), principal.partyId);
   const parsed = JobFileUploadRequest.parse(await body(request));
   const prepared = await prepareJobFile(
     deps.db,
@@ -147,7 +147,7 @@ export async function postJobFileStored(
   documentId: string,
   request: Request,
 ) {
-  await requireJobFileLead(deps.db, principal, jobOf(jobId), principal.partyId, true);
+  await requireJobFileLead(deps.db, principal, jobOf(jobId), principal.partyId);
   const text = await request.text();
   let raw: unknown = {};
   if (text.trim()) {
@@ -232,7 +232,7 @@ export async function postSiteQuoteStart(
   );
 }
 
-/** He sends the recording of a quote he is making on site; Handy is asked to price it from the queue. */
+/** He sends his words about the work he is quoting on site; Handy is asked to draft it from the queue. */
 export async function postSiteQuote(
   deps: CommandDeps,
   principal: Principal,
@@ -246,9 +246,7 @@ export async function postSiteQuote(
     {
       jobId: jobOf(jobId),
       byPartyId: principal.partyId,
-      videoId: parsed.videoId,
-      ...(parsed.description ? { description: parsed.description } : {}),
-      ...(parsed.photoIds ? { photoIds: parsed.photoIds } : {}),
+      description: parsed.description,
     },
     deps.notices?.now?.() ?? new Date(),
   );

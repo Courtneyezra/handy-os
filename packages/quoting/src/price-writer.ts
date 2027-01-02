@@ -2635,7 +2635,9 @@ export async function draftAgentQuote(
     } else await write(scope);
     await onDraft?.(scope, { quoteId, versionId, versionNo, created: true });
     if (input.holdForRestart && !input.awaitingAnswers) await holdRestartedDraft(scope, versionId, now);
-    else if (!input.awaitingAnswers) await priceDraft(scope, input.jobId, versionId, now);
+    // The drafter of a quote made on site approves nothing: the hold is written after it, so it is named here.
+    else if (!input.awaitingAnswers && !(await isSiteQuoteJob(scope, input.jobId)))
+      await priceDraft(scope, input.jobId, versionId, now);
     return {
       quoteId,
       versionId,
@@ -4164,6 +4166,8 @@ async function priceEdit(
     throw new PermissionDeniedError(input.byPartyId, 'approvals.decide');
   if (editor !== 'operator' && awaitsRelease(base))
     throw new QuoteEditRejectedError(['Ben is checking this price before it goes.']);
+  if (reviewOf(base.pricing)?.reasons.includes('site_quote'))
+    throw new QuoteEditRejectedError(['A quote made on site is not sent from here. Price the job by hand.']);
   if (base.status === 'draft' && base.clarification != null)
     throw new QuoteEditRejectedError(['This draft is waiting for a redraft.']);
   if (
@@ -4993,9 +4997,8 @@ export async function approveForPicks(
   if (!current) return false;
   if (current.status === 'approved') return current.approvedBy === PICKS_APPROVER;
   if (current.status !== 'draft' || current.clarification != null) return false;
-  // A quote a handyman made on site goes to the customer only when a person passes it: no automatic
-  // approval, the unsent-quote watch's included, sends it. Ben's Send records who released it.
-  if (!reviewOf(current.pricing)?.releasedBy && (await isSiteQuoteJob(scope, current.jobId))) return false;
+  // A quote made on site stays a draft: no automatic approval, the unsent-quote watch's included, sends it.
+  if (reviewOf(current.pricing)?.reasons.includes('site_quote')) return false;
   await assertQuoteScopeCurrent(scope, current);
   const { tenants, ended } = await clearForPicks(scope, current, now);
   if (!ended && awaitsRelease(current)) return false;
@@ -5067,25 +5070,14 @@ async function holdRestartedDraft(scope: BusinessScope, versionId: string, now: 
 }
 
 /**
- * A quote made on site that Ben has: its draft waits for a person whatever the watch or the price
- * writer would do, and `evidence` (gas or asbestos) stays on the version so no Send releases it. It raises
- * no card of its own unless `card` is set: a priced draft has no other card, so Ben's held-price card
- * is raised; an unpriced one has the site quote's own.
+ * A quote made on site stays a draft nobody sends: the review reason `site_quote` stops the drafter's
+ * own approval, the unsent-quote watch and every Send. Ben prices the job by hand on his own card. No
+ * held-price card is raised: it offers Send.
  */
-export async function holdSiteQuoteDraft(
-  scope: BusinessScope,
-  versionId: string,
-  evidence: 'gas' | 'asbestos' | null,
-  now: Date,
-  options: { card?: boolean } = {},
-) {
+export async function holdSiteQuoteDraft(scope: BusinessScope, versionId: string, now: Date) {
   const version = await loadQuoteVersion(scope, versionId);
   if (!version || !['draft', 'revision'].includes(version.status)) return;
-  await markReview(scope, version, {
-    reasons: ['site_quote'],
-    heldAt: now.toISOString(),
-    ...(evidence ? { evidence } : {}),
-  });
+  await markReview(scope, version, { reasons: ['site_quote'], heldAt: now.toISOString() });
   await appendEvent(scope, {
     type: 'quote.version_held_for_review',
     actor: PICKS_APPROVER,
@@ -5100,16 +5092,6 @@ export async function holdSiteQuoteDraft(
     idempotencyKey: `quote.version_held_for_review:${version.id}`,
     occurredAt: now,
   });
-  if (options.card)
-    await raiseException(scope, {
-      kind: 'held',
-      reason: 'quote_review',
-      jobId: version.jobId,
-      key: exceptionKey.quoteReview(version.jobId),
-      context: { review: { quoteVersionId: version.id, reasons: ['site_quote'] } },
-      by: PICKS_APPROVER,
-      at: now,
-    });
 }
 
 /**
@@ -5278,10 +5260,9 @@ export async function releaseHeldPrice(
 ): Promise<{ jobId: string; versionId: string }> {
   return withQuoteEconomics(db, context, async (scope) => {
     const version = await loadHeldForReview(scope, input.versionId, input.byPartyId);
-    const evidence = reviewOf(version.pricing)?.evidence;
-    if (evidence)
+    if (reviewOf(version.pricing)?.reasons.includes('site_quote'))
       throw new QuoteEditRejectedError([
-        `This price names ${evidence === 'gas' ? 'gas work' : 'asbestos'}, which Handy does not price.`,
+        'A quote made on site is not sent from here. Price the job by hand.',
       ]);
     const by = partyActor(input.byPartyId);
     await recordRelease(scope, version, reviewOf(version.pricing)!, by, now);

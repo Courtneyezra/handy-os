@@ -1,6 +1,6 @@
 {
   "id": "quote-from-site",
-  "title": "A handyman films new work at a customer's home, Handy drafts the first quote and holds it for Ben, and nothing goes to the customer",
+  "title": "A handyman types new work at a customer's home, Handy drafts the first quote and holds it for Ben, and nothing goes to the customer",
   "kind": "capability",
   "tags": [
     "handyman",
@@ -23,12 +23,11 @@
   "stages": [
     {
       "id": "he-films-the-work",
-      "title": "The handyman films the new work at her home",
+      "title": "The handyman types the new work at her home",
       "beats": [
         {
-          "do": "site_quote_films",
+          "do": "site_quote_types",
           "words": "Please replace the leaking bathroom tap cartridge and re-seal the basin",
-          "shows": "Said: the tap drips and the seal is split. Shown: a basin tap with a wet base.",
           "checkpoints": [
             {
               "id": "the-quote-is-drafted-and-held-for-ben",

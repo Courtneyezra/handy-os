@@ -61,10 +61,10 @@ afterAll(async () => {
 });
 
 const read = (partyId: string) =>
-  withBusiness(t.db, seeded.first, (scope) => handymanSiteQuote(scope, partyId, jobId, NOW));
+  withBusiness(t.db, seeded.first, (scope) => handymanSiteQuote(scope, partyId, jobId));
 
 describe('the handyman’s view of a quote he made on site', () => {
-  it('names the customer and their home, says it is waiting for his film and carries no price', async () => {
+  it('names the customer and their home, says it is waiting for his words and carries no price', async () => {
     const view = SiteQuoteView.parse(await read(seeded.first.parties.contractor));
     expect(view).toMatchObject({
       jobId,

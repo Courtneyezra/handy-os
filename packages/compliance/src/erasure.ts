@@ -28,8 +28,8 @@
  *          taken down before anything was sold. The lines keep their ids and categories.
  *   goes   a quote version's explanation, open questions, messaging and the handyman's
  *          clarification: prose about the customer's situation, which no amount depends on.
- *   goes   what a handyman said and typed about work he quoted on site (a site quote's description and
- *          video words), which the recording's own job text already echoes; the quote's lines stay.
+ *   goes   what a handyman said and typed about work he quoted on site (a site quote's description); the
+ *          quote's lines stay.
  *   goes   a completion's reason (the customer's own words on why they were not happy) and its
  *          access notes (how to get into their home, as the property's own access notes go).
  *   goes   their jobs' posts in the handymen's Feed: taken down, with the title, lines and media

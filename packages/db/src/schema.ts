@@ -3142,7 +3142,7 @@ export const jobCompletions = pgTable(
  */
 /**
  * A quote a handyman makes from site (HandyCam's New quote) for the customer of a job he is with: the
- * new job's own record. It holds what he sent Handy to read (video, words, photos) and where the
+ * new job's own record. It holds the words he sent Handy to read and where the
  * quote stands; the quote itself is the job's, written by the price writer.
  */
 export const siteQuotes = pgTable(
@@ -3158,10 +3158,6 @@ export const siteQuotes = pgTable(
     byPartyId: uuid('by_party_id').notNull(),
     status: text('status', { enum: SITE_QUOTE_STATUSES }).notNull().default('filming'),
     description: text('description'),
-    videoId: uuid('video_id'),
-    photoIds: jsonb('photo_ids').$type<string[]>().notNull().default([]),
-    /** What Handy heard said and saw on the video: the record of what was priced from. */
-    videoWords: text('video_words'),
     benReason: text('ben_reason', { enum: SITE_QUOTE_BEN_REASONS }),
     createdAt: createdAt(),
   },

@@ -2,8 +2,8 @@
  * HandyCam in the handyman app: the button in the bar's middle slot, its small menu, and the
  * full-screen camera. Amend job lists his booked jobs; what he films goes through the job's own
  * found-work route (`jobExtraWork`), so the job's page then shows the steps Found Work already has.
- * New quote lists the customers of his jobs this week; what he films makes a separate new job with its
- * own first quote (`jobSiteQuote`). None of it shows a customer price: the contracts hold none.
+ * New quote lists the customers of his jobs this week; what he types makes a separate new job with its
+ * own first quote, a draft only Ben sees (`jobSiteQuote`). None of it shows a customer price: the contracts hold none.
  */
 import type { HandycamCustomer, HandycamJob } from '@handy-os/contracts';
 import { Button, HandycamButton, HandycamMenu, HandycamMenuItem, HandycamSlot, Sheet } from '@handy-os/ui';
@@ -44,8 +44,11 @@ function Camera({ job, onClose }: { job: HandycamJob; onClose: () => void }) {
   );
 }
 
-/** New quote's camera, full screen and already recording, for the job the customer's new quote made. */
-function SiteCamera({
+/**
+ * New quote's words, for the job the customer's new quote made. What he types stays on this screen
+ * until he sends it: closing it, or signing out, drops it.
+ */
+function SiteWords({
   jobId,
   customer,
   onClose,
@@ -55,32 +58,41 @@ function SiteCamera({
   onClose: () => void;
 }) {
   const [, go] = useLocation();
+  const [words, setWords] = useState('');
   const report = usePost('jobSiteQuote', { jobId }, ['handymanSiteQuote']);
   return (
     <Sheet title="New quote" full onClose={onClose}>
       <p>
         {customer.customerName} · {customer.address}
       </p>
-      <Describe
-        jobId={jobId}
-        autoRecord
-        action="Get the price"
+      <label className="hs-stack">
+        What do they want done?
+        <textarea
+          value={words}
+          maxLength={1000}
+          rows={5}
+          onChange={(event) => setWords(event.target.value)}
+          className="hs-field"
+        />
+      </label>
+      {report.error && <p role="alert">{refusalOf(report.error)}</p>}
+      <Button
         busy={report.isPending}
-        error={report.error}
-        onSubmit={({ videoId, ...found }, done) => {
-          if (!videoId) return;
+        disabled={!words.trim()}
+        onClick={() =>
           report.mutate(
-            { videoId, ...found },
+            { description: words.trim() },
             {
               onSuccess: () => {
-                done();
                 onClose();
                 go(`/jobs/${jobId}/site-quote`);
               },
             },
-          );
-        }}
-      />
+          )
+        }
+      >
+        Get the price
+      </Button>
     </Sheet>
   );
 }
@@ -124,7 +136,7 @@ function CustomerRow({
 /** Whose quote it is: a customer of one of his jobs this week, at a home on record for them. */
 function NewQuote({ customers, onClose }: { customers: readonly HandycamCustomer[]; onClose: () => void }) {
   const [filming, setFilming] = useState<{ jobId: string; customer: HandycamCustomer }>();
-  if (filming) return <SiteCamera jobId={filming.jobId} customer={filming.customer} onClose={onClose} />;
+  if (filming) return <SiteWords jobId={filming.jobId} customer={filming.customer} onClose={onClose} />;
   return (
     <Sheet title="New quote" full onClose={onClose}>
       {customers.length === 0 ? (

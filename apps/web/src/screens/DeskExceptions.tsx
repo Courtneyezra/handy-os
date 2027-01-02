@@ -910,11 +910,11 @@ function contextOf(item: ExceptionItem, now: Date, slim: boolean): Context {
         return {
           happened: (
             <p>
-              A handyman filmed a job for a customer on site and Handy could not price it, or it is gas,
-              asbestos or tree work. No quote has gone to the customer.
+              A handyman described a job for a customer on site. Handy drafted a price that stays a draft, or
+              could not price it, or it is gas, asbestos or tree work. No quote has gone to the customer.
             </p>
           ),
-          stopped: 'The customer has no price until you send one.',
+          stopped: 'The customer has no price until you price the job by hand.',
           options: ['Price it by hand from the job', 'Mark it done once its price has gone'],
         };
       if (item.reason === 'visit_finding_unpriced')

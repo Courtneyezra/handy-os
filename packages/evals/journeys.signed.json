@@ -47,8 +47,8 @@
     "old-stop-new-enquiry.json": "a1d116de508c92bb1d225d84db8b363a7f48a86b41ecf7e7441812c771ec7d84",
     "price-haggle.json": "962ccba130fefc5783a87bb8a90159364140da514c41febad62380fc7591f780",
     "question-on-the-quote-turn.json": "2b90e0964bf1348f82bb4732d47564ca4a3db670e42f00a09742e3bd3c06594b",
-    "quote-from-site-gas-work.json": "476c59167f746afb9ab1525e63bb51a046984881715c618e1d329832f3f32cd5",
-    "quote-from-site.json": "2a033632ee141f1212aece2570040fee152a02de4ab0d540fe02bcb8e01f6e02",
+    "quote-from-site-gas-work.json": "300737615490eab39a072d3f85dd5caf3b99eacbc43053da60d915a636cd1919",
+    "quote-from-site.json": "ef727747b247baa21a467d83db83077e176cfa866f7dda2695a7899b768a9cce",
     "quote-revision.json": "2f33ec6c28a7197b63f6b04cc27bfb4e52f8c4f6a9ec014fdc88bc64980bad77",
     "quote-to-booking.json": "a8bfaedb0ff504a4b2e8f8ac0bf91a136939b5711728cba324fa9cbea3501616",
     "quoted-chat-closes-after-30-days.json": "6905e4299cef381c4d0e1433d975d5fb363b129666aa8b097981c640c4cc914f",
@@ -309,7 +309,7 @@
     },
     {
       "date": "2027-01-01",
-      "decision": "Desk rules N1 to N4 (new): quote-from-site and quote-from-site-gas-work are new journeys, played through the real worker by the site-quote fixture with the site_quote_films and site_quote_wait beats. A handyman films new work for a customer of his job and Handy drafts her first quote and holds it for Ben; gas work is held for Ben unpriced. On both paths nothing is sent to her and no quote link is queued, however long the unsent-quote sweep runs. No previously signed journey changed.",
+      "decision": "Desk rules N1 to N4 (new): quote-from-site and quote-from-site-gas-work are new journeys, played through the real worker by the site-quote fixture with the site_quote_types and site_quote_wait beats. A handyman types new work for a customer of his job and Handy drafts her first quote and holds it for Ben; gas work is held for Ben unpriced. On both paths nothing is sent to her and no quote link is queued, however long the unsent-quote sweep runs. No previously signed journey changed.",
       "files": ["quote-from-site.json", "quote-from-site-gas-work.json"]
     }
   ]

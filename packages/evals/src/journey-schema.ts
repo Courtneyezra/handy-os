@@ -624,8 +624,8 @@ export type Beat =
   | (BeatBase & { do: 'growth_founder_approves'; draft: 'page' | 'offer' })
   /** A customer from the offer books and pays a job: it reaches `invoice.paid` under the offer. */
   | (BeatBase & { do: 'growth_offer_job_paid' })
-  /** A handyman with a customer films the new work they want and sends it; `shows` is what the recording says and shows. */
-  | (BeatBase & { do: 'site_quote_films'; words: string; shows: string })
+  /** A handyman with a customer types the new work they want and sends it. */
+  | (BeatBase & { do: 'site_quote_types'; words: string })
   /** Time passes: the queue's clocks and the unsent-quote sweep run through `minutes`. */
   | (BeatBase & { do: 'site_quote_wait'; minutes: number })
   /** Every handyman's diary shuts the day a paid, unclaimed job holds, so no diary can keep it (a paid job with no day). */
@@ -659,7 +659,7 @@ export type Beat =
 export const ASK_BEATS = ['ben_asks'] as const;
 
 /** HandyCam's New quote beats, played by the site-quote fixture's door only. */
-export const SITE_QUOTE_BEATS = ['site_quote_films', 'site_quote_wait'] as const;
+export const SITE_QUOTE_BEATS = ['site_quote_types', 'site_quote_wait'] as const;
 
 /** The growth skill's beats (HAO-1300), played by that fixture's door only. */
 export const GROWTH_BEATS = ['growth_wake', 'growth_founder_approves', 'growth_offer_job_paid'] as const;
@@ -1500,11 +1500,8 @@ export function validateJourney(j: unknown, mediaDir?: string | readonly string[
         problems.push(`${bat}: team_wake daysLater must be a whole number from 0`);
       if ((SITE_QUOTE_BEATS as readonly string[]).includes(b.do) && k.fixture !== 'site-quote')
         problems.push(`${bat}: ${b.do} is played by the site-quote fixture only`);
-      if (
-        b.do === 'site_quote_films' &&
-        (typeof b.words !== 'string' || !b.words.trim() || typeof b.shows !== 'string' || !b.shows.trim())
-      )
-        problems.push(`${bat}: site_quote_films needs the words he says and what the recording shows`);
+      if (b.do === 'site_quote_types' && (typeof b.words !== 'string' || !b.words.trim()))
+        problems.push(`${bat}: site_quote_types needs the words he types`);
       if (b.do === 'site_quote_wait' && (!Number.isInteger(b.minutes) || b.minutes < 1))
         problems.push(`${bat}: site_quote_wait needs whole minutes from 1`);
       if (b.do === 'growth_founder_approves' && !['page', 'offer'].includes(b.draft))

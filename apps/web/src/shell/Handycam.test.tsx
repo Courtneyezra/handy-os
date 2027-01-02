@@ -24,7 +24,6 @@ const MADE = {
   jobId: '00000000-0000-4000-8000-000000000a77',
   siteQuoteId: '00000000-0000-4000-8000-000000000a78',
 };
-const SITE_DOC = '00000000-0000-4000-8000-000000000892';
 
 const adaHome = (over: Partial<HandycamCustomer> = {}): HandycamCustomer => ({
   fromJobId: TAP.jobId,
@@ -98,20 +97,6 @@ const siteBase = (customers: HandycamCustomer[]) => ({
       work: [],
     },
     { jobId: MADE.jobId },
-  ),
-  ...answer(
-    'jobFileUpload',
-    {
-      documentId: SITE_DOC,
-      uploadUrl: 'https://files.example.invalid/upload',
-      headers: { 'content-type': 'video/mp4' },
-    },
-    { jobId: MADE.jobId },
-  ),
-  ...answer(
-    'jobFileStored',
-    { documentId: SITE_DOC, durability: 'stored', url: null },
-    { jobId: MADE.jobId, documentId: SITE_DOC },
   ),
 });
 
@@ -301,19 +286,20 @@ describe('New quote', () => {
     expect(await screen.findByRole('status')).toHaveTextContent(/home on record/);
   });
 
-  it('makes the customer’s new job on the tap, films in the camera and lands on the new quote', async () => {
-    standInCamera();
+  it('makes the customer’s new job on the tap, takes his words and lands on the new quote', async () => {
     const { calls, path } = renderApp({ at: '/work', answers: siteBase([adaHome()]) });
     await openQuote();
     await userEvent.click(screen.getByRole('button', { name: 'Quote for Ada Example' }));
-    expect(await screen.findByLabelText('Camera preview')).toBeInTheDocument();
     expect(bodies(calls, '/site-quote/start')).toHaveLength(1);
-    await userEvent.click(screen.getByRole('button', { name: 'Stop recording' }));
-    expect(await screen.findByText('Video added')).toBeVisible();
+    const words = await screen.findByLabelText('What do they want done?');
+    expect(screen.getByRole('button', { name: 'Get the price' })).toBeDisabled();
+    await userEvent.type(words, 'Replace the tap cartridge');
     await userEvent.click(screen.getByRole('button', { name: 'Get the price' }));
     await waitFor(() => expect(path()).toBe(`/jobs/${MADE.jobId}/site-quote`));
-    expect(bodies(calls, `${MADE.jobId}/site-quote`).filter(Boolean)).toEqual([{ videoId: SITE_DOC }]);
-    expect(bodies(calls, '/files')[0]).toMatchObject({ kind: 'extra_work_video' });
+    expect(bodies(calls, `${MADE.jobId}/site-quote`).filter(Boolean)).toEqual([
+      { description: 'Replace the tap cartridge' },
+    ]);
+    expect(bodies(calls, '/files')).toEqual([]);
     expect(await screen.findByRole('status')).toHaveTextContent(/Handy is pricing the work/);
     expect(screen.queryByText(/£/)).toBeNull();
   });

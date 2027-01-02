@@ -714,7 +714,6 @@ export function queueHandlers({
       try {
         return await priceSiteQuoteJob(db, { businessId: work.businessId }, work.payload, now, {
           quoteAgent,
-          describe: describeMedia,
         });
       } catch (error) {
         if (work.attempt < queueMaxAttempts(work.type)) throw error;

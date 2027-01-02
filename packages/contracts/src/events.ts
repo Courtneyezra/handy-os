@@ -3210,14 +3210,8 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({ jobId: id, fromJobId: id }),
   },
-  /** He filmed it: Handy is asked to price the new job's first quote. */
+  /** He sent his words: Handy is asked to price the new job's first quote. */
   'site_quote.briefed': {
-    subject: 'site_quotes',
-    version: 1,
-    payload: z.strictObject({ jobId: id }),
-  },
-  /** Handy read the video of the work. */
-  'site_quote.video_read': {
     subject: 'site_quotes',
     version: 1,
     payload: z.strictObject({ jobId: id }),
@@ -3403,7 +3397,7 @@ export const EVENT_REGISTRY = {
   'job.redacted': { subject: 'jobs', version: 1, payload: redaction },
   /** The words of the job's title went under erasure; the objective and what points at it stay. */
   'objective.redacted': { subject: 'objectives', version: 1, payload: redaction },
-  /** The words a handyman spoke, typed or had read from his recording of a quote made on site went under erasure. */
+  /** The words a handyman typed for a quote made on site went under erasure. */
   'site_quote.redacted': { subject: 'site_quotes', version: 1, payload: redaction },
   /** The customer's reason and the access notes went from a completion; its verdict and the work record stay. */
   'job.completion_redacted': { subject: 'job_completions', version: 1, payload: redaction },
