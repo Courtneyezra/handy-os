@@ -7,11 +7,19 @@ import { isUuid } from '@handy-os/contracts';
 import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
 import type { FlexTierRule } from '@handy-os/domain';
 import { loadFlexConfig, priorityReachEnds, type FlexDays, type ManualQuoteVisit } from '@handy-os/quoting';
-import { addDays, capacityOverDays, diaryMinutes, distanceMiles, ukDay } from '@handy-os/scheduling';
+import {
+  addDays,
+  capacityOverDays,
+  diaryMinutes,
+  distanceMiles,
+  partnerFits,
+  ukDay,
+} from '@handy-os/scheduling';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { packedOrder, packerSettings, type PackedContext } from './allocation';
 import { firstToPrice, type BestFit } from './day';
 import { eligibleHandymen, MAX_ROUTED_HANDYMEN, placesFor } from './places';
+import { teamPlansFor } from './team-days';
 import { suggestSlots } from './suggest-slots';
 import type { TravelTimeProvider } from './travel';
 import type { VroomSolver } from './vroom';
@@ -133,6 +141,47 @@ export async function suggestTierDays(
 }
 
 /**
+ * The days a date tier suggests for a job that needs a team: the lead's own empty days, in the tier's
+ * reach, on which the partner's part also fits, each named to the lead so checkout books them. Null
+ * while team days are off, when a single handyman can do the job, or when no pair has a day, and then
+ * the caller suggests its days as before.
+ */
+export async function suggestTeamTierDays(
+  scope: BusinessScope,
+  input: Parameters<typeof suggestTierDays>[1],
+  now: Date,
+  deps: QuoteDayDeps,
+) {
+  const plans = await teamPlansFor(scope, input.jobId, now);
+  if (!plans) return null;
+  type Day = Awaited<ReturnType<typeof suggestTierDays>>[number] & { handyman?: string };
+  const out = new Map<string, Day>();
+  for (const plan of plans) {
+    const leadDays = await suggestTierDays(
+      scope,
+      { ...input, handyman: plan.leadPartyId, minutes: plan.leadDiaryMinutes },
+      now,
+      deps,
+    );
+    for (const day of leadDays) {
+      if (out.has(`${day.date}/${day.slot ?? ''}`) || day.jobsThatDay !== 0) continue;
+      const fits = await partnerFits(
+        scope,
+        {
+          partnerPartyId: plan.partnerPartyId,
+          day: day.date,
+          leadSlot: (day.slot as 'am' | 'pm' | 'full_day' | undefined) ?? 'full_day',
+          minutes: plan.partnerDiaryMinutes,
+        },
+        now,
+      );
+      if (fits) out.set(`${day.date}/${day.slot ?? ''}`, { ...day, handyman: plan.leadPartyId });
+    }
+  }
+  return out.size ? [...out.values()].sort((a, b) => a.date.localeCompare(b.date)) : null;
+}
+
+/**
  * The days a date tier suggests while the day packer is on: every eligible handyman's route is read,
  * and each date is priced from the handyman the packer would book that day, named on the day
  * (`handyman`) so the version records whom it was priced for and checkout prefers him. Off, or with no
@@ -144,6 +193,9 @@ export async function suggestPackedTierDays(
   now: Date,
   deps: QuoteDayDeps,
 ) {
+  // Where no single handyman can do the job in the customer's time frame, two share a day (off by default).
+  const team = await suggestTeamTierDays(scope, input, now, deps);
+  if (team) return team;
   const packer = await packerSettings(scope);
   // At most ten handymen are routed per quote, nearest first, each once.
   const eligible = packer ? await eligibleHandymen(scope, input.jobId, now) : [];

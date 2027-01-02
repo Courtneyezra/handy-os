@@ -2114,6 +2114,33 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       { partyId: parties.vatContractor, subcategory: 'hang_pictures', answer: 'yes', by: 'handyman' },
       { partyId: parties.vatContractor },
     );
+    // A team day's partner part, counted against the partner while the lead's booking stands.
+    const jobPartId = randomUUID();
+    await tx.insert(s.jobParts).values({
+      id: jobPartId,
+      businessId,
+      jobId,
+      bookingId,
+      leadPartyId: parties.contractor,
+      partnerPartyId: parties.vatContractor,
+      day: '2026-10-07',
+      slot: 'am',
+      minutes: 60,
+      lineIds: [randomUUID()],
+    });
+    await record(
+      'job.part_placed',
+      jobPartId,
+      {
+        leadPartyId: parties.contractor,
+        partnerPartyId: parties.vatContractor,
+        day: '2026-10-07',
+        slot: 'am',
+        minutes: 60,
+        lines: 1,
+      },
+      { partyId: parties.vatContractor },
+    );
     const growthDraftId = randomUUID();
     const growthDraftAt = new Date('2026-10-05T07:00:00Z');
     await tx.insert(s.growthDrafts).values({

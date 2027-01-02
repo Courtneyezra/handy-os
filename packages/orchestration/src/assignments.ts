@@ -43,6 +43,7 @@ import { loadQuoteForJob, loadQuoteVersion, priceDraft } from '@handy-os/quoting
 import {
   confirmBooking,
   holdSlot,
+  teamPartOf,
   jobNeeds,
   loadJobBooking,
   lockDiary,
@@ -370,15 +371,20 @@ export async function bookPaidDay(
     return standing.id;
   }
   if (day < ukDay(now)) throw new SlotUnavailableError(day, slot);
-  // The same request the claim's held day was given, or `holdSlot` would not keep that day as it is.
+  // The same request the claim's held day was given, or `holdSlot` would not keep that day as it is:
+  // a team day's lead holds their own lines' minutes, not the claim's whole job.
+  const team =
+    standing?.status === 'held' && standing.contractorPartyId === contractorPartyId
+      ? await teamPartOf(scope, standing.id)
+      : null;
   const held = await holdSlot(
     scope,
     {
       jobId,
       contractorPartyId,
       day,
-      slot,
-      minutes,
+      slot: team ? standing!.slot : slot,
+      minutes: team ? standing!.minutes : minutes,
       by,
       ...(standing?.contractorPartyId === contractorPartyId ? { soldDays: standing.days } : {}),
       ...(claim.earlyStartRequest ? { earlyStartRequest: claim.earlyStartRequest } : {}),

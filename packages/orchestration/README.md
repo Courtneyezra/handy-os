@@ -142,6 +142,21 @@ freeing his held day and withdrawing his price (`lapseOffer`).
   only between 8am and 8pm UK time, and once per job per day; an ask that could not be sent does not
   count. Anything else that moves the claim voids a waiting ask. Proved by
   `apps/api/src/picks-journeys.test.ts` ("a free time inside 48 hours").
+- **Team days** (`team-days.ts`, HAO-876 Part 3, off): with `allocation.team_days` = `only_when_needed`, a
+  job that no single handyman can do in the customer's time frame may go to two handymen on one day. Only
+  the lines the customer keeps are shared, each judged by the rule a single handyman is (`teamCandidates`):
+  the lead takes every line they have a yes for and the partner the rest, whole lines only, at most one day
+  of work, on the lead's first day (`teamSplits` in @handy-os/domain). Each diary is sized for its own
+  share: the lead's booking holds the lead's lines' minutes and the partner's part (`job_parts`, tied to that
+  booking) theirs. The dates are the lead's empty days where the partner is free (`teamDiaryDates`, which
+  `picksDiary` adds only for the customer's own page and checkout, and `suggestTeamTierDays` for the quote's
+  Pick a Day days), so the customer pays an empty day's band. Only her booking of the day she bought holds
+  a team (`holdClaimDay`'s `team`: `startInstantBooking`, a paid claim's re-hold, a flexible place), never a
+  move, a re-pack or a handyman's claim; `holdTeamDay` writes the lead's hold and the partner's part both or
+  neither, under the one sorted lock of every diary the attempt may write. Not built, and why the switch
+  stays off: the partner's pay, their visit notice, hand-back, repost and move per part (HAO-2203), the
+  £75 lone-visit floor for a team day (it waits for its writer), and a first AI draft (its days are priced
+  before its lines exist). The operator's settings table refuses `only_when_needed` until those land. Proved by `team-days.test.ts` and, through her page and payment, `apps/api/src/picks-journeys.test.ts` ("books a team day").
 - **A dropped claim** (one claimed from the Feed, or booked straight and given back after his time)
   goes back up urgent; inside 48 hours his penalty is, with the packer on, `allocation.late_handback`: last in line for 7 days and still bookable, or barred from claiming for a week. With `allocation.strategy` = as_built it is always the week's bar (`dropClaim`). The free time is `picks.hand_back_minutes`, also given to a sick-day replacement.
   `dropped-claim`. A job given back after he tapped on my way or arrived stays in progress without
