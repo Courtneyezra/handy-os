@@ -39,6 +39,7 @@ import {
   reportProgress,
 } from '@handy-os/orchestration';
 import { draftQuoteFromIntake, loadQuoteVersion } from '@handy-os/quoting';
+import { agreePay, liveAgreedPayOf } from '@handy-os/money';
 import { createFakeModel, createFakeRunner } from '@handy-os/quoting/testing';
 import { confirmBooking, holdSlot, setStandingDay } from '@handy-os/scheduling';
 import { and, eq } from 'drizzle-orm';
@@ -307,6 +308,32 @@ describe('pricing extra work found on site', () => {
       }),
     ).toBe('skipped');
     expect(client.calls).toHaveLength(1);
+  });
+
+  // HAO-1908 part lets-pick-top-up: a handyman topped up to a floor is shown the pay the write will make.
+  it('shows no change in his pay for extra work a floor he holds already covers', async () => {
+    const found = await find('2027-07-12');
+    const client = new FakeModelClient({ specialist: () => ANSWER });
+    await priceFoundWorkJob(t.db, business, { extraWorkId: found.extraWorkId, round: 0 }, NOW, {
+      quoteAgent: { client, vroom: null, now: () => NOW },
+      describe: describeMedia([]),
+    });
+    const before = (await reading(found.jobId))!.priced!.payChangePence;
+    expect(before).toBeGreaterThan(0);
+    const FLOOR = 1_000_000;
+    await withBusiness(t.db, business, async (scope) => {
+      const row = (await liveAgreedPayOf(scope, found.jobId, handyman()))!;
+      await agreePay(scope, {
+        assignmentId: row.assignmentId,
+        jobId: found.jobId,
+        contractorPartyId: handyman(),
+        basis: 'quote_revised',
+        by: TEST,
+        at: NOW,
+        floorPence: FLOOR,
+      });
+    });
+    expect((await reading(found.jobId))!.priced!.payChangePence).toBe(0);
   });
 
   it('asks him only what could change the work a lot, then prices from his answers', async () => {

@@ -10,6 +10,7 @@ const LEDGER_WRITER = 'packages/money/src/ledger.ts';
 const SEED = 'packages/db/src/seed.ts';
 const SETTINGS_WRITER = 'packages/db/src/settings.ts';
 const EFFECT_WRITER = 'packages/db/src/effect-intents.ts';
+const BOOKING_EVENT_WRITER = 'packages/scheduling/src/booking-events.ts';
 
 /** A call of `.insert(table)` or `.update(table)` on one of the named tables, however the table is reached. */
 const writeTo = (methods, tables) =>
@@ -51,6 +52,39 @@ const ONE_EFFECT_WRITER = {
   message:
     'An outside effect is recorded and moved only by the one effect key (packages/db/src/effect-intents.ts). Call recordEffect, claimEffect or settleEffect instead of writing an effect row.',
 };
+
+// The one booking-event door: the four events that move a handyman's day are appended only by the scheduling
+// helper that queues the lone-pay recheck with them.
+const ONE_BOOKING_EVENT = {
+  selector:
+    "CallExpression[callee.name='appendEvent'] > ObjectExpression > Property[key.name='type'][value.value=/^booking\\.(confirmed|moved|handyman_changed|released)$/]",
+  message:
+    'A booking confirmed, moved, handyman_changed or released event is written only by appendBookingEvent (@handy-os/scheduling), which queues the lone-pay recheck in the same transaction.',
+};
+
+// The same door, read through a held event: an event object built in a name, or handed to a writer such as the
+// seed's `record`, still names its type, and a type of these four in a `type` property or a `record` call is the
+// event itself wherever it is appended. The seed's own calls are exempt (below); a seeded database runs no worker.
+const ONE_BOOKING_EVENT_UNREADABLE = [
+  {
+    selector:
+      "ObjectExpression:not(CallExpression[callee.name='appendBookingEvent'] > ObjectExpression):has(> Property[key.name='idempotencyKey']) > Property[key.name='type'][value.value=/^booking\\.(confirmed|moved|handyman_changed|released)$/]",
+    message:
+      'A booking confirmed, moved, handyman_changed or released event is written only by appendBookingEvent (@handy-os/scheduling), whether its object is written in the call or held in a name.',
+  },
+  {
+    selector:
+      "Program:has(Literal[value=/^booking\\.(confirmed|moved|handyman_changed|released)$/]) CallExpression[callee.name='appendEvent'][arguments.1.type!='ObjectExpression'], Program:has(Literal[value=/^booking\\.(confirmed|moved|handyman_changed|released)$/]) CallExpression[callee.name='appendEvent'] > ObjectExpression > SpreadElement, Program:has(Literal[value=/^booking\\.(confirmed|moved|handyman_changed|released)$/]) CallExpression[callee.name='appendEvent'] > ObjectExpression > Property[key.name='type'][value.type=/^(Identifier|MemberExpression|TemplateLiteral|CallExpression)$/]",
+    message:
+      'An event is appended with its type written in the call, as a plain object: in a file that names one of the four booking events, a type held in a name, a spread or a held object could be one of them, which only appendBookingEvent (@handy-os/scheduling) may write.',
+  },
+  {
+    selector:
+      'CallExpression[callee.name=/^(record|append)$/] > Literal:first-child[value=/^booking\\.(confirmed|moved|handyman_changed|released)$/]',
+    message:
+      'A booking confirmed, moved, handyman_changed or released event is written only by appendBookingEvent (@handy-os/scheduling), never through another writer.',
+  },
+];
 
 // The one ledger: only postEntry writes a ledger entry or a posting.
 const ONE_LEDGER = {
@@ -151,10 +185,21 @@ export default tseslint.config(
   // whole list that applies to its files.
   {
     files: ['**/*.ts', '**/*.tsx'],
-    ignores: [EVENT_PATH, ...GATES, PUSH_DOOR, PRICE_WRITER, LEDGER_WRITER, SEED, SETTINGS_WRITER],
+    ignores: [
+      EVENT_PATH,
+      ...GATES,
+      PUSH_DOOR,
+      PRICE_WRITER,
+      LEDGER_WRITER,
+      SEED,
+      SETTINGS_WRITER,
+      BOOKING_EVENT_WRITER,
+    ],
     rules: {
       'no-restricted-syntax': [
         'error',
+        ONE_BOOKING_EVENT,
+        ...ONE_BOOKING_EVENT_UNREADABLE,
         ONE_EVENT_PATH,
         ONE_GATE,
         ONE_PUSH_DOOR,
@@ -171,6 +216,8 @@ export default tseslint.config(
     rules: {
       'no-restricted-syntax': [
         'error',
+        ONE_BOOKING_EVENT,
+        ...ONE_BOOKING_EVENT_UNREADABLE,
         ONE_EVENT_PATH,
         ONE_GATE,
         ONE_PRICE_WRITER,
@@ -186,6 +233,8 @@ export default tseslint.config(
     rules: {
       'no-restricted-syntax': [
         'error',
+        ONE_BOOKING_EVENT,
+        ...ONE_BOOKING_EVENT_UNREADABLE,
         ONE_GATE,
         ONE_PUSH_DOOR,
         ONE_PRICE_WRITER,
@@ -201,6 +250,8 @@ export default tseslint.config(
     rules: {
       'no-restricted-syntax': [
         'error',
+        ONE_BOOKING_EVENT,
+        ...ONE_BOOKING_EVENT_UNREADABLE,
         ONE_EVENT_PATH,
         ONE_PRICE_WRITER,
         ONE_LEDGER,
@@ -215,6 +266,8 @@ export default tseslint.config(
     rules: {
       'no-restricted-syntax': [
         'error',
+        ONE_BOOKING_EVENT,
+        ...ONE_BOOKING_EVENT_UNREADABLE,
         ONE_EVENT_PATH,
         ONE_GATE,
         ONE_PUSH_DOOR,
@@ -230,6 +283,8 @@ export default tseslint.config(
     rules: {
       'no-restricted-syntax': [
         'error',
+        ONE_BOOKING_EVENT,
+        ...ONE_BOOKING_EVENT_UNREADABLE,
         ONE_EVENT_PATH,
         ONE_GATE,
         ONE_PUSH_DOOR,
@@ -241,10 +296,19 @@ export default tseslint.config(
   },
   {
     // The synthetic seed puts a quote and a ledger entry in every test database. The database holds
-    // its ledger entry to the same rules (a balanced, append-only entry).
+    // its ledger entry to the same rules (a balanced, append-only entry). It records its booking events through
+    // its own `record`, which holds the type in a name: a seeded database runs no worker, so it queues no recheck,
+    // and the seed may not import the scheduling package (db sits below it).
     files: [SEED],
     rules: {
-      'no-restricted-syntax': ['error', ONE_EVENT_PATH, ONE_GATE, ONE_PUSH_DOOR, ONE_SETTINGS_WRITER],
+      'no-restricted-syntax': [
+        'error',
+        ONE_BOOKING_EVENT,
+        ONE_EVENT_PATH,
+        ONE_GATE,
+        ONE_PUSH_DOOR,
+        ONE_SETTINGS_WRITER,
+      ],
     },
   },
   {
@@ -253,6 +317,8 @@ export default tseslint.config(
     rules: {
       'no-restricted-syntax': [
         'error',
+        ONE_BOOKING_EVENT,
+        ...ONE_BOOKING_EVENT_UNREADABLE,
         ONE_EVENT_PATH,
         ONE_GATE,
         ONE_PUSH_DOOR,
@@ -268,12 +334,30 @@ export default tseslint.config(
     rules: {
       'no-restricted-syntax': [
         'error',
+        ONE_BOOKING_EVENT,
+        ...ONE_BOOKING_EVENT_UNREADABLE,
         ONE_EVENT_PATH,
         ONE_GATE,
         ONE_PUSH_DOOR,
         ONE_PRICE_WRITER,
         ONE_LEDGER,
         ONE_SETTINGS_WRITER,
+      ],
+    },
+  },
+  {
+    // The booking-event door's own file appends the four events.
+    files: [BOOKING_EVENT_WRITER],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        ONE_EVENT_PATH,
+        ONE_GATE,
+        ONE_PUSH_DOOR,
+        ONE_PRICE_WRITER,
+        ONE_LEDGER,
+        ONE_SETTINGS_WRITER,
+        ONE_EFFECT_WRITER,
       ],
     },
   },

@@ -8,6 +8,7 @@ import {
   type Actor,
 } from '@handy-os/contracts';
 import { appendEvent, enqueueJob, schema, tenantWasNoted, type BusinessScope } from '@handy-os/db';
+import { appendBookingEvent } from './booking-events';
 import { jobOffersEvenings, raiseRefund, resolveException } from '@handy-os/desk';
 import {
   addLateDateChangeFee,
@@ -117,7 +118,7 @@ export async function backfillBookingStarts(scope: BusinessScope): Promise<void>
       .update(bookings)
       .set({ startsAt })
       .where(and(eq(bookings.businessId, scope.businessId), eq(bookings.id, booking.id)));
-    await appendEvent(scope, {
+    await appendBookingEvent(scope, {
       type: 'booking.moved',
       actor: 'system:booking-start-migration',
       subjectId: booking.id,
@@ -603,7 +604,7 @@ export async function confirmDateChange(
       startsAt: held.startsAt,
     })
     .where(and(eq(bookings.businessId, scope.businessId), eq(bookings.id, current.id)));
-  await appendEvent(scope, {
+  await appendBookingEvent(scope, {
     type: 'booking.moved',
     actor: input.by,
     subjectId: current.id,
@@ -766,7 +767,7 @@ export async function moveToEarlierTime(
       startsAt: held.startsAt,
     })
     .where(and(eq(bookings.businessId, scope.businessId), eq(bookings.id, current.id)));
-  await appendEvent(scope, {
+  await appendBookingEvent(scope, {
     type: 'booking.moved',
     actor: input.by,
     subjectId: current.id,

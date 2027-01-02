@@ -19,6 +19,7 @@ import {
   type JobStage,
 } from '@handy-os/contracts';
 import { appendEvent, readSettingHistory, schema, withBusiness, writeSetting } from '@handy-os/db';
+import { appendBookingEvent } from '@handy-os/scheduling';
 import {
   raiseComplaint,
   raiseCommunicationRecovery,
@@ -2260,7 +2261,7 @@ async function bookDraft(jobId: string, days = ['2026-10-08']) {
       holdExpiresAt,
       confirmedAt: NOW,
     });
-    await appendEvent(scope, {
+    await appendBookingEvent(scope, {
       type: 'booking.confirmed',
       actor: systemActor('test'),
       subjectId: id,
@@ -2918,7 +2919,7 @@ describe('the 8am brief, the handymen, and the founder’s week', () => {
         holdExpiresAt: new Date(NOW.getTime() + 60 * 60_000),
         confirmedAt: NOW,
       });
-      await appendEvent(scope, {
+      await appendBookingEvent(scope, {
         type: 'booking.confirmed',
         actor: 'system:test',
         subjectId: bookingId,

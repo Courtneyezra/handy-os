@@ -895,6 +895,53 @@ describe('extra work approved while he holds the job', () => {
   });
 });
 
+// Intent (HAO-1908 part lets-pick-top-up, acceptance 6): a granted floor follows the work he is paid for, so extra
+// work accepted after paying shrinks the top-up by the pay it adds and leaves him the floor.
+describe('extra work accepted on a visit granted the floor', () => {
+  it('shrinks the top-up by the pay the extra work adds, and keeps the grant', async () => {
+    const FLOOR = 20_000;
+    const { jobId, versionId } = await unheldJob();
+    await take(jobId, joel());
+    const granted = await first(async (scope) => {
+      const row = (await liveAgreedPayOf(scope, jobId))!;
+      return agreePay(scope, {
+        assignmentId: row.assignmentId,
+        jobId,
+        contractorPartyId: joel(),
+        basis: 'quote_revised',
+        by: BY,
+        at: NOW,
+        floorPence: FLOOR,
+      });
+    });
+    expect(granted!.row).toMatchObject({ floorPence: FLOOR, totalPence: FLOOR, labourPence: AGREED });
+    const offered = await approveOrEditQuote(db, seeded.first, {
+      versionId,
+      byPartyId: joel(),
+      kind: 'extra_work',
+      edit: {
+        lines: [
+          {
+            lineKey: 'extra-1',
+            add: { title: 'Board over the hole', category: 'general_fixing', minutes: 30 },
+          },
+        ],
+      },
+    });
+    await acceptOfferedQuote(db, seeded.first, {
+      versionId: offered.versionId,
+      byPartyId: seeded.first.parties.customer,
+    });
+    const after = (await first((scope) => liveAgreedPayOf(scope, jobId)))!;
+    expect(after.labourPence).toBeGreaterThan(AGREED);
+    expect(after.floorPence).toBe(FLOOR);
+    expect(granted!.row.topUpPence - after.topUpPence).toBe(after.labourPence - AGREED);
+    expect(after.totalPence).toBe(FLOOR);
+    const events = await payAgreedEvents(jobId);
+    expect(events.at(-1)!.payload).toMatchObject({ floorPence: FLOOR, changePence: 0 });
+  });
+});
+
 describe('the backfill', () => {
   it('writes one backfilled row for each live lead who has none, and nothing on a second run (T10)', async () => {
     const held = await unheldJob();

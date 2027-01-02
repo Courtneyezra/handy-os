@@ -21,6 +21,7 @@ import {
   type EarlyStartHow,
 } from '@handy-os/contracts';
 import { appendEvent, enqueueJob, schema, type BusinessScope } from '@handy-os/db';
+import { appendBookingEvent } from './booking-events';
 import { loadQuoteForJob, onSiteMinutes } from '@handy-os/quoting';
 import { and, eq, gt, gte, inArray, isNull, or, sql } from 'drizzle-orm';
 import {
@@ -385,7 +386,7 @@ export async function release(
       moveRequestedBy: null,
     })
     .where(and(eq(bookings.businessId, scope.businessId), eq(bookings.id, booking.id)));
-  await appendEvent(scope, {
+  await appendBookingEvent(scope, {
     type: 'booking.released',
     actor: by,
     subjectId: booking.id,
@@ -623,7 +624,7 @@ export async function transferBooking(
     .update(bookings)
     .set({ contractorPartyId: input.toContractorPartyId, startsAt: fit.startsAt })
     .where(and(eq(bookings.businessId, scope.businessId), eq(bookings.id, booking.id)));
-  await appendEvent(scope, {
+  await appendBookingEvent(scope, {
     type: 'booking.handyman_changed',
     actor: input.by,
     subjectId: booking.id,
@@ -856,7 +857,7 @@ export async function confirmBooking(
     .update(bookings)
     .set({ status: 'confirmed', confirmedAt: now })
     .where(and(eq(bookings.businessId, scope.businessId), eq(bookings.id, booking.id)));
-  await appendEvent(scope, {
+  await appendBookingEvent(scope, {
     type: 'booking.confirmed',
     actor: input.by,
     subjectId: booking.id,
@@ -1018,7 +1019,7 @@ export async function rewalkBooking(
     .update(bookings)
     .set({ slot, minutes: input.minutes })
     .where(and(eq(bookings.businessId, scope.businessId), eq(bookings.id, booking.id)));
-  await appendEvent(scope, {
+  await appendBookingEvent(scope, {
     type: 'booking.moved',
     actor: input.by,
     subjectId: booking.id,
@@ -1135,7 +1136,7 @@ export async function recordImportedBooking(
     startsAt: bookedStart(input.days[0]!, input.slot),
     confirmedAt: now,
   });
-  await appendEvent(scope, {
+  await appendBookingEvent(scope, {
     type: 'booking.confirmed',
     actor: input.by,
     subjectId: bookingId,
@@ -1293,7 +1294,7 @@ export async function placeBooking(
     })
     .where(and(eq(bookings.businessId, scope.businessId), eq(bookings.id, live.id)));
   if (moved)
-    await appendEvent(scope, {
+    await appendBookingEvent(scope, {
       type: 'booking.moved',
       actor: by,
       subjectId: live.id,
@@ -1304,7 +1305,7 @@ export async function placeBooking(
       partyId: contractorPartyId,
     });
   if (handyman) {
-    await appendEvent(scope, {
+    await appendBookingEvent(scope, {
       type: 'booking.handyman_changed',
       actor: by,
       subjectId: live.id,

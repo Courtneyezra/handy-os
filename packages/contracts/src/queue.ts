@@ -546,6 +546,12 @@ export const QUEUE_REGISTRY = {
    */
   'booking.confirm_notice': { payload: z.strictObject({ bookingId: id, moveId: id.optional() }) },
   /**
+   * Whether the job's lead stands alone on a one-day visit the customer bought as Let us pick, and so is
+   * granted the lone-visit floor (HAO-876 Part 2). Queued in the transaction of each booking event that can
+   * change it; a no-op while `routing.lone_visit_charge` is off.
+   */
+  'lone_pay.recheck': { payload: z.strictObject({ jobId: id }) },
+  /**
    * The customer's word that the desk cancelled their job, sent until it has gone: queued with the
    * cancel and due a little after the desk's own first try, sending nothing that try sent. What the
    * cancel gave up and what it refunds are kept here as they stood, since the cancel changed both.

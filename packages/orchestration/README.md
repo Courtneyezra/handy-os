@@ -778,3 +778,25 @@ refuses to promote them (`closed_at_approve`) and shows these rows, and `read_gr
 control, and the ladder service refuses to demote them (`fixed_level`) and reads any stored level as the fixed one. Proved in `src/growth-skill.test.ts`,
 `apps/worker/src/growth-weekly.test.ts`, `packages/desk/src/ladder.test.ts` and the signed journey
 `growth-draft-to-paid` (`tools/v1/growth-draft-to-paid.test.ts`).
+
+## Handy's top-up of a lone Let us pick visit
+
+With `routing.lone_visit_charge` on (and the packer on), `recheckLonePay` (`src/lone-pay.ts`) runs in the worker for
+the `lone_pay.recheck` that `appendBookingEvent` (`packages/scheduling`) queued with each booking event that can
+change a handyman's day. It grants the live lead's assignment the floor (`routing.lone_visit_floor_pence`) when the
+sale was Let us pick, read from the settled checkout's own sold claim (a later claim that books the day is a copy
+without it), the lead holds a confirmed one-day booking, and he has no other confirmed booking that day. The grant is
+`agreed_pay.floor_pence`, written through `agreePay` (stored even when the work already pays it, so scope taken off
+later is topped up); the desk's own placement leaves the sold claim's terms as they were, so the sale still reads as
+Let us pick. His top-up is the floor less the labour and gift of the work
+that row pays (`topUpOf`, money), so extra work shrinks it. A grant is never withdrawn for the assignment when another
+job joins the day, and a new lead after a move is checked afresh. Before a grant the contribution check costs the top-up
+on the work `workOutAgreement` selects (money's export, the same selection `agreePay` pays) with
+`customerContribution`'s `topUpPence`, `settledRoutePayPence`, `settledLabourPence` and `contractorPartyId`, over the
+invoice's current lines without its fees; the settled labour pays no receipts, so the work's receipts are added to the
+cost once. Desk sign-off backfills a lead's missing pay row, then runs the recheck under the job's lock, so the payout
+pays the floor whichever of sign-off and the worker gets there first. A refusal follows the captain's
+answer on small jobs (`price_in`): Handy never tops up at a loss, so the pay stays as agreed and Ben gets a
+`lone_top_up_refused` card that holds neither completion nor the invoice and clears when a later recheck grants the
+floor. The customer's price is never touched. Proved by `src/lone-pay.test.ts`,
+`apps/api/src/agreed-pay.test.ts` and the bench's `money-cases.test.ts`.

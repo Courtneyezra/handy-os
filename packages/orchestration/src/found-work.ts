@@ -47,7 +47,7 @@ import {
   type ModelCallRecord,
 } from '@handy-os/desk';
 import { can, loadPrincipal, PermissionDeniedError } from '@handy-os/identity';
-import { liveAgreedPayOf, loadPaidCheckout, totalOf, workOutPay } from '@handy-os/money';
+import { liveAgreedPayOf, loadPaidCheckout, topUpOf, totalOf, workOutPay } from '@handy-os/money';
 import {
   decideHeldQuote,
   foundWorkReviewReasons,
@@ -960,7 +960,8 @@ export async function extraWorkForHandyman(
   if (version && standing && changes.length && (status === 'checking' || status === 'proposed')) {
     const gift = (await loadPaidCheckout(scope, jobId))?.welcomeGift ?? null;
     // What he holds is his stored row; a lead with none yet holds what the standing version works out to.
-    const heldPence = (await liveAgreedPayOf(scope, jobId, partyId))?.totalPence;
+    const held = await liveAgreedPayOf(scope, jobId, partyId);
+    const heldPence = held?.totalPence;
     const payWas = workOutPay(standing, gift, true);
     const payIs = workOutPay(version, gift, true);
     const done = changes.filter((c) => c.change !== 'removed').map((c) => c.line);
@@ -982,7 +983,11 @@ export async function extraWorkForHandyman(
       })),
       // The change he is told is the figure he would agree to less the one he holds: the same sum the
       // agreed pay record writes when the customer approves this version.
-      payChangePence: (payIs ? totalOf(payIs) : 0) - (heldPence ?? (payWas ? totalOf(payWas) : 0)),
+      // A floor he holds tops up the work this version pays, as the write will: extra work that leaves his
+      // total at the floor changes nothing for him.
+      payChangePence:
+        (payIs ? totalOf(payIs) + topUpOf(held?.floorPence ?? 0, payIs) : 0) -
+        (heldPence ?? (payWas ? totalOf(payWas) : 0)),
     };
   }
   const asked = row.status === 'asking' ? row.questions.map(({ question }) => question) : [];
