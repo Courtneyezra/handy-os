@@ -151,6 +151,7 @@ it('queues nothing on a move, a release or a handyman transfer while the charge 
         slot: 'am',
         minutes: 240,
         by: TEST,
+        tellCustomer: false,
       },
       NOW,
     ),
@@ -195,7 +196,15 @@ it('queues a recheck when a confirmed booking moves to another day', async () =>
   await inFirst((scope) =>
     placeBooking(
       scope,
-      { jobId, contractorPartyId: handyman, day: '2026-10-08', slot: 'am', minutes: 240, by: TEST },
+      {
+        jobId,
+        contractorPartyId: handyman,
+        day: '2026-10-08',
+        slot: 'am',
+        minutes: 240,
+        by: TEST,
+        tellCustomer: false,
+      },
       NOW,
     ),
   );
