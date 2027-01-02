@@ -236,7 +236,6 @@ export async function steppedCharge(
   workCount: number,
   choice: {
     routeBandPence?: number;
-    letUsPick?: LetUsPickCost;
     gift?: EconomicsGift | null;
     /** The payment in progress: its price is honoured as agreed, so the stepped price is judged as that, not as fresh. */
     commitment?: EconomicsCommitment | null;

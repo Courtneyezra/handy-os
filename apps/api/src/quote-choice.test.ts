@@ -1229,6 +1229,44 @@ describe("Pick a Day's route bands", () => {
       );
     });
 
+    // Intent: the captain's call on HAO-2181: the £50 price step is main's for every caller; the top-up only decides
+    // whether the offer stands, on that same price.
+    it('offers Let us pick at the price the charge-off page shows, and costs no top-up on a named job', async () => {
+      const relax = async (token: string) =>
+        (await page(token)).quote!.dateTiers!.find((tier) => tier.tier === 'relax')?.totalPence;
+      const { fixture, version, keys } = await job();
+      await setCharge(false);
+      const main = await relax(fixture.token);
+      expect(main).toBeGreaterThan(0);
+      await setCharge(true, 0);
+      expect(await relax(fixture.token)).toBe(main);
+      // A named job's Let us pick is the handyman's own: no top-up is costed, and it is offered as on main.
+      const named = await quoted();
+      const namedVersion = (await withBusiness(t.db, business, (scope) =>
+        loadQuoteVersion(scope, named.versionId),
+      ))!;
+      await setCharge(true);
+      await withBusiness(t.db, business, async (scope) => {
+        const cost = await letUsPickCost(
+          scope,
+          namedVersion,
+          keptLinesPriced(
+            namedVersion,
+            namedVersion.lines.map((line) => line.lineKey),
+          ),
+        );
+        expect(cost).toBeUndefined();
+        expect(
+          await flexibleSaleAllowed(
+            scope,
+            namedVersion,
+            namedVersion.lines.map((line) => line.lineKey),
+          ),
+        ).toBe(true);
+        expect(await flexibleSaleAllowed(scope, version, keys)).toBe(false);
+      });
+    });
+
     // Intent: HAO-1908 Part 4: a Let us pick is sold only where both payment options pass. A price that passes under
     // one option only is withdrawn at the offer.
     it('refuses a Let us pick that passes under one payment option only, at the offer', async () => {
@@ -1277,7 +1315,7 @@ describe("Pick a Day's route bands", () => {
 
     // Intent: the captain's call on HAO-2181: the tier display costs the gift in both of its checks, so the page offers
     // Let us pick exactly where the gift-inclusive judgement allows it.
-    it('shows Let us pick where the gift-inclusive judgement sells it', async () => {
+    it('shows Let us pick where the judgement with the gift and the options chosen allows it', async () => {
       const gift = { minutes: 60, listPricePence: 3_000, vatPence: 500, handymanPayBps: 10_000 };
       const { fixture, version, keys } = await job();
       const view = await page(fixture.token);
@@ -1295,24 +1333,21 @@ describe("Pick a Day's route bands", () => {
             '2026-10-07',
             paymentTermsOf(30, 3),
             null,
-            [],
+            ['alarm_check'],
             false,
             { gift },
           );
           shown.push(tiersOf.some((tier) => tier.tier === 'relax'));
-          const charged = await chargeQuoteChoice(scope, version, { accepted: keys, tier: 'relax', gift });
-          const sold = await steppedCharge(scope, version, keys, charged.lines, charged.workCount, {
-            routeBandPence: charged.routeBandPence,
-            letUsPick: charged.letUsPick,
-            flexible: true,
-            gift,
-          });
+          const charged = await chargeQuoteChoice(scope, version, { accepted: keys, tier: 'relax' });
+          const added = await chargeOptions(scope, version, keys, charged.lines, ['alarm_check']);
+          const sold = await stepWhole(scope, version, keys, charged, added);
+          const cost = await letUsPickCost(scope, version, charged.letUsPick!.workLines, gift, added.priced);
           let ok = true;
           for (const paymentOption of ['deposit_then_balance', 'pay_in_full'] as const)
             try {
               await customerContribution(scope, version, keys, sold.lines, {
                 paymentOption,
-                letUsPick: charged.letUsPick,
+                letUsPick: cost,
                 routeBandPence: charged.routeBandPence,
                 gift,
               });
@@ -1327,28 +1362,6 @@ describe("Pick a Day's route bands", () => {
       expect(new Set(judged).size, 'the scan crosses the floor where the offer is withdrawn').toBe(2);
     });
 
-    // Intent: the captain's call on HAO-2181: the cost is built after the options chosen enter the priced work.
-    it('costs a Let us pick on the work with its chosen options added', async () => {
-      await setCharge(true);
-      const { version, keys } = await job();
-      await withBusiness(t.db, business, async (scope) => {
-        const charged = await chargeQuoteChoice(scope, version, { accepted: keys, tier: 'relax' });
-        const added = await chargeOptions(scope, version, keys, charged.lines, ['alarm_check']);
-        const whole = await stepWhole(scope, version, keys, charged, added);
-        const expected = await letUsPickCost(
-          scope,
-          version,
-          keptLinesPriced(version, keys),
-          null,
-          added.priced,
-        );
-        expect(whole.letUsPick!.topUpPence).toBe(expected!.topUpPence);
-        expect(whole.letUsPick!.topUpPence).toBeLessThan(charged.letUsPick!.topUpPence);
-      });
-    });
-
-    // Intent: the captain's call on HAO-2181: each chosen option is costed as one canonical line, exactly once, as the
-    // writer stores it (its own minutes, no allowance time), so the contribution's pay is the same however it is asked.
     it('costs a chosen option once, whether or not the extra lines are passed again', async () => {
       await setCharge(true);
       const { version, keys } = await job();
@@ -1356,12 +1369,13 @@ describe("Pick a Day's route bands", () => {
         const charged = await chargeQuoteChoice(scope, version, { accepted: keys, tier: 'relax' });
         const added = await chargeOptions(scope, version, keys, charged.lines, ['alarm_check']);
         const whole = await stepWhole(scope, version, keys, charged, added);
+        const cost = await letUsPickCost(scope, version, charged.letUsPick!.workLines, null, added.priced);
         const payOf = async (extraLines: ReturnType<typeof optionEconomicsLines>) => {
           try {
             return (
               await customerContribution(scope, version, keys, whole.lines, {
                 paymentOption: 'deposit_then_balance',
-                letUsPick: whole.letUsPick,
+                letUsPick: cost,
                 routeBandPence: charged.routeBandPence,
                 extraLines,
               })
