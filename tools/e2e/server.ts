@@ -16,6 +16,7 @@ import { seedLandlordApprovalFixtures } from './landlord-approval-fixtures';
 import { addCustomerMedia, seedCustomerPicksFixtures } from './customer-picks-fixtures';
 import { cancelDoors, refundsThrough, seedCancelFixtures } from './cancel-fixtures';
 import { leftJobDoors, seedLeftJobFixtures } from './left-job-fixtures';
+import { seedTeamFixtures } from './team-fixtures';
 import { serve } from '@hono/node-server';
 import { apiPort, webOrigin as origin } from './addresses';
 import { raiseComplaint } from '@handy-os/desk';
@@ -586,6 +587,13 @@ const cancelling = cancelDoors({
 });
 const leftJobs = await seedLeftJobFixtures(database, business, now);
 const leftJobState = leftJobDoors({ database, business });
+// The team skill's kept record of every fixture handyman, for Oversee's Team record.
+await seedTeamFixtures(
+  database.db,
+  business,
+  { sam: handyman, robin: productionHandyman, diary: availabilityHandyman },
+  now(),
+);
 const server = serve({
   hostname: '127.0.0.1',
   port: apiPort,
