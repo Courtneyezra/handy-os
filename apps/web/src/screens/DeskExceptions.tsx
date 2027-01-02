@@ -906,12 +906,24 @@ function contextOf(item: ExceptionItem, now: Date, slim: boolean): Context {
             'The desk does not price tree work: pricing it and placing the tree team are two steps, both yours.',
           options: ['Price it by hand from the job', 'Mark it done once its price has gone'],
         };
+      if (item.reason === 'site_quote_gas' || item.reason === 'site_quote_asbestos')
+        return {
+          happened: (
+            <p>
+              A handyman described a job for a customer on site, and it names{' '}
+              {item.reason === 'site_quote_gas' ? 'gas work' : 'asbestos'}, which Handy does not price.
+              Nothing has been priced or sent to the customer.
+            </p>
+          ),
+          stopped: 'The job cannot be priced here.',
+          options: ['Read the note', 'Mark it read'],
+        };
       if (item.reason === 'site_quote_unpriced')
         return {
           happened: (
             <p>
-              A handyman described a job for a customer on site. Handy drafted a price that stays a draft, or
-              could not price it, or it is gas, asbestos or tree work. No quote has gone to the customer.
+              A handyman described a job for a customer on site. Nothing has been priced or sent to the
+              customer: the price is yours to set.
             </p>
           ),
           stopped: 'The customer has no price until you price the job by hand.',

@@ -92,7 +92,6 @@ import {
   runSearchConsoleRead,
   runMapsRankRead,
   type MapsRankConfig,
-  holdSiteQuoteForBen,
   type SearchConsole,
 } from '@handy-os/orchestration';
 import {
@@ -130,7 +129,6 @@ import {
 import { confirmPreference } from './preference-confirmation';
 import { summariseCall } from './call-summary';
 import { priceFoundWorkJob, type FoundWorkDeps } from './found-work';
-import { priceSiteQuoteJob } from './site-quote';
 import {
   escalateUnpricedFinding,
   priceHomeIssue,
@@ -708,25 +706,6 @@ export function queueHandlers({
         describe: describeMedia,
         ...(transport ? { gate: { providers: transport } } : {}),
       });
-    },
-    'site_quote.price': async (work, now) => {
-      if (!quoteAgent) throw new Error('the quote agent is not configured');
-      try {
-        return await priceSiteQuoteJob(db, { businessId: work.businessId }, work.payload, now, {
-          quoteAgent,
-        });
-      } catch (error) {
-        if (work.attempt < queueMaxAttempts(work.type)) throw error;
-        // The last try failed: the handyman is told nothing is coming by Ben having it, not by a screen
-        // that says Handy is pricing for ever.
-        await holdSiteQuoteForBen(
-          db,
-          { businessId: work.businessId },
-          { ...work.payload, reason: 'outside' },
-          now,
-        );
-        return 'held';
-      }
     },
     'extra.chase': (work, now) => chaseFoundWork(db, { businessId: work.businessId }, work.payload, now),
     'extra.alert': (work, now) => {

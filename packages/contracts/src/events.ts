@@ -3210,26 +3210,11 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({ jobId: id, fromJobId: id }),
   },
-  /** He sent his words: Handy is asked to price the new job's first quote. */
+  /** He sent his words: saved as the quote's site note, and Ben has the job. */
   'site_quote.briefed': {
     subject: 'site_quotes',
     version: 1,
     payload: z.strictObject({ jobId: id }),
-  },
-  /** Handy drafted the first quote and it is held for Ben: nothing is sent to the customer. */
-  'site_quote.priced': {
-    subject: 'site_quotes',
-    version: 1,
-    payload: z.strictObject({ jobId: id, quoteVersionId: id }),
-  },
-  /** Ben has the quote, and none is sent. */
-  'site_quote.sent_to_operator': {
-    subject: 'site_quotes',
-    version: 1,
-    payload: z.strictObject({
-      jobId: id,
-      reason: z.enum(['gas', 'asbestos', 'tree_work', 'clarify', 'outside']),
-    }),
   },
   /** The handyman described extra work on site: Handy is asked to price it. */
   'extra.work_found': {

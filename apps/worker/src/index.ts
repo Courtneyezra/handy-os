@@ -60,6 +60,5 @@ export {
 export { startDeskLoop } from './desk-loop';
 export { postcodeLocations } from '@handy-os/desk';
 export { priceHomeIssue, priceVisitFinding } from './home-visit-findings';
-export { priceSiteQuoteJob } from './site-quote';
 export { priceNightVisitRest } from './night-visit-rest';
 export { runHomeVisitClock } from './home-visit-clock';

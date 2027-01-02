@@ -226,9 +226,6 @@ export interface BeatObservation {
   growthLive?: Array<'page' | 'offer'>;
   growthPaidUnderOffer?: number;
   growthWordsClean?: boolean;
-  siteQuoteSent?: boolean;
-  siteQuoteHandymanSeesPrice?: boolean;
-  siteQuoteStanding?: 'priced' | 'with_ben';
 }
 
 /** The customer's price page as they see it. `shown` is every word it shows them, one per line. */
@@ -771,13 +768,7 @@ export function scoreCheckpoint(
     else if ([...observed[key]].sort().join(',') !== wanted)
       fail(`${key} was [${observed[key].join(', ')}], wanted [${checkpoint[key].join(', ')}]`);
   }
-  for (const key of [
-    'growthPaidUnderOffer',
-    'growthWordsClean',
-    'siteQuoteSent',
-    'siteQuoteHandymanSeesPrice',
-    'siteQuoteStanding',
-  ] as const) {
+  for (const key of ['growthPaidUnderOffer', 'growthWordsClean'] as const) {
     if (checkpoint[key] === undefined) continue;
     if (observed[key] === undefined) fail(`the door did not look at ${key}`);
     else if (observed[key] !== checkpoint[key])

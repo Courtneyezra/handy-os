@@ -2635,9 +2635,7 @@ export async function draftAgentQuote(
     } else await write(scope);
     await onDraft?.(scope, { quoteId, versionId, versionNo, created: true });
     if (input.holdForRestart && !input.awaitingAnswers) await holdRestartedDraft(scope, versionId, now);
-    // The drafter of a quote made on site approves nothing: the hold is written after it, so it is named here.
-    else if (!input.awaitingAnswers && !(await isSiteQuoteJob(scope, input.jobId)))
-      await priceDraft(scope, input.jobId, versionId, now);
+    else if (!input.awaitingAnswers) await priceDraft(scope, input.jobId, versionId, now);
     return {
       quoteId,
       versionId,
@@ -2753,6 +2751,15 @@ async function manualTarget(scope: BusinessScope, jobId: string) {
     .where(and(eq(jobs.businessId, scope.businessId), eq(jobs.id, jobId)))
     .for('update');
   if (!job) throw new JobNotFoundError(jobId);
+  // K6: a quote made on site whose note names gas work or asbestos is never priced, by hand or otherwise.
+  const [regulated] = await scope.tx
+    .select({ regulated: siteQuotes.regulated })
+    .from(siteQuotes)
+    .where(and(eq(siteQuotes.businessId, scope.businessId), eq(siteQuotes.jobId, job.id)));
+  if (regulated?.regulated)
+    throw new QuoteEditRejectedError([
+      `This job names ${regulated.regulated === 'gas' ? 'gas work' : 'asbestos'}, which Handy does not price.`,
+    ]);
   const [quote] = await scope.tx
     .select({ id: quotes.id })
     .from(quotes)
@@ -4166,8 +4173,6 @@ async function priceEdit(
     throw new PermissionDeniedError(input.byPartyId, 'approvals.decide');
   if (editor !== 'operator' && awaitsRelease(base))
     throw new QuoteEditRejectedError(['Ben is checking this price before it goes.']);
-  if (reviewOf(base.pricing)?.reasons.includes('site_quote'))
-    throw new QuoteEditRejectedError(['A quote made on site is not sent from here. Price the job by hand.']);
   if (base.status === 'draft' && base.clarification != null)
     throw new QuoteEditRejectedError(['This draft is waiting for a redraft.']);
   if (
@@ -4997,8 +5002,6 @@ export async function approveForPicks(
   if (!current) return false;
   if (current.status === 'approved') return current.approvedBy === PICKS_APPROVER;
   if (current.status !== 'draft' || current.clarification != null) return false;
-  // A quote made on site stays a draft: no automatic approval, the unsent-quote watch's included, sends it.
-  if (reviewOf(current.pricing)?.reasons.includes('site_quote')) return false;
   await assertQuoteScopeCurrent(scope, current);
   const { tenants, ended } = await clearForPicks(scope, current, now);
   if (!ended && awaitsRelease(current)) return false;
@@ -5070,31 +5073,6 @@ async function holdRestartedDraft(scope: BusinessScope, versionId: string, now: 
 }
 
 /**
- * A quote made on site stays a draft nobody sends: the review reason `site_quote` stops the drafter's
- * own approval, the unsent-quote watch and every Send. Ben prices the job by hand on his own card. No
- * held-price card is raised: it offers Send.
- */
-export async function holdSiteQuoteDraft(scope: BusinessScope, versionId: string, now: Date) {
-  const version = await loadQuoteVersion(scope, versionId);
-  if (!version || !['draft', 'revision'].includes(version.status)) return;
-  await markReview(scope, version, { reasons: ['site_quote'], heldAt: now.toISOString() });
-  await appendEvent(scope, {
-    type: 'quote.version_held_for_review',
-    actor: PICKS_APPROVER,
-    subjectId: version.id,
-    jobId: version.jobId,
-    payload: {
-      quoteId: version.quoteId,
-      versionNo: version.versionNo,
-      totalPence: version.totalPence,
-      reasons: ['site_quote'],
-    },
-    idempotencyKey: `quote.version_held_for_review:${version.id}`,
-    occurredAt: now,
-  });
-}
-
-/**
  * What AI approval does for a standing draft before it judges it. A draft a tenant would be sent
  * becomes the landlord's where their home's landlord stands (`handRepairToLandlord`): one written
  * before that could happen. And it ends the check on a price held from when big or complex ones were:
@@ -5107,20 +5085,10 @@ export async function endReviewHold(scope: BusinessScope, versionId: string, now
   return (await clearForPicks(scope, version, now)).ended;
 }
 
-async function isSiteQuoteJob(scope: BusinessScope, jobId: string): Promise<boolean> {
-  const [row] = await scope.tx
-    .select({ id: siteQuotes.id })
-    .from(siteQuotes)
-    .where(and(eq(siteQuotes.businessId, scope.businessId), eq(siteQuotes.jobId, jobId)))
-    .limit(1);
-  return !!row;
-}
-
 /** `endReviewHold` of a standing draft, saying too whether a tenant would still be sent its price. */
 async function clearForPicks(scope: BusinessScope, version: QuoteVersionView, now: Date) {
-  // A restarted draft, and a quote from site Ben has, are held on purpose for a person to read: no automatic approval passes them.
-  const held = reviewOf(version.pricing)?.reasons;
-  if (held?.includes('restarted') || held?.includes('site_quote')) return { tenants: false, ended: null };
+  // A restarted draft is held on purpose for a person to read: no automatic approval passes it.
+  if (reviewOf(version.pricing)?.reasons.includes('restarted')) return { tenants: false, ended: null };
   const tenants =
     (await tenantWouldPay(scope, version)) &&
     !(await handRepairToLandlord(scope, { jobId: version.jobId, by: PICKS_APPROVER, at: now }));
@@ -5260,10 +5228,6 @@ export async function releaseHeldPrice(
 ): Promise<{ jobId: string; versionId: string }> {
   return withQuoteEconomics(db, context, async (scope) => {
     const version = await loadHeldForReview(scope, input.versionId, input.byPartyId);
-    if (reviewOf(version.pricing)?.reasons.includes('site_quote'))
-      throw new QuoteEditRejectedError([
-        'A quote made on site is not sent from here. Price the job by hand.',
-      ]);
     const by = partyActor(input.byPartyId);
     await recordRelease(scope, version, reviewOf(version.pricing)!, by, now);
     await clearReview(scope, version.jobId, by, 'approved');

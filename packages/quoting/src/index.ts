@@ -201,7 +201,6 @@ export {
   sendHandyPrice,
   passUnheldPrice,
   releaseHeldPrice,
-  holdSiteQuoteDraft,
   reviseHeldPrice,
   approveOrEditQuote,
   PICKS_APPROVER,

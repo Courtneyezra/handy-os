@@ -104,7 +104,7 @@ import {
   ESTIMATE_CONFIDENCES,
   EXTRA_WORK_STATUSES,
   FOUND_WORK_BEN_REASONS,
-  SITE_QUOTE_BEN_REASONS,
+  SITE_QUOTE_REGULATED,
   SITE_QUOTE_STATUSES,
   IDENTIFIER_KINDS,
   INVOICE_STATUSES,
@@ -3158,7 +3158,8 @@ export const siteQuotes = pgTable(
     byPartyId: uuid('by_party_id').notNull(),
     status: text('status', { enum: SITE_QUOTE_STATUSES }).notNull().default('filming'),
     description: text('description'),
-    benReason: text('ben_reason', { enum: SITE_QUOTE_BEN_REASONS }),
+    /** Gas or asbestos named in the note: Ben reads it and the job is never priced by hand (K6). */
+    regulated: text('regulated', { enum: SITE_QUOTE_REGULATED }),
     createdAt: createdAt(),
   },
   (t) => [
@@ -3168,7 +3169,7 @@ export const siteQuotes = pgTable(
     within('site_quotes_by_party_fk', [t.businessId, t.byPartyId], [parties.businessId, parties.id]),
     uniqueIndex('site_quotes_job_key').on(t.businessId, t.jobId),
     oneOf('site_quotes_status_check', t.status, SITE_QUOTE_STATUSES),
-    oneOf('site_quotes_ben_reason_check', t.benReason, SITE_QUOTE_BEN_REASONS),
+    oneOf('site_quotes_regulated_check', t.regulated, SITE_QUOTE_REGULATED),
   ],
 );
 

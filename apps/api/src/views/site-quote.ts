@@ -1,12 +1,10 @@
 /**
- * A quote a handyman made on site, as he sees it: whose it is, where it stands and what Handy made of
- * the work. Never a price or a total.
+ * A quote a handyman made on site, as he sees it: whose it is, where it stands and the words he gave. Never a price or a total.
  */
 import type { SiteQuoteView } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { serviceAddressOf } from '@handy-os/desk';
 import { siteQuoteOf } from '@handy-os/orchestration';
-import { loadQuoteForJob } from '@handy-os/quoting';
 import { and, eq } from 'drizzle-orm';
 
 export async function handymanSiteQuote(
@@ -29,7 +27,6 @@ export async function handymanSiteQuote(
         )
     : [];
   const address = await serviceAddressOf(scope, jobId);
-  const quote = await loadQuoteForJob(scope, jobId);
   return {
     jobId,
     siteQuoteId: row.id,
@@ -38,9 +35,6 @@ export async function handymanSiteQuote(
       ? [address.line1, address.line2, address.town, address.postcode].filter(Boolean).join(', ')
       : null,
     status: row.status,
-    // What Handy took the work to be, in its own words: the lines' descriptions and nothing priced.
-    work: (quote?.current?.lines ?? [])
-      .filter((line) => line.status !== 'declined')
-      .map((line) => line.description),
+    work: row.description ? [row.description] : [],
   };
 }

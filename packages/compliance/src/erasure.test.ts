@@ -1012,7 +1012,7 @@ describe("the customer's words on the job's own records", () => {
         jobId: history.jobId,
         fromJobId: history.jobId,
         byPartyId: seeded.first.parties.contractor,
-        status: 'priced',
+        status: 'filming',
         description: typed,
       });
       await appendEvent(scope, {
@@ -1033,7 +1033,7 @@ describe("the customer's words on the job's own records", () => {
       'select description, status from site_quotes where job_id = $1',
       [history.jobId],
     );
-    expect(row).toEqual({ description: ERASED_WORDS, status: 'priced' });
+    expect(row).toEqual({ description: ERASED_WORDS, status: 'filming' });
   });
 
   it('leaves a completion with nothing of theirs on it alone', async () => {

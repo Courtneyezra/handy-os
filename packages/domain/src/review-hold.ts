@@ -18,9 +18,7 @@ export type ReviewReason =
   | 'unmeasured_area'
   | 'tenant_home'
   /** Never read off a job: the restart of a stalled customer's draft marks it (`holdRestartedDraft`). */
-  | 'restarted'
-  /** Never read off a job: a quote made on site that Ben has (`holdSiteQuoteDraft`). */
-  | 'site_quote';
+  | 'restarted';
 
 export const REVIEW_LINES_FROM = 5;
 export const REVIEW_JOBS_FROM = 5;

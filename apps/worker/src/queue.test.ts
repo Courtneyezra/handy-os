@@ -61,7 +61,6 @@ function recording(on: Partial<QueueHandlers> = {}) {
     'inbound.message.retry': note,
     'desk.holding_line': note,
     'extra.price': note,
-    'site_quote.price': note,
     'extra.chase': note,
     'extra.alert': note,
     'desk.delivery_unknown_due': note,

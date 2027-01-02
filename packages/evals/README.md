@@ -137,7 +137,6 @@ The fixture `found-work` is a tap repair booked for a Monday with its deposit pa
 `handyman_here`, `handyman_finds`, `handyman_sends_find`, `customer_answers_find` and `handyman_finishes` beats and the `foundWork`,
 `handymanSees`, `benCardShows`, `agreedWorkStands`, `agreedPayRevised`, `invoiceGrew` and `balanceIncludesExtra` checkpoints. The models are
 scripted; the worker's queue prices, chases and presents the balance. The door calls the orchestration commands the API's routes call.
-The fixture `site-quote` is a customer of a handyman's booked job; `tools/v1/site-quote-journey.test.ts` plays `quote-from-site` and `quote-from-site-gas-work` on it through the real worker and scripted models. The `site_quote_types` beat has the handyman type new work, `site_quote_wait` moves the clock on and runs the unsent-quote sweep; the `siteQuoteSent` (anything reached the customer or stands queued for her), `siteQuoteStanding` and `siteQuoteHandymanSeesPrice` checkpoints score them.
 The fixture `balance-due` is a finished job, deposit paid, whose balance invoice has just reached
 the customer with its link to pay, and the desk's chat with them on the job; the worker's door builds
 it and plays `balance-payment-fails-then-lands` on it through `pay_balance` (with and without `fails`)

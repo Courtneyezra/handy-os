@@ -136,19 +136,18 @@ export type FoundWorkBenReason = (typeof FOUND_WORK_BEN_REASONS)[number];
 
 /**
  * A quote a handyman makes from site for a customer he is with (HandyCam's New quote): a separate job
- * with its own first quote. `filming` waits for his recording; `pricing` for Handy; `priced` is drafted and held for
- * Ben, who sends it; `with_ben` is Ben's unpriced. None says it reached the customer: Handy sends nothing.
+ * with his words saved as its site note. `filming` waits for his words; `with_ben` is Ben's to price by hand.
+ * Nothing is drafted or sent.
  */
-export const SITE_QUOTE_STATUSES = ['filming', 'pricing', 'priced', 'with_ben'] as const;
+export const SITE_QUOTE_STATUSES = ['filming', 'with_ben'] as const;
 export type SiteQuoteStatus = (typeof SITE_QUOTE_STATUSES)[number];
 
 /**
- * Why a quote made on site is Ben's unpriced: Handy never prices `gas` work or `asbestos`;
- * it is `tree_work` (K9); the draft still has a `clarify` question (Q3); or the price is `outside` the
- * pricing limits or a tenant's home the landlord would not pay for (Q3), which the price writer holds.
+ * Why a quote made on site is Ben's to read, not to price: the typed note names `gas` work or
+ * `asbestos`, which Handy does not price (K6). Eligible work has no reason.
  */
-export const SITE_QUOTE_BEN_REASONS = ['gas', 'asbestos', 'tree_work', 'clarify', 'outside'] as const;
-export type SiteQuoteBenReason = (typeof SITE_QUOTE_BEN_REASONS)[number];
+export const SITE_QUOTE_REGULATED = ['gas', 'asbestos'] as const;
+export type SiteQuoteRegulated = (typeof SITE_QUOTE_REGULATED)[number];
 
 /** The days ahead, with today, whose jobs' customers New quote lists. */
 export const SITE_QUOTE_CUSTOMER_DAYS = 7;

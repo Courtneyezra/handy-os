@@ -513,7 +513,6 @@ export const RULE_SKILL = {
   'quote.send_link': 'quoted',
   'quote.follow_up': 'quoted',
   'extra.price': 'quoted',
-  'site_quote.price': 'quoted',
   'extra.chase': 'quoted',
   'extra.alert': 'quoted',
   'materials.import': 'quoted',

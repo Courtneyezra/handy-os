@@ -4681,8 +4681,8 @@ export const ExtraWorkRequest = z
 export type ExtraWorkRequest = z.infer<typeof ExtraWorkRequest>;
 
 /**
- * A quote made on site (HandyCam's New quote). The handyman sends his words about the work, and Handy
- * drafts the new job's first quote from them. He never gives a time, a part or a price.
+ * A quote made on site (HandyCam's New quote). The handyman sends his words about the work; they are saved as the
+ * new job's site note and Ben has the job. He never gives a time, a part or a price.
  */
 export const SiteQuoteRequest = z.strictObject({ description: extraWorkWords });
 export type SiteQuoteRequest = z.infer<typeof SiteQuoteRequest>;
@@ -4777,7 +4777,7 @@ export type RunningLateResponse = z.infer<typeof RunningLateResponse>;
 /** The job a new quote made, and the record of it. */
 const SiteQuoteStartedResponse = z.object({ jobId: id, siteQuoteId: id });
 /**
- * Where a quote made on site stands, for the handyman who made it: what it is for and whose it is,
+ * Where a quote made on site stands, for the handyman who made it: whose it is and the words he gave,
  * never a price or a total. `with_ben` says only that Ben has it.
  */
 export const SiteQuoteView = z.object({
@@ -4786,13 +4786,13 @@ export const SiteQuoteView = z.object({
   customerName: z.string(),
   address: z.string().nullable(),
   status: z.enum(SITE_QUOTE_STATUSES),
-  /** What Handy made of the work, in his words, once it is read: what he can check. Empty before. */
+  /** The words he gave, as he sent them; empty before he has. */
   work: z.array(z.string()),
 });
 export type SiteQuoteView = z.infer<typeof SiteQuoteView>;
 const SiteQuoteBriefedResponse = z.object({
   siteQuoteId: id,
-  status: z.enum(['pricing', 'with_ben']),
+  status: z.enum(['with_ben']),
 });
 
 const ExtraFoundResponse = z.object({
@@ -5711,7 +5711,7 @@ export const API_ROUTES = {
     anyOf: ['jobs.report_progress'],
     response: ExtraFoundResponse,
   },
-  /** HandyCam's New quote: a new job for the customer of this job of his, with its own first quote to come. */
+  /** HandyCam's New quote: a new job for the customer of this job of his, ready for his words. */
   jobSiteQuoteStart: {
     path: '/v1/jobs/:jobId/site-quote/start',
     method: 'POST',

@@ -1,38 +1,26 @@
 /**
  * SITE QUOTES: HandyCam's New quote. A handyman with a customer of one of his jobs, at a home on
- * record for them, describes work they want done and Handy makes it a separate new job with its own
- * first quote. Adding to the job he is on stays Amend job (./found-work).
+ * record for them, types work they want done. New quote makes a separate new job for that customer and
+ * home, saves his words on it as a site note and gives Ben the job on his own price-by-hand card, or on a
+ * review card with no price where the note names gas work or asbestos (K6), which Handy never prices.
+ * Adding to the job he is on stays Amend job (./found-work).
  *
- * He types what is wanted, and never gives a time, a part or a price. The worker drafts the quote
- * (`site_quote.price`) with the drafter the desk uses (`quoting.drafter`). The draft is held for Ben
- * (`holdPricedSiteQuote`) and never sent: no path sends it to the customer, and the price writer refuses
- * every Send of it. Ben has the job unpriced, on his own card, where gas work or asbestos is named, it is
- * tree work (K9), it still has a question to clarify, the draft is under the price floor or Handy could
- * not price it (Q3). The handyman sees the work and where it stands, never a price. The statuses are
- * `filming` (waiting for his words), `pricing`, `priced` (a draft held for Ben) and `with_ben`.
+ * It calls no drafter, agent, engine or price writer: no quote version, queue row, Feed post or
+ * message is written, so nothing can be approved, watched, linked or sent. The handyman sees the work
+ * and that Ben has it, never a price. The statuses are `filming` (waiting for his words) and `with_ben`.
  */
 import { randomUUID } from 'node:crypto';
-import {
-  exceptionKey,
-  isUuid,
-  partyActor,
-  SITE_QUOTE_CUSTOMER_DAYS,
-  systemActor,
-  type SiteQuoteBenReason,
-  type SiteQuoteStatus,
-} from '@handy-os/contracts';
+import { exceptionKey, isUuid, partyActor, SITE_QUOTE_CUSTOMER_DAYS, systemActor } from '@handy-os/contracts';
 import {
   appendEvent,
-  enqueueJob,
   schema,
   withBusiness,
   type BusinessContext,
   type BusinessScope,
   type Database,
 } from '@handy-os/db';
-import { namesAsbestos, namesGasWork, raiseException, serviceAddressOf, treeWorkMatch } from '@handy-os/desk';
+import { namesAsbestos, namesGasWork, raiseException, serviceAddressOf } from '@handy-os/desk';
 import { can, loadPrincipal, PermissionDeniedError } from '@handy-os/identity';
-import { holdSiteQuoteDraft, loadQuoteForJob } from '@handy-os/quoting';
 import { addDays, ukDay } from '@handy-os/scheduling';
 import { and, asc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import { JobCommandError, lockJob } from './job-progress';
@@ -237,81 +225,41 @@ export async function siteQuoteOf(scope: BusinessScope, jobId: string, partyId?:
   return row ?? null;
 }
 
-/** Gas work and asbestos are never priced by Handy; tree work is Ben's to price (K9). */
-function neverPricedIn(words: string): 'gas' | 'asbestos' | 'tree_work' | null {
-  return namesGasWork(words)
-    ? 'gas'
-    : namesAsbestos(words)
-      ? 'asbestos'
-      : treeWorkMatch(words)
-        ? 'tree_work'
-        : null;
-}
-
-/** Ben's card for a quote made on site: he prices it by hand, and nothing has gone to the customer. */
-async function raiseSiteQuoteCard(scope: BusinessScope, row: Pick<SiteQuoteRow, 'id' | 'jobId'>, now: Date) {
-  return raiseException(scope, {
-    jobId: row.jobId,
-    kind: 'held',
-    reason: 'site_quote_unpriced',
-    context: {},
-    key: exceptionKey.siteQuote(row.id),
-    by: SITE_QUOTE,
-    at: now,
-  });
-}
-
-/** Ben has the quote unpriced and none is sent. Answers their card. */
-export async function sendSiteQuoteToBen(
-  scope: BusinessScope,
-  row: Pick<SiteQuoteRow, 'id' | 'jobId'>,
-  reason: SiteQuoteBenReason,
-  now: Date,
-): Promise<string> {
-  await scope.tx
-    .update(siteQuotes)
-    .set({ status: 'with_ben', benReason: reason })
-    .where(and(eq(siteQuotes.businessId, scope.businessId), eq(siteQuotes.id, row.id)));
-  // A draft already written stays a draft nobody sends.
-  const drafted = (await loadQuoteForJob(scope, row.jobId))?.current;
-  if (drafted) await holdSiteQuoteDraft(scope, drafted.id, now);
-  const raised = await raiseSiteQuoteCard(scope, row, now);
-  await appendEvent(scope, {
-    type: 'site_quote.sent_to_operator',
-    actor: SITE_QUOTE,
-    subjectId: row.id,
-    payload: { jobId: row.jobId, reason },
-    idempotencyKey: `site_quote.sent_to_operator:${row.id}:${reason}`,
-    jobId: row.jobId,
-  });
-  return raised.id;
-}
-
 /**
- * He sends his words about the work. They become the job's brief and Handy is asked to draft the first
- * quote. Sent twice, the second tap finds it with Handy already. A job that no longer has a quote being
- * made on site is refused.
+ * He sends his words about the work. They are saved on the quote as its site note and Ben has the job on
+ * his own price-by-hand card. Nothing else is written: no quote version, no queue row, no Feed post and
+ * no message. Sent twice, the second tap finds it with Ben already. A job with no quote being made on
+ * site is refused.
  */
 export async function reportSiteQuote(
   db: Database,
   context: BusinessContext,
   input: { jobId: string; byPartyId: string; description: string },
   now: Date = new Date(),
-): Promise<{ siteQuoteId: string; status: 'pricing' | 'with_ben' }> {
+): Promise<{ siteQuoteId: string; status: 'with_ben' }> {
   return withBusiness(db, context, async (scope) => {
     await principalMay(scope, input.byPartyId);
     if (!(await readHandycamEnabled(scope))) throw new JobCommandError('not_found');
     await lockJob(scope, input.jobId);
     const row = await siteQuoteOf(scope, input.jobId, input.byPartyId);
     if (!row) throw new JobCommandError('not_found');
-    if (row.status !== 'filming')
-      return { siteQuoteId: row.id, status: row.status === 'with_ben' ? 'with_ben' : 'pricing' };
+    if (row.status !== 'filming') return { siteQuoteId: row.id, status: 'with_ben' };
     const description = input.description.trim();
     if (!description) throw new JobCommandError('not_found');
+    const regulated = namesAsbestos(description) ? 'asbestos' : namesGasWork(description) ? 'gas' : null;
     await scope.tx
       .update(siteQuotes)
-      .set({ status: 'pricing', description })
+      .set({ status: 'with_ben', description, regulated })
       .where(and(eq(siteQuotes.businessId, scope.businessId), eq(siteQuotes.id, row.id)));
+    await raiseException(scope, {
+      jobId: row.jobId,
+      kind: 'held',
+      reason: regulated ? `site_quote_${regulated}` : 'site_quote_unpriced',
+      context: {},
+      key: exceptionKey.siteQuote(row.id),
+      by: SITE_QUOTE,
+      at: now,
+    });
     await appendEvent(scope, {
       type: 'site_quote.briefed',
       actor: partyActor(input.byPartyId),
@@ -320,84 +268,6 @@ export async function reportSiteQuote(
       idempotencyKey: `site_quote.briefed:${row.id}`,
       jobId: input.jobId,
     });
-    const hold = neverPricedIn(description);
-    if (hold) {
-      await sendSiteQuoteToBen(scope, row, hold, now);
-      return { siteQuoteId: row.id, status: 'with_ben' };
-    }
-    await enqueueJob(
-      scope,
-      { type: 'site_quote.price', payload: { siteQuoteId: row.id }, dedupeKey: `site_quote.price:${row.id}` },
-      now,
-    );
-    return { siteQuoteId: row.id, status: 'pricing' };
-  });
-}
-
-/** What Handy is to draft, or null when this quote no longer waits for a draft. */
-export async function siteQuoteToPrice(
-  scope: BusinessScope,
-  siteQuoteId: string,
-): Promise<{ id: string; jobId: string; description: string } | null> {
-  if (!isUuid(siteQuoteId)) return null;
-  const [row] = await scope.tx
-    .select()
-    .from(siteQuotes)
-    .where(and(eq(siteQuotes.businessId, scope.businessId), eq(siteQuotes.id, siteQuoteId)));
-  if (row?.status !== 'pricing') return null;
-  return { id: row.id, jobId: row.jobId, description: row.description ?? '' };
-}
-
-/** Handy drafted a quote it will not hold as priced, or pricing failed: Ben has it unpriced. */
-export async function holdSiteQuoteForBen(
-  db: Database,
-  context: BusinessContext,
-  input: { siteQuoteId: string; reason: SiteQuoteBenReason },
-  now: Date = new Date(),
-): Promise<string | null> {
-  return withBusiness(db, context, async (scope) => {
-    const [row] = await scope.tx
-      .select()
-      .from(siteQuotes)
-      .where(and(eq(siteQuotes.businessId, scope.businessId), eq(siteQuotes.id, input.siteQuoteId)));
-    if (row?.status !== 'pricing') return null;
-    return sendSiteQuoteToBen(scope, row, input.reason, now);
-  });
-}
-
-/**
- * Handy drafted the quote: the draft stays a draft nobody sends, and Ben has it on his card. Nothing is
- * sent. A draft under the price floor is not held as priced: false, and Ben has it unpriced.
- */
-export async function holdPricedSiteQuote(
-  db: Database,
-  context: BusinessContext,
-  input: { siteQuoteId: string },
-  now: Date = new Date(),
-): Promise<boolean> {
-  return withBusiness(db, context, async (scope) => {
-    const [row] = await scope.tx
-      .select()
-      .from(siteQuotes)
-      .where(and(eq(siteQuotes.businessId, scope.businessId), eq(siteQuotes.id, input.siteQuoteId)));
-    if (row?.status !== 'pricing') return false;
-    const drafted = (await loadQuoteForJob(scope, row.jobId))?.current;
-    if (!drafted || !['draft', 'revision'].includes(drafted.status)) return false;
-    if ((drafted.pricing as { marginCheckPassed?: boolean }).marginCheckPassed === false) return false;
-    await holdSiteQuoteDraft(scope, drafted.id, now);
-    await scope.tx
-      .update(siteQuotes)
-      .set({ status: 'priced' satisfies SiteQuoteStatus })
-      .where(and(eq(siteQuotes.businessId, scope.businessId), eq(siteQuotes.id, row.id)));
-    await raiseSiteQuoteCard(scope, row, now);
-    await appendEvent(scope, {
-      type: 'site_quote.priced',
-      actor: SITE_QUOTE,
-      subjectId: row.id,
-      payload: { jobId: row.jobId, quoteVersionId: drafted.id },
-      idempotencyKey: `site_quote.priced:${row.id}`,
-      jobId: row.jobId,
-    });
-    return true;
+    return { siteQuoteId: row.id, status: 'with_ben' };
   });
 }

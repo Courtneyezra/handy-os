@@ -86,15 +86,15 @@ const base = (view: HandycamView): Record<string, unknown> => ({
 const siteBase = (customers: HandycamCustomer[]) => ({
   ...on([grout()], customers),
   ...answer('jobSiteQuoteStart', MADE, TAP),
-  ...answer('jobSiteQuote', { siteQuoteId: MADE.siteQuoteId, status: 'pricing' }, { jobId: MADE.jobId }),
+  ...answer('jobSiteQuote', { siteQuoteId: MADE.siteQuoteId, status: 'with_ben' }, { jobId: MADE.jobId }),
   ...answer(
     'handymanSiteQuote',
     {
       ...MADE,
       customerName: 'Ada Example',
       address: '2 Test Street, Nottingham, NG1 2BB',
-      status: 'pricing',
-      work: [],
+      status: 'with_ben',
+      work: ['Replace the tap cartridge'],
     },
     { jobId: MADE.jobId },
   ),
@@ -300,7 +300,7 @@ describe('New quote', () => {
       { description: 'Replace the tap cartridge' },
     ]);
     expect(bodies(calls, '/files')).toEqual([]);
-    expect(await screen.findByRole('status')).toHaveTextContent(/Handy is pricing the work/);
+    expect(await screen.findByRole('status')).toHaveTextContent(/Ben has this one/);
     expect(screen.queryByText(/£/)).toBeNull();
   });
 });
