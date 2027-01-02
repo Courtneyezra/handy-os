@@ -146,10 +146,10 @@ describe('parsePostHogEndpoint', () => {
   });
 });
 
-describe('a visit whose landing page was untagged, then went on to a tagged page', () => {
-  // Intent (HAO-2161): a session lands untagged, and its later tagged pageview is not its landing. The Endpoint
-  // returns that visit as one untagged row, so the campaign's own row counts only visits that landed tagged.
-  it('keeps the untagged landing and the tagged landing on one page as two rows, never one borrowing the other’s campaign', () => {
+describe('parsing Endpoint rows for one page, one untagged and one tagged', () => {
+  // Intent (HAO-2161): the parser keeps the Endpoint's rows as it answers them. Whether the Endpoint's SQL
+  // answers an untagged entry as an untagged row is proved by the live read, not by this parser test.
+  it('keeps an untagged row and a tagged row for one page as two rows, neither taking the other’s campaign', () => {
     const rows = parsePostHogEndpoint({
       columns: COLUMNS,
       results: [
