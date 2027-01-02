@@ -247,8 +247,9 @@ keeps its own idempotency key; the effect key is the durable record that the cal
   minutes is held as unknown by the caller that reaches it.
 - `chargeOnce` answers `held` when nothing is known, so a caller books no money it has not seen. Where a
   caller always treated an unreachable provider as a failed try (a queue job, the plan's automatic
-  booking, a night visit), a held charge is thrown as `EffectHeldError` and the retry only looks; a
-  landlord's own press is answered `waiting`.
+  booking), a held charge is thrown as `EffectHeldError` and the retry only looks; a landlord's own
+  press is answered `waiting`. A night visit's handyman is sent all the same, and Ben checks the charge
+  (`packages/orchestration`, night make-safe visits).
 - A refund Ben or the founder asks for from a card keeps its desk attempt as its key, so a press, a retry
   and the provider's webhook find one row. `confirmHeldRefund` (`src/refund-approval.ts`) is that webhook:
   it reads the refund under its key, never asking for the money, and the refund card, which already is
@@ -272,7 +273,8 @@ keeps its own idempotency key; the effect key is the durable record that the cal
 - While a saved card's charge for a job has no answer, nothing charges the job again and the quote
   page's pay sheet puts up no payment (`heldChargeCheckout`): a charge whose reference was never saved,
   whatever closed its checkout since, and one the provider is still taking whose checkout closed here
-  (its hold running out among them). The next press asks after that charge under its own key. The
+  (its hold running out among them). The next press asks after that charge under its own key, and a
+  night visit's press is sent with it while it has no answer. The
   Stripe adapter reads a checkout's charge the bank refused after taking it, or one cancelled, as
   declined, so the job is not held for good.
 

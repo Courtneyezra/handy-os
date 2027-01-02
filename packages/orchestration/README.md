@@ -520,6 +520,14 @@ plan's emergency limit.
   confirmation is posted, from what the job holds unallocated, and it closes Ben's card about the money,
   which stays open when the provider refuses. A charge the provider confirms later through its webhook
   is settled the same way (`settleCheckoutPayment`).
+- **A charge with no answer never keeps the visit untaken** (captain, 2 Jan 2027, under Handy OS rule 6).
+  When the provider gives no answer to his charge, or a press finds an earlier press's charge still
+  unanswered or still being taken after its hold went, he is sent while the visit is his to take, with
+  that charge as the visit's: the card is never charged a second time for it, and Ben has a
+  `night_visit_unpaid` card, which closes once the charge is paid. An earlier charge found paid sends
+  him the same way. A charge the provider says it is still taking under his own hold keeps the visit
+  for him until the provider answers, as before. A press that stops mid-charge leaves its hold to the
+  clock, which clears it after the thirty minutes; the next press is then sent.
 - **Safe needs a before and an after photo.** The visit, its times and photos are the home's record
   (`nightVisitsOfHome`). Marking it safe writes the handyman's call-out pay. With no video of what is left, the repair's booking
   runs in working hours, priced as it always was and charged separately; with one, Handy prices what is left from the
