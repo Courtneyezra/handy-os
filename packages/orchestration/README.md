@@ -674,6 +674,10 @@ pages Google has and name each page that left the index or gained a new reason, 
 (`takePageIndexingNews`, held on the week's own `page_indexing_weeks` row, so it does not wait for the performance read). `read_growth` returns each page's state at the
 latest check. Nothing ranks or drafts from it: indexing-driven ranking and revisions are deferred to a follow-up. Proved in
 `src/page-indexing.test.ts` and `src/page-indexing-boundaries.test.ts`.
+Maps rivals (HAO-2130): from the same answers, with no extra call, the run keeps in `maps_rank_runs.rivals` each search's top ten at the
+grid's centre point (place id, business name, rating, review count) and the profile's own rank, rating and review count there;
+`read_growth` returns them in `mapsRank.thisWeek.rivals` and the founder's panel shows the top three and the review gap to the leader.
+The contract's `MapsPlaceItem` strips everything else from the item (phone, address, website).
 
 The treg caller (`treg.ts`, HAO-2130): treg (treg.to) is a pay-per-call tool service in early access with no uptime promise,
 and every call the worker makes to it is to go through `TregCaller.call`, which only the worker builds (`tregFromEnv`, from

@@ -3,7 +3,7 @@
  * and the panel names a change only when a rank moved.
  */
 import { describe, expect, it } from 'vitest';
-import { mapsGridPoints, mapsRankMoves, type MapsRankPoint } from './maps-rank';
+import { MapsPlaceItem, mapsGridPoints, mapsRankMoves, mapsReviewGap, type MapsRankPoint } from './maps-rank';
 
 const CENTRE = { latitude: 52.9548, longitude: -1.1581 };
 const haversineKm = (
@@ -42,7 +42,7 @@ const point = (search: string, row: number, rank: number | null): MapsRankPoint 
   resultCount: 20,
   firstPlaceId: 'other',
 });
-const week = (runOn: string, points: MapsRankPoint[]) => ({ runOn, points });
+const week = (runOn: string, points: MapsRankPoint[]) => ({ runOn, points, rivals: [] });
 
 describe('mapsRankMoves', () => {
   it('names nothing when no rank moved, or when there is no week before', () => {
@@ -71,5 +71,50 @@ describe('mapsRankMoves', () => {
     expect(mapsRankMoves({ thisWeek: now, lastWeek: last })).toEqual([
       { search: 'handyman', up: 2, down: 1 },
     ]);
+  });
+});
+
+// HAO-2130 maps-rivals: only business names and figures are kept from a Maps item.
+describe('MapsPlaceItem', () => {
+  const item = {
+    type: 'maps_search',
+    place_id: 'ChIJ-invented-1',
+    title: 'Invented Repairs Ltd',
+    phone: '+447700900123',
+    address: '1 Made-up Street, Nottingham NG1 1AA',
+    url: 'https://invented.example.invalid',
+    rating: { value: 4.9, votes_count: 212, rating_max: 5 },
+  };
+
+  it('keeps the place id, name, rating and review count and drops the phone, address and the rest', () => {
+    const parsed = MapsPlaceItem.parse(item);
+    expect(parsed).toEqual({
+      placeId: 'ChIJ-invented-1',
+      name: 'Invented Repairs Ltd',
+      rating: 4.9,
+      reviewCount: 212,
+    });
+    expect(JSON.stringify(parsed)).not.toMatch(/7700900123|Made-up Street|invalid/);
+  });
+
+  it('keeps a business with no rating yet, with the figures null', () => {
+    expect(MapsPlaceItem.parse({ ...item, rating: null })).toMatchObject({ rating: null, reviewCount: null });
+  });
+});
+
+describe('mapsReviewGap', () => {
+  const top = [
+    { placeId: 'a', name: 'A', rating: 4.9, reviewCount: 212 },
+    { placeId: 'b', name: 'B', rating: 4.5, reviewCount: 40 },
+  ];
+  it('is the leader’s reviews less the profile’s', () => {
+    expect(mapsReviewGap({ search: 'handyman', top, own: { rank: 6, rating: 4.8, reviewCount: 27 } })).toBe(
+      185,
+    );
+  });
+  it('is null when the profile leads, is not listed or a count is unknown', () => {
+    expect(mapsReviewGap({ search: 'x', top, own: { rank: 1, rating: 5, reviewCount: 300 } })).toBeNull();
+    expect(mapsReviewGap({ search: 'x', top, own: null })).toBeNull();
+    expect(mapsReviewGap({ search: 'x', top, own: { rank: 3, rating: null, reviewCount: null } })).toBeNull();
   });
 });
