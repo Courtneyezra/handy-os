@@ -60,7 +60,7 @@ deployment's variables and the build stops when one is missing:
 | `WEBSITE_MAIN_NUMBER`    | the main number in E.164 (`TWILIO_FROM_NUMBER`)                                                                               |
 | `WEBSITE_BUSINESS_ID`    | the business the form joins (`HANDY_BUSINESS_ID`)                                                                             |
 | `WEBSITE_POSTHOG_KEY`    | PostHog's public key; unset, nothing is counted                                                                               |
-| `WEBSITE_POSTHOG_HOST`   | PostHog's ingestion host (default `https://us.i.posthog.com`, the old site's project region)                                  |
+| `WEBSITE_POSTHOG_HOST`   | PostHog's ingestion host (default `https://eu.i.posthog.com`, PostHog Cloud EU in Frankfurt)                                  |
 
 A new brand domain is a change of these variables, not of pages.
 
@@ -154,10 +154,8 @@ No rating, review count or review link is written into a page. The pages that ca
 
 ## Visit counting
 
-PostHog counts every page with no banner, sets one cookie to tell one visit from another (the quote page and the app read the same cookie, which links a website visit to a later quote), and records no session. It is not loaded for a
-visitor who chose "Stop counting my visits" in the footer, or who sends Global Privacy Control or Do
-Not Track. It is on the processor register. The statistics exemption it relies on
-(Data (Use and Access) Act 2025) is for the founder's adviser to confirm.
+PostHog counts every page of this website with no banner, sets no cookie for counting (a random number in the tab's session storage tells one visit from another) and records no session. The website sends each page view itself, as one request to PostHog Cloud EU's capture address from its own hashed `/assets/visits-*.js`: no PostHog library, no queue, no retry, so nothing is loaded from PostHog's servers and a request that fails is gone (`src/visits.ts`, proved by `src/visits.test.ts` and, in a real browser, by `pnpm e2e:website-visits`). A page view is built from an allowlist: the page's own address (from its canonical link, never the address typed), the site the visitor came from and the tab's number; no campaign, entry-address or set-once field exists to leave. A page that does not exist is counted under `/404`. The choice is read again immediately before each send. It is not loaded for a visitor who chose "Stop counting my visits" in the footer or on the privacy page, or who sends Global Privacy Control or Do Not Track; the choice is one cookie, `hs_visits_off`, kept for a year; a choice the old website kept in local storage under the same name is written as the cookie and the visitor stays out. The quote page, the customer pages and the app count nothing. The project is on PostHog Cloud EU in Frankfurt. It is on the processor register. The statistics exemption it relies on
+(Data (Use and Access) Act 2025) is for the founder's adviser to confirm before the key is set.
 
 ## Not here
 

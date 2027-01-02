@@ -107,7 +107,7 @@ export function readSiteConfig(env: Record<string, string | undefined>): SiteCon
     postalCode,
     sameAs,
     posthogKey: get('WEBSITE_POSTHOG_KEY') || null,
-    posthogHost: get('WEBSITE_POSTHOG_HOST') || 'https://us.i.posthog.com',
+    posthogHost: get('WEBSITE_POSTHOG_HOST') || 'https://eu.i.posthog.com',
     indexable: get('WEBSITE_INDEXABLE') === 'true',
   };
 }

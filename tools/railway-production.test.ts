@@ -142,10 +142,8 @@ describe('production on Railway', () => {
       WEBSITE_MAIN_NUMBER: 'shared:TWILIO_FROM_NUMBER',
       WEBSITE_BUSINESS_ID: 'shared:HANDY_BUSINESS_ID',
       WEBSITE_POSTHOG_KEY: 'shared:WEBSITE_POSTHOG_KEY',
-      WEBSITE_POSTHOG_HOST: 'https://us.i.posthog.com',
+      WEBSITE_POSTHOG_HOST: 'https://eu.i.posthog.com',
       WEBSITE_INDEXABLE: 'true',
-      VITE_POSTHOG_KEY: 'shared:WEBSITE_POSTHOG_KEY',
-      VITE_POSTHOG_HOST: 'https://us.i.posthog.com',
     });
     expect(variables(all.worker!).HANDY_VROOM_URL).toBe('http://vroom.railway.internal:3000');
   });

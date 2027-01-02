@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { analyticsHead } from '../analytics';
 import { readSiteConfig, useSiteConfig } from '../config';
 import { touchHead, TOUCH_KEY } from '../touch';
+import { pageview } from '../visits';
 
 const script = touchHead()
   .replace(/^\s*<script>/, '')
@@ -31,6 +32,7 @@ const run = (url: string) => {
 
 beforeEach(() => {
   localStorage.clear();
+  document.cookie = 'hs_visits_off=; Max-Age=0; Path=/';
   document.body.innerHTML =
     '<a id="wa" href="https://wa.me/447700900123?text=Hi%2C%20a%20question">WhatsApp</a>' +
     '<a id="bare" href="https://wa.me/447700900123">WhatsApp</a><a id="other" href="https://example.invalid/x">x</a>';
@@ -75,7 +77,7 @@ describe('the first touch script', () => {
   });
 
   it('keeps nothing and adds nothing for a visitor who opted out of visit counting', () => {
-    localStorage.setItem('hs_visits_off', '1');
+    document.cookie = 'hs_visits_off=1; Path=/';
     run('/boiler-repair/leeds?utm_campaign=leeds');
     expect(localStorage.getItem(TOUCH_KEY)).toBeNull();
     expect(press('wa')).toBe('https://wa.me/447700900123?text=Hi%2C%20a%20question');
@@ -128,7 +130,7 @@ describe('the version of a tested page', () => {
 
   it('keeps nothing for a visitor who asked not to be counted', () => {
     tag('home-price-first');
-    localStorage.setItem('hs_visits_off', '1');
+    document.cookie = 'hs_visits_off=1; Path=/';
     run('/');
     expect(localStorage.getItem(TOUCH_KEY)).toBeNull();
   });
@@ -151,27 +153,15 @@ describe('visit counting', () => {
     useSiteConfig(readSiteConfig(env('true')));
     document.body.innerHTML = '<script></script>';
     document.head.innerHTML = '<meta name="hs-page-version" content="service-price-first">';
-    new Function(
-      analyticsHead()
-        .replace(/^\s*<script>/, '')
-        .replace(/<\/script>$/, ''),
-    )();
-    const [, config] = (
-      window as unknown as {
-        posthog: { _i: [string, { before_send: (e: { properties: Record<string, string> }) => unknown }][] };
-      }
-    ).posthog._i[0]!;
-    expect(config.before_send({ properties: {} })).toEqual({
-      properties: { page_test_version: 'service-price-first' },
-    });
+    const version = () => (pageview('phc_invented').properties as Record<string, unknown>).page_test_version;
+    expect(version()).toBe('service-price-first');
     document.head.innerHTML = '';
-    expect(config.before_send({ properties: {} })).toEqual({ properties: {} });
-    delete (window as { posthog?: unknown }).posthog;
+    expect(version()).toBeUndefined();
   });
 
   it('loads PostHog on the live site and never on a staging build that was given its key', () => {
     useSiteConfig(readSiteConfig(env('true')));
-    expect(analyticsHead()).toContain('posthog.init');
+    expect(analyticsHead()).toContain('window.hsVisits=');
     useSiteConfig(readSiteConfig(env('false')));
     expect(analyticsHead()).toBe('');
   });

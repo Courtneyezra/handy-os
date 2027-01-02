@@ -180,7 +180,7 @@ describe('the pages', () => {
     expect(JSON.parse(config)).toMatchObject({ enquiryPath: `/v1/forms/${CONFIG.businessId}/enquiry` });
 
     const assets = new Set(body.match(/\/assets\/[\w.-]+/g));
-    expect([...assets].filter((asset) => asset.endsWith('.js'))).toHaveLength(1);
+    expect([...assets].filter((asset) => asset.endsWith('.js'))).toHaveLength(2);
     for (const asset of assets) expect((await site(asset)).status, asset).toBe(200);
   });
 
@@ -269,13 +269,13 @@ describe('cookies and scripts', () => {
     expect(reply.headers['set-cookie']).toBeUndefined();
     expect(reply.body).not.toMatch(/clerk/i);
     expect(reply.body).not.toContain('fonts.googleapis.com');
-    expect(reply.body).toContain('posthog.init("phc_invented"');
-    expect(reply.body).toContain('disable_session_recording":true');
+    expect(reply.body).toContain('window.hsVisits={"key":"phc_invented"');
+    expect(reply.body).not.toContain('cdn');
   });
 
   it('counts visits only after checking for the visitor’s opt-out, and offers it in the footer', async () => {
     const body = (await site('/')).body;
-    expect(body.indexOf('hs_visits_off')).toBeLessThan(body.indexOf('posthog.init('));
+    expect(body.indexOf('hs_visits_off')).toBeLessThan(body.indexOf('window.hsVisits='));
     expect(body).toContain('globalPrivacyControl');
     expect(body).toContain('Stop counting my visits');
   });
