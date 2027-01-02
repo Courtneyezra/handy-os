@@ -1257,7 +1257,7 @@ describe('the web form', () => {
         );
         if (reply.outcome !== 'sent') throw new Error(`the reply: ${JSON.stringify(reply)}`);
         // Only a reply that reads delivered was seen: a reservation or a failed send is no acknowledgement.
-        pending = how === 'early' ? reply.deliveryId : undefined;
+        pending = how === 'early' ? (reply.deliveryId ?? undefined) : undefined;
         if (how !== 'reserved' && how !== 'early')
           await deliveryReported(
             t.db,
