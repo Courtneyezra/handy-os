@@ -94,6 +94,7 @@ function SettingRow({
                 label={setting.label}
                 edit={setting.edit}
                 signer={setting.signer}
+                prepared={setting.prepared}
                 onDone={() => setEditing(false)}
               />
             ) : (
