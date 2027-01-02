@@ -71,6 +71,7 @@ import {
 import { CAPABILITIES, ROLES, type Capability } from './roles';
 import { ScreenView } from './screen-view';
 import { OverseeOutreach } from './oversee-outreach';
+import { OverseeTeam } from './oversee-team';
 import { OverseeWork } from './oversee-work';
 import { OverseeLoop } from './oversee-loop';
 import { EvalScoreboardView } from './api-eval-scoreboard';
@@ -5335,6 +5336,8 @@ export const API_ROUTES = {
     anyOf: ['desk.view_all'],
     response: OverseeOutreach,
   },
+  /** Oversee's team record: each working handyman's paperwork status and quality score as the team skill kept them. */
+  deskOverseeTeam: { path: '/v1/desk/oversee/team', anyOf: ['desk.view_all'], response: OverseeTeam },
   deskJobMoney: {
     path: '/v1/desk/jobs/:jobId/money',
     anyOf: ['desk.view_all'],

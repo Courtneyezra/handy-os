@@ -453,7 +453,7 @@ Code decides each step (`nextOutreachStep` in `@handy-os/contracts`) and the wor
 
 ## The team skill
 
-`src/team.ts` runs hourly beside the outreach skill (`production.ts`), as the one Handy agent's team skill (`SKILLS.team`). It has five tools, each starting at approve, recorded as a decision with its reason, and stopped by setting it to never. It asks for no card: a status and a score are for Oversee and the 8am brief.
+`src/team.ts` runs hourly beside the outreach skill (`production.ts`), as the one Handy agent's team skill (`SKILLS.team`). It has five tools, each starting at approve, recorded as a decision with its reason, and stopped by setting it to never. It asks for no card: a status and a score are shown on Oversee's Team record and in the 8am brief (`keptTeamRecords` in `@handy-os/orchestration`).
 
 - `keep_paperwork_status`: each working handyman's insurance, Gas Safe card (if he holds one), tax profile and CIS check as one status, clear, expiring (ends within 30 days), missing or lapsed, recorded when it changes (V1).
 - `ask_for_paperwork`: insurance or a Gas Safe card that is not clear, in one fixed line, again only after 14 days. CIS and the tax profile are Ben's to verify and are never asked for (V2).
@@ -463,4 +463,4 @@ Code decides each step (`nextOutreachStep` in `@handy-os/contracts`) and the wor
 
 The ask and the feedback go as free text inside his open WhatsApp window. Once it has shut they go only as their utility template, `team_paperwork_ask_v1` or `team_feedback_v1` (`TEAM_TEMPLATE_COPY` in `@handy-os/contracts`), which carries the same words and sends once `comms.approved_templates` names it as approved. Until then a handyman whose window is shut is not tried: a refusal would be kept under the day's key, and the line could not go later that day once he writes in.
 
-Code decides each step (`nextPaperworkStep`, `nextQualityStep`, `judgeReturnedPaper` in `@handy-os/contracts`) and the words are fixed lines. A score feeds no matcher and changes no pay; vetting reads the profile as before. Proved by `src/team.test.ts`, `src/team-paper.test.ts` and the signed journeys in `src/team-journeys.test.ts`. Not built: a view of the status and score on Oversee.
+Code decides each step (`nextPaperworkStep`, `nextQualityStep`, `judgeReturnedPaper` in `@handy-os/contracts`) and the words are fixed lines. A score feeds no matcher and changes no pay; vetting reads the profile as before. Proved by `src/team.test.ts`, `src/team-paper.test.ts` and the signed journeys in `src/team-journeys.test.ts`.

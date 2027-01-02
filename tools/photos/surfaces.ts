@@ -521,6 +521,15 @@ export const SURFACES: Record<string, Shot[]> = {
     teamDetails,
     // Oversee's third view: the growth loop in its eight stages.
     { name: 'oversee-loop', person: 'operator', path: () => '/desk/oversee', press: ['Loop'] },
+    // The team skill's record: each handyman's paperwork status and quality score.
+    {
+      name: 'oversee-team',
+      person: 'operator',
+      path: () => '/desk/oversee',
+      press: [
+        'Team record Running · Team · Next: Handy checks every handyman’s paperwork and score each hour',
+      ],
+    },
     // A home's record on the stage of Today: its people, jobs, photos, notes and file.
     { name: 'home-record', person: 'operator', path: (f) => `/desk/homes/${f.landlord.elm}` },
     // His working days, in the place of his record.

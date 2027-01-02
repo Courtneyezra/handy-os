@@ -288,3 +288,111 @@ it('draws the loop in eight stages, opens the jobs behind a count and sends a jo
     `/jobs/${JOB}`,
   );
 });
+
+// Intent: HAO-2038. Oversee shows each working handyman's paperwork status and quality score as the
+// team skill kept them: the Team record on Work by skill opens a line per handyman.
+it('opens the Team record to each handyman’s paperwork status and quality score', async () => {
+  sessionStorage.clear();
+  const TEAM = 'e0000000-0000-8000-8000-000000000005';
+  const teamItem = {
+    ...OTHER_WORK,
+    id: TEAM,
+    kind: 'team' as const,
+    title: 'Team record',
+    person: null,
+    place: null,
+    skill: 'team' as const,
+    state: 'running' as const,
+    nextStep: 'Handy checks every handyman’s paperwork and score each hour',
+    nextHolder: 'Handy · team',
+  };
+  renderApp({
+    at: '/desk/oversee',
+    answers: {
+      ...answer('me', meAs('operator')),
+      ...answer('deskOversee', view),
+      ...answer('deskOverseeWork', { ...work, items: [JOB_WORK, teamItem] }),
+      ...answer('deskOverseeLoop', loop),
+      ...answer('deskOverseeTeam', {
+        business: BUSINESS,
+        tools: [
+          { tool: 'keep_paperwork_status', level: 'approve' },
+          { tool: 'ask_for_paperwork', level: 'approve' },
+          { tool: 'score_handyman', level: 'never' },
+          { tool: 'give_feedback', level: 'approve' },
+          { tool: 'take_returned_paper', level: 'approve' },
+        ],
+        members: [
+          {
+            partyId: 'a0000000-0000-4000-8000-000000000011',
+            name: 'Amy Test',
+            paperwork: null,
+            quality: null,
+          },
+          {
+            partyId: 'a0000000-0000-4000-8000-000000000012',
+            name: 'Cal Test',
+            paperwork: {
+              status: 'clear',
+              items: [
+                { item: 'insurance', state: 'clear' },
+                { item: 'tax_profile', state: 'clear' },
+                { item: 'cis', state: 'clear' },
+              ],
+              keptAt: '2026-12-25T10:00:00.000Z',
+            },
+            quality: {
+              score: 95,
+              band: 'strong',
+              jobs: 20,
+              scoredAt: '2026-12-20T10:00:00.000Z',
+              stands: false,
+            },
+          },
+          {
+            partyId: 'a0000000-0000-4000-8000-000000000013',
+            name: 'Ravi Test',
+            paperwork: {
+              status: 'lapsed',
+              items: [
+                { item: 'insurance', state: 'lapsed' },
+                { item: 'gas_safe', state: 'expiring' },
+                { item: 'tax_profile', state: 'clear' },
+                { item: 'cis', state: 'missing' },
+              ],
+              keptAt: '2026-12-29T10:00:00.000Z',
+            },
+            quality: {
+              score: 42,
+              band: 'watch',
+              jobs: 3,
+              scoredAt: '2026-12-29T10:00:00.000Z',
+              stands: true,
+            },
+          },
+        ],
+      }),
+    },
+  });
+  await userEvent.selectOptions(await screen.findByLabelText('Filter by skill'), 'team');
+  const list = screen.getByRole('list', { name: 'Work' });
+  expect(within(list).getAllByRole('listitem')).toHaveLength(1);
+  await userEvent.click(within(list).getByRole('button', { name: /Team record/ }));
+  const record = screen.getByRole('region', { name: 'Work record' });
+  expect(record).toHaveTextContent(
+    'Handy · team: Handy checks every handyman’s paperwork and score each hour',
+  );
+  const handymen = await within(record).findByRole('list', { name: 'Handymen' });
+  expect(
+    within(handymen)
+      .getAllByRole('listitem')
+      .map((line) => line.textContent),
+  ).toEqual([
+    'Amy Test · Paperwork not checked yet · No score yet',
+    'Cal Test · Paperwork clear · No score now; his last was 95 on 20 Dec',
+    'Ravi Test · Paperwork lapsed (insurance lapsed, Gas Safe card expiring, CIS check missing) · Score 42, watch, from 3 jobs',
+  ]);
+  expect(record).toHaveTextContent(
+    'Tools: keep paperwork status approve, ask for paperwork approve, score handyman never, give feedback approve, take returned paper approve.',
+  );
+});
