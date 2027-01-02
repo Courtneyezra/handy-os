@@ -82,7 +82,7 @@ import {
 } from '@handy-os/scheduling';
 import { and, desc, eq, gte, inArray, lt, sql } from 'drizzle-orm';
 import { latestSearchConsole } from './search-console';
-import { latestVisits, postHogRefusedFor, type RecordCounts } from './posthog';
+import { latestVisits, postHogRefusedFor, publishedPagePaths, type RecordCounts } from './posthog';
 import {
   GrowthDraftRefusedError,
   lockGrowth,
@@ -265,6 +265,7 @@ async function recordCounts(
 ): Promise<{ page: RecordCounts; campaign: RecordCounts; version: RecordCounts }> {
   const from = ukInstant(window.windowStart, '00:00');
   const to = ukInstant(addDays(window.windowEnd, 1), '00:00');
+  const published = await publishedPagePaths(scope);
   const touch = {
     page: sql<string | null>`${jobs.firstTouch} ->> 'page'`,
     source: sql<string | null>`${jobs.firstTouch} ->> 'source'`,
@@ -293,7 +294,7 @@ async function recordCounts(
       return new Map([...groups].map(([name, ids]) => [name, ids.size]));
     };
     return {
-      page: by((row) => postHogPageKey(row.page)),
+      page: by((row) => postHogPageKey(row.page, published)),
       campaign: by((row) => postHogCampaignKey(postHogCampaignTags(row))),
       version: by((row) => (row.version && parseWebsiteVersionToken(row.version) ? row.version : null)),
     };

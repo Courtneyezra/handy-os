@@ -32,6 +32,8 @@ const tag = z.string().regex(/^[a-z0-9][a-z0-9-]{0,47}$/);
  */
 export const POSTHOG_SOURCES: readonly string[] = [
   'google',
+  'seo',
+  'meta',
   'bing',
   'facebook',
   'instagram',
@@ -49,6 +51,7 @@ export const POSTHOG_SOURCES: readonly string[] = [
 export const POSTHOG_MEDIUMS: readonly string[] = [
   'cpc',
   'ppc',
+  'paid',
   'organic',
   'social',
   'email',
@@ -106,10 +109,15 @@ export type GrowthVisits = z.infer<typeof GrowthVisits>;
 
 /**
  * A page as the growth read keys it, on both sides: the visits' landing page and a job's first-touch page. A
- * page the website serves (`websitePageKey`) and, beneath a launched city, a service that city publishes, so a
- * visit and a job on the same page meet on one key and a page the website does not publish has none.
+ * page record the business has published (`published`, paths as `page_records` holds them) keeps its path as its
+ * key; otherwise a page the website serves (`websitePageKey`) and, beneath a launched city, a service that city
+ * publishes. A visit and a job on the same page meet on one key and a page the website does not publish has none.
  */
-export function postHogPageKey(path: string | null): string | null {
+export function postHogPageKey(
+  path: string | null,
+  published: ReadonlySet<string> = new Set(),
+): string | null {
+  if (path !== null && published.has(path)) return path.slice(1);
   const key = websitePageKey(path);
   if (key === null) return null;
   const [city, service] = key.split('/');
@@ -181,7 +189,10 @@ export const POSTHOG_COLUMNS = [
  * `POSTHOG_MAX_ROWS` keys, throws, because a rate over part of the visits is wrong. An answer that is
  * not that shape throws.
  */
-export function parsePostHogEndpoint(answer: unknown): PostHogRow[] {
+export function parsePostHogEndpoint(
+  answer: unknown,
+  options: { published?: ReadonlySet<string> } = {},
+): PostHogRow[] {
   const { columns, results } = Answer.parse(answer);
   for (const required of POSTHOG_COLUMNS)
     if (!columns.includes(required))
@@ -203,7 +214,7 @@ export function parsePostHogEndpoint(answer: unknown): PostHogRow[] {
     const version =
       typeof get('page_test_version') === 'string' ? (get('page_test_version') as string) : null;
     const row: PostHogRow = {
-      page: postHogPageKey(path),
+      page: postHogPageKey(path, options.published),
       ...postHogCampaignTags({
         source: get('utm_source'),
         medium: get('utm_medium'),

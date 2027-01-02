@@ -28,7 +28,7 @@ import { appendEvent, schema, withBusiness, type BusinessScope, type Database } 
 import { addDays, ukDay } from '@handy-os/scheduling';
 import { and, desc, eq } from 'drizzle-orm';
 
-const { posthogReads } = schema;
+const { pageRecords, posthogReads } = schema;
 
 const READER = systemActor('posthog');
 /** The one host the read key is ever sent to: Handy's PostHog project is on the EU cloud. */
@@ -46,7 +46,11 @@ export class PostHogRefusedError extends Error {
 
 export interface PostHog {
   /** The Endpoint's figures over `window`, both days inclusive, in UK days as the record's are. */
-  visits(window: { startDate: string; endDate: string }): Promise<PostHogRow[]>;
+  visits(
+    window: { startDate: string; endDate: string },
+    /** The business's published page records' paths, which a landing page may be. */
+    published?: ReadonlySet<string>,
+  ): Promise<PostHogRow[]>;
 }
 
 /**
@@ -66,7 +70,7 @@ export function postHogFromEnv(
   const host = (env.POSTHOG_APP_HOST?.trim() || POSTHOG_APP_HOST).replace(/\/+$/, '');
   if (host !== POSTHOG_APP_HOST) return null;
   return {
-    async visits(window) {
+    async visits(window, published) {
       const response = await fetchImpl(`${host}/api/projects/${project}/endpoints/${POSTHOG_ENDPOINT}/run`, {
         method: 'POST',
         headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
@@ -77,7 +81,7 @@ export function postHogFromEnv(
       });
       if ([401, 403].includes(response.status)) throw new PostHogRefusedError(response.status);
       if (!response.ok) throw new Error(`PostHog answered ${response.status}`);
-      return parsePostHogEndpoint(await response.json());
+      return parsePostHogEndpoint(await response.json(), { published });
     },
   };
 }
@@ -114,10 +118,11 @@ export async function runPostHogRead(
   });
   if (done) return { outcome: 'done' };
   const window = postHogWindow(now);
+  const published = await withBusiness(db, business, (scope) => publishedPagePaths(scope));
   let figures: PostHogRow[] = [];
   let refused = false;
   try {
-    figures = PostHogFigures.parse(await client.visits(window));
+    figures = PostHogFigures.parse(await client.visits(window, published));
   } catch (error) {
     if (!(error instanceof PostHogRefusedError)) throw error;
     refused = true;
@@ -221,6 +226,15 @@ export async function latestVisits(
       return parsed ? [{ ...group, test: parsed.test }] : [];
     }),
   };
+}
+
+/** The paths of the business's published page records, as a landing page or a job's first touch may name them. */
+export async function publishedPagePaths(scope: BusinessScope): Promise<ReadonlySet<string>> {
+  const rows = await scope.tx
+    .select({ path: pageRecords.path })
+    .from(pageRecords)
+    .where(and(eq(pageRecords.businessId, scope.businessId), eq(pageRecords.state, 'published')));
+  return new Set(rows.map((row) => row.path));
 }
 
 /** Whether PostHog refused the key for the week's read: the growth report says so in one line. */

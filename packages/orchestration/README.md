@@ -615,7 +615,7 @@ for a queue job of the business the worker is configured for; a call that does n
 (`variables.date_from`, `variables.date_to`, 28 days ending the day before), the same days the record's enquiries and
 paid jobs are counted over. The Endpoint is a SQL query that returns one row per landing page, `utm_source`,
 `utm_medium`, `utm_campaign` and `page_test_version`, with `visitors` and `visits`; the worker needs every column, reads them by name, and never a visitor id. A page the website does not
-serve keeps its visits with no page; a source or medium outside the website's own names, a campaign that is not one of
+serve and the business has not published as a page record keeps its visits with no page; a source or medium outside the website's own names, a campaign that is not one of
 the website's (`websiteCampaignKey`) and a version that is not a page test's become null. Figures are never clipped: a
 count that is not a number, or more than 500 keys, fails the read. One row a week in `posthog_reads`. With no key, on
 staging, or when PostHog fails nothing is told: a failure (including a missing Endpoint, 404) throws so the queue

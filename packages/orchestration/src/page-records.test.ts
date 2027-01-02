@@ -37,6 +37,8 @@ import {
   unpublishPageRecord,
   verifyPagePreview,
 } from './page-records';
+import { postHogFromEnv, publishedPagePaths, runPostHogRead } from './posthog';
+import { fakePostHog } from './testing';
 
 const NOW = new Date('2026-12-08T07:00:00Z');
 const HOUR = 3_600_000;
@@ -91,6 +93,61 @@ const unpublish = (business: SeededBusinesses['first'], id: string) =>
 const clearLive = async (business: SeededBusinesses['first']) => {
   for (const { id } of (await live(business)).live) await unpublish(business, id).catch(() => undefined);
 };
+
+// HAO-2161: a visit to a page the founder approved reaches the growth read under that page's own key.
+describe('the growth read of a published page', () => {
+  it('keeps a visit to a published page record under its path, and drops the same path once it is unpublished', async () => {
+    const business = seeded.second;
+    await clearLive(business);
+    await approvePage(business, longPageDraft('Beeston'));
+    expect([...(await withBusiness(t.db, business, (scope) => publishedPagePaths(scope)))]).toEqual([
+      '/nottingham/plumbing/beeston',
+    ]);
+    const answer = {
+      columns: [
+        'page_path',
+        'utm_source',
+        'utm_medium',
+        'utm_campaign',
+        'page_test_version',
+        'visitors',
+        'visits',
+      ],
+      results: [['/nottingham/plumbing/beeston', null, null, null, null, 12, 15]],
+    };
+    const env = { POSTHOG_PERSONAL_API_KEY: 'phx_test_key_not_real', POSTHOG_PROJECT_ID: '424242' };
+    const client = postHogFromEnv(env, fakePostHog({ answer }).fetchImpl)!;
+    await runPostHogRead(t.db, business, { client, now: NOW, runOn: '2026-12-14' });
+    expect(
+      await t.admin(`select figures from posthog_reads where business_id = $1 and run_on = '2026-12-14'`, [
+        business.businessId,
+      ]),
+    ).toEqual([
+      {
+        figures: [
+          {
+            page: 'nottingham/plumbing/beeston',
+            source: null,
+            medium: null,
+            campaign: null,
+            version: null,
+            visitors: 12,
+            visits: 15,
+          },
+        ],
+      },
+    ]);
+    const [record] = (await live(business)).live;
+    await unpublish(business, record!.id);
+    const after = postHogFromEnv(env, fakePostHog({ answer }).fetchImpl)!;
+    await runPostHogRead(t.db, business, { client: after, now: NOW, runOn: '2026-12-21' });
+    expect(
+      await t.admin(`select figures from posthog_reads where business_id = $1 and run_on = '2026-12-21'`, [
+        business.businessId,
+      ]),
+    ).toEqual([{ figures: [expect.objectContaining({ page: null, visits: 15 })] }]);
+  });
+});
 
 describe('approving a page draft', () => {
   it('publishes its record at the page’s address with its own event, an edit included', async () => {

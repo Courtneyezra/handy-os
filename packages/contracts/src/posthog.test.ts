@@ -167,6 +167,26 @@ describe('the keys a visit and a job meet on', () => {
     expect(postHogPageKey('/made-up')).toBeNull();
   });
 
+  it('keys a published page record by its path, and only while it is in the published set', () => {
+    const published = new Set(['/nottingham/plumbing/beeston']);
+    expect(postHogPageKey('/nottingham/plumbing/beeston', published)).toBe('nottingham/plumbing/beeston');
+    expect(postHogPageKey('/nottingham/plumbing/beeston')).toBeNull();
+    expect(postHogPageKey('/nottingham/plumbing/arnold', published)).toBeNull();
+  });
+
+  it('keeps the website’s own seo links and the paid Meta tags as sources and mediums', () => {
+    expect(postHogCampaignTags({ source: 'seo', medium: 'organic', campaign: 'fencing-derby' })).toEqual({
+      source: 'seo',
+      medium: 'organic',
+      campaign: 'fencing-derby',
+    });
+    expect(postHogCampaignTags({ source: 'meta', medium: 'paid', campaign: '07700900123' })).toEqual({
+      source: 'meta',
+      medium: 'paid',
+      campaign: null,
+    });
+  });
+
   it('drops a source, medium or campaign the website’s links never carry, the same for a job as for a visit', () => {
     expect(
       postHogCampaignTags({
