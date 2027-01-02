@@ -95,6 +95,48 @@ Twilio's HTTP status and, when Twilio gives them, its error code and message. Se
 `HANDY_TYPING_INDICATOR=off` turns it off without a code change. Proved by `src/typing.test.ts`,
 `src/gate.test.ts` and the worker's `lead-agent.test.ts`.
 
+## The offer to refuse quote reminders (`src/reminder-offer.ts`)
+
+A quote reminder is marketing sent under PECR reg 22's soft opt-in, so the gate puts the offer to
+refuse it on the desk's first reply to each channel and address, and on the router's greeting
+(`reminderOffer`, in the worker's `PRODUCTION_DESK_FLAGS`; rule A14 in the desk rulebook). Its words
+are `REMINDER_OPT_OUT_LINE` (@handy-os/contracts), approved as they stand. It goes as the last bubble
+on WhatsApp, the last line of a text only where the text stays within two segments
+(`smsSegmentCount`, else on the next reply that fits), and an email's last paragraph before its
+sign-off. It never goes on a template, a reply about safety or an emergency, a call we are ringing
+them on now, a reply about their wish on contact (a stop, its one question, a preference confirmed),
+a masked-number line, approved copy by text, a reply to a tenant about their landlord's job, or to
+someone with a marketing or all-contact stop. Under the contact's lock the gate reads where the offer
+stands at that address and claims its once-only key on the event record (`reminder.offered`) before
+the turn is written, so a reply and a receipt for photos never both carry it. On WhatsApp the offer is
+judged by its own bubble's receipt: another bubble failing neither repeats it nor counts against it,
+and a bubble whose hand-off got no answer is not counted. A receipt finds its bubble only by the
+provider's id the gate stored on that bubble as the provider took it, never by the bubbles' order, so
+a hand-off whose answer was lost cannot move a receipt onto the next bubble. An offer claimed at an
+address stands, and no other goes there, until its own part has a definitive failure: its bubble
+reported failed, or never handed over because the words went by text or email in WhatsApp's place
+first (even where that message's receipt came before the send settled). One whose own part the
+provider never confirmed taking (a bubble with no provider id, a text or an email of unknown outcome)
+stands for 24 hours, then another may go; one the provider took stands until its receipt says how it
+went, so a phone off for a day is not sent the line twice. The rest of the reply moving
+to another channel frees nothing, and the offer bubble's receipt is still recorded after it:
+`reminder.offer_delivered` once, an event never taken back, so what arrived keeps counting, or
+`reminder.offer_failed`, which lets the offer go again. One claimed before the address changed
+(`party.identifier_changed`) no longer stands. A send that carries the offer, and a quote reminder,
+checks at hand-off that the address is still at the revision it was decided for (`addressRevision`,
+@handy-os/identity), so a change and a change back refuses it too, and a change of address takes the
+same lock on the party.
+
+A quote reminder (`quoteReminder: { quoteVersionId }`: the second follow-up and the day-3 reminder) is
+refused `reminder_not_offered` unless an offer was reported delivered to the channel and address it
+goes to before that quote first went (`reminderOptOutOffered`, @handy-os/identity). The day-3
+reminder's approved template carries its own way to stop, so for it, on its `jobId`, the unticked box
+of the web form that made the customer and that address is the offer too, on the channel it was
+proved on and while the address is unchanged since (`reminderOfferedOnForm`, HAO-1997); the second follow-up's words carry none, so only a delivered line releases it (HAO-2180).
+It goes by the channel it is asked for only: never a text or an email in WhatsApp's place, at once or
+after a later failed receipt. Proved by `src/reminder-offer.test.ts`, the worker's
+`reminder-offer.test.ts`, and for the form the worker's `quote-follow-up.test.ts`.
+
 ## A message intake could not take in (`src/inbound-receipts.ts`)
 
 Twilio does not by itself deliver a message again, so a WhatsApp or SMS message whose intake throws

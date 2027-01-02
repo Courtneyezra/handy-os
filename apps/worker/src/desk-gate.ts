@@ -13,7 +13,16 @@ import type { GateLine, GateMessage, GateResult, OutboundGate } from '@handy-os/
 import { sendMessage, type GateDeps } from '@handy-os/comms';
 import type { BusinessContext, Database } from '@handy-os/db';
 
-export function createDeskGate(db: Database, context: BusinessContext, deps: GateDeps): OutboundGate {
+/**
+ * `reminderOffer` lets the gate put the offer to refuse quote reminders on the desk's replies, once to
+ * each address (HAO-2015): the production desk has it, and a test that counts bubbles leaves it off.
+ */
+export function createDeskGate(
+  db: Database,
+  context: BusinessContext,
+  deps: GateDeps & { reminderOffer?: boolean },
+): OutboundGate {
+  const { reminderOffer, ...gateDeps } = deps;
   return {
     async send(message: GateMessage): Promise<GateResult> {
       const result = await sendMessage(
@@ -37,15 +46,22 @@ export function createDeskGate(db: Database, context: BusinessContext, deps: Gat
           ...(message.contactRevision ? { contactRevision: message.contactRevision } : {}),
           ...(message.jobId ? { jobId: message.jobId } : {}),
           ...(message.template ? { template: message.template } : {}),
+          ...(reminderOffer ? { reminderOffer: true } : {}),
         },
-        deps,
+        gateDeps,
       );
       const duplicate = result.duplicate ? { duplicate: true as const } : {};
       if (result.outcome === 'refused')
         return { outcome: 'refused', reason: result.reason, detail: result.detail, ...duplicate };
       if (result.outcome === 'failed') return { outcome: 'failed', turnId: result.turnId, ...duplicate };
       if (result.outcome === 'pending' || result.outcome === 'unknown') return result;
-      if (!result.duplicate) return { outcome: 'sent', turnId: result.turnId, channel: result.channel };
+      if (!result.duplicate)
+        return {
+          outcome: 'sent',
+          turnId: result.turnId,
+          channel: result.channel,
+          ...(result.offer ? { offer: result.offer as GateLine } : {}),
+        };
       return {
         outcome: 'sent',
         turnId: result.turnId,

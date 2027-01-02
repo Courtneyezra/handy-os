@@ -13,7 +13,7 @@ import {
 } from '@handy-os/comms';
 import { createFakeProviders, createFakeVoiceNoteTranscriber } from '@handy-os/comms/testing';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
-import { systemActor } from '@handy-os/contracts';
+import { REMINDER_OPT_OUT_LINE, systemActor } from '@handy-os/contracts';
 import { and, eq } from 'drizzle-orm';
 import {
   createTestDatabase,
@@ -889,7 +889,11 @@ it('asks for an audio-only voice note typed under the production flags when it c
     },
     desk: { client },
   });
-  const sent = providers.messaging.sent.filter((message) => message.to === received.phone);
+  // The offer to refuse quote reminders under the first reply to each number (rulebook A14) is
+  // reminder-offer.test.ts's to prove; what the customer heard here leaves it out.
+  const sent = providers.messaging.sent.filter(
+    (message) => message.to === received.phone && message.body !== REMINDER_OPT_OUT_LINE,
+  );
   expect(sent.map((message) => message.body)).toEqual([DEFAULT_FIXED_LINES.voice_note_unavailable]);
   // With no words to read, the router is not asked: it could only guess and give it to Ben.
   expect(client.calls.some((call) => call.system === CASE_ROUTER_SYSTEM)).toBe(false);

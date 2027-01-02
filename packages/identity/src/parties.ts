@@ -224,6 +224,14 @@ export async function replaceIdentifier(
   scope: BusinessScope,
   identifier: { partyId: string; address: Address; source: string; by: Actor },
 ): Promise<{ changed: boolean }> {
+  // The lock every send takes on its party (@handy-os/comms `lockContact`): a send reads the address,
+  // claims what it carries there, records itself and hands the words to the provider each under it, so
+  // a new value never lands between a send's read of the address and its use.
+  await scope.tx
+    .select({ id: parties.id })
+    .from(parties)
+    .where(and(eq(parties.businessId, scope.businessId), eq(parties.id, identifier.partyId)))
+    .for('update');
   const [held] = await scope.tx
     .select({ id: partyIdentifiers.id, value: partyIdentifiers.value })
     .from(partyIdentifiers)

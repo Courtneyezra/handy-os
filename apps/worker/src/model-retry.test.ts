@@ -21,7 +21,7 @@ import { CASE_ROUTER_SYSTEM, COMMUNICATION_SYSTEM, QUOTING_INTAKE_SYSTEM } from 
 import { FakeModelClient, routerReading } from '@handy-os/agents/testing';
 import { receiveMessage } from '@handy-os/comms';
 import { createFakeProviders } from '@handy-os/comms/testing';
-import { DEFAULT_QUEUE_MAX_ATTEMPTS, QUOTE_WAIT_LINE } from '@handy-os/contracts';
+import { DEFAULT_QUEUE_MAX_ATTEMPTS, QUOTE_WAIT_LINE, REMINDER_OPT_OUT_LINE } from '@handy-os/contracts';
 import { withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -183,8 +183,12 @@ function deskFixture(client: FakeModelClient, phone: string) {
     await workDeskQueue(t.db, business, deskDeps);
     return message;
   };
+  // The offer to refuse quote reminders under the first reply to each number (rulebook A14) is
+  // reminder-offer.test.ts's to prove; what the customer heard here leaves it out.
   const toCustomer = () =>
-    providers.messaging.sent.filter((m) => m.to === `whatsapp:${phone}` || m.to === phone).map((m) => m.body);
+    providers.messaging.sent
+      .filter((m) => (m.to === `whatsapp:${phone}` || m.to === phone) && m.body !== REMINDER_OPT_OUT_LINE)
+      .map((m) => m.body);
   const cards = async () =>
     (await withBusiness(t.db, business, listOpenExceptions)).filter(
       // The communication recovery cards; the routine call-first task every new lead gets is not one.

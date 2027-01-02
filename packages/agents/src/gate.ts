@@ -65,8 +65,11 @@ export interface GateMessage {
 }
 
 export type GateResult =
-  /** A provider accepted it. `turnId` is the outbound turn the gate recorded. */
-  | { outcome: 'sent'; turnId: string; channel: ReplyChannel; duplicate?: undefined }
+  /**
+   * A provider accepted it. `turnId` is the outbound turn the gate recorded; `offer` is the offer to
+   * refuse quote reminders when the gate put it at the end of the words.
+   */
+  | { outcome: 'sent'; turnId: string; channel: ReplyChannel; offer?: GateLine; duplicate?: undefined }
   /** A retry of a send that went: answered from the record, with the words and fixed lines that went. */
   | {
       outcome: 'sent';

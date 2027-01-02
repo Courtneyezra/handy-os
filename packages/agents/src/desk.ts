@@ -5170,13 +5170,15 @@ export class Desk implements DeskLike {
     }
     // An earlier attempt of this send went: what is recorded as said is what went, never the words written this time.
     // A gate that keeps no words or lines leaves the reply recorded as gone with none, and the offer as made where this send carries it.
+    // The gate's offer to refuse quote reminders went at the end of the words: it is recorded as said.
+    const offer = !result.duplicate ? result.offer : undefined;
     const bubbles: RenderedBubble[] = !result.duplicate
-      ? input.bubbles
+      ? [...input.bubbles, ...(offer ? [{ text: offer.text, gapMs: 0 }] : [])]
       : result.body
         ? result.body.split(BUBBLE_BREAK).map((text) => ({ text, gapMs: 0 }))
         : [];
     const lines = !result.duplicate
-      ? input.lines
+      ? [...input.lines, ...(offer ? [offer] : [])]
       : (result.lines ?? input.lines.filter((l) => l.kind === 'call_offer'));
     if (result.duplicate && file.turns.some((t) => t.id === result.turnId))
       return { ok: true, turnId: result.turnId, channel: result.channel, bubbles, lines, duplicate: true };

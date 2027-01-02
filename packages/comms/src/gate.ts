@@ -11,6 +11,7 @@ import {
 } from './sms-policy';
 import { resolveApprovedTemplate } from './approved-templates';
 import { isLandlordNotice, landlordNoticeTemplate } from './landlord-notices';
+import { placeReminderOffer, REMINDER_OFFER_LINE, withoutReminderOffer } from './reminder-offer';
 import {
   takeThread,
   staffSendFailed,
@@ -72,6 +73,7 @@ import {
   EXTRA_WORK_ASK_TEMPLATE,
   VISIT_RUNNING_LATE_TEMPLATE,
   QUOTE_READY_TEMPLATE,
+  QUOTE_REMINDER_TEMPLATE,
   LANDLORD_PRICE_TEMPLATE,
   VIDEO_REQUEST_JOB_TEMPLATE,
   POST_CALL_QUOTE_TEMPLATE,
@@ -89,6 +91,7 @@ import {
   type MessageChannel,
   type OutboundPurpose,
   type SendRefusal,
+  type EventPayload,
   type ThreadUndelivered,
   type TurnStatus,
   type WhatsAppFailure,
@@ -111,12 +114,15 @@ import {
 } from '@handy-os/db';
 import {
   addressesOfParty,
+  addressRevision,
   can,
   isUkNonMobile,
   loadPrincipal,
   optOutBarring,
   hasMarketingConsent,
   marketingNeedsConsent,
+  reminderOfferedOnForm,
+  reminderOptOutOffered,
   type PartyIdentifier,
   repairLandlordStands,
 } from '@handy-os/identity';
@@ -252,6 +258,20 @@ interface MessageContent {
    * only for a sender the registry lets pass it (`passesReminderRefusal: 'first_check_in'`).
    */
   firstQuoteCheckIn?: boolean;
+  /**
+   * A reply that may carry the offer to refuse quote reminders (HAO-2015): the gate puts the offer on
+   * the first reply to each channel and address, where it fits, and claims it there once. Read for the
+   * desk and its router's fixed lines only (`SMS_ANSWERERS`).
+   */
+  reminderOffer?: boolean;
+  /**
+   * A quote reminder that needs the offer first (the second follow-up, the day-3 reminder), about the
+   * quote version named: it goes only by the channel it is asked for, never by a text or an email in
+   * WhatsApp's place, and only to an address an offer was delivered to there before that quote went,
+   * or, for the day-3 reminder's template on `jobId`, an address the web form's unticked box offered
+   * the refusal to (`reminderOfferedOnForm`); elsewhere it is refused `reminder_not_offered`.
+   */
+  quoteReminder?: QuoteReminder;
   mediaReplyRequired?: boolean;
   /**
    * The business's fixed lines the words carry (the gas line, a call offer and its times). Kept
@@ -343,6 +363,8 @@ export type SendResult =
       /** Why it did not go as WhatsApp, when it was meant to. */
       whatsappFailure?: WhatsAppFailure;
       attempts: SendAttempt[];
+      /** The offer to refuse quote reminders, when the gate put it at the end of the words that went. */
+      offer?: SendLine;
       duplicate?: undefined;
     }
   /** This send was already on the record; nothing was sent again. What went is handed back from the record. */
@@ -395,6 +417,22 @@ export interface GateDeps {
  * words go by email where WhatsApp refuses her number.
  */
 const SMS_ANSWERERS: ReadonlySet<string> = new Set<SenderKey>(['agent.desk', 'system.case_router']);
+
+type QuoteReminder = NonNullable<EventPayload<'turn.recorded'>['quoteReminder']>;
+
+/**
+ * Lines that make a reply about someone's safety, a call we are ringing them on now (an emergency's
+ * included), or their own wish about contact (a stop, its one question, a preference confirmed),
+ * which carries no offer about reminders.
+ */
+const NO_OFFER_LINE_KINDS: ReadonlySet<string> = new Set([
+  'gas',
+  'asbestos',
+  'safety',
+  'emergency',
+  'call_offer_now',
+  'communication_preference',
+]);
 
 /** Whether this number has written to us by SMS on this conversation: the desk's evidence to answer by SMS. */
 async function wroteBySms(
@@ -470,6 +508,17 @@ interface Plan {
   refusedNumber?: true;
   /** The email that carries these words should WhatsApp refuse the number and no text may go. */
   emailInstead?: EmailStandIn;
+  /**
+   * The words carry the offer to refuse quote reminders, claimed for this channel and address only;
+   * `without` is what a text or an email in their place carries.
+   */
+  offer?: { without: string };
+  /**
+   * The address record, and its revision (`addressRevision`), an offer was claimed for or a quote
+   * reminder was decided for: at the hand-off to the provider the words go only while the record is at
+   * that revision, so a change since, even one back to the same value, refuses them.
+   */
+  addressOf?: { identifierId: string; revision: number };
 }
 
 interface EmailStandIn {
@@ -934,6 +983,42 @@ async function decide(
       'this business sends marketing only with consent, and this person has not given it',
       { channel: requested, purpose },
     );
+  // A quote reminder reaches only an address where the customer was offered the way to refuse it
+  // (PECR reg 22's soft opt-in; HAO-2015), by the channel it was asked for: never a text or an email
+  // in WhatsApp's place, now or after a later failure (`fallbackPlan`), and never an address the record
+  // has since changed.
+  if (message.quoteReminder && requested !== asked)
+    return refuse('not_permitted', 'a quote reminder goes only by the channel it was asked for', {
+      channel: requested,
+      purpose,
+    });
+  if (
+    message.quoteReminder &&
+    !(await reminderOptOutOffered(
+      scope,
+      message.toPartyId,
+      { channel: requested, identifierId: target.identifierId },
+      message.quoteReminder.quoteVersionId,
+    )) &&
+    // The day-3 reminder's approved template carries its own way to stop, so the unticked box of the
+    // web form that made this customer and address is the offer for it (HAO-1997). The second
+    // follow-up's words carry none, so only a delivered offer line releases it (HAO-2180).
+    !(
+      message.template?.id === QUOTE_REMINDER_TEMPLATE &&
+      message.jobId &&
+      (await reminderOfferedOnForm(
+        scope,
+        message.toPartyId,
+        { channel: requested, identifierId: target.identifierId },
+        message.jobId,
+      ))
+    )
+  )
+    return refuse(
+      'reminder_not_offered',
+      'a quote reminder goes only to an address the offer to refuse reminders reached',
+      { channel: requested, purpose },
+    );
 
   const from: Plan['from'] = {};
   const channel: MessageChannel = requested;
@@ -1089,10 +1174,35 @@ async function decide(
   if (message.sender === 'desk.human_reply')
     await clearCallCardsOnPersonReply(scope, { conversationId: opened.conversationId, by: who, at: now });
   const emailInstead =
-    channel === 'whatsapp' && !refusedNumber
+    channel === 'whatsapp' && !refusedNumber && !message.quoteReminder
       ? await emailStandIn(scope, message.sender, message.toPartyId, opened.emailThread)
       : null;
   const turnId = randomUUID();
+  const offer =
+    message.reminderOffer === true &&
+    SMS_ANSWERERS.has(message.sender) &&
+    !template &&
+    !refusedNumber &&
+    !masked &&
+    !emergency &&
+    !emergencyFollowup &&
+    (channel !== 'sms' || answersSms) &&
+    !lines.data.some((line) => NO_OFFER_LINE_KINDS.has(line.kind)) &&
+    !(addressedJobId && (await isTenantOf(scope, addressedJobId, message.toPartyId))) &&
+    !(await optOutBarring(scope, message.toPartyId, 'marketing'))
+      ? await placeReminderOffer(
+          scope,
+          { partyId: message.toPartyId, channel, identifierId: target.identifierId, turnId, by: who },
+          { body, ...(bursts ? { bursts } : {}) },
+          smsBody,
+          now,
+        )
+      : null;
+  if (offer) {
+    body = offer.body;
+    bursts = offer.bursts;
+    lines.data = [...lines.data, REMINDER_OFFER_LINE];
+  }
   // With more than one live job (staff's own hold on the chat hides none), or once the conversation's job
   // has ended, that job is not hers to assume: the turn names none.
   const jobId =
@@ -1147,6 +1257,7 @@ async function decide(
       ...(message.quoteVersionId ? { quoteVersionId: message.quoteVersionId } : {}),
       ...(postCallFollowup ? { postCallFollowup: true } : {}),
       ...(firstQuoteCheckIn ? { firstQuoteCheckIn: true } : {}),
+      ...(message.quoteReminder ? { quoteReminder: { ...message.quoteReminder } } : {}),
       ...(message.mediaReplyRequired ? { mediaReplyRequired: true } : {}),
       ...(message.answersComplaint ? { answersComplaint: message.answersComplaint } : {}),
       ...(message.claimQuestionFor ? { claimQuestionFor: message.claimQuestionFor } : {}),
@@ -1177,7 +1288,8 @@ async function decide(
         (!!masked ||
           (message.sender !== 'contractor.message' &&
             smsApproved &&
-            (systemSms(message.sender) || (await hasInboundSms(scope, target.identifierId))))),
+            (systemSms(message.sender) || (await hasInboundSms(scope, target.identifierId))))) &&
+        !message.quoteReminder,
       entry,
       sender: message.sender,
       from,
@@ -1192,6 +1304,15 @@ async function decide(
       inboundSequence,
       ...(refusedNumber ? { refusedNumber } : {}),
       ...(emailInstead ? { emailInstead } : {}),
+      ...(offer ? { offer: { without: offer.without } } : {}),
+      ...(offer || message.quoteReminder
+        ? {
+            addressOf: {
+              identifierId: target.identifierId,
+              revision: offer ? offer.revision : await addressRevision(scope, target.identifierId),
+            },
+          }
+        : {}),
     },
   };
 }
@@ -1627,28 +1748,34 @@ async function guardedDelivery(
   completed: SendAttempt[] = [],
   log?: GateDeps['log'],
 ): Promise<Delivery> {
-  const track = async (send: () => Promise<SendAttempt>, scope?: BusinessScope) => {
+  const track = async (send: () => Promise<SendAttempt>, scope?: BusinessScope, bubble?: number) => {
     const tried = await send();
     completed.push(tried);
-    if (plan.bursts && scope && tried.channel === 'whatsapp' && tried.ok && tried.deliveryId) {
-      const record = (scope: BusinessScope) =>
-        noteReport(
-          scope,
-          {
-            deliveryId: tried.deliveryId!,
-            status: 'accepted',
-            correlation: { turnId: plan.turnId, channel: tried.channel },
-          },
-          now(),
-        );
-      await record(scope);
-    }
+    if (
+      plan.bursts &&
+      scope &&
+      bubble !== undefined &&
+      tried.channel === 'whatsapp' &&
+      tried.ok &&
+      tried.deliveryId
+    )
+      await noteReport(
+        scope,
+        {
+          deliveryId: tried.deliveryId,
+          status: 'accepted',
+          correlation: { turnId: plan.turnId, channel: tried.channel },
+        },
+        now(),
+        bubble,
+      );
     return tried;
   };
   if (
     plan.sender === 'system.masked_relay' ||
     plan.sender === 'system.masked_handover' ||
     plan.bursts ||
+    plan.addressOf ||
     assertCurrent ||
     plan.inboundSequence !== undefined ||
     plan.fallback ||
@@ -1658,9 +1785,11 @@ async function guardedDelivery(
     return deliver(
       plan,
       providers,
-      (send, channel) =>
+      (send, channel, bubble) =>
         withBusiness(db, context, async (scope) =>
-          (await contactMayDeliver(scope, plan, now, channel, assertCurrent)) ? track(send, scope) : null,
+          (await contactMayDeliver(scope, plan, now, channel, assertCurrent))
+            ? track(send, scope, bubble)
+            : null,
         ),
       log,
     );
@@ -1712,10 +1841,13 @@ async function contactMayDeliver(
 ): Promise<boolean> {
   await assertCurrent?.(scope, { turnId: plan.turnId });
   if (plan.bursts && channel === 'whatsapp') {
+    // Locked first, and held over the hand-off until the bubble's id is stored on it (`track`): a
+    // provider's word on that bubble, which finds its bubble only by that id, waits for it.
     const [turn] = await scope.tx
       .select({ status: turns.status, channel: turns.channel })
       .from(turns)
-      .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, plan.turnId)));
+      .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, plan.turnId)))
+      .for('update');
     if (!turn || turn.status === 'failed' || turn.channel !== channel) return false;
   }
   const [work] = plan.jobId
@@ -1738,6 +1870,15 @@ async function contactMayDeliver(
   )
     return false;
   await lockContact(scope, plan.partyId, plan.jobId);
+  // An offer, or a reminder an offer allows, was decided for the address at one revision: a change
+  // since (`replaceIdentifier`, which waits on the lock held here until the provider has the words)
+  // stops it. An email in a text's place goes to another record, which its own decision read.
+  if (
+    plan.addressOf &&
+    (channel === 'email') === (plan.channel === 'email') &&
+    (await addressRevision(scope, plan.addressOf.identifierId)) !== plan.addressOf.revision
+  )
+    return false;
   if (plan.sender === 'contractor.message' && channel === 'sms') {
     const session = plan.jobId ? await maskedSessionForJob(scope, plan.jobId, now()) : null;
     if (
@@ -1870,11 +2011,18 @@ export async function lineTypeOf(providers: Providers, phone: string): Promise<L
 async function deliver(
   plan: Plan,
   providers: Providers,
-  authorized: (send: () => Promise<SendAttempt>, channel: MessageChannel) => Promise<SendAttempt | null>,
+  authorized: (
+    send: () => Promise<SendAttempt>,
+    channel: MessageChannel,
+    bubble?: number,
+  ) => Promise<SendAttempt | null>,
   log?: GateDeps['log'],
 ): Promise<Delivery> {
+  // The offer on the words was claimed for the first channel and address only: what goes in their
+  // place carries the words without it.
+  const instead = plan.offer?.without ?? plan.body;
   // Every SMS, sent first or as the fallback, is a mobile's: the line type is read before it goes.
-  const sms = async (from: string): Promise<SendAttempt | null> => {
+  const sms = async (from: string, body: string): Promise<SendAttempt | null> => {
     const reach = await takesSms(providers, plan.to);
     if (!reach.ok)
       return {
@@ -1888,7 +2036,7 @@ async function deliver(
     return authorized(
       () =>
         attempt('sms', () =>
-          providers.messaging.sendSms({ turnId: plan.turnId, from, to: plan.to, body: smsBody(plan.body) }),
+          providers.messaging.sendSms({ turnId: plan.turnId, from, to: plan.to, body: smsBody(body) }),
         ),
       'sms',
     );
@@ -1913,7 +2061,7 @@ async function deliver(
     );
   // The email in WhatsApp's place, after the attempts that could not carry the words.
   const byEmail = async (letter: EmailStandIn, before: SendAttempt[]): Promise<Delivery> => {
-    const tried = await mail(letter, letterOf(plan.body));
+    const tried = await mail(letter, letterOf(instead));
     return { attempts: tried ? [...before, tried] : before, sent: tried ? sentBy(tried) : null };
   };
 
@@ -1932,7 +2080,7 @@ async function deliver(
     return { attempts: [tried], sent: sentBy(tried) };
   }
   if (plan.channel === 'sms') {
-    const tried = await sms(plan.from.sms!);
+    const tried = await sms(plan.from.sms!, plan.body);
     if (tried && !tried.ok && tried.notMobile && plan.emailInstead)
       return byEmail(plan.emailInstead, [tried]);
     return {
@@ -1953,11 +2101,12 @@ async function deliver(
         }),
       ),
     'whatsapp',
+    0,
   );
   if (!whatsapp) return { attempts: [], sent: null };
   if (whatsapp.ok) {
     const attempts = [whatsapp];
-    for (const burst of later) {
+    for (const [index, burst] of later.entries()) {
       if (plan.typingFor && providers.messaging.showTyping)
         void providers.messaging
           .showTyping({ to: plan.to, messageId: plan.typingFor })
@@ -1976,6 +2125,7 @@ async function deliver(
             }),
           ),
         'whatsapp',
+        index + 1,
       );
       if (tried) attempts.push(tried);
       if (!tried?.ok) return { attempts, sent: sentBy(whatsapp), burstFailed: true };
@@ -1994,7 +2144,7 @@ async function deliver(
     return emailInstead
       ? { ...(await byEmail(emailInstead, [whatsapp])), whatsappFailure }
       : { attempts: [whatsapp], sent: null, whatsappFailure };
-  const fallback = await sms(plan.from.sms);
+  const fallback = await sms(plan.from.sms, instead);
   if (fallback && !fallback.ok && fallback.notMobile && emailInstead)
     return { ...(await byEmail(emailInstead, [whatsapp, fallback])), whatsappFailure };
   return {
@@ -2069,6 +2219,35 @@ function mergeReceipt(receipts: Receipt[], receipt: Receipt): Receipt[] {
   return receipts.map((r) => (r === prior ? { ...r, status } : r));
 }
 
+/**
+ * The offer to refuse reminders was claimed for the channel the turn was recorded on: every write that
+ * moves the turn to another channel, whoever makes it (the send itself or a signed receipt that beat
+ * it), takes the offer off the words and lines in the same statement, since what went there was the
+ * words without it (`Plan.offer`).
+ */
+const offerLeaves = (turn: typeof turns.$inferSelect, channel: string) =>
+  channel !== turn.channel ? (withoutReminderOffer(turn) ?? {}) : {};
+
+/**
+ * A reply's bubble receipts once its sending stopped short. The bubbles are handed over in order and
+ * each one taken has the provider's id stored on it (`track`), and a receipt is placed only by that id,
+ * so the first still pending is the one the last attempt was for: it stays on its way when that
+ * hand-off got no answer (what it carried is neither counted nor sent again), and every other pending
+ * bubble failed.
+ */
+function stoppedBubbles(receipts: Receipt[], attempts: SendAttempt[]): Receipt[] {
+  const last = attempts.at(-1);
+  let open = last?.unknown === true && last.channel === 'whatsapp';
+  return receipts.map((r) => {
+    if (!r.deliveryId.startsWith('pending:')) return r;
+    if (open) {
+      open = false;
+      return r;
+    }
+    return { ...r, status: 'failed' as const };
+  });
+}
+
 async function unknownSend(
   scope: BusinessScope,
   turn: typeof turns.$inferSelect,
@@ -2076,6 +2255,7 @@ async function unknownSend(
   reason: 'provider_outcome_unknown' | 'pending_aged',
   by: Actor,
   at: Date,
+  receipts: Receipt[] = receiptsOf(turn),
 ) {
   await scope.tx
     .update(turns)
@@ -2083,8 +2263,9 @@ async function unknownSend(
       status: 'unknown',
       sendPendingAt: null,
       channel,
+      ...offerLeaves(turn, channel),
       deliveryId: null,
-      deliveryReceipts: receiptsOf(turn),
+      deliveryReceipts: receipts,
     })
     .where(and(eq(turns.businessId, scope.businessId), eq(turns.id, turn.id)));
   await appendEvent(scope, {
@@ -2216,13 +2397,20 @@ async function settle(
   }
   if (!delivery.sent) {
     const channel = delivery.attempts.at(-1)?.channel ?? plan.channel;
+    const receipts = plan.bursts ? stoppedBubbles(receiptsOf(turn), delivery.attempts) : receiptsOf(turn);
     if (delivery.attempts.some((a) => a.unknown)) {
-      await unknownSend(scope, turn, channel, 'provider_outcome_unknown', plan.approver, now);
+      await unknownSend(scope, turn, channel, 'provider_outcome_unknown', plan.approver, now, receipts);
       return { outcome: 'unknown', turnId: plan.turnId, attempts: delivery.attempts };
     }
     await scope.tx
       .update(turns)
-      .set({ status: 'failed', sendPendingAt: null, channel, deliveryReceipts: receiptsOf(turn) })
+      .set({
+        status: 'failed',
+        sendPendingAt: null,
+        channel,
+        ...offerLeaves(turn, channel),
+        deliveryReceipts: receipts,
+      })
       .where(mine);
     await appendEvent(scope, {
       type: 'turn.send_failed',
@@ -2281,6 +2469,7 @@ async function settle(
     });
   const movedFrom = plan.channel === 'whatsapp' && channel !== 'whatsapp';
   const fellBack = movedFrom && channel === 'sms';
+  const offerWent = !!plan.offer && channel === plan.channel;
   const deliveryReceipts = mergeReceipt(receiptsOf(turn), { channel, deliveryId, status: 'accepted' });
   const incomplete =
     delivery.burstFailed ||
@@ -2297,10 +2486,9 @@ async function settle(
       channel,
       deliveryId,
       ...(channel === 'email' && plan.emailInstead ? { subject: plan.emailInstead.subject } : {}),
+      ...offerLeaves(turn, channel),
       deliveryReceipts: delivery.burstFailed
-        ? deliveryReceipts.map((r) =>
-            r.deliveryId.startsWith('pending:') ? { ...r, status: 'failed' as const } : r,
-          )
+        ? stoppedBubbles(deliveryReceipts, delivery.attempts)
         : deliveryReceipts,
     })
     .where(mine);
@@ -2327,6 +2515,7 @@ async function settle(
     fellBack,
     ...failure,
     attempts: delivery.attempts,
+    ...(offerWent ? { offer: REMINDER_OFFER_LINE } : {}),
   };
 }
 
@@ -2488,6 +2677,7 @@ interface RecordedSend {
   quoteVersionId?: string;
   postCallFollowup?: boolean;
   firstQuoteCheckIn?: boolean;
+  quoteReminder?: QuoteReminder;
   mediaReplyRequired?: boolean;
   datePicker?: boolean;
   unansweredSince?: string;
@@ -2519,6 +2709,7 @@ async function recordedSend(scope: BusinessScope, turnId: string): Promise<Recor
     quoteVersionId: payload?.quoteVersionId,
     postCallFollowup: (recorded?.payload as { postCallFollowup?: boolean } | undefined)?.postCallFollowup,
     firstQuoteCheckIn: (recorded?.payload as { firstQuoteCheckIn?: boolean } | undefined)?.firstQuoteCheckIn,
+    quoteReminder: (recorded?.payload as { quoteReminder?: QuoteReminder } | undefined)?.quoteReminder,
     mediaReplyRequired: (recorded?.payload as { mediaReplyRequired?: boolean } | undefined)
       ?.mediaReplyRequired,
     datePicker: (recorded?.payload as { datePicker?: boolean } | undefined)?.datePicker,
@@ -2528,10 +2719,68 @@ async function recordedSend(scope: BusinessScope, turnId: string): Promise<Recor
   };
 }
 
+/**
+ * A receipt for the part of a reply that carried the offer: its last WhatsApp bubble, or the one text
+ * or email, on the channel the offer was claimed for. A delivery goes on the record once and stays
+ * (`reminder.offer_delivered`): what arrived keeps counting, and keeps the offer from going again there,
+ * whatever befalls the rest of the reply. A failure is recorded the same way (`reminder.offer_failed`)
+ * when it comes after the rest of the reply moved to another channel, whose receipts the turn follows
+ * instead. False when the receipt is not the offer's.
+ */
+async function offerReported(
+  scope: BusinessScope,
+  turnId: string,
+  receipts: Receipt[],
+  channel: MessageChannel,
+  deliveryId: string,
+  status: 'delivered' | 'failed',
+): Promise<boolean> {
+  const [claim] = await scope.tx
+    .select({ payload: events.payload, partyId: events.partyId })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.type, 'reminder.offered'),
+        eq(events.subjectId, turnId),
+      ),
+    );
+  const offered = claim?.payload as EventPayload<'reminder.offered'> | undefined;
+  if (!offered || offered.channel !== channel) return false;
+  const bubbles = receipts.filter((r) => r.channel === channel && r.bubble !== undefined);
+  const last = bubbles.reduce<Receipt | undefined>(
+    (latest, r) => (latest === undefined || r.bubble! > latest.bubble! ? r : latest),
+    undefined,
+  );
+  if (last && last.deliveryId !== deliveryId) return false;
+  const type = status === 'delivered' ? 'reminder.offer_delivered' : 'reminder.offer_failed';
+  const idempotencyKey = `${type}:${turnId}:${deliveryId}`;
+  const [already] = await scope.tx
+    .select({ id: events.id })
+    .from(events)
+    .where(and(eq(events.businessId, scope.businessId), eq(events.idempotencyKey, idempotencyKey)));
+  if (already) return true;
+  await appendEvent(scope, {
+    type,
+    actor: systemGate,
+    subjectId: turnId,
+    payload: { identifierId: offered.identifierId, channel, revision: offered.revision, deliveryId },
+    idempotencyKey,
+    ...(claim!.partyId ? { partyId: claim!.partyId } : {}),
+    channel,
+  });
+  return true;
+}
+
+/**
+ * `bubble` is the WhatsApp bubble the gate itself just handed over under this id (`track`): the one
+ * place a bubble's provider id is stored, so every later word on that bubble finds it by that id.
+ */
 async function noteReport(
   scope: BusinessScope,
   report: DeliveryReport,
   now: Date,
+  bubble?: number,
 ): Promise<DeliveryOutcome | { plan: Plan; whatsappFailure: WhatsAppFailure; recorded: RecordedSend }> {
   const correlation = report.correlation;
   if (correlation && !isUuid(correlation.turnId)) return { outcome: 'unknown' };
@@ -2559,8 +2808,10 @@ async function noteReport(
     receipts.some((r) => r.bubble !== undefined) &&
     (correlation?.channel ?? prior?.channel ?? turn.channel) === 'whatsapp';
   if (!prior && correlation && multipart) {
-    const slot = receipts.find((r) => r.deliveryId.startsWith('pending:'));
-    if (!slot) return { outcome: 'unknown' };
+    // Never placed by the bubbles' order: a bubble whose hand-off got no answer holds no id, so a word
+    // on it would land on the next bubble.
+    const slot = receipts.find((r) => r.bubble === bubble && r.deliveryId.startsWith('pending:'));
+    if (bubble === undefined || !slot) return { outcome: 'unknown' };
     receipts = receipts.map((r) => (r === slot ? { ...r, deliveryId: report.deliveryId } : r));
     prior = receipts.find((r) => r.deliveryId === report.deliveryId);
   }
@@ -2589,6 +2840,7 @@ async function noteReport(
       channel,
       occurredAt: now,
     });
+    await offerReported(scope, turn.id, receipts, channel, report.deliveryId, 'delivered');
     await noticeReachedHandyman(scope, turn, systemGate, now);
     return { outcome: 'unchanged', turnId: turn.id };
   }
@@ -2605,6 +2857,15 @@ async function noteReport(
     return { outcome: 'unchanged', turnId: turn.id };
   if (!multipart && receipts.some((r) => r.channel === channel && r.deliveryId !== report.deliveryId))
     return { outcome: 'unknown' };
+  // The offer's own bubble answers after the rest of the reply moved on: its word still decides
+  // whether the offer counts or may go again there, and changes nothing else on the turn.
+  if (
+    prior &&
+    channel !== turn.channel &&
+    report.status !== 'accepted' &&
+    (await offerReported(scope, turn.id, receipts, channel, report.deliveryId, report.status))
+  )
+    return { outcome: 'unchanged', turnId: turn.id };
   if (
     channel !== turn.channel &&
     !(
@@ -2659,10 +2920,13 @@ async function noteReport(
             ? turn.sendPendingAt
             : null,
         channel,
+        ...offerLeaves(turn, channel),
         deliveryId: multipart && prior?.bubble !== 0 ? turn.deliveryId : report.deliveryId,
         deliveryReceipts,
       })
       .where(mine);
+    if (report.status === 'delivered')
+      await offerReported(scope, turn.id, deliveryReceipts, channel, report.deliveryId, 'delivered');
     if (
       report.status === 'delivered' &&
       (!multipart || deliveryReceipts.every((r) => r.status === 'delivered'))
@@ -2735,6 +2999,7 @@ async function noteReport(
       sendPendingAt: plan ? now : null,
       channel: plan ? plan.channel : channel,
       ...(plan?.channel === 'email' ? { subject: plan.subject } : {}),
+      ...offerLeaves(turn, plan ? plan.channel : channel),
       deliveryId: plan ? null : report.deliveryId,
       deliveryReceipts,
     })
@@ -2897,12 +3162,14 @@ async function fallbackPlan(
 ): Promise<Plan | null> {
   const { sender } = recorded;
   const entry = senderEntry(sender ?? '');
-  if (
-    !entry ||
-    (!entry.smsWhenWhatsAppFails && !isLandlordNotice(turn.body) && !fallsBackToSms(whatsappFailure))
-  )
+  // The offer on the words was claimed for WhatsApp at this number: a text or an email goes without it.
+  const words = withoutReminderOffer(turn)?.body ?? turn.body;
+  if (!entry || (!entry.smsWhenWhatsAppFails && !isLandlordNotice(words) && !fallsBackToSms(whatsappFailure)))
     return null;
-  if (!turn.partyIdentifierId || !turn.approver || !turn.body.trim()) return null;
+  // A quote reminder goes only by the channel it was asked for: never by text or email after WhatsApp
+  // refused it (HAO-2015).
+  if (recorded.quoteReminder) return null;
+  if (!turn.partyIdentifierId || !turn.approver || !words.trim()) return null;
   const [to] = await scope.tx
     .select({ partyId: partyIdentifiers.partyId, value: partyIdentifiers.value })
     .from(partyIdentifiers)
@@ -2922,14 +3189,14 @@ async function fallbackPlan(
     (!!masked ||
       (await approvedSms(
         scope,
-        turn.body,
+        words,
         sender as SenderKey,
         turn.conversationId ?? undefined,
         recorded.quoteVersionId,
       ))) &&
     (!!masked || systemSms(sender as SenderKey) || (await hasInboundSms(scope, turn.partyIdentifierId))) &&
     (!!entry.smsWhenWhatsAppFails ||
-      isLandlordNotice(turn.body) ||
+      isLandlordNotice(words) ||
       (await notOnWhatsApp(scope, turn.partyIdentifierId, turn.id)));
   const letter =
     whatsappFailure === 'not_on_whatsapp'
@@ -2955,7 +3222,7 @@ async function fallbackPlan(
       ? {
           channel: 'sms' as const,
           to: to.value,
-          body: turn.body,
+          body: words,
           subject: null,
           from: { sms: masked ?? sms!.address },
           emailThread: null,
@@ -2963,7 +3230,7 @@ async function fallbackPlan(
       : {
           channel: 'email' as const,
           to: letter!.to,
-          body: letterOf(turn.body),
+          body: letterOf(words),
           subject: letter!.subject,
           from: { email: letter!.from },
           emailThread: letter!.thread,

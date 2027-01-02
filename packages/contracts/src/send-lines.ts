@@ -51,10 +51,20 @@ export const STOP_RESUME_QUESTION =
 export const UNSURE_STOP_QUESTION = 'Just to check, did you mean to stop all messages from us?';
 
 /**
- * The kind a send's fixed line carries when it offers the refusal of quote reminders (PECR reg 22's
- * soft opt-in, HAO-1956): the record that the offer went. No reply carries it yet, so the only
- * customers counted as offered are those whose web form showed the unticked box (HAO-1997), and only
- * the day-3 reminder goes to them: the second quote follow-up carries no refusal line (HAO-2180) and stays unsent.
+ * The refusal of quote reminders offered when we take a customer's number (PECR reg 22's soft opt-in,
+ * HAO-1956): the gate puts it on the desk's first reply to each address (HAO-2015). The captain
+ * approved these exact words on 1 Jan 2027. Its last two words are the reply the intake records as the
+ * refusal (`isBareReminderRefusal`), so the two change together.
+ */
+export const REMINDER_OPT_OUT_LINE =
+  "We may send you a reminder about your quote. If you'd rather we didn't, just reply NO REMINDERS.";
+
+/**
+ * The kind a send's fixed line carries when it offers the refusal of quote reminders: the record that
+ * the offer went, and to which channel and address. The second quote follow-up and the day-3 reminder
+ * go only where a send carrying it was delivered, or the day-3 reminder where a web form showed the
+ * unticked box (`REMINDER_OPT_OUT_LABEL`, HAO-1997). The second follow-up's own words carry no
+ * refusal, so only a delivered line releases it (HAO-2180).
  */
 export const REMINDER_OPT_OUT_LINE_KIND = 'reminder_opt_out';
 

@@ -37,7 +37,7 @@ import {
   officeRangUnanswered,
   setTestSetting,
 } from '@handy-os/comms/testing';
-import { APPROVED_TEMPLATES, systemActor } from '@handy-os/contracts';
+import { APPROVED_TEMPLATES, REMINDER_OPT_OUT_LINE, systemActor } from '@handy-os/contracts';
 import { appendEvent, schema, withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -136,8 +136,12 @@ const model = () =>
 const work = () =>
   workDeskQueue(t.db, business, { providers, now, desk: { client: model() }, ...PRODUCTION_DESK_FLAGS });
 const deps = () => ({ publicBaseUrl: 'https://api.handy.example.invalid', providers, now });
+// The offer to refuse quote reminders under the first reply to each number (rulebook A14) is
+// reminder-offer.test.ts's to prove; what the customer heard here leaves it out.
 const sentTo = (phone: string) =>
-  providers.messaging.sent.filter((m) => m.to === phone || m.to === `whatsapp:${phone}`);
+  providers.messaging.sent.filter(
+    (m) => (m.to === phone || m.to === `whatsapp:${phone}`) && m.body !== REMINDER_OPT_OUT_LINE,
+  );
 
 async function writes(phone: string, body: string) {
   const arrived = await receiveMessage(

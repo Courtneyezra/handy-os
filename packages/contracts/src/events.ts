@@ -1307,6 +1307,53 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({ noReminders: z.boolean(), offeredTo: z.array(id) }),
   },
+  /**
+   * The refusal of quote reminders offered on this outbound turn, to the address it names (HAO-2015).
+   * Its idempotency key is the offer's once-only key for that channel, address revision and attempt,
+   * so the gate can never offer twice where one offer still stands. `revision` is the address record's
+   * revision it was claimed at: the seq of its last `party.identifier_changed`, or 0.
+   */
+  'reminder.offered': {
+    subject: 'turns',
+    version: 1,
+    payload: z.strictObject({
+      identifierId: id,
+      channel: z.enum(['whatsapp', 'sms', 'email']),
+      revision: z.number().int().nonnegative(),
+      attempt: z.number().int().nonnegative(),
+    }),
+  },
+  /**
+   * The offer on this turn was reported delivered to the address and revision it was claimed for: its
+   * own WhatsApp bubble, or the one text or email carrying it (`deliveryId`). The record a quote
+   * reminder is allowed by. It is never taken back: a later failure of another bubble, or the rest of
+   * the reply going by text or email, leaves what already arrived.
+   */
+  'reminder.offer_delivered': {
+    subject: 'turns',
+    version: 1,
+    payload: z.strictObject({
+      identifierId: id,
+      channel: z.enum(['whatsapp', 'sms', 'email']),
+      revision: z.number().int().nonnegative(),
+      deliveryId: z.string().min(1),
+    }),
+  },
+  /**
+   * The offer's own part on this turn, its last WhatsApp bubble, was reported failed after the rest of
+   * the reply had moved to another channel, where the turn's own receipts no longer follow it. Only
+   * now may the offer go again at that address.
+   */
+  'reminder.offer_failed': {
+    subject: 'turns',
+    version: 1,
+    payload: z.strictObject({
+      identifierId: id,
+      channel: z.enum(['whatsapp', 'sms', 'email']),
+      revision: z.number().int().nonnegative(),
+      deliveryId: z.string().min(1),
+    }),
+  },
   'document.recorded': {
     subject: 'documents',
     version: 1,
@@ -1396,6 +1443,11 @@ export const EVENT_REGISTRY = {
       postCallFollowup: z.boolean().optional(),
       /** The first quote check-in, which a refusal of quote reminders does not bar (@handy-os/comms). */
       firstQuoteCheckIn: z.boolean().optional(),
+      /**
+       * A quote reminder about this quote version, which goes by no other channel after a later
+       * failure (@handy-os/comms, HAO-2015).
+       */
+      quoteReminder: z.strictObject({ quoteVersionId: id }).optional(),
       mediaReplyRequired: z.boolean().optional(),
       /**
        * A handyman's job-thread reply sent as the answer to this complaint (its first turn). Only such a reply, once

@@ -17,6 +17,7 @@ import { createFakeProviders } from '@handy-os/comms/testing';
 import {
   API_ROUTES,
   BUSINESS_HEADER,
+  REMINDER_OPT_OUT_LINE,
   systemActor,
   type ApiRouteKey,
   type DeskSpamTag,
@@ -149,7 +150,12 @@ const spamOf = async (partyId: string) =>
 const tags = async () => (await api('deskSpamTags')).body as unknown as { tags: DeskSpamTag[] };
 const tagOf = async (address: string) => (await tags()).tags.find((tag) => tag.address === address);
 const briefLines = async () => ((await api('deskBrief')).body as unknown as { lines: string[] }).lines;
-const sentTo = (phone: string) => providers.messaging.sent.filter((message) => message.to === phone);
+// The offer to refuse quote reminders under the first reply to each number (rulebook A14) is
+// reminder-offer.test.ts's to prove; what the customer heard here leaves it out.
+const sentTo = (phone: string) =>
+  providers.messaging.sent.filter(
+    (message) => message.to === phone && message.body !== REMINDER_OPT_OUT_LINE,
+  );
 
 /** The desk as production runs it: the case router reads, then the lead agent answers. */
 async function productionDeskReads() {

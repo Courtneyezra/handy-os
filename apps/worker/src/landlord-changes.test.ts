@@ -10,7 +10,7 @@ import { FakeModelClient, routerReading } from '@handy-os/agents/testing';
 import type { DescribeCall } from '@handy-os/agents';
 import { receiveMessage } from '@handy-os/comms';
 import { createFakeProviders, type FakeProviders } from '@handy-os/comms/testing';
-import { systemActor } from '@handy-os/contracts';
+import { REMINDER_OPT_OUT_LINE, systemActor } from '@handy-os/contracts';
 import { schema, withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -113,8 +113,12 @@ const worker = (client: FakeModelClient): DeskWorkerDeps => ({
   publicBaseUrl: 'https://handy.invalid',
 });
 
+// The offer to refuse quote reminders under the first reply to each number (rulebook A14) is
+// reminder-offer.test.ts's to prove; what the customer heard here leaves it out.
 const sentTo = (phone: string) =>
-  providers.messaging.sent.filter((message) => message.to.endsWith(phone)).map((message) => message.body);
+  providers.messaging.sent
+    .filter((message) => message.to.endsWith(phone) && message.body !== REMINDER_OPT_OUT_LINE)
+    .map((message) => message.body);
 
 async function writesIn(
   phone: string,

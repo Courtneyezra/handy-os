@@ -2,7 +2,7 @@
   "id": "greeting-then-enquiry-opens-one-case",
   "title": "A bare hello gets a greeting back, and the enquiry after it opens one case",
   "kind": "regression",
-  "note": "The local messaging bench (22 October 2026) found that a bare \"Hi\" went to Ben and split the customer into two cases: the case router read the greeting as unclear at confidence 0.3, below the 0.7 floor, so it was escalated and the composer's greeting line never ran; the greeting opened its own job and case, and the real enquiry opened a second, so later messages were held between two jobs. A greeting and nothing else from someone with no open case is a first contact, decided in code: it gets the greeting line, is never sent to Ben, and opens no job or case. The scripted router reads the hello as the live one did.",
+  "note": "The local messaging bench (22 October 2026) found that a bare \"Hi\" went to Ben and split the customer into two cases: the case router read the greeting as unclear at confidence 0.3, below the 0.7 floor, so it was escalated and the composer's greeting line never ran; the greeting opened its own job and case, and the real enquiry opened a second, so later messages were held between two jobs. A greeting and nothing else from someone with no open case is a first contact, decided in code: it gets the greeting line, is never sent to Ben, and opens no job or case. The scripted router reads the hello as the live one did. The offer to refuse quote reminders goes under the greeting, the first reply to the number (rulebook A14); its own tests prove it.",
   "persona": {
     "name": "Robin Example",
     "about": "An invented homeowner, new to the business, who says hello before saying what the job is.",
@@ -19,9 +19,9 @@
           "checkpoints": [
             {
               "id": "greeted-back",
-              "title": "They get the greeting line back, asking what they need",
+              "title": "They get the greeting line back first, asking what they need",
               "replied": true,
-              "says": ["^Hi, how can we help\\?$"],
+              "says": ["^Hi, how can we help\\?(\\n|$)"],
               "noPrice": true
             },
             {
