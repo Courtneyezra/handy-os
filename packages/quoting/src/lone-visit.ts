@@ -12,6 +12,7 @@ import { schema, writeSetting, type BusinessScope } from '@handy-os/db';
 import { isCommercialPricing, type FlexDays, type LoneVisit } from './flex-options';
 import { workPayOfVersion, type giftPayOf } from './pay';
 import type { QuoteLineView, QuoteVersionView } from './quotes';
+import { SERVICE_OPTION_CATEGORY, type PricedServiceOption } from './service-options';
 
 export const LONE_VISIT_SETTING_KEYS = {
   charge: 'routing.lone_visit_charge',
@@ -125,6 +126,7 @@ export async function letUsPickCost(
   version: QuoteVersionView,
   kept: readonly QuoteLineView[],
   gift: Parameters<typeof giftPayOf>[0] = null,
+  options: readonly PricedServiceOption[] = [],
 ): Promise<LetUsPickCost | undefined> {
   const settings = await readLoneVisitSettings(scope);
   if (!settings.charge) return undefined;
@@ -140,7 +142,23 @@ export async function letUsPickCost(
       ),
     );
   if (lead) return undefined;
-  const work = workPayOfVersion({ ...version, lines: [...kept] }, gift);
+  // The options chosen become lines of the version when it is paid, so the work they add is costed with it.
+  const base = kept[0];
+  const chosen = base
+    ? options
+        .filter((option) => !kept.some((line) => line.lineKey === option.lineKey))
+        .map((option) => ({
+          ...base,
+          lineKey: option.lineKey,
+          category: SERVICE_OPTION_CATEGORY,
+          minutes: option.minutes,
+          labourPence: option.pricePence,
+          materials: [],
+          status: 'accepted' as const,
+        }))
+    : [];
+  const workLines = [...kept, ...chosen];
+  const work = workPayOfVersion({ ...version, lines: workLines }, gift);
   const paid = work ? work.labourPence + work.giftPence : 0;
-  return { topUpPence: Math.max(0, settings.floorPence - paid), workLines: kept };
+  return { topUpPence: Math.max(0, settings.floorPence - paid), workLines };
 }

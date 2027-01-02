@@ -252,7 +252,7 @@ export async function steppedCharge(
   const exact = { lines: [...lines], stepPence: 0 };
   const dropPence = priceStepDropPence(sumPence(lines.map((line) => line.grossPence)));
   if (dropPence === 0) return exact;
-  const saved = choice.flexible ? choice.commitment?.lines : undefined;
+  const saved = choice.flexible && choice.commitment?.terms?.letUsPick ? choice.commitment.lines : undefined;
   const sameAsSaved = (candidate: readonly PricedLine[]) =>
     saved?.length === candidate.length &&
     saved.every(
