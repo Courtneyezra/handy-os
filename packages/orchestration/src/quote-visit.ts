@@ -19,7 +19,7 @@ import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { packedOrder, packerSettings, type PackedContext } from './allocation';
 import { firstToPrice, type BestFit } from './day';
 import { eligibleHandymen, MAX_ROUTED_HANDYMEN, placesFor } from './places';
-import { firstSecondVisit, teamPlansFor, twoVisitPlansFor } from './team-days';
+import { leadSlotFor, secondVisitFor, teamPlansFor, twoVisitPlansFor, windowFor } from './team-days';
 import { suggestSlots } from './suggest-slots';
 import type { TravelTimeProvider } from './travel';
 import type { VroomSolver } from './vroom';
@@ -157,6 +157,7 @@ export async function suggestTeamTierDays(
   if (!teams.length && !visits.length) return null;
   type Day = Awaited<ReturnType<typeof suggestTierDays>>[number] & { handyman?: string };
   const out = new Map<string, Day>();
+  const window = visits.length ? await windowFor(scope, input.jobId, now) : null;
   // Team days first: two visits fill only the days no team day takes.
   for (const [twoVisits, plans] of [
     [false, teams],
@@ -173,7 +174,14 @@ export async function suggestTeamTierDays(
         if (out.has(`${day.date}/${day.slot ?? ''}`) || day.jobsThatDay !== 0) continue;
         const leadSlot = (day.slot as 'am' | 'pm' | 'full_day' | undefined) ?? 'full_day';
         const fits = twoVisits
-          ? !!(await firstSecondVisit(scope, plan, day.date, now))
+          ? !!(await secondVisitFor(
+              scope,
+              input.jobId,
+              plan,
+              { day: day.date, slot: leadSlotFor(leadSlot, plan.leadDiaryMinutes) },
+              now,
+              window!,
+            ))
           : await partnerFits(
               scope,
               {

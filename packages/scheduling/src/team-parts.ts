@@ -1,5 +1,5 @@
 /**
- * A team day's or a second visit's part in the partner's diary (HAO-876). The lead holds the job's one booking; the
+ * A team day's or a second visit's part in the partner's diary (HAO-876). The lead holds the job's one booking, which anchors the part; the
  * partner's part is the row in `job_parts`, which the resolver counts in the partner's diary only while
  * that booking stands (`heldTeamParts` in ./resolver). So a released, lapsed or cancelled booking frees
  * the partner with nothing else written, and a new hold of the job moves the one row.
@@ -57,15 +57,21 @@ export async function partnerFits(
   return daysFor(capacities, slot, input.minutes)?.length === 1;
 }
 
-/** The most days after the lead's first day that a second visit may fall. */
+/** The most days either side of the lead's first day that a second visit may fall. */
 export const SECOND_VISIT_WINDOW_DAYS = 7;
 
+export interface PartnerHalf {
+  day: string;
+  slot: SlotType;
+  /** The minutes already booked in the partner's diary that day: a fuller day packs better. */
+  bookedMinutes: number;
+}
+
 /**
- * The partner's first free half (or whole day, for more than a half's work) from `from` through
- * `through`: the day and the part of it, with `leadSlot` being what `placeTeamPart` takes for that part.
- * Null when no day in the window can take `minutes`.
+ * Every day from `from` through `through` and part of it (a half, or a whole day for more than a half's
+ * work) where the partner's diary can take `minutes` now, one resolver read a day.
  */
-export async function firstPartnerVisit(
+export async function partnerHalves(
   scope: BusinessScope,
   input: {
     partnerPartyId: string;
@@ -75,12 +81,25 @@ export async function firstPartnerVisit(
     ignoreBookingId?: string;
   },
   now: Date,
-): Promise<{ day: string; slot: SlotType } | null> {
+): Promise<PartnerHalf[]> {
   const slots: SlotType[] = input.minutes > SLOT_CAPACITY_MIN.am ? ['full_day'] : ['am', 'pm'];
-  for (let day = input.from; day <= input.through; day = addDays(day, 1))
+  const out: PartnerHalf[] = [];
+  for (let day = input.from; day <= input.through; day = addDays(day, 1)) {
+    const capacities = await capacityOverDays(
+      scope,
+      {
+        contractorPartyId: input.partnerPartyId,
+        from: day,
+        ...(input.ignoreBookingId ? { ignoreBookingId: input.ignoreBookingId } : {}),
+        days: Math.max(1, Math.ceil(input.minutes / SLOT_CAPACITY_MIN.full_day)) + MULTI_DAY_SLACK_DAYS,
+      },
+      now,
+    );
     for (const slot of slots)
-      if (await partnerFits(scope, { ...input, day, leadSlot: slot }, now)) return { day, slot };
-  return null;
+      if (daysFor(capacities, slot, input.minutes)?.length === 1)
+        out.push({ day, slot, bookedMinutes: capacities[0]?.bookedMinutes ?? 0 });
+  }
+  return out;
 }
 
 /**
@@ -122,7 +141,7 @@ export interface TeamPart {
   partnerPartyId: string;
   /** The lead's first day: the part stands only while the lead's booking starts on it. */
   day: string;
-  /** The day the partner works: `day` for a team day, a later one for two visits. Defaults to `day`. */
+  /** The day the partner works when it is not `day` (two visits); left out for a team day. */
   partnerDay?: string;
   /** For a team day the lead's part of the day; for two visits the part of `partnerDay` the partner takes. */
   leadSlot: SlotType;
@@ -138,10 +157,16 @@ export interface TeamPart {
  */
 export async function placeTeamPart(scope: BusinessScope, input: TeamPart, now: Date): Promise<string> {
   await lockDiary(scope, input.partnerPartyId);
-  const partnerDay = input.partnerDay ?? input.day;
+  const partnerDay = input.partnerDay ?? null;
   const slot = partnerSlot(input.leadSlot, input.minutes);
-  if (!(await partnerFits(scope, { ...input, day: partnerDay, ignoreBookingId: input.bookingId }, now)))
-    throw new SlotUnavailableError(partnerDay, slot);
+  if (
+    !(await partnerFits(
+      scope,
+      { ...input, day: partnerDay ?? input.day, ignoreBookingId: input.bookingId },
+      now,
+    ))
+  )
+    throw new SlotUnavailableError(partnerDay ?? input.day, slot);
   const [standing] = await scope.tx
     .select()
     .from(jobParts)
@@ -186,7 +211,7 @@ export async function placeTeamPart(scope: BusinessScope, input: TeamPart, now: 
     payload: {
       leadPartyId: input.leadPartyId,
       partnerPartyId: input.partnerPartyId,
-      day: partnerDay,
+      day: partnerDay ?? input.day,
       slot,
       minutes: input.minutes,
       lines: input.lineIds.length,

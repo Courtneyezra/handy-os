@@ -2124,7 +2124,6 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       leadPartyId: parties.contractor,
       partnerPartyId: parties.vatContractor,
       day: '2026-10-07',
-      partnerDay: '2026-10-07',
       slot: 'am',
       minutes: 60,
       lineIds: [randomUUID()],

@@ -136,16 +136,17 @@ import { handBackBarEnds, packedOrder, packerSettings, pricedForOf } from './all
 import { packedPlaceOrder, packerFits, resolverAccepts, toldWindowOf } from './day';
 import { eligibleHandymen, placeAccepts, placesFor, type PicksHandyman } from './places';
 import {
-  firstSecondVisit,
   leadSlotFor,
+  secondVisitFor,
   teamDiaryDates,
   teamPlansFor,
   twoVisitDiaryDates,
   twoVisitPlansFor,
+  windowFor,
   type TeamSplitPlan,
 } from './team-days';
 import { clearProgress } from './job-progress';
-import { readHandBackMinutes, readTeamDays, readTwoVisits } from './settings';
+import { readHandBackMinutes, readTeamDays } from './settings';
 import { supplierPartsFor } from './supplier-orders';
 import {
   BOOKING_AGENT_ACTOR,
@@ -487,8 +488,8 @@ export async function picksDiary(
 }
 
 /**
- * The dates two handymen can share a job no single one can do: a team day's, then, where no team day
- * takes the same part of the day, two visits'. Empty while both are off (`allocation.team_days`,
+ * The dates two handymen can share a job no single one can do: a team day's, then, where no team day is
+ * open anywhere in the customer's window, two visits'. Empty while both are off (`allocation.team_days`,
  * `allocation.two_visits`).
  */
 export async function sharedDiaryDates(
@@ -790,6 +791,8 @@ export async function holdClaimDay(
   snapshot?: Awaited<ReturnType<typeof packerSettings>>,
   /** The customer's own booking of the day she bought: where team days are on, two handymen may share it. */
   team = false,
+  /** Pick a Day and a tenant's days only, never Let us pick: where two visits are on, the fallback to a team day. */
+  twoVisits = false,
 ) {
   const { jobId, day, slot, minutes } = claim;
   if (day < ukDay(now)) return null;
@@ -852,7 +855,7 @@ export async function holdClaimDay(
   // Team days, switched off or never set, never reach this: the locks below are then the single handyman's own.
   const shared = team && only === undefined;
   const teams = shared ? await teamPlansFor(scope, jobId, now) : null;
-  const visits = shared ? await twoVisitPlansFor(scope, jobId, now) : null;
+  const visits = shared && twoVisits ? await twoVisitPlansFor(scope, jobId, now) : null;
   if (teams || visits) {
     // A team day or two visits are weighed before any lock so every diary this may write, a lead's and a
     // partner's too, is locked once in the one sorted order and two bookings cannot wait on each other.
@@ -952,7 +955,17 @@ async function holdTeamDay(
       !(await leadDayEmpty(scope, { leadPartyId: plan.leadPartyId, day, ignoreBookingId: ownBookingId }, now))
     )
       continue;
-    const visit = twoVisits ? await firstSecondVisit(scope, plan, day, now, ownBookingId) : null;
+    const visit = twoVisits
+      ? await secondVisitFor(
+          scope,
+          jobId,
+          plan,
+          { day, slot },
+          now,
+          await windowFor(scope, jobId, now),
+          ownBookingId,
+        )
+      : null;
     if (twoVisits && !visit) continue;
     try {
       // A savepoint: a partner who cannot take their part leaves the lead's hold unwritten too.
@@ -972,6 +985,8 @@ async function holdTeamDay(
           },
           now,
         );
+        // Two visits are a lead's single day; a hold that ran over more would leave the drying wait unmet.
+        if (twoVisits && held.days.length !== 1) throw new SlotUnavailableError(day, slot);
         await placeTeamPart(
           inner,
           {
@@ -1043,23 +1058,20 @@ async function holdFlexiblePlace(
   snapshot?: Awaited<ReturnType<typeof packerSettings>>,
 ): Promise<{ day: string; slot: DiarySlot } | null> {
   // Switched off or never set, a flexible booking is the single handyman's own path and nothing else.
-  if ((await readTeamDays(scope)) === 'off' && (await readTwoVisits(scope)) === 'off')
+  if ((await readTeamDays(scope)) === 'off')
     return holdSingleFlexiblePlace(scope, terms, by, until, now, paid, snapshot);
   // Every diary this may write, a team's too, is locked once here in the one sorted order, before any is read,
   // so the single and the team attempts below take no lock that a later one waits on.
   const diaries = new Set((await eligibleHandymen(scope, terms.jobId, now)).map((h) => h.partyId));
-  for (const plan of [
-    ...((await teamPlansFor(scope, terms.jobId, now)) ?? []),
-    ...((await twoVisitPlansFor(scope, terms.jobId, now)) ?? []),
-  ])
+  for (const plan of (await teamPlansFor(scope, terms.jobId, now)) ?? [])
     diaries.add(plan.leadPartyId).add(plan.partnerPartyId);
   for (const partyId of [...diaries].sort()) await lockDiary(scope, partyId);
   const single = await holdSingleFlexiblePlace(scope, terms, by, until, now, paid, snapshot);
   if (single) return single;
-  // No single handyman has a place: a team day or two visits, soonest first, on the days she left open.
+  // No single handyman has a place: a team day, soonest first, on the days she left open.
   const excluded = new Set(terms.excludedDays ?? []);
   const from = addDays(ukDay(now), paid ? FLEXIBLE_DAY_NOTICE_HOURS / 24 : FLEXIBLE_HELD_FROM_DAYS);
-  for (const { day, slots } of await sharedDiaryDates(scope, terms.jobId, terms.minutes, now)) {
+  for (const { day, slots } of await teamDiaryDates(scope, terms.jobId, terms.minutes, now)) {
     if (day < from || day > terms.flexThrough || excluded.has(day)) continue;
     for (const slot of slots) {
       const place = {
@@ -1156,7 +1168,18 @@ async function holdPaidDay(
   // A flexible place too near to tell her of is no place at all.
   if (
     (!flexThrough || inTimeToTell(claim, now)) &&
-    (await holdClaimDay(scope, claim, by, paidHoldEnds(claim), now, true, undefined, packer, true))
+    (await holdClaimDay(
+      scope,
+      claim,
+      by,
+      paidHoldEnds(claim),
+      now,
+      true,
+      undefined,
+      packer,
+      true,
+      !flexThrough,
+    ))
   )
     return recordClaimHold(scope, claim, by, now);
   if (flexThrough) {
@@ -1365,6 +1388,7 @@ export async function startInstantBooking(
       false,
       undefined,
       input.packer,
+      true,
       true,
     ))
   )

@@ -1,5 +1,5 @@
 {
-  "id": "df4cf6bf-ca55-4e3a-b55a-73531f65e7f8",
+  "id": "471da2f3-cb06-4722-8254-97d914013985",
   "prevId": "08d2503c-aefb-4c8b-848a-c1fe942c049d",
   "version": "7",
   "dialect": "postgresql",
@@ -10928,7 +10928,7 @@
           "name": "partner_day",
           "type": "date",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
         "slot": {
           "name": "slot",
@@ -10973,7 +10973,7 @@
               "nulls": "last"
             },
             {
-              "expression": "partner_day",
+              "expression": "day",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -11095,7 +11095,7 @@
         },
         "job_parts_day_check": {
           "name": "job_parts_day_check",
-          "value": "\"job_parts\".\"partner_day\" >= \"job_parts\".\"day\" and \"job_parts\".\"partner_day\" <= \"job_parts\".\"day\" + 7"
+          "value": "\"job_parts\".\"partner_day\" is null or (\"job_parts\".\"partner_day\" <> \"job_parts\".\"day\" and abs(\"job_parts\".\"partner_day\" - \"job_parts\".\"day\") <= 7)"
         }
       },
       "isRLSEnabled": false

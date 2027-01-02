@@ -14,26 +14,28 @@
  * offered only on a day the lead has no other job, so its route band is the empty day's whatever the
  * partner's day holds. Nothing here changes that band or any price.
  *
- * Two visits (`twoVisitPlansFor`, `allocation.two_visits`) are the fallback where no team day fits: the same
- * lead and partner, the partner on their own later day (`firstSecondVisit`).
+ * Two visits (`twoVisitPlansFor`, `allocation.two_visits`) are the fallback where no team day is open in the
+ * customer's window: the same lead and partner, the partner on a day of their own (`secondVisitFor`).
  *
  * Not built yet, and why it stays off: the partner's pay, their own visit notice, hand-back and repost
  * per part. Until they are, the lead's agreed pay covers the whole job.
  */
-import { customerWindow, teamSplits, type TeamSplit } from '@handy-os/domain';
-import { dryingDaysOf } from '@handy-os/contracts';
+import { customerWindow, teamSplits, type CustomerWindow, type TeamSplit } from '@handy-os/domain';
+import { dryingHoursOf } from '@handy-os/contracts';
 import { type BusinessScope } from '@handy-os/db';
 import { onSiteMinutes } from '@handy-os/quoting';
 import { type DiarySlot } from '@handy-os/contracts';
 import {
   addDays,
+  bookedStart,
   diaryMinutes,
-  firstPartnerVisit,
   jobNeeds,
+  keptToTenantDays,
   leadDayEmpty,
   loadJobBooking,
   partnerFits,
   PARTNER_MINUTES_MAX,
+  partnerHalves,
   quoteDiary,
   SECOND_VISIT_WINDOW_DAYS,
   SLOT_CAPACITY_MIN,
@@ -52,10 +54,10 @@ export interface TeamSplitPlan extends TeamSplit {
   partnerDiaryMinutes: number;
   /** The lead's diary minutes for the lines that are not the partner's. */
   leadDiaryMinutes: number;
-  /** The whole days the lead's lines must dry before anything is built on them, 0 for none. */
-  leadDryingDays: number;
+  /** The hours the lead's lines must dry, from the visit's finish, before anything is built on them; 0 for none. */
+  leadDryingHours: number;
   /** The same for the partner's lines. */
-  partnerDryingDays: number;
+  partnerDryingHours: number;
 }
 
 /**
@@ -102,8 +104,8 @@ async function sharedPlansFor(
       ...split,
       partnerDiaryMinutes,
       leadDiaryMinutes: Math.max(leadDiaryMinutes, 1),
-      leadDryingDays: dryingDaysOf(rest.flatMap((line) => line.subcategories)),
-      partnerDryingDays: dryingDaysOf(own.flatMap((line) => line.subcategories)),
+      leadDryingHours: dryingHoursOf(rest.flatMap((line) => line.subcategories)),
+      partnerDryingHours: dryingHoursOf(own.flatMap((line) => line.subcategories)),
     });
   }
   return plans.length ? plans : null;
@@ -190,12 +192,29 @@ export async function teamDiaryDates(
 }
 
 /**
- * A plan for two visits: the lead's lines on one day, then the partner's first free half within a week
- * of it, after the days the lead's work must dry. Null while `allocation.two_visits` is off.
- *
- * The lead's part is one day at most, so "the lead's run" is that day and the week counts from it. A split
- * whose partner's lines need drying but the lead's do not is left out: the partner would have to go first,
- * and the lead holds the job's booking and its first day.
+ * Whether a team day is open to the customer anywhere in her window. Two visits are the fallback for a
+ * window with none, so one team day anywhere in it, on any part of the day, rules them out.
+ */
+async function teamDayInWindow(
+  scope: BusinessScope,
+  jobId: string,
+  now: Date,
+  window: CustomerWindow,
+): Promise<boolean> {
+  // Minutes only map a date's part of the day; any date at all is the answer here.
+  const dates = await teamDiaryDates(scope, jobId, 0, now);
+  return dates.some((date) => window.whole || date.day <= window.through);
+}
+
+/** The customer's window for a job, read once for a run of dates. */
+export async function windowFor(scope: BusinessScope, jobId: string, now: Date): Promise<CustomerWindow> {
+  return customerWindow((await jobNeeds(scope, jobId)).customerTimeframe, ukDay(now));
+}
+
+/**
+ * The ways to book a job as two visits (`allocation.two_visits`): the same lead and partner split as a
+ * team day, when no single handyman can do it and no team day is open anywhere in the customer's window.
+ * The lead's part is one day at most. Null while the switch is off.
  */
 export async function twoVisitPlansFor(
   scope: BusinessScope,
@@ -204,41 +223,81 @@ export async function twoVisitPlansFor(
 ): Promise<TeamSplitPlan[] | null> {
   if ((await readTwoVisits(scope)) === 'off') return null;
   const plans = (await sharedPlansFor(scope, jobId, now))?.filter(
-    (plan) =>
-      plan.leadDiaryMinutes <= SLOT_CAPACITY_MIN.full_day &&
-      !(plan.partnerDryingDays > 0 && plan.leadDryingDays === 0),
+    (plan) => plan.leadDiaryMinutes <= SLOT_CAPACITY_MIN.full_day,
   );
-  return plans?.length ? plans : null;
+  if (!plans?.length) return null;
+  if (await teamDayInWindow(scope, jobId, now, await windowFor(scope, jobId, now))) return null;
+  return plans;
 }
 
+const HOUR = 3_600_000;
+const MINUTE = 60_000;
+
 /**
- * The partner's visit for a lead on `leadDay`: the first free half from the day after the lead's work has
- * dried (at least the next day) through a week after it. Null when the partner has none in that time.
+ * The partner's visit for a lead starting on `lead.day` in `lead.slot`: among the halves the partner's
+ * diary can take within a week either side of the lead's day, on a different day inside the customer's
+ * window and the days a tenant gave, the one that packs best, which is the fullest day already (then the
+ * nearest to the lead's, then the earlier). Work that must dry sets the order: the lead's lines first
+ * when they need drying, else the partner's first when theirs do, and the later visit starts no sooner
+ * than the drying hours after the earlier one's scheduled finish. With nothing to dry, either may go first.
  */
-export function firstSecondVisit(
+export async function secondVisitFor(
   scope: BusinessScope,
+  jobId: string,
   plan: TeamSplitPlan,
-  leadDay: string,
+  lead: { day: string; slot: DiarySlot },
   now: Date,
+  window: CustomerWindow,
   ignoreBookingId?: string,
-) {
-  return firstPartnerVisit(
+): Promise<{ day: string; slot: DiarySlot } | null> {
+  const today = ukDay(now);
+  const leadStart = bookedStart(lead.day, lead.slot).getTime();
+  const leadFinish = leadStart + plan.leadDiaryMinutes * MINUTE;
+  const partnerFirst = plan.partnerDryingHours > 0 && plan.leadDryingHours === 0;
+  const halves = await partnerHalves(
     scope,
     {
       partnerPartyId: plan.partnerPartyId,
-      from: addDays(leadDay, Math.max(plan.leadDryingDays, 1)),
-      through: addDays(leadDay, SECOND_VISIT_WINDOW_DAYS),
+      from: [addDays(lead.day, -SECOND_VISIT_WINDOW_DAYS), addDays(today, 1)].sort().at(-1)!,
+      through: addDays(lead.day, SECOND_VISIT_WINDOW_DAYS),
       minutes: plan.partnerDiaryMinutes,
       ...(ignoreBookingId ? { ignoreBookingId } : {}),
     },
     now,
   );
+  const fits = halves
+    .filter(
+      (half) => half.day !== lead.day && half.day > today && (window.whole || half.day <= window.through),
+    )
+    .filter((half) => {
+      const start = bookedStart(half.day, half.slot).getTime();
+      const finish = start + plan.partnerDiaryMinutes * MINUTE;
+      return partnerFirst
+        ? leadStart >= finish + plan.partnerDryingHours * HOUR
+        : start < leadStart
+          ? plan.leadDryingHours === 0
+          : start >= leadFinish + plan.leadDryingHours * HOUR;
+    });
+  const gap = (day: string) => Math.abs(Date.parse(day) - Date.parse(lead.day));
+  fits.sort(
+    (a, b) => b.bookedMinutes - a.bookedMinutes || gap(a.day) - gap(b.day) || a.day.localeCompare(b.day),
+  );
+  for (const half of fits) {
+    const slot = half.slot as DiarySlot;
+    const kept = await keptToTenantDays(scope, jobId, {
+      dates: [{ day: half.day, slots: [slot] }],
+      nextWorkingDay: null,
+    });
+    if (kept.dates.length) return { day: half.day, slot };
+  }
+  return null;
 }
 
 /**
- * The days a customer may book as two visits, when no team day takes the same day and part of it: each
- * plan's lead's open days for the lead's lines, on which the lead has no other work and the partner has a
- * visit in the week after. The same test `holdTwoVisits` makes under the diary locks.
+ * The days a customer may book as two visits (Pick a Day, and the days a tenant gave): each plan's
+ * lead's open days for the lead's lines, on which the lead has no other work, in the part of the day the
+ * hold will give the lead, and the partner has a visit the rules of `secondVisitFor` allow. The same test
+ * `holdTeamDay` makes under the diary locks.
  */
 export async function twoVisitDiaryDates(
   scope: BusinessScope,
@@ -249,9 +308,7 @@ export async function twoVisitDiaryDates(
 ): Promise<Array<{ day: string; slots: DiarySlot[] }>> {
   const plans = await twoVisitPlansFor(scope, jobId, now);
   if (!plans) return [];
-  const taken = new Map(
-    (await teamDiaryDates(scope, jobId, minutes, now, evenings)).map((d) => [d.day, d.slots]),
-  );
+  const window = await windowFor(scope, jobId, now);
   const own = await loadJobBooking(scope, jobId);
   const ignored = own?.status === 'held' ? own.id : undefined;
   const out = new Map<string, { day: string; slots: DiarySlot[] }>();
@@ -265,13 +322,17 @@ export async function twoVisitDiaryDates(
       evenings,
     );
     for (const { day, slots } of dates) {
+      if (!window.whole && day > window.through) continue;
       if (!(await leadDayEmpty(scope, { leadPartyId: plan.leadPartyId, day, ignoreBookingId: ignored }, now)))
         continue;
-      if (!(await firstSecondVisit(scope, plan, day, now, ignored))) continue;
       for (const open of slots as DiarySlot[]) {
         if (open === 'evening') continue;
+        // The page sells a whole day for more than a half's work; the lead's own part may be a half of it.
         const slot: DiarySlot = minutes > SLOT_CAPACITY_MIN.am ? 'full_day' : open;
-        if (taken.get(day)?.includes(slot) || out.get(day)?.slots.includes(slot)) continue;
+        const leadSlot = leadSlotFor(slot, plan.leadDiaryMinutes);
+        if (out.get(day)?.slots.includes(slot) || !(slots as DiarySlot[]).includes(leadSlot)) continue;
+        if (!(await secondVisitFor(scope, jobId, plan, { day, slot: leadSlot }, now, window, ignored)))
+          continue;
         out.set(day, { day, slots: [...(out.get(day)?.slots ?? []), slot] });
       }
     }

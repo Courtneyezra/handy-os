@@ -1781,7 +1781,7 @@ export const handymanAbilities = pgTable(
  * the resolver counts in the partner's diary while that booking stands (`heldTeamParts` in
  * @handy-os/scheduling); it is never confirmed or released itself. A new booking of the job, team or
  * not, leaves it behind uncounted. At most one per job: holding the job again moves it. A team day's part
- * falls on the lead's first day (`day`); two visits put it on a later day of the partner's own (`partner_day`).
+ * falls on the lead's first day (`day`); two visits put it on another day of the partner's own (`partner_day`).
  */
 export const jobParts = pgTable(
   'job_parts',
@@ -1793,10 +1793,16 @@ export const jobParts = pgTable(
     bookingId: uuid('booking_id').notNull(),
     leadPartyId: uuid('lead_party_id').notNull(),
     partnerPartyId: uuid('partner_party_id').notNull(),
-    /** The lead's first day: the part stands only while the lead's booking still starts on it. */
+    /**
+     * The lead's first day, the booking's anchor: the part stands only while the lead's booking still
+     * starts on it. A team day's part is also worked on this day.
+     */
     day: date('day').notNull(),
-    /** The day the partner works: `day` for a team day, a later one for two visits. */
-    partnerDay: date('partner_day').notNull(),
+    /**
+     * The day the partner works when it is not `day` (two visits, within a week either side); null for a
+     * team day, so a writer that does not know the column still writes a valid row.
+     */
+    partnerDay: date('partner_day'),
     /** The part of `partnerDay` the partner's work takes. */
     slot: text('slot', { enum: DIARY_SLOTS }).notNull(),
     /** The partner's minutes on the day, as the diary counts them. */
@@ -1812,11 +1818,14 @@ export const jobParts = pgTable(
     within('job_parts_booking_fk', [t.businessId, t.bookingId], [bookings.businessId, bookings.id]),
     within('job_parts_lead_fk', [t.businessId, t.leadPartyId], [parties.businessId, parties.id]),
     within('job_parts_partner_fk', [t.businessId, t.partnerPartyId], [parties.businessId, parties.id]),
-    index('job_parts_partner_idx').on(t.businessId, t.partnerPartyId, t.partnerDay),
+    index('job_parts_partner_idx').on(t.businessId, t.partnerPartyId, t.day),
     oneOf('job_parts_slot_check', t.slot, DIARY_SLOTS),
     check('job_parts_team_check', sql`${t.leadPartyId} <> ${t.partnerPartyId}`),
     check('job_parts_minutes_check', sql`${t.minutes} > 0 and jsonb_array_length(${t.lineIds}) > 0`),
-    check('job_parts_day_check', sql`${t.partnerDay} >= ${t.day} and ${t.partnerDay} <= ${t.day} + 7`),
+    check(
+      'job_parts_day_check',
+      sql`${t.partnerDay} is null or (${t.partnerDay} <> ${t.day} and abs(${t.partnerDay} - ${t.day}) <= 7)`,
+    ),
   ],
 );
 

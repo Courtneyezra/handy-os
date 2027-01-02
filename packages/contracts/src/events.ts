@@ -3086,9 +3086,10 @@ export const EVENT_REGISTRY = {
     payload: z.strictObject({ jobId: id, quoteVersionId: id, outcome: z.enum(QUOTE_RING_OUTCOMES) }),
   },
   /**
-   * A team day's second part was placed in a partner's diary (`job_parts`): the lead holds the job's
-   * booking, the partner takes the lines the lead has no yes for, on the lead's day. Placing the same
-   * part again (a new hold of the job) moves the one row and records one more event.
+   * A team day's or a second visit's part was placed in a partner's diary (`job_parts`): the lead holds
+   * the job's booking, the partner takes the lines the lead has no yes for. `day` is the day the partner
+   * works: the lead's for a team day, their own for two visits. Placing the same part again (a new hold
+   * of the job) moves the one row and records one more event.
    */
   'job.part_placed': {
     subject: 'job_parts',

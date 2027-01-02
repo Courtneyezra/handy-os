@@ -273,7 +273,8 @@ export {
   type NeededLine,
 } from './job-needs';
 export {
-  firstPartnerVisit,
+  partnerHalves,
+  type PartnerHalf,
   leadDayEmpty,
   PARTNER_MINUTES_MAX,
   SECOND_VISIT_WINDOW_DAYS,
