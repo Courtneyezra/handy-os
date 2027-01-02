@@ -27,6 +27,7 @@ import {
   isNoteItem,
   isUuid,
   partyActor,
+  REFUND_PARTIAL,
   refundAssignee,
 } from '@handy-os/contracts';
 import {
@@ -49,6 +50,7 @@ import {
   lockedRefundCard,
   pastRefundAttemptKeys,
   prepareRefundAttempt,
+  refundAttemptKey,
   refundedOnJob,
   refundOut,
   refundOutstandingOnJob,
@@ -713,9 +715,6 @@ async function decideUnsentQuote(
   return { id: key, outcome: 'resolved' };
 }
 
-/** A refund made only in part: what went back is posted, and the rest is a new attempt. */
-const REFUND_PARTIAL = 'refund_partial';
-
 /** The job's payments at this provider: each it recorded, and each checkout held unallocated on it. */
 async function paymentsOfJob(scope: BusinessScope, jobId: string, provider: string) {
   const recorded = await scope.tx
@@ -965,9 +964,14 @@ export async function refundThroughProvider(
   // Only a guarantee refund asks for what is left when it is tried; a fixed amount asked again after
   // a part went back would give that part back twice, so it stays held.
   if (guarantee && refund?.status !== 'succeeded')
-    refund = (await settlePartialRefund(db, principal, payments!, request, now, by)) ?? refund;
+    refund =
+      (await settlePartialRefund(db, principal, payments!, request, now, by, { lookFrom: paymentsNow })) ??
+      refund;
   if (refund?.madePence) {
     const made = refund.madePence;
+    // What went back is posted and the card moves to a new key for the rest in one transaction: the
+    // database lets the key move only past a refund settled as made in part, and the next press reads
+    // that key as posted (`refundOnce`'s `pastKeys`).
     await withBusiness(db, principal, async (scope) => {
       await refundCustomer(scope, {
         jobId,
@@ -976,7 +980,7 @@ export async function refundThroughProvider(
         at: refund!.succeededAt ?? now,
         idempotencyKey: step.attempt,
       });
-      await noteRefundFailed(scope, {
+      const moved = await noteRefundFailed(scope, {
         key: open.key,
         id: open.id,
         attempt: step.attempt,
@@ -985,6 +989,10 @@ export async function refundThroughProvider(
         by,
         at: now,
       });
+      // Asked again under the same key, the rest would read back as this part, asked again without end;
+      // nothing is posted then.
+      if (!moved || (await refundAttemptKey(scope, open.id)) === step.attempt)
+        throw new DeskActionError(404, 'not_found');
     });
     // The rest is a new attempt, held no longer than this call: it is never settled in part within
     // it, so this goes one deep.
@@ -998,7 +1006,9 @@ export async function refundThroughProvider(
   }
   // A refund the provider did not make stays out under its attempt's key, with Ben, refused or not: a
   // part the provider can still make under the key may sit beside a refused one it shows, so this
-  // release never asks again under a new key (HAO-2170's call; a safe new key waits for HAO-2191).
+  // release never asks again under a new key (HAO-2170's call; a safe new key waits for HAO-2191). The
+  // rest of a guarantee refund settled as made in part, above, is the one new key: every part of it is
+  // final by then.
   if (refund?.status !== 'succeeded') {
     // The card says the provider refused it only when the refusal is of the whole refund: refused before
     // any of it was sent, or on the one payment it could draw on. One refused part of a refund split

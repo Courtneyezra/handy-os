@@ -51,6 +51,7 @@ import {
   quoteLinkSendKeys,
   EARLIER_REFUND_HANDLED,
   EARLIER_REFUND_OUTSTANDING,
+  REFUND_PARTIAL,
   REFUND_PENDING,
 } from '@handy-os/contracts';
 import { ensureConversation, sendStatusesByKey } from '@handy-os/comms';
@@ -746,14 +747,19 @@ async function refundFailures(scope: BusinessScope, exceptionId: string) {
 
 /**
  * The provider's idempotency key for the next refund tried on this card. It moves on only when a
- * refund failure other than a pending one is recorded, which this release never records
- * (`noteRefundFailed`); a release from before it did, after each refund the provider refused.
+ * refund failure other than a pending one is recorded, which this release records only for a refund
+ * settled as made in part (`noteRefundFailed`, `REFUND_PARTIAL`); a release from before it did, after
+ * each refund the provider refused.
  */
 export async function refundAttemptKey(scope: BusinessScope, exceptionId: string): Promise<string> {
   return `refund:${exceptionId}:${(await refundFailures(scope, exceptionId)).failed}`;
 }
 
-/** Every key a refund on this card was asked under before its current one, oldest first: keys only a release from before this one moved past. */
+/**
+ * Every key a refund on this card was asked under before its current one, oldest first: keys a release
+ * from before this one moved past, and keys this release moved past once their refund settled as made
+ * in part.
+ */
 export async function pastRefundAttemptKeys(scope: BusinessScope, exceptionId: string): Promise<string[]> {
   const { failed } = await refundFailures(scope, exceptionId);
   return Array.from({ length: failed }, (_, tried) => `refund:${exceptionId}:${tried}`);
@@ -833,6 +839,7 @@ export async function refundRefused(
   if (
     !reason ||
     reason === REFUND_PENDING ||
+    reason === REFUND_PARTIAL ||
     reason === EARLIER_REFUND_OUTSTANDING ||
     reason === EARLIER_REFUND_HANDLED
   )
@@ -963,11 +970,13 @@ export async function prepareRefundAttempt(
  * carrying the reason, so Ben sees why. Missing is a no-op, answered as null. With `id` and
  * `attempt`, the provider's answer to that attempt on that card: recorded under the job's lock, and
  * only while it is still the card's current attempt, so a late copy of an answer already recorded, or
- * one about an attempt another has followed, never wipes the newer refund's record. It never moves the
- * card to a new attempt key: a refused part the provider shows may sit beside one it can still make
- * under this key. A refund the caller cannot show was refused whole is recorded as `REFUND_PENDING`;
- * one it can keeps its refusal as the reason, a change of the card's context that no key counts. Either
- * way the attempt stays out under its key, with Ben.
+ * one about an attempt another has followed, never wipes the newer refund's record. A refusal never
+ * moves the card to a new attempt key: a refused part the provider shows may sit beside one it can still
+ * make under this key. A refund the caller cannot show was refused whole is recorded as
+ * `REFUND_PENDING`; one it can keeps its refusal as the reason, a change of the card's context that no
+ * key counts. Either way the attempt stays out under its key, with Ben. A refund settled as made in part
+ * (`REFUND_PARTIAL`), whose part the caller posts in the same transaction, is a counted failure: the card
+ * moves to a new key for the rest, which the database allows only past a refund settled so.
  */
 export async function noteRefundFailed(
   scope: BusinessScope,
@@ -1008,10 +1017,10 @@ export async function noteRefundFailed(
     .set({ context })
     .where(and(eq(exceptions.businessId, scope.businessId), eq(exceptions.id, open.id)));
   // `refundFailures` counts every refund failure but a pending one, in this release and the one before
-  // it, and each counted moves the card to a new attempt key. Another reason is written as a change of
-  // the card's context alone, so no press here moves the key (HAO-2170's call; a safe move waits for
+  // it, and each counted moves the card to a new attempt key. A refusal is written as a change of the
+  // card's context alone, so no refusal here moves the key (HAO-2170's call; a safe move waits for
   // HAO-2191).
-  if (input.reason === REFUND_PENDING) {
+  if (input.reason === REFUND_PENDING || input.reason === REFUND_PARTIAL) {
     const tries = await refundFailures(scope, open.id);
     await appendEvent(scope, {
       type: 'exception.refund_failed',

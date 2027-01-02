@@ -762,8 +762,10 @@ describe('a refund of one held payment, which Ben signs', () => {
   // £15 split is paused after its refused part, a release from before this one, still serving, reads
   // that part as the whole refund and writes its refusal, as it does, which would move the card to a new
   // key. The database refuses the write, so that press fails, the card keeps its key and its refund
-  // out, and nothing is asked under a new key while the £10 part can still be made.
-  it('refuses that release’s refusal while a split refund is paused, so nothing is asked under a new key', async () => {
+  // out, and nothing is asked under a new key while the £10 part can still be made. The one move the
+  // fence lets through, past a refund settled as made in part (HAO-1848's integration with the rest of
+  // a guarantee refund), is refused too while the refund under the key is not settled so.
+  it('refuses a move to a new key while a split refund is paused, by that release’s refusal or a part made', async () => {
     const { jobId, first, second } = await paidTwice();
     await askedFor(jobId, 1500);
     const cardId = await idOf('refund:asked');
@@ -783,6 +785,13 @@ describe('a refund of one held payment, which Ben signs', () => {
       (error: unknown) => error,
     );
     expect(String(refused) + String((refused as { cause?: unknown } | null)?.cause)).toMatch(
+      /would move it to a new refund attempt key/,
+    );
+    const partial = await olderReleaseNotesRefusal(cardId, 'refund_partial').then(
+      () => null,
+      (error: unknown) => error,
+    );
+    expect(String(partial) + String((partial as { cause?: unknown } | null)?.cause)).toMatch(
       /would move it to a new refund attempt key/,
     );
     expect(await inside((scope) => refundAttemptKey(scope, cardId))).toBe(request!.idempotencyKey);

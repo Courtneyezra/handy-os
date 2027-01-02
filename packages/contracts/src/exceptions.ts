@@ -307,6 +307,14 @@ export const EARLIER_REFUND_HANDLED = 'earlier_refund_handled_another_way';
  */
 export const REFUND_PENDING = 'refund_pending';
 
+/**
+ * A card's `refundFailed` when the provider made its refund only in part and will make no more of it:
+ * that refund settled as made in part, what went back is posted, and the card moves to a new attempt key
+ * for the rest. The one refund failure besides `REFUND_PENDING` that this release writes as a counted
+ * failure, and the database lets it move the key only past a refund settled so (migration 0209).
+ */
+export const REFUND_PARTIAL = 'refund_partial';
+
 /** Why a paid payout is reversed (PRD 25: nothing reverses without a human). A closed word. */
 export const PAYOUT_REVERSAL_REASONS = [
   'paid_in_error',

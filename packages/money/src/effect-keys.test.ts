@@ -13,7 +13,7 @@ import {
   type SeededBusinesses,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import { cardRefundOnce, chargeOnce, refundOnce } from './effects';
+import { cardRefundOnce, chargeOnce, refundOnce, settlePartialRefund } from './effects';
 import {
   createFakePaymentProvider,
   type CardChargeRequest,
@@ -318,5 +318,35 @@ describe('a card refund under its effect key', () => {
     expect(provider.createCalls()).toEqual([
       { kind: 'refund', effectKey: 'card-refund:night-visit-refund:x' },
     ]);
+  });
+});
+
+// Intent: HAO-1848, the rest of a Handy Guarantee refund made only in part is asked under a new key once
+// the part is posted, so the part must be read whole: a first send reads every paid payment of the job as
+// it stands (`refundOnce`'s `lookFrom`), and a part on one its request does not name, missed, would be
+// asked for again with the rest.
+describe('a refund made only in part', () => {
+  it('is read back on every payment of the job as it stands, not only those its request names', async () => {
+    const provider = createFakePaymentProvider({ now: () => at });
+    provider.refundInPart(1_500);
+    const request = { ...refundRequest('refund:exception-p:0'), paymentReferences: ['fake_pay_1'] };
+    expect(await refundOnce(t.db, seeded.first, provider, request, at)).toMatchObject({ status: 'pending' });
+    const read: (string[] | undefined)[] = [];
+    const find = provider.findRefund!.bind(provider);
+    provider.findRefund = async (asked) => {
+      read.push(asked.paymentReferences);
+      return find(asked);
+    };
+
+    const later = new Date(at.getTime() + EFFECT_STALE_MS);
+    const settled = await settlePartialRefund(t.db, seeded.first, provider, request, later, undefined, {
+      lookFrom: async () => ['fake_pay_1', 'fake_pay_2'],
+    });
+    expect(read).toEqual([['fake_pay_1', 'fake_pay_2']]);
+    expect(settled).toMatchObject({ status: 'failed', amountPence: 4_500, madePence: 1_500 });
+    expect(await state(`refund:${request.idempotencyKey}`)).toMatchObject({
+      state: 'failed',
+      submissions: 1,
+    });
   });
 });

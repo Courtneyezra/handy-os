@@ -27,7 +27,8 @@ DEFERRABLE INITIALLY DEFERRED FOR EACH ROW
 WHEN (OLD.state = 'intent' AND NEW.state = 'submitting' AND NEW.effect_key LIKE 'refund:refund:%')
 EXECUTE FUNCTION handy_refuse_paused_refund_claim();
 --> statement-breakpoint
--- A card's attempt key moves on with each counted refund failure, which only an older build wrote. Under
+-- A card's attempt key moves on with each counted refund failure: an older build wrote one after a
+-- refusal, and this release writes one only past a refund settled as made in part (the fence below). Under
 -- a key moved past one already asked, a part under the earlier key may have been made, so a send under it
 -- could give back more than was approved: this release reads the earlier keys at the provider first
 -- (`refundOnce`'s `pastKeys`) and says so for its claim's transaction (`handy.refund_earlier_keys_read`).
@@ -130,17 +131,34 @@ END;
 $$;
 --> statement-breakpoint
 -- The refund attempt key fence. A card's refund attempt key counts its exception.refund_failed events whose
--- reason is not refund_pending (`refundAttemptKey`, packages/desk). This release never writes one. A
--- release from before it writes one after a refusal, and its next press then asks under a new key while a
--- part under the old one may still be made: the database refuses that write, so an older build's refusal
--- fails its press and moves no key. Its hold while an earlier refund on the job is out goes through, as it
--- wrote it: nothing was asked under the key it leaves, and that build answers its press as a hold. Events
--- written before the fence keep counting. The migrations are forward-only and the fence stays after a
--- rollback.
+-- reason is not refund_pending (`refundAttemptKey`, packages/desk). A release from before this one writes
+-- one after a refusal, and its next press then asks under a new key while a part under the old one may
+-- still be made: the database refuses that write, so an older build's refusal fails its press and moves no
+-- key. Its hold while an earlier refund on the job is out goes through, as it wrote it: nothing was asked
+-- under the key it leaves, and that build answers its press as a hold. So does refund_partial while the
+-- refund under the card's current key is settled as made in part (`settlePartialRefund`, packages/money),
+-- whichever build writes it: every part of that refund is final and the part that went back is posted in
+-- the same transaction, so the rest is asked under a new key. Events written before the fence keep
+-- counting. The migrations are forward-only and the fence stays after a rollback.
 CREATE OR REPLACE FUNCTION handy_refuse_refund_key_advance() RETURNS trigger
 LANGUAGE plpgsql
 AS $$
 BEGIN
+  IF NEW.payload ->> 'reason' = 'refund_partial' AND EXISTS (
+    SELECT 1 FROM effect_intents
+    WHERE business_id = NEW.business_id
+      AND state = 'failed'
+      AND local_receipt LIKE 'partial:%'
+      AND effect_key = 'refund:refund:' || NEW.subject_id || ':' || (
+        SELECT count(*) FROM events
+        WHERE business_id = NEW.business_id
+          AND subject_id = NEW.subject_id
+          AND type = 'exception.refund_failed'
+          AND payload ->> 'reason' <> 'refund_pending'
+      )
+  ) THEN
+    RETURN NEW;
+  END IF;
   IF NEW.payload ->> 'reason' NOT IN ('refund_pending', 'earlier_refund_outstanding') THEN
     RAISE EXCEPTION 'a refund failure on exception % would move it to a new refund attempt key: this release keeps a refund the provider did not make under the key it was asked under', NEW.subject_id
       USING ERRCODE = 'check_violation';

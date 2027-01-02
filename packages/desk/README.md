@@ -186,11 +186,13 @@ release or the provider's word on it to settle (`apps/api/src/held-payment.test.
 a release from before the refund claim still runs"). A first send, and a lookup of a pending one,
 read every paid payment of the job as it holds them at that read. Whether it spent a held payment is read from the
 provider, not from these (`askRefundDraws` in
-`@handy-os/orchestration`, proved by `apps/api/src/held-payment.test.ts`). No refund failure noted in
+`@handy-os/orchestration`, proved by `apps/api/src/held-payment.test.ts`). No refusal noted in
 this release moves the card to a new attempt: a refund not shown to be refused whole is noted as
 `REFUND_PENDING`, and a whole refusal, or another reason (`EARLIER_REFUND_OUTSTANDING`), as a change of
 the card's context, never as a failure `refundFailures` counts (`src/refund-attempts.test.ts`, "keeps the
-card on its attempt key"). A release from before this one moved it after a refusal; the database now
+card on its attempt key"). The one counted failure is `REFUND_PARTIAL`: a guarantee refund settled as
+made in part, whose part is posted in the same transaction, moves to a new key for the rest, and the
+database allows that move only past a refund settled so. A release from before this one moved it after a refusal; the database now
 refuses that write (migration `0209_refund_key_fence`, `docs/deploy.md`), and nothing is sent under a key
 it moved to before the fence while a key before it (`pastRefundAttemptKeys`) holds a part made or not yet
 settled; and the database refuses a send under a key moved past one with an effect row unless its

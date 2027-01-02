@@ -13,6 +13,7 @@ import {
   BEN_REFUND_LIMIT_PENCE,
   EARLIER_REFUND_HANDLED,
   EARLIER_REFUND_OUTSTANDING,
+  REFUND_PARTIAL,
   HANDYMAN_NOTICE_REFUSAL,
   REFUND_PENDING,
   isNoteItem,
@@ -1233,15 +1234,17 @@ function RefundFailed({
         ? `The payment provider refused this refund of ${poundsLabel(pendingPence)}. Refund it another way, then close this card.`
         : pendingPence !== undefined
           ? `A refund of ${poundsLabel(pendingPence)} may already have gone back. Try it again for that amount.`
-          : reason === EARLIER_REFUND_HANDLED
-            ? 'The last try waited: an earlier refund on this job was refunded another way and is not in the books, so what is left to give back is not known here.'
-            : reason === EARLIER_REFUND_OUTSTANDING
-              ? `The last try waited for an earlier refund on this job that the payment provider had not settled. ${
-                  guarantee
-                    ? 'Trying again gives back only what is left.'
-                    : 'Trying again asks for the amount in full, and is refused if less than that is left to give back.'
-                }`
-              : `The last refund did not go through (${wordsOf(reason).toLowerCase()}). Nothing was refunded.`}
+          : reason === REFUND_PARTIAL
+            ? 'Part of the last refund went back and is in the books. The rest did not go: trying again gives back only what is left.'
+            : reason === EARLIER_REFUND_HANDLED
+              ? 'The last try waited: an earlier refund on this job was refunded another way and is not in the books, so what is left to give back is not known here.'
+              : reason === EARLIER_REFUND_OUTSTANDING
+                ? `The last try waited for an earlier refund on this job that the payment provider had not settled. ${
+                    guarantee
+                      ? 'Trying again gives back only what is left.'
+                      : 'Trying again asks for the amount in full, and is refused if less than that is left to give back.'
+                  }`
+                : `The last refund did not go through (${wordsOf(reason).toLowerCase()}). Nothing was refunded.`}
     </p>
   );
 }

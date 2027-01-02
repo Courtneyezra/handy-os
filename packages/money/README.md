@@ -292,9 +292,13 @@ keeps its own idempotency key; the effect key is the durable record that the cal
   transaction that finds it unwanted, and asked for after that commits. The plan's clock drives every
   such refund still unsettled: it sends one nobody sent, and only looks at one held.
 - A Handy Guarantee refund the provider made only in part, with every part final, is read back with what
-  it made once it has been held five minutes (`settlePartialRefund`): the part is posted, and the rest is
-  asked for once as a new refund. Any other refund made in part stays held, since asking again for its
-  amount would give the part back twice.
+  it made once it has been held five minutes (`settlePartialRefund`), read on every paid payment of the
+  job: the part is posted, and the rest is asked for once as a new refund. That is the one press that
+  moves a card to a new key, in the transaction that posts the part, and the database lets it only past a
+  refund settled so (migration `0209_refund_key_fence`). A later key reads that one as posted, not as a
+  part that could still be made (`refundOnce`'s `pastKeys`). Any other refund made in part stays held,
+  since asking again for its amount would give the part back twice (`apps/api/src/job-cancel.test.ts`,
+  "sends the rest once when the provider gave back only part of the cancel’s refund").
 - A hosted payment moves no money when it is put up, so a later caller asks for it again under the
   provider's same idempotency key, which hands back the same payable; one answering with another is
   refused. It is keyed as a payable before it is put up (`payableOnce`): a quote's checkout session

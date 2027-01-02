@@ -177,6 +177,10 @@ const refundReply = (refund: ProviderRefund): EffectReply =>
 /** The receipt of a refund settled as made only in part: what went back, in pence. */
 const PARTIAL = 'partial:';
 
+/** A refund settled as made only in part (`settlePartialRefund`): each of its parts is final. */
+const settledInPart = (intent: EffectIntent) =>
+  intent.state === 'failed' && !!intent.localReceipt?.startsWith(PARTIAL);
+
 const rebuiltRefund = (intent: EffectIntent): ProviderRefund => {
   const made = intent.localReceipt?.startsWith(PARTIAL)
     ? Number(intent.localReceipt.slice(PARTIAL.length))
@@ -224,8 +228,11 @@ export const refundEffectKey = (request: Pick<RefundRequest, 'idempotencyKey'>) 
  * `pastKeys` are the keys the same refund was asked under before this one: a key nobody here has
  * claimed is sent under only once none of them holds a part made or not yet settled on any of those
  * payments (`refundDrewOn`). One that does, or a read that fails, sends nothing and answers null.
- * Given with `lookFrom`, its claim says so, and only such a claim may send under a key moved past one
- * already asked (migration 0209): a release from before that read names no `pastKeys`.
+ * A past key whose refund settled as made in part (`settlePartialRefund`) is not read: every part of it
+ * is final and what went back is posted, and the key moved past it only with that posting, so this
+ * refund is for the rest. Given with `lookFrom`, its claim says so, and only such a claim may send under
+ * a key moved past one already asked (migration 0209): a release from before that read names no
+ * `pastKeys`.
  */
 export async function refundOnce(
   db: Database,
@@ -263,6 +270,15 @@ export async function refundOnce(
   };
   // Whether no earlier key holds a part made or not yet settled on any payment of the job, read now.
   const pastUntouched = async (): Promise<boolean> => {
+    const unposted = await withBusiness(db, business, async (scope) => {
+      const keys: string[] = [];
+      for (const idempotencyKey of pastKeys ?? []) {
+        const row = await readEffect(scope, refundEffectKey({ idempotencyKey }));
+        if (!(row && settledInPart(row))) keys.push(idempotencyKey);
+      }
+      return keys;
+    });
+    if (!unposted.length) return true;
     if (!payments.refundDrewOn || !request.businessId) return false;
     try {
       for (const paymentReference of (await looked()).paymentReferences ?? []) {
@@ -270,7 +286,7 @@ export async function refundOnce(
           businessId: request.businessId,
           jobId: request.jobId,
           paymentReference,
-          idempotencyKeys: pastKeys ?? [],
+          idempotencyKeys: unposted,
         });
         if (!drew || drew.length) return false;
       }
@@ -338,7 +354,9 @@ export async function refundOnce(
  * settled as failed with what went back kept in its receipt, so the caller books that part and asks for
  * the rest under a new key. Only once the effect has been held `EFFECT_STALE_MS`: until then the create
  * that was asked may still be sending a part, which a lookup would miss. A refund settled so already
- * answers as it was. Null while nothing of the kind is known.
+ * answers as it was. Null while nothing of the kind is known, or while it cannot be read. `lookFrom` is
+ * `refundOnce`'s: the refund is read on every payment of the job as it stands, since a part of it may
+ * sit on one its request does not name, and a part missed there would be asked for twice.
  */
 export async function settlePartialRefund(
   db: Database,
@@ -347,17 +365,22 @@ export async function settlePartialRefund(
   request: RefundRequest,
   at: Date,
   by?: Actor,
+  { lookFrom }: { lookFrom?: () => Promise<string[]> } = {},
 ): Promise<ProviderRefund | null> {
   const effectKey = refundEffectKey(request);
   const held = await withBusiness(db, business, (scope) => readEffect(scope, effectKey));
-  if (held?.state === 'failed' && held.localReceipt?.startsWith(PARTIAL)) return rebuiltRefund(held);
+  if (held && settledInPart(held)) return rebuiltRefund(held);
   if (
     held?.state !== 'submitted_unknown' ||
     at.getTime() - held.updatedAt.getTime() < EFFECT_STALE_MS ||
     !payments.findRefund
   )
     return null;
-  const found = await payments.findRefund(request);
+  const found = await (
+    lookFrom
+      ? lookFrom().then((paymentReferences) => payments.findRefund!({ ...request, paymentReferences }))
+      : payments.findRefund(request)
+  ).catch(() => null);
   if (!found?.madePence || found.reference === '' || found.amountPence !== request.amountPence) return null;
   const settled = await withBusiness(db, business, (scope) =>
     settleEffect(

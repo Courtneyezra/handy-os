@@ -1360,6 +1360,29 @@ describe('the exceptions queue', () => {
     expect(card).not.toHaveTextContent('did not go through');
   });
 
+  // Intent: HAO-1848, a refund we owe that the provider made only in part has that part posted and the
+  // rest asked anew; a card left between the two says part went back, never that nothing was refunded.
+  it('says part of the last refund we owe went back, and that a retry gives back the rest', async () => {
+    const item: ExceptionItem = {
+      id: 'refund:cancelled:job-6',
+      kind: 'refund',
+      job: job(6, { title: 'Re-grout the bathroom tiles' }),
+      customerName: 'Test Customer',
+      since: minutesAgo(8),
+      urgency: 80,
+      assignee: 'desk',
+      amountPence: 32_000,
+      refundFailed: 'refund_partial',
+      guarantee: true,
+    };
+    renderApp({ answers: { ...ME, ...answer('deskExceptions', { items: [item] }) } });
+    const [card] = await findCards();
+    expect(card).toHaveTextContent(
+      'Part of the last refund went back and is in the books. The rest did not go: trying again gives back only what is left.',
+    );
+    expect(card).not.toHaveTextContent('Nothing was refunded');
+  });
+
   // Intent: HAO-453 review, a refund Ben chose whose last try waited for an earlier one asks for its
   // amount in full when tried again, so its card never promises that a retry gives back only the rest.
   it('says a retry of a refund Ben chose asks for its amount in full after waiting for an earlier one', async () => {
