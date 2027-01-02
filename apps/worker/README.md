@@ -126,9 +126,9 @@ stage has no nudge.
   @handy-os/identity), reported delivered to the channel and address the quote went to, or the
   unticked "Don't send me reminders about my quote" box of a web form that made this customer and
   that address (`reminderOfferedOnForm`: the form's `enquiry.reminder_choice` names the addresses it
-  offered in `offeredTo`, and only for the day-3 reminder (the second follow-up's words carry no refusal line, HAO-2180), once the enquiry is routed to the job, a reply to that address was sent after it, reads delivered, and the customer then wrote from that address, all in the record's event order; a form never counts
+  offered in `offeredTo`, and only for the day-3 reminder (the second follow-up's words carry no refusal line, HAO-2180), once the enquiry is routed to the job, our acknowledgement of that enquiry (`answersEnquiry` on the send's record) reads delivered to that address, and the customer then wrote from that address, all in the record's event order; a form never counts
   for a customer already on record, whose number anyone could have typed, ruling 126). A ticked box
-  on the enquiry the job began from (`reminderRefusedOnEnquiry`, read from the job; an unrouted tick holds only the first quote created after it) holds both back (without touching a
+  on the enquiry the job began from (`reminderRefusedOnEnquiry`, read from the job; a tick holds only the quote its enquiry is routed to) holds both back (without touching a
   customer's record), and for a customer the form made it is also a marketing-only refusal. No sender
   carries the offer line yet. They stop for any opt-out and for no marketing consent where
   the business asks for it, and `mayStillSend` reads all of it, the switch included, again as the

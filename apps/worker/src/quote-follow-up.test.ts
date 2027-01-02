@@ -354,7 +354,11 @@ async function offerRefusalTo(partyId: string, on?: 'email', delivered = true) {
 }
 
 /** The desk's reply to a web enquiry, through the gate as any message goes, on the number the form gave. */
-async function weAnswerTheEnquiry(partyId: string, reads: 'delivered' | 'accepted' | 'failed' = 'delivered') {
+async function weAnswerTheEnquiry(
+  partyId: string,
+  enquiryTurnId: string,
+  reads: 'delivered' | 'accepted' | 'failed' | 'other' = 'delivered',
+) {
   await configureReminder(true);
   const sent = await sendMessage(
     t.db,
@@ -367,6 +371,8 @@ async function weAnswerTheEnquiry(partyId: string, reads: 'delivered' | 'accepte
       // A customer the form made has never written on WhatsApp, so the desk's first reply is the web enquiry's approved template.
       body: 'Hi Alex, thanks for getting in touch.',
       template: { id: 'web_enquiry_ack_no_call_v1', variables: { '1': 'Alex', '2': 'a dripping tap' } },
+      // A reply that does not name the enquiry acknowledges nothing, however it is received.
+      ...(reads === 'other' ? {} : { answersEnquiry: enquiryTurnId }),
       preparedThrough: await withBusiness(t.db, business, (scope) => customerInputSequence(scope, partyId)),
       idempotencyKey: `test:enquiry-reply:${randomUUID()}`,
     },
@@ -375,10 +381,11 @@ async function weAnswerTheEnquiry(partyId: string, reads: 'delivered' | 'accepte
   if (sent.outcome !== 'sent') throw new Error(`the reply to the enquiry: ${JSON.stringify(sent)}`);
   // Only a reply that reads delivered was seen; a reservation or a failed send shows nothing.
   if (reads === 'accepted') return;
+  const report = reads === 'other' ? 'delivered' : reads;
   await deliveryReported(
     t.db,
     business,
-    { deliveryId: sent.deliveryId!, status: reads, ...(reads === 'failed' ? { code: 30008 } : {}) },
+    { deliveryId: sent.deliveryId!, status: report, ...(report === 'failed' ? { code: 30008 } : {}) },
     { providers: offerProviders, now },
   );
 }
@@ -459,7 +466,7 @@ async function quotedCustomer(
     form?: {
       noReminders: boolean;
       knownFirst?: boolean;
-      reply?: boolean | 'accepted' | 'failed';
+      reply?: boolean | 'accepted' | 'failed' | 'other';
       lateTick?: boolean;
     };
     compose?: Parameters<typeof deliver>[1];
@@ -500,6 +507,7 @@ async function quotedCustomer(
       clock += MINUTE;
       await weAnswerTheEnquiry(
         form.partyId,
+        form.turnId,
         options.form.reply === true || options.form.reply === undefined ? 'delivered' : options.form.reply,
       );
     }
@@ -2735,7 +2743,7 @@ describe('the reminder box on the web form (HAO-1997)', () => {
     return (await followedUp(customer)).map((row) => row.step);
   };
   const withForm = (
-    form: { noReminders: boolean; knownFirst?: boolean; reply?: boolean | 'accepted' | 'failed' },
+    form: { noReminders: boolean; knownFirst?: boolean; reply?: boolean | 'accepted' | 'failed' | 'other' },
     offered: boolean | 'email' = false,
   ) => quotedCustomer({ form, approve: (party) => approvedQuote(party, 60, offered) });
 
@@ -2751,8 +2759,8 @@ describe('the reminder box on the web form (HAO-1997)', () => {
     expect(await steps(await withForm({ noReminders: false, reply: false }))).toEqual(['first']);
   });
 
-  it.each(['accepted', 'failed'] as const)(
-    'sends only the first follow-up when our reply to the enquiry reads %s, never delivered',
+  it.each(['accepted', 'failed', 'other'] as const)(
+    'sends only the first follow-up when our reply to the enquiry reads %s, not a delivered acknowledgement of it',
     async (reply) => {
       expect(await steps(await withForm({ noReminders: false, reply }))).toEqual(['first']);
     },

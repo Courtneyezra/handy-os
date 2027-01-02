@@ -1219,7 +1219,7 @@ describe('the web form', () => {
     const offeredOnForm = async (
       partyId: string,
       formTurnId: string,
-      how: 'answered' | 'reserved' | 'failed' | 'unasked' | 'none',
+      how: 'answered' | 'other' | 'reserved' | 'failed' | 'unasked' | 'none',
       routed = true,
     ) => {
       const address = await emailIdentifier(partyId);
@@ -1229,7 +1229,7 @@ describe('the web form', () => {
       ]);
       const jobId = routedTo?.job_id ?? randomUUID();
       if (!routedTo?.job_id || !routed) await openJobFor(partyId, jobId, routed ? formTurnId : undefined);
-      if (how === 'answered' || how === 'reserved' || how === 'failed') {
+      if (how === 'answered' || how === 'other' || how === 'reserved' || how === 'failed') {
         const reply = await sendMessage(
           t.db,
           seeded.first,
@@ -1242,6 +1242,8 @@ describe('the web form', () => {
             toPartyId: partyId,
             channel: 'email',
             body: 'Thanks, what is the postcode?',
+            // Only the send that names the enquiry acknowledges it; `other` is a reply to something else.
+            ...(how === 'other' ? {} : { answersEnquiry: formTurnId }),
             idempotencyKey: `test:${randomUUID()}`,
           },
           { providers, now },
@@ -1306,21 +1308,43 @@ describe('the web form', () => {
       },
     );
 
-    it('holds back only the quote an unrouted ticked enquiry becomes, never an earlier open job or a later quote', async () => {
+    it('counts no offer for a reply to another send, though the customer wrote back and it was delivered', async () => {
+      const result = await submit({ ...form(), noReminders: false });
+      if (result.outcome !== 'recorded') throw new Error(result.outcome);
+      expect(await offeredOnForm(result.partyId, result.turnId, 'other')).toBe(false);
+    });
+
+    it('counts no offer for a customer with no form turn, such as one a landlord made', async () => {
+      const landlordMade = await openJobFor(seeded.first.parties.contractor);
+      const none = await withBusiness(t.db, seeded.first, (scope) =>
+        reminderOfferedOnForm(
+          scope,
+          seeded.first.parties.contractor,
+          { identifierId: randomUUID() },
+          landlordMade,
+        ),
+      );
+      expect(none).toBe(false);
+    });
+
+    it('holds back only the quote carrying the ticked enquiry, never one opened first or after, nor one it was never routed to', async () => {
       const enquiry = form();
       const earlier = await submit(enquiry);
       if (earlier.outcome !== 'recorded') throw new Error(earlier.outcome);
-      const open = await openJobFor(earlier.partyId);
+      const openedFirst = await openJobFor(earlier.partyId);
       const ticked = await submit({ ...enquiry, submissionId: randomUUID(), noReminders: true });
       if (ticked.outcome !== 'recorded') throw new Error(ticked.outcome);
       expect(ticked.partyId).toBe(earlier.partyId);
-      const becomes = await openJobFor(earlier.partyId);
-      const later = await openJobFor(earlier.partyId);
       const refused = (jobId: string) =>
         withBusiness(t.db, seeded.first, (scope) => reminderRefusedOnEnquiry(scope, jobId));
-      expect([await refused(open), await refused(becomes), await refused(later)]).toEqual([
-        false,
+      const unrouted = await openJobFor(earlier.partyId);
+      // Not routed to any quote yet: nothing is held or released by the order jobs were made in.
+      expect([await refused(openedFirst), await refused(unrouted)]).toEqual([false, false]);
+      const carrying = await openJobFor(earlier.partyId, randomUUID(), ticked.turnId);
+      const after = await openJobFor(earlier.partyId);
+      expect([await refused(carrying), await refused(openedFirst), await refused(after)]).toEqual([
         true,
+        false,
         false,
       ]);
     });
@@ -1377,14 +1401,14 @@ describe('the web form', () => {
       expect(Number(count)).toBe(1);
     });
 
-    it('keeps the tick of an enquiry sent again without the field after an older route lost the unticked answer', async () => {
+    it('keeps the tick on its own enquiry, and writes no customer-wide refusal, when an older route sent the enquiry without the field and then ticked it', async () => {
       const enquiry = form();
       const recorded = await submit(enquiry);
       if (recorded.outcome !== 'recorded') throw new Error(recorded.outcome);
       expect(await choiceOn(recorded.turnId)).toEqual([]);
       expect(await submit({ ...enquiry, noReminders: true })).toMatchObject({ outcome: 'duplicate' });
       expect(await choiceOn(recorded.turnId)).toEqual([true]);
-      expect(await stateOf(recorded.partyId)).toEqual({ optOuts: ['marketing'], refusals: 1 });
+      expect(await stateOf(recorded.partyId)).toEqual({ optOuts: [], refusals: 0 });
     });
 
     it('counts no offer when the enquiry was never routed to the quoted job', async () => {

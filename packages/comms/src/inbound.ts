@@ -59,7 +59,7 @@ import {
   type PartyIdentifier,
 } from '@handy-os/identity';
 import { approvedScopeJobIds, clearCallCardsOnReply, raiseException, turnWords } from '@handy-os/desk';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { officeVoicemailAnswered } from './call-bridge';
 import { callContentAllowed } from './call-content';
 import { conversationOfReplyKey, deskMailboxKey, ensureConversation, noteEmailThread } from './conversations';
@@ -669,33 +669,9 @@ async function honourLateTick(scope: BusinessScope, submissionId: string): Promi
     partyId: turn.partyId,
     channel: 'form',
   });
-  // An enquiry sent again without the field for an older route has no choice kept. It is the form's own
-  // customer only if this very submission created them: the form turn is the first thing the party has, so
-  // a customer another form made earlier, or any record before it, is left as it is (ruling 126).
-  const [made] = kept.length
-    ? [null]
-    : ((
-        await scope.tx.execute(sql`
-    select 1
-      from turns f
-      join events fr on fr.business_id = f.business_id and fr.subject_id = f.id and fr.type = 'turn.recorded'
-      join conversations c on c.business_id = f.business_id and c.id = f.conversation_id
-      join parties p on p.business_id = c.business_id and p.id = c.party_id
-      join party_identifiers pi on pi.business_id = f.business_id and pi.id = f.party_identifier_id
-     where f.business_id = ${scope.businessId}
-       and f.id = ${turn.id}
-       and p.created_from = 'web_form'
-       and pi.source = 'web_form'
-       and not exists (
-         select 1
-           from turns x
-           join conversations xc on xc.business_id = x.business_id and xc.id = x.conversation_id
-           join events xr on xr.business_id = x.business_id and xr.subject_id = x.id and xr.type = 'turn.recorded'
-          where x.business_id = f.business_id and xc.party_id = c.party_id and x.id <> f.id and xr.seq < fr.seq)
-     limit 1`)
-      ).rows as unknown[]);
-  const madeByForm =
-    !!made || kept.some((e) => ((e.payload as { offeredTo: string[] }).offeredTo ?? []).length > 0);
+  // Only the tick on this enquiry is written when nothing links the customer to it: an old route resent the
+  // form without the field, and what it made cannot be told from a customer another form made (ruling 126).
+  const madeByForm = kept.some((e) => ((e.payload as { offeredTo: string[] }).offeredTo ?? []).length > 0);
   if (!madeByForm) return;
   await recordFormRefusal(scope, {
     identifierId: turn.partyIdentifierId,

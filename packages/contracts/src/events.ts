@@ -1400,6 +1400,8 @@ export const EVENT_REGISTRY = {
       answersComplaint: id.optional(),
       /** The customer message this outbound turn is the one fixed guarantee question for, on `jobId`. */
       claimQuestionFor: id.optional(),
+      /** The web form enquiry turn this send acknowledges: the link a form's unticked reminder box is counted as offered through. */
+      answersEnquiry: id.optional(),
       /** The job the turn is about, when that is known as it is recorded. */
       jobId: id.optional(),
       candidateJobIds: z.array(id).optional(),
