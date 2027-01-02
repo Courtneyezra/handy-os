@@ -380,6 +380,12 @@ export interface FakePaymentProvider extends PaymentProvider {
    * later part the bank refused: answered as pending, and read back as made in part. Null stops it.
    */
   refundInPart(pence: number | null): void;
+  /**
+   * Make the next refunds end cancelled, as a provider cancels one before any of it is given back, or
+   * be made again with false. A cancelled refund is kept under its key, draws on no payment, and is
+   * read back cancelled.
+   */
+  cancelRefunds(cancel: boolean): void;
   /** The webhook a real provider would post about a payment as it stands, signed with the business's secret. */
   webhookFor(reference: string, secret: string, at?: Date): { rawBody: string; signature: string };
   /** The payment's session runs out unpaid, and the webhook a real provider would post to say so. */
@@ -514,6 +520,7 @@ export function createFakePaymentProvider(
   let refundsInPart: number | null = null;
   /** What a refund made only in part gave back, by the refund's reference. */
   const madeInPart = new Map<string, { pence: number; at: Date }>();
+  let refundsCancelled = false;
   const created: { kind: 'charge' | 'refund'; effectKey: string }[] = [];
   /** What each saved-card charge answered, by its key, declines included, for `findCharge`. */
   const chargeAnswers = new Map<string, CardChargeResult>();
@@ -800,22 +807,24 @@ export function createFakePaymentProvider(
       if (seen) return { ...refunds.get(seen)! };
       const reference = `fake_re_${++sequence}`;
       const inPart = refundsInPart !== null && refundsInPart < request.amountPence;
+      const ended = inPart ? null : refundsFail ? 'failed' : refundsCancelled ? 'cancelled' : null;
       const refund: ProviderRefund = {
         reference,
-        status: inPart ? 'pending' : refundsFail ? 'failed' : 'succeeded',
+        status: inPart ? 'pending' : (ended ?? 'succeeded'),
         amountPence: amount(request.amountPence),
         failure: inPart ? null : refundsFail,
-        succeededAt: inPart || refundsFail ? null : now(),
+        succeededAt: inPart || ended ? null : now(),
       };
       if (inPart) madeInPart.set(reference, { pence: refundsInPart!, at: now() });
       refunds.set(reference, refund);
       byKey.set(`refund:${request.idempotencyKey}`, reference);
-      if (!refundsFail) {
+      if (!ended) {
         // It gives back from the paid payments the request names, oldest first, each up to what is left
         // of it, as a provider splits one refund across a job's charges.
         const named = new Set(request.paymentReferences ?? []);
         const drawn: string[] = [];
-        let left = request.amountPence;
+        // One made only in part gives back that part alone.
+        let left = inPart ? refundsInPart! : request.amountPence;
         for (const [paid, payment] of payments) {
           if (!left) break;
           if (!named.has(paid) || payment.status !== 'succeeded') continue;
@@ -907,6 +916,9 @@ export function createFakePaymentProvider(
     },
     refundInPart(pence) {
       refundsInPart = pence;
+    },
+    cancelRefunds(cancel) {
+      refundsCancelled = cancel;
     },
   };
 }

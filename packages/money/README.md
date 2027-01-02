@@ -251,10 +251,13 @@ keeps its own idempotency key; the effect key is the durable record that the cal
   press: one taken since may hold a part. A part made or not yet settled on any of them keeps the
   effect held, only every part refused ends it, and a payment whose charge the provider cannot find
   leaves it held. A refusal it did not read that way itself, the provider's answer to its send or one
-  recorded before, moves the card to a new key only once such a read finds no part made or not yet
-  settled; otherwise the card keeps its key, with the refund pending (`apps/api/src/held-payment.test.ts`,
-  "never ends that release's split refund as refused…"). A card another release moved to a new key is
-  sent nothing under it while a key before it holds a part made or not yet settled on any of those
+  recorded before, is confirmed by such a read before it is answered (`apps/api/src/held-payment.test.ts`,
+  "never ends that release's split refund as refused…"). Whatever the answer, a refund not made leaves
+  the card pending under its key, with Ben: a part the provider can still make may sit beside the
+  refused parts a read shows, so no press here moves a card to a new key ("never asks again while a
+  split refund stopped after its refused part can still be made"). A new key made safe waits for a later
+  change. A card a release from before this one moved to a new key is sent nothing under it while a
+  key before it holds a part made or not yet settled on any of those
   payments (`refundOnce`'s `pastKeys`, read by `refundDrewOn`), so the total given back under all its
   keys stays within what was approved; the card keeps the refund pending ("sends nothing under a key
   that release moved the card to…"). A press asks nothing under an attempt a release from before the
@@ -263,7 +266,7 @@ keeps its own idempotency key; the effect key is the durable record that the cal
   a key nobody here has claimed only once the provider answers that it holds no part under it, made,
   not yet settled or refused, on any paid payment of the job (`refundAsked`). Any part, or no answer,
   sends nothing. That refund is then read as the provider's own telling is: a complete read that finds
-  every part refused records the refusal, so Ben can try again under a new key, and one that finds the
+  every part refused leaves the card with Ben, the refund pending under its key, and one that finds the
   whole amount made books it as refunded, on the day the provider made it. Anything else leaves the
   card with Ben as a refund that may have gone back. This release is offered for merging only once
   `pnpm production:serves --contains 6a8a50374` shows one deployment of the effect-key release, or a

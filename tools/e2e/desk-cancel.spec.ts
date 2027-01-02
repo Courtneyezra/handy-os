@@ -191,7 +191,7 @@ test('a job paid in full, over £250, is refunded at once with nothing left for 
   expect(after.cards).toEqual([]);
 });
 
-test('a refund the provider refuses leaves the cancel standing and a refund card on Ben’s list, refunded once from there', async ({
+test('a refund the provider refuses leaves the cancel standing and the refund pending on Ben’s list, asked for once', async ({
   page,
   request,
 }) => {
@@ -220,28 +220,32 @@ test('a refund the provider refuses leaves the cancel standing and a refund card
         amountPence: paid.taken,
         guarantee: true,
         refundAttempt: expect.objectContaining({ reason: 'cancelled' }),
-        refundFailed: 'insufficient_funds',
+        refundFailed: 'refund_pending',
+        pendingPence: paid.taken,
       }),
     },
   ]);
   expect(cancelMessages(held)).toHaveLength(1);
 
-  // The provider takes refunds again, and Ben refunds it from the card on his list.
+  // The provider takes refunds again, but a refused refund stays pending under its key, since a part of
+  // it the provider can still make may sit beside the refused one: Ben's press from the card on his list
+  // asks the provider for nothing, and the card stays with him.
   await request.post(`/__e2e/cancel/refunds/${job.jobId}`, { data: { fail: null } });
   await page.setViewportSize(PHONE);
   const card = await openDeskCard(page, (within) =>
     within.getByRole('button', { name: `Refund ${pounds(paid.taken)}`, exact: true }),
   );
   await shot(page, 'refund-card');
-  await card.getByRole('button', { name: `Refund ${pounds(paid.taken)}`, exact: true }).tap();
-  await expect(card.getByRole('button', { name: `Refund ${pounds(paid.taken)}`, exact: true })).toHaveCount(
-    0,
+  const pressed = page.waitForResponse(
+    (response) => response.url().endsWith('/resolve') && response.request().method() === 'POST',
   );
+  await card.getByRole('button', { name: `Refund ${pounds(paid.taken)}`, exact: true }).tap();
+  expect((await pressed).status()).toBe(502);
 
-  const refunded = await stateOf(request, job.jobId);
-  expect(refunded.refundsAsked).toEqual([paid.taken, paid.taken]);
-  expect(refunded.givenBack).toBe(paid.taken);
-  expect(refunded.cards).toEqual([]);
+  const pressedOnce = await stateOf(request, job.jobId);
+  expect(pressedOnce.refundsAsked).toEqual([paid.taken]);
+  expect(pressedOnce.givenBack).toBe(0);
+  expect(pressedOnce.cards).toEqual(held.cards);
 });
 
 test('once the handyman has set off it is not offered, and the API refuses it with nothing changed', async ({

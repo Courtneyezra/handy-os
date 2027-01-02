@@ -675,8 +675,10 @@ describe('Ben cancels a booked job before its work starts', () => {
   });
 
   // Intent: HAO-453, the cancel's refund stays on Ben's list until the provider confirms it, at any
-  // amount; review: it cannot be moved to the founder, from whose list he could not try it again.
-  it('keeps the cancel when the provider refuses the refund, and Ben refunds it once from his list, never the founder’s', async () => {
+  // amount; review: it cannot be moved to the founder, from whose list he could not try it again. The
+  // first mate's call at HAO-2170's review: a refused refund stays pending under its key, and his press
+  // asks for it no more, until a later change makes a new try safe.
+  it('keeps the cancel when the provider refuses the refund, and the refund pending on Ben’s list, never the founder’s', async () => {
     // Past the limit too: the card stays Ben's, as the cancel's refund always is.
     await inside((scope) => setRefundLimit(scope, { pence: 0, by: TEST }));
     const job = await booked();
@@ -695,7 +697,8 @@ describe('Ben cancels a booked job before its work starts', () => {
       assignee: 'desk',
       amountPence: job.paidPence,
       reason: 'cancelled',
-      refundFailed: 'insufficient_funds',
+      refundFailed: 'refund_pending',
+      pendingPence: job.paidPence,
       guarantee: true,
     });
     // The Handy Guarantee owes it, so it closes only as refunded: never refused or put away.
@@ -712,10 +715,10 @@ describe('Ben cancels a booked job before its work starts', () => {
 
     fake.failRefunds(null);
     const retried = await resolve(card!.id, 'refunded');
-    expect(retried.status).toBe(200);
-    expect(asked.map((request) => request.amountPence)).toEqual([job.paidPence, job.paidPence]);
-    expect(await clearing(job.jobId)).toEqual({ taken: job.paidPence, givenBack: job.paidPence });
-    expect(await refundCards(job.jobId)).toEqual([]);
+    expect(retried.status).toBe(502);
+    expect(asked.map((request) => request.amountPence)).toEqual([job.paidPence]);
+    expect(await clearing(job.jobId)).toEqual({ taken: job.paidPence, givenBack: 0 });
+    expect(await refundCards(job.jobId)).toEqual([card]);
   });
 
   it('cancels a booked job with nothing paid, asking no refund and saying nothing of money', async () => {

@@ -50,7 +50,7 @@ tabs sit inside its panel and change the view while a card is open.
 `desk-cancel.spec.ts` has Ben cancel jobs from the job page at the same width, after the customer has
 booked and paid each on her quote page at phone width (`cancel-fixtures.ts`): a deposit refunded at once
 with the handyman's day freed and both told once, a job paid in full over £250 refunded with nothing for
-the founder, a refund the provider refuses left on his queue and refunded from there, and a job whose
+the founder, a refund the provider refuses left pending on his queue, where his press asks nothing again, and a job whose
 handyman has set off, which is not offered and is refused. Four loopback doors stand in for what the
 browser cannot see: `POST /__e2e/cancel/refunds/:jobId` has the provider refuse that job's refunds (or
 take them again), `POST /__e2e/cancel/set-off/:jobId` is the handyman's On my way, `POST

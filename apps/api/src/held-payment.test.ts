@@ -24,7 +24,7 @@ import {
   systemActor,
   type RefundReason,
 } from '@handy-os/contracts';
-import { appendEvent, schema, withBusiness } from '@handy-os/db';
+import { appendEvent, holdStaleEffects, schema, withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -33,7 +33,6 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import {
-  noteRefundFailed,
   prepareRefundAttempt,
   raiseException,
   raiseRefund,
@@ -65,7 +64,7 @@ import {
 } from '@handy-os/money';
 import { addCompletionPhoto, addValidatedCompletion, pay } from '@handy-os/money/testing';
 import { TEST_CENTRE } from '@handy-os/orchestration/testing';
-import { and, eq, isNotNull, isNull } from 'drizzle-orm';
+import { and, eq, isNotNull, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { createApp } from './app';
 import { seedFixtureCustomer, seedFixtureHandyman, seedQuoteFixture } from './quote-fixtures';
@@ -117,6 +116,12 @@ let askedFrom: string[] | null;
  * opens, as a press stopped between its commit and the provider would: `reached` says it is waiting.
  */
 let pausing: { reached: () => void; gate: Promise<void> } | null;
+/**
+ * While set, the next refund asked is split across two payments as Stripe splits one: it refuses the
+ * part on `refused`, then stops before the part on `made` until the gate opens (`reached` says it has
+ * stopped), makes that part, and answers the refund as pending, since one part was refused.
+ */
+let splitting: { refused: string; made: string; reached: () => void; gate: Promise<void> } | null;
 /** The refund the provider's next webhook delivery tells of, as settled. */
 let telling: RefundRequest | null;
 let app: ReturnType<typeof createApp>;
@@ -162,6 +167,7 @@ beforeEach(async () => {
   split = null;
   askedFrom = null;
   pausing = null;
+  splitting = null;
   telling = null;
   const asPending = <T extends { status: string; succeededAt: Date | null }>(refund: T): T =>
     refundsPending ? { ...refund, status: 'pending', succeededAt: null } : refund;
@@ -182,6 +188,21 @@ beforeEach(async () => {
           failure: 'exceeds_payments',
           succeededAt: null,
         };
+      if (splitting) {
+        const { refused, made, reached, gate } = splitting;
+        splitting = null;
+        split = new Map([[refused, 'refused']]);
+        reached();
+        await gate;
+        split.set(made, 'made');
+        return {
+          reference: 'fake_re_split',
+          amountPence: request.amountPence,
+          status: 'pending',
+          failure: null,
+          succeededAt: null,
+        };
+      }
       return asPending(await fake.refundPayment(request));
     },
     findRefund: async (request) => {
@@ -515,9 +536,10 @@ describe('a refund of one held payment, which Ben signs', () => {
   );
 
   // The review of HAO-1848: a refund Ben chooses cannot use a payment a card is giving back, so one the
-  // other payments cannot cover is refused by the provider before anything is sent. The card says
-  // nothing went back, and no refund is left waiting to hold up the Handy Guarantee.
-  it('says nothing went back when the provider refuses a refund the other payments cannot cover', async () => {
+  // other payments cannot cover is refused by the provider before anything is sent. The first mate's
+  // call at HAO-2170's review: that refusal, as any, leaves the refund pending on the card under its key,
+  // with Ben, so it holds up the Handy Guarantee until a later change decides it.
+  it('keeps a refund the other payments cannot cover pending with Ben when the provider refuses it', async () => {
     const { jobId, first, second } = await paidTwice();
     await matched(jobId, first);
     const booked = (await fake.getPayment(second))!.amountPence;
@@ -528,10 +550,14 @@ describe('a refund of one held payment, which Ben signs', () => {
     expect(asked).toEqual([
       expect.objectContaining({ amountPence: booked + 100, paymentReferences: [second] }),
     ]);
-    const refused = (await refunds(jobId)).find((item) => item.id === 'refund:asked');
-    expect(refused).toMatchObject({ refundFailed: 'exceeds_payments' });
-    expect(refused).not.toHaveProperty('pendingPence');
-    expect(await cancel(jobId)).toMatchObject({ refund: 'refunded' });
+    expect(await refunds(jobId)).toContainEqual(
+      expect.objectContaining({
+        id: 'refund:asked',
+        refundFailed: 'refund_pending',
+        pendingPence: booked + 100,
+      }),
+    );
+    expect(await cancel(jobId)).toMatchObject({ refund: 'on_your_list' });
   });
 
   // The review of HAO-1848: the provider must not spend the held payment on another refund first,
@@ -675,6 +701,56 @@ describe('a refund of one held payment, which Ben signs', () => {
     expect(await refunds(jobId)).toEqual([expect.objectContaining({ id: 'refund:asked' })]);
   });
 
+  // The first mate's call at HAO-2170's review: no press moves a card to a new attempt key. Ben's press
+  // asks for £15, which the provider splits: it refuses the £5 part on the late payment and stops before
+  // the £10 part on the booking payment, and the press's answer does not come. Its claim is held as
+  // unknown, and the next press reads every part the provider holds under the key as refused, though the
+  // £10 part can still be made. The card stays pending under its key, and no press asks for more.
+  it('never asks again while a split refund stopped after its refused part can still be made', async () => {
+    const { jobId, first, second } = await paidTwice();
+    await askedFor(jobId, 1500);
+    const cardId = await idOf('refund:asked');
+    let reached!: () => void;
+    const stopped = new Promise<void>((resolve) => (reached = resolve));
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    splitting = { refused: first, made: second, reached, gate };
+    const pressing = resolve('refund:asked', 'refunded');
+    await stopped;
+    const [request] = asked;
+    expect(request).toMatchObject({
+      idempotencyKey: `refund:${cardId}:0`,
+      amountPence: 1500,
+      paymentReferences: [second, first],
+    });
+    clock = new Date(clock.getTime() + 6 * 60_000);
+    await inside((scope) => holdStaleEffects(scope, clock));
+    const effect = () =>
+      t.admin<{ state: string }>('select state from effect_intents where effect_key = $1', [
+        `refund:${request!.idempotencyKey}`,
+      ]);
+    expect(await effect()).toEqual([{ state: 'submitted_unknown' }]);
+
+    expect((await resolve('refund:asked', 'refunded')).status).toBe(502);
+    expect(looked).toEqual([request]);
+    expect((await resolve('refund:asked', 'refunded')).status).toBe(502);
+    release();
+    expect((await pressing).status).toBe(502);
+
+    // The provider was asked once, and made £10 of the £15 under the card's key: within the £15.
+    expect(asked).toEqual([request]);
+    expect(split).toEqual(
+      new Map([
+        [first, 'refused'],
+        [second, 'made'],
+      ]),
+    );
+    expect(await inside((scope) => refundAttemptKey(scope, cardId))).toBe(request!.idempotencyKey);
+    expect(await refunds(jobId)).toContainEqual(
+      expect.objectContaining({ id: 'refund:asked', refundFailed: 'refund_pending', pendingPence: 1500 }),
+    );
+  });
+
   /**
    * A job paid twice whose held payment's card is open, and a refund Ben chose on it, whose attempt this
    * release recorded from the booking payment alone and a release from before effect keys then asked
@@ -764,24 +840,22 @@ describe('a refund of one held payment, which Ben signs', () => {
   });
 
   // The review of HAO-1848, on rolling back: every part of the older release's refund refused, read on
-  // every paid charge of the job, is recorded as refused on the same press, with nothing sent, so the
-  // card says nothing went back and Ben decides again. His next press is a new try under a new key.
-  it('records a refund an older release had refused without sending, so Ben can decide again', async () => {
-    const { jobId, second, askedId, attempt, effect } = await olderReleaseAsked('insufficient_funds');
+  // every paid charge of the job, is recorded as refused on the same press, with nothing sent. The first
+  // mate's call at HAO-2170's review: the card keeps the refund pending under its key, with Ben, and no
+  // later press asks for it again.
+  it('keeps a refund an older release had refused pending with Ben, sending nothing', async () => {
+    const { jobId, askedId, attempt, effect } = await olderReleaseAsked('insufficient_funds');
 
+    expect((await resolve('refund:asked', 'refunded')).status).toBe(502);
+    expect(await effect()).toEqual([{ state: 'failed' }]);
     expect((await resolve('refund:asked', 'refunded')).status).toBe(502);
 
     expect(asked).toEqual([]);
-    expect(await effect()).toEqual([{ state: 'failed' }]);
-    const card = (await refunds(jobId)).find((item) => item.id === 'refund:asked')!;
-    expect(card).toMatchObject({ refundFailed: 'insufficient_funds' });
-    expect(card).not.toHaveProperty('pendingPence');
-
-    expect((await resolve('refund:asked', 'refunded')).status).toBe(200);
-    expect(asked).toEqual([
-      expect.objectContaining({ idempotencyKey: `refund:${askedId}:1`, paymentReferences: [second] }),
-    ]);
     expect(attempt).toBe(`refund:${askedId}:0`);
+    expect(await inside((scope) => refundAttemptKey(scope, askedId))).toBe(attempt);
+    expect(await refunds(jobId)).toContainEqual(
+      expect.objectContaining({ id: 'refund:asked', refundFailed: 'refund_pending', pendingPence: 1500 }),
+    );
   });
 
   // The review of HAO-1848, on rolling back: an older release's refund that a complete read does not
@@ -1132,6 +1206,47 @@ const olderReleaseReads = async (cardId: string) => {
   return { out, reason: context.refundAttempt?.reason };
 };
 
+/**
+ * What a release from before the claim records when the provider refused a refund (`noteRefundFailed`
+ * as that release has it): the reason on the card, and a refund failure, which moves it to a new key.
+ */
+const olderReleaseNotesRefusal = (cardId: string, reason: string) =>
+  inside(async (scope) => {
+    const [row] = await scope.tx
+      .select()
+      .from(schema.exceptions)
+      .where(and(eq(schema.exceptions.businessId, scope.businessId), eq(schema.exceptions.id, cardId)))
+      .for('update');
+    const context: Record<string, unknown> = {
+      ...OLDER_REFUND_CONTEXT.parse(row!.context),
+      refundFailed: reason,
+    };
+    delete context.pendingPence;
+    const [tries] = await scope.tx
+      .select({ n: sql<number>`count(*)::int` })
+      .from(schema.events)
+      .where(
+        and(
+          eq(schema.events.businessId, scope.businessId),
+          eq(schema.events.subjectId, cardId),
+          eq(schema.events.type, 'exception.refund_failed'),
+        ),
+      );
+    await scope.tx
+      .update(schema.exceptions)
+      .set({ context })
+      .where(and(eq(schema.exceptions.businessId, scope.businessId), eq(schema.exceptions.id, cardId)));
+    await appendEvent(scope, {
+      type: 'exception.refund_failed',
+      actor: TEST,
+      subjectId: cardId,
+      payload: { reason },
+      idempotencyKey: `exception.refund_failed:${cardId}:${tries!.n}`,
+      occurredAt: clock,
+      jobId: row!.jobId!,
+    });
+  });
+
 /** How a card was closed, and the refund reason its close recorded. */
 const closedAs = async (cardId: string) => {
   const [closed] = await t.admin<{ resolution: string | null; reason: string | null }>(
@@ -1398,17 +1513,7 @@ describe('a refund while a release from before the refund claim still runs', () 
       status: 'failed',
       failure: 'insufficient_funds',
     });
-    await inside((scope) =>
-      noteRefundFailed(scope, {
-        key: 'refund:asked',
-        id: cardId,
-        attempt: early.idempotencyKey,
-        reason: 'insufficient_funds',
-        amountPence: 1500,
-        by: TEST,
-        at: clock,
-      }),
-    );
+    await olderReleaseNotesRefusal(cardId, 'insufficient_funds');
     const moved = await inside((scope) => refundAttemptKey(scope, cardId));
     expect(moved).toBe(`refund:${cardId}:1`);
 

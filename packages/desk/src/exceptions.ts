@@ -743,14 +743,15 @@ async function refundFailures(scope: BusinessScope, exceptionId: string) {
 }
 
 /**
- * The provider's idempotency key for the next refund tried on this card: a new one after each
- * refund the provider refused, the same while one is pending, so money never goes back twice.
+ * The provider's idempotency key for the next refund tried on this card. It moves on only when a
+ * refund failure other than a pending one is recorded, which this release never records
+ * (`noteRefundFailed`); a release from before it did, after each refund the provider refused.
  */
 export async function refundAttemptKey(scope: BusinessScope, exceptionId: string): Promise<string> {
   return `refund:${exceptionId}:${(await refundFailures(scope, exceptionId)).failed}`;
 }
 
-/** Every key a refund on this card was asked under before its current one, oldest first. */
+/** Every key a refund on this card was asked under before its current one, oldest first: keys only a release from before this one moved past. */
 export async function pastRefundAttemptKeys(scope: BusinessScope, exceptionId: string): Promise<string[]> {
   const { failed } = await refundFailures(scope, exceptionId);
   return Array.from({ length: failed }, (_, tried) => `refund:${exceptionId}:${tried}`);
@@ -795,8 +796,8 @@ export async function refundOutstandingOnJob(
 
 /**
  * The refund out with the provider on this card whose outcome is not known: one it may still confirm,
- * or one asked for whose answer was never recorded (an attempt key moves on only once the provider
- * refused it). A retry asks after that same refund, for `amountPence`, from `paymentReferences`, the
+ * or one asked for whose answer was never recorded (this release never moves a card to a new attempt
+ * key, so a refusal leaves it out too). A retry asks after that same refund, for `amountPence`, from `paymentReferences`, the
  * payments its claim names. `amountPence` is undefined only for a complaint's attempt asked before
  * attempts kept their amount, which nobody can now check; `paymentReferences` is null for an attempt a
  * release from before the claim recorded, which names none. Null when none is out.
@@ -900,11 +901,13 @@ export async function prepareRefundAttempt(
 }
 
 /**
- * The provider did not confirm a refund tried on this open card. It stays open, carrying the
- * reason, so Ben sees why and can try again. Missing is a no-op, answered as null. With `id` and
+ * The provider did not confirm a refund tried on this open card, or none was tried. It stays open,
+ * carrying the reason, so Ben sees why. Missing is a no-op, answered as null. With `id` and
  * `attempt`, the provider's answer to that attempt on that card: recorded under the job's lock, and
  * only while it is still the card's current attempt, so a late copy of an answer already recorded, or
- * one about an attempt another has followed, never wipes the newer refund's record.
+ * one about an attempt another has followed, never wipes the newer refund's record. It never moves the
+ * card to a new attempt key: a refused part the provider shows may sit beside one it can still make
+ * under this key, so a refusal is recorded as `REFUND_PENDING` and stays with Ben.
  */
 export async function noteRefundFailed(
   scope: BusinessScope,
@@ -934,7 +937,6 @@ export async function noteRefundFailed(
   )
     return null;
   const at = input.at ?? new Date();
-  const tries = await refundFailures(scope, open.id);
   const context: Record<string, unknown> = {
     ...(open.context as Record<string, unknown>),
     refundFailed: input.reason,
@@ -945,15 +947,42 @@ export async function noteRefundFailed(
     .update(exceptions)
     .set({ context })
     .where(and(eq(exceptions.businessId, scope.businessId), eq(exceptions.id, open.id)));
-  await appendEvent(scope, {
-    type: 'exception.refund_failed',
-    actor: input.by,
-    subjectId: open.id,
-    payload: { reason: input.reason },
-    idempotencyKey: `exception.refund_failed:${open.id}:${tries.all}`,
-    occurredAt: at,
-    ...(open.jobId ? { jobId: open.jobId } : {}),
-  });
+  // `refundFailures` counts every refund failure but a pending one, in this release and the one before
+  // it, and each counted moves the card to a new attempt key. Another reason is written as a change of
+  // the card's context alone, so no press here moves the key (HAO-2170's call; a safe move waits for
+  // HAO-2191).
+  if (input.reason === REFUND_PENDING) {
+    const tries = await refundFailures(scope, open.id);
+    await appendEvent(scope, {
+      type: 'exception.refund_failed',
+      actor: input.by,
+      subjectId: open.id,
+      payload: { reason: input.reason },
+      idempotencyKey: `exception.refund_failed:${open.id}:${tries.all}`,
+      occurredAt: at,
+      ...(open.jobId ? { jobId: open.jobId } : {}),
+    });
+  } else {
+    const [changes] = await scope.tx
+      .select({ n: sql<number>`count(*)::int` })
+      .from(events)
+      .where(
+        and(
+          eq(events.businessId, scope.businessId),
+          eq(events.subjectId, open.id),
+          eq(events.type, 'exception.context_changed'),
+        ),
+      );
+    await appendEvent(scope, {
+      type: 'exception.context_changed',
+      actor: input.by,
+      subjectId: open.id,
+      payload: {},
+      idempotencyKey: `exception.context_changed:${open.id}:${changes?.n ?? 0}`,
+      occurredAt: at,
+      ...(open.jobId ? { jobId: open.jobId } : {}),
+    });
+  }
   return toOpen({ ...open, context });
 }
 

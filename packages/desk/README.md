@@ -186,10 +186,12 @@ release or the provider's word on it to settle (`apps/api/src/held-payment.test.
 a release from before the refund claim still runs"). A first send, and a lookup of a pending one,
 read every paid payment of the job as it holds them at that read. Whether it spent a held payment is read from the
 provider, not from these (`askRefundDraws` in
-`@handy-os/orchestration`, proved by `apps/api/src/held-payment.test.ts`). A definitive
-provider refusal, every part refused on those payments, permits a new attempt and reason; nothing is
-sent under the new attempt's key while a key before it (`pastRefundAttemptKeys`) holds a part made or
-not yet settled. Proved by
+`@handy-os/orchestration`, proved by `apps/api/src/held-payment.test.ts`). No refund failure noted in
+this release moves the card to a new attempt: a refusal is noted as `REFUND_PENDING`, and another reason
+(`EARLIER_REFUND_OUTSTANDING`) as a change of the card's context, never as a failure `refundFailures`
+counts (`src/refund-attempts.test.ts`, "keeps the card on its attempt key"). A release from before this
+one moved it after a refusal; nothing is sent under the key it moved to while a key before it
+(`pastRefundAttemptKeys`) holds a part made or not yet settled. Proved by
 `apps/api/src/quote-page.test.ts` ("keeps the first refund reason…"),
 `src/exceptions.test.ts` ("records why a refund was given…") and `apps/api/src/routes.test.ts`.
 

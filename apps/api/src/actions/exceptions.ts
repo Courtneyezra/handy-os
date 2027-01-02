@@ -24,7 +24,6 @@ import type {
 import {
   type FoundWorkPriceRequest,
   EARLIER_REFUND_OUTSTANDING,
-  EXCEPTION_REASON,
   isNoteItem,
   isUuid,
   partyActor,
@@ -728,10 +727,10 @@ async function paymentsOfJob(scope: BusinessScope, jobId: string, provider: stri
  * provider for that payment alone and is posted from what the job holds unallocated, never from what
  * it sold. Otherwise the provider is asked; only its confirmation is posted
  * to the ledger and closes the card. A refusal, or one still pending or whose answer never came,
- * stays on the card with its reason; a retry asks after the same refund, from the payments its claim
- * names, unless the provider refused every part of it on the payments the job holds when that is read.
- * Nothing is sent under a card's later key while a key before it holds a part made or not yet settled
- * on any of those payments: the card keeps the refund pending. One a release from before the claim
+ * stays on the card as pending, under the same key, with Ben; a retry asks after the same refund, from
+ * the payments its claim names, and never under a new key. Nothing is sent under a later key a release
+ * from before this one moved the card to while a key before it holds a part made or not yet settled on
+ * any payment the job holds: the card keeps the refund pending. One a release from before the claim
  * recorded is not asked after here. While another card's refund on the job is out unsettled, none is
  * tried and the card says why. A guarantee refund the provider made only in part, and will make no more
  * of, has what went back posted, and the rest is asked for once, as a new refund of what is left
@@ -966,19 +965,16 @@ export async function refundThroughProvider(
     });
     return { ...sent, refundedPence: sent.refundedPence + made };
   }
+  // A refund the provider did not make stays out under its attempt's key, with Ben, refused or not: a
+  // part the provider can still make under the key may sit beside a refused one it shows, so this
+  // release never asks again under a new key (HAO-2170's call; a safe new key waits for HAO-2191).
   if (refund?.status !== 'succeeded') {
-    const reason =
-      !refund || refund.status === 'pending'
-        ? REFUND_PENDING
-        : refund.failure && EXCEPTION_REASON.test(refund.failure)
-          ? refund.failure
-          : `refund_${refund.status}`;
     await withBusiness(db, principal, (scope) =>
       noteRefundFailed(scope, {
         key: open.key,
         id: open.id,
         attempt: step.attempt,
-        reason,
+        reason: REFUND_PENDING,
         amountPence: step.amountPence,
         by,
         at: now,

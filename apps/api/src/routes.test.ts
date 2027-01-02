@@ -979,7 +979,11 @@ describe('POST /v1/desk/exceptions', () => {
     withBusiness(t.db, seeded.first, (scope) =>
       resolveException(scope, { key, resolution: 'cleared', by: systemActor('test') }),
     );
-  const receive = (jobId: string, grossPence: number, reference: string) =>
+  /**
+   * The customer pays the job's invoice in full, through the provider, which holds the settled payment:
+   * a refund is taken back from a charge it can read, as one it cannot read fails closed.
+   */
+  const receive = (jobId: string, grossPence: number, key: string) =>
     withBusiness(t.db, seeded.first, async (scope) => {
       const invoice = await issueInvoice(scope, {
         jobId,
@@ -987,11 +991,20 @@ describe('POST /v1/desk/exceptions', () => {
         paymentOption: 'pay_in_full',
         by: systemActor('test'),
       });
+      const asked = await payments.requestPayment({
+        idempotencyKey: key,
+        amountPence: invoice.totalGrossPence,
+        currency: 'GBP',
+        jobId,
+        invoiceId: invoice.invoiceId,
+        businessId: scope.businessId,
+      });
+      const paid = payments.settlePayment(asked.reference, NOW);
       await recordCustomerPayment(scope, {
         invoiceId: invoice.invoiceId,
-        amountPence: invoice.totalGrossPence,
-        provider: 'fake',
-        providerReference: reference,
+        amountPence: paid.amountPence,
+        provider: payments.name,
+        providerReference: paid.reference,
         receivedAt: NOW,
         by: systemActor('test'),
       });
@@ -1229,103 +1242,94 @@ describe('POST /v1/desk/exceptions', () => {
     expect(await taken(jobId)).toBe(before - 4_000);
   });
 
-  it('posts a refund only once the provider confirms it, and keeps the card and its reason when it does not', async () => {
-    const subjectId = randomUUID();
-    const key = exceptionKey.refund(subjectId);
-    const jobId = fixtures.first.jobs.grout;
-    await receive(jobId, 10_000, `refund-${subjectId}`);
-    await withBusiness(t.db, seeded.first, (scope) =>
-      raiseRefund(scope, { jobId, subjectId, amountPence: 2_500, by: systemActor('test') }),
-    );
-    const before = await taken(jobId);
-    const unconfigured = await post(
-      'resolveException',
-      key,
-      { resolution: 'refunded' },
-      { as: 'operator', refunds: null },
-    );
-    expect(unconfigured.status).toBe(503);
-    payments.failRefunds('insufficient_funds');
-    try {
-      const failed = await post(
+  // The first mate's call at HAO-2170's review: a refund the provider refused stays pending on the card
+  // under its key, and no press asks for it again until a later change makes a new try safe. Isolated:
+  // the card stays open with its refund out, which would hold up a later test's refund on its job.
+  it('posts a refund only once the provider confirms it, and keeps the card with the refund pending when it does not', async () => {
+    await isolatedRouteFixtures(async () => {
+      const subjectId = randomUUID();
+      const key = exceptionKey.refund(subjectId);
+      const jobId = fixtures.first.jobs.grout;
+      await receive(jobId, 10_000, `refund-${subjectId}`);
+      await withBusiness(t.db, seeded.first, (scope) =>
+        raiseRefund(scope, { jobId, subjectId, amountPence: 2_500, by: systemActor('test') }),
+      );
+      const before = await taken(jobId);
+      const unconfigured = await post(
         'resolveException',
         key,
-        { resolution: 'refunded', refundReason: 'complaint' },
-        { as: 'operator' },
+        { resolution: 'refunded' },
+        { as: 'operator', refunds: null },
       );
-      expect(failed.status).toBe(502);
-      expect(await failed.json()).toEqual({ error: 'refund_failed' });
-    } finally {
-      payments.failRefunds(null);
-    }
-    expect(await taken(jobId)).toBe(before);
-    const { items } = await read('deskExceptions', { as: 'operator' });
-    expect(items.find((item) => item.id === key)).toMatchObject({
-      kind: 'refund',
-      refundFailed: 'insufficient_funds',
-    });
-    const resolved = await post(
-      'resolveException',
-      key,
-      { resolution: 'refunded', refundReason: 'goodwill' },
-      { as: 'operator' },
-    );
-    expect(resolved.status).toBe(200);
-    expect(
-      await t.admin(
-        `select e.payload from events e join exceptions x on x.business_id = e.business_id and x.id = e.subject_id
-        where x.public_key = $1 and e.type = 'exception.resolved'`,
-        [key],
-      ),
-    ).toEqual([{ payload: { resolution: 'refunded', refundReason: 'goodwill' } }]);
-    expect(await taken(jobId)).toBe(before - 2_500);
-    expect((await read('deskExceptions', { as: 'operator' })).items.map((item) => item.id)).not.toContain(
-      key,
-    );
-  });
-
-  it('takes a refund the provider cancelled as a refusal: the card can be closed, and a retry asks anew', async () => {
-    const subjectId = randomUUID();
-    const key = exceptionKey.refund(subjectId);
-    const jobId = fixtures.first.jobs.fence;
-    await receive(jobId, 10_000, `refund-${subjectId}`);
-    await withBusiness(t.db, seeded.first, (scope) =>
-      raiseRefund(scope, { jobId, subjectId, amountPence: 2_000, by: systemActor('test') }),
-    );
-    const before = await taken(jobId);
-    const asked: string[] = [];
-    const cancelling: PaymentProvider = {
-      ...payments,
-      refundPayment: async (request) => {
-        asked.push(request.idempotencyKey);
-        return { ...(await payments.refundPayment(request)), status: 'cancelled', succeededAt: null };
-      },
-    };
-    const first = await post(
-      'resolveException',
-      key,
-      { resolution: 'refunded' },
-      { as: 'operator', refunds: cancelling },
-    );
-    expect(first.status).toBe(502);
-    const card = (await read('deskExceptions', { as: 'operator' })).items.find((item) => item.id === key);
-    expect(card).toMatchObject({ refundFailed: 'refund_cancelled' });
-    expect(card).not.toHaveProperty('pendingPence');
-    expect(
-      (
-        await post(
+      expect(unconfigured.status).toBe(503);
+      payments.failRefunds('insufficient_funds');
+      try {
+        const failed = await post(
           'resolveException',
           key,
-          { resolution: 'refunded' },
-          { as: 'operator', refunds: cancelling },
-        )
-      ).status,
-    ).toBe(502);
-    expect(new Set(asked).size).toBe(2);
-    expect(await taken(jobId)).toBe(before);
-    expect((await post('resolveException', key, { resolution: 'declined' }, { as: 'operator' })).status).toBe(
-      200,
-    );
+          { resolution: 'refunded', refundReason: 'complaint' },
+          { as: 'operator' },
+        );
+        expect(failed.status).toBe(502);
+        expect(await failed.json()).toEqual({ error: 'refund_failed' });
+      } finally {
+        payments.failRefunds(null);
+      }
+      expect(await taken(jobId)).toBe(before);
+      const card = (await read('deskExceptions', { as: 'operator' })).items.find((item) => item.id === key);
+      expect(card).toMatchObject({ kind: 'refund', refundFailed: 'refund_pending', pendingPence: 2_500 });
+      const retried = await post(
+        'resolveException',
+        key,
+        { resolution: 'refunded', refundReason: 'goodwill' },
+        { as: 'operator' },
+      );
+      expect(retried.status).toBe(502);
+      expect(await taken(jobId)).toBe(before);
+      expect(
+        (await read('deskExceptions', { as: 'operator' })).items.find((item) => item.id === key),
+      ).toEqual(card);
+    });
+  });
+
+  // The first mate's call at HAO-2170's review: a refund the provider cancelled is a refusal, which
+  // leaves the refund pending under its key; no retry asks anew, and the card closes only as refunded.
+  // Isolated: the card stays open with its refund out, which would hold up a later test's refund on its job.
+  it('keeps a refund the provider cancelled pending on the card, asking nothing anew', async () => {
+    await isolatedRouteFixtures(async () => {
+      const subjectId = randomUUID();
+      const key = exceptionKey.refund(subjectId);
+      const jobId = fixtures.first.jobs.fence;
+      await receive(jobId, 10_000, `refund-${subjectId}`);
+      await withBusiness(t.db, seeded.first, (scope) =>
+        raiseRefund(scope, { jobId, subjectId, amountPence: 2_000, by: systemActor('test') }),
+      );
+      const before = await taken(jobId);
+      const asked: string[] = [];
+      const recording: PaymentProvider = {
+        ...payments,
+        refundPayment: async (request) => {
+          asked.push(request.idempotencyKey);
+          return payments.refundPayment(request);
+        },
+      };
+      const press = () =>
+        post('resolveException', key, { resolution: 'refunded' }, { as: 'operator', refunds: recording });
+      payments.cancelRefunds(true);
+      try {
+        expect((await press()).status).toBe(502);
+        const card = (await read('deskExceptions', { as: 'operator' })).items.find((item) => item.id === key);
+        expect(card).toMatchObject({ refundFailed: 'refund_pending', pendingPence: 2_000 });
+      } finally {
+        payments.cancelRefunds(false);
+      }
+      expect((await press()).status).toBe(502);
+      expect(asked).toHaveLength(1);
+      expect(await taken(jobId)).toBe(before);
+      expect(
+        (await post('resolveException', key, { resolution: 'declined' }, { as: 'operator' })).status,
+      ).toBe(400);
+    });
   });
 
   // The provider made the refund and its answer was lost: the retry reads that refund back under its key
