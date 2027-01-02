@@ -352,6 +352,7 @@ describe('setting-set', () => {
       'allocation.head_start_minutes': ['5', 5],
       'allocation.late_handback': ['bar', 'bar'],
       'allocation.team_days': ['off', 'off'],
+      'allocation.two_visits': ['off', 'off'],
       'availability.vouch_days': ['21', 21],
       'availability.nudge_weekday': ['6', 6],
       'availability.nudge_uk_time': ['17:30', '17:30'],
@@ -384,6 +385,11 @@ describe('setting-set', () => {
       /stays off until a partner is paid/,
     );
     expect(await settingRows('allocation.team_days')).toEqual([{ value: 'off' }]);
+    // Intent: HAO-915 (HAO-876 Part 4): two visits stay off in the operator's hands for the same reason.
+    await expect(set('allocation.two_visits', 'when_no_team_day', '--confirm')).rejects.toThrow(
+      /stays off until a partner is paid/,
+    );
+    expect(await settingRows('allocation.two_visits')).toEqual([{ value: 'off' }]);
     // The review link is an https address, and an empty value clears it so the ask for a review stands down.
     for (const refused of [
       'http://reviews.example.invalid/handy',

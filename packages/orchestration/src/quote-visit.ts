@@ -19,7 +19,7 @@ import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { packedOrder, packerSettings, type PackedContext } from './allocation';
 import { firstToPrice, type BestFit } from './day';
 import { eligibleHandymen, MAX_ROUTED_HANDYMEN, placesFor } from './places';
-import { teamPlansFor } from './team-days';
+import { firstSecondVisit, teamPlansFor, twoVisitPlansFor } from './team-days';
 import { suggestSlots } from './suggest-slots';
 import type { TravelTimeProvider } from './travel';
 import type { VroomSolver } from './vroom';
@@ -142,8 +142,8 @@ export async function suggestTierDays(
 
 /**
  * The days a date tier suggests for a job that needs a team: the lead's own empty days, in the tier's
- * reach, on which the partner's part also fits, each named to the lead so checkout books them. Null
- * while team days are off, when a single handyman can do the job, or when no pair has a day, and then
+ * reach, on which the partner's part also fits (or, for two visits, the partner has a free half in the
+ * week after), each named to the lead so checkout books them. Null while team days and two visits are off, when a single handyman can do the job, or when no pair has a day, and then
  * the caller suggests its days as before.
  */
 export async function suggestTeamTierDays(
@@ -152,32 +152,41 @@ export async function suggestTeamTierDays(
   now: Date,
   deps: QuoteDayDeps,
 ) {
-  const plans = await teamPlansFor(scope, input.jobId, now);
-  if (!plans) return null;
+  const teams = (await teamPlansFor(scope, input.jobId, now)) ?? [];
+  const visits = (await twoVisitPlansFor(scope, input.jobId, now)) ?? [];
+  if (!teams.length && !visits.length) return null;
   type Day = Awaited<ReturnType<typeof suggestTierDays>>[number] & { handyman?: string };
   const out = new Map<string, Day>();
-  for (const plan of plans) {
-    const leadDays = await suggestTierDays(
-      scope,
-      { ...input, handyman: plan.leadPartyId, minutes: plan.leadDiaryMinutes },
-      now,
-      deps,
-    );
-    for (const day of leadDays) {
-      if (out.has(`${day.date}/${day.slot ?? ''}`) || day.jobsThatDay !== 0) continue;
-      const fits = await partnerFits(
+  // Team days first: two visits fill only the days no team day takes.
+  for (const [twoVisits, plans] of [
+    [false, teams],
+    [true, visits],
+  ] as const)
+    for (const plan of plans) {
+      const leadDays = await suggestTierDays(
         scope,
-        {
-          partnerPartyId: plan.partnerPartyId,
-          day: day.date,
-          leadSlot: (day.slot as 'am' | 'pm' | 'full_day' | undefined) ?? 'full_day',
-          minutes: plan.partnerDiaryMinutes,
-        },
+        { ...input, handyman: plan.leadPartyId, minutes: plan.leadDiaryMinutes },
         now,
+        deps,
       );
-      if (fits) out.set(`${day.date}/${day.slot ?? ''}`, { ...day, handyman: plan.leadPartyId });
+      for (const day of leadDays) {
+        if (out.has(`${day.date}/${day.slot ?? ''}`) || day.jobsThatDay !== 0) continue;
+        const leadSlot = (day.slot as 'am' | 'pm' | 'full_day' | undefined) ?? 'full_day';
+        const fits = twoVisits
+          ? !!(await firstSecondVisit(scope, plan, day.date, now))
+          : await partnerFits(
+              scope,
+              {
+                partnerPartyId: plan.partnerPartyId,
+                day: day.date,
+                leadSlot,
+                minutes: plan.partnerDiaryMinutes,
+              },
+              now,
+            );
+        if (fits) out.set(`${day.date}/${day.slot ?? ''}`, { ...day, handyman: plan.leadPartyId });
+      }
     }
-  }
   return out.size ? [...out.values()].sort((a, b) => a.date.localeCompare(b.date)) : null;
 }
 

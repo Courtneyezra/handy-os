@@ -1457,6 +1457,13 @@
       "when": 1798864705522,
       "tag": "0207_guard_job_parts",
       "breakpoints": true
+    },
+    {
+      "idx": 208,
+      "version": "7",
+      "when": 1798871684460,
+      "tag": "0208_job_part_day",
+      "breakpoints": true
     }
   ]
 }

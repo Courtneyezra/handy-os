@@ -157,6 +157,17 @@ freeing his held day and withdrawing his price (`lapseOffer`).
   stays off: the partner's pay, their visit notice, hand-back, repost and move per part (HAO-2203), the
   £75 lone-visit floor for a team day (it waits for its writer), and a first AI draft (its days are priced
   before its lines exist). The operator's settings table refuses `only_when_needed` until those land. Proved by `team-days.test.ts` and, through her page and payment, `apps/api/src/picks-journeys.test.ts` ("books a team day").
+- **Two visits** (`team-days.ts`, HAO-876 Part 4, off): with `allocation.two_visits` = `when_no_team_day`, a job
+  no single handyman can do in the customer's time frame and no team day takes is booked as two visits on two
+  days. The same split as team days (`teamSplits`): the lead's booking holds the lead's lines, on the day she
+  bought, a day the lead has nothing else; the partner's part (`job_parts`, its own `partner_day`) is their first
+  free half from the day after the lead's work has dried, through 7 days after the lead's day
+  (`firstSecondVisit`). Drying: each line's sub-categories carry their days (`DRYING_DAYS`, @handy-os/contracts;
+  a skim coat 3, tile adhesive 1); the wait is the lead's lines' longest, and at least the next day. A split
+  whose partner's lines need drying and the lead's do not is left out, since the partner would have to go
+  first. The lead's part is one day at most. Team days are tried first, in the same hold. Proved by
+  `two-visits.test.ts`. Not built, and why the operator's settings table refuses `when_no_team_day`: the
+  partner's pay, notice and hand-back (HAO-2203), and the customer's page does not yet name the second visit.
 - **A dropped claim** (one claimed from the Feed, or booked straight and given back after his time)
   goes back up urgent; inside 48 hours his penalty is, with the packer on, `allocation.late_handback`: last in line for 7 days and still bookable, or barred from claiming for a week. With `allocation.strategy` = as_built it is always the week's bar (`dropClaim`). The free time is `picks.hand_back_minutes`, also given to a sick-day replacement.
   `dropped-claim`. A job given back after he tapped on my way or arrived stays in progress without

@@ -182,6 +182,8 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
   'allocation.late_handback': value('orchestration'),
   // Two handymen on one day, only when no single handyman can do a job in the customer's time frame (HAO-876).
   'allocation.team_days': value('orchestration'),
+  // Two visits on two days with two handymen when no team day fits (HAO-876, Part 4).
+  'allocation.two_visits': value('orchestration'),
   'quote_wait.promise_minutes': value('orchestration'),
   'quote_wait.update_minutes': value('orchestration'),
   'quote_wait.alert_minutes': value('orchestration'),
@@ -279,6 +281,8 @@ export const ALLOCATION_STRATEGY_NAMES = [
 export const LATE_HANDBACK_RULE_NAMES = ['last_in_line', 'bar'] as const;
 /** Whether a job no single handyman can do in the customer's time frame may be booked to two handymen on one day. */
 export const TEAM_DAYS_NAMES = ['off', 'only_when_needed'] as const;
+/** Whether a job no team day can take may be booked as two visits on two days with two handymen. */
+export const TWO_VISITS_NAMES = ['off', 'when_no_team_day'] as const;
 
 export const FOUNDER_SETTING_SIGNERS = ['founder', 'ben', 'second_signer'] as const;
 export type FounderSettingSigner = (typeof FOUNDER_SETTING_SIGNERS)[number];
@@ -393,6 +397,7 @@ export const FOUNDER_SETTINGS: readonly FounderSettingEntry[] = [
       'allocation.head_start_minutes',
       'allocation.late_handback',
       'allocation.team_days',
+      'allocation.two_visits',
     ],
     signer: 'ben',
   },

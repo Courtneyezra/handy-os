@@ -422,6 +422,20 @@ export const OPERATOR_SETTINGS: readonly SettingRule[] = [
       return setAllocationSetting(scope, 'allocation.team_days', value, by);
     },
   },
+  {
+    key: 'allocation.two_visits',
+    kind: 'text',
+    about:
+      'a job no team day can take booked as two visits on two days with two handymen: off or when_no_team_day (off); it stays off here until the partner is paid and told',
+    // The same gaps as team days, and the customer's page does not yet name the second visit.
+    write: (scope, value, by) => {
+      if (value !== 'off')
+        throw new MatchingSettingError(
+          'allocation.two_visits stays off until a partner is paid, told and can hand back their part',
+        );
+      return setAllocationSetting(scope, 'allocation.two_visits', value, by);
+    },
+  },
   availability(
     'availability.vouch_days',
     'integer',

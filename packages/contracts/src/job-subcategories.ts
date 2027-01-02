@@ -386,3 +386,20 @@ export const subcategoriesFor = (
 export const subcategoriesAcross = (named: readonly unknown[] | null | undefined): string[] => [
   ...new Set((named ?? []).filter(isJobSubcategory)),
 ];
+
+/**
+ * Whole days the work of a sub-category must stand before the next trade builds on it: skim coats, tile
+ * adhesive and concrete. Starting figures; a sub-category that is not here needs no wait.
+ */
+export const DRYING_DAYS: Readonly<Record<string, number>> = {
+  plaster_patch: 1,
+  plaster_skim: 3,
+  tile_splashbacks: 1,
+  tile_bathroom_walls: 1,
+  tile_floors: 1,
+  concrete_bases: 2,
+};
+
+/** The days the work of these sub-categories must dry before the next visit: the longest of them, 0 for none. */
+export const dryingDaysOf = (subcategories: readonly string[]): number =>
+  Math.max(0, ...subcategories.map((key) => DRYING_DAYS[key] ?? 0));

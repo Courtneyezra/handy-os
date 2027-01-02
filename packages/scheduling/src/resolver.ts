@@ -231,7 +231,7 @@ export async function heldExtraVisits(scope: BusinessScope, contractorPartyId?: 
 
 /**
  * The partner parts of team days that stand in a partner's diary, one per job. A part stands while the
- * very booking it was placed with is confirmed, or held and not run out, with the lead on the part's day,
+ * very booking it was placed with is confirmed, or held and not run out, with the lead on the part's first day,
  * so a released, lapsed or replaced booking frees the partner with nothing else written. `bookedOnly` counts confirmed bookings'.
  */
 export async function heldTeamParts(
@@ -245,7 +245,7 @@ export async function heldTeamParts(
   const rows = await scope.tx
     .select({
       partId: jobParts.id,
-      day: jobParts.day,
+      day: jobParts.partnerDay,
       slot: jobParts.slot,
       minutes: jobParts.minutes,
     })

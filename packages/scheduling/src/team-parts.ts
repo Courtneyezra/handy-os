@@ -1,5 +1,5 @@
 /**
- * A team day's second part in the partner's diary (HAO-876). The lead holds the job's one booking; the
+ * A team day's or a second visit's part in the partner's diary (HAO-876). The lead holds the job's one booking; the
  * partner's part is the row in `job_parts`, which the resolver counts in the partner's diary only while
  * that booking stands (`heldTeamParts` in ./resolver). So a released, lapsed or cancelled booking frees
  * the partner with nothing else written, and a new hold of the job moves the one row.
@@ -12,6 +12,7 @@ import { MULTI_DAY_SLACK_DAYS } from './capacity';
 import { lockDiary } from './diary-lock';
 import { capacityOverDays } from './resolver';
 import { SLOT_CAPACITY_MIN, type SlotType } from './slot-times';
+import { addDays } from './uk-time';
 
 const { jobParts } = schema;
 
@@ -56,6 +57,32 @@ export async function partnerFits(
   return daysFor(capacities, slot, input.minutes)?.length === 1;
 }
 
+/** The most days after the lead's first day that a second visit may fall. */
+export const SECOND_VISIT_WINDOW_DAYS = 7;
+
+/**
+ * The partner's first free half (or whole day, for more than a half's work) from `from` through
+ * `through`: the day and the part of it, with `leadSlot` being what `placeTeamPart` takes for that part.
+ * Null when no day in the window can take `minutes`.
+ */
+export async function firstPartnerVisit(
+  scope: BusinessScope,
+  input: {
+    partnerPartyId: string;
+    from: string;
+    through: string;
+    minutes: number;
+    ignoreBookingId?: string;
+  },
+  now: Date,
+): Promise<{ day: string; slot: SlotType } | null> {
+  const slots: SlotType[] = input.minutes > SLOT_CAPACITY_MIN.am ? ['full_day'] : ['am', 'pm'];
+  for (let day = input.from; day <= input.through; day = addDays(day, 1))
+    for (const slot of slots)
+      if (await partnerFits(scope, { ...input, day, leadSlot: slot }, now)) return { day, slot };
+  return null;
+}
+
 /**
  * Whether the lead has no work of any kind on `day`, apart from the booking being replaced: a team day
  * is sold only on a day the lead starts fresh, which is the day whose route band the quote priced.
@@ -93,8 +120,11 @@ export interface TeamPart {
   bookingId: string;
   leadPartyId: string;
   partnerPartyId: string;
-  /** The lead's first day, on which the partner works. */
+  /** The lead's first day: the part stands only while the lead's booking starts on it. */
   day: string;
+  /** The day the partner works: `day` for a team day, a later one for two visits. Defaults to `day`. */
+  partnerDay?: string;
+  /** For a team day the lead's part of the day; for two visits the part of `partnerDay` the partner takes. */
   leadSlot: SlotType;
   minutes: number;
   lineIds: string[];
@@ -108,9 +138,10 @@ export interface TeamPart {
  */
 export async function placeTeamPart(scope: BusinessScope, input: TeamPart, now: Date): Promise<string> {
   await lockDiary(scope, input.partnerPartyId);
+  const partnerDay = input.partnerDay ?? input.day;
   const slot = partnerSlot(input.leadSlot, input.minutes);
-  if (!(await partnerFits(scope, { ...input, ignoreBookingId: input.bookingId }, now)))
-    throw new SlotUnavailableError(input.day, slot);
+  if (!(await partnerFits(scope, { ...input, day: partnerDay, ignoreBookingId: input.bookingId }, now)))
+    throw new SlotUnavailableError(partnerDay, slot);
   const [standing] = await scope.tx
     .select()
     .from(jobParts)
@@ -121,6 +152,7 @@ export async function placeTeamPart(scope: BusinessScope, input: TeamPart, now: 
     leadPartyId: input.leadPartyId,
     partnerPartyId: input.partnerPartyId,
     day: input.day,
+    partnerDay,
     slot,
     minutes: input.minutes,
     lineIds: input.lineIds,
@@ -132,6 +164,7 @@ export async function placeTeamPart(scope: BusinessScope, input: TeamPart, now: 
     standing.leadPartyId === values.leadPartyId &&
     standing.partnerPartyId === values.partnerPartyId &&
     standing.day === values.day &&
+    standing.partnerDay === values.partnerDay &&
     standing.slot === values.slot &&
     standing.minutes === values.minutes &&
     standing.lineIds.join() === values.lineIds.join()
@@ -153,7 +186,7 @@ export async function placeTeamPart(scope: BusinessScope, input: TeamPart, now: 
     payload: {
       leadPartyId: input.leadPartyId,
       partnerPartyId: input.partnerPartyId,
-      day: input.day,
+      day: partnerDay,
       slot,
       minutes: input.minutes,
       lines: input.lineIds.length,
