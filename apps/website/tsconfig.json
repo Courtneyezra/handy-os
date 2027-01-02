@@ -11,8 +11,7 @@
     "src/launch.test.tsx",
     "src/visits-client.ts",
     "src/visits.test.ts",
-    "src/visits.ts",
-    "../../tools/website-visits/visits.spec.ts"
+    "src/visits.ts"
   ],
   "exclude": []
 }
