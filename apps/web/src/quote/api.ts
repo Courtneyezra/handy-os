@@ -48,6 +48,12 @@ export class QuoteFailure extends Error {
   }
 }
 
+/** The gift and service options the customer has chosen: the offers are priced on the work as it would be sold. */
+export interface PicksSelection {
+  gift?: string | null;
+  options?: readonly string[];
+}
+
 export interface QuoteClient {
   /** The customer has the page open: the first call starts the price lock. */
   open(): Promise<QuotePageView>;
@@ -99,7 +105,7 @@ export interface QuoteClient {
   /** Look for dates in a wider window. Answers the page as it then stands. */
   widenWindow?(request: QuoteWidenWindowRequest): Promise<QuotePageView>;
   /** The customer-picks model: Handy's price or guide, and what is booked. Starts nothing. */
-  picks?(declined?: readonly string[]): Promise<QuotePicksView>;
+  picks?(declined?: readonly string[], chosen?: PicksSelection): Promise<QuotePicksView>;
   /** Book Handy's price as the first available handyman: the day is held and the one payment starts. */
   bookInstant?(request: Omit<QuoteBookInstantRequest, 'wallet'>): Promise<QuoteCheckoutStarted>;
   /** The same, paid in the device wallet. */
@@ -221,13 +227,13 @@ export function createQuoteClient({
       ask('addressPick', QuoteAddressPicked, { method: 'POST', body: JSON.stringify(body) }),
     widenWindow: (body) => ask('widenWindow', QuotePageView, { method: 'POST', body: JSON.stringify(body) }),
     // With jobs crossed off, every price is what booking it with those jobs dropped would charge.
-    picks: (declined = []) =>
-      ask(
-        'picks',
-        QuotePicksView,
-        {},
-        declined.length ? `?declined=${encodeURIComponent(declined.join(','))}` : '',
-      ),
+    picks: (declined = [], chosen = {}) => {
+      const query = new URLSearchParams();
+      if (declined.length) query.set('declined', declined.join(','));
+      if (chosen.gift) query.set('gift', chosen.gift);
+      if (chosen.options?.length) query.set('options', chosen.options.join(','));
+      return ask('picks', QuotePicksView, {}, query.size ? `?${query}` : '');
+    },
     answerEarlier: (body) => ask('earlier', QuotePicksView, { method: 'POST', body: JSON.stringify(body) }),
     bookInstant: (body) =>
       ask('bookInstant', QuoteCheckoutStarted, { method: 'POST', body: JSON.stringify(body) }),

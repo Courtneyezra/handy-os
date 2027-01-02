@@ -594,7 +594,16 @@ export async function tiersOnPage(
     if (rule.premium && days.length === 0 && !today) continue;
     const charged = await choices.charge(scope, version, { accepted, tier: rule.tier });
     const added = await chargeOptions(scope, version, accepted, charged.lines, options);
-    const whole = await stepWhole(scope, version, accepted, charged, added);
+    // A Let us pick is stepped with the gift, as the offer gate steps it, so the tier shows the price the gate judges;
+    // every other tier is as it was.
+    const whole = await stepWhole(
+      scope,
+      version,
+      accepted,
+      charged,
+      added,
+      charged.letUsPick ? { gift: context.gift } : {},
+    );
     // The price step is main's; only the offer is judged further, on that price, with the top-up of the work as sold
     // (the options chosen and the gift included).
     const costed =
