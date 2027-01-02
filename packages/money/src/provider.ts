@@ -27,6 +27,10 @@ export interface PaymentRequest {
    */
   invoiceId?: string;
   businessId?: string;
+  /**
+   * The key the provider keeps with the payment and tells back on its webhook (`PaymentEvent.checkoutId`):
+   * the checkout's id, or the idempotency key when none is given.
+   */
   checkoutId?: string;
   /** Where the customer is sent once they have paid. */
   returnUrl?: string;
@@ -121,6 +125,12 @@ export interface ProviderRefund {
   /** Why it did not go, as a word (`insufficient_funds`). Null unless it failed. */
   failure: string | null;
   succeededAt: Date | null;
+  /**
+   * Set on a refund made only in part that the provider will make no more of: each of its parts is
+   * final, and the ones that went back come to less than was asked, the rest refused or never sent. Its
+   * status is `failed`; this is what went back, and `succeededAt` when the last of it did.
+   */
+  madePence?: number;
 }
 
 /** A card the provider keeps for one customer. Only its references and what names it to a person. */
@@ -157,6 +167,10 @@ export interface CardPageOutcome {
   card: SavedCard | null;
   /** The money the page took, once complete. Null on a page that only saved a card. */
   payment: { reference: string; amountPence: number; at: Date } | null;
+  /** Where the holder fills it in, while it is open. */
+  url?: string | null;
+  /** The key the page was opened under, which the provider keeps with it (`CardPageRequest.idempotencyKey`). */
+  key?: string;
 }
 
 export interface CardChargeRequest {
@@ -222,8 +236,13 @@ export interface PaymentEvent {
     /** A card page was completed: `reference` is the page's, for `SavedCards.readPage`. */
     | 'card.page_completed';
   businessId?: string;
-  /** On `payment.declined`: the checkout the attempt was on, and why it was refused. */
+  /**
+   * The key the payment was asked under (`PaymentRequest.checkoutId`), or the checkout a saved card was
+   * charged for: on a decline the checkout the attempt was on, and on an outcome how a payment whose
+   * reference was never saved is found.
+   */
   checkoutId?: string;
+  /** On `payment.declined`: why the attempt was refused. */
   declineReason?: CardDeclineReason;
   refundRequest?: RefundRequest;
   /** The provider's reference for the payment. */
@@ -331,6 +350,11 @@ export interface FakePaymentProvider extends PaymentProvider {
   failPayouts(fail: boolean): void;
   /** Make the next refunds fail with this reason, or succeed again with null. */
   failRefunds(reason: string | null): void;
+  /**
+   * Make the next job refunds give back only this many pence and no more, as a split refund whose
+   * later part the bank refused: answered as pending, and read back as made in part. Null stops it.
+   */
+  refundInPart(pence: number | null): void;
   /** The webhook a real provider would post about a payment as it stands, signed with the business's secret. */
   webhookFor(reference: string, secret: string, at?: Date): { rawBody: string; signature: string };
   /** The payment's session runs out unpaid, and the webhook a real provider would post to say so. */
@@ -388,7 +412,8 @@ function readFakeWebhook(delivery: WebhookDelivery): PaymentEvent | 'ignored' | 
   )
     return 'ignored';
   const event: PaymentEvent = { id, type, reference, amountPence, occurredAt: at };
-  if (type !== 'payment.declined') return event;
+  if (type !== 'payment.declined')
+    return typeof checkoutId === 'string' && checkoutId ? { ...event, checkoutId } : event;
   const reason = CARD_DECLINE_REASONS.find((known) => known === declineReason);
   return typeof checkoutId === 'string' && reason
     ? { ...event, checkoutId, declineReason: reason }
@@ -457,6 +482,9 @@ export function createFakePaymentProvider(
   const bankChecks = new Set<string>();
   let payoutsFail = false;
   let refundsFail: string | null = null;
+  let refundsInPart: number | null = null;
+  /** What a refund made only in part gave back, by the refund's reference. */
+  const madeInPart = new Map<string, { pence: number; at: Date }>();
   const created: { kind: 'charge' | 'refund'; effectKey: string }[] = [];
   /** What each saved-card charge answered, by its key, declines included, for `findCharge`. */
   const chargeAnswers = new Map<string, CardChargeResult>();
@@ -497,6 +525,7 @@ export function createFakePaymentProvider(
           amountPence: request.amountPence,
           customerRef: request.customerRef,
           expiresAt: new Date(now().getTime() + 24 * 60 * 60_000),
+          key: request.idempotencyKey,
         });
         byKey.set(`page:${request.idempotencyKey}`, reference);
       }
@@ -510,8 +539,16 @@ export function createFakePaymentProvider(
       const page = pages.get(reference);
       if (!page) return null;
       if (page.status === 'open' && now() >= page.expiresAt) page.status = 'expired';
-      const { status, planId, chargeId, card, payment } = page;
-      return { status, planId, chargeId, card, payment };
+      const { status, planId, chargeId, card, payment, key } = page;
+      return {
+        status,
+        planId,
+        chargeId,
+        card,
+        payment,
+        key,
+        ...(status === 'open' ? { url: `https://pay.example.invalid/${reference}` } : {}),
+      };
     },
     async charge(request) {
       created.push({ kind: 'charge', effectKey: chargeEffectKey(request) });
@@ -532,6 +569,7 @@ export function createFakePaymentProvider(
         customerRef: request.card.customerRef,
         at,
       });
+      if ('checkoutId' in request.about) checkoutOf.set(reference, request.about.checkoutId);
       payments.set(reference, {
         reference,
         status: 'succeeded',
@@ -683,6 +721,7 @@ export function createFakePaymentProvider(
         type: `payment.${payment.status}`,
         reference,
         amountPence: payment.amountPence,
+        checkoutId: checkoutOf.get(reference),
         occurredAt: (payment.succeededAt ?? at).toISOString(),
       });
       return { rawBody, signature: signFakeWebhook(secret, rawBody, at) };
@@ -697,26 +736,39 @@ export function createFakePaymentProvider(
         type: 'payment.expired',
         reference,
         amountPence: payment.amountPence,
+        checkoutId: checkoutOf.get(reference),
         occurredAt: at.toISOString(),
       });
       return { rawBody, signature: signFakeWebhook(secret, rawBody, at) };
     },
     async findRefund(request) {
       const seen = byKey.get(`refund:${request.idempotencyKey}`);
-      return seen ? { ...refunds.get(seen)! } : null;
+      if (!seen) return null;
+      const made = madeInPart.get(seen);
+      return made
+        ? {
+            ...refunds.get(seen)!,
+            status: 'failed',
+            failure: 'partial',
+            madePence: made.pence,
+            succeededAt: made.at,
+          }
+        : { ...refunds.get(seen)! };
     },
     async refundPayment(request) {
       created.push({ kind: 'refund', effectKey: refundEffectKey(request) });
       const seen = byKey.get(`refund:${request.idempotencyKey}`);
       if (seen) return { ...refunds.get(seen)! };
       const reference = `fake_re_${++sequence}`;
+      const inPart = refundsInPart !== null && refundsInPart < request.amountPence;
       const refund: ProviderRefund = {
         reference,
-        status: refundsFail ? 'failed' : 'succeeded',
+        status: inPart ? 'pending' : refundsFail ? 'failed' : 'succeeded',
         amountPence: amount(request.amountPence),
-        failure: refundsFail,
-        succeededAt: refundsFail ? null : now(),
+        failure: inPart ? null : refundsFail,
+        succeededAt: inPart || refundsFail ? null : now(),
       };
+      if (inPart) madeInPart.set(reference, { pence: refundsInPart!, at: now() });
       refunds.set(reference, refund);
       byKey.set(`refund:${request.idempotencyKey}`, reference);
       return { ...refund };
@@ -796,6 +848,9 @@ export function createFakePaymentProvider(
     },
     failRefunds(reason) {
       refundsFail = reason;
+    },
+    refundInPart(pence) {
+      refundsInPart = pence;
     },
   };
 }

@@ -251,6 +251,9 @@ import {
   invoicedWindowPence,
   reviseAgreedPay,
   optionPurchaseCause,
+  keepReceipt,
+  payableOnce,
+  heldChargeCheckout,
 } from '@handy-os/money';
 import {
   businessOfQuoteLinkToken,
@@ -2020,6 +2023,10 @@ async function startCheckout(
   if (!standing) return null;
   const customer = await assertCheckoutCustomer(scope, standing.jobId);
   if (!NOT_YET_ACCEPTED.includes(customer.stage)) throw new CheckoutRefused('already_accepted');
+  // A saved card's charge for this job whose answer is not known may have paid for it already: a
+  // hosted payment now could take the money a second time. The job is locked above, as the saved-card
+  // booking locks it.
+  if (await heldChargeCheckout(scope, standing.jobId)) throw new CheckoutRefused('payment_in_progress');
   const { version, handyman } = standing;
   if (!version || (!handyman && !instant)) throw new CheckoutRefused('quote_changed');
   // Pressing pay is an open, if nothing else was: the price is held from here.
@@ -2785,20 +2792,34 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     let clientSecret: string | null = null;
     // A choice this one replaced was closed with it, and the queue withdraws its payment.
     if (!row.payUrl) {
-      // Between the two transactions, never inside one. The checkout's id makes a retry the same payment.
-      const asked = await askProvider(
-        payments.requestPayment({
-          idempotencyKey: row.id,
-          businessId,
-          checkoutId: row.id,
+      // Between the two transactions, never inside one. The checkout's id makes a retry the same payment,
+      // and keys it before it is put up, so its receipt finds it even if this answer is lost.
+      const asked = await payableOnce(
+        deps.db,
+        { businessId },
+        {
+          key: row.id,
+          subjectRef: `checkout:${row.id}`,
           amountPence: row.amountPence,
-          currency: 'GBP',
-          jobId: standing.jobId,
-          returnUrl: `${webBase}${quotePagePath(token)}?paid=1`,
-          expiresAt: row.expiresAt,
-          // A wallet has no card page to leave.
-          ...(inWallet ? { wallet: true } : { cancelUrl: `${webBase}${quotePagePath(token)}?paid=0` }),
-        }),
+          provider: payments.name,
+          at: clock(),
+          by,
+        },
+        () =>
+          askProvider(
+            payments.requestPayment({
+              idempotencyKey: row.id,
+              businessId,
+              checkoutId: row.id,
+              amountPence: row.amountPence,
+              currency: 'GBP',
+              jobId: standing.jobId,
+              returnUrl: `${webBase}${quotePagePath(token)}?paid=1`,
+              expiresAt: row.expiresAt,
+              // A wallet has no card page to leave.
+              ...(inWallet ? { wallet: true } : { cancelUrl: `${webBase}${quotePagePath(token)}?paid=0` }),
+            }),
+          ),
       );
       clientSecret = asked.clientSecret ?? null;
       row = await withBusiness(deps.db, { businessId }, (scope) =>
@@ -3279,6 +3300,20 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
           );
         return result.recorded ? 'refunded' : 'already_refunded';
       }
+      // The charges this word answers settle by it, a lost saved-card answer's checkout found by the
+      // key the provider kept. A balance link outlives a session that ended, so only a payment settles it.
+      if (event.type === 'payment.succeeded' || !balanceId)
+        await keepReceipt(scope, {
+          provider: payments.name,
+          providerReference: event.reference,
+          key: event.checkoutId,
+          amountPence: event.amountPence,
+          paid: event.type === 'payment.succeeded',
+          receipt: `payment:${event.id}`,
+          providerAt: event.occurredAt,
+          at: now,
+          by: PROVIDER_ACTOR,
+        });
       if (balanceId) {
         // A failed balance payment is Ben's to chase (WP9; PRD 26): the card names the job and stage.
         const balance = await applyBalanceOutcome(scope, {

@@ -44,8 +44,10 @@ import {
   type BusinessScope,
 } from '@handy-os/db';
 import {
+  clearNightVisitUnpaid,
   clearPaymentFailed,
   raiseNightVisitMore,
+  raiseNightVisitUnpaid,
   raiseUnassigned,
   resolveException,
   transitionJobStage,
@@ -67,7 +69,7 @@ import {
   type SettledCheckout,
   cardRefundOnce,
   chargeOnce,
-  EffectHeldError,
+  heldChargeCheckout,
 } from '@handy-os/money';
 import {
   customerContribution,
@@ -775,6 +777,12 @@ export async function acceptNightVisit(
       if (retry.providerReference) return { done: true as const, result: 'waiting' as const };
       return { done: false as const, card: held.card, checkout: retry, visit };
     }
+    // An earlier press's charge whose answer is not known, lost or still being taken, its hold since
+    // gone, is asked after under its own key before anyone's new charge: a new one would ignore one the
+    // card may have paid. Whatever the provider says but a refusal, this press is sent with it while
+    // the visit is his to take.
+    const unknown = await heldChargeCheckout(scope, visit.visitJobId);
+    if (unknown) return { done: false as const, card: held.card, checkout: unknown, visit };
     if (open.length) throw new NightVisitRefused('taken');
     // A handyman who could not be paid for it is not sent: looked at now, before the card is charged.
     if (!(await canBePaid(scope, input.partyId, now))) throw new NightVisitRefused('not_payable');
@@ -857,9 +865,6 @@ export async function acceptNightVisit(
     now,
     NIGHT,
   );
-  // Held with its answer unknown, it fails the try as a provider that could not be reached always did:
-  // the retry asks after the same charge and never charges again.
-  if (result.status === 'held') throw new EffectHeldError(`charge:night-visit:${checkout.id}`);
   const settled = await withBusiness(money.db, money.context, async (scope) => {
     // The visit before its checkout, whatever the answer, as the clock takes them (`runNightTick`).
     // The other way round, an answer recorded while the clock lapses this checkout has each wait for
@@ -879,26 +884,53 @@ export async function acceptNightVisit(
       // Returned, not thrown here: a throw would roll back the ending of the visit with it.
       return 'declined' as const;
     }
-    const payment = { provider: money.provider.name, providerReference: result.reference, by: NIGHT };
-    await recordPaymentRequested(
-      scope,
-      { checkoutId: checkout.id, ...payment, payUrl: '/my-homes/plan' },
-      now,
-    );
+    const payment =
+      result.status === 'held'
+        ? null
+        : { provider: money.provider.name, providerReference: result.reference, by: NIGHT };
+    if (payment)
+      await recordPaymentRequested(
+        scope,
+        { checkoutId: checkout.id, ...payment, payUrl: '/my-homes/plan' },
+        now,
+      );
     // Told when the charge no longer holds the visit: another handyman holds or took it, or his time ran out.
     const lost = [row!.pendingBy, row!.handymanPartyId].some((other) => other && other !== input.partyId)
       ? ('taken' as const)
       : ('too_late' as const);
-    // A charge still being taken once its hold has gone is too late for him. Its reference, recorded
-    // above, is how the provider's later word finds it, to give it back.
-    if (result.status === 'pending') return chargeHoldsVisit(row!, checkout.id) ? ('waiting' as const) : lost;
+    const sending = { partyId: input.partyId, arrivalAt: input.arrivalAt, checkoutId: checkout.id };
+    if (!payment || result.status === 'held' || result.status === 'pending') {
+      // Sent already with this charge, by a press of his that ran beside this one.
+      if (row!.handymanPartyId === input.partyId && row!.checkoutId === checkout.id)
+        return 'accepted' as const;
+      // A charge the provider is still taking under his hold keeps the visit for him: the clock keeps
+      // the hold while it is taken, and the provider's word that it went through sends him.
+      if (result.status === 'pending' && row!.pendingBy === input.partyId && row!.checkoutId === checkout.id)
+        return 'waiting' as const;
+      // A night visit never goes untaken for want of the provider's answer (captain, 2 Jan 2027):
+      // with the charge unanswered, or an earlier press's still being taken after its hold went, he is
+      // sent while the visit is his to take, and the card is not charged again. Otherwise the charge
+      // holds nothing, and money the provider later says it took is given back.
+      if (!(await stillHis(scope, row!, input.partyId, checkout.id, now))) return lost;
+      await sendBeforePaid(scope, row!, sending, now);
+      return 'accepted' as const;
+    }
+    // A charge that took the money after its hold went, asked after by a press that may still take the
+    // visit, is the visit's: he is sent with it, and no second charge is made.
+    const adopted =
+      !chargeHoldsVisit(row!, checkout.id) && (await stillHis(scope, row!, input.partyId, checkout.id, now));
     const settled = await settleVisitCharge(
       scope,
-      row!,
+      adopted ? { ...row!, checkoutId: checkout.id, handymanPartyId: input.partyId } : row!,
       checkout.id,
       { ...payment, amountPence: checkout.amountPence, receivedAt: result.at },
       now,
     );
+    if (adopted) {
+      if (settled?.outcome === 'paid') await sendHandyman(scope, row!, sending, now);
+      else await sendBeforePaid(scope, row!, sending, now);
+      return 'accepted' as const;
+    }
     if (settled?.outcome !== 'paid') return lost;
     await takenAfterPayment(scope, visit.id, now);
     return 'accepted' as const;
@@ -933,6 +965,9 @@ async function settleVisitCharge(
     scope,
     chargeHoldsVisit(visit, checkoutId) ? payment : { ...payment, stands: false },
   );
+  // A handyman sent before the charge was paid: Ben's card about it closes once it is.
+  if (settled?.outcome === 'paid' && visit.handymanPartyId && visit.status !== 'off')
+    await clearNightVisitUnpaid(scope, { visitId: visit.id, by: NIGHT, at: now });
   if (settled?.outcome !== 'unallocated' || !settled.recorded) return settled;
   await enqueueJob(
     scope,
@@ -1061,8 +1096,55 @@ async function takenAfterPayment(scope: BusinessScope, visitId: string, now: Dat
   // An ended visit stays ended: a charge that no longer held it was held and given back, not booked.
   if (!visit || visit.handymanPartyId || !visit.pendingBy || !visit.pendingArrivalAt) return;
   if (visit.status !== 'offered' && visit.status !== 'with_ben') return;
-  const partyId = visit.pendingBy;
-  const arrivalAt = visit.pendingArrivalAt;
+  await clearPaymentFailed(scope, { jobId: visit.visitJobId, stage: 'deposit', by: NIGHT, at: now });
+  await sendHandyman(
+    scope,
+    visit,
+    { partyId: visit.pendingBy, arrivalAt: visit.pendingArrivalAt, checkoutId: visit.checkoutId },
+    now,
+  );
+}
+
+/**
+ * Whether his press may still take the visit with this checkout's charge, with the visit locked: the
+ * charge holds the visit for him, or nobody holds or has it and the visit is still his to take.
+ */
+async function stillHis(
+  scope: BusinessScope,
+  visit: NightVisitRow,
+  partyId: string,
+  checkoutId: string,
+  now: Date,
+): Promise<boolean> {
+  if (visit.status !== 'offered' && visit.status !== 'with_ben') return false;
+  if (visit.handymanPartyId) return false;
+  if (visit.pendingBy) return visit.pendingBy === partyId && visit.checkoutId === checkoutId;
+  return (await mayAccept(scope, visit, partyId, now)) === null;
+}
+
+/**
+ * He is sent before the visit's charge is paid, which is then the visit's charge: a later payment of
+ * it settles as the visit's price, and the card is never charged again for the visit. Ben checks the
+ * charge (`raiseNightVisitUnpaid`).
+ */
+async function sendBeforePaid(
+  scope: BusinessScope,
+  visit: NightVisitRow,
+  input: { partyId: string; arrivalAt: Date; checkoutId: string },
+  now: Date,
+): Promise<void> {
+  await sendHandyman(scope, visit, input, now);
+  await raiseNightVisitUnpaid(scope, { jobId: visit.visitJobId, visitId: visit.id, by: NIGHT, at: now });
+}
+
+/** He is the visit's lead: its job is accepted, and the tenant and the landlord are told he is coming. */
+async function sendHandyman(
+  scope: BusinessScope,
+  visit: NightVisitRow,
+  input: { partyId: string; arrivalAt: Date; checkoutId: string | null },
+  now: Date,
+): Promise<void> {
+  const { partyId, arrivalAt } = input;
   await transitionJobStage(scope, {
     jobId: visit.visitJobId,
     to: 'accepted',
@@ -1070,7 +1152,6 @@ async function takenAfterPayment(scope: BusinessScope, visitId: string, now: Dat
     evidence: `night_visit:${visit.id}`,
     at: now,
   });
-  await clearPaymentFailed(scope, { jobId: visit.visitJobId, stage: 'deposit', by: NIGHT, at: now });
   await assignLead(
     scope,
     { jobId: visit.visitJobId, contractorPartyId: partyId, by: partyActor(partyId) },
@@ -1082,6 +1163,7 @@ async function takenAfterPayment(scope: BusinessScope, visitId: string, now: Dat
     .set({
       status: 'accepted',
       handymanPartyId: partyId,
+      checkoutId: input.checkoutId,
       acceptedAt: now,
       arrivalAt,
       pendingBy: null,

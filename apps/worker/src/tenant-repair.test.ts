@@ -86,6 +86,7 @@ import {
   acceptContractorAgreement,
   createFakePaymentProvider,
   failCheckout,
+  keepReceipt,
   leavePlan,
   runLandlordPlanClock,
   setContractorTaxProfile,
@@ -2734,12 +2735,73 @@ describe('a night make-safe visit for a tenant’s emergency', () => {
       charge: () => Promise.reject(new Error('the card provider could not be reached')),
     },
   };
+  /**
+   * A provider asked for the charge that gives no answer until the test lets the call fail: the press
+   * is left waiting, as one whose process stopped mid-charge would be. It takes nothing, or with
+   * `taking` it takes the money first and its answer is what is lost.
+   */
+  function neverAnswered({ taking = false } = {}) {
+    let fail!: () => void;
+    const failed = new Promise<never>(
+      (_, reject) => (fail = () => reject(new Error('the card provider did not answer'))),
+    );
+    let reached!: () => void;
+    const asked = new Promise<void>((resolve) => (reached = resolve));
+    const provider = {
+      ...payments,
+      cards: {
+        ...payments.cards!,
+        charge: async (request: CardChargeRequest) => {
+          if (taking) await payments.cards!.charge(request);
+          reached();
+          return failed;
+        },
+      },
+    };
+    return { provider, asked, fail };
+  }
+  /** Ben's cards about a night visit sent before its charge was paid, and how each ended. */
+  const unpaidCardsOf = (jobId: string) =>
+    t.admin<{ resolution: string | null }>(
+      "select resolution from exceptions where business_id = $1 and job_id = $2 and kind = 'held' and reason = 'night_visit_unpaid'",
+      [business.businessId, jobId],
+    );
+
+  // Intent: the captain's rule of 2 Jan 2027, under Handy OS rule 6: a night make-safe visit never goes
+  // untaken because a saved-card charge has no answer. He is sent, the unknown charge blocks only a
+  // second charge, and Ben has a card about it.
+  it('sends him when the card provider gives no answer to his charge, charges nothing again, and puts it on Ben’s list', async () => {
+    goTo(Date.parse('2027-09-02T21:30:00Z'));
+    await mark('2027-09-02');
+    const repair = await reported();
+    await priceAtNight(repair);
+    const visit = (await visitOf(repair.jobId))!;
+    const handyman = visit.offered_to!;
+    const press = (provider: typeof payments) =>
+      acceptNightVisit(
+        { db: t.db, context: business, provider },
+        { visitJobId: visit.visit_job_id, partyId: handyman, arrivalAt: inTwoHours() },
+        now(),
+      );
+
+    expect(await press(unreachable)).toBe('accepted');
+    const sent = (await visitOf(repair.jobId))!;
+    expect(sent).toMatchObject({ status: 'accepted', handyman_party_id: handyman, pending_by: null });
+    expect(await unpaidCardsOf(visit.visit_job_id)).toEqual([{ resolution: null }]);
+    // Pressed again with the provider answering, the card is still not charged a second time.
+    expect(await press(payments)).toBe('accepted');
+    expect(chargesFor(visit.visit_job_id)).toEqual([]);
+    await runUntil(new Date(Date.now() + 5 * MIN));
+    expect(sentTo(repair.tenantPhone).join('\n')).toContain('expects to arrive at');
+  }, 120_000);
 
   // Intent: HAO-1420, a defect found by tracing the clock. A charge that never reached the provider
   // lapses after its thirty minutes and the clock clears the handyman's hold; while his own minutes
   // still ran it recorded nothing on the visit, so the database refused the whole tick and the visit
-  // stayed his, with nobody else asked.
-  it('clears the hold of a charge that never reached the provider once its thirty minutes are up, and keeps asking him', async () => {
+  // stayed his, with nobody else asked. Then the captain's rule of 2 Jan 2027: his next press finds
+  // the first charge still unanswered, and sends him without a second charge (HAO-1774 part
+  // effect-keys).
+  it('clears the hold of a charge that never answered once its thirty minutes are up, and sends him on his next press without charging again', async () => {
     goTo(Date.parse('2027-08-23T21:30:00Z'));
     await mark('2027-08-23');
     const before = await withBusiness(t.db, business, readNightAcceptMinutes);
@@ -2756,7 +2818,12 @@ describe('a night make-safe visit for a tenant’s emergency', () => {
           { visitJobId: visit.visit_job_id, partyId: handyman, arrivalAt: new Date(Date.now() + 45 * MIN) },
           now(),
         );
-      await expect(press(unreachable)).rejects.toThrow('held with its answer unknown');
+      const silent = neverAnswered();
+      const first = press(silent.provider).then(
+        (value) => ({ value }),
+        (error: unknown) => ({ error }),
+      );
+      await silent.asked;
       const unsent = (await visitOf(repair.jobId))!;
       expect(unsent.pending_by).toBe(handyman);
 
@@ -2769,9 +2836,61 @@ describe('a night make-safe visit for a tenant’s emergency', () => {
       expect(await holdsClearedOf(visit.id)).toEqual([
         { payload: expect.objectContaining({ partyId: handyman, checkoutId: unsent.checkout_id }) },
       ]);
-      // His forty-five minutes are not up: he is still the one asked, and his next press is charged.
+      // His forty-five minutes are not up: he is still the one asked, and his next press sends him.
+      // The first charge, asked after under its own key, has no answer, so none is made beside it.
       expect(await press(payments)).toBe('accepted');
-      expect(chargesFor(visit.visit_job_id)).toHaveLength(1);
+      expect(await visitOf(repair.jobId)).toMatchObject({
+        status: 'accepted',
+        handyman_party_id: handyman,
+        checkout_id: unsent.checkout_id,
+      });
+      expect(chargesFor(visit.visit_job_id)).toEqual([]);
+      expect(await unpaidCardsOf(visit.visit_job_id)).toEqual([{ resolution: null }]);
+      silent.fail();
+      expect(await first).toEqual({ value: 'accepted' });
+    } finally {
+      await withBusiness(t.db, business, (scope) => setNightAcceptMinutes(scope, before, by));
+    }
+  }, 120_000);
+
+  // Intent: the captain's rule of 2 Jan 2027, where the charge his first press asked for took the money
+  // and only its answer was lost: his next press finds it under its own key and is sent with it, and
+  // the landlord pays once, not twice and not given back (HAO-1774 part effect-keys).
+  it('sends him on his next press with an earlier charge the provider took but never answered, and charges once', async () => {
+    goTo(Date.parse('2027-09-03T21:30:00Z'));
+    await mark('2027-09-03');
+    const before = await withBusiness(t.db, business, readNightAcceptMinutes);
+    await withBusiness(t.db, business, (scope) => setNightAcceptMinutes(scope, 45, by));
+    try {
+      const repair = await reported();
+      await priceAtNight(repair);
+      const visit = (await visitOf(repair.jobId))!;
+      const handyman = visit.offered_to!;
+      const press = (provider: typeof payments) =>
+        acceptNightVisit(
+          { db: t.db, context: business, provider },
+          { visitJobId: visit.visit_job_id, partyId: handyman, arrivalAt: new Date(Date.now() + 45 * MIN) },
+          now(),
+        );
+      const silent = neverAnswered({ taking: true });
+      const first = press(silent.provider).then(
+        (value) => ({ value }),
+        (error: unknown) => ({ error }),
+      );
+      await silent.asked;
+      await runUntil(new Date(Date.now() + 31 * MIN));
+      expect(await visitOf(repair.jobId)).toMatchObject({ status: 'offered', pending_by: null });
+
+      expect(await press(payments)).toBe('accepted');
+      expect(await visitOf(repair.jobId)).toMatchObject({ status: 'accepted', handyman_party_id: handyman });
+      const charges = chargesFor(visit.visit_job_id);
+      expect(charges.map((charge) => charge.amountPence)).toEqual([9_000]);
+      expect(await invoicesOf(visit.visit_job_id)).toHaveLength(1);
+      expect(await unpaidCardsOf(visit.visit_job_id)).toEqual([]);
+      await runUntil(new Date(Date.now() + MIN));
+      expect(refundsOf(charges[0]!.reference)).toEqual([]);
+      silent.fail();
+      expect(await first).toEqual({ value: 'accepted' });
     } finally {
       await withBusiness(t.db, business, (scope) => setNightAcceptMinutes(scope, before, by));
     }
@@ -2779,7 +2898,7 @@ describe('a night make-safe visit for a tenant’s emergency', () => {
 
   // Intent: HAO-1420, as above, where the hold lapses after Ben's own minutes are up: the clock clears
   // it and ends the visit in the same tick, and the hold is recorded once.
-  it('ends the visit once Ben’s minutes and a charge that never reached the provider have both run out', async () => {
+  it('ends the visit once Ben’s minutes and a charge that never answered have both run out', async () => {
     goTo(Date.parse('2027-08-25T21:30:00Z'));
     await mark('2027-08-25');
     const repair = await reported();
@@ -2787,19 +2906,21 @@ describe('a night make-safe visit for a tenant’s emergency', () => {
     const visit = (await visitOf(repair.jobId))!;
     await runUntil(new Date(Date.now() + 25 * MIN));
     expect((await visitOf(repair.jobId))?.status).toBe('with_ben');
-    await expect(
-      acceptNightVisit(
-        { db: t.db, context: business, provider: unreachable },
-        { visitJobId: visit.visit_job_id, partyId: onCall[1]!, arrivalAt: inTwoHours() },
-        now(),
-      ),
-    ).rejects.toThrow('held with its answer unknown');
+    const silent = neverAnswered();
+    const pressed = acceptNightVisit(
+      { db: t.db, context: business, provider: silent.provider },
+      { visitJobId: visit.visit_job_id, partyId: onCall[1]!, arrivalAt: inTwoHours() },
+      now(),
+    ).catch(() => undefined);
+    await silent.asked;
 
     await runUntil(new Date(Date.now() + 31 * MIN));
     expect(await visitOf(repair.jobId)).toMatchObject({ status: 'off', pending_by: null });
     expect(await holdsClearedOf(visit.id)).toEqual([
       { payload: expect.objectContaining({ partyId: onCall[1] }) },
     ]);
+    silent.fail();
+    await pressed;
   }, 180_000);
 
   // Intent: HAO-1420, the same defect when the provider refuses a charge it was still taking: the clock
@@ -2970,10 +3091,21 @@ describe('a night make-safe visit for a tenant’s emergency', () => {
       visit.visit_job_id,
     ]);
 
-    // What the provider's webhook does with its word that the money was taken, when it was taken.
+    // What the provider's webhook does with its word that the money was taken, when it was taken:
+    // the charge's record is settled by it first, then the money.
     const paid = (await payments.getPayment(taken.reference))!;
-    const settled = await withBusiness(t.db, business, (scope) =>
-      settleCheckoutPayment(
+    const settled = await withBusiness(t.db, business, async (scope) => {
+      await keepReceipt(scope, {
+        provider: payments.name,
+        providerReference: taken.reference,
+        amountPence: paid.amountPence,
+        paid: true,
+        receipt: `payment:${taken.reference}`,
+        providerAt: paid.succeededAt,
+        at: now(),
+        by,
+      });
+      return settleCheckoutPayment(
         scope,
         {
           provider: payments.name,
@@ -2983,8 +3115,8 @@ describe('a night make-safe visit for a tenant’s emergency', () => {
           by,
         },
         now(),
-      ),
-    );
+      );
+    });
     expect(settled).toMatchObject({ outcome: 'unallocated', recorded: true });
     expect(await invoicesOf(visit.visit_job_id)).toEqual([]);
     expect(await t.admin('select stage from jobs where id = $1', [visit.visit_job_id])).toEqual([before]);

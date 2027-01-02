@@ -35,7 +35,7 @@ import { daysAfter, leavingOn, planPeriodAt, planPeriodStart } from '@handy-os/d
 import { homesOf, landlordById } from '@handy-os/identity';
 import { and, asc, desc, eq, gt, isNotNull, isNull, lte, or, sql } from 'drizzle-orm';
 import { ukDate } from './dates';
-import { cardRefundOnce, chargeOnce, oweCardRefund } from './effects';
+import { cardRefundOnce, chargeOnce, oweCardRefund, payableOnce, settleReceipt } from './effects';
 import { credit, debit, postEntry } from './ledger';
 import type { CardPageOutcome, CardRefund, PaymentProvider, SavedCards } from './provider';
 import { loadVatAccounting } from './settings';
@@ -629,6 +629,10 @@ export async function startPlan(
 /**
  * The provider's page where the landlord saves a card, paying on it whatever month is owed. The way
  * in for joining, for changing the card and for putting a failed payment right.
+ *
+ * Asking again hands back the page already open for the same month. A new page's key comes from the
+ * plan's record, never a fresh one per call: the pages opened so far, so a retry after a lost answer
+ * gets the same page. A page that takes a month is keyed as a payable first (`payableOnce`).
  */
 export async function openCardPage(
   money: PlanMoney,
@@ -641,19 +645,49 @@ export async function openCardPage(
     // A plan that was left can still owe a month; one that ended otherwise owes nothing.
     if (plan.status === 'ended' && !owed) throw new LandlordPlanRefusedError('no_plan');
     if (await isLeftFoundingTry(scope, plan, input.now)) throw new LandlordPlanRefusedError('no_plan');
-    return { plan, owed };
+    const [opened] = await scope.tx
+      .select({ n: sql<number>`count(*)::int` })
+      .from(schema.events)
+      .where(
+        and(
+          eq(schema.events.businessId, scope.businessId),
+          eq(schema.events.subjectId, plan.id),
+          eq(schema.events.type, 'landlord_plan.card_page_opened'),
+        ),
+      );
+    // The plan points at the last page opened until it is completed or read as expired.
+    const live = plan.cardPageExpiresAt && plan.cardPageExpiresAt > input.now ? plan.cardPage : null;
+    return { plan, owed, live, key: `plan-card:${plan.id}:${owed?.id ?? 'card'}:${opened?.n ?? 0}` };
   });
-  const page = await cards.openPage({
-    idempotencyKey: `plan-card:${asked.plan.id}:${randomUUID()}`,
+  if (asked.live) {
+    const open = await cards.readPage(asked.live);
+    if (open?.status === 'open' && open.url && open.chargeId === (asked.owed?.id ?? null))
+      return { url: open.url };
+  }
+  const request = {
+    idempotencyKey: asked.key,
     businessId: money.context.businessId,
     planId: asked.plan.id,
     chargeId: asked.owed?.id ?? null,
     amountPence: asked.owed?.pence ?? 0,
-    currency: 'GBP',
+    currency: 'GBP' as const,
     customerRef: asked.plan.cardCustomer,
     successUrl: input.successUrl,
     cancelUrl: input.cancelUrl,
-  });
+  };
+  const page = await payableOnce(
+    money.db,
+    money.context,
+    {
+      key: asked.key,
+      subjectRef: asked.owed ? `plan_charge:${asked.owed.id}` : `plan:${asked.plan.id}`,
+      amountPence: request.amountPence,
+      provider: money.provider.name,
+      at: input.now,
+      by: input.by,
+    },
+    () => cards.openPage(request),
+  );
   await withBusiness(money.db, money.context, async (scope) => {
     await lockPlan(scope, input.planId);
     await scope.tx
@@ -805,6 +839,20 @@ export async function completeCardPage(money: PlanMoney, reference: string, now:
   if (!outcome || outcome.status === 'open') return;
   const unwanted = await withBusiness(money.db, money.context, async (scope) => {
     const plan = await lockPlan(scope, outcome.planId);
+    // The page's payable settles by the provider's own answer about the page, found by the key the
+    // provider kept with it when the page's reference was never saved.
+    if (outcome.status === 'expired' || outcome.payment)
+      await settleReceipt(scope, {
+        provider: money.provider.name,
+        providerReference: reference,
+        key: outcome.key,
+        amountPence: outcome.payment?.amountPence ?? null,
+        paid: outcome.payment !== null,
+        receipt: outcome.payment ? `payment:${outcome.payment.reference}` : `page:${reference}:expired`,
+        providerAt: outcome.payment?.at,
+        at: now,
+        by: BILLING,
+      });
     if (plan.cardPage === reference)
       await scope.tx
         .update(landlordPlans)

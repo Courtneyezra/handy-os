@@ -361,6 +361,83 @@ describe('Stripe provider (no network)', () => {
       expect(provider.readWebhook({ rawBody, secret, signature, now })).toMatchObject({ type: expected });
     }
   });
+  // Intent: HAO-1774 part effect-keys. A hosted payment's outcome carries the key it was asked under,
+  // so a payment whose reference was never saved is still found by it.
+  it('tells a hosted payment’s outcome with the key it was asked under', () => {
+    const { provider, sdk } = setup();
+    const secret = 'invented-offline-secret';
+    const keyed = {
+      ...session,
+      payment_status: 'paid',
+      metadata: { ...session.metadata, checkoutId: request.checkoutId },
+    };
+    const deliver = (type: string) => {
+      const rawBody = JSON.stringify({
+        id: 'evt_keyed',
+        type,
+        created: now.getTime() / 1000,
+        data: { object: keyed },
+      });
+      const signature = sdk.webhooks.generateTestHeaderString({
+        payload: rawBody,
+        secret,
+        timestamp: now.getTime() / 1000,
+      });
+      return provider.readWebhook({ rawBody, signature, secret, now });
+    };
+    expect(deliver('checkout.session.completed')).toMatchObject({
+      type: 'payment.succeeded',
+      reference: session.id,
+      checkoutId: request.checkoutId,
+    });
+    expect(deliver('checkout.session.expired')).toMatchObject({
+      type: 'payment.expired',
+      checkoutId: request.checkoutId,
+    });
+  });
+
+  // Intent: HAO-1774 part effect-keys. The landlord plan's card page keeps the key it was opened under,
+  // and reading the page tells it back with the page's address while it is open.
+  it('keeps a card page’s key with the page and reads it back', async () => {
+    const { provider, create, retrieve } = setup();
+    const pageKey = 'plan-card:plan-1:charge-1:0';
+    const page = {
+      ...session,
+      id: 'cs_page',
+      metadata: {
+        businessId: request.businessId,
+        flow: 'card_page',
+        planId: 'plan-1',
+        chargeId: 'charge-1',
+        pageKey,
+      },
+    };
+    create.mockResolvedValueOnce(page);
+    await provider.cards!.openPage({
+      idempotencyKey: pageKey,
+      businessId: request.businessId,
+      planId: 'plan-1',
+      chargeId: 'charge-1',
+      amountPence: 3000,
+      currency: 'GBP',
+      customerRef: null,
+      successUrl: 'https://example.invalid/done',
+      cancelUrl: 'https://example.invalid/cancelled',
+    });
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({ metadata: page.metadata }), {
+      idempotencyKey: `${request.businessId}:${pageKey}`,
+    });
+    retrieve.mockResolvedValueOnce(page);
+    expect(await provider.cards!.readPage('cs_page')).toEqual({
+      planId: 'plan-1',
+      chargeId: 'charge-1',
+      key: pageKey,
+      status: 'open',
+      card: null,
+      payment: null,
+      url: session.url,
+    });
+  });
   it('maps signed refund confirmation back to the approved request and ignores pending refunds', () => {
     const { provider, sdk } = setup();
     const refundRequest = {
@@ -566,8 +643,9 @@ describe('Stripe provider (no network)', () => {
   });
 
   // Intent: HAO-1774 part effect-keys. Recovery of a refund or charge whose answer was lost reads what
-  // Stripe holds under its key and never creates: a refund made only in part is not named (it stays
-  // held), the whole amount is, and every part refused is a refusal.
+  // Stripe holds under its key and never creates: a refund made only in part is named with what it made
+  // once every part is final (nothing sends the rest under that key), and not while a part is still
+  // being made; the whole amount is named, and every part refused is a refusal.
   describe('reading what Stripe holds under a key', () => {
     const split = (made: Array<{ charge: string; amount: number; status: Stripe.Refund['status'] }>) => {
       const { provider, sdk, retrieve } = setup();
@@ -609,11 +687,24 @@ describe('Stripe provider (no network)', () => {
       paymentReferences: ['cs_a', 'cs_b'],
     };
 
-    it('names nothing while a split refund is made only in part', async () => {
+    it('names a split refund made only in part as failed, with what its final parts made', async () => {
       const { provider, create } = split([
         { charge: 'ch_a', amount: 8000, status: 'succeeded' },
         { charge: 'ch_b', amount: 2000, status: 'failed' },
       ]);
+      expect(await provider.findRefund!(asked)).toEqual({
+        reference: 're_0',
+        amountPence: 10000,
+        status: 'failed',
+        failure: 'insufficient_funds',
+        succeededAt: now,
+        madePence: 8000,
+      });
+      expect(create).not.toHaveBeenCalled();
+    });
+
+    it('names nothing while a part of a split refund is still being made', async () => {
+      const { provider, create } = split([{ charge: 'ch_a', amount: 8000, status: 'pending' }]);
       expect(await provider.findRefund!(asked)).toBeNull();
       expect(create).not.toHaveBeenCalled();
     });
@@ -678,6 +769,50 @@ describe('Stripe provider (no network)', () => {
       });
       expect(
         await provider.cards!.findCharge!({ ...charge, about: { planId: 'plan-1', chargeId: 'charge-2' } }),
+      ).toBeNull();
+      expect(create).not.toHaveBeenCalled();
+    });
+
+    // HAO-1774 part effect-keys: a job stays unbooked while a charge still being taken has no answer, so
+    // a charge the bank refused after taking it must read as the answer it is, or the job waits for good.
+    it('names a checkout’s charge the bank refused after taking it as declined, but not a plan charge’s earlier try', async () => {
+      const { provider, sdk } = setup();
+      const refused = (id: string, about: Record<string, string>) => ({
+        id,
+        status: 'requires_payment_method',
+        created: now.getTime() / 1000,
+        metadata: { businessId: request.businessId, flow: 'saved_card', ...about },
+        last_payment_error: { code: 'card_declined', decline_code: 'insufficient_funds' },
+        latest_charge: null,
+      });
+      sdk.paymentIntents.list = vi.fn().mockImplementation(() => ({
+        async *[Symbol.asyncIterator]() {
+          yield refused('pi_checkout', { jobId: 'job-1', checkoutId: 'checkout-1' });
+          yield refused('pi_plan', { planId: 'plan-1', chargeId: 'charge-1' });
+        },
+      }));
+      const create = vi.fn();
+      sdk.paymentIntents.create = create;
+      const charge = {
+        idempotencyKey: 'landlord-booking:checkout-1',
+        businessId: request.businessId,
+        about: { jobId: 'job-1', checkoutId: 'checkout-1' },
+        amountPence: 5000,
+        currency: 'GBP' as const,
+        card: { customerRef: 'cus_1', methodRef: 'pm_1' },
+        description: 'Handy Services booking deposit',
+      };
+      expect(await provider.cards!.findCharge!(charge)).toEqual({
+        status: 'declined',
+        reference: 'pi_checkout',
+        reason: 'insufficient_funds',
+      });
+      expect(
+        await provider.cards!.findCharge!({
+          ...charge,
+          idempotencyKey: 'plan-charge:charge-1:1:pm_1',
+          about: { planId: 'plan-1', chargeId: 'charge-1' },
+        }),
       ).toBeNull();
       expect(create).not.toHaveBeenCalled();
     });

@@ -893,6 +893,8 @@ describe('the fake provider’s webhook and cancel', () => {
       type: 'payment.succeeded',
       reference: asked.reference,
       amountPence: 4_100,
+      // The key it was asked under, told back with its outcome (HAO-1774 part effect-keys).
+      checkoutId: request.idempotencyKey,
       occurredAt: NOW,
     });
     const read = (change: { rawBody?: string; signature?: string | null; secret?: string; now?: Date }) =>

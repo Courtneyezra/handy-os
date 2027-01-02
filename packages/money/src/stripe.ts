@@ -168,19 +168,23 @@ export function createStripePaymentProvider(options: {
         ? intent.latest_charge.created
         : intent.created) * 1000,
     );
-  /** A charge already taken for the same thing, however old: an idempotency key only lasts a day. */
-  const takenAlready = async (customer: string, about: Record<string, string>) => {
+  /** The saved-card intents made for the same thing, however old: an idempotency key only lasts a day. */
+  const intentsFor = async (customer: string, about: Record<string, string>) => {
     const same = about.chargeId ? 'chargeId' : 'checkoutId';
+    const found: Stripe.PaymentIntent[] = [];
     for await (const intent of stripe.paymentIntents.list({
       customer,
       limit: 100,
       expand: ['data.latest_charge'],
-    })) {
-      if (intent.metadata?.[same] !== about[same]) continue;
-      if (intent.status === 'succeeded' || intent.status === 'processing') return intent;
-    }
-    return null;
+    }))
+      if (intent.metadata?.[same] === about[same]) found.push(intent);
+    return found;
   };
+  const taking = (intent: Stripe.PaymentIntent) =>
+    intent.status === 'succeeded' || intent.status === 'processing';
+  /** A charge already taken, or being taken, for the same thing. */
+  const takenAlready = async (customer: string, about: Record<string, string>) =>
+    (await intentsFor(customer, about)).find(taking) ?? null;
   const providerRefund = (refund: Stripe.Refund): ProviderRefund => ({
     reference: refund.id,
     amountPence: refund.amount,
@@ -210,6 +214,7 @@ export function createStripePaymentProvider(options: {
         flow: CARD_PAGE_FLOW,
         planId: request.planId,
         ...(request.chargeId ? { chargeId: request.chargeId } : {}),
+        pageKey: request.idempotencyKey,
       };
       const paying: Stripe.Checkout.SessionCreateParams = request.amountPence
         ? {
@@ -258,16 +263,17 @@ export function createStripePaymentProvider(options: {
           'setup_intent.payment_method',
         ],
       });
-      const { businessId, flow, planId, chargeId } = session.metadata ?? {};
+      const { businessId, flow, planId, chargeId, pageKey } = session.metadata ?? {};
       if (flow !== CARD_PAGE_FLOW || !planId) return null;
       assertBusiness(businessId);
-      const about = { planId, chargeId: chargeId ?? null };
+      const about = { planId, chargeId: chargeId ?? null, ...(pageKey ? { key: pageKey } : {}) };
       if (session.status !== 'complete')
         return {
           ...about,
           status: session.status === 'expired' ? 'expired' : 'open',
           card: null,
           payment: null,
+          url: session.url,
         };
       const intent = pageIntent(session);
       const method = intent && typeof intent.payment_method === 'object' ? intent.payment_method : null;
@@ -331,8 +337,23 @@ export function createStripePaymentProvider(options: {
     async findCharge(request) {
       assertBusiness(request.businessId);
       const metadata = { businessId: request.businessId, flow: SAVED_CARD_FLOW, ...request.about };
-      const taken = await takenAlready(request.card.customerRef, metadata);
-      return taken ? chargeResult(taken) : null;
+      const made = await intentsFor(request.card.customerRef, metadata);
+      const taken = made.find(taking);
+      if (taken) return chargeResult(taken);
+      // A checkout's charge is asked under one key, so its intent that the bank refused after taking
+      // it, or that was cancelled, is this charge's answer: nothing was taken. Without it a charge
+      // still being taken when its hold ran out would be held for good (`heldChargeCheckout`). A plan
+      // charge is asked again under a new key for the same charge: an earlier try's refusal is not this
+      // one's answer.
+      if (!('checkoutId' in request.about)) return null;
+      const refused = made.find(
+        (intent) =>
+          intent.status === 'canceled' ||
+          (intent.status === 'requires_payment_method' && intent.last_payment_error),
+      );
+      return refused
+        ? { status: 'declined', reference: refused.id, reason: declineReason(refused.last_payment_error) }
+        : null;
     },
     async findRefund(request) {
       assertBusiness(request.businessId);
@@ -731,6 +752,7 @@ export function createStripePaymentProvider(options: {
           reference: intent.id,
           amountPence: amount(taken),
           businessId: intent.metadata.businessId,
+          ...(intent.metadata.checkoutId ? { checkoutId: intent.metadata.checkoutId } : {}),
           occurredAt: new Date(event.created * 1000),
         };
       }
@@ -774,6 +796,7 @@ export function createStripePaymentProvider(options: {
             : (session.payment_link?.id ?? session.id),
         amountPence: amount(session.amount_total),
         businessId: session.metadata.businessId,
+        ...(session.metadata.checkoutId ? { checkoutId: session.metadata.checkoutId } : {}),
         occurredAt: new Date(event.created * 1000),
       };
     },
@@ -848,7 +871,20 @@ export function createStripePaymentProvider(options: {
       // Every part refused is a refusal: nothing went back, and a new try is a new key.
       if (!made.length && under.length)
         return { ...providerRefund(under.at(-1)!), amountPence: request.amountPence };
-      if (made.reduce((sum, refund) => sum + refund.amount, 0) !== amount(request.amountPence)) return null;
+      const madePence = made.reduce((sum, refund) => sum + refund.amount, 0);
+      // Made only in part, each part final: nobody sends the rest under this key, as recovery only reads.
+      if (madePence < amount(request.amountPence) && made.every((refund) => refund.status === 'succeeded'))
+        return made.length
+          ? {
+              reference: made.map((refund) => refund.id).join(','),
+              amountPence: request.amountPence,
+              status: 'failed',
+              failure: under.find(gone)?.failure_reason ?? 'partial',
+              succeededAt: new Date(Math.max(...made.map((refund) => refund.created)) * 1000),
+              madePence,
+            }
+          : null;
+      if (madePence !== amount(request.amountPence)) return null;
       const succeeded = made.every((refund) => refund.status === 'succeeded');
       return {
         reference: made.map((refund) => refund.id).join(','),
