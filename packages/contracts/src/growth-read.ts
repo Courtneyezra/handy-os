@@ -12,6 +12,7 @@
 import { z } from 'zod';
 import { GrowthFigure, GROWTH_DRAFT_KINDS } from './growth-drafts';
 import { GrowthSearchConsole } from './search-console';
+import { GrowthMapsRank } from './maps-rank';
 
 /** How far back paid jobs are counted, in weeks. */
 export const GROWTH_PAID_WEEKS = 12;
@@ -84,6 +85,8 @@ export const GrowthRead = z.strictObject({
   upcomingOffers: z.array(GrowthOfferLine),
   /** The latest weekly Search Console read: clicks, impressions and position by page and query. Null until one has been read. */
   searchConsole: GrowthSearchConsole.nullable(),
+  /** Where the Business Profile ranks in Google Maps around the premises: the latest week and the one before. Null until one has been read. */
+  mapsRank: GrowthMapsRank.nullable(),
   verdicts: z.array(GrowthVerdictLine).max(GROWTH_VERDICTS_READ),
   room: z.array(GrowthRoom),
 });

@@ -141,6 +141,7 @@ import { OUTREACH_CLOSE_REASONS, OUTREACH_DECISIONS, OUTREACH_KINDS } from './ou
 import { PAPERWORK_ITEMS, PAPERWORK_STATES, QUALITY_BANDS } from './team';
 import { RETURNED_PAPER_OUTCOMES } from './team-paper';
 import { SEARCH_CONSOLE_STATES } from './search-console';
+import { MAPS_RANK_STATES } from './maps-rank';
 import type { Actor } from './actors';
 
 /**
@@ -222,6 +223,8 @@ export const DOMAIN_TABLES = [
   'growth_drafts',
   'page_records',
   'search_console_reads',
+  'maps_rank_runs',
+  'maps_rank_points',
   'state_config',
   'masked_sessions',
   'material_imports',
@@ -1540,6 +1543,28 @@ export const EVENT_REGISTRY = {
     subject: 'search_console_reads',
     version: 1,
     payload: z.strictObject({ state: z.enum(SEARCH_CONSOLE_STATES), rows: z.number().int().min(0) }),
+  },
+  /** The weekly Google Maps rank check was kept (`read`) or stopped by the monthly spend cap (`capped`). */
+  'maps_rank.run': {
+    subject: 'maps_rank_runs',
+    version: 1,
+    payload: z.strictObject({
+      state: z.enum(MAPS_RANK_STATES),
+      searches: z.number().int().min(0),
+      points: z.number().int().min(0),
+    }),
+  },
+  /** One search at one grid point was kept; the rank is null when the profile is not in the list. */
+  'maps_rank.point': {
+    subject: 'maps_rank_points',
+    version: 1,
+    payload: z.strictObject({ rank: z.number().int().min(1).nullable() }),
+  },
+  /** The founder was shown that the spend cap stopped a Maps rank check. */
+  'maps_rank.cap_shown': {
+    subject: 'maps_rank_runs',
+    version: 1,
+    payload: z.strictObject({}),
   },
   /** The founder was shown that Google refused the Search Console key. */
   'search_console.refusal_shown': {
