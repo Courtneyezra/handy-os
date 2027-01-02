@@ -378,6 +378,89 @@ describe('team days', () => {
     expect(firstSeen).toEqual(expect.arrayContaining([tiler, plumber, both]));
   });
 
+  // Intent: the engineering call on HAO-913: with team days off, or never set, a fresh and a paid flexible
+  // booking run main's code exactly. Main's locks: the eligible handymen's diaries once in the single
+  // search and once more in the day's hold, and nothing of a team's (the tiler and the plumber are no
+  // eligible handyman for a job needing both trades). Expected counts were read by running this test on main's picks.ts.
+  it.each([['off'], ['unset']])(
+    'books a fresh and a paid flexible day as main does, locking only the eligible diaries, when team days are %s',
+    async (mode) => {
+      if (mode === 'off') await turnOff();
+      const rows = await t.db
+        .select({ value: schema.settings.value })
+        .from(schema.settings)
+        .where(eq(schema.settings.key, 'allocation.team_days'));
+      expect(rows.length).toBe(mode === 'off' ? 1 : 0);
+      const tiler = await vetted(['tiling']);
+      const plumber = await vetted(['plumbing']);
+      const both = await vetted(['tiling', 'plumbing']);
+      const jobId = await addTestJob(t.db, seeded.first, {
+        customerPartyId: seeded.first.parties.customer,
+        skills: [],
+        minutes: 60,
+        postcode: 'NG1 1AA',
+      });
+      const quote = await inFirst((scope) =>
+        draftTestQuote(
+          scope,
+          jobId,
+          [
+            { title: 'Tile the bathroom floor', category: 'tiling', pricePence: 60_000, minutes: 300 },
+            { title: 'Swap a tap', category: 'plumbing_minor', pricePence: 9_000, minutes: 60 },
+          ],
+          NOW,
+        ),
+      );
+      await inFirst((scope) => overrideInstantPrice(scope, { jobId, instant: true, by: BY }, NOW));
+
+      locked.calls.length = 0;
+      const { claimId } = await inFirst((scope) =>
+        startInstantBooking(
+          scope,
+          {
+            jobId,
+            flexible: { notDays: [] },
+            by: BY,
+            minutes: 360,
+            holdMinutes: 60,
+            quoteVersionId: quote.versionId,
+          },
+          NOW,
+        ),
+      );
+      const fresh = [...locked.calls];
+      const { checkout } = await inFirst((scope) =>
+        openCheckout(
+          scope,
+          {
+            jobId,
+            quoteVersionId: quote.versionId,
+            lines: REPAIR_LINES,
+            bookingId: null,
+            paymentOption: 'pay_in_full',
+            expiresAt: new Date(NOW.getTime() + 3_600_000),
+            terms: paymentTermsOf(30, 5),
+            by: BY,
+          },
+          NOW,
+        ),
+      );
+      await inFirst((scope) => attachClaimCheckout(scope, { claimId, checkoutId: checkout.id, by: BY }, NOW));
+      locked.calls.length = 0;
+      await inFirst((scope) => instantBookingPaid(scope, { jobId, checkoutId: checkout.id }, NOW));
+      const paid = [...locked.calls];
+
+      expect(fresh.length).toBeGreaterThan(0);
+      for (const partyId of [...fresh, ...paid]) expect(partyId).toBe(both);
+      expect(fresh).toEqual([both, both]);
+      expect(paid).toEqual([both]);
+      expect(await t.db.select().from(schema.jobParts).where(eq(schema.jobParts.jobId, jobId))).toEqual([]);
+      expect([tiler, plumber]).not.toContain(
+        (await inFirst((scope) => loadJobBooking(scope, jobId)))!.contractorPartyId,
+      );
+    },
+  );
+
   it('takes a team day from the page’s dates through payment to a confirmed booking', async () => {
     await turnOn();
     const tiler = await vetted(['tiling']);

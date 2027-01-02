@@ -137,7 +137,7 @@ import { packedPlaceOrder, packerFits, resolverAccepts, toldWindowOf } from './d
 import { eligibleHandymen, placeAccepts, placesFor, type PicksHandyman } from './places';
 import { leadSlotFor, teamDiaryDates, teamPlansFor, type TeamSplitPlan } from './team-days';
 import { clearProgress } from './job-progress';
-import { readHandBackMinutes } from './settings';
+import { readHandBackMinutes, readTeamDays } from './settings';
 import { supplierPartsFor } from './supplier-orders';
 import {
   BOOKING_AGENT_ACTOR,
@@ -463,7 +463,7 @@ export async function picksDiary(
       byDay.set(day, held);
     }
   }
-  if (team)
+  if (team && (await readTeamDays(scope)) !== 'off')
     for (const { day, slots } of await teamDiaryDates(scope, jobId, minutes, now, evenings)) {
       const held = byDay.get(day) ?? new Set<DiarySlot>();
       for (const slot of slots) held.add(slot);
@@ -814,12 +814,21 @@ export async function holdClaimDay(
         (a.miles ?? Infinity) - (b.miles ?? Infinity) ||
         a.partyId.localeCompare(b.partyId),
     );
-  // A team day, if one is open, is weighed before any lock so every diary this may write, a lead's and a
-  // partner's too, is locked once in the one sorted order and two bookings cannot wait on each other.
-  const teams = team && only === undefined ? await teamPlansFor(scope, jobId, now) : null;
-  const diaries = new Set(candidates.map((h) => h.partyId));
-  for (const plan of teams ?? []) diaries.add(plan.leadPartyId).add(plan.partnerPartyId);
-  for (const partyId of [...diaries].sort()) await lockDiary(scope, partyId);
+  // Team days, switched off or never set, never reach this: the locks below are then the single handyman's own.
+  const teams =
+    team && only === undefined && (await readTeamDays(scope)) !== 'off'
+      ? await teamPlansFor(scope, jobId, now)
+      : null;
+  if (teams) {
+    // A team day is weighed before any lock so every diary this may write, a lead's and a partner's too, is
+    // locked once in the one sorted order and two bookings cannot wait on each other.
+    const diaries = new Set(candidates.map((h) => h.partyId));
+    for (const plan of teams) diaries.add(plan.leadPartyId).add(plan.partnerPartyId);
+    for (const partyId of [...diaries].sort()) await lockDiary(scope, partyId);
+  } else {
+    // Every diary this may write, locked in one order, so two bookings cannot wait on each other.
+    for (const partyId of candidates.map((h) => h.partyId).sort()) await lockDiary(scope, partyId);
+  }
   // Today is held only where he can still get there and finish in that part of the day.
   const lead = day === ukDay(now) ? await betweenJobsMinutes(scope) : null;
   for (const { partyId: contractorPartyId } of candidates) {
@@ -990,6 +999,9 @@ async function holdFlexiblePlace(
   /** The allocation settings the caller decided with; read here only when not given. */
   snapshot?: Awaited<ReturnType<typeof packerSettings>>,
 ): Promise<{ day: string; slot: DiarySlot } | null> {
+  // Switched off or never set, a flexible booking is the single handyman's own path and nothing else.
+  if ((await readTeamDays(scope)) === 'off')
+    return holdSingleFlexiblePlace(scope, terms, by, until, now, paid, snapshot);
   // Every diary this may write, a team's too, is locked once here in the one sorted order, before any is read,
   // so the single and the team attempts below take no lock that a later one waits on.
   const diaries = new Set((await eligibleHandymen(scope, terms.jobId, now)).map((h) => h.partyId));
