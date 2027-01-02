@@ -1590,7 +1590,7 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({}),
   },
-  /** A call to treg was reserved, answered, not sent for the monthly cap, refused, or failed; the charge is treg's own figure in millionths of a dollar. */
+  /** A send to treg was reserved at its ceiling, answered, held unread, not sent for the monthly cap, refused, or failed; the charge is the figure counted for the month, in millionths of a dollar. */
   'treg.call': {
     subject: 'treg_calls',
     version: 1,
@@ -1600,7 +1600,7 @@ export const EVENT_REGISTRY = {
       chargeMicro: z.number().int().min(0),
     }),
   },
-  /** The founder was shown that treg calls stopped (the cap or a refusal). */
+  /** The panel showed the founder that treg calls stopped (the cap, a refusal, or a call whose answer was lost). */
   'treg.stop_shown': {
     subject: 'treg_calls',
     version: 1,

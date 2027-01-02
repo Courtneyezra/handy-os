@@ -353,9 +353,21 @@ describe('the founder’s growth drafts', () => {
     });
     expect(fake.requests).toEqual([]);
     expect((await view('otherOwner', seeded.second)).tregStops).toEqual([]);
-    expect((await view('owner')).tregStops).toEqual([
-      { at: expect.any(String), reason: 'cap', refusal: null, partial: false },
+    const stops = (await view('owner')).tregStops;
+    expect(stops).toEqual([
+      { at: expect.any(String), reason: 'cap', refusal: null, partial: false, ids: [expect.any(String)] },
     ]);
+    // A read marks nothing told: the panel says so itself, once it has drawn the stop.
+    expect((await view('owner')).tregStops).toEqual(stops);
+    const ids = stops[0]!.ids;
+    // Another business cannot mark this one's record, and a person without growth.approve cannot mark any.
+    const other = await ask('growthTregStopsShown', 'otherOwner', {}, { ids }, seeded.second);
+    expect(await other.json()).toEqual({ shown: 0 });
+    expect((await ask('growthTregStopsShown', 'operator', {}, { ids })).status).toBe(403);
+    expect((await view('owner')).tregStops).toEqual(stops);
+    const marked = await ask('growthTregStopsShown', 'owner', {}, { ids });
+    expect(await marked.json()).toEqual({ shown: 1 });
     expect((await view('owner')).tregStops).toEqual([]);
+    expect(await (await ask('growthTregStopsShown', 'owner', {}, { ids })).json()).toEqual({ shown: 0 });
   });
 });

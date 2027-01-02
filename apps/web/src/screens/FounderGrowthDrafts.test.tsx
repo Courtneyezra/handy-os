@@ -193,7 +193,10 @@ describe('Waiting for your yes', () => {
   });
 
   // HAO-2130: the panel says, in words a founder can act on, why treg stopped, and whether part of the week had been sent.
-  const told = (...stops: { reason: 'cap' | 'refused'; refusal: string | null; partial?: boolean }[]) =>
+  const STOP_ID = '5d1f5c52-3a55-4c6f-9a0e-2a9f5b7c0c11';
+  const told = (
+    ...stops: { reason: 'cap' | 'refused' | 'uncertain'; refusal: string | null; partial?: boolean }[]
+  ) =>
     renderApp({
       answers: {
         ...answer('me', meAs('owner', 'Test Owner')),
@@ -201,8 +204,14 @@ describe('Waiting for your yes', () => {
         ...answer('growthDrafts', {
           ...waiting,
           waiting: [],
-          tregStops: stops.map((stop) => ({ at: '2027-01-11T06:00:00.000Z', partial: false, ...stop })),
+          tregStops: stops.map((stop, i) => ({
+            at: '2027-01-11T06:00:00.000Z',
+            partial: false,
+            ids: [STOP_ID.replace(/.$/, String(i))],
+            ...stop,
+          })),
         }),
+        ...answer('growthTregStopsShown', { shown: stops.length }),
       },
     });
   it.each([
@@ -270,6 +279,27 @@ describe('Waiting for your yes', () => {
     const panel = await screen.findByRole('region', { name: 'Waiting for your yes' });
     expect(await within(panel).findByText('No page or offer is waiting for you.')).toBeInTheDocument();
     expect(within(panel).queryByRole('status', { name: 'Google listing' })).not.toBeInTheDocument();
+  });
+
+  it('words a call treg never answered as unknown money that is counted at its most and not sent again', async () => {
+    told({ reason: 'uncertain', refusal: null, partial: true });
+    const panel = await screen.findByRole('region', { name: 'Waiting for your yes' });
+    expect(await within(panel).findByRole('alert')).toHaveTextContent(
+      /got no answer part-way through this week’s reads.*cannot tell whether it was billed.*will not be sent again by itself/,
+    );
+  });
+
+  it('tells the server a stop was shown only once it is drawn, and sends each stop’s records once', async () => {
+    const { calls } = told(
+      { reason: 'cap', refusal: null },
+      { reason: 'refused', refusal: 'funds_required' },
+    );
+    const panel = await screen.findByRole('region', { name: 'Waiting for your yes' });
+    await within(panel).findAllByRole('alert');
+    await vi.waitFor(() => expect(calls.filter((c) => c.path.endsWith('/treg-stops/shown'))).toHaveLength(1));
+    expect(calls.find((c) => c.path.endsWith('/treg-stops/shown'))?.body).toEqual({
+      ids: [STOP_ID.replace(/.$/, '0'), STOP_ID.replace(/.$/, '1')],
+    });
   });
 
   it('tells each distinct stop, a cap and a refusal together, one line apiece', async () => {

@@ -513,6 +513,8 @@ function tregStopWords(stop: TregStop): string {
   const cut = stop.partial
     ? ' part-way through this week’s reads, so some were sent and the rest were not'
     : '';
+  if (stop.reason === 'uncertain')
+    return `A call to treg got no answer${cut}, so the agent cannot tell whether it was billed. It is counted at its most for this month, it will not be sent again by itself, and this week’s reads stopped. Check the treg account; the next weekly run reads again.`;
   if (stop.reason === 'cap')
     return stop.partial
       ? 'The monthly cap on treg calls stopped the agent part-way through this week’s reads, so some were sent and the rest were not. Raise the cap in Founder settings to read the rest this month.'
@@ -622,9 +624,11 @@ export function GrowthDrafts({ waiting }: { waiting: number }) {
   useEffect(() => {
     if (cappedTold) setCappedAt(cappedTold);
   }, [cappedTold]);
-  // Each kind of stop is told once by the server and held here while the panel is open, newest of its kind.
+  // The server lists each kind of stop until the panel says it has shown it; it is held here while the panel is open.
   const [tregStops, setTregStops] = useState<TregStop[]>([]);
   const tregTold = view?.tregStops;
+  const shown = usePost('growthTregStopsShown', {}, []);
+  const sent = useRef(new Set<string>());
   useEffect(() => {
     if (!tregTold?.length) return;
     setTregStops((held) => [
@@ -632,6 +636,13 @@ export function GrowthDrafts({ waiting }: { waiting: number }) {
       ...tregTold,
     ]);
   }, [tregTold]);
+  // Only after a stop is drawn is it marked told, so a page that failed to draw it shows it again.
+  useEffect(() => {
+    const fresh = tregStops.flatMap((stop) => stop.ids).filter((id) => !sent.current.has(id));
+    if (fresh.length === 0) return;
+    for (const id of fresh) sent.current.add(id);
+    shown.mutate({ ids: fresh }, { onError: () => fresh.forEach((id) => sent.current.delete(id)) });
+  }, [tregStops, shown]);
   const told = view?.searchConsoleRefused?.at;
   useEffect(() => {
     if (told) setRefusedAt(told);

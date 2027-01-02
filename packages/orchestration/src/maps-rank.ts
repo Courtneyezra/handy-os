@@ -13,7 +13,8 @@
  * premises' coordinates are held by the worker alone (`MAPS_RANK_PLACE_ID`, `MAPS_RANK_CENTRE` as
  * "lat,lng"). A search DataForSEO could not answer is left out of the week; a treg failure throws, so the
  * queue tries the week once more with the same keys, and past that the week goes on without this read. A
- * stop by treg's cap or a refusal ends the run as `stopped` and is told by `takeTregStop`.
+ * stop by treg's cap, a refusal or a call whose answer was lost ends the run as `stopped` and is told by
+ * `tregStopsToShow`.
  */
 import {
   MAPS_RANK_DEFAULT_CAP_USD,
@@ -35,7 +36,7 @@ import {
   type Database,
 } from '@handy-os/db';
 import { and, desc, eq, isNull } from 'drizzle-orm';
-import { freshRequest, tregMonthSpentMicro, type TregCaller } from './treg';
+import { nextObservation, tregMonthSpentMicro, type TregCaller } from './treg';
 
 const { mapsRankRuns, mapsRankPoints, settings } = schema;
 
@@ -77,7 +78,7 @@ export interface MapsSearch {
   search(
     requests: MapsSearchRequest[],
     context: MapsSearchContext,
-  ): Promise<{ answers: Map<string, MapsSearchAnswer>; stopped: 'cap' | 'refused' | null }>;
+  ): Promise<{ answers: Map<string, MapsSearchAnswer>; stopped: 'cap' | 'refused' | 'uncertain' | null }>;
 }
 
 export interface MapsRankConfig {
@@ -121,13 +122,12 @@ export function mapsRankFromEnv(
     async search(requests, context) {
       const answers = new Map<string, MapsSearchAnswer>(requests.map((r) => [r.tag, null]));
       const pending = new Map<string, string>(); // task id -> tag
-      let stopped: 'cap' | 'refused' | null = null;
-      const call = (request: string, path: string, maxCostUsd: number, body?: unknown, idempotent = true) =>
+      let stopped: 'cap' | 'refused' | 'uncertain' | null = null;
+      const call = (request: string, path: string, maxCostUsd: number, body?: unknown) =>
         treg.call(context.db, context.business, {
           job: 'growth.maps_rank',
           runOn: context.runOn,
           request,
-          idempotent,
           now: context.now,
           tool: TOOL,
           path: `${API}/${path}`,
@@ -165,14 +165,18 @@ export function mapsRankFromEnv(
       const deadline = Date.now() + maxWaitMs;
       while (pending.size > 0 && !stopped) {
         for (const [id, tag] of [...pending]) {
-          // A poll is sent with no key and recorded under its own: treg would answer a repeated key with the
-          // stored "not ready yet" for a day, and the task would never be read.
+          // Each look at a task is a fresh observation under its own key, so treg never answers a poll from
+          // an earlier one's stored "not ready yet"; a look that was never sent is asked again under its key.
           const got = await call(
-            freshRequest(`task_get:${id}`),
+            await nextObservation(
+              context.db,
+              context.business,
+              'growth.maps_rank',
+              context.runOn,
+              `task_get:${id}`,
+            ),
             `task_get/advanced/${id}`,
             GET_MAX_COST_USD,
-            undefined,
-            false,
           );
           if (got.kind === 'stopped') {
             stopped = got.reason;
@@ -232,7 +236,7 @@ export async function setMapsRankCapUsd(
 export type MapsRankRun =
   | { outcome: 'read'; points: number }
   | { outcome: 'capped' }
-  | { outcome: 'stopped'; reason: 'cap' | 'refused' }
+  | { outcome: 'stopped'; reason: 'cap' | 'refused' | 'uncertain' }
   | { outcome: 'unavailable' }
   | { outcome: 'done' };
 

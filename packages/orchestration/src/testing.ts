@@ -442,7 +442,14 @@ export function fakeDataForSeo(options: {
       });
     };
     if (url === `${base}task_post`) {
-      if (options.post && options.post !== 200) return Response.json({}, { status: options.post });
+      if (options.post && options.post !== 200)
+        return Response.json(
+          {},
+          {
+            status: options.post,
+            headers: { 'x-treg-cost-micro': '0', 'x-treg-call-id': `call-${index + 1}` },
+          },
+        );
       const first = key ? stored.get(key) : undefined;
       if (first) return answer(null, 0);
       const batch = JSON.parse(String(init?.body)) as {

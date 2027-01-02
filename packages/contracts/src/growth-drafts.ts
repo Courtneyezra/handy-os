@@ -17,7 +17,7 @@ import { z } from 'zod';
 import type { ApiRoute } from './api';
 import { GrowthMapsRank } from './maps-rank';
 import { OfferGift, offerPounds } from './offers';
-import { TregStop } from './treg';
+import { TregStop, TregStopsShown } from './treg';
 import { pageBodyLinks, pageTargetProblem } from './page-path';
 import { PageIndexingNews } from './page-indexing';
 import { HANDYMAN_SKILLS } from './vocabulary';
@@ -878,6 +878,14 @@ export const GROWTH_ROUTES = {
     anyOf: ['growth.approve'],
     body: GrowthChangeRequest,
     response: GrowthAnswered,
+  },
+  /** The panel says it has shown these treg stops; only now are they marked told. */
+  growthTregStopsShown: {
+    path: '/v1/growth/treg-stops/shown',
+    method: 'POST',
+    anyOf: ['growth.approve'],
+    body: TregStopsShown,
+    response: z.strictObject({ shown: z.number().int().nonnegative() }),
   },
   growthDraftReject: {
     path: '/v1/growth/drafts/:id/reject',

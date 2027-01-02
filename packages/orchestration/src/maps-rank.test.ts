@@ -209,6 +209,22 @@ describe('when DataForSEO cannot be used', () => {
     expect(retry.requests[0]!.idempotencyKey).toBe(google.requests[0]!.idempotencyKey);
   });
 
+  it('ends stopped as uncertain, and does not ask again, when a posted batch gets no answer', async () => {
+    const lost = fakeDataForSeo({ lists, dropAfterBilling: [0] });
+    const config = configOn(lost);
+    const run = { now: new Date('2027-02-14T18:00:00Z'), runOn: '2027-02-15' };
+    expect(await runMapsRankRead(t.db, seeded.first, { config, ...run })).toEqual({
+      outcome: 'stopped',
+      reason: 'uncertain',
+    });
+    expect(await runMapsRankRead(t.db, seeded.first, { config, ...run })).toEqual({
+      outcome: 'stopped',
+      reason: 'uncertain',
+    });
+    expect(lost.requests).toHaveLength(1);
+    expect((await runs(seeded.first)).map((r) => r.run_on)).not.toContain('2027-02-15');
+  });
+
   it('ends stopped, asking nothing more, when treg refuses the key', async () => {
     const refused = fakeDataForSeo({ lists, reply: () => Response.json({}, { status: 401 }) });
     const run = await runMapsRankRead(t.db, seeded.second, {
@@ -290,7 +306,13 @@ describe('reading what treg has answered', () => {
     expect(run).toEqual({ outcome: 'read', points: 150 });
     const polls = google.requests.filter((r) => r.url.includes('/task_get/'));
     expect(polls).toHaveLength(150 * 3);
-    expect(new Set(polls.map((r) => r.idempotencyKey))).toEqual(new Set([null]));
+    // Each look at a task is its own key, so treg's stored "pending" of the first is never the answer to the next.
+    expect(new Set(polls.map((r) => r.idempotencyKey)).size).toBe(150 * 3);
+    expect(polls.slice(0, 3).map((r) => r.idempotencyKey?.split(':').slice(-3).join(':'))).toEqual([
+      'task_get:task-1:1',
+      'task_get:task-2:1',
+      'task_get:task-3:1',
+    ]);
     expect(google.requests.find((r) => r.url.endsWith('/task_post'))!.idempotencyKey).toBe(
       'growth.maps_rank:2027-03-15:task_post:0',
     );
