@@ -47,7 +47,7 @@ import {
 import { raiseBelowPaid, resolveException, transitionJobStage } from '@handy-os/desk';
 import { completionGate, formatPence } from '@handy-os/domain';
 import { can, loadPrincipal, PermissionDeniedError } from '@handy-os/identity';
-import { extendInvoice, invoiceBalance, invoiceFeePence } from '@handy-os/money';
+import { extendInvoice, invoiceBalance, invoiceBeyondQuotePence } from '@handy-os/money';
 import {
   acceptOfferedWithin,
   approveOrEditQuote,
@@ -826,11 +826,11 @@ async function offerOf(
     videoId: row.videoId ?? null,
     otherWorkChanged: kept.some((line) => before.get(line.lineKey)?.minutes !== line.minutes),
     version: offered,
-    // All in: the invoice keeps its fee lines (the evening fee, a window credit, a late fee), which the quote's own total does not carry; the paid page's balance reads the same sum.
+    // All in: the invoice keeps its fee lines (the evening fee, a window credit, a late fee) and any line staff added outside the quote, which the quote's own total does not carry; the paid page's balance reads the same sum.
     totalPence:
       offered.totalPence -
       (await endedWindowPence(scope, jobId, offered)) +
-      (await invoiceFeePence(scope, jobId)),
+      (await invoiceBeyondQuotePence(scope, jobId)),
     later: place?.kind === 'later' ? { day: place.day, slot: place.slot } : null,
     noDay: place === null,
   };
@@ -946,7 +946,7 @@ async function endedWindowPence(
 /**
  * A paid job's money as the customer's quote page and the desk both state it: what her invoice comes
  * to, what she has paid against it and what is left. Once she has accepted extra work it is the job's
- * approved version, with the fees already on the invoice, less what she has paid.
+ * approved version, with the fees and staff-added lines already on the invoice, less what she has paid.
  */
 export async function paidJobMoney(
   scope: BusinessScope,
@@ -957,7 +957,7 @@ export async function paidJobMoney(
   // A window a move into an evening ended is off the invoice, so a version still carrying it at its sold price is short of it.
   const endedWindow = extended ? await endedWindowPence(scope, input.jobId, extended) : 0;
   const totalPence = extended
-    ? extended.totalPence - endedWindow + (await invoiceFeePence(scope, input.jobId))
+    ? extended.totalPence - endedWindow + (await invoiceBeyondQuotePence(scope, input.jobId))
     : invoice.totalGrossPence;
   return {
     totalPence,

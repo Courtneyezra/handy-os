@@ -952,6 +952,24 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({ reason: z.enum(ESCALATION_REASONS) }),
   },
+  /**
+   * The operator program carried out a staff member's refund or cancel on this job, through the
+   * desk's own services, whose events record the change under the person who decided it. This one
+   * records that the program made it, who decided it, and who ran the program: the person at the
+   * server's shell, or whose sign-in opened it. Recorded before the payment provider is asked, so every
+   * refund or cancel the program makes has one; what came of it is in the desk's own events.
+   */
+  'job.money_fix_run': {
+    subject: 'jobs',
+    version: 1,
+    payload: z.strictObject({
+      command: z.enum(['job-refund', 'job-cancel']),
+      decidedBy: id,
+      ranBy: id,
+      /** The refund asked for; for a cancel, what it gives back. */
+      amountPence: Pence,
+    }),
+  },
   'task.created': { subject: 'tasks', version: 1, payload: z.strictObject({ jobId: id }) },
   /** The customer accepted that this work will not be done as agreed: it is changed or taken off. */
   'task.cancelled': {
@@ -2153,8 +2171,9 @@ export const EVENT_REGISTRY = {
     }),
   },
   /**
-   * The customer accepted extra work, so this invoice now carries the accepted quote. The balance
-   * is the new outstanding amount. One invoice row; this is not a second invoice.
+   * The invoice now charges more: the customer accepted extra work, so it carries the accepted quote;
+   * a fee was added; or a person added a line of work the customer agreed to (the actor is that
+   * person). The balance is the new outstanding amount. One invoice row; this is not a second invoice.
    */
   'invoice.extended': {
     subject: 'invoices',

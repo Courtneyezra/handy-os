@@ -184,7 +184,8 @@ in `Asia/Ho_Chi_Minh` to check this boundary.
   expired quote in the move. The old app made an invoice as a deposit was paid and could make another
   later; paying the later one left the first unpaid.
 - Other issued sent/overdue invoices import their **unpaid balance only**, as a new numbered opening invoice,
-  with a debit to accounts receivable and credit to opening owner equity through `postEntry`. The old
+  with a debit to accounts receivable and credit to opening owner equity. The money package's
+  `recordOpeningInvoice` writes it, so the money tests carry a balance over as the import does. The old
   invoice remains the original tax document. Deposits already received are not charged again. The
   opening invoice carries no new VAT charge or CIS determination; these must be reconciled by the
   accountant against the previous books before launch. Receiving payment clears the receivable

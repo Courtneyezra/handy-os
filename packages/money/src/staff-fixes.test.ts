@@ -1,12 +1,15 @@
 /**
  * The money fixes a staff member makes through the operator program, on their own decision: a balance
- * presented on their word that the work is done, a line taken off an invoice before its balance is
- * presented, and a balance carried over from the old app voided.
+ * presented on their word that the work is done, and the handyman paid on that word once the customer
+ * pays; a line taken off an invoice before its balance is presented, a line of agreed work added before
+ * it is presented, and a balance carried over from the old app voided.
  *
  * Intent: packages/money/README.md, "Staff fixes", written for the unpaid jobs the founder approved
  * putting right: seven invoices sent though no handyman confirmed the work finished, one line of work
- * that was not done taken off, and three carried-over balances nobody owes voided.
+ * that was not done taken off, a £25 extra for a second visit added, and three carried-over balances
+ * nobody owes voided.
  */
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { and, eq } from 'drizzle-orm';
 import { partyActor } from '@handy-os/contracts';
@@ -20,7 +23,13 @@ import {
 } from '@handy-os/db/testing';
 import { completeJob, requestOpeningBalances, voidOpeningInvoice } from './balance';
 import { InvalidLinesError, MoneyRuleError, TotalBelowPaidError } from './errors';
-import { issueInvoice, removeInvoiceLine } from './invoices';
+import {
+  addInvoiceLine,
+  extendInvoice,
+  invoiceBeyondQuotePence,
+  issueInvoice,
+  removeInvoiceLine,
+} from './invoices';
 import {
   balanceInvoice,
   createFakeDocumentStore,
@@ -29,7 +38,10 @@ import {
   type ProviderStatus,
 } from './index';
 import { accountBalance } from './ledger';
+import { approvePayout } from './payouts';
+import { setMoneySetting } from './settings';
 import { carriedOverInvoice, CARRIED_OVER_PENCE, newJob, pay, TEST } from './test-support';
+import type { QuotedLine } from './quote-lines';
 import { pricedLine } from './vat';
 
 let t: TestDatabase;
@@ -37,6 +49,8 @@ let seeded: SeededBusinesses;
 beforeAll(async () => {
   t = await createTestDatabase();
   seeded = await seedTestBusinesses(t.db);
+  // The handyman's payment and deduction statement names it, so no payout is approved without it.
+  await first((scope) => setMoneySetting(scope, 'cis.employer_reference', '000/XX00000', TEST));
 });
 afterAll(() => t.close());
 
@@ -103,6 +117,30 @@ describe('presenting a balance on a staff member’s word', () => {
       const vouched = await eventsOf(scope, job.invoiceId, 'invoice.completion_vouched');
       expect(vouched.map((event) => event.actor)).toEqual([admin()]);
     });
+  });
+
+  it('lets the handyman’s payout be approved with no photos once the customer pays the balance', async () => {
+    const job = await first((scope) => depositPaid(scope));
+    await completeJob(t.db, seeded.first, { jobId: job.jobId, by: admin(), vouched: true }, presenting());
+    const signOff = (jobId: string) =>
+      first((scope) =>
+        approvePayout(scope, {
+          jobId,
+          contractorPartyId: seeded.first.parties.contractor,
+          labourPence: 8000,
+          materialsPence: 0,
+          signedOffAt: at,
+          by: admin(),
+        }),
+      );
+    await expect(signOff(job.jobId)).rejects.toMatchObject({ blockers: ['balance_unpaid'] });
+    await first((scope) => pay(scope, job.invoiceId, 15_800 - job.deposit, at));
+    expect((await signOff(job.jobId)).approved).toBe(true);
+
+    // The same job paid in full with nobody's word for the work still waits for its photos.
+    const unvouched = await first((scope) => depositPaid(scope));
+    await first((scope) => pay(scope, unvouched.invoiceId, 15_800 - unvouched.deposit, at));
+    await expect(signOff(unvouched.jobId)).rejects.toMatchObject({ blockers: ['no_completion_photos'] });
   });
 
   it('is refused for anyone but a person, and nothing is presented', async () => {
@@ -178,6 +216,92 @@ describe('taking a line off an invoice', () => {
         removeInvoiceLine(scope, { jobId: job.jobId, index: 2, grossPence: 9300, by: admin(), at }),
       ),
     ).rejects.toThrow(MoneyRuleError);
+  });
+});
+
+describe('adding a line to an invoice', () => {
+  const secondVisit = { category: 'general_repairs', kind: 'labour', grossPence: 2500 } as const;
+
+  it('adds the £25 extra: the total, the balance and the record follow', async () => {
+    const job = await first((scope) => depositPaid(scope));
+    const added = await first((scope) =>
+      addInvoiceLine(scope, { jobId: job.jobId, ...secondVisit, by: admin(), at }),
+    );
+    expect(added.totalGrossPence).toBe(18_300);
+    expect(added.outstandingPence).toBe(18_300 - job.deposit);
+    await first(async (scope) => {
+      const view = await balanceInvoice(scope, job.invoiceId);
+      expect(view.lines.at(-1)).toMatchObject(pricedLine('general_repairs', 'labour', 2500));
+      expect(view.totalGrossPence).toBe(18_300);
+      expect(view.balancePence).toBe(18_300 - job.deposit);
+      const [event] = await eventsOf(scope, job.invoiceId, 'invoice.extended');
+      expect(event?.actor).toBe(admin());
+      expect(event?.payload).toMatchObject({ totalGrossPence: 18_300, balancePence: 18_300 - job.deposit });
+    });
+  });
+
+  it('keeps the added line when the customer later accepts extra work', async () => {
+    const job = await first((scope) => depositPaid(scope));
+    await first((scope) => addInvoiceLine(scope, { jobId: job.jobId, ...secondVisit, by: admin(), at }));
+    // The job's quote with a shelf the handyman found on site, which the customer accepted: £198.
+    const accepted: QuotedLine[] = [
+      {
+        category: 'general_fixing',
+        labourPence: 5000,
+        materialsPence: 1500,
+        adjustmentPence: 0,
+        vatRateBps: 2000,
+      },
+      {
+        category: 'curtain_blinds',
+        labourPence: 9300,
+        materialsPence: 0,
+        adjustmentPence: 0,
+        vatRateBps: 2000,
+      },
+      { category: 'shelving', labourPence: 4000, materialsPence: 0, adjustmentPence: 0, vatRateBps: 2000 },
+    ];
+    const extended = await first((scope) =>
+      extendInvoice(scope, {
+        jobId: job.jobId,
+        lines: accepted,
+        totalPence: 19_800,
+        by: TEST,
+        extraWorkId: randomUUID(),
+      }),
+    );
+    expect(extended?.totalGrossPence).toBe(19_800 + 2500);
+    await first(async (scope) => {
+      const view = await balanceInvoice(scope, job.invoiceId);
+      expect(view.lines.at(-1)).toMatchObject(pricedLine('general_repairs', 'labour', 2500));
+      // What the customer's page and the desk add to the quote's total, as the invoice charges it.
+      expect(await invoiceBeyondQuotePence(scope, job.jobId)).toBe(2500);
+    });
+  });
+
+  it('opens again an invoice the customer had paid in full', async () => {
+    const job = await first((scope) => depositPaid(scope));
+    await first((scope) => pay(scope, job.invoiceId, 15_800 - job.deposit, at));
+    expect((await first((scope) => balanceInvoice(scope, job.invoiceId))).status).toBe('paid');
+    await first((scope) => addInvoiceLine(scope, { jobId: job.jobId, ...secondVisit, by: admin(), at }));
+    const view = await first((scope) => balanceInvoice(scope, job.invoiceId));
+    expect(view.status).toBe('open');
+    expect(view.balancePence).toBe(2500);
+  });
+
+  it('refuses, changing nothing, a fee, and a line once the balance is presented', async () => {
+    const job = await first((scope) => depositPaid(scope));
+    const add = (line: Pick<Parameters<typeof addInvoiceLine>[1], 'category' | 'kind'>) =>
+      first((scope) =>
+        addInvoiceLine(scope, { jobId: job.jobId, ...line, grossPence: 2500, by: admin(), at }),
+      );
+    await expect(add({ category: 'general_repairs', kind: 'fee' })).rejects.toThrow(MoneyRuleError);
+    await expect(add({ category: 'evening_fee', kind: 'labour' })).rejects.toThrow(MoneyRuleError);
+    expect((await first((scope) => balanceInvoice(scope, job.invoiceId))).totalGrossPence).toBe(15_800);
+
+    await completeJob(t.db, seeded.first, { jobId: job.jobId, by: admin(), vouched: true }, presenting());
+    await expect(add(secondVisit)).rejects.toThrow(MoneyRuleError);
+    expect((await first((scope) => balanceInvoice(scope, job.invoiceId))).totalGrossPence).toBe(15_800);
   });
 });
 

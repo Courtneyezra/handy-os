@@ -50,7 +50,7 @@ import {
   type Database,
 } from '@handy-os/db';
 import { addressesOfParty, optOutsExceptReminderRefusals, payerNameOfJob } from '@handy-os/identity';
-import { and, asc, eq, inArray, isNotNull, isNull, ne, like } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, isNull, ne, like, sql } from 'drizzle-orm';
 import { balanceInvoice, type BalanceInvoiceView } from './balance-view';
 import { addDays, formatDate, ukDate } from './dates';
 import {
@@ -82,7 +82,7 @@ import { readMoneySetting } from './settings';
 import { invoiceBalance, recordCustomerPayment, type RecordedPayment } from './invoices';
 import { lockJobMoney } from './job-lock';
 import { accountBalance, credit, debit, postEntry } from './ledger';
-import { formatPounds } from './pence';
+import { formatPounds, pence } from './pence';
 import { approvePayout, type ApprovePayout, type ApprovedPayout } from './payouts';
 import type { PaymentProvider, ProviderPayment, ProviderStatus } from './provider';
 import { jobStatementFor, loadIssuer } from './statements';
@@ -826,6 +826,75 @@ export async function voidOpeningInvoice(
 export function openingBalanceDueOn(from: string, earlierDueOn: string | null): string {
   const fullTerm = addDays(from, BALANCE_DUE_DAYS);
   return earlierDueOn && earlierDueOn > fullTerm ? earlierDueOn : fullTerm;
+}
+
+export interface OpeningInvoice {
+  /** The same on every run of the import, so a second run finds the invoice the first wrote. */
+  invoiceId: string;
+  /** The old app's id for the invoice, which keys its event and its opening entry. */
+  sourceId: string;
+  jobId: string;
+  customerPartyId: string;
+  balancePence: number;
+  dueOn: string;
+  /** When the business moved over from the old app: the balance counts as presented then. */
+  cutoverAt: Date;
+}
+
+/**
+ * Carry over an unpaid balance from the old app, as the cutover import does (tools/cutover/import.ts):
+ * one zero-VAT line for the balance, presented at cutover, and raised on the ledger against owner
+ * equity, because the sale and its VAT are in the old app's books. Its `cutover:invoices:` event is
+ * how `openingInvoiceIds` knows it later. Written once: the importer looks for the source invoice
+ * before it calls this.
+ */
+export async function recordOpeningInvoice(scope: BusinessScope, input: OpeningInvoice): Promise<void> {
+  const balance = pence(input.balancePence, 'balance');
+  if (balance < 1) throw new MoneyRuleError('a carried-over balance owes something');
+  const by = systemActor('cutover');
+  const [last] = await scope.tx
+    .select({ n: sql<number>`coalesce(max(${invoices.number}), 0)::int` })
+    .from(invoices)
+    .where(eq(invoices.businessId, scope.businessId));
+  await scope.tx.insert(invoices).values({
+    id: input.invoiceId,
+    businessId: scope.businessId,
+    jobId: input.jobId,
+    customerPartyId: input.customerPartyId,
+    number: (last?.n ?? 0) + 1,
+    lines: [
+      { category: 'general_repairs', kind: 'labour', grossPence: balance, vatRate: 'zero', vatRateBps: 0 },
+    ],
+    paymentOption: 'deposit_then_balance',
+    totalGrossPence: balance,
+    vatPence: 0,
+    dueOnAcceptancePence: 0,
+    cisInScope: false,
+    balanceDueOn: input.dueOn,
+    balancePresentedAt: input.cutoverAt,
+  });
+  await appendEvent(scope, {
+    type: 'invoice.issued',
+    actor: by,
+    subjectId: input.invoiceId,
+    payload: {
+      jobId: input.jobId,
+      paymentOption: 'deposit_then_balance',
+      totalGrossPence: balance,
+      vatPence: 0,
+      dueOnAcceptancePence: 0,
+      cisInScope: false,
+    },
+    idempotencyKey: `cutover:invoices:${input.sourceId}`,
+  });
+  await postEntry(scope, {
+    kind: 'adjustment',
+    jobId: input.jobId,
+    occurredAt: input.cutoverAt,
+    by,
+    idempotencyKey: `cutover:opening:${input.sourceId}`,
+    postings: [debit('accounts_receivable', balance), credit('owner_equity', balance)],
+  });
 }
 
 export interface OpeningBalanceResult {
