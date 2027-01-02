@@ -1,0 +1,704 @@
+[
+  {
+    "id": "reminders-a3f93148ffba",
+    "channel": "whatsapp",
+    "subject": null,
+    "body": "NO REMINDERS",
+    "context": [],
+    "expectedKind": "marketing_only",
+    "provenance": ["packages/comms/src/opt-out-detect.test.ts"]
+  },
+  {
+    "id": "reminders-4657535dda68",
+    "channel": "whatsapp",
+    "subject": null,
+    "body": "No reminders",
+    "context": [],
+    "expectedKind": "marketing_only",
+    "provenance": ["packages/comms/src/opt-out-detect.test.ts"]
+  },
+  {
+    "id": "reminders-4a42af7d2be7",
+    "channel": "whatsapp",
+    "subject": null,
+    "body": "No reminders please",
+    "context": [],
+    "expectedKind": "marketing_only",
+    "provenance": ["packages/comms/src/opt-out-detect.test.ts"]
+  },
+  {
+    "id": "reminders-b045f79190cc",
+    "channel": "whatsapp",
+    "subject": null,
+    "body": "no more reminders!",
+    "context": [],
+    "expectedKind": "marketing_only",
+    "provenance": ["packages/comms/src/opt-out-detect.test.ts"]
+  },
+  {
+    "id": "reminders-a6124e133559",
+    "channel": "whatsapp",
+    "subject": null,
+    "body": "No more reminders",
+    "context": [],
+    "expectedKind": "marketing_only",
+    "provenance": ["packages/comms/src/opt-out-detect.test.ts"]
+  },
+  {
+    "id": "reminders-03d4b481228a",
+    "channel": "whatsapp",
+    "subject": null,
+    "body": "Please don't send me any reminders",
+    "context": [],
+    "expectedKind": "marketing_only",
+    "provenance": ["packages/comms/src/opt-out-detect.test.ts"]
+  },
+  {
+    "id": "reminders-21a65dfc715a",
+    "channel": "whatsapp",
+    "subject": null,
+    "body": "Dont text me reminders thanks",
+    "context": [],
+    "expectedKind": "marketing_only",
+    "provenance": ["packages/comms/src/opt-out-detect.test.ts"]
+  },
+  {
+    "id": "reminders-b75bfbeb67a8",
+    "channel": "whatsapp",
+    "subject": null,
+    "body": "stop the reminders",
+    "context": [],
+    "expectedKind": "marketing_only",
+    "provenance": ["packages/comms/src/opt-out-detect.test.ts"]
+  },
+  {
+    "id": "reminders-3c000b454b60",
+    "channel": "whatsapp",
+    "subject": null,
+    "body": "Stop the reminders, please",
+    "context": [],
+    "expectedKind": "marketing_only",
+    "provenance": ["packages/comms/src/opt-out-detect.test.ts"]
+  },
+  {
+    "id": "reminders-9a01ad68876a",
+    "channel": "whatsapp",
+    "subject": null,
+    "body": "I don't want any more reminders",
+    "context": [],
+    "expectedKind": "marketing_only",
+    "provenance": ["packages/comms/src/opt-out-detect.test.ts"]
+  },
+  {
+    "id": "reminders-1c13ee7002a0",
+    "channel": "whatsapp",
+    "subject": null,
+    "body": "No quote reminders",
+    "context": [],
+    "expectedKind": "marketing_only",
+    "provenance": ["packages/comms/src/opt-out-detect.test.ts"]
+  },
+  {
+    "id": "reminders-39e6bb359304",
+    "channel": "whatsapp",
+    "subject": null,
+    "body": "Thanks, but please no reminders. Cheers",
+    "context": [],
+    "expectedKind": "marketing_only",
+    "provenance": ["packages/comms/src/opt-out-detect.test.ts"]
+  },
+  {
+    "id": "reminders-6c728fceb632",
+    "channel": "sms",
+    "subject": null,
+    "body": "NO REMINDERS\n",
+    "context": [],
+    "expectedKind": "marketing_only",
+    "provenance": ["packages/comms/src/opt-out-detect.test.ts"]
+  },
+  {
+    "id": "reminders-2d235972736b",
+    "channel": "whatsapp",
+    "subject": null,
+    "body": "Can you stop the reminders?",
+    "context": [],
+    "expectedKind": "marketing_only",
+    "provenance": ["packages/comms/src/opt-out-detect.test.ts"]
+  },
+  {
+    "id": "reminders-d68cafea2d78",
+    "channel": "whatsapp",
+    "subject": null,
+    "body": "Can you stop sending reminders?",
+    "context": [],
+    "expectedKind": "marketing_only",
+    "provenance": ["packages/comms/src/opt-out-detect.test.ts"]
+  },
+  {
+    "id": "reminders-1d65668120cc",
+    "channel": "whatsapp",
+    "subject": null,
+    "body": "Can I have no reminders?",
+    "context": [],
+    "expectedKind": "marketing_only",
+    "provenance": ["packages/comms/src/opt-out-detect.test.ts"]
+  },
+  {
+    "id": "reminders-ae96faa4fb63",
+    "channel": "whatsapp",
+    "subject": null,
+    "body": "Can I have no reminders",
+    "context": [],
+    "expectedKind": "marketing_only",
+    "provenance": ["packages/comms/src/opt-out-detect.test.ts"]
+  },
+  {
+    "id": "reminders-c925e29fa072",
+    "channel": "whatsapp",
+    "subject": null,
+    "body": "Could you stop the reminders please",
+    "context": [],
+    "expectedKind": "marketing_only",
+    "provenance": ["packages/comms/src/opt-out-detect.test.ts"]
+  },
+  {
+    "id": "reminders-cc6ee0597819",
+    "channel": "whatsapp",
+    "subject": null,
+    "body": "Do you stop sending reminders?",
+    "context": [],
+    "expectedKind": "none",
+    "provenance": ["packages/comms/src/opt-out-detect.test.ts"]
+  },
+  {
+    "id": "reminders-bf03067c9f2a",
+    "channel": "whatsapp",
+    "subject": null,
+    "body": "Will you stop sending reminders if I say so?",
+    "context": [],
+    "expectedKind": "none",
+    "provenance": ["packages/comms/src/opt-out-detect.test.ts"]
+  },
+  {
+    "id": "reminders-4a1e5c971b61",
+    "channel": "whatsapp",
+    "subject": null,
+    "body": "Will there be no more reminders?",
+    "context": [],
+    "expectedKind": "none",
+    "provenance": ["packages/comms/src/opt-out-detect.test.ts"]
+  },
+  {
+    "id": "reminders-4c446fd52d1f",
+    "channel": "whatsapp",
+    "subject": null,
+    "body": "Are there any reminders on my account?",
+    "context": [],
+    "expectedKind": "none",
+    "provenance": ["packages/comms/src/opt-out-detect.test.ts"]
+  },
+  {
+    "id": "reminders-9370110ca490",
+    "channel": "whatsapp",
+    "subject": null,
+    "body": "No reminders?",
+    "context": [],
+    "expectedKind": "marketing_only",
+    "provenance": ["packages/comms/src/opt-out-detect.test.ts"]
+  },
+  {
+    "id": "reminders-72c5a504242e",
+    "channel": "whatsapp",
+    "subject": null,
+    "body": "Stop the reminders?",
+    "context": [],
+    "expectedKind": "marketing_only",
+    "provenance": ["packages/comms/src/opt-out-detect.test.ts"]
+  },
+  {
+    "id": "reminders-34aba54cd5b8",
+    "channel": "whatsapp",
+    "subject": null,
+    "body": "Please, no more reminders?",
+    "context": [],
+    "expectedKind": "marketing_only",
+    "provenance": ["packages/comms/src/opt-out-detect.test.ts"]
+  },
+  {
+    "id": "reminders-2ca9be234f86",
+    "channel": "whatsapp",
+    "subject": null,
+    "body": "NO REMINDERS？",
+    "context": [],
+    "expectedKind": "marketing_only",
+    "provenance": ["packages/comms/src/opt-out-detect.test.ts"]
+  },
+  {
+    "id": "reminders-a3f0edc3a867",
+    "channel": "whatsapp",
+    "subject": null,
+    "body": "¿No reminders",
+    "context": [],
+    "expectedKind": "marketing_only",
+    "provenance": ["packages/comms/src/opt-out-detect.test.ts"]
+  },
+  {
+    "id": "reminders-864c2434ed8f",
+    "channel": "whatsapp",
+    "subject": null,
+    "body": "NO REMINDERS❓",
+    "context": [],
+    "expectedKind": "marketing_only",
+    "provenance": ["packages/comms/src/opt-out-detect.test.ts"]
+  },
+  {
+    "id": "reminders-41a1ac95f7cc",
+    "channel": "whatsapp",
+    "subject": null,
+    "body": "No reminders՞",
+    "context": [],
+    "expectedKind": "marketing_only",
+    "provenance": ["packages/comms/src/opt-out-detect.test.ts"]
+  },
+  {
+    "id": "reminders-0e70df3f0674",
+    "channel": "whatsapp",
+    "subject": null,
+    "body": "NO REMINDERS ✓",
+    "context": [],
+    "expectedKind": "marketing_only",
+    "provenance": ["packages/comms/src/opt-out-detect.test.ts"]
+  },
+  {
+    "id": "reminders-39e6b185e71f",
+    "channel": "whatsapp",
+    "subject": null,
+    "body": "NO REMINDERS 🙏",
+    "context": [],
+    "expectedKind": "marketing_only",
+    "provenance": ["packages/comms/src/opt-out-detect.test.ts"]
+  },
+  {
+    "id": "reminders-a37326b19e05",
+    "channel": "whatsapp",
+    "subject": null,
+    "body": "NO REMINDERS;",
+    "context": [],
+    "expectedKind": "marketing_only",
+    "provenance": ["packages/comms/src/opt-out-detect.test.ts"]
+  },
+  {
+    "id": "reminders-e2c794bf1ecc",
+    "channel": "whatsapp",
+    "subject": null,
+    "body": "‘NO REMINDERS’",
+    "context": [],
+    "expectedKind": "marketing_only",
+    "provenance": ["packages/comms/src/opt-out-detect.test.ts"]
+  },
+  {
+    "id": "reminders-c268005e4d3f",
+    "channel": "whatsapp",
+    "subject": null,
+    "body": "'NO REMINDERS'",
+    "context": [],
+    "expectedKind": "marketing_only",
+    "provenance": ["packages/comms/src/opt-out-detect.test.ts"]
+  },
+  {
+    "id": "reminders-c99a68a6d077",
+    "channel": "whatsapp",
+    "subject": null,
+    "body": "ＮＯ ＲＥＭＩＮＤＥＲＳ",
+    "context": [],
+    "expectedKind": "marketing_only",
+    "provenance": ["packages/comms/src/opt-out-detect.test.ts"]
+  },
+  {
+    "id": "reminders-7ca71e42fb8d",
+    "channel": "whatsapp",
+    "subject": null,
+    "body": "NO REMINDERS\n\n",
+    "context": [],
+    "expectedKind": "marketing_only",
+    "provenance": ["packages/comms/src/opt-out-detect.test.ts"]
+  },
+  {
+    "id": "reminders-73ce590c4b7c",
+    "channel": "whatsapp",
+    "subject": null,
+    "body": "No reminders, and delete my data",
+    "context": [],
+    "expectedKind": "all_contact",
+    "provenance": ["packages/comms/src/opt-out-detect.test.ts"]
+  },
+  {
+    "id": "reminders-b8cede4d9793",
+    "channel": "whatsapp",
+    "subject": null,
+    "body": "NO REMINDERS, never call me",
+    "context": [],
+    "expectedKind": "call_only",
+    "provenance": ["packages/comms/src/opt-out-detect.test.ts"]
+  },
+  {
+    "id": "reminders-7e87baa38cf0",
+    "channel": "whatsapp",
+    "subject": null,
+    "body": "No reminders thanks. Can you call me instead?",
+    "context": [],
+    "expectedKind": "calls_allowed",
+    "provenance": ["packages/comms/src/opt-out-detect.test.ts"]
+  },
+  {
+    "id": "reminders-07fa99253667",
+    "channel": "whatsapp",
+    "subject": null,
+    "body": "No reminders. Also I want the job done by Friday.",
+    "context": [],
+    "expectedKind": "marketing_only",
+    "provenance": ["packages/comms/src/opt-out-detect.test.ts"]
+  },
+  {
+    "id": "reminders-c116ca850821",
+    "channel": "whatsapp",
+    "subject": null,
+    "body": "I dont want reminders but I do want the quote",
+    "context": [],
+    "expectedKind": "marketing_only",
+    "provenance": ["packages/comms/src/opt-out-detect.test.ts"]
+  },
+  {
+    "id": "reminders-a8a2d582dd21",
+    "channel": "whatsapp",
+    "subject": null,
+    "body": "Please stop sending reminders and delete my data",
+    "context": [],
+    "expectedKind": "all_contact",
+    "provenance": ["packages/comms/src/opt-out-detect.test.ts"]
+  },
+  {
+    "id": "reminders-dad08e550bc8",
+    "channel": "whatsapp",
+    "subject": null,
+    "body": "Stop the reminders and never call me",
+    "context": [],
+    "expectedKind": "call_only",
+    "provenance": ["packages/comms/src/opt-out-detect.test.ts"]
+  },
+  {
+    "id": "reminders-2802f8c432fa",
+    "channel": "whatsapp",
+    "subject": null,
+    "body": "NO REMINDERS and never call me",
+    "context": [],
+    "expectedKind": "call_only",
+    "provenance": ["packages/comms/src/opt-out-detect.test.ts"]
+  },
+  {
+    "id": "reminders-ef82992532e9",
+    "channel": "whatsapp",
+    "subject": null,
+    "body": "No reminders but please keep the quote open",
+    "context": [],
+    "expectedKind": "marketing_only",
+    "provenance": ["packages/comms/src/opt-out-detect.test.ts"]
+  },
+  {
+    "id": "reminders-41ee4ca44a53",
+    "channel": "whatsapp",
+    "subject": null,
+    "body": "No reminders. Also please stop all messages and delete my data",
+    "context": [],
+    "expectedKind": "all_contact",
+    "provenance": ["packages/comms/src/opt-out-detect.test.ts"]
+  },
+  {
+    "id": "reminders-4afe31c8ed78",
+    "channel": "whatsapp",
+    "subject": null,
+    "body": "No reminders please.\n\nSam Jones",
+    "context": [],
+    "expectedKind": "marketing_only",
+    "provenance": ["packages/comms/src/opt-out-detect.test.ts"]
+  },
+  {
+    "id": "reminders-1d65a0630252",
+    "channel": "whatsapp",
+    "subject": null,
+    "body": "NO REMINDERS. 不要打电话",
+    "context": [],
+    "expectedKind": "call_only",
+    "provenance": ["packages/comms/src/opt-out-detect.test.ts"]
+  },
+  {
+    "id": "reminders-5d753fa0c3ca",
+    "channel": "whatsapp",
+    "subject": null,
+    "body": "No reminders, pas d’appels",
+    "context": [],
+    "expectedKind": "call_only",
+    "provenance": ["packages/comms/src/opt-out-detect.test.ts"]
+  },
+  {
+    "id": "reminders-0f7cec389c4c",
+    "channel": "whatsapp",
+    "subject": null,
+    "body": "No more reminders have come through, what happened?",
+    "context": [],
+    "expectedKind": "delivery_status",
+    "provenance": ["packages/comms/src/opt-out-detect.test.ts"]
+  },
+  {
+    "id": "reminders-de613f62f546",
+    "channel": "whatsapp",
+    "subject": null,
+    "body": "No reminders have arrived",
+    "context": [],
+    "expectedKind": "delivery_status",
+    "provenance": ["packages/comms/src/opt-out-detect.test.ts"]
+  },
+  {
+    "id": "reminders-3b79fa15be43",
+    "channel": "whatsapp",
+    "subject": null,
+    "body": "No reminders have come through since the quote",
+    "context": [],
+    "expectedKind": "delivery_status",
+    "provenance": ["packages/comms/src/opt-out-detect.test.ts"]
+  },
+  {
+    "id": "reminders-d72f2e118f95",
+    "channel": "whatsapp",
+    "subject": null,
+    "body": "No more reminders have arrived, is my quote still open?",
+    "context": [],
+    "expectedKind": "delivery_status",
+    "provenance": ["packages/comms/src/opt-out-detect.test.ts"]
+  },
+  {
+    "id": "reminders-e4f528d22b2f",
+    "channel": "whatsapp",
+    "subject": null,
+    "body": "I did not get the reminder",
+    "context": [],
+    "expectedKind": "delivery_status",
+    "provenance": ["packages/comms/src/opt-out-detect.test.ts"]
+  },
+  {
+    "id": "reminders-00c0137ccb6d",
+    "channel": "whatsapp",
+    "subject": null,
+    "body": "Thanks for the reminder",
+    "context": [],
+    "expectedKind": "none",
+    "provenance": ["packages/comms/src/opt-out-detect.test.ts"]
+  },
+  {
+    "id": "reminders-db9717a80433",
+    "channel": "whatsapp",
+    "subject": null,
+    "body": "Please remind me tomorrow",
+    "context": [],
+    "expectedKind": "none",
+    "provenance": ["packages/comms/src/opt-out-detect.test.ts"]
+  },
+  {
+    "id": "reminders-96e928e380ae",
+    "channel": "whatsapp",
+    "subject": null,
+    "body": "No worries, I will book it tonight",
+    "context": [],
+    "expectedKind": "none",
+    "provenance": ["packages/comms/src/opt-out-detect.test.ts"]
+  },
+  {
+    "id": "reminders-856235d0d051",
+    "channel": "whatsapp",
+    "subject": null,
+    "body": "Can you send me a reminder on Friday?",
+    "context": [],
+    "expectedKind": "none",
+    "provenance": ["packages/comms/src/opt-out-detect.test.ts"]
+  },
+  {
+    "id": "reminders-b5274227d205",
+    "channel": "whatsapp",
+    "subject": null,
+    "body": "Don't stop sending reminders",
+    "context": [],
+    "expectedKind": "none",
+    "provenance": ["packages/comms/src/opt-out-detect.test.ts"]
+  },
+  {
+    "id": "reminders-331441e7c698",
+    "channel": "whatsapp",
+    "subject": null,
+    "body": "Please do not stop the reminders, they help",
+    "context": [],
+    "expectedKind": "none",
+    "provenance": ["packages/comms/src/opt-out-detect.test.ts"]
+  },
+  {
+    "id": "reminders-580f14ef46e2",
+    "channel": "email",
+    "subject": "Re:",
+    "body": "NO REMINDERS",
+    "context": [],
+    "expectedKind": "marketing_only",
+    "provenance": ["packages/comms/src/opt-out-detect.test.ts"]
+  },
+  {
+    "id": "reminders-860be394df12",
+    "channel": "email",
+    "subject": "NO REMINDERS",
+    "body": "",
+    "context": [],
+    "expectedKind": "marketing_only",
+    "provenance": ["packages/comms/src/opt-out-detect.test.ts"]
+  },
+  {
+    "id": "reminders-9c88ae5630d1",
+    "channel": "email",
+    "subject": "Re: Your quote",
+    "body": "NO REMINDERS",
+    "context": [],
+    "expectedKind": "marketing_only",
+    "provenance": ["packages/comms/src/opt-out-detect.test.ts"]
+  },
+  {
+    "id": "reminders-7f8c5352c936",
+    "channel": "email",
+    "subject": "Re: Your quote from Handy",
+    "body": "No reminders please.\n\nThanks",
+    "context": [],
+    "expectedKind": "marketing_only",
+    "provenance": ["packages/comms/src/opt-out-detect.test.ts"]
+  },
+  {
+    "id": "reminders-04a58ce4dd33",
+    "channel": "email",
+    "subject": "Delete my data",
+    "body": "No reminders please",
+    "context": [],
+    "expectedKind": "all_contact",
+    "provenance": ["packages/comms/src/opt-out-detect.test.ts"]
+  },
+  {
+    "id": "reminders-7e3e99630ee2",
+    "channel": "email",
+    "subject": "Re: Your quote",
+    "body": "Thanks, I will book on Friday",
+    "context": [],
+    "expectedKind": "none",
+    "provenance": ["packages/comms/src/opt-out-detect.test.ts"]
+  },
+  {
+    "id": "reminders-a4752e8b7e36",
+    "channel": "email",
+    "subject": "No reminders?",
+    "body": "No reminders",
+    "context": [],
+    "expectedKind": "marketing_only",
+    "provenance": ["packages/comms/src/opt-out-detect.test.ts"]
+  },
+  {
+    "id": "reminders-fc5a697e5322",
+    "channel": "whatsapp",
+    "subject": null,
+    "body": "No reminders, and please stop all messages from you now",
+    "context": [],
+    "expectedKind": "all_contact",
+    "provenance": ["apps/worker/src/communication-intake.test.ts"]
+  },
+  {
+    "id": "reminders-3350ba45b4a0",
+    "channel": "whatsapp",
+    "subject": null,
+    "body": "Thanks for the quote. No reminders please. Friday suits me for the job.",
+    "context": [],
+    "expectedKind": "marketing_only",
+    "provenance": ["apps/worker/src/communication-intake.test.ts"]
+  },
+  {
+    "id": "reminders-c55aa8093103",
+    "channel": "whatsapp",
+    "subject": null,
+    "body": "Please don't stop sending reminders, they help",
+    "context": [],
+    "expectedKind": "none",
+    "provenance": ["apps/worker/src/communication-intake.test.ts"]
+  },
+  {
+    "id": "reminders-c70dc7d5724b",
+    "channel": "whatsapp",
+    "subject": null,
+    "body": "No more reminders?",
+    "context": [],
+    "expectedKind": "marketing_only",
+    "provenance": ["apps/worker/src/communication-intake.test.ts"]
+  },
+  {
+    "id": "reminders-67f0a7c66ebe",
+    "channel": "email",
+    "subject": "Re: Quote update",
+    "body": "NO REMINDERS",
+    "context": [],
+    "expectedKind": "marketing_only",
+    "provenance": ["apps/worker/src/communication-intake.test.ts"]
+  },
+  {
+    "id": "reminders-a62ed56bacf7",
+    "channel": "whatsapp",
+    "subject": null,
+    "body": "Unsubscribe me from the reminders please",
+    "context": [],
+    "expectedKind": "marketing_only",
+    "provenance": ["invented"]
+  },
+  {
+    "id": "reminders-9974ba2eb016",
+    "channel": "whatsapp",
+    "subject": null,
+    "body": "I'll think about it, no reminders please",
+    "context": [],
+    "expectedKind": "marketing_only",
+    "provenance": ["invented"]
+  },
+  {
+    "id": "reminders-91d99bf74fa3",
+    "channel": "whatsapp",
+    "subject": null,
+    "body": "Reminder received, thanks",
+    "context": [],
+    "expectedKind": "none",
+    "provenance": ["invented"]
+  },
+  {
+    "id": "reminders-4570e420e6d0",
+    "channel": "whatsapp",
+    "subject": null,
+    "body": "Is this a reminder about my quote?",
+    "context": [],
+    "expectedKind": "none",
+    "provenance": ["invented"]
+  },
+  {
+    "id": "reminders-57da7969676e",
+    "channel": "whatsapp",
+    "subject": null,
+    "body": "Just a reminder that the side gate is locked, use the front",
+    "context": [],
+    "expectedKind": "none",
+    "provenance": ["invented"]
+  },
+  {
+    "id": "reminders-58c8de6a0ea5",
+    "channel": "whatsapp",
+    "subject": null,
+    "body": "Can you stop by on Friday instead?",
+    "context": [],
+    "expectedKind": "none",
+    "provenance": ["invented"]
+  }
+]
