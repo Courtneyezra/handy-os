@@ -1,2 +1,0 @@
-ALTER TABLE "job_parts" ADD COLUMN "partner_day" date;--> statement-breakpoint
-ALTER TABLE "job_parts" ADD CONSTRAINT "job_parts_day_check" CHECK ("job_parts"."partner_day" is null or ("job_parts"."partner_day" <> "job_parts"."day" and abs("job_parts"."partner_day" - "job_parts"."day") <= 7));

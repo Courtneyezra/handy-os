@@ -157,24 +157,25 @@ freeing his held day and withdrawing his price (`lapseOffer`).
   stays off: the partner's pay, their visit notice, hand-back, repost and move per part (HAO-2203), the
   £75 lone-visit floor for a team day (it waits for its writer), and a first AI draft (its days are priced
   before its lines exist). The operator's settings table refuses `only_when_needed` until those land. Proved by `team-days.test.ts` and, through her page and payment, `apps/api/src/picks-journeys.test.ts` ("books a team day").
-- **Two visits** (`team-days.ts`, HAO-876 Part 4, off): with `allocation.two_visits` = `when_no_team_day`, a job
-  no single handyman can do in the customer's time frame, and no team day is open anywhere in her window (one
-  anywhere rules two visits out, `teamDayInWindow`), is booked as two visits on two days, on Pick a Day and
-  the days a tenant gave (never Let us pick). The same split as team days (`teamSplits`): the lead's booking
-  holds the lead's lines, one day at most, on the day she bought, a day the lead has nothing else; the
-  partner's part (`job_parts`, its own nullable `partner_day`) is on the half of their diary that packs best
-  within a week either side of the lead's day (`secondVisitFor`): inside her window and the tenant's days,
-  and ranked by the fullest day already, then the nearest, then the earlier. Drying sets the order and the gap
-  (`DRYING_HOURS`, @handy-os/contracts: skim 72, patch, tile and adhesive 24, concrete 48): the lead's lines
-  first when they need drying, else the partner's when theirs do, and the later visit starts no sooner than
-  the drying hours after the earlier visit's finish as the diary places it (`visitFinish`, past the lunch
-  gap). With nothing to dry, either goes first. The lead takes the half of the day it really has open for
-  the part sold (`leadHalfFor`), placed by one rule (`twoVisitPlacement`) in the picker, the quote and the hold, and both visits are checked
-  against her window, a done-by date as a hard end, and the tenant's days. Sold on Pick a Day and given days
-  only (`twoVisitsSold`), never Priority, Let us pick or an emergency's any-day booking; the claim keeps that eligibility (`two_visits_sold`) for any paid recovery. Proved by `two-visits.test.ts`. Not built, and
-  why the operator's settings table refuses `when_no_team_day`: the partner's pay, notice and hand-back
-  (HAO-2203), and the customer's page and notices do not yet name the second visit (HAO-2215). The partner's half
-  is ranked by the day packer's order (`packedPlaceOrder`) while it is on, and fullest diary first while it is off.
+- **Two visits** (`two-visits.ts`, HAO-876 Part 4, off, used by nothing yet): `placeTwoVisits` answers whether a
+  job no single handyman can do in the customer's time frame, and no team day serves, is bookable as two
+  visits on two days in the part of the day the customer agreed. It only reads, with `allocation.two_visits` =
+  `when_no_team_day`. Order of the tests: the switch; the split (`sharedPlansFor`); no team day the customer
+  may book and the lead can hold anywhere in her window; the lead's day inside her window (a done-by date is
+  a hard end) and the days a tenant gave; a lead with nothing else that day in a half of the agreed slot
+  (every half is tried, `leadHalvesFor`); the partner's half within a week either side, on another day inside
+  the window and the tenant's days, ranked by the day packer's order while it is on and the fullest diary
+  first while it is off. Drying sets the order and the wait (`DRYING_HOURS`, @handy-os/contracts: skim 72,
+  patch, tile and adhesive 24, concrete 48): the lead's lines first when they need drying, else the
+  partner's when theirs do, and the later visit starts no sooner than the drying hours after the earlier
+  visit's finish, both read from each handyman's real hours that day (`visitFinish`, the lunch gap
+  included). The result names the lead's half, the partner's day and half, the order and the wait. The
+  picker, quote, hold and checkout do not ask it yet, and the partner's part is not stored, so the
+  operator's settings table refuses `when_no_team_day`: the partner's pay, notice and hand-back (HAO-2203),
+  and the customer's page and notices for a second visit (HAO-2215), do not exist yet. A claim records at its
+  first attempt whether two visits were sold to it (`twoVisitsSold`, `job_claims.two_visits_sold`), so a paid
+  recovery keeps the eligibility it started with; never an emergency's any-day booking, Priority or Let us
+  pick. Proved by `two-visits.test.ts`.
 - **A dropped claim** (one claimed from the Feed, or booked straight and given back after his time)
   goes back up urgent; inside 48 hours his penalty is, with the packer on, `allocation.late_handback`: last in line for 7 days and still bookable, or barred from claiming for a week. With `allocation.strategy` = as_built it is always the week's bar (`dropClaim`). The free time is `picks.hand_back_minutes`, also given to a sick-day replacement.
   `dropped-claim`. A job given back after he tapped on my way or arrived stays in progress without

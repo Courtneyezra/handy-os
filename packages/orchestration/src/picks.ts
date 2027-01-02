@@ -135,18 +135,9 @@ import { gapViewFor, pendingGapOf, voidGapOffer } from './gap-offers';
 import { handBackBarEnds, packedOrder, packerSettings, pricedForOf } from './allocation';
 import { packedPlaceOrder, packerFits, resolverAccepts, toldWindowOf } from './day';
 import { eligibleHandymen, placeAccepts, placesFor, type PicksHandyman } from './places';
-import {
-  leadSlotFor,
-  twoVisitPlacement,
-  twoVisitsSold,
-  teamDiaryDates,
-  teamPlansFor,
-  twoVisitDiaryDates,
-  twoVisitPlansFor,
-  windowFor,
-  type TeamSplitPlan,
-} from './team-days';
+import { leadSlotFor, teamDiaryDates, teamPlansFor, type TeamSplitPlan } from './team-days';
 import { clearProgress } from './job-progress';
+import { twoVisitsSold } from './two-visits';
 import { readHandBackMinutes, readTeamDays } from './settings';
 import { supplierPartsFor } from './supplier-orders';
 import {
@@ -473,8 +464,8 @@ export async function picksDiary(
       byDay.set(day, held);
     }
   }
-  if (team)
-    for (const { day, slots } of await sharedDiaryDates(scope, jobId, minutes, now, evenings, !anyDay)) {
+  if (team && (await readTeamDays(scope)) !== 'off')
+    for (const { day, slots } of await teamDiaryDates(scope, jobId, minutes, now, evenings)) {
       const held = byDay.get(day) ?? new Set<DiarySlot>();
       for (const slot of slots) held.add(slot);
       byDay.set(day, held);
@@ -486,35 +477,6 @@ export async function picksDiary(
     nextWorkingDay,
   };
   return anyDay ? diary : keptToTenantDays(scope, jobId, diary);
-}
-
-/**
- * The dates two handymen can share a job no single one can do: a team day's, then, where no team day is
- * open to the customer anywhere in her window, two visits'. Empty while both are off (`allocation.team_days`,
- * `allocation.two_visits`).
- */
-export async function sharedDiaryDates(
-  scope: BusinessScope,
-  jobId: string,
-  minutes: number,
-  now: Date,
-  evenings = false,
-  /** Two visits too: not for an emergency's any-day booking. */
-  twoVisits = true,
-): Promise<Array<{ day: string; slots: DiarySlot[] }>> {
-  const byDay = new Map<string, Set<DiarySlot>>();
-  const dates = [
-    ...(await teamDiaryDates(scope, jobId, minutes, now, evenings)),
-    ...(twoVisits ? await twoVisitDiaryDates(scope, jobId, minutes, now, evenings) : []),
-  ];
-  for (const { day, slots } of dates) {
-    const held = byDay.get(day) ?? new Set<DiarySlot>();
-    for (const slot of slots) held.add(slot);
-    byDay.set(day, held);
-  }
-  return [...byDay.entries()]
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([day, slots]) => ({ day, slots: [...slots].sort((a, b) => SLOT_ORDER[a] - SLOT_ORDER[b]) }));
 }
 
 /**
@@ -794,8 +756,6 @@ export async function holdClaimDay(
   snapshot?: Awaited<ReturnType<typeof packerSettings>>,
   /** The customer's own booking of the day she bought: where team days are on, two handymen may share it. */
   team = false,
-  /** Pick a Day and a tenant's days only, never Let us pick: where two visits are on, the fallback to a team day. */
-  twoVisits = false,
 ) {
   const { jobId, day, slot, minutes } = claim;
   if (day < ukDay(now)) return null;
@@ -856,15 +816,15 @@ export async function holdClaimDay(
         a.partyId.localeCompare(b.partyId),
     );
   // Team days, switched off or never set, never reach this: the locks below are then the single handyman's own.
-  const shared = team && only === undefined;
-  const teams = shared ? await teamPlansFor(scope, jobId, now) : null;
-  const visits = shared && twoVisits ? await twoVisitPlansFor(scope, jobId, now, claim.minutes) : null;
-  if (teams || visits) {
-    // A team day or two visits are weighed before any lock so every diary this may write, a lead's and a
-    // partner's too, is locked once in the one sorted order and two bookings cannot wait on each other.
+  const teams =
+    team && only === undefined && (await readTeamDays(scope)) !== 'off'
+      ? await teamPlansFor(scope, jobId, now)
+      : null;
+  if (teams) {
+    // A team day is weighed before any lock so every diary this may write, a lead's and a partner's too, is
+    // locked once in the one sorted order and two bookings cannot wait on each other.
     const diaries = new Set(candidates.map((h) => h.partyId));
-    for (const plan of [...(teams ?? []), ...(visits ?? [])])
-      diaries.add(plan.leadPartyId).add(plan.partnerPartyId);
+    for (const plan of teams) diaries.add(plan.leadPartyId).add(plan.partnerPartyId);
     for (const partyId of [...diaries].sort()) await lockDiary(scope, partyId);
   } else {
     // Every diary this may write, locked in one order, so two bookings cannot wait on each other.
@@ -925,17 +885,14 @@ export async function holdClaimDay(
       now,
     );
   }
-  const teamHeld = teams ? await holdTeamDay(scope, claim, teams, by, until, now, own?.id) : null;
-  if (teamHeld || !visits) return teamHeld;
-  return holdTeamDay(scope, claim, visits, by, until, now, own?.id, true);
+  return teams ? holdTeamDay(scope, claim, teams, by, until, now, own?.id) : null;
 }
 
 /**
  * Where no single handyman could hold the day, and team days are on (`allocation.team_days`) with none of
  * them able to do the job in the customer's time frame: the lead's diary holds the job, for the lead's own
  * lines, on a day the lead has nothing else, and the partner's part is put in theirs on the same day, both
- * or neither. With `twoVisits` (`allocation.two_visits`, tried only when no team day held) the partner's
- * part is instead a half of their own on another day within a week, the drying wait kept (`twoVisitPlacement`). Every diary of the plans is already locked by the caller. Null, with nothing changed, when
+ * or neither. Every diary of the plans is already locked by the caller. Null, with nothing changed, when
  * no pair has the day.
  */
 async function holdTeamDay(
@@ -946,19 +903,10 @@ async function holdTeamDay(
   until: Date,
   now: Date,
   ownBookingId?: string,
-  /** Two visits (`allocation.two_visits`): the partner's part is on a later day of their own, not the lead's. */
-  twoVisits = false,
 ) {
   const { jobId, day } = claim;
-  const window = twoVisits ? await windowFor(scope, jobId, now) : null;
   for (const plan of plans) {
-    // Two visits are placed as the picker and the quote placed them: one rule (`twoVisitPlacement`).
-    const placed = window
-      ? await twoVisitPlacement(scope, jobId, plan, { day, sold: claim.slot }, now, window, ownBookingId)
-      : null;
-    if (twoVisits && !placed) continue;
-    const slot = placed?.leadSlot ?? leadSlotFor(claim.slot, plan.leadDiaryMinutes);
-    const visit = placed?.visit ?? null;
+    const slot = leadSlotFor(claim.slot, plan.leadDiaryMinutes);
     const bar = await barredUntil(scope, plan.leadPartyId, now);
     if (bar && bar > bookedStart(day, slot)) continue;
     if (
@@ -983,8 +931,6 @@ async function holdTeamDay(
           },
           now,
         );
-        // Two visits are a lead's single day; a hold that ran over more would leave the drying wait unmet.
-        if (twoVisits && held.days.length !== 1) throw new SlotUnavailableError(day, slot);
         await placeTeamPart(
           inner,
           {
@@ -993,8 +939,7 @@ async function holdTeamDay(
             leadPartyId: plan.leadPartyId,
             partnerPartyId: plan.partnerPartyId,
             day,
-            ...(visit ? { partnerDay: visit.day } : {}),
-            leadSlot: visit ? visit.slot : slot,
+            leadSlot: slot,
             minutes: plan.partnerDiaryMinutes,
             lineIds: plan.partnerLineIds,
             by,
@@ -1166,18 +1111,7 @@ async function holdPaidDay(
   // A flexible place too near to tell her of is no place at all.
   if (
     (!flexThrough || inTimeToTell(claim, now)) &&
-    (await holdClaimDay(
-      scope,
-      claim,
-      by,
-      paidHoldEnds(claim),
-      now,
-      true,
-      undefined,
-      packer,
-      true,
-      claim.twoVisitsSold,
-    ))
+    (await holdClaimDay(scope, claim, by, paidHoldEnds(claim), now, true, undefined, packer, true))
   )
     return recordClaimHold(scope, claim, by, now);
   if (flexThrough) {
@@ -1347,10 +1281,6 @@ export async function startInstantBooking(
         excludedDays: [],
       }
     : null;
-  // Decided once, at the first attempt, and kept on the claim for any paid recovery.
-  const twoVisits =
-    !flex &&
-    twoVisitsSold({ tier: input.tier, priorityThrough: input.priorityThrough, anyDay: input.anyDay });
   let place: { day: string; slot: DiarySlot } | null = null;
   if (!flex) {
     // Today is not the calendar's: only the parts of it somebody can still reach are on offer.
@@ -1391,7 +1321,6 @@ export async function startInstantBooking(
       undefined,
       input.packer,
       true,
-      twoVisits,
     ))
   )
     place = null;
@@ -1408,7 +1337,9 @@ export async function startInstantBooking(
     earlyStartRequest,
     priorityThrough: input.priorityThrough ?? null,
     soldTier: input.tier ?? null,
-    twoVisitsSold: twoVisits,
+    twoVisitsSold:
+      !flex &&
+      twoVisitsSold({ tier: input.tier, priorityThrough: input.priorityThrough, anyDay: input.anyDay }),
     holdBookingId: await heldBookingOf(scope, input.jobId),
     ...flex,
     createdAt: now,

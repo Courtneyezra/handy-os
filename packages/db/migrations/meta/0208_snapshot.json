@@ -1,5 +1,5 @@
 {
-  "id": "471da2f3-cb06-4722-8254-97d914013985",
+  "id": "09fc9ef6-888c-4f65-b16c-45b8d0ccefb8",
   "prevId": "08d2503c-aefb-4c8b-848a-c1fe942c049d",
   "version": "7",
   "dialect": "postgresql",
@@ -10075,6 +10075,13 @@
           "primaryKey": false,
           "notNull": false
         },
+        "two_visits_sold": {
+          "name": "two_visits_sold",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
         "early_start_request": {
           "name": "early_start_request",
           "type": "jsonb",
@@ -10924,12 +10931,6 @@
           "primaryKey": false,
           "notNull": true
         },
-        "partner_day": {
-          "name": "partner_day",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": false
-        },
         "slot": {
           "name": "slot",
           "type": "text",
@@ -11092,10 +11093,6 @@
         "job_parts_minutes_check": {
           "name": "job_parts_minutes_check",
           "value": "\"job_parts\".\"minutes\" > 0 and jsonb_array_length(\"job_parts\".\"line_ids\") > 0"
-        },
-        "job_parts_day_check": {
-          "name": "job_parts_day_check",
-          "value": "\"job_parts\".\"partner_day\" is null or (\"job_parts\".\"partner_day\" <> \"job_parts\".\"day\" and abs(\"job_parts\".\"partner_day\" - \"job_parts\".\"day\") <= 7)"
         }
       },
       "isRLSEnabled": false

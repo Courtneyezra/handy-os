@@ -13,7 +13,7 @@ import { isUuid } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { homeVisitMinutes } from '@handy-os/domain';
 import { can, loadPrincipal } from '@handy-os/identity';
-import { and, eq, gt, gte, inArray, isNotNull, isNull, lte, ne, notInArray, or, sql } from 'drizzle-orm';
+import { and, eq, gt, gte, inArray, isNotNull, isNull, lte, ne, notInArray, or } from 'drizzle-orm';
 import { availabilityVouchDays, betweenJobsMinutes } from './availability-settings';
 import { resolveDay, type DayCapacity } from './capacity';
 import { HALF_DAYS, SLOT_CAPACITY_MIN, type DayPart } from './slot-times';
@@ -122,7 +122,7 @@ export interface TakenDay {
 
 /**
  * What is taken of each half of each day: by confirmed bookings, by the later visits accepted extra
- * work was given, by the partner's part of a team day or second visit, and by holds that have not run out. A hold that has run out takes nothing, whether
+ * work was given, by the partner's part of a team day, and by holds that have not run out. A hold that has run out takes nothing, whether
  * or not anyone has tidied it away.
  */
 export async function takenMinutes(
@@ -230,8 +230,8 @@ export async function heldExtraVisits(scope: BusinessScope, contractorPartyId?: 
 }
 
 /**
- * The partner parts of team days and two visits that stand in a partner's diary, one per job. A part stands while the
- * very booking it was placed with is confirmed, or held and not run out, with the lead starting on the part's `day`,
+ * The partner parts of team days that stand in a partner's diary, one per job. A part stands while the
+ * very booking it was placed with is confirmed, or held and not run out, with the lead on the part's day,
  * so a released, lapsed or replaced booking frees the partner with nothing else written. `bookedOnly` counts confirmed bookings'.
  */
 export async function heldTeamParts(
@@ -245,7 +245,7 @@ export async function heldTeamParts(
   const rows = await scope.tx
     .select({
       partId: jobParts.id,
-      day: sql<string>`coalesce(${jobParts.partnerDay}, ${jobParts.day})`,
+      day: jobParts.day,
       slot: jobParts.slot,
       minutes: jobParts.minutes,
     })

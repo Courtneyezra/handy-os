@@ -71,8 +71,7 @@ A job has one booking. A later visit for accepted extra work is kept on the extr
 A team day's second part (`job_parts`, `src/team-parts.ts`, HAO-876) is counted the same way in the
 partner's diary, and stands only while the very booking it was placed with (`booking_id`) stands with
 the lead on that day, so releasing, lapsing or replacing the booking frees the partner with nothing
-else written. At most one part per job. The part is anchored to the lead's first day (`day`); a team day's partner works that day, and for two visits
-the part carries the partner's own day (`partner_day`, within 7 days either side), on which the diary counts it.
+else written. At most one part per job.
 
 A move the business asked for is kept on the booking (`move_kind`, `move_reason`, when and by whom) until
 it ends, and the booking itself stands unchanged meanwhile (`src/bookings.ts` `requestBookingMove`,

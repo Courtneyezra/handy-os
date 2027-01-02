@@ -1780,8 +1780,7 @@ export const handymanAbilities = pgTable(
  * partner on the lead's first day. A job has one booking, the lead's, so this is a row of its own that
  * the resolver counts in the partner's diary while that booking stands (`heldTeamParts` in
  * @handy-os/scheduling); it is never confirmed or released itself. A new booking of the job, team or
- * not, leaves it behind uncounted. At most one per job: holding the job again moves it. A team day's part
- * falls on the lead's first day (`day`); two visits put it on another day of the partner's own (`partner_day`).
+ * not, leaves it behind uncounted. At most one per job: holding the job again moves it.
  */
 export const jobParts = pgTable(
   'job_parts',
@@ -1793,17 +1792,7 @@ export const jobParts = pgTable(
     bookingId: uuid('booking_id').notNull(),
     leadPartyId: uuid('lead_party_id').notNull(),
     partnerPartyId: uuid('partner_party_id').notNull(),
-    /**
-     * The lead's first day, the booking's anchor: the part stands only while the lead's booking still
-     * starts on it. A team day's part is also worked on this day.
-     */
     day: date('day').notNull(),
-    /**
-     * The day the partner works when it is not `day` (two visits, within a week either side); null for a
-     * team day, so a writer that does not know the column still writes a valid row.
-     */
-    partnerDay: date('partner_day'),
-    /** The part of `partnerDay` the partner's work takes. */
     slot: text('slot', { enum: DIARY_SLOTS }).notNull(),
     /** The partner's minutes on the day, as the diary counts them. */
     minutes: integer('minutes').notNull(),
@@ -1822,10 +1811,6 @@ export const jobParts = pgTable(
     oneOf('job_parts_slot_check', t.slot, DIARY_SLOTS),
     check('job_parts_team_check', sql`${t.leadPartyId} <> ${t.partnerPartyId}`),
     check('job_parts_minutes_check', sql`${t.minutes} > 0 and jsonb_array_length(${t.lineIds}) > 0`),
-    check(
-      'job_parts_day_check',
-      sql`${t.partnerDay} is null or (${t.partnerDay} <> ${t.day} and abs(${t.partnerDay} - ${t.day}) <= 7)`,
-    ),
   ],
 );
 
@@ -4228,9 +4213,9 @@ export const jobClaims = pgTable(
     /** The way (tier) of the quote version the customer was sold, so a payment recovers the day's priced handyman. */
     soldTier: text('sold_tier'),
     /**
-     * Whether the booking was sold as two visits' eligible (Pick a Day or given days, never an emergency's
-     * any-day booking): a paid claim that is held again keeps the eligibility it started with. False for
-     * every claim made before two visits existed.
+     * Whether the booking was sold where two visits may follow (Pick a Day or given days, never an
+     * emergency's any-day booking): a paid claim that is held again keeps the eligibility it started with.
+     * False for every claim made before two visits existed.
      */
     twoVisitsSold: boolean('two_visits_sold').notNull().default(false),
     /**

@@ -60,15 +60,16 @@ export function bookedStart(day: string, slot: SlotType, window?: DayWindow): Da
   return ukInstant(day, time);
 }
 /**
- * When a visit of `minutes` that begins in `slot` on `day` finishes, working through the day's own
- * periods: the lunch gap between morning and afternoon is not worked, so five hours from 09:00 end at
- * 15:00, not 14:00. A visit longer than the day's remaining periods ends where they do.
+ * When a visit of `minutes` that begins in `slot` on `day` finishes, working through that day's own
+ * periods (`window`: the handyman's hours that day, the standard day when absent): the lunch gap between
+ * morning and afternoon is not worked, so five hours from 09:00 end at 15:00, not 14:00. A visit longer
+ * than the day's remaining periods ends where they do.
  */
-export function visitFinish(day: string, slot: SlotType, minutes: number): Date {
-  const halves = dayHalves(undefined);
+export function visitFinish(day: string, slot: SlotType, minutes: number, window?: DayWindow): Date {
+  const halves = dayHalves(window);
   const periods = (slot === 'pm' ? [halves.pm] : [halves.am, halves.pm]).filter((p) => p !== null);
   let left = minutes;
-  let end = minuteOfDay(SLOT_TIMES[slot].start);
+  let end = periods[0]?.start ?? minuteOfDay(SLOT_TIMES[slot].start);
   for (const period of periods) {
     const take = Math.min(left, period.end - period.start);
     end = period.start + take;

@@ -275,6 +275,7 @@ export {
 } from './job-needs';
 export {
   partnerHalves,
+  workingHoursOn,
   type PartnerHalf,
   leadDayEmpty,
   PARTNER_MINUTES_MAX,

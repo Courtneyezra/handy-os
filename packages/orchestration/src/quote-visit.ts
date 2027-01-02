@@ -19,7 +19,7 @@ import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { packedOrder, packerSettings, type PackedContext } from './allocation';
 import { firstToPrice, type BestFit } from './day';
 import { eligibleHandymen, MAX_ROUTED_HANDYMEN, placesFor } from './places';
-import { teamPlansFor, twoVisitPlacement, twoVisitPlansFor, windowFor } from './team-days';
+import { teamPlansFor } from './team-days';
 import { suggestSlots } from './suggest-slots';
 import type { TravelTimeProvider } from './travel';
 import type { VroomSolver } from './vroom';
@@ -142,8 +142,8 @@ export async function suggestTierDays(
 
 /**
  * The days a date tier suggests for a job that needs a team: the lead's own empty days, in the tier's
- * reach, on which the partner's part also fits (or, for two visits, the partner has a free half in the
- * week after), each named to the lead so checkout books them. Null while team days and two visits are off, when a single handyman can do the job, or when no pair has a day, and then
+ * reach, on which the partner's part also fits, each named to the lead so checkout books them. Null
+ * while team days are off, when a single handyman can do the job, or when no pair has a day, and then
  * the caller suggests its days as before.
  */
 export async function suggestTeamTierDays(
@@ -152,53 +152,32 @@ export async function suggestTeamTierDays(
   now: Date,
   deps: QuoteDayDeps,
 ) {
-  const teams = (await teamPlansFor(scope, input.jobId, now)) ?? [];
-  // Two visits are sold on Pick a Day alone.
-  const visits =
-    input.tier === 'pick_a_day'
-      ? ((await twoVisitPlansFor(scope, input.jobId, now, input.minutes)) ?? [])
-      : [];
-  if (!teams.length && !visits.length) return null;
+  const plans = await teamPlansFor(scope, input.jobId, now);
+  if (!plans) return null;
   type Day = Awaited<ReturnType<typeof suggestTierDays>>[number] & { handyman?: string };
   const out = new Map<string, Day>();
-  const window = visits.length ? await windowFor(scope, input.jobId, now) : null;
-  // Team days first: two visits fill only the days no team day takes.
-  for (const [twoVisits, plans] of [
-    [false, teams],
-    [true, visits],
-  ] as const)
-    for (const plan of plans) {
-      const leadDays = await suggestTierDays(
+  for (const plan of plans) {
+    const leadDays = await suggestTierDays(
+      scope,
+      { ...input, handyman: plan.leadPartyId, minutes: plan.leadDiaryMinutes },
+      now,
+      deps,
+    );
+    for (const day of leadDays) {
+      if (out.has(`${day.date}/${day.slot ?? ''}`) || day.jobsThatDay !== 0) continue;
+      const fits = await partnerFits(
         scope,
-        { ...input, handyman: plan.leadPartyId, minutes: plan.leadDiaryMinutes },
+        {
+          partnerPartyId: plan.partnerPartyId,
+          day: day.date,
+          leadSlot: (day.slot as 'am' | 'pm' | 'full_day' | undefined) ?? 'full_day',
+          minutes: plan.partnerDiaryMinutes,
+        },
         now,
-        deps,
       );
-      for (const day of leadDays) {
-        if (out.has(`${day.date}/${day.slot ?? ''}`) || day.jobsThatDay !== 0) continue;
-        const leadSlot = (day.slot as 'am' | 'pm' | 'full_day' | undefined) ?? 'full_day';
-        const fits = twoVisits
-          ? !!(await twoVisitPlacement(
-              scope,
-              input.jobId,
-              plan,
-              { day: day.date, sold: leadSlot, open: [leadSlot] },
-              now,
-              window!,
-            ))
-          : await partnerFits(
-              scope,
-              {
-                partnerPartyId: plan.partnerPartyId,
-                day: day.date,
-                leadSlot,
-                minutes: plan.partnerDiaryMinutes,
-              },
-              now,
-            );
-        if (fits) out.set(`${day.date}/${day.slot ?? ''}`, { ...day, handyman: plan.leadPartyId });
-      }
+      if (fits) out.set(`${day.date}/${day.slot ?? ''}`, { ...day, handyman: plan.leadPartyId });
     }
+  }
   return out.size ? [...out.values()].sort((a, b) => a.date.localeCompare(b.date)) : null;
 }
 
