@@ -88,33 +88,80 @@ const GATE: ReadonlyArray<{ key: string; read: 'mean' | 'total' }> = [
 ];
 
 /**
+ * The lines of one month and variant the table may read: on a seed expected, played once, scored on
+ * the road table, and, for as_built_roads, asking the table nothing. The rest are rejected, each
+ * with why, and a seed with no line is missing.
+ */
+function sampleOf(played: readonly Played[], scenario: string, variant: string, seeds: number) {
+  const expected = Array.from({ length: seeds }, (_, i) => i + 1);
+  const rows = played.filter((p) => p.scenario === scenario && p.variant === variant);
+  const count = (seed: number) => rows.filter((p) => p.seed === seed).length;
+  const why = (p: Played): string | null =>
+    !expected.includes(p.seed)
+      ? 'not expected'
+      : count(p.seed) > 1
+        ? `played ${count(p.seed)} times`
+        : p.scoredOn !== 'road table'
+          ? `scored on ${p.scoredOn}`
+          : variant === 'as_built_roads' && p.roadTableAsks !== 0
+            ? `asked the table ${p.roadTableAsks} times`
+            : null;
+  return {
+    accepted: rows.filter((p) => why(p) === null).sort((a, b) => a.seed - b.seed),
+    missing: expected.filter((seed) => count(seed) === 0),
+    rejected: [...new Set(rows.flatMap((p) => (why(p) ? [`seed ${p.seed} ${why(p)}`] : [])))],
+  };
+}
+
+/**
  * One month's scorecards and its table of the road-times gate, whatever the gate found: each
- * variant's score, and beside it the difference as_built_roads showed from as_built, which play the
- * same rules on the same seeds. It names no better variant: the months need not replay the same way,
- * so no difference in it is yet a result.
+ * variant's score over its accepted seeds, and beside it the difference as_built_roads showed from
+ * as_built, which play the same rules on the same seeds. It names no better variant: the months need
+ * not replay the same way, so no difference in it is yet a result. A month with a seed missing or a
+ * line rejected says so, and which seeds each variant holds, before any score; the difference is
+ * given only where the two runs of today's rules hold the same accepted seeds.
  */
 export function roadTable(
   played: readonly Played[],
   scenario: string,
   seeds: number,
 ): { cards: Scorecard[]; lines: string[] } {
-  const of = (variant: string) =>
-    played.filter((p) => p.scenario === scenario && p.variant === variant).sort((a, b) => a.seed - b.seed);
+  const sample = Object.fromEntries(
+    SHOWN.map((variant) => [variant, sampleOf(played, scenario, variant, seeds)]),
+  );
   const card = Object.fromEntries(
     SHOWN.map((variant) => [
       variant,
       scorecard(
         scenario,
         variant,
-        of(variant).map(({ seed, scores }) => ({ seed, scores })),
+        sample[variant]!.accepted.map(({ seed, scores }) => ({ seed, scores })),
       ),
     ]),
   );
+  const complete =
+    Number.isInteger(seeds) &&
+    seeds >= 1 &&
+    SHOWN.every((variant) => sample[variant]!.accepted.length === seeds && !sample[variant]!.rejected.length);
+  const seedsOf = (variant: string) => sample[variant]!.accepted.map((p) => p.seed).join(',');
+  const matched = seedsOf('as_built') !== '' && seedsOf('as_built') === seedsOf('as_built_roads');
   const value = (variant: string, key: string, read: 'mean' | 'total') => card[variant]?.[read][key] ?? null;
   const lines = [
-    `### ${scenario}: seeds 1 to ${seeds}, every variant driven on the road table`,
+    complete
+      ? `### ${scenario}: seeds 1 to ${seeds}, every variant driven on the road table`
+      : `### ${scenario}: rejected, not every seed 1 to ${seeds} was accepted; the scores below are of each variant's accepted seeds only`,
     '',
-    `Road-table requests: ${SHOWN.map((v) => `${v} ${of(v).reduce((sum, p) => sum + p.roadTableAsks, 0)}`).join(', ')}.`,
+    ...(complete
+      ? []
+      : [
+          ...SHOWN.map((variant) => {
+            const { accepted, missing, rejected } = sample[variant]!;
+            const held = accepted.length ? `seeds ${seedsOf(variant)}` : 'no seed';
+            return `- ${variant}: ${held} accepted${missing.length ? `; missing seeds ${missing.join(',')}` : ''}${rejected.length ? `; rejected ${rejected.join('; ')}` : ''}`;
+          }),
+          '',
+        ]),
+    `Road-table requests: ${SHOWN.map((v) => `${v} ${played.filter((p) => p.scenario === scenario && p.variant === v).reduce((sum, p) => sum + p.roadTableAsks, 0)}`).join(', ')}.`,
     '',
     `| Score | ${SHOWN.join(' | ')} | as_built_roads minus as_built, observed |`,
     `| --- | ${SHOWN.map(() => '---:').join(' | ')} | ---: |`,
@@ -122,12 +169,42 @@ export function roadTable(
       const cells = SHOWN.map((variant) => String(value(variant, key, read) ?? '–'));
       const today = value('as_built', key, read);
       const off = value('as_built_roads', key, read);
-      const apart = today === null || off === null ? null : Math.round((off - today) * 100) / 100;
+      const apart = !matched || today === null || off === null ? null : Math.round((off - today) * 100) / 100;
       return `| ${key} (${read}) | ${cells.join(' | ')} | ${apart === null ? '–' : apart > 0 ? `+${apart}` : String(apart)} |`;
     }),
     '',
-    'The last column is what two runs of the same rules showed in this run: it bounds nothing and passes or fails nothing, and the table names no better variant.',
+    matched
+      ? 'The last column is what two runs of the same rules showed in this run: it bounds nothing and passes or fails nothing, and the table names no better variant.'
+      : "The last column is withheld: the two runs of today's rules do not hold the same accepted seeds. The table names no better variant.",
     '',
   ];
   return { cards: Object.values(card), lines };
+}
+
+/**
+ * The summary the Road table workflow prints, and the scorecards it keeps. A failed gate is shown
+ * first, then every month's table; its scorecards are not kept, so a rejected sample never reads as
+ * a normal one.
+ */
+export function summarize(
+  played: readonly Played[],
+  expected: { scenarios: readonly string[]; seeds: number },
+): { text: string; cards: Scorecard[]; failed: boolean } {
+  const failures = gateFailures(played, expected);
+  const tables = expected.scenarios.map((scenario) => roadTable(played, scenario, expected.seeds));
+  const lines = [
+    ...(failures.length ? ['### Failed', '', ...failures.map((failure) => `- ${failure}`), ''] : []),
+    ...tables.flatMap((table) => table.lines),
+    ...(failures.length
+      ? []
+      : [
+          'Every month was played on every seed by every variant once, and as_built_roads never asked the road table.',
+          '',
+        ]),
+  ];
+  return {
+    text: lines.join('\n'),
+    cards: failures.length ? [] : tables.flatMap((table) => table.cards),
+    failed: failures.length > 0,
+  };
 }

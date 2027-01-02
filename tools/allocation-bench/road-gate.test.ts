@@ -9,17 +9,21 @@
  * variant.
  */
 import { expect, it } from 'vitest';
-import { gateFailures, readPlayed, roadTable, SHOWN, type Played } from './road-gate';
+import { gateFailures, readPlayed, roadTable, SHOWN, summarize, type Played } from './road-gate';
 import type { Scores } from './score';
 
 const scores = { lateUnannounced: 2, 'driveMinutesPerJob@1': 21.4 } as unknown as Scores;
 /** The line `pnpm bench:allocation --roads` prints for one seed, as the summary reads it back. */
-const line = (variant: string, seed: number, played: { scores?: Scores; roadTableAsks?: number } = {}) =>
+const line = (
+  variant: string,
+  seed: number,
+  played: { scores?: Scores; roadTableAsks?: number; scoredOn?: string } = {},
+) =>
   JSON.stringify({
     scenario: 'busy-month',
     variant,
     seed,
-    scoredOn: 'road table',
+    scoredOn: played.scoredOn ?? 'road table',
     roadTableAsks: played.roadTableAsks ?? (variant === 'road_times' ? 412 : 0),
     roadTableFailed: 0,
     vroomReads: variant === 'road_times' ? 9 : 0,
@@ -89,4 +93,38 @@ it("prints each variant's score and the difference the two runs of today's rules
   );
   expect(table.cards.map((card) => card.variant)).toEqual([...SHOWN]);
   expect(gateFailures(read(lines), { scenarios: ['busy-month'], seeds: 2 })).toHaveLength(4);
+});
+
+it("shows a failed month as rejected, with each variant's seeds, before any score, withholds the difference and keeps no scorecard", () => {
+  const late = (lateUnannounced: number) =>
+    ({ lateUnannounced, 'driveMinutesPerJob@1': 15.2 }) as unknown as Scores;
+  // Today's rules with the table named lost its second seed, and the packer's second seed came back
+  // scored on the estimate.
+  const lines = [
+    line('as_built', 1, { scores: late(12) }),
+    line('as_built', 2, { scores: late(9) }),
+    line('as_built_roads', 1, { scores: late(13) }),
+    line('full_days', 1, { scores: late(11) }),
+    line('full_days', 2, { scores: late(10), scoredOn: 'estimate' }),
+    line('road_times', 1, { scores: late(11) }),
+    line('road_times', 2, { scores: late(8) }),
+  ];
+  const summary = summarize(read(lines), { scenarios: ['busy-month'], seeds: 2 });
+  const shown = summary.text.split('\n');
+  const firstScore = shown.findIndex((l) => l.startsWith('| lateUnannounced'));
+  expect(shown.slice(0, firstScore)).toEqual(
+    expect.arrayContaining([
+      '### Failed',
+      '- busy-month as_built_roads seed 2 was not played',
+      '- busy-month full_days seed 2 was scored on estimate',
+      "### busy-month: rejected, not every seed 1 to 2 was accepted; the scores below are of each variant's accepted seeds only",
+      '- as_built: seeds 1,2 accepted',
+      '- as_built_roads: seeds 1 accepted; missing seeds 2',
+      '- full_days: seeds 1 accepted; rejected seed 2 scored on estimate',
+    ]),
+  );
+  expect(shown[firstScore]).toBe('| lateUnannounced (total) | 21 | 13 | 11 | 19 | – |');
+  expect(summary.text).toContain('The last column is withheld');
+  expect(summary.failed).toBe(true);
+  expect(summary.cards).toEqual([]);
 });

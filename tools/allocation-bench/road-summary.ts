@@ -1,9 +1,9 @@
 /**
  * `tsx tools/allocation-bench/road-summary.ts <out.json> --scenarios busy-month,quiet-month --seeds 10 <bench.log>...`
  * reads the lines `pnpm bench:allocation --roads` printed, one log per variant and part played in a
- * process of its own, and writes the scorecards to `out.json` and each month's table of the
- * road-times gate (README.md, "Engine step gates"; `roadTable` in road-gate.ts) to stdout and to the
- * run's summary on GitHub, whatever the gate found.
+ * process of its own, and writes each month's table of the road-times gate (README.md, "Engine step
+ * gates"; `summarize` in road-gate.ts) to stdout and to the run's summary on GitHub, whatever the
+ * gate found, and the scorecards to `out.json`, which stays an empty list when the gate fails.
  *
  * It fails unless every month named was played on seeds 1 to `--seeds` by every variant compared,
  * once each, and the lines meet the rest of `gateFailures` (road-gate.ts). Each variant is played in
@@ -13,8 +13,7 @@
  * as_built_roads showed from as_built is printed beside each score to be read, gating nothing.
  */
 import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
-import { gateFailures, readPlayed, roadTable, type Played } from './road-gate';
-import type { Scorecard } from './scorecard';
+import { readPlayed, summarize, type Played } from './road-gate';
 
 const args = process.argv.slice(2);
 const valueOf = (name: string) => {
@@ -33,23 +32,8 @@ if (!out || logs.length === 0) {
 
 const played: Played[] = logs.flatMap((log) => readPlayed(readFileSync(log, 'utf8')));
 
-const failures = gateFailures(played, { scenarios, seeds });
-const cards: Scorecard[] = [];
-const lines: string[] = [];
-for (const scenario of scenarios) {
-  const table = roadTable(played, scenario, seeds);
-  cards.push(...table.cards);
-  lines.push(...table.lines);
-}
-
-if (failures.length) lines.push('### Failed', '', ...failures.map((failure) => `- ${failure}`), '');
-else
-  lines.push(
-    'Every month was played on every seed by every variant once, and as_built_roads never asked the road table.',
-    '',
-  );
-const text = lines.join('\n');
+const { text, cards, failed } = summarize(played, { scenarios, seeds });
 console.log(text);
 if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${text}\n`);
 writeFileSync(out, `${JSON.stringify(cards, null, 2)}\n`);
-process.exit(failures.length ? 1 : 0);
+process.exit(failed ? 1 : 0);
