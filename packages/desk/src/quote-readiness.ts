@@ -21,6 +21,18 @@ const CATEGORY_MINIMA: Partial<Record<JobCategory, { maxSpread: number }>> = {
   lock_change: { maxSpread: 3 },
 };
 
+/** A line meets its category's minimum: a bounded time, at least medium confidence, a spread no wider than the category allows. */
+export function lineMeetsMinimum(line: {
+  category: JobCategory;
+  minutesLow: number | null;
+  minutesHigh: number | null;
+  confidence: 'low' | 'medium' | 'high';
+}): boolean {
+  if (line.minutesLow === null || line.minutesHigh === null || line.confidence === 'low') return false;
+  const { maxSpread } = CATEGORY_MINIMA[line.category] ?? DEFAULT_MINIMUM;
+  return line.minutesHigh <= line.minutesLow * maxSpread;
+}
+
 /** The one thing that keeps a case from quoting, and what would close it. */
 export interface ReadinessGap {
   /** Stable name: `job`, `postcode`, `assessment`, `unknown:<key>`, `line:<n>:time`, `line:<n>:confidence` or `line:<n>:range`. */
