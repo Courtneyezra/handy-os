@@ -360,6 +360,10 @@ describe('a granted visit', () => {
       await confirmBooking(scope, { bookingId: held.bookingId, by: BY }, NOW);
     });
     await drain();
+    // The joining visit is confirmed for the same handyman on the same day before the original job is read.
+    const joined = await inBusiness((scope) => loadJobBooking(scope, other));
+    expect(joined).toMatchObject({ status: 'confirmed', contractorPartyId: booking.contractorPartyId });
+    expect(joined!.days).toEqual(booking.days);
     // A later recheck of the original granted assignment, with the day now shared, leaves the grant as it is.
     expect(await inBusiness((scope) => recheckLonePay(scope, { jobId, now: NOW }))).toBe('kept');
     const row = (await live(jobId))!;
