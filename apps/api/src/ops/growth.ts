@@ -36,6 +36,7 @@ import {
   takeSearchConsoleRefusal,
   takeMapsRankCap,
   readReviewsIncomplete,
+  readReviewsRefusal,
   tregStopsToShow,
   markTregStopsShown,
   latestMapsRank,
@@ -87,6 +88,7 @@ async function viewOf(
     mapsRankCapped: await takeMapsRankCap(scope, by, now),
     tregStops: await tregStopsToShow(scope),
     reviewsIncomplete: await readReviewsIncomplete(scope),
+    reviewsRefusal: await readReviewsRefusal(scope),
     mapsRank: await latestMapsRank(scope),
     pageIndexing: await takePageIndexingNews(scope, by, now),
   };

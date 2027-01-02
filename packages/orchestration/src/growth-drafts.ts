@@ -571,10 +571,10 @@ async function decide(
       throw new GrowthDraftRefusedError('content', [
         { check: 'shape', message: 'a draft keeps its kind when changed' },
       ]);
-    // A reply stays the answer to the review it was drafted for, whatever an edit names.
-    if (edit.kind === 'review_reply' && edit.fields.reviewId !== (row.fields as ReviewReplyFields).reviewId)
+    // A reply to a review is approved as drafted or declined: nothing a person types reaches Google.
+    if (row.kind === 'review_reply')
       throw new GrowthDraftRefusedError('content', [
-        { check: 'shape', message: 'a reply stays the answer to its own review when changed' },
+        { check: 'shape', message: 'a reply to a review is approved as drafted or declined, not changed' },
       ]);
     const problems = checkGrowthDraft(edit, await coverageFor(scope, now, edit));
     if (problems.length) throw new GrowthDraftRefusedError('content', problems);

@@ -22,7 +22,6 @@ import {
   changeGrowthDraft,
   countWaitingGrowthDrafts,
   GrowthDraftRefusedError,
-  markTregStopsShown,
   readGrowth,
   readWaitingGrowthDrafts,
   rejectGrowthDraft,
@@ -34,6 +33,7 @@ import {
   TregProviderError,
   type GoogleReviewsConfig,
   readReviewsIncomplete,
+  readReviewsRefusal,
 } from './index';
 
 let t: TestDatabase;
@@ -210,35 +210,40 @@ describe('the daily Google reviews read', () => {
     ]);
   });
 
-  it('holds a founder’s edit to the growth checks, and moves the review with each verdict; nothing posts', async () => {
+  it('refuses any change to a drafted reply, even a harmless one: it is approved as drafted or declined', async () => {
     const business = seeded.first;
     const [draft] = await withBusiness(t.db, business, (scope) => readWaitingGrowthDrafts(scope, clock));
     const reviewId = (draft!.fields as { reviewId: string }).reviewId;
-    const edit = (reply: string) =>
+    await expect(
       withBusiness(t.db, business, (scope) =>
         changeGrowthDraft(
           scope,
           draft!.id,
-          { kind: 'review_reply', fields: { reviewId, reply } },
+          {
+            kind: 'review_reply',
+            fields: { reviewId, reply: 'Hi Priya, thank you for the kind words. We are glad it went well.' },
+          },
           founder(business),
           clock,
         ),
-      );
-    for (const reply of [
-      'Hi Priya, thank you, and the repair was only £45.',
-      'Hi Priya, thank you, our AI is glad.',
-      'Hi Priya, thank you, and we promise to come back.',
-      'Hi Priya, thank you, we will make sure it never happens again.',
-      'Hi Priya, thank you, we will be back on Tuesday.',
-    ])
-      await expect(edit(reply)).rejects.toBeInstanceOf(GrowthDraftRefusedError);
+      ),
+    ).rejects.toBeInstanceOf(GrowthDraftRefusedError);
     expect((await kept(business)).find((r) => r.review_key === 'rv-five')).toMatchObject({
       state: 'drafted',
     });
-    await edit('Hi Priya, thank you for the kind words. We are glad the visit went well.');
-    expect((await kept(business)).find((r) => r.review_key === 'rv-five')).toMatchObject({
-      state: 'approved',
-      closed_at: null,
+    expect(await withBusiness(t.db, business, (scope) => readWaitingGrowthDrafts(scope, clock))).toHaveLength(
+      1,
+    );
+  });
+
+  it('drafts a reply to a reviewer named Will that still passes the growth checks', async () => {
+    const business = seeded.first;
+    await read(business, treg(listing([review('rv-will', 'FIVE', 'Will Example', 'Lovely.')])), '2027-02-03');
+    const drafts = await withBusiness(t.db, business, (scope) => readWaitingGrowthDrafts(scope, clock));
+    const reply = drafts.find((d) => d.review?.reviewerName === 'Will Example');
+    expect((reply!.fields as { reply: string }).reply).toMatch(/^Hi Will, /);
+    expect((await kept(business)).find((r) => r.review_key === 'rv-will')).toMatchObject({
+      state: 'drafted',
     });
   });
 
@@ -311,7 +316,7 @@ describe('a read that does not work', () => {
     expect(await stops(business)).toEqual([]);
   });
 
-  it('tells a refused connection once, however many days it is refused, and keeps the list', async () => {
+  it('keeps the list and shows a standing refusal, with no notice, until a read works', async () => {
     const business = second();
     const before = await kept(business);
     const refusing = () =>
@@ -321,21 +326,15 @@ describe('a read that does not work', () => {
           { status: 401, headers: { 'x-treg-error': '1' } },
         ),
       );
+    const standing = () => withBusiness(t.db, business, (scope) => readReviewsRefusal(scope));
+    expect(await standing()).toBeNull();
     expect(await read(business, refusing(), '2027-04-04')).toEqual({ status: 'stopped', reason: 'refused' });
     expect(await read(business, refusing(), '2027-04-05')).toEqual({ status: 'stopped', reason: 'refused' });
     expect(await kept(business)).toEqual(before);
-    const told = await stops(business);
-    expect(told).toHaveLength(1);
-    expect(told[0]).toMatchObject({ reason: 'refused', refusal: 'unauthorized' });
-    await withBusiness(t.db, business, (scope) =>
-      markTregStopsShown(
-        scope,
-        told.flatMap((s) => s.ids),
-        founder(business),
-        clock,
-      ),
-    );
+    expect(await standing()).toBe('unauthorized');
     expect(await stops(business)).toEqual([]);
+    await read(business, treg(listing([])), '2027-04-06');
+    expect(await standing()).toBeNull();
   });
 });
 
@@ -434,43 +433,15 @@ describe('a review somebody already answered, or a complaint the seat closed', (
 });
 
 describe('an edit and the weekly history', () => {
-  it('refuses an edit that names another review, so a reply stays the answer to its own', async () => {
+  it('keeps a reply’s verdict out of the weekly page and offer history', async () => {
     const business = seeded.first;
     await read(
       business,
-      treg(
-        listing([
-          review('rv-own', 'FIVE', 'Di Example', 'Lovely.'),
-          review('rv-own-2', 'FIVE', 'Ed Example', 'Lovely.'),
-        ]),
-      ),
-      '2027-07-01',
+      treg(listing([review('rv-verdict', 'FIVE', 'Uma Example', 'Lovely.')])),
+      '2027-07-02',
     );
     const drafts = await withBusiness(t.db, business, (scope) => readWaitingGrowthDrafts(scope, clock));
-    const draft = drafts.find((d) => d.review?.reviewerName === 'Di Example')!;
-    const other = drafts.find((d) => d.id !== draft.id)!;
-    await expect(
-      withBusiness(t.db, business, (scope) =>
-        changeGrowthDraft(
-          scope,
-          draft.id,
-          {
-            kind: 'review_reply',
-            fields: {
-              reviewId: (other.fields as { reviewId: string }).reviewId,
-              reply: 'Hi Di, thank you for the kind words.',
-            },
-          },
-          founder(business),
-          clock,
-        ),
-      ),
-    ).rejects.toBeInstanceOf(GrowthDraftRefusedError);
-  });
-
-  it('keeps a reply’s verdict out of the weekly page and offer history', async () => {
-    const business = seeded.first;
-    const [draft] = await withBusiness(t.db, business, (scope) => readWaitingGrowthDrafts(scope, clock));
+    const draft = drafts.find((d) => d.review?.reviewerName === 'Uma Example');
     await withBusiness(t.db, business, (scope) =>
       rejectGrowthDraft(scope, draft!.id, 'Not needed', founder(business), clock),
     );
@@ -505,33 +476,6 @@ describe('a long list, and a refusal that goes on', () => {
     );
   });
 
-  it('tells a refusal once while it goes on, and again only after a read that worked', async () => {
-    const business = seeded.second;
-    const refusing = () =>
-      treg(() =>
-        Response.json(
-          { detail: { error: 'not_authenticated', reason: 'needs_connection' } },
-          { status: 401, headers: { 'x-treg-error': '1' } },
-        ),
-      );
-    await switchOn(business);
-    await read(business, refusing(), '2027-09-01');
-    const told = await stops(business);
-    expect(told).toHaveLength(1);
-    await withBusiness(t.db, business, (scope) =>
-      markTregStopsShown(
-        scope,
-        told.flatMap((s) => s.ids),
-        founder(business),
-        clock,
-      ),
-    );
-    await read(business, refusing(), '2027-09-02');
-    expect(await stops(business)).toEqual([]);
-    await read(business, treg(listing([])), '2027-09-03');
-    await read(business, refusing(), '2027-09-04');
-    expect(await stops(business)).toHaveLength(1);
-  });
   const pagedCaller = (
     respond: (token: string, call: number) => Response | Promise<Response>,
     asked: string[] = [],
@@ -578,31 +522,19 @@ describe('a long list, and a refusal that goes on', () => {
     await switchOn(business);
   });
 
-  it('tells a refusal that hits a later page once, not again each day, though the first page answered', async () => {
+  it('keeps the refusal standing when it hits a later page of a read whose first page answered', async () => {
     const business = seeded.second;
-    const refusedOnPageTwo = () =>
-      pagedCaller((token) =>
-        token
-          ? Response.json(
-              { detail: { error: 'not_authenticated', reason: 'needs_connection' } },
-              { status: 401, headers: { 'x-treg-error': '1' } },
-            )
-          : page([review('rv-later', 'FIVE', 'Ivy Example', 'Lovely.')], 'page-2'),
-      );
     await switchOn(business);
-    await read(business, refusedOnPageTwo(), '2027-11-01');
-    const told = await stops(business);
-    expect(told).toHaveLength(1);
-    await withBusiness(t.db, business, (scope) =>
-      markTregStopsShown(
-        scope,
-        told.flatMap((s) => s.ids),
-        founder(business),
-        clock,
-      ),
+    const refusedOnPageTwo = pagedCaller((token) =>
+      token
+        ? Response.json(
+            { detail: { error: 'not_authenticated', reason: 'needs_connection' } },
+            { status: 401, headers: { 'x-treg-error': '1' } },
+          )
+        : page([review('rv-later', 'FIVE', 'Ivy Example', 'Lovely.')], 'page-2'),
     );
-    await read(business, refusedOnPageTwo(), '2027-11-02');
-    await read(business, refusedOnPageTwo(), '2027-11-03');
+    await read(business, refusedOnPageTwo, '2027-11-01');
+    expect(await withBusiness(t.db, business, (scope) => readReviewsRefusal(scope))).toBe('unauthorized');
     expect(await stops(business)).toEqual([]);
   });
 });

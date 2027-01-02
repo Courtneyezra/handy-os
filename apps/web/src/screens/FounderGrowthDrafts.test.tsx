@@ -27,6 +27,7 @@ const waiting: GrowthDraftsView = {
   mapsRank: null,
   pageIndexing: null,
   reviewsIncomplete: null,
+  reviewsRefusal: null,
   jobs: [{ jobId: job(1).jobId, title: 'Hang a door' }],
   waiting: [
     {
@@ -268,6 +269,26 @@ describe('Waiting for your yes', () => {
     const panel = await screen.findByRole('region', { name: 'Waiting for your yes' });
     expect(await within(panel).findByRole('alert')).toHaveTextContent(words);
   });
+
+  it.each([
+    ['unauthorized', /Business Profile is disconnected\. Reconnect it in treg/],
+    ['insufficient_balance', /no balance left to read your Google reviews/],
+  ] as const)(
+    'shows one standing banner while treg refuses the Google reviews read (%s)',
+    async (refusal, words) => {
+      renderApp({
+        answers: {
+          ...answer('me', meAs('owner', 'Test Owner')),
+          ...answer('founderView', emptyFounderView()),
+          ...answer('growthDrafts', { ...waiting, waiting: [], reviewsRefusal: refusal }),
+        },
+      });
+      const panel = await screen.findByRole('region', { name: 'Waiting for your yes' });
+      const alert = await within(panel).findByRole('alert');
+      expect(alert).toHaveTextContent(words);
+      expect(alert).not.toHaveTextContent(/key/i);
+    },
+  );
 
   it('tells the founder when the Google reviews read stopped at its page limit', async () => {
     renderApp({
@@ -841,6 +862,9 @@ describe('previewing a page and taking a live page down', () => {
     expect(within(panel).getByText(/Priya Example/)).toBeInTheDocument();
     expect(within(panel).getByText(/Lovely work on the shelves\./)).toBeInTheDocument();
     expect(within(panel).getByText(/Nothing is sent to Google yet\./)).toBeInTheDocument();
+    expect(within(panel).getByRole('button', { name: 'Approve' })).toBeInTheDocument();
+    expect(within(panel).getByRole('button', { name: 'Reject' })).toBeInTheDocument();
+    expect(within(panel).queryByRole('button', { name: 'Change' })).toBeNull();
   });
 
   it('says so, with a way to try again, when the live pages cannot be loaded', async () => {

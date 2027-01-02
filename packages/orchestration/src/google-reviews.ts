@@ -25,6 +25,7 @@ import {
   type Actor,
   type KeptReview,
   type ReviewList,
+  type TregRefusal,
 } from '@handy-os/contracts';
 import {
   appendEvent,
@@ -39,7 +40,9 @@ import { and, desc, eq, isNotNull } from 'drizzle-orm';
 import { GrowthDraftRefusedError, lockGrowth, retireReplyDraft, saveGrowthDraft } from './growth-drafts';
 import { GOOGLE_REVIEWS_ACTOR, moveReview } from './google-review-store';
 import { GROWTH_AGENT } from './growth-skill';
-import { markTregStopsShown, type TregCaller } from './treg';
+import type { TregCaller } from './treg';
+
+const GROWTH_REVIEWS_JOB = 'growth.reviews';
 
 const { exceptions, googleReviews, settings, tregCalls } = schema;
 
@@ -220,33 +223,17 @@ async function keepAndRoute(
 }
 
 /**
- * A refusal the founder has already been shown is still the same refusal on the next day: while no read has
- * worked since, a new refused record of it is marked shown as it is written, so it is told once however many
- * days treg keeps refusing, and told again only after a read that worked.
+ * The refusal that stopped the latest read of the reviews, or null once a read has worked. The founder's page
+ * shows it as a standing banner while it lasts, so no notice is written and none repeats each day.
  */
-async function quietOngoingRefusal(scope: BusinessScope, now: Date): Promise<void> {
-  const mine = and(eq(tregCalls.businessId, scope.businessId), eq(tregCalls.job, 'growth.reviews'));
-  const calls = await scope.tx
-    .select({
-      id: tregCalls.id,
-      runOn: tregCalls.runOn,
-      outcome: tregCalls.outcome,
-      refusal: tregCalls.refusal,
-      shownAt: tregCalls.shownAt,
-    })
+export async function readReviewsRefusal(scope: BusinessScope): Promise<TregRefusal | null> {
+  const [latest] = await scope.tx
+    .select({ outcome: tregCalls.outcome, refusal: tregCalls.refusal })
     .from(tregCalls)
-    .where(mine)
-    .orderBy(desc(tregCalls.runOn), desc(tregCalls.createdAt));
-  // A day's read worked only if it ended with no stop: an answered first page and a refused second page is
-  // the same ongoing refusal, not a fresh one.
-  const stoppedDays = new Set(
-    calls.filter((row) => ['refused', 'capped', 'held'].includes(row.outcome)).map((row) => row.runOn),
-  );
-  const lastWorked = calls.find((row) => row.outcome === 'ok' && !stoppedDays.has(row.runOn))?.runOn ?? '';
-  const sinceWorked = calls.filter((row) => row.runOn > lastWorked && row.outcome === 'refused');
-  const already = new Set(sinceWorked.filter((row) => row.shownAt).map((row) => row.refusal));
-  const quiet = sinceWorked.filter((row) => !row.shownAt && already.has(row.refusal)).map((row) => row.id);
-  if (quiet.length) await markTregStopsShown(scope, quiet, GOOGLE_REVIEWS_ACTOR, now);
+    .where(and(eq(tregCalls.businessId, scope.businessId), eq(tregCalls.job, GROWTH_REVIEWS_JOB)))
+    .orderBy(desc(tregCalls.runOn), desc(tregCalls.createdAt))
+    .limit(1);
+  return latest?.outcome === 'refused' ? latest.refusal : null;
 }
 
 /**
@@ -346,7 +333,7 @@ export async function runGoogleReviewsRead(
     // The founder can switch it off between pages; a page is never fetched after that.
     if (pages > 0 && !(await withBusiness(db, business, growthReviewRepliesOn))) return { status: 'off' };
     const result = await config.caller.call(db, business, {
-      job: 'growth.reviews',
+      job: GROWTH_REVIEWS_JOB,
       runOn,
       request: pages === 0 ? 'list' : `list:${pages}`,
       tool: TREG_REVIEWS_TOOL,
@@ -356,8 +343,6 @@ export async function runGoogleReviewsRead(
       ...(assertCurrent ? { assertCurrent } : {}),
     });
     if (result.kind === 'stopped') {
-      if (result.reason === 'refused')
-        await withBusiness(db, business, (scope) => quietOngoingRefusal(scope, now));
       return { status: 'stopped', reason: result.reason };
     }
     const page = readReviewList(result.json);

@@ -17,6 +17,7 @@ import {
   type PageIndexingNews,
   type GrowthDraftInput,
   type GrowthDraftsView,
+  type TregRefusal,
   type TregStop,
   type GrowthDraftView,
   type OfferDraftViewFields,
@@ -219,25 +220,6 @@ function Editor({
     onEdited();
     setFields((f) => ({ ...f, ...patch }) as typeof f);
   };
-  if (draft.kind === 'review_reply') {
-    const f = fields as ReviewReplyFields;
-    return (
-      <form
-        className="hs-stack"
-        aria-label="Change the reply"
-        onSubmit={(e) => {
-          e.preventDefault();
-          onSave({ kind: 'review_reply', fields: f });
-        }}
-      >
-        <Field label="Reply" long value={f.reply} onChange={(reply) => set({ reply })} />
-        <Button type="submit" busy={busy}>
-          Save and approve
-        </Button>
-        {cancel}
-      </form>
-    );
-  }
   if (draft.kind === 'offer') {
     const f = fields as OfferDraftViewFields;
     return (
@@ -463,7 +445,9 @@ function Draft({ draft, titles }: { draft: GrowthDraftView; titles: ReadonlyMap<
           </div>
         </>
       ) : draft.kind === 'review_reply' ? (
-        <p className="hs-mut">Approving keeps this reply ready to post. Nothing is sent to Google yet.</p>
+        <p className="hs-mut">
+          Approving keeps this reply as drafted, ready to post. Nothing is sent to Google yet.
+        </p>
       ) : (
         <p className="hs-mut">Approving adds this offer to the Offers page, live on its first day.</p>
       )}
@@ -528,7 +512,7 @@ function Draft({ draft, titles }: { draft: GrowthDraftView; titles: ReadonlyMap<
               Approve
             </Button>
           )}
-          {!cannotPublish && (
+          {!cannotPublish && draft.kind !== 'review_reply' && (
             <Button variant="ghost" block={false} disabled={sending} onClick={() => setMode('change')}>
               Change
             </Button>
@@ -558,6 +542,20 @@ const cellWords = (rank: number | null) => (rank === null ? 'not in the list' : 
  * What a stop of treg's reads meant for the founder, said of the day it happened: the panel lists a stop until
  * it is shown, so one can be weeks old and is never worded as happening now. A run cut short says some reads had gone.
  */
+function reviewsRefusalWords(refusal: TregRefusal): string {
+  switch (refusal) {
+    case 'unauthorized':
+      return 'treg can no longer read your Google reviews: the Business Profile is disconnected. Reconnect it in treg; reviews are read again the next day.';
+    case 'insufficient_balance':
+    case 'funds_required':
+      return 'treg has no balance left to read your Google reviews. Add funds to the treg account; reviews are read again the next day.';
+    case 'route_max_cost':
+      return 'treg would charge more for a read of your Google reviews than the ceiling the agent sets, so none were read.';
+    case 'member_spend_cap_reached':
+      return 'The daily spend limit on treg was reached, so your Google reviews were not read. Reads resume when the limit resets or a treg admin raises it.';
+  }
+}
+
 function reviewsIncompleteOn(day: string): string {
   return new Date(`${day}T00:00:00Z`).toLocaleDateString('en-GB', {
     day: 'numeric',
@@ -776,6 +774,7 @@ export function GrowthDrafts({ waiting }: { waiting: number }) {
           so some newer reviews may not be here yet. It clears when a read reaches the last page.
         </p>
       ) : null}
+      {view?.reviewsRefusal ? <p role="alert">{reviewsRefusalWords(view.reviewsRefusal)}</p> : null}
       {view?.mapsRank ? <MapsRank read={view.mapsRank} /> : null}
       {indexing ? <IndexingNews news={indexing} /> : null}
       {drafts.isPending ? (

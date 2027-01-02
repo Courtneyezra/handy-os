@@ -47,7 +47,7 @@ import {
   type BusinessScope,
   type Database,
 } from '@handy-os/db';
-import { and, eq, gte, inArray, isNull, lt, sql } from 'drizzle-orm';
+import { and, eq, gte, inArray, isNull, lt, ne, or, sql } from 'drizzle-orm';
 
 const { tregCalls, settings } = schema;
 
@@ -424,6 +424,8 @@ export async function tregStopsToShow(scope: BusinessScope): Promise<TregStop[]>
         eq(tregCalls.businessId, scope.businessId),
         inArray(tregCalls.outcome, ['capped', 'refused', 'held']),
         isNull(tregCalls.shownAt),
+        // The reviews read's refusal is a standing banner read from its latest call, never a notice.
+        or(ne(tregCalls.job, 'growth.reviews'), ne(tregCalls.outcome, 'refused')),
       ),
     )
     .orderBy(tregCalls.createdAt, tregCalls.id);
