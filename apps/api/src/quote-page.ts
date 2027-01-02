@@ -119,6 +119,8 @@ import {
   type WelcomeGiftGrant,
   wistiaSwatchUrl,
   cancellationWords,
+  ServiceOptionSet,
+  type ServiceOption,
 } from '@handy-os/contracts';
 import { nudgeHandyman, customerInputSequence, ENDED_JOB_STAGES, sendMessage } from '@handy-os/comms';
 import { pageImageCache } from './page-image-cache';
@@ -2881,11 +2883,17 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
     version: QuoteVersionView,
     declined: readonly string[],
     now: Date,
+    /** The gift and options the customer has picked: the offer judges the work as it would be sold. */
+    picked_: { standing: Standing; giftId?: string; options: readonly ServiceOption[] },
   ) {
     const chosen = await tierOnPage(scope, version, declined, 'relax');
     if (!chosen) return null;
     const { version: picked, accepted, charged } = chosen;
-    const offered = await instantPageFlexible(scope, jobId, picked, accepted, now);
+    const gift = await giftFor(scope, picked_.standing, picked, picked_.giftId, accepted, null, now);
+    const options = (
+      await chargeOptions(scope, picked, accepted, charged.lines, optionsToAdd(picked, picked_.options))
+    ).priced;
+    const offered = await instantPageFlexible(scope, jobId, picked, accepted, now, { gift, options });
     if (!offered) return null;
     const { totalPence, depositPence } = await chargedDue(scope, picked, charged.lines);
     return { totalPence, depositPence, ...offered };
@@ -2975,6 +2983,13 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
           .filter(Boolean),
       ),
     ];
+    const giftId = url.searchParams.get('gift') ?? undefined;
+    if (giftId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(giftId))
+      return json(422, { error: 'invalid' }, cors);
+    const named = (url.searchParams.get('options') ?? '').split(',').filter(Boolean);
+    const optionSet = ServiceOptionSet.safeParse(named);
+    if (!optionSet.success) return json(422, { error: 'invalid' }, cors);
+    const options = optionSet.data;
     try {
       const page = await inBusinessOf(token, async (scope) => {
         const standing = await standingOf(scope, token);
@@ -2985,7 +3000,11 @@ export function createQuotePageRoutes(deps: QuotePageDeps): (request: Request) =
           ...view.instant,
           priority: await priorityOnPage(scope, standing.jobId, standing.version, declined, now),
           today: await todayOnPage(scope, standing.jobId, standing.version, declined, now),
-          flexible: await flexibleOnPage(scope, standing.jobId, standing.version, declined, now),
+          flexible: await flexibleOnPage(scope, standing.jobId, standing.version, declined, now, {
+            standing,
+            ...(giftId ? { giftId } : {}),
+            options,
+          }),
         };
         if (!declined.length) return { ...view, instant };
         // Priced as the booking prices it: her kept lines on that version, no tier named.
