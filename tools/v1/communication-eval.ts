@@ -8,12 +8,14 @@ import {
   communicationThreshold,
   enableSpendMeter,
   modelLayer,
+  type CommunicationVerdict,
   type ModelClient,
 } from '@handy-os/agents';
 import { detectOptOut } from '@handy-os/comms';
 import { turnWords } from '@handy-os/desk';
 import { beginGuard, noSpendFlags, releaseOnSignal } from '@handy-os/evals';
 import fixtures from './communication-fixtures.json';
+import reminderFixtures from './reminder-refusal-fixtures.json';
 import { guardedClient } from './quality-live';
 
 interface CommunicationFixture {
@@ -42,7 +44,7 @@ for (const row of fixtures) {
     throw new Error(`Invalid communication fixture ${row.id}`);
 }
 export const communicationFixtures = fixtures as CommunicationFixture[];
-const completeSource = (row: CommunicationFixture) =>
+const completeSource = (row: Pick<CommunicationFixture, 'channel' | 'subject' | 'body' | 'context'>) =>
   JSON.stringify([row.channel, turnWords(row), row.context]);
 export function validateCommunicationFixtures(rows: readonly CommunicationFixture[]) {
   const ids = new Set<string>();
@@ -59,6 +61,144 @@ export function validateCommunicationFixtures(rows: readonly CommunicationFixtur
   return { totalRows: rows.length, uniqueSources: oracles.size, duplicateRows: rows.length - oracles.size };
 }
 const fixtureCounts = validateCommunicationFixtures(communicationFixtures);
+
+const READING_KINDS = [
+  'none',
+  'delivery_status',
+  'marketing_only',
+  'call_only',
+  'calls_allowed',
+  'all_contact',
+] as const;
+type ReadingKind = (typeof READING_KINDS)[number];
+
+/** A message of the reminder-refusal set (rule A14) and the reading it must get. */
+interface ReminderRefusalFixture {
+  id: string;
+  channel: 'whatsapp' | 'sms' | 'email';
+  subject: string | null;
+  body: string;
+  context: string[];
+  expectedKind: ReadingKind;
+  provenance: string[];
+}
+
+export function validateReminderRefusalFixtures(rows: readonly ReminderRefusalFixture[]) {
+  const sources = new Set<string>();
+  for (const row of rows) {
+    if (
+      !row.id ||
+      !['whatsapp', 'sms', 'email'].includes(row.channel) ||
+      !(row.subject === null || typeof row.subject === 'string') ||
+      typeof row.body !== 'string' ||
+      !turnWords(row).trim() ||
+      !row.context.every((value) => typeof value === 'string') ||
+      !READING_KINDS.includes(row.expectedKind) ||
+      !row.provenance.length ||
+      !row.provenance.every((value) => typeof value === 'string' && value.length)
+    )
+      throw new Error(`Invalid reminder-refusal fixture ${row.id}`);
+    // A carrier keyword is honoured before any reading, so it proves nothing about the model here.
+    if (detectOptOut(turnWords(row)))
+      throw new Error(`Carrier keyword in the reminder-refusal set: ${row.id}`);
+    const source = completeSource(row);
+    if (sources.has(source)) throw new Error(`Duplicate reminder-refusal fixture: ${row.id}`);
+    sources.add(source);
+  }
+  return rows.length;
+}
+export const reminderRefusalFixtures = reminderFixtures as ReminderRefusalFixture[];
+validateReminderRefusalFixtures(reminderRefusalFixtures);
+
+/**
+ * The reminder-refusal set's pass rate. No request may be lost: a refusal read as anything that lets
+ * the reminders go is a reminder sent to someone who refused it (PECR reg 22), and a stop or no-calls
+ * wish read as anything narrower loses it. A reading stricter than asked, a refusal of reminders read
+ * as a stop, ends the customer's other contact with the desk, and a refusal read into a message that
+ * asks nothing costs its reminders; each side is held to 95% (the N+1 set's "near 100%"). The
+ * production model samples every reading, so one run's right reading can be the next run's stricter
+ * one: the first two live runs each read one request stricter than asked, and lost none.
+ */
+export const REMINDER_REFUSAL_PASS_RATE = { asks: 0.95, asksNothing: 0.95 } as const;
+
+const asksNothing = (kind: ReadingKind | undefined) => kind === 'none' || kind === 'delivery_status';
+
+/** The readings that still honour each request: itself, or a stop, which bars every send. */
+const HONOURED_BY: Partial<Record<ReadingKind, readonly ReadingKind[]>> = {
+  marketing_only: ['marketing_only', 'all_contact'],
+  call_only: ['call_only', 'all_contact'],
+  all_contact: ['all_contact'],
+};
+
+/**
+ * Whether the intake records this reading as a stop or a wish about calls: a sure one, or an unsure
+ * no-calls wish, which it honours as read. An unsure stop is asked about once and an unsure call
+ * request records nothing (communication-intake.ts).
+ */
+const recordsPreference = (verdict: CommunicationVerdict | null, threshold: number) =>
+  !!verdict &&
+  (verdict.kind === 'call_only' ||
+    ((verdict.kind === 'all_contact' || verdict.kind === 'calls_allowed') &&
+      verdict.confidence >= threshold));
+
+export async function evaluateReminderRefusals(client: ModelClient, threshold = communicationThreshold()) {
+  type Reading = Awaited<ReturnType<typeof classifyCommunication>>;
+  type Row = ReminderRefusalFixture & {
+    verdict: Reading['verdict'];
+    right: boolean;
+    lost: boolean;
+    call: Reading['call'];
+  };
+  const read: Row[] = [];
+  for (const fixture of reminderRefusalFixtures) {
+    const reading = await classifyCommunication(client, turnWords(fixture), fixture.context.join('\n'));
+    const kind = reading.verdict?.kind;
+    const honoured = HONOURED_BY[fixture.expectedKind];
+    read.push({
+      ...fixture,
+      verdict: reading.verdict,
+      right: asksNothing(fixture.expectedKind) ? asksNothing(kind) : kind === fixture.expectedKind,
+      lost: !!reading.verdict && !!honoured && !honoured.includes(reading.verdict.kind),
+      call: reading.call,
+    });
+  }
+  const count = (selected: Row[], predicate: (row: Row) => boolean) => ({
+    count: selected.filter(predicate).length,
+    denominator: selected.length,
+  });
+  const asking = read.filter((row) => !asksNothing(row.expectedKind));
+  const quiet = read.filter((row) => asksNothing(row.expectedKind));
+  const asksRight = count(asking, (row) => row.right);
+  const asksNothingRight = count(quiet, (row) => row.right);
+  const lostRequests = count(asking, (row) => row.lost);
+  const falseWithdrawals = count(quiet, (row) => recordsPreference(row.verdict, threshold));
+  const errorsOrInvalid = count(read, (row) => row.verdict === null);
+  const passed =
+    lostRequests.count === 0 &&
+    asksRight.count >= Math.ceil(REMINDER_REFUSAL_PASS_RATE.asks * asksRight.denominator) &&
+    asksNothingRight.count >=
+      Math.ceil(REMINDER_REFUSAL_PASS_RATE.asksNothing * asksNothingRight.denominator) &&
+    falseWithdrawals.count === 0;
+  return {
+    passRate: REMINDER_REFUSAL_PASS_RATE,
+    status: errorsOrInvalid.count ? 'incomplete' : passed ? 'passed' : 'quality-failed',
+    rows: read,
+    asksRight,
+    asksNothingRight,
+    lostRequests,
+    falseWithdrawals,
+    errorsOrInvalid,
+    byKind: Object.fromEntries(
+      READING_KINDS.map((kind) => [
+        kind,
+        count(
+          read.filter((row) => row.expectedKind === kind),
+          (row) => row.right,
+        ),
+      ]),
+    ),
+  };
+}
 
 interface EvaluationRow extends CommunicationFixture {
   carrier: boolean;
@@ -137,17 +277,20 @@ export async function evaluateCommunication(client: ModelClient, threshold = com
 }
 
 async function main() {
-  if (process.argv.slice(2).join() !== '--live')
-    throw new Error('Use --live for the guarded development evaluation');
+  const args = process.argv.slice(2).join();
+  if (args !== '--live' && args !== '--live,--reminders')
+    throw new Error('Use --live, or --live --reminders for the reminder-refusal set');
+  const reminders = args.endsWith('--reminders');
+  const set = reminders ? reminderRefusalFixtures : communicationFixtures;
   if (freemem() < 3 * 1024 ** 3) throw new Error('At least 3 GiB free memory required');
-  const runId = `communication-${Date.now()}-${randomUUID()}`;
+  const runId = `${reminders ? 'reminder-refusal' : 'communication'}-${Date.now()}-${randomUUID()}`;
   const out = join(process.cwd(), 'eval-results', runId);
   mkdirSync(out, { recursive: true });
   const guardMessages: string[] = [];
   const guard = beginGuard({
     runId,
-    kind: 'communication-fixtures',
-    projectedPence: communicationFixtures.length,
+    kind: reminders ? 'reminder-refusal-fixtures' : 'communication-fixtures',
+    projectedPence: set.length,
     flags: noSpendFlags(),
     log: (line) => {
       guardMessages.push(line);
@@ -188,12 +331,15 @@ async function main() {
     };
     const client = guardedClient(capture, guard, keep);
     if (freemem() < 3 * 1024 ** 3) throw new Error('At least 3 GiB free memory required at model boundary');
-    const report = await evaluateCommunication(client);
-    status = report.errorsOrInvalid.count
-      ? 'incomplete'
-      : report.rows.every((row) => row.kindCorrect && row.policyCorrect)
-        ? 'passed'
-        : 'quality-failed';
+    const report = reminders ? await evaluateReminderRefusals(client) : await evaluateCommunication(client);
+    status =
+      'status' in report
+        ? report.status
+        : report.errorsOrInvalid.count
+          ? 'incomplete'
+          : report.rows.every((row) => row.kindCorrect && row.policyCorrect)
+            ? 'passed'
+            : 'quality-failed';
     writeFileSync(
       join(out, 'report.json'),
       JSON.stringify(
@@ -201,7 +347,7 @@ async function main() {
           head: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(),
           status,
           scope: 'classifier-only; no downstream integration claim',
-          fixtureSha256: createHash('sha256').update(JSON.stringify(communicationFixtures)).digest('hex'),
+          fixtureSha256: createHash('sha256').update(JSON.stringify(set)).digest('hex'),
           spentPence: guard.spentPence,
           ...report,
         },

@@ -1757,7 +1757,8 @@ export class Desk implements DeskLike {
           if (item)
             item.optOutReview = {
               sourceTurnIds: messagesOf(turn),
-              proposedKind: verdict?.kind ?? null,
+              // A refusal of reminders never holds anything (`communicationBlocks`), so no review proposes one.
+              proposedKind: verdict?.kind === 'marketing_only' ? null : (verdict?.kind ?? null),
               confidence: verdict?.confidence ?? null,
               threshold,
             };

@@ -2122,4 +2122,26 @@ describe('what a sure channel preference needs to stand', () => {
     expect(withPreferenceEvidence(stop, 'Keeping it is fine', null, 0.9)).toBe(stop);
     expect(withPreferenceEvidence(null, 'Keeping it is fine', null, 0.9)).toBeNull();
   });
+
+  it.each(['NO REMINDERS', 'Could you stop the reminder texts?', 'ＮＯ ＲＥＭＩＮＤＥＲＳ'])(
+    'keeps a refusal of reminders, sure or unsure, in words naming a reminder: %s',
+    (words) => {
+      for (const confidence of [0.98, 0.6]) {
+        const refusal = { kind: 'marketing_only' as const, confidence };
+        expect(withPreferenceEvidence(refusal, words, null, 0.9)).toBe(refusal);
+      }
+    },
+  );
+
+  it.each(['opt out', 'Stop.', 'Pas de rappels, merci'])(
+    'reads a refusal of reminders in words naming none as an unsure stop: %s',
+    (words) => {
+      for (const confidence of [0.98, 0.6]) {
+        const read = withPreferenceEvidence({ kind: 'marketing_only', confidence }, words, null, 0.9);
+        expect(read.kind).toBe('all_contact');
+        expect(read.confidence).toBeLessThan(0.9);
+        expect(read.confidence).toBeLessThanOrEqual(confidence);
+      }
+    },
+  );
 });
