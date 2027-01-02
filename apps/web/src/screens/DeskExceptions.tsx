@@ -879,6 +879,21 @@ function contextOf(item: ExceptionItem, now: Date, slim: boolean): Context {
           stopped: 'The repair is not booked until you price it from the video and book it in working hours.',
           options: ['Price it by hand from the job', 'Mark it done once its price has gone'],
         };
+      if (item.reason === 'night_visit_unpaid')
+        return {
+          happened: (
+            <p>
+              A handyman was sent to a night make-safe visit before the landlord’s card charge for it was
+              paid: the card provider had not answered, or the money came too late to count.
+            </p>
+          ),
+          stopped:
+            'The card is not charged again for the visit. If the charge goes through, this clears itself.',
+          options: [
+            'Check the charge with the card provider',
+            'Ask the landlord to pay if it did not go through, then mark it done',
+          ],
+        };
       if (item.reason === 'tree_work_priced_by_hand')
         return {
           happened: (
