@@ -21,6 +21,8 @@ const DRAFT_ID = '5b1c0f4e-7d1e-4a55-9a52-1f6f3f1c2a10';
 const waiting: GrowthDraftsView = {
   max: 3,
   searchConsoleRefused: null,
+  mapsRankCapped: null,
+  mapsRank: null,
   jobs: [{ jobId: job(1).jobId, title: 'Hang a door' }],
   waiting: [
     {
@@ -109,6 +111,82 @@ describe('Waiting for your yes', () => {
     const panel = await screen.findByRole('region', { name: 'Waiting for your yes' });
     expect(await within(panel).findByRole('alert')).toHaveTextContent(
       /Google refused the key the agent reads your website.s search figures with/,
+    );
+  });
+
+  // HAO-2124: the grid is drawn from the view, and a change is named only when a rank moved.
+  describe('Google Maps rank', () => {
+    const point = (search: string, row: number, col: number, rank: number | null) => ({
+      search,
+      row,
+      col,
+      rank,
+      resultCount: 20,
+      firstPlaceId: 'other-place',
+    });
+    const mapsView = (thisRank: number | null): GrowthDraftsView => ({
+      ...waiting,
+      waiting: [],
+      mapsRank: {
+        thisWeek: {
+          runOn: '2027-01-11',
+          points: [point('handyman', 2, 2, thisRank), point('handyman', 0, 4, null)],
+        },
+        lastWeek: {
+          runOn: '2027-01-04',
+          points: [point('handyman', 2, 2, 7), point('handyman', 0, 4, null)],
+        },
+      },
+    });
+    const open = async (view: GrowthDraftsView) => {
+      renderApp({
+        answers: {
+          ...answer('me', meAs('owner', 'Test Owner')),
+          ...answer('founderView', emptyFounderView()),
+          ...answer('growthDrafts', view),
+        },
+      });
+      const panel = await screen.findByRole('region', { name: 'Waiting for your yes' });
+      return within(await within(panel).findByRole('region', { name: 'Google Maps rank' }));
+    };
+
+    it('draws the grid with each rank in its place and a dash where the profile is not listed', async () => {
+      const maps = await open(mapsView(7));
+      const grid = maps.getByRole('table', { name: 'Rank for handyman' });
+      const rows = within(grid).getAllByRole('row');
+      expect(rows).toHaveLength(5);
+      expect(within(rows[2]!).getAllByRole('cell')[2]).toHaveTextContent('7');
+      expect(within(rows[0]!).getAllByRole('cell')[4]).toHaveTextContent('–');
+    });
+
+    it('names nothing when no rank moved', async () => {
+      const maps = await open(mapsView(7));
+      expect(maps.queryByRole('list', { name: 'What moved since last week' })).not.toBeInTheDocument();
+    });
+
+    it('names the search and the direction when a rank moved', async () => {
+      const maps = await open(mapsView(4));
+      expect(maps.getByRole('list', { name: 'What moved since last week' })).toHaveTextContent(
+        'handyman: up at 1 point',
+      );
+    });
+  });
+
+  it('says once that the spend cap stopped the Maps rank check', async () => {
+    renderApp({
+      answers: {
+        ...answer('me', meAs('owner', 'Test Owner')),
+        ...answer('founderView', emptyFounderView()),
+        ...answer('growthDrafts', {
+          ...waiting,
+          waiting: [],
+          mapsRankCapped: { at: '2027-01-11T06:00:00.000Z' },
+        }),
+      },
+    });
+    const panel = await screen.findByRole('region', { name: 'Waiting for your yes' });
+    expect(await within(panel).findByRole('alert')).toHaveTextContent(
+      /monthly spend cap on the Google Maps rank check/,
     );
   });
 

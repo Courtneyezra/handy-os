@@ -33,6 +33,8 @@ import {
   savePagePreviewEdit,
   signPagePreview,
   takeSearchConsoleRefusal,
+  takeMapsRankCap,
+  latestMapsRank,
   unpublishPageRecord,
 } from '@handy-os/orchestration';
 import { saveOffer } from './offers';
@@ -78,6 +80,8 @@ async function viewOf(
     max: MAX_WAITING_GROWTH_DRAFTS,
     // Told here and marked told in the same transaction, so the founder sees a refused key once.
     searchConsoleRefused: await takeSearchConsoleRefusal(scope, by, now),
+    mapsRankCapped: await takeMapsRankCap(scope, by, now),
+    mapsRank: await latestMapsRank(scope),
   };
 }
 

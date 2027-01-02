@@ -605,6 +605,19 @@ refusal that follows another is not told again until a good read comes between. 
 retries. `read_growth` returns the latest good read, and a page candidate's figures gain the impressions of searches
 for its trade in its city that showed our pages but not that city's own page for the trade, which rank candidates first.
 
+Google Maps rank (`maps-rank.ts`, HAO-2124): the queue job `growth.maps_rank` goes on the clock beside the Search Console read,
+as its own job, so neither holds the other. It asks DataForSEO's Google Maps SERP API through treg's pass-through (`treg.to/call/dataforseo`, key in `X-Treg-Token`; standard queue, $0.0006 a search) for
+six searches (`MAPS_RANK_SEARCHES`) at each point of a 5 by 5 grid 2 km apart centred on the premises (150 searches a run)
+and keeps one row a point and search in `maps_rank_points`, under one `maps_rank_runs` row a week: the profile's rank by its
+place id (null when it is not listed), the result count and the first result's place id; figures and place ids only. The
+worker alone holds `TREG_KEY`, `MAPS_RANK_PLACE_ID` and `MAPS_RANK_CENTRE` ("lat,lng"); with any
+missing, or on staging, nothing runs. A search that fails is left out of the week, a run where every search failed keeps
+nothing and ends quietly, and nothing throws. The setting `growth.maps_rank_cap_usd` (default 2) is the most a calendar month
+of runs may send at $0.0006 a search, every search sent counting; a run that would pass it sends nothing, is kept as
+`capped`, and the founder's panel says so once (`takeMapsRankCap`). `read_growth` returns the latest week and the one before
+(`mapsRank`); the panel draws one grid for each search and names a change only for a search where a rank moved. Proved in
+`src/maps-rank.test.ts`, `apps/worker/src/search-console-weekly.test.ts` and `apps/api/src/ops/growth.test.ts`.
+
 `growth` is the eleventh skill on the register (piece 8): no job stage, no card kind from Ben's pile, a clock as
 its one wake, the sign-offs as its seat. The queue job `growth.weekly` (`RULE_SKILL` growth) is put on the queue
 for a Monday by the measuring agent's handler once that run is on the record, and only while the setting

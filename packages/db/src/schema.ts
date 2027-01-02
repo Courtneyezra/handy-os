@@ -76,6 +76,7 @@ import {
   GAS_CARD_STATUSES,
   GROWTH_DRAFT_KINDS,
   SEARCH_CONSOLE_STATES,
+  MAPS_RANK_STATES,
   GROWTH_DRAFT_STATES,
   PAGE_RECORD_STATES,
   type GasWorkKind,
@@ -5184,6 +5185,60 @@ export const searchConsoleReads = pgTable(
     check('search_console_reads_window_check', sql`${t.windowEnd} >= ${t.windowStart}`),
     check('search_console_reads_refused_check', sql`${t.state} = 'read' or (${t.figures} = '[]'::jsonb)`),
     uniqueIndex('search_console_reads_run_key').on(t.businessId, t.runOn),
+  ],
+);
+
+/**
+ * One weekly Google Maps rank check for the growth skill (HAO-2124): `searches` is what the run sent to
+ * DataForSEO, which the monthly spend cap adds up. A `capped` run sent nothing. `shown_at` is when the
+ * founder's panel told them the cap stopped a run; it is set once.
+ */
+export const mapsRankRuns = pgTable(
+  'maps_rank_runs',
+  {
+    id: id(),
+    businessId: businessId(),
+    runOn: date('run_on').notNull(),
+    state: text('state', { enum: MAPS_RANK_STATES }).notNull(),
+    searches: integer('searches').notNull(),
+    shownAt: at('shown_at'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    oneOf('maps_rank_runs_state_check', t.state, MAPS_RANK_STATES),
+    check(
+      'maps_rank_runs_searches_check',
+      sql`${t.searches} >= 0 and (${t.state} = 'read' or ${t.searches} = 0)`,
+    ),
+    uniqueIndex('maps_rank_runs_run_key').on(t.businessId, t.runOn),
+  ],
+);
+
+/**
+ * One search at one point of the grid in one weekly run: the profile's rank (null when it is not in the
+ * list), how many results came back and the first result's Google place id. Figures and place ids only.
+ */
+export const mapsRankPoints = pgTable(
+  'maps_rank_points',
+  {
+    id: id(),
+    businessId: businessId(),
+    runId: uuid('run_id').notNull(),
+    search: text('search').notNull(),
+    gridRow: integer('grid_row').notNull(),
+    gridCol: integer('grid_col').notNull(),
+    rank: integer('rank'),
+    resultCount: integer('result_count').notNull(),
+    firstPlaceId: text('first_place_id'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    within('maps_rank_points_run_fk', [t.businessId, t.runId], [mapsRankRuns.businessId, mapsRankRuns.id]),
+    check('maps_rank_points_grid_check', sql`${t.gridRow} between 0 and 4 and ${t.gridCol} between 0 and 4`),
+    check('maps_rank_points_rank_check', sql`${t.rank} is null or ${t.rank} >= 1`),
+    uniqueIndex('maps_rank_points_point_key').on(t.businessId, t.runId, t.search, t.gridRow, t.gridCol),
   ],
 );
 
