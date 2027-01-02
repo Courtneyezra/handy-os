@@ -5,7 +5,7 @@
  * The browser PUTs from the web app's origin, so the token routes allow any origin. The token is
  * the secret. The bucket's own CORS is hosting, not a second store.
  */
-import { FOUND_WORK_VIDEO_MAX_BYTES } from '@handy-os/contracts';
+import { FOUND_WORK_VIDEO_MAX_BYTES, FOUND_WORK_VOICE_MAX_BYTES } from '@handy-os/contracts';
 import type { MemoryObjectStore } from '@handy-os/orchestration';
 import type { Env, Hono } from 'hono';
 
@@ -13,7 +13,11 @@ const MAX_OBJECT_BYTES = 15_000_000;
 
 /** The upload token has already bound the size and type it was signed for; this only bounds memory. */
 const maxBytesOf = (contentType: string): number =>
-  contentType.startsWith('video/') ? FOUND_WORK_VIDEO_MAX_BYTES : MAX_OBJECT_BYTES;
+  contentType.startsWith('video/')
+    ? FOUND_WORK_VIDEO_MAX_BYTES
+    : contentType.startsWith('audio/')
+      ? FOUND_WORK_VOICE_MAX_BYTES
+      : MAX_OBJECT_BYTES;
 
 function allow(headers: Headers): void {
   headers.set('access-control-allow-origin', '*');

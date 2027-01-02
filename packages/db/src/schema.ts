@@ -3110,7 +3110,11 @@ export const extraWork = pgTable(
     description: text('description'),
     /** The document of his video of it. */
     videoId: uuid('video_id'),
-    /** What Handy heard said and saw on that video: the record of what was priced from. */
+    /** His voice note, when he sent one in place of a video. */
+    voiceId: uuid('voice_id'),
+    /** How long that voice note runs, as his phone counted it: what its reading is metered by. */
+    voiceSeconds: integer('voice_seconds'),
+    /** What Handy heard said (and saw, of a video): the record of what was priced from. */
     videoWords: text('video_words'),
     /** What Handy asked him about the work, and what he answered. */
     questions: jsonb('questions')
@@ -3179,6 +3183,10 @@ export const extraWork = pgTable(
     check(
       'extra_work_found_check',
       sql`(${t.description} is null) = (${t.foundBy} is null) and (${t.description} is not null or ${t.status} not in ('pricing', 'asking', 'checking')) and (${t.description} is not null or ${t.videoId} is null) and ${t.corrections} between 0 and 1`,
+    ),
+    check(
+      'extra_work_voice_check',
+      sql`(${t.voiceId} is null) = (${t.voiceSeconds} is null) and ${t.voiceSeconds} between 1 and 180`,
     ),
     // No minutes at all only on extra work that is materials alone: a receipt above what the quote allowed.
     check('extra_work_minutes_check', sql`${t.minutes} >= 0 and ${t.bookedMinutes} > 0`),

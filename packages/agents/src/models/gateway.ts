@@ -884,8 +884,22 @@ export async function gatewayCredits(deps: GatewayDeps = {}): Promise<GatewayCre
 export const GATEWAY_MEDIA_LIMIT_BYTES = 20 * 1024 * 1024;
 
 /** Can the gateway carry this media at all, or does it keep its direct line (answer 195)? */
-export function gatewayCarriesMedia(kind: 'image' | 'video', bytes: number): boolean {
-  return (kind === 'image' || kind === 'video') && bytes > 0 && bytes < GATEWAY_MEDIA_LIMIT_BYTES;
+export function gatewayCarriesMedia(kind: 'image' | 'video' | 'audio', bytes: number): boolean {
+  return (
+    (kind === 'image' || kind === 'video' || kind === 'audio') &&
+    bytes > 0 &&
+    bytes < GATEWAY_MEDIA_LIMIT_BYTES
+  );
+}
+
+/** The gateway names an audio input by format, not by type. A phone records mp4 (m4a) or webm (opus in ogg's place). */
+function audioFormatOf(mime: string): string {
+  const type = mime.toLowerCase().split(';')[0]!.trim();
+  if (type === 'audio/mp4' || type === 'audio/x-m4a') return 'm4a';
+  if (type === 'audio/mpeg') return 'mp3';
+  if (type === 'audio/wav' || type === 'audio/x-wav') return 'wav';
+  if (type === 'audio/aac') return 'aac';
+  return 'ogg';
 }
 
 /**
@@ -921,23 +935,28 @@ export async function gatewayVisionCall(
           role: 'user',
           content: [
             { type: 'text', text: req.userPrompt },
-            req.mimeType === 'application/pdf'
+            req.mimeType.startsWith('audio/')
               ? {
-                  type: 'file',
-                  file: {
-                    filename: 'paper.pdf',
-                    file_data: `data:${req.mimeType};base64,${req.bytes.toString('base64')}`,
-                  },
+                  type: 'input_audio',
+                  input_audio: { data: req.bytes.toString('base64'), format: audioFormatOf(req.mimeType) },
                 }
-              : req.mimeType.startsWith('video/')
+              : req.mimeType === 'application/pdf'
                 ? {
-                    type: 'video_url',
-                    video_url: { url: `data:${req.mimeType};base64,${req.bytes.toString('base64')}` },
+                    type: 'file',
+                    file: {
+                      filename: 'paper.pdf',
+                      file_data: `data:${req.mimeType};base64,${req.bytes.toString('base64')}`,
+                    },
                   }
-                : {
-                    type: 'image_url',
-                    image_url: { url: `data:${req.mimeType};base64,${req.bytes.toString('base64')}` },
-                  },
+                : req.mimeType.startsWith('video/')
+                  ? {
+                      type: 'video_url',
+                      video_url: { url: `data:${req.mimeType};base64,${req.bytes.toString('base64')}` },
+                    }
+                  : {
+                      type: 'image_url',
+                      image_url: { url: `data:${req.mimeType};base64,${req.bytes.toString('base64')}` },
+                    },
           ],
         },
       ],

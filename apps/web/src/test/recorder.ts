@@ -14,7 +14,7 @@ export function standInCamera({ refused = false }: { refused?: boolean } = {}) {
   vi.stubGlobal(
     'MediaRecorder',
     class {
-      static isTypeSupported = (type: string) => type.startsWith('video/mp4');
+      static isTypeSupported = (type: string) => type.startsWith('video/mp4') || type.startsWith('audio/mp4');
       state = 'inactive';
       mimeType: string;
       ondataavailable: ((event: { data: Blob }) => void) | null = null;

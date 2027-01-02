@@ -36,7 +36,16 @@ import {
   type BusinessScope,
   type Database,
 } from '@handy-os/db';
-import { namesAsbestos, namesGasWork, raiseException, resolveException } from '@handy-os/desk';
+import {
+  caseFileOfJob,
+  namesAsbestos,
+  namesGasWork,
+  raiseException,
+  recordRun,
+  resolveException,
+  saveCaseFile,
+  type ModelCallRecord,
+} from '@handy-os/desk';
 import { can, loadPrincipal, PermissionDeniedError } from '@handy-os/identity';
 import { liveAgreedPayOf, loadPaidCheckout, totalOf, workOutPay } from '@handy-os/money';
 import {
@@ -155,7 +164,7 @@ const UNPRICED = { quoteVersionId: null, lineKey: null, minutes: 0 } as const;
 async function requireMedia(
   scope: BusinessScope,
   jobId: string,
-  kind: 'extra_work_video' | 'extra_work_photo',
+  kind: 'extra_work_video' | 'extra_work_voice' | 'extra_work_photo',
   ids: readonly string[],
 ) {
   if (!ids.length) return;
@@ -274,12 +283,17 @@ export async function reportFoundWork(
   input: {
     jobId: string;
     byPartyId: string;
-    videoId: string;
+    /** His video of it, or his voice note of it with its length: one of the two. */
+    videoId?: string;
+    voiceId?: string;
+    voiceSeconds?: number;
     description?: string;
     photoIds?: readonly string[];
   },
   now: Date = new Date(),
 ): Promise<FoundWorkResult> {
+  if ((input.videoId === undefined) === (input.voiceId === undefined)) throw new JobCommandError('invalid');
+  if (input.voiceId !== undefined && !input.voiceSeconds) throw new JobCommandError('invalid');
   return withBusiness(db, context, async (scope) => {
     const job = await onSite(scope, input.byPartyId, input.jobId);
     const open = await openExtra(scope, input.jobId);
@@ -288,7 +302,8 @@ export async function reportFoundWork(
     if (!quote?.current || quote.current.status !== 'approved')
       throw new JobCommandError('quote_not_approved');
     const photoIds = [...new Set(input.photoIds ?? [])];
-    await requireMedia(scope, input.jobId, 'extra_work_video', [input.videoId]);
+    if (input.videoId) await requireMedia(scope, input.jobId, 'extra_work_video', [input.videoId]);
+    if (input.voiceId) await requireMedia(scope, input.jobId, 'extra_work_voice', [input.voiceId]);
     await requireMedia(scope, input.jobId, 'extra_work_photo', photoIds);
     const extraWorkId = randomUUID();
     const description = input.description?.trim() ?? '';
@@ -298,7 +313,9 @@ export async function reportFoundWork(
       jobId: input.jobId,
       status: 'pricing',
       description,
-      videoId: input.videoId,
+      videoId: input.videoId ?? null,
+      voiceId: input.voiceId ?? null,
+      voiceSeconds: input.voiceSeconds ?? null,
       photoIds,
       foundBy: input.byPartyId,
       bookedMinutes: job.bookingMinutes,
@@ -321,7 +338,9 @@ export interface FoundWorkToPrice {
   /** What he typed; empty when he sent only the video. */
   description: string;
   video: { documentId: string; storageKey: string } | null;
-  /** What Handy has already heard and seen on that video. */
+  /** His voice note in its place, with the seconds his phone counted. */
+  voice: { documentId: string; storageKey: string; seconds: number } | null;
+  /** What Handy has already heard (and seen, of a video) on it. */
   videoWords: string | null;
   photos: Array<{ documentId: string; storageKey: string }>;
   /** What he was asked and answered. */
@@ -363,6 +382,7 @@ export async function foundWorkToPrice(
   const standing = (await loadQuoteForJob(scope, row.jobId))?.current;
   if (standing?.status !== 'approved') return null;
   const [video] = await storedMedia(scope, row.videoId ? [row.videoId] : []);
+  const [voice] = await storedMedia(scope, row.voiceId ? [row.voiceId] : []);
   const [lead] = await scope.tx
     .select({ partyId: assignments.contractorPartyId })
     .from(assignments)
@@ -378,6 +398,7 @@ export async function foundWorkToPrice(
     jobId: row.jobId,
     description: row.description,
     video: video ?? null,
+    voice: voice && row.voiceSeconds ? { ...voice, seconds: row.voiceSeconds } : null,
     videoWords: row.videoWords,
     photos: await storedMedia(scope, row.photoIds),
     replies: repliesOf(row),
@@ -394,13 +415,32 @@ export async function foundWorkToPrice(
 export async function recordVideoWords(
   db: Database,
   context: BusinessContext,
-  input: { extraWorkId: string; round: number; words: string },
+  input: {
+    extraWorkId: string;
+    round: number;
+    words: string;
+    /** The reader's model call, kept on the job's case file with the find's other model work. */
+    call?: ModelCallRecord;
+  },
   now: Date = new Date(),
 ): Promise<string | null> {
   return withBusiness(db, context, async (scope) => {
     const row = await lockedFind(scope, input.extraWorkId);
     if (row?.status !== 'pricing' || roundOf(row) !== input.round || row.videoWords !== null) return null;
     await setRow(scope, row.id, { videoWords: input.words });
+    if (input.call) {
+      const held = await caseFileOfJob(scope, row.jobId);
+      if (held) {
+        const runId = `found-work-read:${row.id}:${input.round}`;
+        const kept = recordRun(
+          held.file,
+          { runId, turnId: null, kind: 'found_work_read', decision: null, calls: [input.call] },
+          { now: () => now },
+        );
+        if (!kept.ok) throw new Error(`the reading of find ${row.id} could not be kept: ${kept.reason}`);
+        await saveCaseFile(scope, held, { by: FOUND_WORK, runId, now });
+      }
+    }
     await appendEvent(scope, {
       type: 'extra.video_read',
       actor: FOUND_WORK,
@@ -656,11 +696,16 @@ export async function correctFoundWork(
     byPartyId: string;
     extraWorkId: string;
     videoId?: string;
+    voiceId?: string;
+    voiceSeconds?: number;
     description?: string;
     photoIds?: readonly string[];
   },
   now: Date = new Date(),
 ): Promise<{ extraWorkId: string; status: 'pricing' | 'held' }> {
+  if (input.videoId !== undefined && input.voiceId !== undefined) throw new JobCommandError('invalid');
+  if ((input.voiceId === undefined) !== (input.voiceSeconds === undefined))
+    throw new JobCommandError('invalid');
   return withBusiness(db, context, async (scope) => {
     await onSite(scope, input.byPartyId, input.jobId);
     const row = await openExtra(scope, input.jobId);
@@ -669,10 +714,15 @@ export async function correctFoundWork(
     const again = {
       description: input.description?.trim() || row.description!,
       photoIds: input.photoIds ? [...new Set(input.photoIds)] : row.photoIds,
-      // A new video is read afresh.
-      ...(input.videoId ? { videoId: input.videoId, videoWords: null } : {}),
+      // A new video or voice note is read afresh, and replaces whichever he gave before.
+      ...(input.videoId
+        ? { videoId: input.videoId, voiceId: null, voiceSeconds: null, videoWords: null }
+        : input.voiceId
+          ? { voiceId: input.voiceId, voiceSeconds: input.voiceSeconds!, videoId: null, videoWords: null }
+          : {}),
     };
     if (input.videoId) await requireMedia(scope, input.jobId, 'extra_work_video', [input.videoId]);
+    if (input.voiceId) await requireMedia(scope, input.jobId, 'extra_work_voice', [input.voiceId]);
     await requireMedia(scope, input.jobId, 'extra_work_photo', again.photoIds);
     const actor = partyActor(input.byPartyId);
     if (row.corrections > 0) {
@@ -941,6 +991,7 @@ export async function extraWorkForHandyman(
     status,
     ...(row.description ? { description: row.description } : {}),
     hasVideo: row.videoId !== null,
+    ...(row.voiceId ? { hasVoice: true } : {}),
     photoCount: row.photoIds.length,
     ...(asked.length ? { questions: asked } : {}),
     withBen: row.benReason !== null,

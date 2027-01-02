@@ -11,7 +11,12 @@
  * This is the one way a job file is written: the API never takes the bytes, they go to the signed URL.
  */
 import { createHash, randomUUID } from 'node:crypto';
-import { FOUND_WORK_VIDEO_MAX_BYTES, isUuid, partyActor } from '@handy-os/contracts';
+import {
+  FOUND_WORK_VIDEO_MAX_BYTES,
+  FOUND_WORK_VOICE_MAX_BYTES,
+  isUuid,
+  partyActor,
+} from '@handy-os/contracts';
 import {
   appendEvent,
   enqueueJob,
@@ -32,12 +37,20 @@ const { assignments, documents, jobCompletions, jobs, tasks } = schema;
 const PHOTO_TYPE = /^image\/(jpeg|png|webp|gif)$/;
 const RECEIPT_TYPE = /^image\/[a-z0-9.+-]+$/;
 const VIDEO_TYPE = /^video\/(mp4|quicktime|webm|3gpp)$/;
+const VOICE_TYPE = /^audio\/(mp4|x-m4a|aac|mpeg|ogg|webm|wav|x-wav)$/;
 const SHA256 = /^[a-f0-9]{64}$/;
 const PHOTO_MAX = 8 * 1024 * 1024;
 const RECEIPT_MAX = 15_000_000;
 
 export type JobFileKind =
-  'before' | 'after' | 'receipt' | 'signature' | 'price_photo' | 'extra_work_photo' | 'extra_work_video';
+  | 'before'
+  | 'after'
+  | 'receipt'
+  | 'signature'
+  | 'price_photo'
+  | 'extra_work_photo'
+  | 'extra_work_video'
+  | 'extra_work_voice';
 
 export interface PreparedJobFile extends SignedUpload {
   documentId: string;
@@ -231,7 +244,8 @@ function isJobFileKind(kind: string): kind is JobFileKind {
     kind === 'signature' ||
     kind === 'price_photo' ||
     kind === 'extra_work_photo' ||
-    kind === 'extra_work_video'
+    kind === 'extra_work_video' ||
+    kind === 'extra_work_voice'
   );
 }
 
@@ -246,12 +260,19 @@ function checkFile(
   if (!SHA256.test(sha256)) throw new JobCommandError('invalid');
   const receipt = kind === 'receipt' || kind === 'price_photo';
   const video = kind === 'extra_work_video';
-  const type = video ? VIDEO_TYPE : receipt ? RECEIPT_TYPE : PHOTO_TYPE;
+  const voice = kind === 'extra_work_voice';
+  const type = video ? VIDEO_TYPE : voice ? VOICE_TYPE : receipt ? RECEIPT_TYPE : PHOTO_TYPE;
   if (!type.test(contentType)) throw new JobCommandError('invalid');
-  const max = video ? FOUND_WORK_VIDEO_MAX_BYTES : receipt ? RECEIPT_MAX : PHOTO_MAX;
+  const max = video
+    ? FOUND_WORK_VIDEO_MAX_BYTES
+    : voice
+      ? FOUND_WORK_VOICE_MAX_BYTES
+      : receipt
+        ? RECEIPT_MAX
+        : PHOTO_MAX;
   if (byteLength > max) throw new JobCommandError('too_large');
   // A photo or video of extra work is of work that has no task yet.
-  if (receipt || video || kind === 'signature' || kind === 'extra_work_photo') {
+  if (receipt || video || voice || kind === 'signature' || kind === 'extra_work_photo') {
     if (taskId) throw new JobCommandError('invalid');
   } else if (taskId && !isUuid(taskId)) {
     throw new JobCommandError('invalid');

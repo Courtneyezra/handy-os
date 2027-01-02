@@ -142,6 +142,7 @@ import {
   FOUND_WORK_BEN_REASONS,
   FOUND_WORK_MAX_PHOTOS,
   FOUND_WORK_MAX_QUESTIONS,
+  FOUND_WORK_VOICE_MAX_SECONDS,
   FOUND_WORK_CHANGES,
   ENVELOPE_BREACH_KINDS,
   ERASURE_VERIFICATIONS,
@@ -821,6 +822,8 @@ export const JobSheetExtraWork = z.object({
   /** His typed words, when he gave any. Absent on extra materials raised from a receipt. */
   description: z.string().optional(),
   hasVideo: z.boolean(),
+  /** He sent a voice note in place of a video. */
+  hasVoice: z.boolean().optional(),
   photoCount: z.number().int().min(0),
   /** What Handy asks him about the work, waiting for his answers. */
   questions: z.array(z.string()).optional(),
@@ -3327,6 +3330,8 @@ export const QuotePageView = z.object({
       pricePence: z.number().int(),
       /** The handyman's video of the work, when he made one and the store holds it. */
       videoUrl: z.string().nullable(),
+      /** His photos of it, each a signed read link. The page shows them only where there is no video. */
+      photoUrls: z.array(z.string()).optional(),
       /** Each line added, changed or taken off, and what it changes the price by. */
       changes: z.array(ExtraWorkChange.extend({ pricePence: z.number().int() })),
       otherWorkChanged: z.boolean(),
@@ -3350,6 +3355,7 @@ export const QuotePageView = z.object({
         pricePence: z.number().int(),
         changes: z.array(ExtraWorkChange.extend({ pricePence: z.number().int() })),
         videoUrl: z.string().nullable(),
+        photoUrls: z.array(z.string()).optional(),
       }),
     )
     .min(1)
@@ -4568,6 +4574,7 @@ const JOB_FILE_KINDS = [
   'price_photo',
   'extra_work_photo',
   'extra_work_video',
+  'extra_work_voice',
 ] as const;
 
 export const JobFileUploadRequest = z.strictObject({
@@ -4626,11 +4633,21 @@ const extraWorkPhotos = z.array(id).max(FOUND_WORK_MAX_PHOTOS);
  * showing and saying it, with any words and photos besides. A category, a time, parts or a price is
  * refused: Handy prices it, or the operator does.
  */
-export const ExtraWorkRequest = z.strictObject({
-  videoId: id,
-  description: extraWorkWords.optional(),
-  photoIds: extraWorkPhotos.optional(),
-});
+export const ExtraWorkRequest = z
+  .strictObject({
+    videoId: id.optional(),
+    voiceId: id.optional(),
+    /** How long the voice note runs, as the recorder counted it: what the reading is metered by. */
+    voiceSeconds: z.number().int().min(1).max(FOUND_WORK_VOICE_MAX_SECONDS).optional(),
+    description: extraWorkWords.optional(),
+    photoIds: extraWorkPhotos.optional(),
+  })
+  .refine((found) => (found.videoId === undefined) !== (found.voiceId === undefined), {
+    message: 'a video or a voice note, not both and not neither',
+  })
+  .refine((found) => (found.voiceId === undefined) === (found.voiceSeconds === undefined), {
+    message: 'a voice note comes with its length',
+  });
 export type ExtraWorkRequest = z.infer<typeof ExtraWorkRequest>;
 
 /** The handyman sends Handy's price on to the customer. */
@@ -4645,12 +4662,21 @@ export const ExtraWorkRepliesRequest = z.strictObject({
 export type ExtraWorkRepliesRequest = z.infer<typeof ExtraWorkRepliesRequest>;
 
 /** He says Handy's reading is not right, and gives a new video, words, photos or all of them. */
-export const ExtraWorkNotRightRequest = z.strictObject({
-  extraWorkId: id,
-  videoId: id.optional(),
-  description: extraWorkWords.optional(),
-  photoIds: extraWorkPhotos.optional(),
-});
+export const ExtraWorkNotRightRequest = z
+  .strictObject({
+    extraWorkId: id,
+    videoId: id.optional(),
+    voiceId: id.optional(),
+    voiceSeconds: z.number().int().min(1).max(FOUND_WORK_VOICE_MAX_SECONDS).optional(),
+    description: extraWorkWords.optional(),
+    photoIds: extraWorkPhotos.optional(),
+  })
+  .refine((found) => found.videoId === undefined || found.voiceId === undefined, {
+    message: 'a video or a voice note, not both',
+  })
+  .refine((found) => (found.voiceId === undefined) === (found.voiceSeconds === undefined), {
+    message: 'a voice note comes with its length',
+  });
 export type ExtraWorkNotRightRequest = z.infer<typeof ExtraWorkNotRightRequest>;
 
 /**

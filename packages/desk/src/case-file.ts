@@ -790,8 +790,8 @@ export interface RunRecord {
   /** The customer turn the run answered; null for a run off any turn (a background draft). */
   turnId: string | null;
   at: string;
-  /** `turn`: a customer turn through the desk. `call`: a call turn read, at hang-up or when its transcript lands later. `background_draft`: the quote drafted off the reply path. `voice_note`: a turn's voice notes transcribed at intake, before the desk read it. */
-  kind: 'turn' | 'call' | 'background_draft' | 'voice_note';
+  /** `turn`: a customer turn through the desk. `call`: a call turn read, at hang-up or when its transcript lands later. `background_draft`: the quote drafted off the reply path. `voice_note`: a turn's voice notes transcribed at intake, before the desk read it. `found_work_read`: Handy's reading of a handyman's video or voice note of work found on site. */
+  kind: 'turn' | 'call' | 'background_draft' | 'voice_note' | 'found_work_read';
   /** What the desk decided (DeskResult.decision); null for a run that decides nothing (a draft). */
   decision: 'send' | 'none' | 'hold' | null;
   /** Every model call the run made, each stamped with this conversation, turn and run. */

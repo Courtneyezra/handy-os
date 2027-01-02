@@ -1270,6 +1270,39 @@ function WorkVideo({ url, label }: { url: string; label: string }) {
   );
 }
 
+/**
+ * What he showed of the work: his video, or, where he sent none (a voice note stands in for it and is
+ * never played here), his photos.
+ */
+function WorkMedia({
+  videoUrl,
+  photoUrls,
+  videoLabel,
+  photoLabel,
+}: {
+  videoUrl: string | null;
+  photoUrls: readonly string[] | undefined;
+  videoLabel: string;
+  photoLabel: string;
+}) {
+  if (videoUrl) return <WorkVideo url={videoUrl} label={videoLabel} />;
+  if (!photoUrls?.length) return null;
+  return (
+    <ul className="grid grid-cols-2 gap-2">
+      {photoUrls.map((url, index) => (
+        <li key={url}>
+          <img
+            src={url}
+            alt={`${photoLabel} ${index + 1}`}
+            className="w-full rounded-2xl bg-black object-cover"
+            loading="lazy"
+          />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /** The quote's own dark price card, which an amendment to it and its record are drawn in. */
 const QUOTE_CARD =
   'text-center bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 rounded-3xl shadow-2xl p-6';
@@ -1285,7 +1318,12 @@ function ChangeRecord({ record }: { record: NonNullable<QuotePageView['extraWork
             {entry.outcome === 'accepted' ? 'You said yes' : 'You said no'} on {answeredOn(entry.at)}
           </p>
           <Changes changes={entry.changes} />
-          {entry.videoUrl && <WorkVideo url={entry.videoUrl} label={`Video of ${entry.title}`} />}
+          <WorkMedia
+            videoUrl={entry.videoUrl}
+            photoUrls={entry.photoUrls}
+            videoLabel={`Video of ${entry.title}`}
+            photoLabel={`Photo of ${entry.title}`}
+          />
         </div>
       ))}
     </section>
@@ -1358,7 +1396,12 @@ function ExtraWork({
         Nothing {altered ? 'changes' : 'extra is done'} until you say yes.
         {extra.otherWorkChanged ? ' The time for the other work has been updated too.' : ''}
       </p>
-      {extra.videoUrl && <WorkVideo url={extra.videoUrl} label={`${name}’s video of the work`} />}
+      <WorkMedia
+        videoUrl={extra.videoUrl}
+        photoUrls={extra.photoUrls}
+        videoLabel={`${name}’s video of the work`}
+        photoLabel={`${name}’s photo of the work`}
+      />
       {altered && <Changes changes={extra.changes} />}
       <Lines
         quote={{ ...quote, lines, answerable: false }}

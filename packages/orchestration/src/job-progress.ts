@@ -742,6 +742,8 @@ export interface ExtraWorkOffer {
   changes: Array<{ change: FoundWorkChangeKind; title: string; was?: string; pricePence: number }>;
   /** The handyman's video of the work. */
   videoId: string | null;
+  /** His photos of it. */
+  photoIds: string[];
   /** He also changed the time of a line that stood. */
   otherWorkChanged: boolean;
   /** The job as it would stand once accepted. */
@@ -796,6 +798,7 @@ interface OfferRow {
   quoteVersionId: string;
   replacedLines?: Record<string, string>;
   videoId?: string | null;
+  photoIds?: string[];
 }
 
 /**
@@ -824,6 +827,7 @@ async function offerOf(
     pricePence: changes.reduce((sum, change) => sum + changePence(change), 0),
     changes: shownChanges(changes),
     videoId: row.videoId ?? null,
+    photoIds: row.photoIds ?? [],
     otherWorkChanged: kept.some((line) => before.get(line.lineKey)?.minutes !== line.minutes),
     version: offered,
     // All in: the invoice keeps its fee lines (the evening fee, a window credit, a late fee), which the quote's own total does not carry; the paid page's balance reads the same sum.
@@ -863,6 +867,7 @@ export async function answeredExtraWork(scope: BusinessScope, jobId: string) {
       id: extraWork.id,
       status: extraWork.status,
       videoId: extraWork.videoId,
+      photoIds: extraWork.photoIds,
       answer: extraWork.answer,
     })
     .from(extraWork)
@@ -879,6 +884,7 @@ export async function answeredExtraWork(scope: BusinessScope, jobId: string) {
       extraWorkId: row.id,
       outcome: row.status === 'accepted' ? ('accepted' as const) : ('declined' as const),
       videoId: row.videoId,
+      photoIds: row.photoIds,
       ...row.answer!,
     }))
     .sort((a, b) => a.at.localeCompare(b.at));
