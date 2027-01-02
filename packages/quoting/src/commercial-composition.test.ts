@@ -20,7 +20,6 @@ import {
   keptTierPrice,
   neutralLoneFloorPence,
   type LoneVisit,
-  withoutUnfitLifts,
 } from './flex-options';
 import { assertCommercialSelection, CommercialScopeError } from './commercial-policy';
 import { DEFAULT_FLEX_CONFIG } from './quote-agent-settings';
@@ -421,38 +420,6 @@ describe('commercial composition with the neutral date and extras comparator', (
     it('compares a lifted Saturday with the neutral weekend extra, not the treatment extra', () => {
       expect(run(4800, 3600)).not.toThrow();
       expect(run(4800, 3640)).toThrow('combined envelope');
-    });
-    // Intent: the lift writer (set, retain, renew) leaves a fresh lifted date the neutral price would not carry un-offered
-    // and keeps the rest of the offer; a date already shown keeps the price it was shown.
-    describe('the writer leaving a date off', () => {
-      const inflated = () => {
-        const visit: LoneVisit = {
-          payPence: 0,
-          floorPence: 12000,
-          vatRateBps: 0,
-          lineVatRateBps: { tap: 0 },
-        };
-        const lifted = withDays(lonely(visit, '2026-11-07'));
-        lifted.options.tiers.find((t) => t.tier === 'pick_a_day')!.days[0]!.band!.pence += 7000;
-        return lifted;
-      };
-      it('leaves a fresh lifted date off when the neutral price would refuse it', () => {
-        const { pricing, options } = inflated();
-        const kept = withoutUnfitLifts(pricing, options, null, DEFAULT_FLEX_CONFIG, 30);
-        expect(kept.tiers.find((t) => t.tier === 'pick_a_day')!.days).toEqual([]);
-      });
-      it('keeps a lifted date already shown, at the price it was shown', () => {
-        const { pricing, options } = inflated();
-        const shown = {
-          ...options,
-          tiers: options.tiers.map((t) => ({
-            ...t,
-            pricedBands: { '2026-11-07': { kind: 'new_day' as const, pence: 0 } },
-          })),
-        };
-        const kept = withoutUnfitLifts(pricing, options, shown, DEFAULT_FLEX_CONFIG, 30);
-        expect(kept.tiers.find((t) => t.tier === 'pick_a_day')!.days).toHaveLength(1);
-      });
     });
     it('refuses a lifted day whose band is more than the floor explains', () => {
       expect(run(12000, 7000)).toThrow('combined envelope');

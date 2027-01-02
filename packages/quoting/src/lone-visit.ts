@@ -3,14 +3,14 @@
  * work on is priced so that his labour pay (`labourPayOf`, the one reckoning agreed pay also uses) and
  * the day's band, net of the VAT inside it, reach a floor. The shortfall is a fixed charge in the
  * day's band, stored with the date, so a customer who saw a price keeps it. A commercially composed
- * quote is lifted too: the neutral price it is checked against carries the same floor. Proved by
- * `lone-visit.test.ts`.
+ * quote is never lifted; the visit stored beside the band carries what a later neutral price check
+ * needs (each line's VAT rate and extra time). Proved by `lone-visit.test.ts`.
  */
 import { and, eq, inArray } from 'drizzle-orm';
 import type { Actor } from '@handy-os/contracts';
 import { ALLOCATION_STRATEGIES, DEFAULT_ALLOCATION_STRATEGY } from '@handy-os/domain';
 import { schema, writeSetting, type BusinessScope } from '@handy-os/db';
-import type { FlexDays, LoneVisit } from './flex-options';
+import { isCommercialPricing, type FlexDays, type LoneVisit } from './flex-options';
 import { workPayOfVersion } from './pay';
 import type { QuoteVersionView } from './quotes';
 
@@ -83,14 +83,14 @@ const bandVatRateBps = (lines: ReadonlyArray<{ vatRateBps: number }>): number =>
 /**
  * What a visit alone must pay for a stored version's work. Its work pay is the one agreed pay reads,
  * without the version's stored band (the band being priced is what the floor sets). Undefined while the
- * charge is off or the version names no pay rule.
+ * charge is off, the version names no pay rule, or its price is composed commercially.
  */
 export async function loneVisitForVersion(
   scope: BusinessScope,
   version: QuoteVersionView,
 ): Promise<LoneVisit | undefined> {
   const settings = await readLoneVisitSettings(scope);
-  if (!settings.charge) return undefined;
+  if (!settings.charge || isCommercialPricing(version.pricing)) return undefined;
   const work = workPayOfVersion(version);
   if (!work) return undefined;
   const kept = version.lines.filter((line) => line.status !== 'declined');

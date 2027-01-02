@@ -218,7 +218,6 @@ import {
   flexConfigForPricing,
   assertAcceptedCommercialEnvelope,
   assertCommercialEnvelope,
-  withoutUnfitLifts,
   flexDaysOf,
   bandedDays,
   flexOptionsOf,
@@ -618,7 +617,7 @@ async function writeQuoteFlexDays(
     const tiers = flexConfigForPricing(await loadFlexConfig(scope), version.pricing);
     const stored = flexOptionsOf(version.flexOptions) ? (version.flexOptions as FlexOptions) : null;
     const held = flexOptionsOf(stored);
-    const proposed = stored
+    const options = stored
       ? {
           ...stored,
           tiers: stored.tiers.map((option) => {
@@ -640,15 +639,6 @@ async function writeQuoteFlexDays(
           days,
           'labour',
         );
-    // A lifted date the neutral price would not carry is left off here, whatever the mode, and the rest of the offer
-    // stands; a date already shown keeps the price it was shown.
-    const options = withoutUnfitLifts(
-      version.pricing,
-      proposed,
-      held,
-      await loadFlexConfig(scope),
-      settings.depositPercent,
-    );
     const economics = await checkStoredEconomics(scope, version, options, !stored);
     if (mode === 'renew' && JSON.stringify(options) === JSON.stringify(stored)) return false;
     await scope.tx

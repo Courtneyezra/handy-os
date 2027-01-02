@@ -29,6 +29,7 @@ import { and, eq } from 'drizzle-orm';
 import {
   bandedDays,
   flexOptionsOf,
+  isCommercialPricing,
   neutralLoneFloorPence,
   pricedBands,
   routeBanded,
@@ -490,9 +491,54 @@ describe('the lone-visit charge on a stored quote', () => {
     expect((await bandOf(versionId, DAYS[3]!))?.lonePence).toBeGreaterThan(0);
   });
 
-  // Intent: HAO-2062 acceptance 4 and 6: a commercially composed quote lifts an empty day too, the stored visit
+  // Intent: HAO-2056 Part 1, acceptance 6: a commercially composed quote carries no lift and no lone mark until the
+  // neutral price check can compare one.
+  it('lifts nothing on a commercially composed quote', async () => {
+    await switchTo(true);
+    await packerIs('full_days');
+    const { versionId } = await drafted({ pick_a_day: [day(DAYS[0]!, 2, 4)] });
+    const stored = await load(versionId);
+    const basis = priceFactorBasis(
+      [{ key: 'tap', category: 'plumbing_minor', minutes: 60, materials: [], categoryMinimumPence: null }],
+      { ...DEFAULT_PRICE_CARD, version: 1 } as PriceCard,
+      {
+        ...NO_PRICE_FACTORS,
+        commercial: { ...DEFAULT_COMMERCIAL_POLICY, enabled: true, startedAt: '2026-10-01T00:00:00Z' },
+      },
+      {
+        ...NO_FACTOR_INPUTS,
+        commercial: {
+          version: 1,
+          profile: 'stretch',
+          cohort: 'treatment',
+          capturedAt: '2026-11-04T09:00:00Z',
+          projection: { bundle: null, portfolio: null },
+          demand: null,
+          comparison: {
+            treatment: { viewed: 100, paid: 40 },
+            control: { viewed: 20, paid: 8 },
+            maturedDays: 21,
+          },
+          serviceOptions: [],
+        },
+      },
+    );
+    expect(isCommercialPricing({ factorBasis: basis })).toBe(true);
+    await t.admin('SET session_replication_role = replica');
+    await t.admin('update quote_versions set pricing = $1::jsonb where id = $2', [
+      JSON.stringify({ ...(stored.pricing as object), factorBasis: basis }),
+      versionId,
+    ]);
+    await t.admin('SET session_replication_role = origin');
+    expect(await renew(versionId, [day(DAYS[0]!, 2, 4), day(DAYS[2]!, 0, 12)])).toBe(true);
+    expect(await bandOf(versionId, DAYS[2]!)).toEqual({ kind: 'new_day', pence: 2000 });
+    // Only that lift is skipped: the calendar keeps the dates it had.
+    expect((await pickADay(versionId)).days.map((d) => d.date)).toEqual([DAYS[0], DAYS[2]]);
+  });
+
+  // Intent: HAO-2062 acceptance 4: the stored visit
   // carries each line's own VAT rate and extra time from a real draft, and the neutral reckoning reads them.
-  it('lifts an empty day on a commercially composed quote and stores the visit by line', async () => {
+  it('stores the visit by line from a real draft, and the neutral reckoning reads it', async () => {
     await switchTo(true);
     await packerIs('full_days');
     // The estimate path's own draft: its setup and cleanup time is stored on each line, never injected.
@@ -598,12 +644,6 @@ describe('the lone-visit charge on a stored quote', () => {
       config: { ...realBasis.config, commercial: { ...realBasis.config.commercial!, enabled: false } },
     });
     const neutralLines = neutralRun.lines.map((line) => ({ key: line.key, labourPence: line.labourPence }));
-    // A renewal adding another empty day now, on the commercial basis, is checked against the neutral price: this
-    // fixture's total is the estimate's, so the base already breaks the envelope, and the new date is left off while
-    // the date already shown stays on offer.
-    const pick = [day(DAYS[0]!, 2, 4), day(DAYS[2]!, 0, 12), day(DAYS[3]!, 0, 12)];
-    await renew(versionId, pick, 60 + 12 + 90 + 18);
-    expect((await pickADay(versionId)).days.map((d) => d.date)).toEqual([DAYS[0], DAYS[2]]);
     // The neutral price pays on the same tiers, on its own lines of the basis (£77 and £93 of labour), where each hourly
     // floor binds: £28 an hour for the tap's 60 + 12 minutes is £33.60 and £18 for the shelves' 90 + 18 is £32.40,
     // £66 over the £60 visit minimum. Against the £100 floor the £34 shortfall asks £40.80 with VAT at 20%, the band
