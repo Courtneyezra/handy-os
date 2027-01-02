@@ -42,7 +42,7 @@ const point = (search: string, row: number, rank: number | null): MapsRankPoint 
   resultCount: 20,
   firstPlaceId: 'other',
 });
-const week = (runOn: string, points: MapsRankPoint[]) => ({ runOn, points });
+const week = (runOn: string, points: MapsRankPoint[]) => ({ runOn, points, rivals: [] });
 
 describe('mapsRankMoves', () => {
   it('names nothing when no rank moved, or when there is no week before', () => {
