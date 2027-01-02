@@ -99,15 +99,18 @@ Verified approved in the business's Twilio account: the first six on 14 Nov 2026
 `quote_ready_picks_v3`, `extra_work_ask_v1` and `tenant_welcome_v1` on 4 Dec 2026, and
 `landlord_repair_price_v1`, `pick_day_ask_v1` and `ben_missed_you_v3` on 5 Dec 2026,
 `credit_alarm_v1` on 6 Dec 2026 (approved by Meta as marketing, now retired), `credit_alarm_v2`
-on 7 Dec 2026, `video_request_call_v1` on 8 Dec 2026, and `service_balance_alarm_v1` on 9 Dec 2026. They are
-"proposed" purposes in code (`packages/contracts/src/approved-templates.ts`): they have no default
-id, and the setter takes one only with `"approved": true`.
+on 7 Dec 2026, `video_request_call_v1` on 8 Dec 2026, `service_balance_alarm_v1` and the fourteen
+landlord notices on 9 Dec 2026, and `team_paperwork_ask_v1` and `team_feedback_v1` on 1 Jan 2027. The
+map below is production's whole setting as it read at its version 18 (1 Jan 2027), retired entries
+included. They are "proposed" purposes in code (`packages/contracts/src/approved-templates.ts`): they
+have no default id, and the setter takes one only with `"approved": true`.
 
 ```json
 {
   "handy_handyman_notice": { "id": "HX867b04d0acf9df71140baa377e8a0fbe", "approved": true },
   "missed_call_utility_v2": { "id": "HX53362f23472ab3972dd242076bb1ffb7", "approved": true },
   "ben_missed_you_v3": { "id": "HXd3ec65e5b722e1f3164bcb5a4a056544", "approved": true },
+  "ben_missed_you_v2": { "id": "HXabb1376348faea78ec76afbf1d2f27ea", "approved": true },
   "quote_photos_request_v1": { "id": "HX35d1874ba07d78debdd2026204de40d5", "approved": true },
   "handyman_assigned_v1": { "id": "HXcda4dc439646dc1f79aaff9283e74a06", "approved": true },
   "handyman_invitation_v1": { "id": "HX33aef82264964268dc59fdcda4a63a49", "approved": true },
@@ -121,11 +124,27 @@ id, and the setter takes one only with `"approved": true`.
   "extra_work_ask_v1": { "id": "HX9915672198875c609aafe9cc4583e10e", "approved": true },
   "tenant_welcome_v1": { "id": "HX8a7eaf138dfb3e7107594767b0ccdfee", "approved": true },
   "landlord_repair_price_v1": { "id": "HX6cdf2d3982bf357d0414b020480c0809", "approved": true },
+  "landlord_booked_paid_v1": { "id": "HX955cb096546c50c75f309a242b19937c", "approved": true },
+  "landlord_emergency_v1": { "id": "HX628c20e68508ba897b03f6f214a1b80b", "approved": true },
+  "landlord_home_check_booked_v1": { "id": "HX327cc828731dd2cb184f77ac68327d6f", "approved": true },
+  "landlord_home_check_report_v1": { "id": "HX135cb186ddaa2b307a3486e93b642ea9", "approved": true },
+  "landlord_plan_ended_owing_v1": { "id": "HX3404781647a5a33f402b91efaca62c34", "approved": true },
+  "landlord_plan_ended_v1": { "id": "HX3e06ae96b2f2b255ed9b3fb657686352", "approved": true },
+  "landlord_plan_joined_v1": { "id": "HXed4add10bf49245ebf2a88c6f8fb35be", "approved": true },
+  "landlord_plan_payment_failed_v1": { "id": "HX46b17f4cc57464ecbceb810326a1db32", "approved": true },
+  "landlord_plan_payment_gave_up_v1": { "id": "HX0b7ca8c15ac223cc1b8deac3d7e367f3", "approved": true },
+  "landlord_plan_reminder_v1": { "id": "HX525579a86698f44cbc65e5a97029e315", "approved": true },
+  "landlord_price_reminder_v1": { "id": "HX48eeb4b640a6408c32457e38eb2bba2a", "approved": true },
+  "landlord_repair_booked_v1": { "id": "HX114fbfa7c6031151bbc5e5de08b64ecf", "approved": true },
+  "landlord_repair_finished_v1": { "id": "HX5a69e6388d775d9e3ec46cbc852e5190", "approved": true },
+  "landlord_visit_day_v1": { "id": "HX1c0cc6bb3f38f2d1cac055d79cf4bdf4", "approved": true },
   "pick_day_ask_v1": { "id": "HX4b670fe0a1271dd4fd9ccca0c835a633", "approved": true },
   "credit_alarm_v1": { "id": "HX1d740930b4c12cdc71d8150d302defc5", "approved": true },
   "credit_alarm_v2": { "id": "HXc1c4364f518e0b47a790ecee5e1c0c6c", "approved": true },
   "video_request_call_v1": { "id": "HXbb547b4900e723f7e8c1a63fd2c5d78f", "approved": true },
-  "service_balance_alarm_v1": { "id": "HX36c44da426e570003afb9b632e0e3ef5", "approved": true }
+  "service_balance_alarm_v1": { "id": "HX36c44da426e570003afb9b632e0e3ef5", "approved": true },
+  "team_paperwork_ask_v1": { "id": "HXa8dd4f7df24eba676f21520211c736e4", "approved": true },
+  "team_feedback_v1": { "id": "HX476e669216f583b77f23b559c3e23082", "approved": true }
 }
 ```
 
@@ -156,9 +175,9 @@ node /app/dist/operator.js setting-set --business "$HANDY_BUSINESS_ID" \
 - `team_paperwork_ask_v1` and `team_feedback_v1` (the team skill's ask for an insurance certificate or
   Gas Safe card, and its feedback on a handyman's last jobs) were **submitted to Meta as utility on
   1 Jan 2027** (Twilio content `HXa8dd4f7df24eba676f21520211c736e4` and
-  `HX476e669216f583b77f23b559c3e23082`), pending Meta's answer. Once Meta approves them and production
-  runs the code that names them, add both to the map above. A map without them reaches only a handyman
-  whose 24-hour window is open.
+  `HX476e669216f583b77f23b559c3e23082`), approved by Meta as utility, and production's
+  `comms.approved_templates` has held both since 1 Jan 2027 (the setting's version 18). A map without
+  them reaches only a handyman whose 24-hour window is open.
 - `picks_job_alert_v1` (customer picks' WhatsApp alerts to handymen, 21 Nov 2026) is **not yet
   submitted**: the founder submits it to Meta as utility. Until it is approved and added above, the
   alerts go as the approved `handy_handyman_notice`, so they work at launch either way.
@@ -174,12 +193,20 @@ node /app/dist/operator.js setting-set --business "$HANDY_BUSINESS_ID" \
   button) is **approved by Meta as utility** (5 Dec 2026), and production's setting has held it since
   that day. A map without it sends a landlord outside their window
   `quote_ready_picks_v3`, with the home as its job.
+- The other fourteen `landlord_` entries are a landlord's notices (repair booked, booked and paid,
+  visit day, repair finished, plan payments and reminders, price reminder, tenant emergency, home
+  check booked and its report; `LANDLORD_NOTICE_COPY` in
+  [`landlord-notice-templates.ts`](../packages/contracts/src/landlord-notice-templates.ts)). All
+  fourteen were submitted to Meta through Twilio and approved, and production's setting has held them
+  since 9 Dec 2026 (the setting's version 17). A map without one sends that notice as it went before
+  the templates existed ([deploy.md](deploy.md#what-is-ready-and-what-is-not)).
 - `ben_missed_you_v3` (a customer who did not answer Ben's call is asked to reply or send photos,
   never to name a time for a call) is **approved by Meta as utility** (5 Dec 2026), and production's
   setting has held it since 6 Dec 2026. With a map without it, a customer outside their window who
   misses Ben's call gets no message, and Ben gets a held item instead.
   It replaces `ben_missed_you_v2` (`HXabb1376348faea78ec76afbf1d2f27ea`), which asked them to name a
-  time: that one is retired, nothing sends it, and production's setting still keeps it.
+  time: that one is retired, nothing sends it, and production's setting still keeps it, as the map
+  above does.
 - `handyman_price_arrived_v1` is retired: nothing sends it. Its approved copy stays in code so that
   messages on record still read, and the map may keep it.
 - `quote_reminder_day3_v1` (the day-3 reminder of a quote nobody has booked) was approved by Meta as
