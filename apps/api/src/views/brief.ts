@@ -5,17 +5,22 @@
 import { unreachableNotices, liveSpamTags } from '@handy-os/comms';
 import {
   INSURANCE_WARNING_DAYS,
+  PAPERWORK_ITEM_WORDS,
+  PAPERWORK_STATES,
+  scoreStands,
   isNoteItem,
   isWatchItem,
   QUOTE_REACHES,
   type DeskBriefView,
   type ExceptionItem,
+  type PaperworkState,
   type ExceptionKind,
   type QuoteReach,
   type WaitingNoticeStep,
   exceptionTitle,
 } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
+import { keptTeamRecords, type KeptTeamRecord } from '@handy-os/orchestration';
 import { callbackList, ringList, unbookedQuotesSent } from '@handy-os/quoting';
 import {
   availabilityVouchDays,
@@ -301,6 +306,7 @@ export async function deskBrief(
       ...callbackLines((await callbackList(scope, now)).length),
       ...unbookedLines(unbooked),
       ...(await watchLines(scope, { from: window.lastOpenedAt, until: window.opensAt })),
+      ...teamLines(await keptTeamRecords(scope), now),
     ],
   };
 }
@@ -328,6 +334,53 @@ async function watchLines(scope: BusinessScope, span: { from: Date; until: Date 
       `cleared ${countPhrase(count('clear_moot_hold'), 'held card', 'held cards')} whose job had ended`,
   ].filter((part): part is string => !!part);
   return done.length ? [`The watch ${joinAnd(done)}.`] : [];
+}
+
+/**
+ * Each working handyman's paperwork status and quality score as the team skill last kept them
+ * (HAO-2038): whose paperwork is not clear, worst first with the papers, and how many are clear; then
+ * every score that still stands, lowest first. Nothing before the skill has kept a status, and no
+ * score line while no score stands.
+ */
+function teamLines(records: readonly KeptTeamRecord[], now: Date): string[] {
+  const lines: string[] = [];
+  const checked = records.flatMap((r) => (r.paperwork ? [{ name: r.name, ...r.paperwork }] : []));
+  const unchecked = records.length - checked.length;
+  if (checked.length) {
+    const rank = (status: PaperworkState) => PAPERWORK_STATES.indexOf(status);
+    const notClear = checked
+      .filter((r) => r.status !== 'clear')
+      .sort((a, b) => rank(b.status) - rank(a.status) || a.name.localeCompare(b.name))
+      .map(
+        (r) =>
+          `${r.name} (${r.items
+            .filter((one) => one.state !== 'clear')
+            .map((one) => `${PAPERWORK_ITEM_WORDS[one.item]} ${one.state}`)
+            .join(', ')})`,
+      );
+    const clear = checked.length - notClear.length;
+    const said = notClear.length
+      ? `Paperwork not clear: ${joinAnd(notClear)}.${clear ? ` ${countPhrase(clear, 'other is', 'others are')} clear.` : ''}`
+      : `Paperwork clear for ${countPhrase(clear, 'handyman', 'handymen')}.`;
+    lines.push(
+      unchecked ? `${said} ${countPhrase(unchecked, 'handyman is', 'handymen are')} not checked yet.` : said,
+    );
+  }
+  const scored = records
+    .flatMap((r) =>
+      r.quality && scoreStands(r.quality.scoredAt, now) ? [{ name: r.name, ...r.quality }] : [],
+    )
+    .sort((a, b) => a.score - b.score || a.name.localeCompare(b.name));
+  if (scored.length) {
+    const unscored = records.length - scored.length;
+    const scores = joinAnd(
+      scored.map((r) => `${r.name} ${r.score}${r.band === 'watch' ? ' (to watch)' : ''}`),
+    );
+    lines.push(
+      `Quality scores: ${scores}.${unscored ? ` ${countPhrase(unscored, 'handyman has', 'handymen have')} no current score.` : ''}`,
+    );
+  }
+  return lines;
 }
 
 const spamLines = (waiting: number): string[] =>

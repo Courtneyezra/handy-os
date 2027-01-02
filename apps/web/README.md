@@ -317,7 +317,8 @@ tracker and the web form:
   when Ben or the owner gets no WhatsApp about a waiting customer because no phone is set up, then that
   no handyman can take work, or whose insurance runs out within 30 days, when either is so, then
   how many customers Ben is to ring about a big quote, then how many quotes sent since the last brief
-  are not booked, by how far each customer got. For the opening-invoice controls above
+  are not booked, by how far each customer got, then each handyman's paperwork status and quality
+  score as the team skill kept them. For the opening-invoice controls above
   the queue, see [the cutover collection guide](../../docs/cutover.md#opening-invoice-payment-links).
 - **Quote page** (`/desk/quote-page`, `showcase.manage`, the founder's, under The business in the desk's Settings) keeps what the customer's quote page shows of the business: its Google rating and up to six reviews copied from its profile, and a gallery of up to twelve example photos and videos with captions, order and removal. The page hides each while it is empty.
 - **Erase a person** (`/desk/erasure`, in the desk's Settings), available with `data.erase`, finds a
@@ -489,6 +490,12 @@ The list also holds one **Outreach run** record (`GET /v1/desk/oversee/outreach`
 the eligibility, consent, opt-out and duplicate checks, and what became of the messages (withheld and approved, as recorded from the `outreach.decided` event onward, then sent, delivered on a
 provider's receipt, replied, ready for a call by the desk's stage rule, handed to a call, booked), each count naming how many records back it. It is a read-only trace: it raises no card, adds no Operate item and no workload. Prospect counts read the newest 300 prospects and say so; refused add attempts are business-wide. Prospect names and replies come only with `customers.see_contact`.
 Proved by `apps/api/src/oversee-outreach.test.ts`.
+Once the team skill has kept anything, the list holds one **Team record** (`GET /v1/desk/oversee/team`,
+`apps/api/src/views/oversee-team.ts`): each working handyman by name with the paperwork status and quality score the
+skill last kept, the papers that are not clear, the score's band and jobs, or that he is not checked or has no score
+yet, and where each of the skill's tools stands. It is running unless every tool stands at never. A score more than eight
+days old is one the skill no longer keeps and is shown as his last, not his score now (`scoreStands`). It raises no
+card and adds no workload. Proved by `apps/api/src/team-record.test.ts`.
 Its third view is **Loop** (`GET /v1/desk/oversee/loop`, `apps/api/src/views/oversee-loop.ts`): the growth loop's eight
 stages (outreach, enquiry, quote, booking, job, payment, review, repeat), each saying who runs it (a skill, the rules, a
 seat or switched off), read from the skill register's `built` flags and the one setting that switches it, with this week's

@@ -6,6 +6,7 @@
  * `nextQualityStep` (@handy-os/contracts); the clock and the sending are the worker's `team.ts`.
  */
 import {
+  EVENT_REGISTRY,
   ROLES,
   roleGrants,
   systemActor,
@@ -15,6 +16,7 @@ import {
   type PaperworkHistory,
   type PaperworkItem,
   type PaperworkState,
+  type QualityBand,
   type QualityFacts,
   type QualityHistory,
 } from '@handy-os/contracts';
@@ -201,4 +203,68 @@ export async function teamFirstName(scope: BusinessScope, partyId: string): Prom
     .from(parties)
     .where(and(eq(parties.businessId, scope.businessId), eq(parties.id, partyId)));
   return row?.name.trim().split(/\s+/)[0] || null;
+}
+
+/** What the skill last kept for one working handyman: his status and his score, each with when. */
+export interface KeptTeamRecord {
+  partyId: string;
+  name: string;
+  paperwork: {
+    status: PaperworkState;
+    items: { item: PaperworkItem; state: PaperworkState }[];
+    keptAt: Date;
+  } | null;
+  quality: { score: number; band: QualityBand; jobs: number; scoredAt: Date } | null;
+}
+
+/**
+ * Each working handyman, by name, with the paperwork status and the quality score the skill last
+ * kept for him: what Oversee and the 8am brief show. The newest event of each kind per handyman is
+ * read in one query, so the read does not grow with the weekly scores he has had.
+ */
+export async function keptTeamRecords(scope: BusinessScope): Promise<KeptTeamRecord[]> {
+  const ids = (await teamMembers(scope)).map((member) => member.partyId);
+  if (!ids.length) return [];
+  const people = await scope.tx
+    .select({ partyId: parties.id, name: parties.displayName })
+    .from(parties)
+    .where(and(eq(parties.businessId, scope.businessId), inArray(parties.id, ids)));
+  const kept = await scope.tx
+    .selectDistinctOn([events.subjectId, events.type], {
+      partyId: events.subjectId,
+      type: events.type,
+      at: events.occurredAt,
+      payload: events.payload,
+    })
+    .from(events)
+    .where(
+      and(
+        eq(events.businessId, scope.businessId),
+        eq(events.actor, TEAM_ACTOR),
+        inArray(events.type, ['team.paperwork_status', 'team.quality_scored']),
+        inArray(events.subjectId, ids),
+      ),
+    )
+    .orderBy(events.subjectId, events.type, desc(events.seq));
+  const newest = (partyId: string, type: string) =>
+    kept.find((row) => row.partyId === partyId && row.type === type);
+  return people
+    .map(({ partyId, name }) => {
+      const status = newest(partyId, 'team.paperwork_status');
+      const score = newest(partyId, 'team.quality_scored');
+      return {
+        partyId,
+        name: name.trim() || 'A handyman with no name on file',
+        paperwork: status
+          ? {
+              ...EVENT_REGISTRY['team.paperwork_status'].payload.parse(status.payload),
+              keptAt: status.at,
+            }
+          : null,
+        quality: score
+          ? { ...EVENT_REGISTRY['team.quality_scored'].payload.parse(score.payload), scoredAt: score.at }
+          : null,
+      };
+    })
+    .sort((a, b) => a.name.localeCompare(b.name));
 }
