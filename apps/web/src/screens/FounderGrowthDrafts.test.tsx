@@ -12,6 +12,7 @@ import {
   offerGiftRevision,
   type GrowthDraftsView,
   type PageRecordsView,
+  type TregStop,
 } from '@handy-os/contracts';
 import { emptyFounderView, job, meAs, sheet } from '../test/fixtures';
 import { answer, refusal, renderApp } from '../test/harness';
@@ -197,7 +198,7 @@ describe('Waiting for your yes', () => {
   const told = (
     ...stops: {
       reason: 'cap' | 'refused' | 'uncertain';
-      refusal: string | null;
+      refusal: TregStop['refusal'];
       partial?: boolean;
       at?: string;
     }[]
