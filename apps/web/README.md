@@ -37,7 +37,7 @@ tracker and the web form:
   find's id. A draft stamped with the approved quote's version is refused `scope_changed` when a newer
   one stands; it then waits in Saved on your phone with the job's latest scope until he confirms it
   still fits. A draft is deleted when stored or discarded, another person's is dropped when he signs
-  in, and sign-out clears them all (`forgetDrafts`, in `app.tsx`).
+  in, and sign-out clears them all (`forgetDrafts`, in `app.tsx`). Both mark the draft gone before they delete it, and a send under way asks the phone's store right before each call to the API (`stillHeld`), so a discarded or signed-out draft is dropped, never sent.
   The same setting changes the
   customer's side of a find: the quote link's extra-work section (`quote/QuotePage.tsx`, `ExtraWork`) is
   drawn as the payer's approval page (`r15/handyman/PayerApprovalPage.tsx`) when the quote view's

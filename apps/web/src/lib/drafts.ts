@@ -79,6 +79,17 @@ const written = new Set<string>();
 const gone = new Set<string>();
 export const isGone = (effectKey: string): boolean => gone.has(effectKey);
 export class DraftGoneError extends Error {}
+/**
+ * Whether a send may still call the API for this draft. Asked right before each call: the phone's own
+ * store is the answer (a delete from another tab counts), and a key this page deleted never passes.
+ * A draft the phone could not keep (`kept` false) has no row to find, so only the delete stops it.
+ */
+export async function stillHeld(effectKey: string, kept: boolean): Promise<boolean> {
+  if (gone.has(effectKey)) return false;
+  if (!kept) return true;
+  const rows = await run('readonly', (store) => store.count(effectKey)).catch(() => 1);
+  return rows > 0 && !gone.has(effectKey);
+}
 
 export async function putDraft(draft: Draft): Promise<void> {
   if (gone.has(draft.effectKey)) throw new DraftGoneError('the draft was deleted');
@@ -97,6 +108,7 @@ export async function putDraft(draft: Draft): Promise<void> {
     throw new DraftGoneError('the draft was deleted');
   }
 }
+/** The mark is made before the delete is asked, so a send that starts meanwhile already finds it gone. */
 export const removeDraft = (effectKey: string): Promise<unknown> => {
   gone.add(effectKey);
   return run('readwrite', (store) => store.delete(effectKey));
@@ -121,7 +133,14 @@ export async function draftsOf(partyId: string): Promise<Draft[]> {
 }
 /** Sign-out: nothing of his stays on the phone. */
 export async function forgetDrafts(): Promise<void> {
+  // Marked and cleared in one transaction's reach: the keys read inside the clear are marked first.
   for (const key of written) gone.add(key);
-  for (const draft of await allDrafts()) gone.add(draft.effectKey);
-  await run('readwrite', (store) => store.clear());
+  await run('readwrite', (store) => {
+    const request = store.getAllKeys();
+    request.onsuccess = () => {
+      for (const key of request.result) gone.add(String(key));
+      store.clear();
+    };
+    return request;
+  });
 }

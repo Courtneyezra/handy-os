@@ -7,7 +7,15 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useApiClient } from '../api/hooks';
 import { sendDraft, type SendOutcome } from '../lib/draft-send';
-import { DraftGoneError, draftsOf, isGone, putDraft, removeDraft, type Draft } from '../lib/drafts';
+import {
+  DraftGoneError,
+  draftsOf,
+  isGone,
+  putDraft,
+  removeDraft,
+  stillHeld,
+  type Draft,
+} from '../lib/drafts';
 
 const RETRY_MS = 30_000;
 
@@ -58,8 +66,11 @@ export function useOutbox(partyId: string | undefined): Outbox {
         }
         refused.current.delete(draft.effectKey);
         // With no version to check it against, it is read again before it goes.
-        const outcome = draft.scopeVersion === null ? ('review' as const) : await sendDraft(client, draft);
-        if (isGone(draft.effectKey)) return 'gone' as const;
+        const outcome =
+          draft.scopeVersion === null
+            ? ('review' as const)
+            : await sendDraft(client, draft, () => stillHeld(draft.effectKey, kept));
+        if (outcome === 'gone' || isGone(draft.effectKey)) return 'gone' as const;
         if (outcome === 'failed') refused.current.add(draft.effectKey);
         if (outcome === 'sent') {
           await removeDraft(draft.effectKey).catch(() => undefined);

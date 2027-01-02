@@ -15,7 +15,28 @@ import { uploadJobFile } from './files';
  */
 export type SendOutcome = 'sent' | 'offline' | 'review' | 'waiting' | 'failed';
 
-export async function sendDraft(client: ApiClient, draft: Draft): Promise<SendOutcome> {
+/**
+ * `held` is asked right before every call to the API, each step of an upload included. Once it says no the send stops
+ * and answers `gone`: a draft he discarded or signed out never reaches the server.
+ */
+export async function sendDraft(
+  rawClient: ApiClient,
+  draft: Draft,
+  held: () => Promise<boolean>,
+): Promise<SendOutcome | 'gone'> {
+  const stopped = Symbol('gone');
+  // Every call of the send, the upload's own three included, asks first.
+  const client: ApiClient = {
+    ...rawClient,
+    post: async (...args) => {
+      if (!(await held())) throw stopped;
+      return rawClient.post(...args);
+    },
+    put: async (...args) => {
+      if (!(await held())) throw stopped;
+      return rawClient.put(...args);
+    },
+  };
   try {
     const video = draft.video
       ? await uploadJobFile(client, draft.jobId, draft.video, 'extra_work_video')
@@ -40,6 +61,7 @@ export async function sendDraft(client: ApiClient, draft: Draft): Promise<SendOu
     );
     return 'sent';
   } catch (error) {
+    if (error === stopped) return 'gone';
     // Not an answer at all (a login that cannot be renewed with no signal): the draft is kept and tried again.
     if (!(error instanceof ApiFailure)) return 'offline';
     // No answer, or one cut short after the server may have acted on it: the same key is sent again.
