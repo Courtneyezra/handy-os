@@ -1425,6 +1425,61 @@ describe("Pick a Day's route bands", () => {
       expect(offered, 'the gift and option move where the offer is withdrawn').not.toEqual(bare);
     });
 
+    // Intent: HAO-2227 engineering call — the tier steps a Let us pick with the gift, as the gate does: at the floors where
+    // the gift decides whether the £50 step is taken, the tier shows the stepped-with-gift price, not the bare step's.
+    it('steps the Let us pick tier with the chosen gift, as the offer gate does', async () => {
+      const { fixture, version: stored, keys } = await job();
+      const view = await page(fixture.token);
+      const shown: number[] = [];
+      const withGift: number[] = [];
+      const withoutGift: number[] = [];
+      const sum = (lines: readonly { grossPence: number }[]) =>
+        lines.reduce((total, line) => total + line.grossPence, 0);
+      // The work's price is raised so the £50 step can land on it, and the floor is scanned finely where the margin is thin.
+      await setCharge(true, 2_500);
+      for (let minutes = 100; minutes <= 1_500; minutes += 10)
+        for (const rise of [250, 350, 450]) {
+          const gift = { minutes, listPricePence: 24_000, vatPence: 4_000, handymanPayBps: 10_000 };
+          const version = {
+            ...stored,
+            lines: stored.lines.map((line, i) =>
+              i === 0
+                ? { ...line, labourPence: line.labourPence + rise, linePence: line.linePence + rise }
+                : line,
+            ),
+          };
+          await withBusiness(t.db, business, async (scope) => {
+            const tiersOf = await tiersOnPage(
+              scope,
+              recordedQuoteChoices,
+              version,
+              keys,
+              past(view.dates),
+              '2026-10-07',
+              paymentTermsOf(30, 3),
+              null,
+              [],
+              false,
+              { gift },
+            );
+            const relax = tiersOf.find((tier) => tier.tier === 'relax');
+            if (!relax) return;
+            const charged = await chargeQuoteChoice(scope, version, {
+              accepted: keys,
+              tier: 'relax',
+              gift,
+            });
+            const added = await chargeOptions(scope, version, keys, charged.lines, []);
+            shown.push(relax.totalPence);
+            withGift.push(sum((await stepWhole(scope, version, keys, charged, added, { gift })).lines));
+            withoutGift.push(sum((await stepWhole(scope, version, keys, charged, added)).lines));
+          });
+        }
+      expect(shown.length).toBeGreaterThan(0);
+      expect(shown).toEqual(withGift);
+      expect(withGift, 'the gift moves where the step is taken').not.toEqual(withoutGift);
+    }, 120_000);
+
     // Intent: the captain's "with the charge off, exactly main's result": the server's one decision, asked with a gift and
     // options chosen, is main's gate on the bare lines and carries no cost, at every floor.
     it('decides as main does with the charge off, whatever gift and options are chosen', async () => {

@@ -109,6 +109,7 @@ import {
   recordEarlyStartRequest,
   recheckLonePay,
   assignLead,
+  instantPageFlexible,
 } from '@handy-os/orchestration';
 import { addTestHandyman, addTestJob } from '@handy-os/orchestration/testing';
 import {
@@ -3752,6 +3753,20 @@ describe('a paid instant job keeps its day', () => {
           });
         }
       }, 300_000);
+
+    // Intent: HAO-2227 engineering call — the visit the offer is held for is sized with the gift's and options' minutes, as
+    // checkout sizes it: a gift too long for any handyman's day withdraws the offer the bare lines make.
+    it('sizes the flexible visit with the chosen gift and options’ minutes', async () => {
+      const job = await herJob({ drafted: true });
+      const read = (chosen: Parameters<typeof instantPageFlexible>[5]) =>
+        scoped(async (scope) => {
+          const version = (await loadQuoteForJob(scope, job.jobId))!.current!;
+          return instantPageFlexible(scope, job.jobId, version, null, new Date(), chosen);
+        });
+      expect(await read({})).not.toBeNull();
+      const gift = { minutes: 20 * 60, listPricePence: 3_000, vatPence: 500, handymanPayBps: 10_000 };
+      expect(await read({ gift })).toBeNull();
+    }, 300_000);
 
     // Intent: the operator puts a paid visit on a chosen day for a named handyman, as already
     // accepted, also where the day was only held and nobody had picked it.
