@@ -184,10 +184,10 @@ holds now (`refundOut`). An attempt that release recorded has no claim and names
 press here asks the provider nothing under it and the card stays open with its reason, for that
 release or the provider's word on it to settle (`apps/api/src/held-payment.test.ts`, "a refund while
 a release from before the refund claim still runs"). A first send, and a lookup of a pending one,
-read every paid payment of the job. Whether it spent a held payment is read from the
+read every paid payment of the job as it holds them at that read. Whether it spent a held payment is read from the
 provider, not from these (`askRefundDraws` in
 `@handy-os/orchestration`, proved by `apps/api/src/held-payment.test.ts`). A definitive
-provider refusal permits a new attempt and reason. Proved by
+provider refusal, every part refused on those payments, permits a new attempt and reason. Proved by
 `apps/api/src/quote-page.test.ts` ("keeps the first refund reason…"),
 `src/exceptions.test.ts` ("records why a refund was given…") and `apps/api/src/routes.test.ts`.
 

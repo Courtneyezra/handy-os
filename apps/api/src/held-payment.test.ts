@@ -111,6 +111,11 @@ let split: Map<string, 'made' | 'refused'> | null;
  * before requests kept their payments asks from every payment the job holds.
  */
 let askedFrom: string[] | null;
+/**
+ * While set, the next read of whether the provider holds a refund under a key waits until its gate
+ * opens, as a press stopped between its commit and the provider would: `reached` says it is waiting.
+ */
+let pausing: { reached: () => void; gate: Promise<void> } | null;
 /** The refund the provider's next webhook delivery tells of, as settled. */
 let telling: RefundRequest | null;
 let app: ReturnType<typeof createApp>;
@@ -155,6 +160,7 @@ beforeEach(async () => {
   drawsRead = 'answers';
   split = null;
   askedFrom = null;
+  pausing = null;
   telling = null;
   const asPending = <T extends { status: string; succeededAt: Date | null }>(refund: T): T =>
     refundsPending ? { ...refund, status: 'pending', succeededAt: null } : refund;
@@ -196,6 +202,12 @@ beforeEach(async () => {
     },
     refundAsked: async (request) => {
       checked.push(request);
+      if (pausing) {
+        const { reached, gate } = pausing;
+        pausing = null;
+        reached();
+        await gate;
+      }
       if (askedRead === 'does not answer') throw new Error('the provider did not answer');
       if (askedRead === 'cannot find a charge') return null;
       return fake.refundAsked!(request);
@@ -1257,6 +1269,91 @@ describe('a refund while a release from before the refund claim still runs', () 
       }),
     ]);
   });
+
+  // The first mate's call at that review: a press never ends a refund as refused, nor moves its card to a
+  // new key, from the payments it read at its commit. Here it stops there, her first payment arrives, and
+  // that release claims the attempt and asks from both: the provider makes the part on the late payment
+  // and refuses the part on the booking payment. The refused part alone is no refusal of the refund.
+  it.each([
+    ['still out', false],
+    ['recorded as refused by another of its presses, from the booking payment alone', true],
+  ])(
+    "never ends that release's split refund as refused, nor asks again under a new key, after a press stopped at its commit: its refund %s",
+    async (_, refusedFromBooking) => {
+      const { jobId, first, second } = await paidTwice({ tellFirst: false });
+      await askedFor(jobId, 1500);
+      const cardId = await idOf('refund:asked');
+      let reached!: () => void;
+      const stopped = new Promise<void>((resolve) => (reached = resolve));
+      let release!: () => void;
+      pausing = { reached, gate: new Promise<void>((resolve) => (release = resolve)) };
+      const pressing = resolve('refund:asked', 'refunded');
+      await stopped;
+      const [card] = await t.admin<{ claim: { paymentReferences: string[] } }>(
+        'select refund_claim as claim from exceptions where id = $1',
+        [cardId],
+      );
+      expect(card!.claim.paymentReferences).toEqual([second]);
+      expect(await tell(first)).toMatchObject({ outcome: 'unallocated' });
+      // That release presses: it finds this press's attempt in the card's context and asks under it,
+      // from both payments, claiming the effect key first.
+      const request = await olderReleaseRecords(
+        'refund:asked',
+        'customer_request',
+        await olderReleaseLooksUp(jobId),
+      );
+      expect(request).toMatchObject({
+        idempotencyKey: `refund:${cardId}:0`,
+        paymentReferences: [second, first],
+      });
+      refundsPending = true;
+      expect(await refundOnce(t.db, seeded.first, payments, request, clock, TEST)).toMatchObject({
+        status: 'pending',
+      });
+      refundsPending = false;
+      split = new Map([
+        [first, 'made'],
+        [second, 'refused'],
+      ]);
+      // Another of its presses, which looked up the booking payment alone before her payment arrived,
+      // reads the refund there as refused, records that, and stops before it notes it on the card.
+      if (refusedFromBooking)
+        expect(
+          await refundOnce(
+            t.db,
+            seeded.first,
+            payments,
+            { ...request, paymentReferences: [second] },
+            clock,
+            TEST,
+          ),
+        ).toMatchObject({ status: 'failed' });
+      const effect = () =>
+        t.admin<{ state: string }>('select state from effect_intents where effect_key = $1', [
+          `refund:${request.idempotencyKey}`,
+        ]);
+      const left = await effect();
+
+      release();
+      expect((await pressing).status).toBe(502);
+      expect((await resolve('refund:asked', 'refunded')).status).toBe(502);
+
+      // Nothing here ends it: the effect is as that release left it, the card keeps its attempt's key,
+      // and the provider was asked for the £15 once.
+      expect(await effect()).toEqual(left);
+      expect(left).toEqual([{ state: refusedFromBooking ? 'failed' : 'submitted_unknown' }]);
+      expect(await inside((scope) => refundAttemptKey(scope, cardId))).toBe(request.idempotencyKey);
+      expect(await refunds(jobId)).toContainEqual(
+        expect.objectContaining({ id: 'refund:asked', refundFailed: 'refund_pending', pendingPence: 1500 }),
+      );
+      expect(asked).toEqual([request]);
+      // Each press read the refund on both payments, as the job held them when it read.
+      expect(looked.slice(refusedFromBooking ? 1 : 0).map((read) => read.paymentReferences)).toEqual([
+        [second, first],
+        [second, first],
+      ]);
+    },
+  );
 
   it("asks nothing when that release hears of this release's refund from the provider, and books it once", async () => {
     const { jobId, second, first } = await paidTwice();

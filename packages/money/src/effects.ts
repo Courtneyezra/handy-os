@@ -206,14 +206,18 @@ export const refundEffectKey = (request: Pick<RefundRequest, 'idempotencyKey'>) 
 /**
  * Ask the provider to give a job's money back, once for the request's key. Null while it is held with
  * nothing known. `readOnly` and `askAfterInFlight` are the provider's own telling (`confirmHeldRefund`).
- * `lookFrom` is every payment the one submission may have named, when it may have named payments the
- * request does not: a lookup reads the refund on them, since a refund refused on the payments asked of
- * it may have a part made on another, and only every part refused ends it. With it, a key nobody here
- * has claimed is claimed only once the provider answers that it holds no part under the key on any of
- * them (`refundAsked`): a release from before effect keys asked the provider itself, with no row here.
- * When it holds one, nothing is sent and that refund is read as the provider's own telling is: every
- * part refused, or the whole amount made, is recorded from that read, and anything else, or no
- * answer, leaves it unsent and held.
+ * `lookFrom` reads every payment of the job as it stands, when the one submission may have named
+ * payments the request does not: another release, or a payment taken since the press, may have put one
+ * in it. It is read again at each read of the provider, never kept from the press: a lookup reads the
+ * refund on those payments, since a refund refused on the payments asked of it may have a part made on
+ * another, and only every part refused ends it. With it, a key nobody here has claimed is claimed only
+ * once the provider answers that it holds no part under the key on any of them (`refundAsked`): a
+ * release from before effect keys asked the provider itself, with no row here. When it holds one,
+ * nothing is sent and that refund is read as the provider's own telling is: every part refused, or the
+ * whole amount made, is recorded from that read, and anything else, or no answer, leaves it unsent and
+ * held. With it too, a refusal no read of those payments gave here (the provider's answer to a send,
+ * or one recorded before) is answered only once a read of them now finds no part under the key that
+ * the provider has not refused; otherwise it is null, so the caller keeps the attempt and its key.
  */
 export async function refundOnce(
   db: Database,
@@ -222,9 +226,27 @@ export async function refundOnce(
   request: RefundRequest,
   at: Date,
   by?: Actor,
-  { lookFrom, ...options }: { askAfterInFlight?: boolean; readOnly?: boolean; lookFrom?: string[] } = {},
+  {
+    lookFrom,
+    ...options
+  }: { askAfterInFlight?: boolean; readOnly?: boolean; lookFrom?: () => Promise<string[]> } = {},
 ): Promise<ProviderRefund | null> {
-  const looked = lookFrom ? { ...request, paymentReferences: lookFrom } : request;
+  const looked = async () => (lookFrom ? { ...request, paymentReferences: await lookFrom() } : request);
+  // A lookup reads every payment of the job at that moment, so a refusal it reads needs no second read.
+  let refusalRead = false;
+  const confirmed = async (answer: ProviderRefund | null): Promise<ProviderRefund | null> => {
+    if (!lookFrom || !answer || !refused(answer) || refusalRead) return answer;
+    try {
+      const now = await looked();
+      const asked = await payments.refundAsked?.(now);
+      if (asked === false) return answer;
+      if (!asked) return null;
+      const found = await payments.findRefund?.(now);
+      return found && refused(found) ? answer : null;
+    } catch {
+      return null;
+    }
+  };
   const refund: Once<ProviderRefund> = {
     effectKey: refundEffectKey(request),
     kind: 'refund',
@@ -233,7 +255,13 @@ export async function refundOnce(
     amountPence: request.amountPence,
     provider: payments.name,
     ask: () => payments.refundPayment(request),
-    lookup: payments.findRefund ? () => payments.findRefund!(looked) : undefined,
+    lookup: payments.findRefund
+      ? async () => {
+          const answer = await payments.findRefund!(await looked());
+          refusalRead ||= !!answer && refused(answer);
+          return answer;
+        }
+      : undefined,
     valid: (answer) => refundIsAsked(answer, request.amountPence),
     reply: refundReply,
     rebuild: rebuiltRefund,
@@ -243,19 +271,25 @@ export async function refundOnce(
   if (lookFrom && !options.readOnly) {
     const row = await withBusiness(db, business, (scope) => readEffect(scope, refund.effectKey));
     if (!row || row.state === 'intent') {
-      const asked = payments.refundAsked ? await payments.refundAsked(looked).catch(() => null) : null;
+      const asked = payments.refundAsked
+        ? await looked()
+            .then((request) => payments.refundAsked!(request))
+            .catch(() => null)
+        : null;
       if (asked === null) return null;
       // Read as the provider's own telling, a lookup that fails would throw; a press stays held instead.
       const lookup = refund.lookup;
       if (asked)
-        return once(db, business, {
-          ...refund,
-          readOnly: true,
-          lookup: lookup && (() => lookup().catch(() => null)),
-        });
+        return confirmed(
+          await once(db, business, {
+            ...refund,
+            readOnly: true,
+            lookup: lookup && (() => lookup().catch(() => null)),
+          }),
+        );
     }
   }
-  return once(db, business, { ...refund, ...options });
+  return confirmed(await once(db, business, { ...refund, ...options }));
 }
 
 /**
@@ -300,6 +334,8 @@ export async function settlePartialRefund(
   );
   return settled.state === 'confirmed' || settled.state === 'failed' ? rebuiltRefund(settled) : null;
 }
+
+const refused = (refund: ProviderRefund) => refund.status === 'failed' || refund.status === 'cancelled';
 
 /** The record a card refund is for, and what it is for when that is not a plain card refund. */
 export interface CardRefundAbout {

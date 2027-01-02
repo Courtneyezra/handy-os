@@ -692,6 +692,32 @@ async function decideUnsentQuote(
 /** A refund made only in part: what went back is posted, and the rest is a new attempt. */
 const REFUND_PARTIAL = 'refund_partial';
 
+/** The job's payments at this provider: each it recorded, and each checkout held unallocated on it. */
+async function paymentsOfJob(scope: BusinessScope, jobId: string, provider: string) {
+  const recorded = await scope.tx
+    .select({ reference: schema.payments.providerReference })
+    .from(schema.payments)
+    .where(
+      and(
+        eq(schema.payments.businessId, scope.businessId),
+        eq(schema.payments.jobId, jobId),
+        eq(schema.payments.provider, provider),
+      ),
+    );
+  const unallocated = await scope.tx
+    .select({ id: schema.checkouts.id, reference: schema.checkouts.providerReference })
+    .from(schema.checkouts)
+    .where(
+      and(
+        eq(schema.checkouts.businessId, scope.businessId),
+        eq(schema.checkouts.jobId, jobId),
+        eq(schema.checkouts.provider, provider),
+        isNotNull(schema.checkouts.unallocatedEntryId),
+      ),
+    );
+  return { recorded, unallocated };
+}
+
 /**
  * Close a complaint or a refund card as refunded. A refund Ben chooses to give that takes the job
  * past £250 (with what it has had back already), when he is not the founder: a refund card moves to
@@ -702,11 +728,12 @@ const REFUND_PARTIAL = 'refund_partial';
  * it sold. Otherwise the provider is asked; only its confirmation is posted
  * to the ledger and closes the card. A refusal, or one still pending or whose answer never came,
  * stays on the card with its reason; a retry asks after the same refund, from the payments its claim
- * names, unless the provider refused it. One a release from before the claim recorded is not asked
- * after here. While another card's refund on the job is out unsettled, none is tried and the card says
- * why. A guarantee refund the provider made only in part, and will make no more of, has what went back
- * posted, and the rest is asked for once, as a new refund of what is left (`settlePartialRefund`).
- * `refundedPence` is what the provider confirmed it gave back now.
+ * names, unless the provider refused every part of it on the payments the job holds when that is read.
+ * One a release from before the claim recorded is not asked after here. While another card's refund on
+ * the job is out unsettled, none is tried and the card says why. A guarantee refund the provider made only in part,
+ * and will make no more of, has what went back posted, and the rest is asked for once, as a new refund
+ * of what is left (`settlePartialRefund`). `refundedPence` is what the provider confirmed it gave back
+ * now.
  */
 export async function refundThroughProvider(
   db: Database,
@@ -732,8 +759,10 @@ export async function refundThroughProvider(
     | { outcome: 'resolved' | 'reassigned'; heldPayment?: 'held' | 'gone' }
     | { outstanding: true }
     | { unnamed: true }
-    | { attempt: string; paymentReferences: string[]; lookFrom: string[]; amountPence: number } =
-    await withBusiness(db, principal, async (scope) => {
+    | { attempt: string; paymentReferences: string[]; amountPence: number } = await withBusiness(
+    db,
+    principal,
+    async (scope) => {
       // The card as it is now: another session may have asked the provider for a refund on it since.
       const card = await lockedRefundCard(scope, { jobId, key: open.key, id: open.id });
       if (!card) throw new DeskActionError(404, 'not_found');
@@ -834,27 +863,7 @@ export async function refundThroughProvider(
       }
       if (!payments) throw new DeskActionError(503, 'payments_not_configured');
       await assertRefundable(scope, jobId, amount);
-      const recorded = await scope.tx
-        .select({ reference: schema.payments.providerReference })
-        .from(schema.payments)
-        .where(
-          and(
-            eq(schema.payments.businessId, scope.businessId),
-            eq(schema.payments.jobId, jobId),
-            eq(schema.payments.provider, payments.name),
-          ),
-        );
-      const unallocated = await scope.tx
-        .select({ id: schema.checkouts.id, reference: schema.checkouts.providerReference })
-        .from(schema.checkouts)
-        .where(
-          and(
-            eq(schema.checkouts.businessId, scope.businessId),
-            eq(schema.checkouts.jobId, jobId),
-            eq(schema.checkouts.provider, payments.name),
-            isNotNull(schema.checkouts.unallocatedEntryId),
-          ),
-        );
+      const { recorded, unallocated } = await paymentsOfJob(scope, jobId, payments.name);
       // A held payment goes back to that payment alone, never to another the job was paid with; and a
       // refund Ben chooses leaves alone a held payment another card is giving back.
       const reserved = guarantee || held ? new Set<string>() : await heldPaymentsBeingRefunded(scope, jobId);
@@ -879,18 +888,10 @@ export async function refundThroughProvider(
       });
       if (!attempt) throw new DeskActionError(404, 'not_found');
       // A retry asks from exactly the payments its attempt's claim names, never those the job holds now:
-      // a held payment that attempt left out stays out of it. A first send and a lookup read the refund
-      // on every paid payment of the job, since an older release may have sent the attempt from more,
-      // with no effect key here (`refundOnce`'s `lookFrom`).
-      return {
-        attempt,
-        paymentReferences: out?.paymentReferences ?? paymentReferences,
-        lookFrom: [
-          ...new Set([...recorded, ...unallocated].flatMap((row) => (row.reference ? [row.reference] : []))),
-        ],
-        amountPence: amount,
-      };
-    });
+      // a held payment that attempt left out stays out of it.
+      return { attempt, paymentReferences: out?.paymentReferences ?? paymentReferences, amountPence: amount };
+    },
+  );
   if ('outcome' in step)
     return {
       id: open.key,
@@ -912,7 +913,18 @@ export async function refundThroughProvider(
     paymentReferences: step.paymentReferences,
   };
   const guarantee = open.kind === 'refund' && open.context.guarantee === true;
-  let refund = await refundOnce(db, principal, payments!, request, now, by, { lookFrom: step.lookFrom });
+  let refund = await refundOnce(db, principal, payments!, request, now, by, {
+    // A first send and a lookup read the refund on every paid payment of the job, since another
+    // release may have sent the attempt from more, and read them as they are at that moment: one the
+    // job took after the press may hold a part of it (`refundOnce`'s `lookFrom`).
+    lookFrom: () =>
+      withBusiness(db, principal, async (scope) => {
+        const { recorded, unallocated } = await paymentsOfJob(scope, jobId, payments!.name);
+        return [
+          ...new Set([...recorded, ...unallocated].flatMap((row) => (row.reference ? [row.reference] : []))),
+        ];
+      }),
+  });
   // Only a guarantee refund asks for what is left when it is tried; a fixed amount asked again after
   // a part went back would give that part back twice, so it stays held.
   if (guarantee && refund?.status !== 'succeeded')
