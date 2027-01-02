@@ -69,6 +69,18 @@ describe('the weekly clock', () => {
     ).toEqual([{ dedupe_key: 'growth.search_console:2026-12-07', run_at: '2026-12-06 18:00:00' }]);
   });
 
+  it('puts the indexing check on the clock a quarter of an hour after the Search Console read, as its own job, once', async () => {
+    const now = new Date('2026-12-02T09:00:00Z');
+    await scheduleMeasuringAgent(t.db, seeded.first, now);
+    await scheduleMeasuringAgent(t.db, seeded.first, now);
+    expect(
+      await t.admin(
+        `select dedupe_key, (run_at at time zone 'UTC')::text as run_at from queue.jobs where business_id = $1 and type = 'growth.page_indexing'`,
+        [seeded.first.businessId],
+      ),
+    ).toEqual([{ dedupe_key: 'growth.page_indexing:2026-12-07', run_at: '2026-12-06 18:15:00' }]);
+  });
+
   it('puts the following Monday on the queue and reports the run once, however often the job is delivered', async () => {
     const at = new Date('2026-12-07T06:00:05Z');
     const first = await weeklyMeasuringAgent(t.db, seeded.first, at, '2026-12-07');

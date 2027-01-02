@@ -18,6 +18,7 @@ import {
 import {
   fakeDataForSeo,
   fakeGoogle,
+  fakeWebsite,
   TEST_MAPS_CENTRE,
   TEST_PLACE_ID,
   testServiceAccount,
@@ -86,6 +87,15 @@ const run = (
     { businessId: business.businessId, payload: { runOn } } as never,
     NOW,
   );
+const indexing = (
+  parts: ReturnType<typeof workerComposition>,
+  business: SeededBusinesses['first'],
+  runOn: string,
+) =>
+  parts.handlers['growth.page_indexing']!(
+    { businessId: business.businessId, payload: { runOn } } as never,
+    NOW,
+  );
 const reads = (business: SeededBusinesses['first']) =>
   t.admin<{ run_on: string; state: string }>(
     `select run_on::text, state from search_console_reads where business_id = $1 and run_on >= '2026-12-01' order by run_on`,
@@ -101,12 +111,68 @@ describe('the Search Console read on the worker', () => {
     expect(await reads(seeded.second)).toEqual([]);
   });
 
+  it('inspects the public website’s sitemap pages, not the app’s address, beside the read, for the business asked and for no other', async () => {
+    const google = fakeGoogle({});
+    const website = fakeWebsite('https://site.example.invalid', { '/': {}, '/nottingham/fencing': {} });
+    const both: typeof fetch = (input, init) =>
+      String(input).startsWith('https://site.example.invalid')
+        ? website.fetchImpl(input, init)
+        : google.fetchImpl(input, init);
+    const parts = workerComposition(t.db, config(seeded.first.businessId, false), both, {
+      ...env,
+      WEBSITE_ADDRESS: 'site.example.invalid',
+    });
+    expect(await run(parts, seeded.first, '2026-12-21')).toEqual({ outcome: 'read', rows: 4 });
+    // The check is its own job: the read asks Google nothing about pages.
+    expect(google.requests.some((r) => r.url.includes('urlInspection'))).toBe(false);
+    expect(await indexing(parts, seeded.first, '2026-12-21')).toEqual({ outcome: 'kept' });
+    const pages = (business: SeededBusinesses['first']) =>
+      t.admin<{ host: string; path: string }>(
+        `select host, path from page_indexing_reads where business_id = $1 and run_on >= '2026-12-01' order by path, host`,
+        [business.businessId],
+      );
+    expect(await pages(seeded.first)).toEqual([
+      { host: 'site', path: '/' },
+      { host: 'www', path: '/' },
+      { host: 'site', path: '/nottingham/fencing' },
+      { host: 'www', path: '/nottingham/fencing' },
+    ]);
+    expect(website.requests.every((url) => url.startsWith('https://site.example.invalid/'))).toBe(true);
+    expect(await pages(seeded.second)).toEqual([]);
+  });
+
+  it('checks no pages when the website’s own address is not set or is not a bare host, and still reads the figures', async () => {
+    for (const [day, address] of [
+      ['2026-12-28', undefined],
+      ['2027-01-04', 'https://site.example.invalid/path'],
+    ] as const) {
+      const google = fakeGoogle({});
+      const parts = workerComposition(t.db, config(seeded.first.businessId, false), google.fetchImpl, {
+        ...env,
+        ...(address ? { WEBSITE_ADDRESS: address } : {}),
+      });
+      expect(await run(parts, seeded.first, day)).toEqual({ outcome: 'read', rows: 4 });
+      expect(await indexing(parts, seeded.first, day)).toEqual({ outcome: 'skipped' });
+      expect(google.requests.some((r) => r.url.includes('urlInspection'))).toBe(false);
+    }
+    expect(
+      await t.admin(`select 1 from page_indexing_reads where business_id = $1 and run_on >= '2026-12-28'`, [
+        seeded.first.businessId,
+      ]),
+    ).toEqual([]);
+  });
+
   it('reads nothing on staging, with the key set', async () => {
     const google = fakeGoogle({});
     const parts = workerComposition(t.db, config(seeded.second.businessId, true), google.fetchImpl, env);
     expect(await run(parts, seeded.second, '2026-12-14')).toEqual({ outcome: 'skipped' });
     expect(google.requests).toEqual([]);
     expect(await reads(seeded.second)).toEqual([]);
+    expect(
+      await t.admin(`select 1 from page_indexing_reads where business_id = $1 and run_on >= '2026-12-01'`, [
+        seeded.second.businessId,
+      ]),
+    ).toEqual([]);
   });
 
   it('reads nothing with no key', async () => {

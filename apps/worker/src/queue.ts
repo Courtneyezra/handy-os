@@ -42,7 +42,7 @@ import { LostQueueClaimError, type ClaimGuard } from './claim';
 import { recordRuleAction, ruleJobId } from '@handy-os/desk';
 import { ruleActed } from './rule-outcome';
 import { assertRoutingConfigured } from '@handy-os/orchestration';
-import { and, asc, eq, gt, inArray, isNull, lte, or, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, isNull, lte, notInArray, or, sql } from 'drizzle-orm';
 
 const { queueJobs } = queueSchema;
 
@@ -89,6 +89,11 @@ export interface WorkerOptions {
   leaseMs?: number;
   /** How many jobs one claim takes. */
   batchSize?: number;
+  /**
+   * Which job types this worker takes. A worker claims and runs its batch one job after another, so a
+   * slow type gets a worker of its own (`only`) and is left out of the others (`except`).
+   */
+  lane?: { only?: readonly QueueJobType[]; except?: readonly QueueJobType[] };
   /** How long to wait before the next try, given the attempt that just failed (from 1). */
   retryDelayMs?: (attempt: number) => number;
   /** Told when a job has failed for the last time. */
@@ -159,6 +164,9 @@ export function createWorker(options: WorkerOptions): Worker {
   if (!Number.isFinite(leaseMs) || leaseMs <= 0) throw new Error('leaseMs must be positive and finite');
   if (!Number.isInteger(batchSize) || batchSize < 1) throw new Error('batchSize must be a positive integer');
 
+  const onlyLane = options.lane?.only?.length ? options.lane.only : null;
+  const exceptLane = options.lane?.except?.length ? options.lane.except : null;
+
   // Attempts increase on every claim, including recovery from a worker that died. They are the
   // claim epoch, never an action key. An expired claim has no authority even before a successor.
   const mine = (row: Row, at: Date) =>
@@ -180,6 +188,8 @@ export function createWorker(options: WorkerOptions): Worker {
             eq(queueJobs.status, 'pending'),
             lte(queueJobs.runAt, now),
             or(isNull(queueJobs.lockedUntil), lte(queueJobs.lockedUntil, now)),
+            onlyLane ? inArray(queueJobs.type, [...onlyLane]) : undefined,
+            exceptLane ? notInArray(queueJobs.type, [...exceptLane]) : undefined,
           ),
         )
         .orderBy(asc(queueJobs.runAt), asc(queueJobs.createdAt))

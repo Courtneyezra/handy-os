@@ -146,6 +146,7 @@ function recording(on: Partial<QueueHandlers> = {}) {
     'growth.preview_clear': note,
     'growth.search_console': note,
     'growth.maps_rank': note,
+    'growth.page_indexing': note,
     'materials.import': note,
     'gas_card.renewal': note,
     'team.paper_returned': note,
@@ -345,6 +346,26 @@ describe('running due work', () => {
         'checkoutId' in r.payload ? r.payload.checkoutId : 'jobId' in r.payload ? r.payload.jobId : null,
       ),
     ).toEqual([first.id, second.id, followUp]);
+  });
+});
+
+describe('a worker with its own lane', () => {
+  it('takes only its lane’s jobs, and the worker for the rest never takes them, so a slow type cannot delay the others', async () => {
+    await drain();
+    const slow = await queue('invoice.present');
+    const other = await queue('checkout.expire');
+    const clock = () => after(MINUTE);
+    const mainRan = recording();
+    const main = worker({ handlers: mainRan.handlers, clock, lane: { except: ['invoice.present'] } });
+    expect(await main.runDue()).toEqual({ done: 1, retried: 0, dead: 0 });
+    expect(mainRan.ran.map((r) => r.type)).toEqual(['checkout.expire']);
+    expect((await stateOf(slow.dedupeKey)).status).toBe('pending');
+    const laneRan = recording();
+    const lane = worker({ handlers: laneRan.handlers, clock, lane: { only: ['invoice.present'] } });
+    expect(await lane.runDue()).toEqual({ done: 1, retried: 0, dead: 0 });
+    expect(laneRan.ran.map((r) => r.type)).toEqual(['invoice.present']);
+    expect((await stateOf(other.dedupeKey)).status).toBe('done');
+    expect((await stateOf(slow.dedupeKey)).status).toBe('done');
   });
 });
 

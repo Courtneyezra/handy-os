@@ -20,6 +20,7 @@ import { withBusiness } from '@handy-os/db';
 import {
   mapsRankFromEnv,
   runMapsRankRead,
+  runPageIndexing,
   runSearchConsoleRead,
   saveGrowthDraft,
   searchConsoleFromEnv,
@@ -28,6 +29,7 @@ import {
 import {
   fakeDataForSeo,
   fakeGoogle,
+  fakeWebsite,
   TEST_MAPS_CENTRE,
   TEST_PLACE_ID,
   testServiceAccount,
@@ -289,5 +291,36 @@ describe('the founder’s growth drafts', () => {
     expect((await view('otherOwner', seeded.second)).mapsRankCapped).toBeNull();
     expect((await view('owner')).mapsRankCapped).toEqual({ at: expect.any(String) });
     expect((await view('owner')).mapsRankCapped).toBeNull();
+  });
+
+  it('tells the founder once how many listed pages Google has and which left or gained a reason, and tells another business nothing', async () => {
+    const origin = 'https://handy.example.invalid';
+    const google = fakeGoogle({
+      inspections: {
+        [`${origin}/nottingham/fencing`]: { verdict: 'NEUTRAL', coverageState: 'URL is unknown to Google' },
+      },
+    });
+    const client = searchConsoleFromEnv(
+      {
+        SEARCH_CONSOLE_SERVICE_ACCOUNT: testServiceAccount(),
+        SEARCH_CONSOLE_SITE: 'sc-domain:handy.example.invalid',
+      },
+      google.fetchImpl,
+    )!;
+    const week = { client, now: new Date('2027-01-03T18:00:00Z'), runOn: '2027-01-04' };
+    await runSearchConsoleRead(t.db, seeded.first, week);
+    await runPageIndexing(t.db, seeded.first, {
+      ...week,
+      pages: { origin, fetchImpl: fakeWebsite(origin, { '/': {}, '/nottingham/fencing': {} }).fetchImpl },
+    });
+    const view = async (as: string, business = seeded.first) =>
+      (await (await ask('growthDrafts', as, {}, undefined, business)).json()) as GrowthDraftsView;
+    expect((await view('otherOwner', seeded.second)).pageIndexing).toBeNull();
+    expect((await view('owner')).pageIndexing).toEqual({
+      listed: 2,
+      inGoogle: 1,
+      pages: [{ path: '/nottingham/fencing', change: 'new_reason', reason: 'unknown_to_google' }],
+    });
+    expect((await view('owner')).pageIndexing).toBeNull();
   });
 });

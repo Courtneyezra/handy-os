@@ -93,7 +93,7 @@ import { configureDbos, handOverDbos, launchDbos, shutdownDbos } from './dbos/ru
 import { startHealthServer } from './health';
 import { untilMigrated } from './migrated';
 import { deadQueueHandlers, queueHandlers, type HandlerDependencies } from './handlers';
-import { createWorker } from './queue';
+import { createWorker, type DeadJob } from './queue';
 import { JOB_OWNER_SWEEP_INTERVAL_MS, sweepOwnersThenCommitments } from './job-owners';
 import { LOST_RETRY_SWEEP_INTERVAL_MS, sweepLostRetries } from './lost-retries';
 import { AFTERCARE_INTERVAL_MS, runAftercare } from './aftercare';
@@ -121,6 +121,20 @@ const REPACK_INTERVAL_MS = 60 * 60_000;
 const REPACK_HOUR_LONDON = 3;
 const LANDLORD_PLAN_INTERVAL_MS = 5 * 60_000;
 const STRICT_HANDOFFS_INTERVAL_MS = 15 * 60_000;
+
+const INDEXING_JOB = 'growth.page_indexing' as const;
+/** Aborted first thing on shutdown, so a running indexing check never holds the stop. */
+const shutdown = new AbortController();
+
+/**
+ * The public website the indexing check reads: `WEBSITE_ADDRESS` is a bare host, and the worker must be given
+ * it (the app's own `SITE_ADDRESS` is not the website). Without it the check is off.
+ */
+function websiteOrigin(host: string | undefined, fetchImpl: typeof fetch | undefined) {
+  const bare = host?.trim();
+  if (!bare || /[/\s:]/.test(bare)) return null;
+  return { origin: `https://${bare}`, ...(fetchImpl ? { fetchImpl } : {}) };
+}
 
 /** The worker's providers, the call bridge Ben is rung through, and the queue's handlers, all on the same providers. */
 export function workerComposition(
@@ -272,6 +286,8 @@ export function workerComposition(
       screwfix,
       searchConsole,
       mapsRank,
+      shutdown: shutdown.signal,
+      website: websiteOrigin(env.WEBSITE_ADDRESS, fetchImpl),
     }),
     /** Whether the weekly Screwfix import is on: `APIFY_TOKEN` is set. */
     materialsImport: screwfix !== null,
@@ -330,12 +346,12 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
     due: leadNudgeDue(handle.db, context, () => deskFor(handle.db, context, deskDeps)),
   });
   await launchDbos();
-  const worker = createWorker({
+  const workerOptions = {
     db: handle.db,
     handlers,
     deadHandlers: deadQueueHandlers({ db: handle.db }),
-    onError: (error) => reportFailure({ about: 'queue' }, error),
-    onDead: (job) =>
+    onError: (error: unknown) => reportFailure({ about: 'queue' }, error),
+    onDead: (job: DeadJob) =>
       reportFailure(
         {
           about: 'job dead',
@@ -346,8 +362,13 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
         },
         job.error,
       ),
-  });
+  };
+  // The indexing check asks Google about every page and can take minutes; its own worker keeps it from
+  // ever standing in front of the other jobs.
+  const worker = createWorker({ ...workerOptions, lane: { except: [INDEXING_JOB] } });
+  const indexingWorker = createWorker({ ...workerOptions, lane: { only: [INDEXING_JOB] } });
   worker.start();
+  indexingWorker.start();
   started = true;
   await scheduleWeeklyPayoutRun(handle.db, { businessId: config.businessId }, new Date());
   await scheduleMeasuringAgent(handle.db, { businessId: config.businessId }, new Date());
@@ -643,6 +664,7 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
     CREDIT_WATCH_INTERVAL_MS,
   );
   const stop = () => {
+    shutdown.abort();
     const deskStopped = desk.stop();
     const lostRetriesStopped = lostRetries.stop();
     const jobOwnersStopped = jobOwners.stop();
@@ -670,6 +692,7 @@ export async function startWorker(env: NodeJS.ProcessEnv = process.env): Promise
     server.close(() => {
       void Promise.all([
         worker.stop(),
+        indexingWorker.stop(),
         deskStopped,
         retentionStopped,
         tenantWelcomesStopped,

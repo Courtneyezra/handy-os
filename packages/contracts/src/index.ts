@@ -68,6 +68,7 @@ export * from './team';
 export * from './team-paper';
 export * from './search-console';
 export * from './maps-rank';
+export * from './page-indexing';
 export * from './website-pages';
 export * from './page-path';
 export * from './page-records';
