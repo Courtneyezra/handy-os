@@ -2182,6 +2182,7 @@ describe('a paid instant job keeps its day', () => {
     const chargedPence = checkout!.lines.reduce((sum, line) => sum + line.grossPence, 0);
     expect(chargedPence).toBe(page.quote!.totalPence);
     // £199.00 for the quote, with the deposit as for any single visit at that price.
+    expect(chargedPence).toBe(19_900);
     expect(checkout!.due).toBe(6_700);
 
     // Held for both while she pays: the lead's booking and the partner's part.
@@ -2203,6 +2204,14 @@ describe('a paid instant job keeps its day', () => {
       expect.objectContaining({ who: parts[0]!.lead, status: 'confirmed', day: offered!.day }),
     ]);
     expect(await stageOf(job.jobId)).toBe('scheduled');
+    // Paid, the partner's part stands beside the lead's confirmed booking, on the same day.
+    const kept = await t.admin<{ status: string; day: string }>(
+      `select b.status, to_char(j.day, 'YYYY-MM-DD') as day
+         from job_parts j join bookings b on b.business_id = j.business_id and b.id = j.booking_id
+        where j.business_id = $1 and j.job_id = $2`,
+      [business.businessId, job.jobId],
+    );
+    expect(kept).toEqual([{ status: 'confirmed', day: offered!.day }]);
   }, 300_000);
 
   it('puts a paid tree job up for the vetted tree team and on Ben’s queue, not to the diary holder', async () => {
