@@ -26,6 +26,7 @@ const waiting: GrowthDraftsView = {
   tregStops: [],
   mapsRank: null,
   pageIndexing: null,
+  reviewsIncomplete: null,
   jobs: [{ jobId: job(1).jobId, title: 'Hang a door' }],
   waiting: [
     {
@@ -266,6 +267,20 @@ describe('Waiting for your yes', () => {
     told(stop);
     const panel = await screen.findByRole('region', { name: 'Waiting for your yes' });
     expect(await within(panel).findByRole('alert')).toHaveTextContent(words);
+  });
+
+  it('tells the founder when the Google reviews read stopped at its page limit', async () => {
+    renderApp({
+      answers: {
+        ...answer('me', meAs('owner', 'Test Owner')),
+        ...answer('founderView', emptyFounderView()),
+        ...answer('growthDrafts', { ...waiting, waiting: [], reviewsIncomplete: '2027-10-01' }),
+      },
+    });
+    const panel = await screen.findByRole('region', { name: 'Waiting for your yes' });
+    expect(await within(panel).findByRole('alert')).toHaveTextContent(
+      /Google reviews read of 1 October 2027 stopped at its page limit/,
+    );
   });
 
   it('says how many listed pages Google has and names each page that left or gained a reason, as the site’s fault or Google’s', async () => {

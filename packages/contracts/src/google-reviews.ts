@@ -175,7 +175,11 @@ export function composeReviewReply(review: {
 
 /** Words that promise something, which a reply never does. */
 export const REVIEW_REPLY_PROMISE =
-  /\b(?:promise[sd]?|guarantee[sd]?|definitely|certainly|always|never|refund(?:ed|s)?|free|discount(?:s|ed)?|compensat\w*|vouchers?|credit(?:ed)?|we['’]ll|we\s+will|i['’]ll|i\s+will|won['’]t|every\s+time)\b/i;
+  /\b(?:promise[sd]?|guarantee[sd]?|definitely|certainly|always|never|refund(?:ed|s)?|free|discount(?:s|ed)?|compensat\w*|vouchers?|credit(?:ed)?|we['’]ll|we\s+will|i['’]ll|i\s+will|won['’]t|every\s+time|shall|ensure|make\s+sure|rest\s+assured|next\s+time|soon|straight\s+away|right\s+away|immediately|going\s+to|(?:come|coming)\s+back|return(?:ing)?\s+to|will)\b/i;
+
+/** A day, date or time of day: a detail of the job that only the review can give. */
+export const REVIEW_REPLY_TIMING =
+  /\b(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|january|february|march|april|june|july|august|september|october|november|december|today|yesterday|tomorrow|tonight|last\s+(?:week|month|year)|this\s+(?:morning|afternoon|evening|week)|o['’]clock|a\.?m\.?|p\.?m\.?)\b/i;
 
 /** At most this many characters; Google allows far more, and a short reply is the point. */
 export const REVIEW_REPLY_MAX_CHARS = 400;

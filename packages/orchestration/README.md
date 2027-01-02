@@ -663,9 +663,13 @@ Google shows answered is closed. A 4 or 5 star review gets a reply put together 
 reviewer's first name as written, no price, promise, AI word or job), saved as a `review_reply` growth draft on the founder's page (up to
 20 waiting, outside the weekly three) whose content checks run on every save and edit; a 1 to 3 star review raises a `held` card
 (`google_review_reply`) for the complaints seat, naming the kept review and carrying its draft in `google_reviews.reply`, and no growth
-draft. A refused treg connection is kept by the caller and told once; a failure treg answered throws for the queue's retry; an answer
-that is not a review list keeps everything. The name, words and reply are deleted 90 days after the reply is declined or posted
-(`compliance.retention.google_review_days`, in the retention sweep). Approving a reply only marks it `approved`: nothing is posted to
+draft. The read follows every page up to a limit (`MAX_REVIEW_PAGES`), checking the switch before each; stopping at the limit records
+the day in `growth.reviews_incomplete`, which the founder's page says until a read reaches the last page. A refused treg connection is kept by the
+caller and told once, and a refusal on a later page of a read whose first page answered is the same ongoing refusal, not a new one; a failure
+treg answered throws for the queue's retry; an answer that is not a review list keeps everything. An edited reply is held to the same checks:
+a promise (including a pledge, a return visit or a promised time) and a day or time of day the review did not give are refused. The name, words and reply are deleted 90 days after the reply is declined or posted, counted from when
+the seat or the founder declined it (`compliance.retention.google_review_days`, in the retention sweep, which also finds a complaint the seat
+declined without waiting for a later Google read). Approving a reply only marks it `approved`: nothing is posted to
 Google in this part. Proved in `src/google-reviews.test.ts`, `packages/contracts/src/google-reviews.test.ts`,
 `apps/worker/src/google-reviews-run.test.ts` and `packages/compliance/src/retention.test.ts`.
 

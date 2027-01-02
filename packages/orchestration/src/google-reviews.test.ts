@@ -33,6 +33,7 @@ import {
   tregStopsToShow,
   TregProviderError,
   type GoogleReviewsConfig,
+  readReviewsIncomplete,
 } from './index';
 
 let t: TestDatabase;
@@ -115,7 +116,15 @@ describe('the daily Google reviews read', () => {
     await switchOn(business);
     const calls: string[] = [];
     const report = await read(business, treg(listing(LIST), calls), '2027-02-02');
-    expect(report).toEqual({ status: 'read', kept: 3, drafted: 2, toSeat: 1, waiting: 0, answered: 0 });
+    expect(report).toEqual({
+      status: 'read',
+      kept: 3,
+      drafted: 2,
+      toSeat: 1,
+      waiting: 0,
+      answered: 0,
+      incomplete: false,
+    });
     expect(calls).toEqual([
       'POST https://treg.to/call/google-business-profile.reviews {"location":"accounts/1/locations/2"}',
     ]);
@@ -219,6 +228,8 @@ describe('the daily Google reviews read', () => {
       'Hi Priya, thank you, and the repair was only £45.',
       'Hi Priya, thank you, our AI is glad.',
       'Hi Priya, thank you, and we promise to come back.',
+      'Hi Priya, thank you, we will make sure it never happens again.',
+      'Hi Priya, thank you, we will be back on Tuesday.',
     ])
       await expect(edit(reply)).rejects.toBeInstanceOf(GrowthDraftRefusedError);
     expect((await kept(business)).find((r) => r.review_key === 'rv-five')).toMatchObject({
@@ -417,6 +428,7 @@ describe('a review somebody already answered, or a complaint the seat closed', (
     expect(await read(business, treg(listing([])), '2027-06-05')).toEqual({ status: 'off' });
     expect((await kept(business)).find((r) => r.review_key === 'rv-seat')).toMatchObject({
       state: 'declined',
+      closed_at: new Date('2027-06-04T09:00:00Z'),
     });
   });
 });
@@ -519,5 +531,78 @@ describe('a long list, and a refusal that goes on', () => {
     await read(business, treg(listing([])), '2027-09-03');
     await read(business, refusing(), '2027-09-04');
     expect(await stops(business)).toHaveLength(1);
+  });
+  const pagedCaller = (
+    respond: (token: string, call: number) => Response | Promise<Response>,
+    asked: string[] = [],
+  ) =>
+    tregFromEnv(
+      { TREG_KEY: 'test-treg-key' },
+      async (_input, init) => {
+        const token = (JSON.parse(String(init?.body)) as { pageToken?: string }).pageToken ?? '';
+        asked.push(token);
+        return respond(token, asked.length);
+      },
+      () => clock,
+    )!;
+  const page = (reviews: unknown[], next?: string) =>
+    Response.json(
+      { reviews, ...(next ? { nextPageToken: next } : {}) },
+      { headers: { 'x-treg-call-id': `c-${Math.random()}`, 'x-treg-cost-micro': '0' } },
+    );
+  const incomplete = (business: Business) =>
+    withBusiness(t.db, business, (scope) => readReviewsIncomplete(scope));
+
+  it('records an incomplete read and tells the founder when the list runs past the page limit, until a read reaches the end', async () => {
+    const business = seeded.first;
+    const endless = pagedCaller((token) =>
+      page([review(`rv-long-${token || 0}`, 'FIVE', 'Gus Example', 'Lovely.')], `t-${token}x`),
+    );
+    const report = await read(business, endless, '2027-10-01');
+    expect(report).toMatchObject({ status: 'read', incomplete: true });
+    expect(await incomplete(business)).toBe('2027-10-01');
+    expect(await read(business, treg(listing([])), '2027-10-02')).toMatchObject({ incomplete: false });
+    expect(await incomplete(business)).toBeNull();
+  });
+
+  it('asks for no further page once the founder has switched the replies off', async () => {
+    const business = seeded.second;
+    await switchOn(business);
+    const asked: string[] = [];
+    const caller = pagedCaller(async (token) => {
+      await switchOn(business, false);
+      return page([review(`rv-off-${token || 0}`, 'FIVE', 'Hal Example', 'Lovely.')], 'more');
+    }, asked);
+    expect(await read(business, caller, '2027-10-03')).toEqual({ status: 'off' });
+    expect(asked).toEqual(['']);
+    await switchOn(business);
+  });
+
+  it('tells a refusal that hits a later page once, not again each day, though the first page answered', async () => {
+    const business = seeded.second;
+    const refusedOnPageTwo = () =>
+      pagedCaller((token) =>
+        token
+          ? Response.json(
+              { detail: { error: 'not_authenticated', reason: 'needs_connection' } },
+              { status: 401, headers: { 'x-treg-error': '1' } },
+            )
+          : page([review('rv-later', 'FIVE', 'Ivy Example', 'Lovely.')], 'page-2'),
+      );
+    await switchOn(business);
+    await read(business, refusedOnPageTwo(), '2027-11-01');
+    const told = await stops(business);
+    expect(told).toHaveLength(1);
+    await withBusiness(t.db, business, (scope) =>
+      markTregStopsShown(
+        scope,
+        told.flatMap((s) => s.ids),
+        founder(business),
+        clock,
+      ),
+    );
+    await read(business, refusedOnPageTwo(), '2027-11-02');
+    await read(business, refusedOnPageTwo(), '2027-11-03');
+    expect(await stops(business)).toEqual([]);
   });
 });

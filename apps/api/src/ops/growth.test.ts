@@ -28,6 +28,7 @@ import {
   setMapsRankCapUsd,
   setTregCapUsd,
   tregFromEnv,
+  writeReviewsIncomplete,
 } from '@handy-os/orchestration';
 import {
   fakeDataForSeo,
@@ -381,5 +382,12 @@ describe('the founder’s growth drafts', () => {
     expect(await marked.json()).toEqual({ shown: 1 });
     expect((await view('owner')).tregStops).toEqual([]);
     expect(await (await ask('growthTregStopsShown', 'owner', {}, { ids })).json()).toEqual({ shown: 0 });
+  });
+  it('tells the founder the day of a Google reviews read that stopped at its page limit', async () => {
+    const view = async (as: string, business = seeded.first) =>
+      (await (await ask('growthDrafts', as, {}, undefined, business)).json()) as GrowthDraftsView;
+    expect((await view('owner')).reviewsIncomplete).toBeNull();
+    await withBusiness(t.db, seeded.first, (scope) => writeReviewsIncomplete(scope, '2027-02-01', NOW));
+    expect((await view('owner')).reviewsIncomplete).toBe('2027-02-01');
   });
 });

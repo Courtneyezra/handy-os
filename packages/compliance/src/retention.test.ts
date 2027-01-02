@@ -550,6 +550,87 @@ describe('a retention pass over kept Google reviews', () => {
     expect(JSON.stringify(events)).not.toMatch(/Priya|shelves/);
   });
 
+  describe('a complaint the seat declined, with no later Google read', () => {
+    const lowId = randomUUID();
+    const cardId = randomUUID();
+    const declined = new Date('2027-04-01T09:00:00Z');
+    beforeAll(async () => {
+      await withBusiness(t.db, seeded.first, async (scope) => {
+        const actor = systemActor('test');
+        await scope.tx.insert(schema.googleReviews).values({
+          id: lowId,
+          businessId: scope.businessId,
+          reviewKey: 'retention-review-2',
+          stars: 2,
+          reviewedOn: '2027-03-30',
+          reviewerName: 'Nia Example',
+          words: 'Late, and nobody rang.',
+          state: 'with_seat',
+          reply: 'Hi Nia, thank you for telling us.',
+          createdAt: declined,
+        });
+        await scope.tx.insert(schema.exceptions).values({
+          id: cardId,
+          businessId: scope.businessId,
+          googleReviewId: lowId,
+          kind: 'held',
+          reason: 'google_review_reply',
+          urgency: 50,
+          context: { googleReviewId: lowId },
+          publicKey: `google_review:${lowId}`,
+          raisedAt: declined,
+          raisedBy: 'system:test',
+          resolvedAt: declined,
+          resolvedBy: 'system:test',
+          resolution: 'declined',
+        });
+        await appendEvent(scope, {
+          type: 'google_review.kept',
+          actor,
+          subjectId: lowId,
+          payload: { state: 'with_seat', stars: 2 },
+          idempotencyKey: `test:review:${lowId}`,
+        });
+        await appendEvent(scope, {
+          type: 'exception.raised',
+          actor,
+          subjectId: cardId,
+          payload: {
+            googleReviewId: lowId,
+            kind: 'held',
+            reason: 'google_review_reply',
+            urgency: 50,
+            assignee: 'desk',
+          },
+          idempotencyKey: `test:card:${cardId}`,
+        });
+      });
+    }, 60_000);
+    const row = async () =>
+      (
+        await t.admin<{ reviewer_name: string | null; reply: string | null; state: string }>(
+          'select reviewer_name, reply, state from google_reviews where id = $1',
+          [lowId],
+        )
+      )[0]!;
+    const sweepFromDecline = (days: number) =>
+      sweepRetention(t.db, seeded.first, {
+        files: new Files(),
+        now: new Date(declined.getTime() + days * DAY),
+        policy: on,
+      });
+
+    it('keeps the name and words until 90 days after the seat declined it', async () => {
+      await sweepFromDecline(89);
+      expect(await row()).toMatchObject({ reviewer_name: 'Nia Example', state: 'with_seat' });
+    });
+
+    it('deletes them 90 days after the decline and closes the review from that day', async () => {
+      await sweepFromDecline(91);
+      expect(await row()).toEqual({ reviewer_name: null, reply: null, state: 'declined' });
+    });
+  });
+
   it('deletes a closed review’s words on their own 90 days while the wider policy is switched off, and nothing else', async () => {
     const off = { enabled: false, days: { ...DEFAULT_RETENTION_DAYS } } satisfies RetentionPolicy;
     const seededAt = (key: string) =>

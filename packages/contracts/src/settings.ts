@@ -79,6 +79,8 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
   'growth.treg_cap_usd': value('orchestration'),
   /** Whether the daily read of Google reviews drafts a reply to each new one for a person to approve. Off until the founder switches it on (HAO-2130). */
   'growth.review_replies': flag('orchestration'),
+  /** The day a daily Google reviews read stopped at its page limit with reviews unread, else false: the founder is told until a read reaches the end. */
+  'growth.reviews_incomplete': value('orchestration'),
   'quoting.website_tests': value('quoting'),
   'quoting.customer_price': value('quoting'),
   'quoting.reviews': value('quoting'),

@@ -52,7 +52,8 @@ export async function reviewViewsOf(
 
 /**
  * Moves a kept review to a new state, once: a review already in that state, or closed, is left alone. A
- * closed state starts the retention period.
+ * closed state starts the retention period, from `closedAt` (when the person or Google settled it, which is
+ * earlier than `now` when a later job finds it).
  */
 export async function moveReview(
   scope: BusinessScope,
@@ -60,6 +61,7 @@ export async function moveReview(
   state: GoogleReviewState,
   by: Actor,
   now: Date,
+  closedAt: Date = now,
 ): Promise<boolean> {
   const [row] = await scope.tx
     .select({ state: googleReviews.state })
@@ -70,7 +72,7 @@ export async function moveReview(
   const closes = GOOGLE_REVIEW_CLOSED_STATES.includes(state);
   await scope.tx
     .update(googleReviews)
-    .set({ state, ...(closes ? { closedAt: now } : {}) })
+    .set({ state, ...(closes ? { closedAt } : {}) })
     .where(and(eq(googleReviews.businessId, scope.businessId), eq(googleReviews.id, reviewId)));
   await appendEvent(scope, {
     type: 'google_review.moved',

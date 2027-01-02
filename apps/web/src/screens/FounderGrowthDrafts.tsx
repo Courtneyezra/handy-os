@@ -558,6 +558,15 @@ const cellWords = (rank: number | null) => (rank === null ? 'not in the list' : 
  * What a stop of treg's reads meant for the founder, said of the day it happened: the panel lists a stop until
  * it is shown, so one can be weeks old and is never worded as happening now. A run cut short says some reads had gone.
  */
+function reviewsIncompleteOn(day: string): string {
+  return new Date(`${day}T00:00:00Z`).toLocaleDateString('en-GB', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
+}
+
 function tregStopWords(stop: TregStop): string {
   const on = new Date(stop.at).toLocaleDateString('en-GB', {
     day: 'numeric',
@@ -761,6 +770,12 @@ export function GrowthDrafts({ waiting }: { waiting: number }) {
           {tregStopWords(stop)}
         </p>
       ))}
+      {view?.reviewsIncomplete ? (
+        <p role="alert">
+          The Google reviews read of {reviewsIncompleteOn(view.reviewsIncomplete)} stopped at its page limit,
+          so some newer reviews may not be here yet. It clears when a read reaches the last page.
+        </p>
+      ) : null}
       {view?.mapsRank ? <MapsRank read={view.mapsRank} /> : null}
       {indexing ? <IndexingNews news={indexing} /> : null}
       {drafts.isPending ? (

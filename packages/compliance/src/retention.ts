@@ -34,7 +34,7 @@ import {
   type DocumentKind,
 } from '@handy-os/contracts';
 import { schema, withBusiness, type BusinessContext, type BusinessScope, type Database } from '@handy-os/db';
-import { and, asc, eq, inArray, isNull, lt, ne, notInArray, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, lt, ne, notInArray, or, sql } from 'drizzle-orm';
 import { KEPT_DOCUMENT_KINDS, type FileEraser } from './erasure';
 import {
   markDocumentErased,
@@ -51,7 +51,8 @@ import {
   type RetentionPolicy,
 } from './retention-policy';
 
-const { caseFiles, documents, emailLog, googleReviews, growthDrafts, inboundReceipts, turns } = schema;
+const { caseFiles, documents, emailLog, exceptions, googleReviews, growthDrafts, inboundReceipts, turns } =
+  schema;
 
 export const RETENTION_ACTOR: Actor = systemActor('retention');
 
@@ -352,22 +353,45 @@ async function redactGoogleReviews(
   limit: number,
 ): Promise<number> {
   const due = await scope.tx
-    .select({ id: googleReviews.id, growthDraftId: googleReviews.growthDraftId })
+    .select({
+      id: googleReviews.id,
+      growthDraftId: googleReviews.growthDraftId,
+      state: googleReviews.state,
+      declinedAt: exceptions.resolvedAt,
+    })
     .from(googleReviews)
+    .leftJoin(
+      exceptions,
+      and(
+        eq(exceptions.businessId, googleReviews.businessId),
+        eq(exceptions.googleReviewId, googleReviews.id),
+        ne(exceptions.resolution, 'approved'),
+      ),
+    )
     .where(
       and(
         eq(googleReviews.businessId, scope.businessId),
         isNull(googleReviews.redactedAt),
-        lt(googleReviews.closedAt, cutoff),
+        // A seat's decline starts the ninety days itself: no later Google read has to find the card closed.
+        or(
+          lt(googleReviews.closedAt, cutoff),
+          and(eq(googleReviews.state, 'with_seat'), lt(exceptions.resolvedAt, cutoff)),
+        ),
       ),
     )
     .orderBy(asc(googleReviews.closedAt))
     .limit(limit)
-    .for('update', { skipLocked: true });
+    .for('update', { skipLocked: true, of: googleReviews });
   for (const review of due) {
     await scope.tx
       .update(googleReviews)
-      .set({ reviewerName: null, words: null, reply: null, redactedAt: now })
+      .set({
+        reviewerName: null,
+        words: null,
+        reply: null,
+        redactedAt: now,
+        ...(review.state === 'with_seat' ? { state: 'declined', closedAt: review.declinedAt } : {}),
+      })
       .where(and(eq(googleReviews.businessId, scope.businessId), eq(googleReviews.id, review.id)));
     // The reply greets the reviewer by name, on the draft and on the copy the founder's edit kept.
     if (review.growthDraftId)

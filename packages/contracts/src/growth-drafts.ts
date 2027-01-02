@@ -16,7 +16,12 @@
 import { z } from 'zod';
 import type { ApiRoute } from './api';
 import { GrowthMapsRank } from './maps-rank';
-import { REVIEW_REPLY_MAX_CHARS, REVIEW_REPLY_PROMISE, sentencesIn } from './google-reviews';
+import {
+  REVIEW_REPLY_MAX_CHARS,
+  REVIEW_REPLY_PROMISE,
+  REVIEW_REPLY_TIMING,
+  sentencesIn,
+} from './google-reviews';
 import { OfferGift, offerPounds } from './offers';
 import { TregStop, TregStopsShown } from './treg';
 import { pageBodyLinks, pageTargetProblem } from './page-path';
@@ -750,6 +755,12 @@ function reviewReplyProblems(reply: string, reviewWords: string): GrowthProblem[
       check: 'promise',
       message: 'reply promises something, which a reply to a review never does',
     });
+  const timing = reply.match(REVIEW_REPLY_TIMING)?.[0];
+  if (timing && !reviewWords.toLowerCase().includes(timing.toLowerCase()))
+    problems.push({
+      check: 'job_detail',
+      message: `reply names a time (${timing}), which the review did not`,
+    });
   const sentences = sentencesIn(reply);
   if (sentences < 1 || sentences > 3)
     problems.push({ check: 'shape', message: `reply is ${sentences} sentences; it is one to three` });
@@ -878,6 +889,8 @@ export const GrowthDraftsView = z.object({
   mapsRankCapped: z.strictObject({ at: z.iso.datetime() }).nullable().default(null),
   /** Each distinct way treg stopped a weekly read (the monthly cap, or a refusal only a person can mend), told once, and only while no call has been answered since. */
   tregStops: z.array(TregStop).default([]),
+  /** The day of a daily read that stopped at its page limit with reviews unread; null once a read has reached the end. */
+  reviewsIncomplete: z.iso.date().nullable().default(null),
   /** The latest Maps rank check and the one before it; null until one has been read. */
   mapsRank: GrowthMapsRank.nullable().default(null),
   /** Set once, when the weekly indexing check found something changed: how many listed pages Google has and the pages that left or gained a reason. */

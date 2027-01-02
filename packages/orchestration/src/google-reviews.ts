@@ -35,7 +35,7 @@ import {
   type Database,
 } from '@handy-os/db';
 import { raiseException, resolveException } from '@handy-os/desk';
-import { and, desc, eq, gt, isNotNull, isNull } from 'drizzle-orm';
+import { and, desc, eq, isNotNull } from 'drizzle-orm';
 import { GrowthDraftRefusedError, lockGrowth, retireReplyDraft, saveGrowthDraft } from './growth-drafts';
 import { GOOGLE_REVIEWS_ACTOR, moveReview } from './google-review-store';
 import { GROWTH_AGENT } from './growth-skill';
@@ -66,6 +66,28 @@ export async function setGrowthReviewReplies(scope: BusinessScope, on: boolean, 
   });
 }
 
+export const GROWTH_REVIEWS_INCOMPLETE_SETTING = 'growth.reviews_incomplete';
+
+/** The day of a read that stopped at its page limit with reviews unread, or null once a read has reached the end. */
+export async function readReviewsIncomplete(scope: BusinessScope): Promise<string | null> {
+  const [row] = await scope.tx
+    .select({ value: settings.value })
+    .from(settings)
+    .where(
+      and(eq(settings.businessId, scope.businessId), eq(settings.key, GROWTH_REVIEWS_INCOMPLETE_SETTING)),
+    );
+  return typeof row?.value === 'string' ? row.value : null;
+}
+
+export const writeReviewsIncomplete = (scope: BusinessScope, runOn: string | null, now: Date) =>
+  writeSetting(scope, {
+    key: GROWTH_REVIEWS_INCOMPLETE_SETTING,
+    value: runOn ?? false,
+    by: GOOGLE_REVIEWS_ACTOR,
+    at: now,
+    reason: runOn ? 'A daily read stopped at its page limit' : 'A daily read reached the last page',
+  });
+
 export interface GoogleReviewsConfig {
   caller: TregCaller;
   /** The Business Profile location treg reads, as its connection names it. */
@@ -76,7 +98,16 @@ export type GoogleReviewsReport =
   | { status: 'off' }
   | { status: 'stopped'; reason: 'cap' | 'refused' | 'uncertain' }
   | { status: 'unreadable' }
-  | { status: 'read'; kept: number; drafted: number; toSeat: number; waiting: number; answered: number };
+  | {
+      status: 'read';
+      kept: number;
+      drafted: number;
+      toSeat: number;
+      waiting: number;
+      answered: number;
+      /** The read stopped at its page limit with reviews unread. */
+      incomplete: boolean;
+    };
 
 type Routed = 'drafted' | 'to_seat' | 'waiting' | 'seen' | 'off';
 
@@ -195,23 +226,26 @@ async function keepAndRoute(
  */
 async function quietOngoingRefusal(scope: BusinessScope, now: Date): Promise<void> {
   const mine = and(eq(tregCalls.businessId, scope.businessId), eq(tregCalls.job, 'growth.reviews'));
-  const [worked] = await scope.tx
-    .select({ at: tregCalls.createdAt })
+  const calls = await scope.tx
+    .select({
+      id: tregCalls.id,
+      runOn: tregCalls.runOn,
+      outcome: tregCalls.outcome,
+      refusal: tregCalls.refusal,
+      shownAt: tregCalls.shownAt,
+    })
     .from(tregCalls)
-    .where(and(mine, eq(tregCalls.outcome, 'ok')))
-    .orderBy(desc(tregCalls.createdAt))
-    .limit(1);
-  const since = worked ? [gt(tregCalls.createdAt, worked.at)] : [];
-  const fresh = await scope.tx
-    .select({ id: tregCalls.id, refusal: tregCalls.refusal })
-    .from(tregCalls)
-    .where(and(mine, eq(tregCalls.outcome, 'refused'), isNull(tregCalls.shownAt), ...since));
-  const told = await scope.tx
-    .select({ refusal: tregCalls.refusal })
-    .from(tregCalls)
-    .where(and(mine, eq(tregCalls.outcome, 'refused'), isNotNull(tregCalls.shownAt), ...since));
-  const already = new Set(told.map((row) => row.refusal));
-  const quiet = fresh.filter((row) => already.has(row.refusal)).map((row) => row.id);
+    .where(mine)
+    .orderBy(desc(tregCalls.runOn), desc(tregCalls.createdAt));
+  // A day's read worked only if it ended with no stop: an answered first page and a refused second page is
+  // the same ongoing refusal, not a fresh one.
+  const stoppedDays = new Set(
+    calls.filter((row) => ['refused', 'capped', 'held'].includes(row.outcome)).map((row) => row.runOn),
+  );
+  const lastWorked = calls.find((row) => row.outcome === 'ok' && !stoppedDays.has(row.runOn))?.runOn ?? '';
+  const sinceWorked = calls.filter((row) => row.runOn > lastWorked && row.outcome === 'refused');
+  const already = new Set(sinceWorked.filter((row) => row.shownAt).map((row) => row.refusal));
+  const quiet = sinceWorked.filter((row) => !row.shownAt && already.has(row.refusal)).map((row) => row.id);
   if (quiet.length) await markTregStopsShown(scope, quiet, GOOGLE_REVIEWS_ACTOR, now);
 }
 
@@ -229,7 +263,11 @@ async function settleReviews(
 ): Promise<number> {
   const closedCards = await withBusiness(db, business, (scope) =>
     scope.tx
-      .select({ id: googleReviews.id, resolution: exceptions.resolution })
+      .select({
+        id: googleReviews.id,
+        resolution: exceptions.resolution,
+        resolvedAt: exceptions.resolvedAt,
+      })
       .from(googleReviews)
       .innerJoin(
         exceptions,
@@ -255,6 +293,7 @@ async function settleReviews(
         card.resolution === 'approved' ? 'approved' : 'declined',
         GOOGLE_REVIEWS_ACTOR,
         now,
+        card.resolvedAt ?? now,
       );
     });
   let answered = 0;
@@ -304,6 +343,8 @@ export async function runGoogleReviewsRead(
   let pageToken: string | null = null;
   let pages = 0;
   do {
+    // The founder can switch it off between pages; a page is never fetched after that.
+    if (pages > 0 && !(await withBusiness(db, business, growthReviewRepliesOn))) return { status: 'off' };
     const result = await config.caller.call(db, business, {
       job: 'growth.reviews',
       runOn,
@@ -326,6 +367,12 @@ export async function runGoogleReviewsRead(
     pageToken = page.nextPageToken;
     pages += 1;
   } while (pageToken && pages < MAX_REVIEW_PAGES);
+  // Stopping at the page limit is an incomplete read, told to the founder until a read reaches the end.
+  const incomplete = pageToken !== null;
+  await withBusiness(db, business, async (scope) => {
+    await assertCurrent?.(scope);
+    await writeReviewsIncomplete(scope, incomplete ? runOn : null, now);
+  });
   const report = { kept: 0, drafted: 0, toSeat: 0, waiting: 0, answered: 0 };
   for (const review of list.unanswered) {
     const routed = await withBusiness(db, business, (scope) =>
@@ -340,5 +387,5 @@ export async function runGoogleReviewsRead(
   }
   // A review somebody answered on Google needs no reply of ours; its words start their retention period.
   report.answered = await settleReviews(db, business, list.answeredKeys, now, assertCurrent);
-  return { status: 'read', ...report };
+  return { status: 'read', ...report, incomplete };
 }
