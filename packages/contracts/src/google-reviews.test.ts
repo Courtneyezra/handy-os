@@ -101,7 +101,6 @@ describe('the drafted reply to a review', () => {
       reviewKey: 'k',
       stars: 5,
       reviewerName: 'Will Example',
-      words: 'Lovely.',
     });
     expect(reply.startsWith('Hi Will, ')).toBe(true);
     expect(check(reply, 'Lovely.')).toEqual([]);
