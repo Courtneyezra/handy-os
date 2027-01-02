@@ -545,7 +545,7 @@ export interface EconomicsGift {
 export type EconomicsCommitment = Pick<
   CheckoutRow,
   'quoteVersionId' | 'lines' | 'paymentOption' | 'welcomeGift'
-> & { terms?: { letUsPick?: true } };
+>;
 export function routePayForEconomics(lines: readonly EconomicsLine[], bandPence: number): number {
   // Route bands use the work's own VAT treatment, as recordDateRouteChoice does.
   return bandPence - vatWithin(bandPence, Math.max(0, ...lines.map((line) => line.vatRateBps)));
