@@ -687,6 +687,12 @@ export const QUEUE_REGISTRY = {
   'growth.maps_rank': { payload: z.strictObject({ runOn: z.iso.date() }), maxAttempts: 2 },
   'growth.search_console': { payload: z.strictObject({ runOn: z.iso.date() }), maxAttempts: 3 },
   /**
+   * The daily read of the business's Google reviews through treg (HAO-2130, part review-drafts), named for the
+   * day it runs: each unanswered one is kept and a reply drafted for a person to approve. The handler puts the
+   * next day's on the queue. Nothing posts; with the founder's `growth.review_replies` off, or no treg caller, it reads nothing.
+   */
+  'growth.reviews': { payload: z.strictObject({ runOn: z.iso.date() }), maxAttempts: 3 },
+  /**
    * The weekly indexing check, named for the Monday of the Search Console read it follows: which sitemap
    * pages Google has. Its own job, so a slow Google never holds the Search Console read; bounded in
    * addresses and time. Report-only; with no key, no website address, or on staging, it checks nothing.

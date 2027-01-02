@@ -51,7 +51,7 @@ import {
   type RetentionPolicy,
 } from './retention-policy';
 
-const { caseFiles, documents, emailLog, inboundReceipts, turns } = schema;
+const { caseFiles, documents, emailLog, googleReviews, growthDrafts, inboundReceipts, turns } = schema;
 
 export const RETENTION_ACTOR: Actor = systemActor('retention');
 
@@ -98,6 +98,7 @@ export async function sweepRetention(
       ? {
           ...(await due(scope, policy, deps.now, limit)),
           transcriptCutoff: retentionCutoff(policy, 'transcript', deps.now),
+          reviewCutoff: retentionCutoff(policy, 'google_review', deps.now),
         }
       : null;
   });
@@ -220,6 +221,7 @@ export async function sweepRetention(
     for (const id of found.receipts) if (await redactInboundReceipt(scope, id, how)) turnCount += 1;
     for (const id of found.emails) if (await redactEmailLog(scope, id, how)) turnCount += 1;
     for (const id of found.caseFiles) if (await redactCaseFile(scope, id, how)) fileCount += 1;
+    await redactGoogleReviews(scope, found.reviewCutoff, how.now, limit);
     return { ran: true, documents: documentCount, turns: turnCount, caseFiles: fileCount };
   });
 }
@@ -325,4 +327,63 @@ async function due(scope: BusinessScope, policy: RetentionPolicy, now: Date, lim
     emails: emailIds.map((row) => row.id),
     caseFiles: fileIds.map((row) => row.id),
   };
+}
+
+/**
+ * A Google reviewer's name and words, our drafted reply and the reply's words on its growth draft are deleted
+ * once the review has been closed (its reply posted or declined, or answered elsewhere) for its period. The
+ * row stays as ids and state, and its event carries no words.
+ */
+async function redactGoogleReviews(
+  scope: BusinessScope,
+  cutoff: Date,
+  now: Date,
+  limit: number,
+): Promise<number> {
+  const due = await scope.tx
+    .select({ id: googleReviews.id, growthDraftId: googleReviews.growthDraftId })
+    .from(googleReviews)
+    .where(
+      and(
+        eq(googleReviews.businessId, scope.businessId),
+        isNull(googleReviews.redactedAt),
+        lt(googleReviews.closedAt, cutoff),
+      ),
+    )
+    .orderBy(asc(googleReviews.closedAt))
+    .limit(limit)
+    .for('update', { skipLocked: true });
+  for (const review of due) {
+    await scope.tx
+      .update(googleReviews)
+      .set({ reviewerName: null, words: null, reply: null, redactedAt: now })
+      .where(and(eq(googleReviews.businessId, scope.businessId), eq(googleReviews.id, review.id)));
+    // The reply greets the reviewer by name, on the draft and on the copy the founder's edit kept.
+    if (review.growthDraftId)
+      await scope.tx
+        .update(growthDrafts)
+        .set({
+          fields: sql`${growthDrafts.fields} || '{"reply":"-"}'::jsonb`,
+          originalFields: sql`case when ${growthDrafts.originalFields} is null then null else ${growthDrafts.originalFields} || '{"reply":"-"}'::jsonb end`,
+        })
+        .where(and(eq(growthDrafts.businessId, scope.businessId), eq(growthDrafts.id, review.growthDraftId)));
+    if (review.growthDraftId)
+      await appendEvent(scope, {
+        type: 'growth_draft.redacted',
+        actor: RETENTION_ACTOR,
+        subjectId: review.growthDraftId,
+        payload: { reason: 'retention' },
+        idempotencyKey: `growth_draft.redacted:${review.growthDraftId}`,
+        occurredAt: now,
+      });
+    await appendEvent(scope, {
+      type: 'google_review.redacted',
+      actor: RETENTION_ACTOR,
+      subjectId: review.id,
+      payload: { reason: 'retention' },
+      idempotencyKey: `google_review.redacted:${review.id}`,
+      occurredAt: now,
+    });
+  }
+  return due.length;
 }

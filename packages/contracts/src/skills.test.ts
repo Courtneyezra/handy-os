@@ -127,6 +127,11 @@ describe('the outreach prep skill', () => {
     expect(cardOwner({ kind: 'held', reason: 'outreach_call_ready' })).toEqual({ seat: 'outreach' });
     expect(cardOwner({ kind: 'held', reason: 'no_bookable_dates' })).toEqual({ seat: 'calls' });
   });
+
+  // HAO-2130 part review-drafts: a 1 to 3 star review's draft reply is a person's, on the complaints seat.
+  it('keeps the reply to a low-star review with the complaints seat', () => {
+    expect(cardOwner({ kind: 'held', reason: 'google_review_reply' })).toEqual({ seat: 'complaints' });
+  });
 });
 
 // Intent: B16 launches the round as a decision reviewed after it acts, not at auto.

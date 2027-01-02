@@ -92,6 +92,7 @@ import {
   runSearchConsoleRead,
   runMapsRankRead,
   type MapsRankConfig,
+  type GoogleReviewsConfig,
   type SearchConsole,
 } from '@handy-os/orchestration';
 import {
@@ -145,6 +146,7 @@ import { benMissed, lineNotice, ringCallback, ringCallbackFollowUp } from './cal
 import { weeklyPayoutRun } from './payout-run';
 import { weeklyMeasuringAgent } from './measuring-agent-run';
 import { nightlyDeskScore } from './desk-score-run';
+import { googleReviewsRun } from './google-reviews-run';
 import { materialsImportRun } from './materials-import';
 import { restartQuoteDraft } from './restart-quote';
 import { priceNightVisitRest } from './night-visit-rest';
@@ -206,6 +208,8 @@ export interface HandlerDependencies {
   searchConsole?: SearchConsole | null;
   /** The weekly Google Maps rank check; null when it is off (no key, or staging). */
   mapsRank?: MapsRankConfig | null;
+  /** The daily Google reviews read through the treg caller; null until the caller is wired (HAO-2206), and always on staging. */
+  googleReviews?: GoogleReviewsConfig | null;
   /** Fires when the worker begins to shut down; the weekly indexing check stops its requests at once. */
   shutdown?: AbortSignal;
   /** The live website's address and the fetch that reads it, for the weekly indexing check. */
@@ -237,6 +241,7 @@ export function queueHandlers({
   screwfix = null,
   searchConsole = null,
   mapsRank = null,
+  googleReviews = null,
   shutdown,
   website = null,
 }: HandlerDependencies): QueueHandlers {
@@ -916,6 +921,15 @@ export function queueHandlers({
         },
       );
     },
+    'growth.reviews': (work, now) =>
+      googleReviewsRun(
+        db,
+        { businessId: work.businessId },
+        googleReviews,
+        now,
+        work.payload.runOn,
+        work.claim,
+      ),
     'growth.page_indexing': async (work, now) => {
       if (!searchConsole || !website) return { outcome: 'skipped' as const };
       return runPageIndexing(

@@ -28,7 +28,9 @@ import {
   type OfferWordField,
   OffersSetting,
   MAX_WAITING_GROWTH_DRAFTS,
+  MAX_WAITING_REVIEW_REPLIES,
   PageDraftFields,
+  type ReviewReplyFields,
   systemActor,
   type Actor,
   type GrowthCoverage,
@@ -41,9 +43,10 @@ import {
 import { appendEvent, enqueueJob, schema, type BusinessScope } from '@handy-os/db';
 import { loadWelcomeGiftConfig, lockOffers } from '@handy-os/quoting';
 import { addDays, ukInstant, vettedHandymen } from '@handy-os/scheduling';
-import { and, asc, eq, inArray, lte, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, lte, ne, sql } from 'drizzle-orm';
 import { readServiceAreas } from '@handy-os/desk';
 import { publishApprovedPage } from './page-records';
+import { GOOGLE_REVIEWS_ACTOR, moveReview, reviewViewsOf, reviewWordsOf } from './google-review-store';
 
 const { growthDrafts, decisionRationales, jobs, settingVersions, roleAssignments } = schema;
 
@@ -145,6 +148,37 @@ export async function growthOfferGift(scope: BusinessScope): Promise<OfferGift> 
   };
 }
 
+/** A reply nobody approved is turned down, so its review's name and words start their retention period. */
+async function declineReplyReview(scope: BusinessScope, draftId: string, now: Date) {
+  const [draft] = await scope.tx
+    .select({ kind: growthDrafts.kind, fields: growthDrafts.fields })
+    .from(growthDrafts)
+    .where(and(eq(growthDrafts.businessId, scope.businessId), eq(growthDrafts.id, draftId)));
+  if (draft?.kind === 'review_reply')
+    await moveReview(
+      scope,
+      (draft.fields as ReviewReplyFields).reviewId,
+      'declined',
+      GOOGLE_REVIEWS_ACTOR,
+      now,
+    );
+}
+
+/**
+ * The content checks' view of what a draft may speak of: the business's coverage, and for a reply the
+ * words of the review it answers.
+ */
+async function coverageFor(
+  scope: BusinessScope,
+  now: Date,
+  draft: GrowthDraftInput,
+): Promise<GrowthCoverage> {
+  const coverage = await growthCoverage(scope, now);
+  return draft.kind === 'review_reply'
+    ? { ...coverage, reviewWords: await reviewWordsOf(scope, draft.fields.reviewId) }
+    : coverage;
+}
+
 /**
  * The one lapse transition: it writes only while the draft is still waiting and due, and records the
  * event only when it did. A save, a verdict, the sweep and the queue's clock can overlap on one draft;
@@ -164,6 +198,7 @@ async function lapseOne(scope: BusinessScope, id: string, now: Date): Promise<bo
     )
     .returning({ id: growthDrafts.id });
   if (!moved.length) return false;
+  await declineReplyReview(scope, id, now);
   await appendEvent(scope, {
     type: 'growth_draft.lapsed',
     actor: LAPSER,
@@ -272,6 +307,7 @@ const sameWords = (text: string) => text.trim().toLowerCase().replace(/\s+/g, ' 
  * WhatsApp words, or a page for a rejected page's trade and place, is refused here at save time.
  */
 async function refuseRepeatOfRejected(scope: BusinessScope, draft: GrowthDraftInput) {
+  if (draft.kind === 'review_reply') return;
   const rejected = await scope.tx
     .select({ fields: growthDrafts.fields })
     .from(growthDrafts)
@@ -309,7 +345,10 @@ export async function saveGrowthDraft(scope: BusinessScope, input: NewGrowthDraf
   await lockGrowth(scope);
   await lapseGrowthDrafts(scope, input.now);
   const reason = GrowthReason.parse(input.reason);
-  const problems = checkGrowthDraft(input.draft, input.coverage ?? (await growthCoverage(scope, input.now)));
+  const problems = checkGrowthDraft(
+    input.draft,
+    input.coverage ?? (await coverageFor(scope, input.now, input.draft)),
+  );
   if (problems.length) throw new GrowthDraftRefusedError('content', problems);
   const draft = GrowthDraftInput.parse(input.draft);
   await refuseRepeatOfRejected(scope, draft);
@@ -327,7 +366,13 @@ export async function saveGrowthDraft(scope: BusinessScope, input: NewGrowthDraf
     throw new GrowthDraftRefusedError('content', [
       { check: 'shape', message: 'a figure names a job that is not this business’s' },
     ]);
-  if ((await countWaitingGrowthDrafts(scope, input.now)) >= MAX_WAITING_GROWTH_DRAFTS)
+  // Replies to reviews wait beside the weekly page and offer, never in their three places.
+  const waitingReplies = await countWaitingGrowthDrafts(scope, input.now, 'review_reply');
+  if (
+    draft.kind === 'review_reply'
+      ? waitingReplies >= MAX_WAITING_REVIEW_REPLIES
+      : (await countWaitingGrowthDrafts(scope, input.now)) >= MAX_WAITING_GROWTH_DRAFTS
+  )
     throw new GrowthDraftRefusedError('too_many_waiting');
   const id = randomUUID();
   let lapsesAt = new Date(input.now.getTime() + GROWTH_DRAFT_LAPSE_DAYS * DAY_MS);
@@ -370,13 +415,18 @@ export async function saveGrowthDraft(scope: BusinessScope, input: NewGrowthDraf
   return { id };
 }
 
-export async function countWaitingGrowthDrafts(scope: BusinessScope, now: Date): Promise<number> {
+export async function countWaitingGrowthDrafts(
+  scope: BusinessScope,
+  now: Date,
+  of: 'weekly' | 'review_reply' = 'weekly',
+): Promise<number> {
   const [row] = await scope.tx
     .select({ n: sql<number>`count(*)::int` })
     .from(growthDrafts)
     .where(
       and(
         eq(growthDrafts.businessId, scope.businessId),
+        of === 'weekly' ? ne(growthDrafts.kind, 'review_reply') : eq(growthDrafts.kind, 'review_reply'),
         eq(growthDrafts.state, 'waiting'),
         sql`${growthDrafts.lapsesAt} > ${now}`,
       ),
@@ -398,6 +448,10 @@ export async function readWaitingGrowthDrafts(scope: BusinessScope, now: Date): 
     )
     .orderBy(asc(growthDrafts.createdAt));
   const gift = rows.some((row) => row.kind === 'offer') ? await growthOfferGift(scope) : null;
+  const reviews = await reviewViewsOf(
+    scope,
+    rows.flatMap((row) => (row.kind === 'review_reply' ? [(row.fields as ReviewReplyFields).reviewId] : [])),
+  );
   return rows.map((row) => ({
     id: row.id,
     kind: row.kind,
@@ -413,6 +467,8 @@ export async function readWaitingGrowthDrafts(scope: BusinessScope, now: Date): 
     lapsesAt: row.lapsesAt.toISOString(),
     edited: row.originalFields !== null,
     gift: row.kind === 'offer' ? gift : null,
+    review:
+      row.kind === 'review_reply' ? (reviews.get((row.fields as ReviewReplyFields).reviewId) ?? null) : null,
   }));
 }
 
@@ -486,15 +542,13 @@ async function decide(
       throw new GrowthDraftRefusedError('content', [
         { check: 'shape', message: 'a draft keeps its kind when changed' },
       ]);
-    const problems = checkGrowthDraft(edit, await growthCoverage(scope, now));
+    const problems = checkGrowthDraft(edit, await coverageFor(scope, now, edit));
     if (problems.length) throw new GrowthDraftRefusedError('content', problems);
-  } else if (verdict === 'approved' && row.kind === 'page') {
-    // A page goes live on approval, so what was drafted is checked again against today's coverage and
-    // the thin-content bar, which can have moved since the draft was saved.
-    const problems = checkGrowthDraft(
-      { kind: row.kind, fields: row.fields },
-      await growthCoverage(scope, now),
-    );
+  } else if (verdict === 'approved' && (row.kind === 'page' || row.kind === 'review_reply')) {
+    // A page goes live on approval, and a reply goes to Google, so what was drafted is checked again
+    // against today's coverage and the thin-content bar, which can have moved since the draft was saved.
+    const stored = { kind: row.kind, fields: row.fields } as GrowthDraftInput;
+    const problems = checkGrowthDraft(stored, await coverageFor(scope, now, stored));
     if (problems.length) throw new GrowthDraftRefusedError('content', problems);
   }
   if (verdict !== 'rejected' && row.kind === 'offer') {
@@ -547,6 +601,14 @@ async function decide(
       ...(edit ? { fields: edit.fields, originalFields: row.fields } : {}),
     })
     .where(and(eq(growthDrafts.businessId, scope.businessId), eq(growthDrafts.id, id)));
+  if (row.kind === 'review_reply')
+    await moveReview(
+      scope,
+      (row.fields as ReviewReplyFields).reviewId,
+      verdict === 'rejected' ? 'declined' : 'approved',
+      by,
+      now,
+    );
   if (verdict !== 'rejected' && row.kind === 'page')
     await publishApprovedPage(scope, id, PageDraftFields.parse(edit ? edit.fields : row.fields), by, now);
   await appendEvent(scope, {

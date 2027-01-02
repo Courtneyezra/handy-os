@@ -653,6 +653,22 @@ is `{minimum}`, filled from the gift, and the setting `marketing.offer_filled_wo
 later change of the minimum. A draft's snow is read beside its fields, not inside them, so a browser from before snow still parses them. Approve and Change carry the gift revision the founder saw (`offerGiftRevision`); a
 different gift now refuses with `gift_changed` and records no verdict. A draft not approved by the end of its start day lapses. An approved page publishes its page record (`page-records.ts`). Proved in `src/growth-drafts.test.ts` and `apps/worker/src/growth-draft-lapse.test.ts`.
 
+## Google review replies (`google-reviews.ts`, `google-review-store.ts`, HAO-2130)
+
+While the founder's switch `growth.review_replies` is on (off by default), the queue job `growth.reviews` (07:00 UTC, put on
+the clock by the worker, ending as skipped while no `GoogleReviewsConfig` is wired, since the treg caller ships inactive) asks
+treg for the profile's reviews (`google-business-profile.reviews`, one call through the one caller, ceiling $0.001) and keeps of each
+review with no answer its id, stars, date, the reviewer's display name and words in `google_reviews`, and nothing else; a review
+Google shows answered is closed. A 4 or 5 star review gets a reply put together in code from reviewed sentences (`composeReviewReply`, the
+reviewer's first name as written, no price, promise, AI word or job), saved as a `review_reply` growth draft on the founder's page (up to
+20 waiting, outside the weekly three) whose content checks run on every save and edit; a 1 to 3 star review raises a `held` card
+(`google_review_reply`) for the complaints seat, naming the kept review and carrying its draft in `google_reviews.reply`, and no growth
+draft. A refused treg connection is kept by the caller and told once; a failure treg answered throws for the queue's retry; an answer
+that is not a review list keeps everything. The name, words and reply are deleted 90 days after the reply is declined or posted
+(`compliance.retention.google_review_days`, in the retention sweep). Approving a reply only marks it `approved`: nothing is posted to
+Google in this part. Proved in `src/google-reviews.test.ts`, `packages/contracts/src/google-reviews.test.ts`,
+`apps/worker/src/google-reviews-run.test.ts` and `packages/compliance/src/retention.test.ts`.
+
 ## The growth skill's weekly run (`growth-skill.ts`)
 
 Search Console (`search-console.ts`): the queue job `growth.search_console` is put on the clock by the measuring agent's

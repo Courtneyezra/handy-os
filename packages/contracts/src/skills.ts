@@ -12,6 +12,7 @@
  * kinds on paper, rules still do the work, and Ben's pile still gets its kinds. A built skill's
  * folder exists and its stage's tools are the ones listed here.
  */
+import { GOOGLE_REVIEW_CARD_REASON } from './google-reviews';
 import type { AgentTool, AutonomyLevel } from './agent-tools';
 import type { ExceptionKind } from './exceptions';
 import { LEAD_AUTONOMY_AT_LAUNCH, type LeadState, type LeadTool } from './lead-agent';
@@ -322,6 +323,8 @@ export const STALE_QUOTE_DAYS = 30;
 export function cardOwner(card: { kind: ExceptionKind; reason?: string }): ReturnType<typeof cardKindOwner> {
   if (card.kind === 'held' && card.reason === OUTREACH_CALL_READY_REASON)
     return { seat: SKILLS.outreach_prep.seat };
+  // A low-star review's reply is a person's to weigh: the complaints seat keeps it, the growth skill drafted it.
+  if (card.kind === 'held' && card.reason === GOOGLE_REVIEW_CARD_REASON) return { seat: 'complaints' };
   const owner = cardKindOwner(card.kind);
   return owner.skill === 'watch' ? { seat: SKILLS.watch.seat } : owner;
 }
@@ -581,6 +584,7 @@ export const RULE_SKILL = {
   'growth.weekly': 'growth',
   'growth.preview_clear': 'growth',
   'growth.search_console': 'growth',
+  'growth.reviews': 'growth',
   'growth.maps_rank': 'growth',
   'growth.page_indexing': 'growth',
 } as const satisfies Record<QueueJobType, SkillId>;

@@ -589,7 +589,9 @@ async function planGrowthWeek(
 ): Promise<WeekPlan | null> {
   if (!(await growthDraftingOn(scope))) return null;
   const plan: WeekPlan = { page: null, offer: null, skipped: [] };
-  const waiting = await readWaitingGrowthDrafts(scope, now);
+  const waiting = (await readWaitingGrowthDrafts(scope, now)).filter(
+    (draft) => draft.kind !== 'review_reply',
+  );
   // Code decides first: no words are asked for a place that is not there. The write-time limit still holds for races.
   let places = MAX_WAITING_GROWTH_DRAFTS - waiting.length;
   const pageDone = await alreadyDrafted(scope, runOn, 'page');

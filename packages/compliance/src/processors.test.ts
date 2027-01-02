@@ -22,9 +22,11 @@ describe('the processor register', () => {
   });
 
   // HAO-2124: the Maps rank check sends search words and map points, and no person's data.
-  it('lists treg (for DataForSEO) as taking search words and map points and no personal data', () => {
+  // HAO-2130 (review-drafts): the Google reviews read passes a reviewer's display name and words and our reply,
+  // and a person confirms treg's terms cover them before the first live read.
+  it('lists treg as taking Google reviews and search words, and asks a person to confirm its terms first', () => {
     const entry = PROCESSORS.find((p) => p.id === 'treg');
-    expect(entry?.name).toBe('treg (for DataForSEO)');
+    expect(entry?.name).toBe('treg');
     // HAO-2130: the entry names who runs treg, where it processes, what it logs and that it is early access.
     expect(entry?.location).toMatch(/Superdesign Dev Pty Ltd \(Australia\)/);
     expect(entry?.location).toMatch(/processes in the United States/);
@@ -32,9 +34,13 @@ describe('the processor register', () => {
     expect(entry?.location).toMatch(/as long as our team exists/);
     expect(entry?.location).toMatch(/early access/);
     expect(entry?.noTraining).toBe(true);
-    expect(entry?.data).toHaveLength(1);
-    expect(entry?.data[0]).toMatch(/^none/);
-    expect(page).toContain('| treg (for DataForSEO)');
+    expect(entry?.data).toHaveLength(2);
+    expect(entry?.data[0]).toMatch(/reviewer’s display name and words, and our reply/);
+    expect(entry?.data[1]).toMatch(/no person named/);
+    expect(entry?.agreement).toMatch(
+      /person confirms that treg’s terms of service cover Google reviews .* before the first live read/,
+    );
+    expect(page).toContain('| treg ');
   });
 
   // HAO-2145 part 1: the PostHog project is on the EU cloud in Frankfurt, so no UK transfer addendum applies.

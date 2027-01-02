@@ -137,6 +137,7 @@ import {
 import { EffectIntentMovedPayload, EffectIntentRecordedPayload } from './effects';
 import { SCOPED_OPERATION_PATTERN } from './scoped-grants';
 import { GROWTH_DRAFT_KINDS } from './growth-drafts';
+import { GOOGLE_REVIEW_STATES } from './google-reviews';
 import { OUTREACH_CLOSE_REASONS, OUTREACH_DECISIONS, OUTREACH_KINDS } from './outreach';
 import { PAPERWORK_ITEMS, PAPERWORK_STATES, QUALITY_BANDS } from './team';
 import { RETURNED_PAPER_OUTCOMES } from './team-paper';
@@ -224,6 +225,7 @@ export const DOMAIN_TABLES = [
   'erasure_requests',
   'decision_rationales',
   'growth_drafts',
+  'google_reviews',
   'page_records',
   'search_console_reads',
   'maps_rank_runs',
@@ -1626,6 +1628,30 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({}),
   },
+  /** A review with no answer was kept and routed: to a reply on the founder's page, or to the complaints seat. `state` is where it went. */
+  'google_review.kept': {
+    subject: 'google_reviews',
+    version: 1,
+    payload: z.strictObject({ state: z.enum(GOOGLE_REVIEW_STATES), stars: z.number().int().min(1).max(5) }),
+  },
+  /** A kept review changed state: its reply was approved, posted or turned down, or it was answered on Google. */
+  'google_review.moved': {
+    subject: 'google_reviews',
+    version: 1,
+    payload: z.strictObject({ state: z.enum(GOOGLE_REVIEW_STATES) }),
+  },
+  /** A reply draft's words, which greet the reviewer by name, were deleted with the review's after the retention period. */
+  'growth_draft.redacted': {
+    subject: 'growth_drafts',
+    version: 1,
+    payload: z.strictObject({ reason: z.literal('retention') }),
+  },
+  /** The reviewer's name and words, and the reply, were deleted after the retention period. */
+  'google_review.redacted': {
+    subject: 'google_reviews',
+    version: 1,
+    payload: z.strictObject({ reason: z.literal('retention') }),
+  },
   /** A growth draft nobody answered for the lapse period was closed. */
   'growth_draft.lapsed': {
     subject: 'growth_drafts',
@@ -3006,6 +3032,8 @@ export const EVENT_REGISTRY = {
       conversationId: id.optional(),
       /** A visit is not a job: a card about its payout names the visit. */
       homeVisitId: id.optional(),
+      /** A review's card names the kept review: its words are in that row, never here. */
+      googleReviewId: id.optional(),
       kind: z.enum(EXCEPTION_KINDS),
       escalations: z.array(z.enum(ESCALATIONS)).min(1).optional(),
       reason: z.string().regex(/^[a-z][a-z0-9_]*$/),

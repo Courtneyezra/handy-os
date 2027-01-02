@@ -75,6 +75,7 @@ import {
   DOCUMENT_KINDS,
   GAS_CARD_STATUSES,
   GROWTH_DRAFT_KINDS,
+  GOOGLE_REVIEW_STATES,
   SEARCH_CONSOLE_STATES,
   MAPS_RANK_STATES,
   PAGE_INDEXING_HOSTS,
@@ -4866,6 +4867,8 @@ export const exceptions = pgTable(
     conversationId: uuid('conversation_id'),
     /** The home visit it is about, for a visit's payout: a visit is not a job. */
     homeVisitId: uuid('home_visit_id'),
+    /** The kept Google review a complaints-seat card is about; its words are in that row. */
+    googleReviewId: uuid('google_review_id'),
     kind: text('kind', { enum: EXCEPTION_KINDS }).notNull(),
     /** A word (`offers_ran_out`), never a sentence someone wrote. */
     reason: text('reason').notNull(),
@@ -4889,13 +4892,18 @@ export const exceptions = pgTable(
     within('exceptions_job_fk', [t.businessId, t.jobId], [jobs.businessId, jobs.id]),
     within('exceptions_home_visit_fk', [t.businessId, t.homeVisitId], [homeVisits.businessId, homeVisits.id]),
     within(
+      'exceptions_google_review_fk',
+      [t.businessId, t.googleReviewId],
+      [googleReviews.businessId, googleReviews.id],
+    ),
+    within(
       'exceptions_conversation_fk',
       [t.businessId, t.conversationId],
       [conversations.businessId, conversations.id],
     ),
     check(
       'exceptions_about_check',
-      sql`${t.jobId} is not null or ${t.conversationId} is not null or ${t.homeVisitId} is not null`,
+      sql`${t.jobId} is not null or ${t.conversationId} is not null or ${t.homeVisitId} is not null or ${t.googleReviewId} is not null`,
     ),
     // One open exception per public key. A resolved one leaves the key free to be raised again.
     uniqueIndex('exceptions_open_key')
@@ -5194,6 +5202,56 @@ export const growthDrafts = pgTable(
     check('growth_drafts_decided_check', sql`(${t.state} = 'waiting') = (${t.decidedAt} is null)`),
     check('growth_drafts_original_check', sql`(${t.state} = 'changed') = (${t.originalFields} is not null)`),
     index('growth_drafts_state_idx').on(t.businessId, t.state, t.createdAt),
+  ],
+);
+
+/**
+ * A Google review of the business's own profile that had no answer when it was read (HAO-2130, part
+ * review-drafts): its id at Google, stars, date, the reviewer's display name and words, and where its reply
+ * went. The name, the words and the seat's draft are personal data: they are deleted, with the reply's words
+ * on the growth draft, a retention period after the reply posts or is declined (`closed_at`), and the row
+ * stays as ids and state. A 4 or 5 star review's reply is a `growth_drafts` row of kind `review_reply`; a 1 to
+ * 3 star review's is `reply` here, on a card of the complaints seat that names this row.
+ */
+export const googleReviews = pgTable(
+  'google_reviews',
+  {
+    id: id(),
+    businessId: businessId(),
+    /** Google's id for the review, which a second read of it does not repeat. */
+    reviewKey: text('review_key').notNull(),
+    stars: integer('stars').notNull(),
+    reviewedOn: date('reviewed_on').notNull(),
+    reviewerName: text('reviewer_name'),
+    words: text('words'),
+    state: text('state', { enum: GOOGLE_REVIEW_STATES }).notNull().default('new'),
+    growthDraftId: uuid('growth_draft_id'),
+    /** The drafted reply of a review that went to the complaints seat. */
+    reply: text('reply'),
+    /** When the reply posted or was declined, or the review was answered elsewhere; starts the retention period. */
+    closedAt: at('closed_at'),
+    redactedAt: at('redacted_at'),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.businessId, t.id] }),
+    oneOf('google_reviews_state_check', t.state, GOOGLE_REVIEW_STATES),
+    check('google_reviews_stars_check', sql`${t.stars} between 1 and 5`),
+    check(
+      'google_reviews_closed_check',
+      sql`(${t.state} in ('posted', 'declined', 'answered')) = (${t.closedAt} is not null)`,
+    ),
+    check(
+      'google_reviews_redacted_check',
+      sql`${t.redactedAt} is null or (${t.closedAt} is not null and ${t.reviewerName} is null and ${t.words} is null and ${t.reply} is null)`,
+    ),
+    within(
+      'google_reviews_growth_draft_fk',
+      [t.businessId, t.growthDraftId],
+      [growthDrafts.businessId, growthDrafts.id],
+    ),
+    uniqueIndex('google_reviews_key_idx').on(t.businessId, t.reviewKey),
+    index('google_reviews_state_idx').on(t.businessId, t.state),
   ],
 );
 

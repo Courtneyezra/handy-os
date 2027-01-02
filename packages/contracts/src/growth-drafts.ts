@@ -16,13 +16,14 @@
 import { z } from 'zod';
 import type { ApiRoute } from './api';
 import { GrowthMapsRank } from './maps-rank';
+import { REVIEW_REPLY_MAX_CHARS, REVIEW_REPLY_PROMISE, sentencesIn } from './google-reviews';
 import { OfferGift, offerPounds } from './offers';
 import { TregStop, TregStopsShown } from './treg';
 import { pageBodyLinks, pageTargetProblem } from './page-path';
 import { PageIndexingNews } from './page-indexing';
 import { HANDYMAN_SKILLS } from './vocabulary';
 
-export const GROWTH_DRAFT_KINDS = ['page', 'offer'] as const;
+export const GROWTH_DRAFT_KINDS = ['page', 'offer', 'review_reply'] as const;
 export type GrowthDraftKind = (typeof GROWTH_DRAFT_KINDS)[number];
 
 /** `changed` is a draft the founder edited and then approved; it is recorded as edited. */
@@ -90,9 +91,20 @@ export type OfferDraftFields = z.infer<typeof OfferDraftFields>;
 export const OfferDraftViewFields = OfferDraftFields.omit({ snow: true });
 export type OfferDraftViewFields = z.infer<typeof OfferDraftViewFields>;
 
+/**
+ * The reply to a 4 or 5 star Google review (HAO-2130, part review-drafts). `reviewId` is the kept review's
+ * id in `google_reviews`, which holds the reviewer's name and words; the reply is the only words here.
+ */
+export const ReviewReplyFields = z.strictObject({
+  reviewId: id,
+  reply: words(REVIEW_REPLY_MAX_CHARS),
+});
+export type ReviewReplyFields = z.infer<typeof ReviewReplyFields>;
+
 export const GrowthDraftInput = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('page'), fields: PageDraftFields }),
   z.strictObject({ kind: z.literal('offer'), fields: OfferDraftFields }),
+  z.strictObject({ kind: z.literal('review_reply'), fields: ReviewReplyFields }),
 ]);
 export type GrowthDraftInput = z.infer<typeof GrowthDraftInput>;
 
@@ -106,11 +118,16 @@ export const GROWTH_FIGURE_SOURCES = [
   'paid_jobs_by_offer',
   'search_console',
   'diary_room',
+  'google_review',
 ] as const;
 export type GrowthFigureSource = (typeof GROWTH_FIGURE_SOURCES)[number];
 
 /** The sources whose figure counts searches or diary room, not jobs. */
-export const GROWTH_UNJOBBED_SOURCES: readonly GrowthFigureSource[] = ['search_console', 'diary_room'];
+export const GROWTH_UNJOBBED_SOURCES: readonly GrowthFigureSource[] = [
+  'search_console',
+  'diary_room',
+  'google_review',
+];
 
 /** One figure that chose the draft, with the jobs behind it. Words here are for the founder alone. */
 export const GrowthFigure = z
@@ -162,6 +179,8 @@ export const GROWTH_CHECKS = [
   'thin_content',
   'shape',
   'repeats_rejected',
+  'promise',
+  'job_detail',
 ] as const;
 export type GrowthCheck = (typeof GROWTH_CHECKS)[number];
 
@@ -225,6 +244,8 @@ export interface GrowthCoverage {
    * offer's dates. Named anywhere, with or without a cue, they are refused.
    */
   withoutRoom?: readonly string[];
+  /** A reply's review, as kept: the reply may name a trade only when the review did. */
+  reviewWords?: string;
 }
 
 /** The trades a page may be for: every trade a handyman is matched on but `other`, and never gas. */
@@ -692,6 +713,7 @@ const uncoveredTrade = (text: string, coverage: GrowthCoverage) =>
 
 /** Every word the draft would show a customer, with the field it is in. */
 export function growthDraftWords(draft: GrowthDraftInput): { field: string; text: string }[] {
+  if (draft.kind === 'review_reply') return [{ field: 'reply', text: draft.fields.reply }];
   if (draft.kind === 'offer') {
     const f = draft.fields;
     return [
@@ -718,6 +740,29 @@ export function growthDraftWords(draft: GrowthDraftInput): { field: string; text
 }
 
 /**
+ * What a reply to a Google review may not say: a figure or rate, an AI word, gas work, a promise, more than
+ * three sentences, or a trade the review did not name. No token is filled: the reply is plain words.
+ */
+function reviewReplyProblems(reply: string, reviewWords: string): GrowthProblem[] {
+  const problems = problemsInWords('reply', reply, []);
+  if (REVIEW_REPLY_PROMISE.test(reply))
+    problems.push({
+      check: 'promise',
+      message: 'reply promises something, which a reply to a review never does',
+    });
+  const sentences = sentencesIn(reply);
+  if (sentences < 1 || sentences > 3)
+    problems.push({ check: 'shape', message: `reply is ${sentences} sentences; it is one to three` });
+  const trade = GROWTH_TRADES.find((name) => tradeClaimed(reply, name) && !tradeClaimed(reviewWords, name));
+  if (trade)
+    problems.push({
+      check: 'job_detail',
+      message: `reply names ${trade.replace(/_/g, ' ')}, which the review did not`,
+    });
+  return problems;
+}
+
+/**
  * Every content check a draft must pass, run on each save and on each edit. An empty list is a draft
  * that may wait for the founder; each problem names its check and the field.
  */
@@ -729,6 +774,8 @@ export function checkGrowthDraft(input: unknown, coverage: GrowthCoverage): Grow
       message: `${issue.path.join('.') || 'draft'}: ${issue.message}`,
     }));
   const draft = parsed.data;
+  if (draft.kind === 'review_reply')
+    return reviewReplyProblems(draft.fields.reply, coverage.reviewWords ?? '');
   const problems = growthDraftWords(draft).flatMap(({ field, text }) =>
     problemsInWords(field, text, draft.kind === 'offer' ? OFFER_TOKENS : PAGE_TOKENS),
   );
@@ -795,11 +842,20 @@ export function checkGrowthDraft(input: unknown, coverage: GrowthCoverage): Grow
 
 // ---------------------------------------------------------------- the screen
 
+/** The review a reply answers, read back from what is kept of it. */
+export const ReviewView = z.strictObject({
+  stars: z.number().int().min(1).max(5),
+  reviewedOn: z.iso.date(),
+  reviewerName: z.string(),
+  words: z.string(),
+});
+export type ReviewView = z.infer<typeof ReviewView>;
+
 export const GrowthDraftView = z.object({
   id,
   kind: z.enum(GROWTH_DRAFT_KINDS),
   state: z.enum(GROWTH_DRAFT_STATES),
-  fields: z.union([PageDraftFields, OfferDraftViewFields]),
+  fields: z.union([PageDraftFields, OfferDraftViewFields, ReviewReplyFields]),
   /** An offer draft's snow, beside its fields so an older browser's strict parse of them still holds. */
   snow: z.boolean().default(false),
   reason: GrowthReason,
@@ -810,6 +866,8 @@ export const GrowthDraftView = z.object({
   edited: z.boolean(),
   /** An offer draft's gift terms, as the code would copy them now; null on a page. Never written by the agent. */
   gift: OfferGift.nullable().default(null),
+  /** A review reply's review as kept, for the founder to read it beside the draft; null on a page or an offer. */
+  review: ReviewView.nullable().default(null),
 });
 export type GrowthDraftView = z.infer<typeof GrowthDraftView>;
 

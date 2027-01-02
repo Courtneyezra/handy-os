@@ -106,18 +106,19 @@ export const PROCESSORS: readonly Processor[] = [
   },
   {
     id: 'treg',
-    name: 'treg (for DataForSEO)',
+    name: 'treg',
     purpose:
-      'Finding where the Business Profile ranks in the Google Maps list around the premises, once a week: our server sends a few search phrases (such as “handyman near me”) at a grid of map points to treg, which passes them to DataForSEO’s Google Maps search and bills each search to our prepaid balance. The one treg caller, under one monthly cap, is built and is not yet on the weekly read',
+      'Reads Google for the growth skill through one pay-per-call service. Once a week our server sends search phrases and map points to treg, which passes them to DataForSEO’s Google Maps search and bills each search to our prepaid balance (not yet on the weekly read). Once a day it reads the reviews on the business’s own Google Business Profile through the Business Profile connection the founder made in treg, free on the business’s own account, and keeps what is needed to draft a reply for a person to approve; nothing is posted by this entry',
     data: [
-      'none: only search phrases and map points around the premises go out, and only the place ids and ranks of businesses in Google’s Maps list come back, with no person named',
+      'Google reviews: the reviewer’s display name and words, and our reply to them, pass through treg and Google’s Business Profile',
+      'The Maps rank check sends only search phrases and map points around the premises and takes back place ids and ranks, with no person named',
     ],
     location:
       'Superdesign Dev Pty Ltd (Australia) runs treg; it processes in the United States (Render in Oregon, AWS, Cloudflare). treg keeps a call log of our token, the tool, method, path, status and time for as long as our team exists. It is in early access, with no promise it is always up',
     noTraining: true,
     status: 'off',
     agreement:
-      'treg’s terms of service, and DataForSEO’s behind it, to be confirmed by a person before the first live run; treg does not train on what passes through it. Early access: no uptime promise, so a call that treg answered with a failure, or that never reached it, is tried once more; a call that may have been billed but got no answer is counted at its most for the month, is not sent again, and stops that week’s reads. treg records every call it passes on, so the search phrases and map points sit in its logs. The key is a treg key, not a DataForSEO key, held by the worker alone (TREG_KEY), with the profile’s place id and the premises’ map point (MAPS_RANK_PLACE_ID, MAPS_RANK_CENTRE). Switched on by setting them on the production worker; staging never asks. The monthly spend cap on calls through the treg caller is the setting growth.treg_cap_usd ($5 by default): each call is held at its ceiling before it is sent, and a call that would pass the cap is not sent. The Maps rank check still calls treg on its own and keeps its own cap, the setting growth.maps_rank_cap_usd',
+      'A person confirms that treg’s terms of service cover Google reviews (the reviewer’s display name and words, and our reply) before the first live read of them, and DataForSEO’s terms behind treg before the first live Maps run; treg does not train on what passes through it. Early access: no uptime promise, so a call that treg answered with a failure, or that never reached it, is tried once more; a call that may have been billed but got no answer is counted at its most for the month, is not sent again, and stops that week’s reads. treg records every call it passes on, so the search phrases and map points sit in its logs. The key is a treg key, not a DataForSEO key, held by the worker alone (TREG_KEY), with the profile’s place id and the premises’ map point (MAPS_RANK_PLACE_ID, MAPS_RANK_CENTRE). Switched on by setting them on the production worker; staging never asks. The reviews are read only while the founder’s switch growth.review_replies is on. Each reviewer’s name and words, and our reply, are deleted 90 days after the reply posts or is declined (compliance.retention.google_review_days). The monthly spend cap on calls through the treg caller is the setting growth.treg_cap_usd ($5 by default): each call is held at its ceiling before it is sent, and a call that would pass the cap is not sent. The Maps rank check still calls treg on its own and keeps its own cap, the setting growth.maps_rank_cap_usd',
   },
   {
     id: 'openrouter',

@@ -61,6 +61,7 @@ export * from './quote-refusals';
 export * from './roles';
 export * from './skills';
 export * from './growth-drafts';
+export * from './google-reviews';
 export * from './growth-read';
 export * from './operate';
 export * from './outreach';

@@ -2318,6 +2318,22 @@ async function seedBusiness(db: Database, spec: Spec): Promise<SeededBusiness> {
       outcome: 'ok',
       chargeMicro: 90_000,
     });
+    const googleReviewId = randomUUID();
+    await tx.insert(s.googleReviews).values({
+      id: googleReviewId,
+      businessId,
+      reviewKey: 'seed-review-0001',
+      stars: 2,
+      reviewedOn: '2026-10-03',
+      reviewerName: 'Sam Example',
+      words: 'The job ran late and nobody rang to say so.',
+      state: 'declined',
+      reply: 'Hi Sam, thank you for telling us about this, and we are sorry it did not go as it should have.',
+      closedAt: growthDraftAt,
+      createdAt: growthDraftAt,
+    });
+    await record('google_review.kept', googleReviewId, { state: 'with_seat', stars: 2 });
+    await record('google_review.moved', googleReviewId, { state: 'declined' });
     const offerHoldId = randomUUID();
     const pickOfferedAt = new Date('2026-10-03T10:00:00Z');
     await tx.insert(s.bookings).values({

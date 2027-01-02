@@ -14,7 +14,7 @@
  * The sweep itself is off until `compliance.retention_enabled` is set to true, so deploying this
  * deletes nothing until the DPIA has been reviewed and someone switches it on.
  */
-import type { Actor } from '@handy-os/contracts';
+import { GOOGLE_REVIEW_RETENTION_DAYS, type Actor } from '@handy-os/contracts';
 import { schema, writeSetting, type BusinessScope } from '@handy-os/db';
 import { and, eq, like } from 'drizzle-orm';
 
@@ -36,6 +36,8 @@ export const RETENTION_KINDS = [
   'visit_video',
   /** An eval fixture made from a production conversation, from the day it was admitted. */
   'fixture',
+  /** A Google reviewer's name and words, and our reply, from the day the reply posted or was declined (HAO-2130). */
+  'google_review',
 ] as const;
 export type RetentionKind = (typeof RETENTION_KINDS)[number];
 
@@ -48,6 +50,7 @@ export const DEFAULT_RETENTION_DAYS: Readonly<Record<RetentionKind, number>> = {
   transient: 30,
   visit_video: 365,
   fixture: 365,
+  google_review: GOOGLE_REVIEW_RETENTION_DAYS,
 };
 
 export const RETENTION_ENABLED_SETTING = 'compliance.retention_enabled';

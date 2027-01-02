@@ -77,6 +77,8 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
   'growth.maps_rank_cap_usd': value('orchestration'),
   /** The most a month of treg calls of every kind may cost, in US dollars: 5 by default, 0 to 50. */
   'growth.treg_cap_usd': value('orchestration'),
+  /** Whether the daily read of Google reviews drafts a reply to each new one for a person to approve. Off until the founder switches it on (HAO-2130). */
+  'growth.review_replies': flag('orchestration'),
   'quoting.website_tests': value('quoting'),
   'quoting.customer_price': value('quoting'),
   'quoting.reviews': value('quoting'),
@@ -229,6 +231,7 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
       'transient',
       'visit_video',
       'fixture',
+      'google_review',
     ].map((kind) => [`compliance.retention.${kind}_days`, value('compliance')]),
   ),
 };

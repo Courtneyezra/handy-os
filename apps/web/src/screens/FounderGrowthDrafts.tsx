@@ -22,6 +22,7 @@ import {
   type OfferDraftViewFields,
   type PageRecordView,
   type PageDraftFields,
+  type ReviewReplyFields,
 } from '@handy-os/contracts';
 import { useQueryClient } from '@tanstack/react-query';
 import { Button } from '@handy-os/ui';
@@ -40,6 +41,7 @@ const SOURCE_WORDS: Record<string, string> = {
   paid_jobs_by_offer: 'Paid jobs by offer',
   search_console: 'Searches',
   diary_room: 'Room in the diary',
+  google_review: 'Google review',
 };
 
 /** The API's refusal, in plain words: a failed content check names its field. */
@@ -59,6 +61,23 @@ function refusalWords(error: unknown, kind: GrowthDraftView['kind']): string {
 }
 
 function Preview({ draft }: { draft: GrowthDraftView }) {
+  if (draft.kind === 'review_reply') {
+    const f = draft.fields as ReviewReplyFields;
+    return (
+      <div className="hs-stack">
+        <h3>
+          Reply to a {draft.review?.stars ?? '?'}-star review
+          {draft.review ? ` from ${draft.review.reviewerName}` : ''}
+        </h3>
+        {draft.review ? (
+          <blockquote aria-label="The review">
+            {draft.review.words || <span className="hs-mut">No words, stars only.</span>}
+          </blockquote>
+        ) : null}
+        <p aria-label="The reply">{f.reply}</p>
+      </div>
+    );
+  }
   if (draft.kind === 'offer') {
     const f = draft.fields as OfferDraftViewFields;
     return (
@@ -200,6 +219,25 @@ function Editor({
     onEdited();
     setFields((f) => ({ ...f, ...patch }) as typeof f);
   };
+  if (draft.kind === 'review_reply') {
+    const f = fields as ReviewReplyFields;
+    return (
+      <form
+        className="hs-stack"
+        aria-label="Change the reply"
+        onSubmit={(e) => {
+          e.preventDefault();
+          onSave({ kind: 'review_reply', fields: f });
+        }}
+      >
+        <Field label="Reply" long value={f.reply} onChange={(reply) => set({ reply })} />
+        <Button type="submit" busy={busy}>
+          Save and approve
+        </Button>
+        {cancel}
+      </form>
+    );
+  }
   if (draft.kind === 'offer') {
     const f = fields as OfferDraftViewFields;
     return (
@@ -394,7 +432,12 @@ function Draft({ draft, titles }: { draft: GrowthDraftView; titles: ReadonlyMap<
     </Button>
   );
   return (
-    <li className="hs-card hs-stack" aria-label={draft.kind === 'offer' ? 'Offer draft' : 'Page draft'}>
+    <li
+      className="hs-card hs-stack"
+      aria-label={
+        draft.kind === 'offer' ? 'Offer draft' : draft.kind === 'review_reply' ? 'Reply draft' : 'Page draft'
+      }
+    >
       <Preview draft={draft} />
       <Reason draft={draft} titles={titles} />
       {draft.kind === 'page' ? (
@@ -419,6 +462,8 @@ function Draft({ draft, titles }: { draft: GrowthDraftView; titles: ReadonlyMap<
             {mode !== 'change' && previewResult}
           </div>
         </>
+      ) : draft.kind === 'review_reply' ? (
+        <p className="hs-mut">Approving keeps this reply ready to post. Nothing is sent to Google yet.</p>
       ) : (
         <p className="hs-mut">Approving adds this offer to the Offers page, live on its first day.</p>
       )}
@@ -718,7 +763,7 @@ export function GrowthDrafts({ waiting }: { waiting: number }) {
       ))}
       {view?.mapsRank ? <MapsRank read={view.mapsRank} /> : null}
       {indexing ? <IndexingNews news={indexing} /> : null}
-      {waiting === 0 ? (
+      {waiting === 0 && (view?.waiting.length ?? 0) === 0 ? (
         <p className="hs-mut">No page or offer is waiting for you.</p>
       ) : drafts.isPending ? (
         <p className="hs-mut">Loading the drafts…</p>

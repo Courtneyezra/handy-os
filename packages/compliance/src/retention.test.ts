@@ -451,6 +451,110 @@ describe('a retention pass', () => {
  * What makes switching the sweep on safe: however old everything is, it changes turns, documents and
  * case files and nothing else, and among those never a financial or job record.
  */
+describe('a retention pass over kept Google reviews', () => {
+  let t: TestDatabase;
+  let seeded: SeededBusinesses;
+  const closed = new Date('2027-02-10T07:00:00Z');
+  const on = { enabled: true, days: { ...DEFAULT_RETENTION_DAYS } } satisfies RetentionPolicy;
+  const reviewId = randomUUID();
+  const draftId = randomUUID();
+
+  beforeAll(async () => {
+    t = await createTestDatabase();
+    seeded = await seedTestBusinesses(t.db);
+    // HAO-2130 (review-drafts): a 5 star review closed as declined, whose draft the founder had edited.
+    await withBusiness(t.db, seeded.first, async (scope) => {
+      const actor = systemActor('test');
+      await scope.tx.insert(schema.growthDrafts).values({
+        id: draftId,
+        businessId: scope.businessId,
+        kind: 'review_reply',
+        fields: { reviewId, reply: 'Hi Priya, thank you for the kind words.' },
+        originalFields: { reviewId, reply: 'Hi Priya, thank you for the kind review.' },
+        reason: { figures: [] },
+        state: 'changed',
+        decidedBy: 'party:00000000-0000-4000-8000-000000000001',
+        decidedAt: closed,
+        createdAt: closed,
+        lapsesAt: new Date(closed.getTime() + 14 * DAY),
+      });
+      await scope.tx.insert(schema.googleReviews).values({
+        id: reviewId,
+        businessId: scope.businessId,
+        reviewKey: 'retention-review-1',
+        stars: 5,
+        reviewedOn: '2027-02-01',
+        reviewerName: 'Priya Example',
+        words: 'Lovely work on the shelves.',
+        state: 'declined',
+        growthDraftId: draftId,
+        closedAt: closed,
+        createdAt: closed,
+      });
+      await appendEvent(scope, {
+        type: 'growth_draft.saved',
+        actor,
+        subjectId: draftId,
+        payload: { kind: 'review_reply' },
+        idempotencyKey: `test:draft:${draftId}`,
+      });
+      await appendEvent(scope, {
+        type: 'google_review.kept',
+        actor,
+        subjectId: reviewId,
+        payload: { state: 'drafted', stars: 5 },
+        idempotencyKey: `test:review:${reviewId}`,
+      });
+    });
+  }, 120_000);
+  afterAll(() => t.close());
+
+  const review = async () =>
+    (
+      await t.admin<{
+        reviewer_name: string | null;
+        words: string | null;
+        reply: string | null;
+        redacted_at: Date | null;
+      }>('select reviewer_name, words, reply, redacted_at from google_reviews where id = $1', [reviewId])
+    )[0]!;
+  const sweep = (days: number) =>
+    sweepRetention(t.db, seeded.first, {
+      files: new Files(),
+      now: new Date(closed.getTime() + days * DAY),
+      policy: on,
+    });
+
+  it('keeps the reviewer’s name and words until 90 days after the reply was declined', async () => {
+    await sweep(89);
+    expect(await review()).toMatchObject({
+      reviewer_name: 'Priya Example',
+      words: 'Lovely work on the shelves.',
+    });
+  });
+
+  it('deletes the name, words and reply after 90 days, on the draft too, and its events carry no words', async () => {
+    await sweep(91);
+    expect(await review()).toMatchObject({ reviewer_name: null, words: null, reply: null });
+    expect((await review()).redacted_at).not.toBeNull();
+    const [draft] = await t.admin<{ fields: unknown; original_fields: unknown }>(
+      'select fields, original_fields from growth_drafts where id = $1',
+      [draftId],
+    );
+    expect(JSON.stringify(draft)).not.toMatch(/Priya/);
+    const events = await t.admin<{ type: string; payload: unknown }>(
+      "select type, payload from events where subject_id in ($1, $2) and type in ('google_review.redacted', 'growth_draft.redacted')",
+      [reviewId, draftId],
+    );
+    expect(events.map((e) => e.type).sort()).toEqual(['google_review.redacted', 'growth_draft.redacted']);
+    expect(JSON.stringify(events)).not.toMatch(/Priya|shelves/);
+  });
+
+  it('counts the kind among the periods the policy names, at 90 days', () => {
+    expect(DEFAULT_RETENTION_DAYS.google_review).toBe(90);
+  });
+});
+
 describe('a retention pass over a business where everything is old', () => {
   let t: TestDatabase;
   let seeded: SeededBusinesses;
@@ -459,7 +563,7 @@ describe('a retention pass over a business where everything is old', () => {
   const longAfter = new Date(recorded.getTime() + 3650 * DAY);
   const on = { enabled: true, days: { ...DEFAULT_RETENTION_DAYS } } satisfies RetentionPolicy;
   /** The only tables a pass may change, with the event record it adds to. */
-  const SWEPT = ['turns', 'documents', 'case_files', 'email_log', 'events', 'event_outbox'];
+  const SWEPT = ['turns', 'documents', 'case_files', 'email_log', 'google_reviews', 'events', 'event_outbox'];
 
   beforeAll(async () => {
     t = await createTestDatabase();
@@ -636,7 +740,13 @@ describe('a retention pass over a business where everything is old', () => {
       [business.businessId, eventsBefore[0]!.n],
     );
     expect(new Set(added.map((event) => event.type))).toEqual(
-      new Set(['turn.redacted', 'document.erased', 'casefile.redacted', 'email_log.redacted']),
+      new Set([
+        'turn.redacted',
+        'document.erased',
+        'casefile.redacted',
+        'email_log.redacted',
+        'google_review.redacted',
+      ]),
     );
     expect(new Set(added.map((event) => event.payload.reason))).toEqual(new Set(['retention']));
 

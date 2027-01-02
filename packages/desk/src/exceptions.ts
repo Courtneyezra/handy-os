@@ -170,6 +170,8 @@ export interface ExceptionAbout {
   jobId?: string | null;
   conversationId?: string | null;
   homeVisitId?: string | null;
+  /** A kept Google review, for the complaints seat's card about its reply. */
+  googleReviewId?: string | null;
 }
 
 export interface RaiseExceptionInput<K extends ExceptionKind = ExceptionKind> extends ExceptionAbout {
@@ -249,8 +251,9 @@ export async function raiseException<K extends ExceptionKind>(
   const jobId = input.jobId ?? null;
   const conversationId = input.conversationId ?? null;
   const homeVisitId = input.homeVisitId ?? null;
-  if (!jobId && !conversationId && !homeVisitId)
-    throw new TypeError('an exception is about a job, a conversation or a home visit');
+  const googleReviewId = input.googleReviewId ?? null;
+  if (!jobId && !conversationId && !homeVisitId && !googleReviewId)
+    throw new TypeError('an exception is about a job, a conversation, a home visit or a review');
   const context = EXCEPTION_CONTEXT[input.kind].parse(input.context) as ExceptionContext<K>;
   const urgency = urgencyOf(input.kind, input.urgency);
   const assignee = input.assignee ?? 'desk';
@@ -330,6 +333,7 @@ export async function raiseException<K extends ExceptionKind>(
       jobId,
       conversationId,
       homeVisitId,
+      googleReviewId,
       kind: input.kind,
       reason: input.reason,
       urgency,
@@ -357,6 +361,7 @@ export async function raiseException<K extends ExceptionKind>(
       ...(jobId ? { jobId } : {}),
       ...(conversationId ? { conversationId } : {}),
       ...(homeVisitId ? { homeVisitId } : {}),
+      ...(googleReviewId ? { googleReviewId } : {}),
       kind: input.kind,
       reason: input.reason,
       ...(input.kind === 'escalation'

@@ -119,17 +119,18 @@ entries, in its words. Proved by `privacy-notice.test.ts` and `apps/api/src/priv
 
 ## Configuration
 
-| Setting                                    | Default | Meaning                                                       |
-| ------------------------------------------ | ------- | ------------------------------------------------------------- |
-| `compliance.retention_enabled`             | off     | The retention sweep removes nothing until this is `true`      |
-| `compliance.retention.call_recording_days` | 90      | Call audio                                                    |
-| `compliance.retention.transcript_days`     | 365     | Call turns' words and summaries, and their case-file copies   |
-| `compliance.retention.customer_media_days` | 730     | Customers' photos and videos                                  |
-| `compliance.retention.conversation_days`   | 730     | Message words, and the desk's record of a closed conversation |
-| `compliance.retention.transient_days`      | 30      | Anything recorded as `transient`                              |
-| `compliance.retention.fixture_days`        | 365     | Production eval fixtures, from their review                   |
-| `compliance.marketing_requires_consent`    | off     | Marketing sends wait for a live marketing consent             |
-| `compliance.privacy_contact`               | unset   | The email and postal address the privacy notice gives         |
+| Setting                                    | Default | Meaning                                                                                        |
+| ------------------------------------------ | ------- | ---------------------------------------------------------------------------------------------- |
+| `compliance.retention_enabled`             | off     | The retention sweep removes nothing until this is `true`                                       |
+| `compliance.retention.call_recording_days` | 90      | Call audio                                                                                     |
+| `compliance.retention.transcript_days`     | 365     | Call turns' words and summaries, and their case-file copies                                    |
+| `compliance.retention.customer_media_days` | 730     | Customers' photos and videos                                                                   |
+| `compliance.retention.conversation_days`   | 730     | Message words, and the desk's record of a closed conversation                                  |
+| `compliance.retention.transient_days`      | 30      | Anything recorded as `transient`                                                               |
+| `compliance.retention.fixture_days`        | 365     | Production eval fixtures, from their review                                                    |
+| `compliance.retention.google_review_days`  | 90      | A Google review's reviewer name, words and our reply, from when the reply posts or is declined |
+| `compliance.marketing_requires_consent`    | off     | Marketing sends wait for a live marketing consent                                              |
+| `compliance.privacy_contact`               | unset   | The email and postal address the privacy notice gives                                          |
 
 The transcript cutoff also clears the case-file copy's call text and amendments, even in an open
 case. Each sweep selects only case files with expired transcript content, within its case-file limit;
