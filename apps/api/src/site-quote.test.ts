@@ -16,6 +16,9 @@ import {
 import { assignLead, sendSiteQuote, setHandycamEnabled } from '@handy-os/orchestration';
 import { addTestJob, markTestJobScheduled } from '@handy-os/orchestration/testing';
 import { recordImportedBooking } from '@handy-os/scheduling';
+import { exceptionsQueue } from './views/desk';
+import { handymanHandycam } from './views/handycam';
+import { manualQuoteStart } from './views/manual-quote';
 
 const TEST = systemActor('test');
 /** Wednesday 7 October 2026, 09:30 in the UK. */
@@ -45,7 +48,7 @@ async function booked(postcode: string, day: string, scheduled = true) {
   await withBusiness(t.db, first, async (scope) => {
     await recordImportedBooking(
       scope,
-      { jobId, contractorPartyId: first.parties.contractor, days: [day], slot: 'am', minutes: 60, by: TEST },
+      { jobId, contractorPartyId: first.parties.contractor, days: [day], slot: 'pm', minutes: 60, by: TEST },
       NOW,
     );
     await assignLead(scope, { jobId, contractorPartyId: first.parties.contractor, by: TEST }, NOW);
@@ -81,8 +84,20 @@ describe('whose quote he may make', () => {
 describe('Ben reads the handyman’s note', () => {
   // HAO-2144: Ben cannot price or read a quote made on site without the note he was given.
   it.each([
-    ['Price it card', 'Please replace the leaking bathroom tap cartridge', 'site_quote_unpriced', 'NG1 3DD', '2026-10-13'],
-    ['no-price review card', 'Please fit a new gas hob and move the gas pipe', 'site_quote_gas', 'NG1 3CC', '2026-10-12'],
+    [
+      'Price it card',
+      'Please replace the leaking bathroom tap cartridge',
+      'site_quote_unpriced',
+      'NG1 3DD',
+      '2026-10-13',
+    ],
+    [
+      'no-price review card',
+      'Please fit a new gas hob and move the gas pipe',
+      'site_quote_gas',
+      'NG1 3CC',
+      '2026-10-12',
+    ],
   ])('shows the typed note on the %s', async (_card, words, reason, postcode, day) => {
     const made = await send(await booked(postcode, day), words);
     const queue = await withBusiness(t.db, seeded.first, (scope) => exceptionsQueue(scope, NOW));
@@ -94,9 +109,9 @@ describe('Ben reads the handyman’s note', () => {
 describe('the manual-quote card for a quote made on site', () => {
   // HAO-2144 and K6: the card must say a regulated job cannot be priced, as the price writer does.
   it.each([
-    ['eligible work', 'Please replace the leaking bathroom tap cartridge', 'NG1 4AA', '2026-10-14', true],
-    ['gas work', 'Please fit a new gas hob and move the gas pipe', 'NG1 4BB', '2026-10-15', false],
-    ['asbestos', 'Take down the artex ceiling, it may contain asbestos', 'NG1 4CC', '2026-10-16', false],
+    ['eligible work', 'Please replace the leaking bathroom tap cartridge', 'NG1 4AA', '2026-10-09', true],
+    ['gas work', 'Please fit a new gas hob and move the gas pipe', 'NG1 4BB', '2026-10-10', false],
+    ['asbestos', 'Take down the artex ceiling, it may contain asbestos', 'NG1 4CC', '2026-10-11', false],
   ])('reports %s as priceable: %s', async (_kind, words, postcode, day, priceable) => {
     const made = await send(await booked(postcode, day), words);
     const start = await withBusiness(t.db, seeded.first, (scope) =>

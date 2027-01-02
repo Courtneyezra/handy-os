@@ -18,9 +18,8 @@ tracker and the web form:
   bar (Feed, Work, HandyCam, Today, Messages) and Me moves to a round button at the header's top right,
   on every handyman screen. The button opens a small menu with New quote and Amend job. New quote
   lists the customers of his jobs today and this week at a home on record (`customers` of the same
-  route), once each; a tap makes that customer's separate new job (`jobSiteQuoteStart`), opens the
-  words form on it and sends what he types to `jobSiteQuote`, landing on `/jobs/:jobId/site-quote`
-  (`screens/SiteQuote.tsx`), which shows where the quote stands and never a price. Amend job lists his booked
+  route), once each; a tap opens the words form, which writes nothing, and sending what he types to
+  `jobSiteQuote` makes the new job, its note and Ben's card together. He is then told only "Sent to Ben". Amend job lists his booked
   jobs from `GET /v1/handyman/handycam`, today's first, with no price. A job today he has not
   reached asks "I'm at <address>", which sends today's on-my-way and arrived taps; a later job says
   "Amend on the day" and opens no camera. While he is on site at one job the list is skipped. The

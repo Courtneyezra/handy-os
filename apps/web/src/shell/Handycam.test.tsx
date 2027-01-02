@@ -225,7 +225,7 @@ describe('with the setting on', () => {
 
   it('leaves a job’s own extra-work page as a video-only find, with no Voice only', async () => {
     standInCamera();
-    renderApp({ at: `/jobs/${TAP.jobId}`, answers: base({ enabled: false, jobs: [] }) });
+    renderApp({ at: `/jobs/${TAP.jobId}`, answers: base({ enabled: false, jobs: [], customers: [] }) });
     const day = await screen.findByRole('region', { name: 'On the day' });
     await userEvent.click(within(day).getByText('Extra or changed work'));
     expect(within(day).queryByRole('button', { name: 'Voice only' })).toBeNull();

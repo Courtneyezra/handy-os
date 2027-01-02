@@ -1440,20 +1440,22 @@
     {
       "idx": 205,
       "version": "7",
-<<<<<<< HEAD
       "when": 1798857678469,
       "tag": "0205_voice_found_work",
-=======
-      "when": 1798862782079,
-      "tag": "0205_site_quotes",
       "breakpoints": true
     },
     {
       "idx": 206,
       "version": "7",
-      "when": 1798862785121,
-      "tag": "0206_guard_site_quotes",
->>>>>>> 00116ec (fix(handyman): cut New quote to a site note and Ben's own card, with no drafting, and keep gas and asbestos unpriced)
+      "when": 1798865490935,
+      "tag": "0206_site_quotes",
+      "breakpoints": true
+    },
+    {
+      "idx": 207,
+      "version": "7",
+      "when": 1798865493975,
+      "tag": "0207_guard_site_quotes",
       "breakpoints": true
     },
     {

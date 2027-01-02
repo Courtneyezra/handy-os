@@ -68,7 +68,15 @@ async function fromJob(): Promise<string> {
 
 const send = async (words: string) => {
   const from = await fromJob();
-  return { from, ...(await sendSiteQuote(t.db, business, { fromJobId: from, byPartyId: handyman(), description: words }, NOW)) };
+  return {
+    from,
+    ...(await sendSiteQuote(
+      t.db,
+      business,
+      { fromJobId: from, byPartyId: handyman(), description: words },
+      NOW,
+    )),
+  };
 };
 const cards = (jobId: string) =>
   t.admin('select reason from exceptions where business_id = $1 and job_id = $2', [
@@ -83,10 +91,25 @@ const noteOf = async (jobId: string) =>
     )
   )[0];
 const countJobs = async () =>
-  Number((await t.admin<{ n: string }>('select count(*) as n from jobs where business_id = $1', [business.businessId]))[0]?.n);
+  Number(
+    (
+      await t.admin<{ n: string }>('select count(*) as n from jobs where business_id = $1', [
+        business.businessId,
+      ])
+    )[0]?.n,
+  );
+
+const countNotes = async () =>
+  Number(
+    (
+      await t.admin<{ n: string }>('select count(*) as n from site_quotes where business_id = $1', [
+        business.businessId,
+      ])
+    )[0]?.n,
+  );
 
 describe('New quote', () => {
-  it('makes a separate job for the same customer and home with his words, their classification and Ben\'s card', async () => {
+  it("makes a separate job for the same customer and home with his words, their classification and Ben's card", async () => {
     const made = await send(SAID);
     expect(made.jobId).not.toBe(made.from);
     const [job] = await t.admin<{ same_customer: boolean; same_home: boolean }>(
@@ -99,20 +122,26 @@ describe('New quote', () => {
     expect(await cards(made.jobId)).toEqual([{ reason: 'site_quote_unpriced' }]);
   });
 
-  // HAO-2144 engineering call: opening the form writes nothing, so no job reaches the Desk pipeline
-  // before its classification exists. A failure inside the submit leaves no half of it.
-  it('leaves no job, note or card behind when the submit fails part way', async () => {
+  // HAO-2144 engineering call: the job, its note and Ben's card are one transaction, so a failure at the
+  // last step (the card) leaves no job reaching the desk pipeline without its classification.
+  it("leaves no job, note or objective behind when Ben's card cannot be raised", async () => {
     const from = await fromJob();
-    const before = await countJobs();
-    await withBusiness(t.db, business, (scope) => setHandycamEnabled(scope, false, TEST));
+    const before = { jobs: await countJobs(), notes: await countNotes() };
+    await t.admin(
+      `create function site_quote_boom() returns trigger language plpgsql as $$ begin raise exception 'card refused'; end $$`,
+    );
+    await t.admin(
+      `create trigger site_quote_boom before insert on exceptions for each row when (new.reason like 'site_quote_%') execute function site_quote_boom()`,
+    );
     try {
       await expect(
         sendSiteQuote(t.db, business, { fromJobId: from, byPartyId: handyman(), description: SAID }, NOW),
-      ).rejects.toThrow(/not_found/);
+      ).rejects.toThrow(/exceptions/);
     } finally {
-      await withBusiness(t.db, business, (scope) => setHandycamEnabled(scope, true, TEST));
+      await t.admin('drop trigger site_quote_boom on exceptions');
+      await t.admin('drop function site_quote_boom()');
     }
-    expect(await countJobs()).toBe(before);
+    expect({ jobs: await countJobs(), notes: await countNotes() }).toEqual(before);
   });
 
   it('gives a double tap with the same words the same job, and Ben one card', async () => {

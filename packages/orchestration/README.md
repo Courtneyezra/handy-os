@@ -339,16 +339,16 @@ cannot go to a tenant who has not opted out is a `late_visit_untold` card. Prove
 
 ## A quote made on site (`site-quote.ts`, HAO-2059 part new-quote)
 
-HandyCam's New quote. `openSiteQuote` makes a separate job at the home of a customer of one of his jobs
-booked this week (never a tenant's repair), with a `site_quotes` row; asked twice before he has sent his
-words it returns the same job. `reportSiteQuote` saves his typed words as the row's site note and gives
-Ben the job on a `held` exception: `site_quote_unpriced` (the Price it card) or, where the note names gas
-work or asbestos, `site_quote_gas` or `site_quote_asbestos`, which offer no pricing, and the price writer
-refuses every manual price of that job (`site_quotes.regulated`, K6). Nothing else is written: no quote
-version, queue row, Feed post or message, and no drafter, agent or engine is called. With
-`handyman.handycam` off both writes answer not found, and words for a job with no site quote are refused.
-An erasure takes the typed words (`site_quote.redacted`). Drafting a price from site notes, recordings,
-photos, job offers and alerts are not built. Proved by `site-quote.test.ts`.
+HandyCam's New quote. Opening its form writes nothing. `sendSiteQuote` takes his typed words for a customer of
+one of his jobs booked this week (never a tenant's repair) and, in one transaction, makes the separate job at
+their home, the `site_quotes` row with his words and their `regulated` classification, and Ben's `held`
+exception: `site_quote_unpriced` (the Price it card) or, where the note names gas work or asbestos,
+`site_quote_gas` or `site_quote_asbestos`, which offer no pricing; the price writer refuses every manual
+price of that job (K6) and the manual-quote card reports it as not priceable. A customer whose data has been
+erased is refused. The same words sent twice give the same job. Nothing else is written: no quote version,
+queue row, Feed post or message, and no drafter, agent or engine is called. With `handyman.handycam` off the
+write answers not found. An erasure takes the typed words (`site_quote.redacted`). Drafting a price from site
+notes, recordings, photos, job offers and alerts are not built. Proved by `site-quote.test.ts`.
 
 ## The quote wait
 
