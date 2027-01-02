@@ -7,7 +7,7 @@
  */
 import {
   cardKindOwner,
-  cardOwner,
+  GOOGLE_REVIEW_CARD_REASON,
   EXCEPTION_KINDS,
   LOOP_STAGES,
   OverseeLoop,
@@ -138,7 +138,9 @@ export async function overseeLoop(
           .orderBy(desc(events.occurredAt), desc(events.seq))
           .limit(1);
     const cards = open.filter((c) => {
-      const owner = cardOwner({ kind: c.kind, reason: c.reason });
+      // A low-star review's card belongs to the complaints seat, whatever skill owns held cards.
+      if (c.reason === GOOGLE_REVIEW_CARD_REASON) return false;
+      const owner = cardKindOwner(c.kind);
       return owner.skill === stage.skill;
     });
     raw.push({

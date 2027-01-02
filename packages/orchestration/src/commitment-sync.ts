@@ -5,7 +5,7 @@
  * stage change or a card raised anywhere reaches the record without each writer remembering to say so.
  */
 import {
-  cardOwner,
+  cardKindOwner,
   commitmentEvidence,
   commitmentNextAction,
   commitmentSource,
@@ -80,7 +80,7 @@ async function holderOf(scope: BusinessScope, row: CardRow): Promise<JobOwner> {
     const owner = await jobOwnerOf(scope, row.jobId);
     if (owner) return owner;
   }
-  const owner = cardOwner({ kind: row.kind as ExceptionKind, reason: row.reason });
+  const owner = cardKindOwner(row.kind as ExceptionKind);
   if (owner.seat) return `seat:${owner.seat}`;
   return SKILLS[owner.skill].built ? owner.skill : `seat:${SKILLS[owner.skill].seat}`;
 }
