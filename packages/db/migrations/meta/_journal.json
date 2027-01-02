@@ -1408,6 +1408,20 @@
       "when": 1798835583631,
       "tag": "0200_effect_provider_settled_at",
       "breakpoints": true
+    },
+    {
+      "idx": 201,
+      "version": "7",
+      "when": 1798850232957,
+      "tag": "0201_posthog_reads",
+      "breakpoints": true
+    },
+    {
+      "idx": 202,
+      "version": "7",
+      "when": 1798850233957,
+      "tag": "0202_guard_posthog_reads",
+      "breakpoints": true
     }
   ]
 }

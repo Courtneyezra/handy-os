@@ -237,11 +237,22 @@ export async function publishedPagePaths(scope: BusinessScope): Promise<Readonly
   return new Set(rows.map((row) => row.path));
 }
 
-/** Whether PostHog refused the key for the week's read: the growth report says so in one line. */
+/**
+ * Whether PostHog refused the key for the week's read, as the week's `posthog.read` event records it: the event
+ * is the durable fact the growth report's one line reads, so the line never depends on a table a later change
+ * could rewrite.
+ */
 export async function postHogRefusedFor(scope: BusinessScope, runOn: string): Promise<boolean> {
   const [row] = await scope.tx
-    .select({ state: posthogReads.state })
-    .from(posthogReads)
-    .where(and(eq(posthogReads.businessId, scope.businessId), eq(posthogReads.runOn, runOn)));
-  return row?.state === 'refused';
+    .select({ payload: schema.events.payload })
+    .from(schema.events)
+    .where(
+      and(
+        eq(schema.events.businessId, scope.businessId),
+        eq(schema.events.type, 'posthog.read'),
+        eq(schema.events.idempotencyKey, `posthog.read:${runOn}`),
+      ),
+    )
+    .limit(1);
+  return (row?.payload as { state?: string } | undefined)?.state === 'refused';
 }

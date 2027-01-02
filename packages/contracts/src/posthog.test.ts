@@ -131,8 +131,10 @@ describe('parsePostHogEndpoint', () => {
       0,
       0,
     ]);
-    // One key only, however many rows: added together, nothing clipped.
-    expect(parsePostHogEndpoint({ columns: COLUMNS, results: many })).toHaveLength(1);
+    // A full answer (one more row than are kept) is the Endpoint's own LIMIT cutting rows off, so it fails
+    // even when the rows would add up to one key; one row fewer is whole and is added together.
+    expect(() => parsePostHogEndpoint({ columns: COLUMNS, results: many })).toThrow(/more rows/);
+    expect(parsePostHogEndpoint({ columns: COLUMNS, results: many.slice(1) })).toHaveLength(1);
     // More keys than are kept: the read is refused whole, never clipped.
     const keys = ['/', '/nottingham', '/derby', '/derby/painter-decorator'].flatMap((path) =>
       POSTHOG_SOURCES.flatMap((source) =>
@@ -158,9 +160,9 @@ describe('paid jobs per 100 visits', () => {
 });
 
 describe('the keys a visit and a job meet on', () => {
-  it('keeps a page only when the website publishes it: Derby has no tiler page, Nottingham has', () => {
+  it('keys every page the website serves, a noindex one included: Derby has no launched tiler page but its visits keep the key', () => {
     expect(postHogPageKey('/nottingham/tiler')).toBe('nottingham/tiler');
-    expect(postHogPageKey('/derby/tiler')).toBeNull();
+    expect(postHogPageKey('/derby/tiler')).toBe('derby/tiler');
     expect(postHogPageKey('/derby/plasterer/mickleover')).toBe('derby/plasterer/mickleover');
     expect(postHogPageKey('/')).toBe('home');
     expect(postHogPageKey('/tree-surgeon/beeston')).toBe('tree-surgeon/beeston');

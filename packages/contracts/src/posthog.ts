@@ -10,7 +10,7 @@
  * Pure: the client that asks PostHog is @handy-os/orchestration's `posthog.ts`.
  */
 import { z } from 'zod';
-import { WEBSITE_PUBLISHED_SERVICES, websiteCampaignKey, websitePageKey } from './website-pages';
+import { websiteCampaignKey, websitePageKey } from './website-pages';
 import { parseWebsiteVersionToken } from './website-tests';
 
 /** The saved Endpoint the worker runs: a SQL endpoint over the last 28 days, no variables. */
@@ -110,19 +110,16 @@ export type GrowthVisits = z.infer<typeof GrowthVisits>;
 /**
  * A page as the growth read keys it, on both sides: the visits' landing page and a job's first-touch page. A
  * page record the business has published (`published`, paths as `page_records` holds them) keeps its path as its
- * key; otherwise a page the website serves (`websitePageKey`) and, beneath a launched city, a service that city
- * publishes. A visit and a job on the same page meet on one key and a page the website does not publish has none.
+ * key; otherwise a page the website serves (`websitePageKey`). A page the website writes noindex (a service
+ * outside a city's launched set, a suburb page) is still a page people land on and keeps its key, so its visits
+ * and its jobs meet on one key; only a path the website does not serve has none.
  */
 export function postHogPageKey(
   path: string | null,
   published: ReadonlySet<string> = new Set(),
 ): string | null {
   if (path !== null && published.has(path)) return path.slice(1);
-  const key = websitePageKey(path);
-  if (key === null) return null;
-  const [city, service] = key.split('/');
-  if (service === undefined || !Object.hasOwn(WEBSITE_PUBLISHED_SERVICES, city!)) return key;
-  return WEBSITE_PUBLISHED_SERVICES[city!]!.includes(service) ? key : null;
+  return websitePageKey(path);
 }
 
 /**
@@ -186,7 +183,7 @@ export const POSTHOG_COLUMNS = [
  * version totals stay whole; a source, medium or campaign the website's links do not carry, or a version
  * that is not a page test's, becomes null. Rows that end up with one key are added together. Figures that
  * would be clipped or skipped are never kept: a count that is not a number, or more than
- * `POSTHOG_MAX_ROWS` keys, throws, because a rate over part of the visits is wrong. An answer that is
+ * `POSTHOG_MAX_ROWS` rows (the Endpoint asks for one more than that, so a cut answer shows), throws, because a rate over part of the visits is wrong. An answer that is
  * not that shape throws.
  */
 export function parsePostHogEndpoint(
@@ -197,6 +194,9 @@ export function parsePostHogEndpoint(
   for (const required of POSTHOG_COLUMNS)
     if (!columns.includes(required))
       throw new Error(`the PostHog endpoint's answer has no ${required} column`);
+  // The Endpoint's own LIMIT is one above the cap, so a full answer means rows were cut off and is never kept.
+  if (results.length > POSTHOG_MAX_ROWS)
+    throw new Error('the PostHog endpoint answered more rows than are kept');
   const at = (name: string) => columns.indexOf(name);
   const kept = new Map<string, PostHogRow>();
   for (const values of results) {
@@ -237,7 +237,6 @@ export function parsePostHogEndpoint(
         : row,
     );
   }
-  if (kept.size > POSTHOG_MAX_ROWS) throw new Error('the PostHog endpoint answered more rows than are kept');
   return [...kept.values()].sort(
     (a, b) =>
       b.visits - a.visits ||

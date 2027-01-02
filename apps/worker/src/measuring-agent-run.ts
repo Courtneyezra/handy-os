@@ -5,7 +5,6 @@
  * on the record it queues the growth skill's `growth.weekly` for the same Monday, so growth always follows it.
  */
 import { enqueueJob, withBusiness, type Database } from '@handy-os/db';
-import { growthDraftingOn } from '@handy-os/orchestration';
 import { runCustomerPrice, runMeasuringAgent } from '@handy-os/quoting';
 
 const RUN_HOUR_UTC = 6;
@@ -79,14 +78,14 @@ export async function weeklyMeasuringAgent(
   // Its own transaction: a failed price run is retried with the queue's delivery, and the page-test
   // run above is already on record and answers itself the second time.
   const customerPrice = await withBusiness(db, business, (scope) => runCustomerPrice(scope, now, runOn));
-  // The growth skill wakes after the measuring agent's run is on the record, and only while the founder has it on.
-  await withBusiness(db, business, async (scope) => {
-    if (await growthDraftingOn(scope))
-      await enqueueJob(
-        scope,
-        { type: 'growth.weekly', payload: { runOn }, dedupeKey: GROWTH_WEEKLY_DEDUPE(runOn), runAt: now },
-        now,
-      );
-  });
+  // The growth skill wakes after the measuring agent's run is on the record, drafting on or off: with drafting
+  // off the wake drafts nothing and only records the pages to improve, which the weekly report reads.
+  await withBusiness(db, business, (scope) =>
+    enqueueJob(
+      scope,
+      { type: 'growth.weekly', payload: { runOn }, dedupeKey: GROWTH_WEEKLY_DEDUPE(runOn), runAt: now },
+      now,
+    ),
+  );
   return { report, customerPrice, next };
 }

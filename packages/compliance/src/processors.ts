@@ -252,11 +252,11 @@ export const PROCESSORS: readonly Processor[] = [
     id: 'posthog',
     name: 'PostHog',
     purpose:
-      'Counting visits to the public website only, to see which pages are used and bring in work. One cookie tells one visit from another. The quote page, the customer pages and the app count nothing. No advertising. Screen recordings are off. A visitor can switch counting off from any page of the website, and a browser sending Global Privacy Control or Do Not Track is never counted. Once a week our server reads the totals back, by landing page, campaign and page-test version, with a read-only key, to see which pages bring paid jobs; nothing is sent to PostHog by that read',
+      'Counting visits to the public website only, to see which pages are used and bring in work. One cookie tells one visit from another. The quote page, the customer pages and the app count nothing. No advertising. Screen recordings are off. A visitor can switch counting off from any page of the website, and a browser sending Global Privacy Control or Do Not Track is never counted. Once a week our server reads pageview totals back, and only pageviews, by landing page, campaign and page-test version, with a read-only key, to see which pages bring paid jobs; nothing is sent to PostHog by that read',
     data: [
       'for every website visitor: their IP address, browser details, an anonymous visitor identifier and the approximate location PostHog looks up from the connection',
       'on the website: the page address (without its query or fragment), the referrer and what is clicked; never a name, address or message a person typed',
-      'read back by the worker each week: visitors and visits by landing page, campaign and page-test version, as totals with no visitor identifier; button taps are not read',
+      'read back by the worker each week: pageview totals only (visitors and visits) by the first page of a visit, campaign and page-test version, with no visitor identifier; button taps and every other event are not read',
     ],
     location: 'Germany (PostHog Cloud EU, Frankfurt)',
     noTraining: true,

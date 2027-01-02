@@ -16,12 +16,12 @@ describe('the processor register', () => {
 
   it('says the worker reads the weekly visit figures back with a key that can only run Endpoints (HAO-2145)', () => {
     const posthog = PROCESSORS.find((p) => p.id === 'posthog')!;
-    expect(posthog.purpose).toMatch(/once a week our server reads the totals back/i);
-    expect(posthog.data.join(' ')).toMatch(/read back by the worker each week/);
+    expect(posthog.purpose).toMatch(/once a week our server reads pageview totals back, and only pageviews/i);
+    expect(posthog.data.join(' ')).toMatch(/read back by the worker each week: pageview totals only/);
     expect(posthog.agreement).toMatch(/reads the weekly figures back through PostHog Endpoints/);
     expect(posthog.agreement).toMatch(/endpoint:read/);
     const row = rows.find((line) => line.startsWith('| PostHog'))!;
-    expect(row).toMatch(/reads the totals back/i);
+    expect(row).toMatch(/reads pageview totals back, and only pageviews/i);
     expect(row).toMatch(/reads weekly figures back/);
   });
 

@@ -1071,28 +1071,42 @@ off until the key and the project are set on the **worker only**; the API never 
 | `POSTHOG_PROJECT_ID`       | The project's number, as it appears in its address.                                                                                       |
 
 The key is only ever sent to `https://eu.posthog.com`, the cloud Handy's project is on; leave `POSTHOG_APP_HOST` unset (any other host turns the read off).
-Save the SQL Endpoint `handy_growth_visits` in the project first: one row per landing page (`$pathname`),
+Save the SQL Endpoint `handy_growth_visits` in the project first: one row per landing page, which is the first page of a session (its earliest pageview; a later page of the session is never counted as a landing page),
 `utm_source`, `utm_medium`, `utm_campaign` and `page_test_version` over the UK days from `{variables.date_from}` to
 `{variables.date_to}` inclusive (both string variables, `YYYY-MM-DD`), with columns
 `page_path`, `utm_source`, `utm_medium`, `utm_campaign`, `page_test_version`, `visitors` and `visits`; every column is needed. Button taps are not read: pageviews carry none. The Endpoint's query, kept here so it can be saved again (its property names follow what the website captures; the live check
-confirms them and the dates against the real figures). Do not put a row limit below 500 keys: a read with more than 500 fails, it is never clipped.
+confirms them and the dates against the real figures). The limit is 501, one above the 500 rows the worker keeps: a full answer means rows were cut off, so the read fails and is never clipped. Keep the limit at 501.
 
 ```sql
 SELECT
-  properties.$pathname AS page_path,
-  properties.utm_source AS utm_source,
-  properties.utm_medium AS utm_medium,
-  properties.utm_campaign AS utm_campaign,
-  properties.page_test_version AS page_test_version,
+  page_path,
+  utm_source,
+  utm_medium,
+  utm_campaign,
+  page_test_version,
   count(DISTINCT person_id) AS visitors,
-  count(DISTINCT properties.$session_id) AS visits
-FROM events
-WHERE event = '$pageview'
-  AND toDate(timestamp, 'Europe/London') >= toDate({variables.date_from})
-  AND toDate(timestamp, 'Europe/London') <= toDate({variables.date_to})
+  count() AS visits
+FROM (
+  SELECT
+    properties.$session_id AS session_id,
+    any(person_id) AS person_id,
+    min(timestamp) AS started_at,
+    argMin(properties.$pathname, timestamp) AS page_path,
+    argMin(properties.utm_source, timestamp) AS utm_source,
+    argMin(properties.utm_medium, timestamp) AS utm_medium,
+    argMin(properties.utm_campaign, timestamp) AS utm_campaign,
+    argMin(properties.page_test_version, timestamp) AS page_test_version
+  FROM events
+  WHERE event = '$pageview'
+    AND properties.$session_id IS NOT NULL
+    AND toDate(timestamp, 'Europe/London') >= toDate({variables.date_from}) - 1
+    AND toDate(timestamp, 'Europe/London') <= toDate({variables.date_to})
+  GROUP BY session_id
+)
+WHERE toDate(started_at, 'Europe/London') >= toDate({variables.date_from})
 GROUP BY page_path, utm_source, utm_medium, utm_campaign, page_test_version
 ORDER BY visits DESC
-LIMIT 2000
+LIMIT 501
 ```
 
 Set the two variables on the production worker alone with

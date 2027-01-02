@@ -613,14 +613,14 @@ project alone, which the worker alone holds (`POSTHOG_PERSONAL_API_KEY`, `POSTHO
 `https://eu.posthog.com` only (a different `POSTHOG_APP_HOST` turns the read off, and a redirect is an error), and only
 for a queue job of the business the worker is configured for; a call that does not answer in 30 seconds fails and is retried. The body carries the two UK days of the read's window
 (`variables.date_from`, `variables.date_to`, 28 days ending the day before), the same days the record's enquiries and
-paid jobs are counted over. The Endpoint is a SQL query that returns one row per landing page, `utm_source`,
+paid jobs are counted over. The Endpoint is a SQL query that returns one row per landing page (a session's first pageview only, never a later page of the same visit), `utm_source`,
 `utm_medium`, `utm_campaign` and `page_test_version`, with `visitors` and `visits`; the worker needs every column, reads them by name, and never a visitor id. A page the website does not
 serve and the business has not published as a page record keeps its visits with no page; a source or medium outside the website's own names, a campaign that is not one of
 the website's (`websiteCampaignKey`) and a version that is not a page test's become null. Figures are never clipped: a
-count that is not a number, or more than 500 keys, fails the read. One row a week in `posthog_reads`. With no key, on
+count that is not a number, or 501 rows (the Endpoint's own limit, one above the 500 kept, so a full answer means rows were cut off), fails the read. A page the website writes noindex keeps its key. One row a week in `posthog_reads`. With no key, on
 staging, or when PostHog fails nothing is told: a failure (including a missing Endpoint, 404) throws so the queue
 retries and, past its attempts, the week has no read, while the Search Console read and the week's drafts run as
-before. A refused key (401 or 403) is kept as a `refused` read and named in one line of that week's growth report (`postHogRefusedFor`), drafting on or off; nothing is added to the founder's panel. `read_growth` returns `visits` for the latest good read: by page, campaign (`source/medium/campaign`) and
+before. A refused key (401 or 403) is kept as a `refused` read and named in one line of that week's growth report, read from the week's `posthog.read` event (`postHogRefusedFor`), drafting on or off; nothing is added to the founder's panel. `read_growth` returns `visits` for the latest good read: by page, campaign (`source/medium/campaign`) and
 page-test version, each with visitors, visits, `taps: null` (pageviews carry no button taps, so taps are unavailable, never zero), and the record's enquiries (jobs begun) and paid jobs on the same
 first-touch keys over the read's own window, and paid jobs per 100 visits. Code decides first: `pagesToImprove` names a
 city's own page (or one beneath it) with 100 visits or more and fewer than two enquiries per hundred visits, from the
@@ -630,8 +630,8 @@ read made for this week's run only. The weekly run reports it in `improve`, reco
 
 `growth` is the eleventh skill on the register (piece 8): no job stage, no card kind from Ben's pile, a clock as
 its one wake, the sign-offs as its seat. The queue job `growth.weekly` (`RULE_SKILL` growth) is put on the queue
-for a Monday by the measuring agent's handler once that run is on the record, and only while the setting
-`growth.drafting` is on. The setting is off until the founder switches it on in Founder settings (`growth_drafts`,
+for a Monday by the measuring agent's handler once that run is on the record, whether or not the setting
+`growth.drafting` is on (an off week drafts nothing and only records the pages to improve). The setting is off until the founder switches it on in Founder settings (`growth_drafts`,
 with the preview of what it does, and only for who holds `growth.approve`: the owner, never an admin), which
 writes it through `setGrowthDrafting` and the one settings writer.
 

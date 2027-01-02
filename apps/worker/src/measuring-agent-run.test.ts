@@ -105,18 +105,18 @@ describe('the weekly clock', () => {
     expect(await versions()).toBe(1);
   });
 
-  // HAO-1300: the growth skill wakes after the measuring agent's run, once for its Monday, and only while it is on.
-  it('queues the growth skill’s weekly wake for the same Monday only while the founder has it on', async () => {
+  // HAO-1300: the growth skill wakes after the measuring agent's run, once for its Monday, drafting on or off (HAO-2156: an off week still records its pages to improve).
+  it('queues the growth skill’s weekly wake for the same Monday whether or not the founder has drafting on', async () => {
     const business = seeded.second;
     const growth = () =>
       t.admin<{ dedupe_key: string }>(
         `select dedupe_key from queue.jobs where business_id = $1 and type = 'growth.weekly' order by dedupe_key`,
         [business.businessId],
       );
-    // Off: the measuring run is on the record and no growth wake is queued.
+    // Off: the wake is queued all the same, because an off week still records the pages to improve.
     await weeklyMeasuringAgent(t.db, business, new Date('2026-12-21T06:05:00Z'), '2026-12-21');
-    expect(await growth()).toEqual([]);
-    // On: the same Monday's run, delivered again, queues its wake, once however often it is delivered.
+    expect(await growth()).toEqual([{ dedupe_key: 'growth.weekly:2026-12-21' }]);
+    // On: the same Monday's run, delivered again, queues no second wake however often it is delivered.
     await withBusiness(t.db, business, (scope) =>
       setGrowthDrafting(scope, true, partyActor(business.parties.owner), new Date('2026-12-21T06:10:00Z')),
     );

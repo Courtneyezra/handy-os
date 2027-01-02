@@ -440,7 +440,7 @@ describe('improving a page before drafting a new one', () => {
         actor: systemActor('test'),
         subjectId: made!.id,
         payload: { state, rows: figures.length },
-        idempotencyKey: `test:visits:read:${runOn}:${scope.businessId}`,
+        idempotencyKey: `posthog.read:${runOn}`,
       });
     });
   }
