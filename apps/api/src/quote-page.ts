@@ -99,6 +99,7 @@ import {
   quotePageInteractionDetail,
   QuoteRefusalReason,
   type QuoteBookingStep,
+  type PaymentOption,
   type QuotePageInteractionDetail,
   type QuotePageInteractionName,
   type QuoteChoicePrice,
@@ -2123,26 +2124,38 @@ async function startCheckout(
     );
     if (refusal) throw refusal;
   }
-  const checkedEconomics = await customerContribution(
-    scope,
-    choice.version,
-    choice.accepted,
-    choice.charged.lines,
-    {
-      paymentOption: request.paymentOption,
-      commitment: inProgress?.payUrl && inProgress.expiresAt > now ? inProgress : null,
-      // The evening fee goes on to the handyman as a route band does, so the floor counts it as pay.
-      routeBandPence: choice.charged.routeBandPence + (choice.charged.eveningPence ?? 0),
-      topUpPence: choice.charged.topUpPence,
-      gift,
-      extraLines: optionEconomicsLines(
-        choice.options,
-        serviceOptionVatRateBps(
-          choice.version.lines.filter((line) => choice.accepted.includes(line.lineKey)),
+  // A Let us pick whose top-up is costed is sold only where both payment options pass, as the offer judged it;
+  // the chosen option is checked last, for its basis.
+  const retrying = Boolean(inProgress?.payUrl && inProgress.expiresAt > now);
+  const checking: PaymentOption[] =
+    choice.charged.topUpPence !== undefined && !retrying
+      ? [
+          request.paymentOption === 'pay_in_full' ? 'deposit_then_balance' : 'pay_in_full',
+          request.paymentOption,
+        ]
+      : [request.paymentOption];
+  let checkedEconomics!: Awaited<ReturnType<typeof customerContribution>>;
+  for (const paymentOption of checking)
+    checkedEconomics = await customerContribution(
+      scope,
+      choice.version,
+      choice.accepted,
+      choice.charged.lines,
+      {
+        paymentOption,
+        commitment: retrying ? (inProgress ?? null) : null,
+        // The evening fee goes on to the handyman as a route band does, so the floor counts it as pay.
+        routeBandPence: choice.charged.routeBandPence + (choice.charged.eveningPence ?? 0),
+        topUpPence: choice.charged.topUpPence,
+        gift,
+        extraLines: optionEconomicsLines(
+          choice.options,
+          serviceOptionVatRateBps(
+            choice.version.lines.filter((line) => choice.accepted.includes(line.lineKey)),
+          ),
         ),
-      ),
-    },
-  );
+      },
+    );
   if (inProgress?.payUrl && inProgress.expiresAt > now) {
     // A retry from an older page still carries its tick: kept as that page's version 1 unless a yes is already on file.
     if (olderPageRequest) {

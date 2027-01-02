@@ -42,7 +42,9 @@ import {
   approveOrEditQuote,
   draftAgentQuote,
   loadQuoteForJob,
+  chargeQuoteChoice,
   flexibleSaleAllowed,
+  QuoteEconomicsError,
   keptLinesPriced,
   letUsPickTopUpPence,
   loadQuoteVersion,
@@ -1277,6 +1279,109 @@ describe("Pick a Day's route bands", () => {
       ).toBeUndefined();
     });
   });
+  // Intent: HAO-1908 Part 4 case 3: the top-up a Let us pick costs equals the floor less the labour and gift on the
+  // live agreed pay row of a paid job (a paid lone date's row is the floor, so the row less its band is the work pay).
+  it('costs the top-up as the floor less the labour and gift on the paid agreed-pay row', async () => {
+    const { version, pays } = (await bookedWithLoneCharge({
+      floorPence: 7_500,
+      threeLines: false,
+      days: [{ jobsThatDay: 0, addedDriveMinutes: 14 }],
+      pick: 0,
+    })) as Extract<Awaited<ReturnType<typeof bookedWithLoneCharge>>, { shown: unknown }>;
+    const TEST = systemActor('test');
+    await withBusiness(t.db, business, async (scope) => {
+      await writeSetting(scope, { key: 'allocation.strategy', value: 'full_days', by: TEST });
+      await setLoneVisitSetting(scope, 'routing.lone_visit_charge', true, TEST);
+    });
+    try {
+      const topUp = await withBusiness(t.db, business, (scope) =>
+        letUsPickTopUpPence(
+          scope,
+          version,
+          keptLinesPriced(
+            version,
+            version.lines.map((line) => line.lineKey),
+          ),
+        ),
+      );
+      const paidWork = pays.agreedPayPence - dateRoutePayPence(version.pricing);
+      expect(paidWork).toBe(3_300);
+      expect(topUp).toBe(7_500 - paidWork);
+    } finally {
+      await withBusiness(t.db, business, async (scope) => {
+        await setLoneVisitSetting(scope, 'routing.lone_visit_charge', false, TEST);
+        await writeSetting(scope, { key: 'allocation.strategy', value: 'as_built', by: TEST });
+      });
+    }
+  });
+
+  // Intent: HAO-1908 Part 4: a Let us pick is sold only where both payment options pass. A price that passes under
+  // one option only is refused at the offer and at fresh checkout, including when the customer picks the passing option.
+  it('refuses a Let us pick that passes under one payment option only, at the offer and at checkout', async () => {
+    const TEST = systemActor('test');
+    const fixedFee = (providerFixedPence: number) =>
+      withBusiness(t.db, business, (scope) =>
+        setCostAssumptions(
+          scope,
+          { ...DEFAULT_COST_ASSUMPTIONS, version: 3 + providerFixedPence, providerFixedPence },
+          TEST,
+        ),
+      );
+    await withBusiness(t.db, business, async (scope) => {
+      await writeSetting(scope, { key: 'allocation.strategy', value: 'full_days', by: TEST });
+      await setLoneVisitSetting(scope, 'routing.lone_visit_floor_pence', 2_500, TEST);
+      await setLoneVisitSetting(scope, 'routing.lone_visit_charge', true, TEST);
+    });
+    try {
+      const handyman = await seedFixtureHandyman(t.db, business, 'Sam Sample', NOW);
+      const fixture = await seedQuoteFixture(t.db, business, {
+        handyman,
+        tapOnly: true,
+        choice: { explanation: 'The dripping tap.', tapOnly: true, now: NOW },
+      });
+      await suggest(fixture, ['2026-10-09', '2026-10-12']);
+      const version = (await withBusiness(t.db, business, (scope) =>
+        loadQuoteVersion(scope, fixture.versionId),
+      ))!;
+      const keys = version.lines.map((line) => line.lineKey);
+      const passes = (paymentOption: 'deposit_then_balance' | 'pay_in_full') =>
+        withBusiness(t.db, business, async (scope) => {
+          const charged = await chargeQuoteChoice(scope, version, { accepted: keys, tier: 'relax' });
+          try {
+            await customerContribution(scope, version, keys, charged.lines, {
+              paymentOption,
+              topUpPence: charged.topUpPence,
+            });
+            return true;
+          } catch (error) {
+            if (error instanceof QuoteEconomicsError) return false;
+            throw error;
+          }
+        });
+      let split: { deposit: boolean; full: boolean; fee: number } | null = null;
+      for (let fee = 0; fee <= 3_000 && !split; fee += 25) {
+        await fixedFee(fee);
+        const [deposit, full] = [await passes('deposit_then_balance'), await passes('pay_in_full')];
+        if (deposit !== full) split = { deposit, full, fee };
+      }
+      expect(split, 'a fee at which exactly one payment option passes').not.toBeNull();
+      const sale = await withBusiness(t.db, business, (scope) => flexibleSaleAllowed(scope, version, keys));
+      expect(sale).toBe(false);
+      const passing = split!.deposit ? 'deposit_then_balance' : 'pay_in_full';
+      const checkout = await post(routes, path('checkout', fixture.token), {
+        tier: 'relax',
+        paymentOption: passing,
+      });
+      expect(await checkout.json()).toEqual({ needsConfirmation: true });
+    } finally {
+      await withBusiness(t.db, business, async (scope) => {
+        await setCostAssumptions(scope, DEFAULT_COST_ASSUMPTIONS, TEST);
+        await setLoneVisitSetting(scope, 'routing.lone_visit_charge', false, TEST);
+        await writeSetting(scope, { key: 'allocation.strategy', value: 'as_built', by: TEST });
+      });
+    }
+  });
+
   describe('a lifted lone date judged on live costs (HAO-2056 Part 2)', () => {
     const TEST = systemActor('test');
     const costs = (providerFixedPence: number) =>
