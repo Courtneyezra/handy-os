@@ -26,6 +26,12 @@ hosted payments and refunds send under it (`chargeOnce`, `payableOnce`, `refundO
   or those of some subjects only.
 - `settleChargesByReceipt` settles the charges a provider's signed payment receipt answers: those under its
   reference, and those still without one under the keys or subjects the receipt names.
+- Desk refunds (`refund:refund:<card>:<n>`) pause for an update (migration `0209_refund_key_fence`,
+  `docs/deploy.md`): while `handy_pause_refunds()` holds, a claim that commits still `submitting` is refused at
+  commit, whichever build makes it, and one settled in the same transaction goes through. `refundsPaused`
+  reads it. `handy_resume_refunds()`, run by the role that migrates, refuses while a refund may still be
+  asked. A claim under a key moved past one with an effect row is refused at commit unless the caller passes
+  `earlierKeysRead`. Proved by `src/refund-pause.test.ts`.
 
 The lint refuses a write to the table outside `effect-intents.ts`. Proved by `src/effect-intents.test.ts` and,
 with two workers on one key against a real PostgreSQL, `src/effect-intents-contention.test.ts`.

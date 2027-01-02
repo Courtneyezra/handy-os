@@ -23,14 +23,20 @@ import type {
 } from '@handy-os/contracts';
 import {
   type FoundWorkPriceRequest,
-  EARLIER_REFUND_OUTSTANDING,
   EXCEPTION_REASON,
   isNoteItem,
   isUuid,
   partyActor,
   refundAssignee,
 } from '@handy-os/contracts';
-import { DuplicateEventError, schema, withBusiness, type BusinessScope, type Database } from '@handy-os/db';
+import {
+  DuplicateEventError,
+  refundsPaused,
+  schema,
+  withBusiness,
+  type BusinessScope,
+  type Database,
+} from '@handy-os/db';
 import {
   closeAsSpam,
   noteRefundFailed,
@@ -46,6 +52,7 @@ import {
   refundedOnJob,
   refundOut,
   refundOutstandingOnJob,
+  refundRefused,
   resolveException,
   resolveCommunicationRecovery,
   readProposedSend,
@@ -121,6 +128,7 @@ export class DeskActionError extends Error {
       | 'payments_not_configured'
       | 'delivery_not_configured'
       | 'refund_failed'
+      | 'refunds_paused'
       | 'send_failed',
     /** Why an approved held reply did not go (`HeldReplyRefusal`). */
     readonly reason?: string,
@@ -468,8 +476,8 @@ export async function resolveDeskException(
   }
   const by = partyActor(principal.partyId);
   // A refund the provider may still confirm, and one the Handy Guarantee owes because we cancelled,
-  // close only as refunded, or, while a refund on the card is out, as handled another way: `cleared`,
-  // which sends nothing (checked under the job's lock below).
+  // close only as refunded, or, once the provider refused the whole of the refund out, as handled another
+  // way: `cleared`, which sends nothing (checked under the job's lock below).
   if (
     (open.kind === 'complaint' || open.kind === 'refund') &&
     (open.context.pendingPence !== undefined || (open.kind === 'refund' && open.context.guarantee)) &&
@@ -518,14 +526,24 @@ export async function resolveDeskException(
       : undefined;
   const closed = await withBusiness(db, principal, async (scope) => {
     // A refund asked of the provider that it did not make stays out under its key, which this release
-    // never moves, so Ben closes its card as refunded or, once he has refunded it another way, as
-    // `cleared`, which sends nothing; the job's other refunds stay held while any part of it is unknown
-    // (`refundOutstandingOnJob`). A guarantee refund with none out closes only as refunded. Read under
-    // the job's lock a refund on it takes, the card is as it is now.
+    // never moves, so its card closes as refunded; or, once the provider refused the whole of it
+    // (`refundRefused`) and Ben has refunded it another way, as `cleared`, which sends nothing and records
+    // no money, so the job's other refunds wait until that refund is reconciled
+    // (`refundOutstandingOnJob`). Like a refund, that close pauses for an update. A guarantee refund with
+    // none out closes only as refunded. Read under the job's lock a refund on it takes, the card is as it
+    // is now.
+    let handledAnotherWay = false;
     if ((open.kind === 'complaint' || open.kind === 'refund') && open.jobId) {
       const out = await refundOutstandingOnJob(scope, { jobId: open.jobId, on: open.id });
-      if (out ? resolution !== 'cleared' : open.kind === 'refund' && open.context.guarantee)
+      const card = out
+        ? await lockedRefundCard(scope, { jobId: open.jobId, key: open.key, id: open.id })
+        : null;
+      if (out && !(resolution === 'cleared' && card && (await refundRefused(scope, card))))
         throw new DeskActionError(400, 'bad_request');
+      if (!out && open.kind === 'refund' && open.context.guarantee)
+        throw new DeskActionError(400, 'bad_request');
+      if (out && (await refundsPaused(scope))) throw new DeskActionError(503, 'refunds_paused');
+      handledAnotherWay = !!out;
     }
     const card = await resolveException(scope, {
       key: exceptionId,
@@ -539,8 +557,9 @@ export async function resolveDeskException(
     if (card && open.kind === 'held' && open.reason === 'gas_card_check' && open.context.gasCardId)
       await refuseUncheckedGasCard(scope, { cardId: open.context.gasCardId, by }, now);
     if (!card) return null;
-    // The held payment this refund would have given back is still held when it is not refunded.
-    if (open.kind === 'refund' && open.context.heldPaymentKey && open.jobId) {
+    // The held payment this refund would have given back is still held when it is not refunded. One
+    // refunded another way is not: it waits, held in the books, until that refund is reconciled.
+    if (open.kind === 'refund' && open.context.heldPaymentKey && open.jobId && !handledAnotherWay) {
       const back = await returnHeldPayment(
         scope,
         {
@@ -772,16 +791,19 @@ export async function refundThroughProvider(
       // The card as it is now: another session may have asked the provider for a refund on it since.
       const card = await lockedRefundCard(scope, { jobId, key: open.key, id: open.id });
       if (!card) throw new DeskActionError(404, 'not_found');
+      // Refunds pause for an update: the press writes nothing, and the database refuses any send meanwhile.
+      if (await refundsPaused(scope)) throw new DeskActionError(503, 'refunds_paused');
       const asked = card.kind === 'refund' ? card.context.amountPence : amountPence;
       // A retry of a refund out with the provider asks after that same refund, for its amount: another
       // amount, or a hand-over to the founder, could leave that refund out and uncounted.
       const out = await refundOut(scope, card);
       if (out?.amountPence !== undefined && out.amountPence !== asked)
         throw new DeskActionError(400, 'bad_request');
-      if (!out && (await refundOutstandingOnJob(scope, { jobId, besides: card.id, at: now }))) {
+      const waits = out ? false : await refundOutstandingOnJob(scope, { jobId, besides: card.id });
+      if (waits) {
         await noteRefundFailed(scope, {
           key: card.key,
-          reason: EARLIER_REFUND_OUTSTANDING,
+          reason: waits,
           amountPence: asked,
           by,
           at: now,

@@ -18,7 +18,7 @@
  *                       caller reads and never sends again.
  */
 import { systemActor, type Actor, type EffectKind, type EffectState } from '@handy-os/contracts';
-import { and, asc, eq, inArray, isNull, lte, or } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, lte, or, sql } from 'drizzle-orm';
 import { withBusiness, type BusinessContext, type BusinessScope, type Database } from './client';
 import { appendEvent } from './events';
 import { effectIntents } from './schema';
@@ -341,6 +341,20 @@ export async function settleChargesByReceipt(
   return settled;
 }
 
+/**
+ * Whether refunds are paused for an update (migration 0209, `handy_refunds_paused`). A press reads it before
+ * it writes anything; while it holds, the database refuses any refund's send whoever asks.
+ */
+export async function refundsPaused(scope: BusinessScope): Promise<boolean> {
+  const [row] = (
+    (await scope.tx.execute(sql`select handy_refunds_paused() as paused`)) as unknown as {
+      rows: { paused: boolean }[];
+    }
+  ).rows;
+  if (!row) throw new Error('the database answered whether refunds are paused with no row');
+  return row.paused;
+}
+
 /** What the provider answers: `pending` is an answer that is not final yet. */
 export interface EffectReply {
   status: 'confirmed' | 'failed' | 'pending';
@@ -364,10 +378,20 @@ export interface EffectResult<T extends EffectReply> {
 export async function dispatchEffect<T extends EffectReply>(
   db: Database,
   business: BusinessContext,
-  input: EffectInput & { send: () => Promise<T> },
+  input: EffectInput & {
+    send: () => Promise<T>;
+    /**
+     * The caller read the provider under every earlier attempt key of this refund before claiming it. The
+     * database refuses a refund's claim under a key moved past one already asked unless its transaction
+     * says so (migration 0209, `handy.refund_earlier_keys_read`): a release from before that read never does.
+     */
+    earlierKeysRead?: boolean;
+  },
 ): Promise<EffectResult<T>> {
   const by = input.by ?? DISPATCHER;
   const claim = await withBusiness(db, business, async (scope) => {
+    if (input.earlierKeysRead)
+      await scope.tx.execute(sql`select set_config('handy.refund_earlier_keys_read', 'on', true)`);
     await recordEffect(scope, input);
     return claimEffect(scope, input.effectKey, input.at, by);
   });

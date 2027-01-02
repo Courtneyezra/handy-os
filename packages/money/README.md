@@ -260,7 +260,12 @@ keeps its own idempotency key; the effect key is the durable record that the cal
   key before it holds a part made or not yet settled on any of those
   payments (`refundOnce`'s `pastKeys`, read by `refundDrewOn`), so the total given back under all its
   keys stays within what was approved; the card keeps the refund pending ("sends nothing under a key
-  that release moved the card to…"). A press asks nothing under an attempt a release from before the
+  that release moved the card to…"). The database holds that too: a claim under such a key is refused
+  at commit unless it says it read the earlier keys (`earlierKeysRead`, given with `lookFrom` and
+  `pastKeys`), so an older build's send under it fails (migration `0209_refund_key_fence`,
+  `packages/db/src/refund-pause.test.ts`). While refunds are paused for an update, every desk refund's
+  claim that would ask the provider is refused at commit, whichever build makes it; a claim settled in
+  the same transaction, recording what the provider already did, goes through. A press asks nothing under an attempt a release from before the
   refund claim recorded, which names no payments (`packages/desk/README.md`).
 - A release from before effect keys asked the provider itself and kept no row here. So a press claims
   a key nobody here has claimed only once the provider answers that it holds no part under it, made,

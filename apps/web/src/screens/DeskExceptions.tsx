@@ -11,6 +11,7 @@ import {
   type HeldReplyRefusal,
   exceptionTitle,
   BEN_REFUND_LIMIT_PENCE,
+  EARLIER_REFUND_HANDLED,
   EARLIER_REFUND_OUTSTANDING,
   HANDYMAN_NOTICE_REFUSAL,
   REFUND_PENDING,
@@ -1232,13 +1233,15 @@ function RefundFailed({
         ? `The payment provider refused this refund of ${poundsLabel(pendingPence)}. Refund it another way, then close this card.`
         : pendingPence !== undefined
           ? `A refund of ${poundsLabel(pendingPence)} may already have gone back. Try it again for that amount.`
-          : reason === EARLIER_REFUND_OUTSTANDING
-            ? `The last try waited for an earlier refund on this job that the payment provider had not settled. ${
-                guarantee
-                  ? 'Trying again gives back only what is left.'
-                  : 'Trying again asks for the amount in full, and is refused if less than that is left to give back.'
-              }`
-            : `The last refund did not go through (${wordsOf(reason).toLowerCase()}). Nothing was refunded.`}
+          : reason === EARLIER_REFUND_HANDLED
+            ? 'The last try waited: an earlier refund on this job was refunded another way and is not in the books, so what is left to give back is not known here.'
+            : reason === EARLIER_REFUND_OUTSTANDING
+              ? `The last try waited for an earlier refund on this job that the payment provider had not settled. ${
+                  guarantee
+                    ? 'Trying again gives back only what is left.'
+                    : 'Trying again asks for the amount in full, and is refused if less than that is left to give back.'
+                }`
+              : `The last refund did not go through (${wordsOf(reason).toLowerCase()}). Nothing was refunded.`}
     </p>
   );
 }
@@ -1408,9 +1411,9 @@ const keepItHeld: Action = {
 const HANDLED_ANOTHER_WAY = 'Close, handled another way';
 
 /**
- * While a refund is out on the card, it closes as refunded, for that same amount, or once Ben has
- * refunded it another way, which sends nothing. One the provider refused is never asked for again, so
- * only the second is left.
+ * While a refund is out on the card, it closes only as refunded, for that same amount: it may still go
+ * back. One the provider refused whole is never asked for again, so it closes only once Ben has refunded
+ * it another way, which sends nothing.
  */
 function actionsFor(item: ExceptionItem, canManage: boolean): Action[] {
   const choices = choicesFor(item, canManage);
@@ -1418,12 +1421,17 @@ function actionsFor(item: ExceptionItem, canManage: boolean): Action[] {
     return choices;
   if (!choices.length) return choices;
   const refused = refusedOut(item.refundFailed, item.pendingPence);
+  const others = choices.filter((next) => next.key !== 'resolveException');
+  if (!refused)
+    return [
+      ...others,
+      ...choices.filter(
+        (next) =>
+          next.key === 'resolveException' && 'resolution' in next.body && next.body.resolution === 'refunded',
+      ),
+    ];
   return [
-    ...choices.filter(
-      (next) =>
-        next.key !== 'resolveException' ||
-        (!refused && 'resolution' in next.body && next.body.resolution === 'refunded'),
-    ),
+    ...others,
     {
       label: HANDLED_ANOTHER_WAY,
       key: 'resolveException',
@@ -2032,13 +2040,15 @@ export function ExceptionCard({
     <>
       {failed && (
         <p role="alert" className="hs-alert">
-          {failed !== 'send_failed' || item.kind !== 'held'
-            ? 'It did not save.'
-            : item.reason === 'quote_not_sent'
-              ? 'The link has not reached the customer. The card stays here until it does.'
-              : item.recovery?.sendProposed
-                ? notSentWords(why, customer)
-                : 'It did not save.'}
+          {failed === 'refunds_paused'
+            ? 'Refunds are paused while Handy updates. Nothing was sent: try again in a few minutes.'
+            : failed !== 'send_failed' || item.kind !== 'held'
+              ? 'It did not save.'
+              : item.reason === 'quote_not_sent'
+                ? 'The link has not reached the customer. The card stays here until it does.'
+                : item.recovery?.sendProposed
+                  ? notSentWords(why, customer)
+                  : 'It did not save.'}
         </p>
       )}
       {nobodyNew && (

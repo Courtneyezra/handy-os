@@ -956,7 +956,45 @@ It lists the `api` and `worker` deployments in production with `railway deployme
 
 A listing or status it cannot read, a deployment that names no commit, or a commit this checkout does not hold fails it too. If it fails, the merge waits.
 
-The check reads one moment. A deployment's status does not prove its processes have stopped, and a request an older build took before it stopped can still finish, so the release is built to run beside the one before it. It writes each refund attempt twice: as the card's claim, in its own `refund_claim` column, with the provider references of the payments it asks from, and as `refundAttempt` in the card's context, without them, where the older build reads and writes it. An older build still running sees a refund this release left out with the provider, so it closes that card only as refunded, with the reason this release recorded. A retry here asks from exactly the payments the claim names, never those the job holds now. An attempt the older build recorded has no claim and names no payments: the older build asks it from the payments the job held when it looked, so asked here from the payments the job holds now, one refund could be split across two sets of payments under one key. A press here asks the provider nothing under such an attempt and leaves the card open with its reason; the older build's own send, or the provider's webhook reaching either build, settles it, and one the older build recorded and never sent stays with Ben. When the older build retries an attempt this release recorded, both send under one effect key (`refund:<attempt>`): whichever claims the key first asks the provider, the other sends nothing under it, and a webhook only reads what the provider holds. The release's migration runs before its code serves and adds one fence in the database (`events_refund_key_fence`, migration `0209_refund_key_fence`): it refuses the refund failure an older build writes when the provider refused a refund, the write that would move the card to a new attempt key. An older build still serving then fails that press, the card stays under its key with the refund out, and nothing is asked under a new key while a part under the old one may still be made. A card Ben closes here as handled another way while its refund is out holds the job's other refunds on this release alone: an older build reads only open cards, so a refund pressed on it during the overlap, or after a rollback, is asked while that one may still be made. Every other write of the older build goes through, so a failed deploy, or a rollback to the release before it, still refunds; only a refusal it reads fails its press, until the fence is dropped ([The refund key fence](#the-refund-key-fence)).
+The check reads one moment. A deployment's status does not prove its processes have stopped, and a request an older build took before it stopped can still finish, so the release is built to run beside the one before it. It writes each refund attempt twice: as the card's claim, in its own `refund_claim` column, with the provider references of the payments it asks from, and as `refundAttempt` in the card's context, without them, where the older build reads and writes it. An older build still running sees a refund this release left out with the provider, so it closes that card only as refunded, with the reason this release recorded. A retry here asks from exactly the payments the claim names, never those the job holds now. An attempt the older build recorded has no claim and names no payments: the older build asks it from the payments the job held when it looked, so asked here from the payments the job holds now, one refund could be split across two sets of payments under one key. A press here asks the provider nothing under such an attempt and leaves the card open with its reason; the older build's own send, or the provider's webhook reaching either build, settles it, and one the older build recorded and never sent stays with Ben. When the older build retries an attempt this release recorded, both send under one effect key (`refund:<attempt>`): whichever claims the key first asks the provider, the other sends nothing under it, and a webhook only reads what the provider holds. The release's migration runs before its code serves and adds three refund guards in the database (migration `0209_refund_key_fence`), which are never dropped:
+
+- It pauses desk refunds (`effect_intents_refund_pause`) in a database that holds a business ([Refunds pause during an update](#refunds-pause-during-an-update)). While paused, the database refuses at commit every claim that would ask the provider for a desk refund (`refund:refund:…`), whichever build makes it, and this release answers a Refund press, and the close of a refused card, that refunds are paused, writing nothing. A refund asked before the pause still finishes: the provider's webhook, or a lookup, records what the provider did. A card payment's refund (`card-refund:…`) is not paused.
+- It refuses a claim under a refund attempt key moved past one already asked (`effect_intents_refund_earlier_keys`), unless the claim says it read the earlier keys at the provider first, as only this release's does. A card an older build moved to a new key while a part under the old one may still be made is never sent by that build.
+- It refuses the refund failure an older build writes when the provider refused a refund (`events_refund_key_fence`), the write that would move the card to a new attempt key. An older build still serving then fails that press, and the card stays under its key with the refund out. Its hold while an earlier refund on the job is out goes through as it wrote it: nothing was asked under the key it leaves.
+
+Only a refund the provider refused whole closes as handled another way. That close records no money, and it holds the job's other refunds on this release alone, since what went back is not in the books: an older build reads only open cards. Every other write of the older build goes through, so a failed deploy, or a rollback to the release before it, still refunds once the pause is lifted.
+
+### Refunds pause during an update
+
+The held payment refund release's migration starts refunds paused in every database that holds a business, production and staging included, before its code serves. Ben's Refund buttons, and the close of a refused refund, then answer that refunds are paused, and nothing is asked of the payment provider. A refund already asked finishes and is recorded. A customer owed a new refund waits until the pause is lifted; the guarantee still applies.
+
+Lift the pause once the release serves alone: `pnpm production:serves --contains <the release's commit>` exits 0, so no API or worker from before it can still run or drain. As the role that migrates, in production's database (reading its address needs a person's yes, as production's keys do):
+
+```sql
+SELECT handy_resume_refunds();
+```
+
+It refuses, naming the keys, while a desk refund is still being claimed, or was claimed or answered within the last ten minutes, twice the bound on a provider call, since its sender may still be asking for its next part. Run it again once they settle. `SELECT handy_refunds_paused();` says whether refunds are paused. Staging's database starts paused too: lift it the same way once staging serves the release.
+
+Rolling back pauses first. Before rolling `api` or `worker` back past the release, in the same way:
+
+```sql
+SELECT handy_pause_refunds();
+```
+
+Then roll back, and lift the pause only once the rolled-back release serves alone and a person has read the cards below. Whatever the pause, the older build never sends under a key moved past one already asked, and the fence keeps it from moving a key this release left under its attempt. The older build does not hold a job's refunds for a card closed as handled another way, so before lifting the pause under it, read the refund cards still open on such a job:
+
+```sql
+SET row_security = off;
+SELECT open.business_id, open.job_id, open.public_key
+FROM exceptions open
+JOIN exceptions closed ON closed.business_id = open.business_id AND closed.job_id = open.job_id
+WHERE open.resolved_at IS NULL AND open.kind IN ('refund', 'complaint')
+  AND closed.resolution = 'cleared' AND closed.kind IN ('refund', 'complaint')
+  AND closed.context ? 'refundFailed';
+```
+
+`row_security = off` makes a role that row-level security binds fail the query instead of reading no rows. Each row is a refund card on a job part of whose money went back another way: Ben holds it until what is left to give back is known. The pause and the guards have no down migration, so rolling forward again needs nothing put back.
 
 ## Rollback
 
@@ -966,29 +1004,7 @@ In Railway, open the service's deployments, find the last good one and choose **
 
 ### Rolling the API back past held payment refunds
 
-Rolling `api` back to the release before the one that refunds one held payment from its own refund card (`heldPaymentKey`, rule H14) leaves refunds working: that release reads a card's refund attempt from its context, where the newer build writes it too ([Before the held payment refund release](#before-the-held-payment-refund-release)). A refusal it reads fails its press while the refund key fence stands ([The refund key fence](#the-refund-key-fence)). Once a held payment's refund card is open, never roll `api` back past that release: fix forward instead. An older API asks a refund from every payment the job holds, a held payment another card is giving back among them. The newer build asks nothing under an attempt the older API recorded, and leaves its card with Ben. One it sent from a held payment spends money the job still shows as held.
-
-### The refund key fence
-
-The held payment refund release's migration adds a trigger on `events` that refuses an `exception.refund_failed` event whose reason is not `refund_pending`: the write that moves a card to a new refund attempt key ([Before the held payment refund release](#before-the-held-payment-refund-release)). The migrations do not run backwards, so the fence has no down migration. After rolling `api` back past that release it stays, and the older API's press fails wherever the provider refused a refund, leaving the card under its key. Drop it by hand only once no split refund can still be live for any card, read from the effect table and never from Railway's status or a scan of the provider. As the role that migrates, in production's database (reading it needs a person's yes, as production's keys do):
-
-```sql
-SET row_security = off;
-SELECT business_id, effect_key, state, updated_at
-FROM effect_intents
-WHERE effect_key LIKE 'refund:refund:%'
-  AND (state IN ('intent', 'submitting', 'submitted_unknown')
-       OR (state = 'failed' AND updated_at > now() - interval '1 day'));
-```
-
-`row_security = off` makes a role that row-level security binds fail the query instead of reading no rows. A refund still being claimed or sent, or one whose answer never came, may be a split with a part still to be made. So may one settled as refused within the day: a lookup can read a split's refused part while its sender is still asking for the next one, and no sender's request to the provider lasts a day. Any row means wait: a press on that card, or the provider's webhook, settles it, and the check is run again. When it reads no rows, in the same session:
-
-```sql
-DROP TRIGGER events_refund_key_fence ON events;
-DROP FUNCTION handy_refuse_refund_key_advance();
-```
-
-The older API then moves a card to a new key after a refusal, as it did before the release. Rolling forward again, the release's migration is already applied, so put the fence back first with the statements in `packages/db/migrations/0209_refund_key_fence.sql`.
+Rolling `api` back to the release before the one that refunds one held payment from its own refund card (`heldPaymentKey`, rule H14) leaves refunds working: that release reads a card's refund attempt from its context, where the newer build writes it too ([Before the held payment refund release](#before-the-held-payment-refund-release)). Pause refunds before the rollback, and lift the pause only as [Refunds pause during an update](#refunds-pause-during-an-update) says. A refusal it reads fails its press, since the refund key fence stays. Once a held payment's refund card is open, never roll `api` back past that release: fix forward instead. An older API asks a refund from every payment the job holds, a held payment another card is giving back among them. The newer build asks nothing under an attempt the older API recorded, and leaves its card with Ben. One it sent from a held payment spends money the job still shows as held.
 
 For a rollback across the claim-fencing release, stop patched consumers before starting old ones.
 Leave the nullable claim column in place; no data rollback or lease/token reset is needed. Older

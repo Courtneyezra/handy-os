@@ -28,6 +28,7 @@ export {
   holdStaleEffect,
   readEffect,
   recordEffect,
+  refundsPaused,
   settleChargesByReceipt,
   settleEffect,
   unsettledEffects,

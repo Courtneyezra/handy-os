@@ -293,6 +293,13 @@ export type RefundReason = (typeof REFUND_REASONS)[number];
 export const EARLIER_REFUND_OUTSTANDING = 'earlier_refund_outstanding';
 
 /**
+ * A card's `refundFailed` when its refund was not tried: another card on the same job was closed as
+ * handled another way after the provider refused its refund, and that refund is not in the books, so
+ * nobody here can say what is left to give back. It stays so until that refund is reconciled.
+ */
+export const EARLIER_REFUND_HANDLED = 'earlier_refund_handled_another_way';
+
+/**
  * A card's `refundFailed` when the provider has not made its refund and it cannot be shown to have
  * refused all of it: one it may still confirm, or one whose answer never came. The refund stays out
  * under the card's key, and trying again asks after the same one, not a new one. Any other reason

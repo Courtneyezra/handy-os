@@ -1185,8 +1185,9 @@ export const ComplaintException = z.object({
   /**
    * A refund asked under the card's key that the provider has not made: one it may still confirm, one
    * whose answer never came, or one it refused whole (`refundFailed` then says why, not
-   * `REFUND_PENDING`). It is never asked for under another key: the card closes as refunded for this
-   * amount, or once Ben has refunded it another way, which sends nothing.
+   * `REFUND_PENDING`; a refusal of an earlier attempt or of one part reads as pending). It is never
+   * asked for under another key: the card closes as refunded for this amount, or, refused whole, once
+   * Ben has refunded it another way, which sends nothing and records no money.
    */
   pendingPence: z.number().int().nonnegative().optional(),
 });
@@ -1203,8 +1204,9 @@ export const RefundException = z.object({
   /**
    * A refund asked under the card's key that the provider has not made: one it may still confirm, one
    * whose answer never came, or one it refused whole (`refundFailed` then says why, not
-   * `REFUND_PENDING`). It is never asked for under another key: the card closes as refunded for this
-   * amount, or once Ben has refunded it another way, which sends nothing.
+   * `REFUND_PENDING`; a refusal of an earlier attempt or of one part reads as pending). It is never
+   * asked for under another key: the card closes as refunded for this amount, or, refused whole, once
+   * Ben has refunded it another way, which sends nothing and records no money.
    */
   pendingPence: z.number().int().nonnegative().optional(),
   /** We cancelled the job: the Handy Guarantee gives back what was paid, so it is refunded, never refused. */

@@ -75,6 +75,8 @@ interface Once<T> {
   askAfterInFlight?: boolean;
   /** Never create: a key nobody has sent is recorded from the provider's answer, or left unsent. */
   readOnly?: boolean;
+  /** The caller read the provider under the refund's earlier attempt keys first (`dispatchEffect`). */
+  earlierKeysRead?: boolean;
   at: Date;
   by?: Actor;
 }
@@ -98,6 +100,7 @@ async function once<T>(db: Database, business: BusinessContext, input: Once<T>):
   } else {
     const sent = await dispatchEffect<EffectReply & { answer: T }>(db, business, {
       ...facts,
+      earlierKeysRead: input.earlierKeysRead,
       send: async () => {
         const answer = await input.ask();
         const reply: EffectReply = input.valid(answer) ? input.reply(answer) : { status: 'pending' };
@@ -221,6 +224,8 @@ export const refundEffectKey = (request: Pick<RefundRequest, 'idempotencyKey'>) 
  * `pastKeys` are the keys the same refund was asked under before this one: a key nobody here has
  * claimed is sent under only once none of them holds a part made or not yet settled on any of those
  * payments (`refundDrewOn`). One that does, or a read that fails, sends nothing and answers null.
+ * Given with `lookFrom`, its claim says so, and only such a claim may send under a key moved past one
+ * already asked (migration 0209): a release from before that read names no `pastKeys`.
  */
 export async function refundOnce(
   db: Database,
@@ -231,7 +236,7 @@ export async function refundOnce(
   by?: Actor,
   {
     lookFrom,
-    pastKeys = [],
+    pastKeys,
     ...options
   }: {
     askAfterInFlight?: boolean;
@@ -265,7 +270,7 @@ export async function refundOnce(
           businessId: request.businessId,
           jobId: request.jobId,
           paymentReference,
-          idempotencyKeys: pastKeys,
+          idempotencyKeys: pastKeys ?? [],
         });
         if (!drew || drew.length) return false;
       }
@@ -316,10 +321,16 @@ export async function refundOnce(
         );
       // Another release may have moved the card past an earlier key on a read of fewer payments, with a
       // part of that refund made: a send under this key could give back more than was approved.
-      if (pastKeys.length && !(await pastUntouched())) return null;
+      if (pastKeys?.length && !(await pastUntouched())) return null;
     }
   }
-  return confirmed(await once(db, business, { ...refund, ...options }));
+  return confirmed(
+    await once(db, business, {
+      ...refund,
+      ...options,
+      earlierKeysRead: lookFrom !== undefined && pastKeys !== undefined,
+    }),
+  );
 }
 
 /**

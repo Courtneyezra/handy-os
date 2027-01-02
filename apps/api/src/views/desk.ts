@@ -14,6 +14,7 @@ import {
   exceptionKey,
   isUuid,
   type CompletionCard,
+  REFUND_PENDING,
   ROLES,
   roleGrants,
   UNASSIGNED_REASONS,
@@ -47,6 +48,7 @@ import {
   receiptsRefundedOnJob,
   refundedOnJob,
   refundOut,
+  refundRefused,
   WHICH_JOB_QUESTION_START,
   upgradeCaseFile,
   type CaseFile,
@@ -469,13 +471,16 @@ export const storedExceptions: ExceptionSource = async (scope, now) => {
       (await accountBalance(scope, 'unallocated_receipts', { jobId: row.jobId })) <= 0
     )
       returned.add(row.jobId);
-  // A refund out with the provider, its answer not yet known, is asked after again for its own amount,
-  // and nothing closes its card: shown as one that may still go back.
-  const asking = new Map<string, number>();
+  // A refund out with the provider is asked after again for its own amount and shown as one that may
+  // still go back, unless the provider refused the whole of its current attempt (`refundRefused`): a
+  // refusal of an earlier attempt, or of one part, says nothing of the refund out now.
+  const asking = new Map<string, { pence: number; refused: boolean }>();
   for (const row of open)
     if (row.kind === 'complaint' || row.kind === 'refund') {
-      const out = await refundOut(scope, row as OpenException<'complaint' | 'refund'>);
-      if (out?.amountPence !== undefined) asking.set(row.id, out.amountPence);
+      const card = row as OpenException<'complaint' | 'refund'>;
+      const out = await refundOut(scope, card);
+      if (out?.amountPence !== undefined)
+        asking.set(row.id, { pence: out.amountPence, refused: await refundRefused(scope, card) });
     }
   const trails = await loadOfferTrails(
     scope,
@@ -774,11 +779,15 @@ function toItem(
   refunded: ReadonlyMap<string, number>,
   owed: ReadonlyMap<string, number>,
   returned: ReadonlySet<string>,
-  asking: ReadonlyMap<string, number>,
+  asking: ReadonlyMap<string, { pence: number; refused: boolean }>,
   payoutById: ReadonlyMap<string, { netPence: number; partyId: string }>,
   completion?: typeof jobCompletions.$inferSelect,
 ): ExceptionItem {
-  const outPence = asking.get(row.id);
+  const out = asking.get(row.id);
+  const outPence = out?.pence;
+  // While a refund is out, the reason shown is the provider's refusal of it, or else that it is pending.
+  const refundFailed =
+    out && !out.refused ? REFUND_PENDING : (row.context as { refundFailed?: string }).refundFailed;
   const shared = {
     id: row.key,
     conversationId: row.conversationId,
@@ -822,7 +831,7 @@ function toItem(
         kind: 'complaint',
         reason: row.reason,
         refundedPence: row.jobId ? (refunded.get(row.jobId) ?? 0) : 0,
-        ...(row.context.refundFailed ? { refundFailed: row.context.refundFailed } : {}),
+        ...(refundFailed ? { refundFailed } : {}),
         ...(outPence !== undefined ? { pendingPence: outPence } : {}),
       };
     case 'refund':
@@ -835,7 +844,7 @@ function toItem(
             ? (owed.get(row.jobId) ?? row.context.amountPence)
             : row.context.amountPence,
         reason: row.reason,
-        ...(row.context.refundFailed ? { refundFailed: row.context.refundFailed } : {}),
+        ...(refundFailed ? { refundFailed } : {}),
         ...(outPence !== undefined ? { pendingPence: outPence } : {}),
         ...(row.context.guarantee ? { guarantee: true as const } : {}),
         ...(row.context.heldPaymentKey ? { held: true as const } : {}),

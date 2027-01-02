@@ -1111,8 +1111,9 @@ describe('the exceptions queue', () => {
   });
 
   // Intent: HAO-1848's review, a refund that may already have gone back closes only as refunded, for that
-  // same amount, or once Ben has refunded it another way, which sends nothing.
-  it('holds a complaint whose refund may already have gone to that amount, closing it as refunded or handled another way', async () => {
+  // same amount; the first mate's call on the captain's refund choice, the close as handled another way is
+  // offered only for a refund the provider refused, since any part of this one may still be made.
+  it('holds a complaint whose refund may already have gone to that amount, offering only to refund it', async () => {
     const item: ExceptionItem = {
       id: 'complaint:complaint-3',
       kind: 'complaint',
@@ -1136,7 +1137,7 @@ describe('the exceptions queue', () => {
     expect(await screen.findByText(/A refund of £100.00 may already have gone back/)).toBeInTheDocument();
     expect(screen.getByLabelText('Refund, in pounds')).toHaveValue('100.00');
     expect(screen.queryByRole('button', { name: 'Close, no refund' })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Close, handled another way' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Close, handled another way' })).not.toBeInTheDocument();
     await userEvent.type(
       screen.getByLabelText('What you did to put it right (include any refund or return visit)'),
       'Return visit arranged.',
@@ -1247,6 +1248,32 @@ describe('the exceptions queue', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Refund' }));
     expect(await screen.findByText(/A refund of £100.00 may already have gone back/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Close, no refund' })).not.toBeInTheDocument();
+  });
+
+  // Intent: the captain's choice for the held payment refund release, refunds pause during an update; a
+  // press then sends nothing, and Ben is told to try again shortly rather than that it did not save.
+  it('says refunds are paused for an update when a press is answered so', async () => {
+    const item: ExceptionItem = {
+      id: 'refund:refund-6',
+      kind: 'refund',
+      job: job(10, { title: 'Hang three internal doors' }),
+      customerName: 'Test Customer',
+      since: minutesAgo(8),
+      urgency: 80,
+      assignee: 'desk',
+      amountPence: 4_000,
+    };
+    renderApp({
+      answers: {
+        ...ME,
+        ...answer('deskExceptions', { items: [item] }),
+        [pathOf('resolveException', { exceptionId: item.id })]: refusal(503, 'refunds_paused'),
+      },
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Refund the customer' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Refunds are paused while Handy updates. Nothing was sent: try again in a few minutes.',
+    );
   });
 
   it('refunds or declines a refund that is Ben’s to decide', async () => {

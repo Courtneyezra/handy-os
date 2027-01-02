@@ -193,10 +193,14 @@ the card's context, never as a failure `refundFailures` counts (`src/refund-atte
 card on its attempt key"). A release from before this one moved it after a refusal; the database now
 refuses that write (migration `0209_refund_key_fence`, `docs/deploy.md`), and nothing is sent under a key
 it moved to before the fence while a key before it (`pastRefundAttemptKeys`) holds a part made or not yet
-settled. A card whose refund is out closes as refunded, for that amount, or as handled another way
-(`cleared`), which sends nothing; while a part asked under a closed card's key is unknown, or refused
-within `REFUND_SETTLING_MS`, `refundOutstandingOnJob` holds the job's other refunds as it does an open
-card's (rule H15). Proved by
+settled; and the database refuses a send under a key moved past one with an effect row unless its
+claim read the earlier keys first, as only this release's does. A card whose refund is out closes only
+as refunded, for that amount. One the provider refused whole (`refundRefused`, read from the current
+attempt's effect, never from an earlier attempt's reason) closes only as handled another way
+(`cleared`), which sends, reads and records no money; `refundOutstandingOnJob` then holds the job's
+other refunds with `EARLIER_REFUND_HANDLED`, since what went back is not in the books (rule H15). While
+refunds are paused for an update (`refundsPaused`, `@handy-os/db`), a press and that close write
+nothing. Proved by
 `apps/api/src/quote-page.test.ts` ("keeps the first refund reason…"),
 `src/exceptions.test.ts` ("records why a refund was given…") and `apps/api/src/routes.test.ts`.
 

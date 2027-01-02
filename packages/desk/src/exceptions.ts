@@ -49,6 +49,8 @@ import {
   type Escalation,
   type UnassignedReason,
   quoteLinkSendKeys,
+  EARLIER_REFUND_HANDLED,
+  EARLIER_REFUND_OUTSTANDING,
   REFUND_PENDING,
 } from '@handy-os/contracts';
 import { ensureConversation, sendStatusesByKey } from '@handy-os/comms';
@@ -59,7 +61,6 @@ import {
   count,
   desc,
   eq,
-  gt,
   inArray,
   isNotNull,
   isNull,
@@ -68,7 +69,6 @@ import {
   ne,
   not,
   notExists,
-  or,
   sql,
 } from 'drizzle-orm';
 import { closeFile, OPT_OUT_HOLD, releaseItem, SCOPE_CHANGED_HOLD, type CaseFile } from './case-file';
@@ -768,54 +768,36 @@ const lockJob = (scope: BusinessScope, jobId: string) =>
     .for('update');
 
 /**
- * How long after the provider refused a refund a part of it may still be being made: a lookup can read
- * a split refund's refused part while its sender is still asking for the next part, and no sender's
- * request to the provider lasts this long.
- */
-export const REFUND_SETTLING_MS = 24 * 60 * 60 * 1000;
-
-/**
- * Whether an open card on this job has a refund out that the provider has not settled: one it may
- * still confirm, or one asked for whose answer was never recorded. Until that is known nobody can say
- * what is left to give back, so no second refund starts (`besides`, the card about to refund, at `at`),
- * and the card itself closes only as refunded, or as handled another way (`on`). A card closed while
- * its refund was out still holds the job's other refunds while any part of that refund is unknown: its
- * effect not yet answered, or refused within `REFUND_SETTLING_MS`. The job is locked first, so two
- * refunds on it, or a refund and a closing of its card, take turns.
+ * Whether a refund on this job must wait, and the reason its card carries: an open card on it has a
+ * refund out that the provider has not settled, one it may still confirm or one asked for whose answer
+ * was never recorded (`EARLIER_REFUND_OUTSTANDING`), so nobody can say what is left to give back and no
+ * second refund starts (`besides`, the card about to refund); or a card on it was closed as handled
+ * another way after the provider refused its refund (`EARLIER_REFUND_HANDLED`), which recorded no money,
+ * so what is left is not known until that refund is reconciled. With `on`, whether that card itself has
+ * a refund out. The job is locked first, so two refunds on it, or a refund and a closing of its card,
+ * take turns. False when nothing waits.
  */
 export async function refundOutstandingOnJob(
   scope: BusinessScope,
-  input: { jobId: string } & ({ besides: string; at: Date } | { on: string }),
-): Promise<boolean> {
+  input: { jobId: string } & ({ besides: string } | { on: string }),
+): Promise<false | typeof EARLIER_REFUND_OUTSTANDING | typeof EARLIER_REFUND_HANDLED> {
   await lockJob(scope, input.jobId);
   if ('besides' in input) {
-    const [closed] = await scope.tx
-      .select({ id: exceptions.id })
+    const closed = await scope.tx
+      .select()
       .from(exceptions)
-      .innerJoin(
-        effectIntents,
-        and(
-          eq(effectIntents.businessId, exceptions.businessId),
-          like(effectIntents.effectKey, sql`'refund:refund:' || ${exceptions.id} || ':%'`),
-        ),
-      )
       .where(
         and(
           eq(exceptions.businessId, scope.businessId),
           eq(exceptions.jobId, input.jobId),
           isNotNull(exceptions.resolvedAt),
+          eq(exceptions.resolution, 'cleared'),
           inArray(exceptions.kind, ['refund', 'complaint']),
-          or(
-            inArray(effectIntents.state, ['intent', 'submitting', 'submitted_unknown']),
-            and(
-              eq(effectIntents.state, 'failed'),
-              gt(effectIntents.updatedAt, new Date(input.at.getTime() - REFUND_SETTLING_MS)),
-            ),
-          ),
         ),
-      )
-      .limit(1);
-    if (closed) return true;
+      );
+    for (const row of closed)
+      if (await refundRefused(scope, toOpen(row) as OpenException<'complaint' | 'refund'>))
+        return EARLIER_REFUND_HANDLED;
   }
   const others = await scope.tx
     .select()
@@ -830,8 +812,42 @@ export async function refundOutstandingOnJob(
       ),
     );
   for (const row of others)
-    if (await refundOut(scope, toOpen(row) as OpenException<'complaint' | 'refund'>)) return true;
+    if (await refundOut(scope, toOpen(row) as OpenException<'complaint' | 'refund'>))
+      return EARLIER_REFUND_OUTSTANDING;
   return false;
+}
+
+/**
+ * Whether the provider refused the whole of the refund out on this card under its current attempt key:
+ * that attempt's effect settled as failed, and the press that heard it recorded a refusal of the whole
+ * refund as the card's reason (`noteRefundFailed`). A new attempt clears the reason
+ * (`prepareRefundAttempt`), so a refusal of an earlier attempt never stands for the one out now, and a
+ * refused part of a split is recorded as `REFUND_PENDING`. Only such a card closes as handled another
+ * way: nothing more of its refund can be made.
+ */
+export async function refundRefused(
+  scope: BusinessScope,
+  card: OpenException<'complaint' | 'refund'>,
+): Promise<boolean> {
+  const reason = card.context.refundFailed;
+  if (
+    !reason ||
+    reason === REFUND_PENDING ||
+    reason === EARLIER_REFUND_OUTSTANDING ||
+    reason === EARLIER_REFUND_HANDLED
+  )
+    return false;
+  // The effect key a refund is asked under is its attempt key's (`refundEffectKey`, @handy-os/money).
+  const [effect] = await scope.tx
+    .select({ state: effectIntents.state })
+    .from(effectIntents)
+    .where(
+      and(
+        eq(effectIntents.businessId, scope.businessId),
+        eq(effectIntents.effectKey, `refund:${await refundAttemptKey(scope, card.id)}`),
+      ),
+    );
+  return effect?.state === 'failed';
 }
 
 /**
@@ -915,7 +931,9 @@ export async function prepareRefundAttempt(
     throw new TypeError('refund attempt needs an open refund or complaint');
   const attempt = await refundAttemptKey(scope, open.id);
   if (recordedAttempts(open).some((recorded) => recorded.key === attempt)) return attempt;
-  const context = (toOpen(open) as OpenException<'complaint' | 'refund'>).context;
+  // The reason an earlier attempt, or a hold, left is not this attempt's: it goes until this one is answered.
+  const context = { ...(toOpen(open) as OpenException<'complaint' | 'refund'>).context };
+  delete context.refundFailed;
   const refundAttempt: RefundAttempt = { key: attempt, reason: input.reason, amountPence: input.amountPence };
   await scope.tx
     .update(exceptions)
