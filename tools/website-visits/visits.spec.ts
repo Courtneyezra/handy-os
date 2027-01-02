@@ -1,0 +1,243 @@
+/**
+ * HAO-2160 engineering call: the website counts page views into PostHog Cloud EU and nothing else leaves,
+ * and a visitor who opts out (or whose browser asks not to be counted) sends nothing afterwards.
+ * The site is built for real and served locally; the browser is real, every outgoing request is recorded,
+ * and PostHog's host is answered by a stand-in that only keeps what it was sent. Every other address a page
+ * reaches is refused and counted as a request that left.
+ */
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, existsSync, statSync } from 'node:fs';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { extname, join, normalize } from 'node:path';
+import { gunzipSync } from 'node:zlib';
+import { expect, test, type BrowserContext, type Page } from '@playwright/test';
+
+const INGEST_HOST = 'eu.i.posthog.com';
+const ENV = {
+  WEBSITE_ADDRESS: 'site.example.invalid',
+  SITE_ADDRESS: 'app.example.invalid',
+  WEBSITE_BRAND_NAME: 'Invented Handy Co',
+  WEBSITE_STREET_ADDRESS: '1 Example Street, Exampleton, NG1 1AA',
+  WEBSITE_MAIN_NUMBER: '+447700900123',
+  WEBSITE_BUSINESS_ID: '00000000-0000-4000-8000-0000000000aa',
+  WEBSITE_POSTHOG_KEY: 'phc_invented',
+};
+// posthog-js drops every event from a browser whose agent says it is headless, so the run presents an ordinary one.
+const VISITOR_AGENT =
+  'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36';
+/** posthog-js also drops events when the browser says it is automated (its webdriver flag and its headless brand), so the visitor in these runs is an ordinary one. */
+const ordinaryBrowser = () => {
+  Object.defineProperty(Navigator.prototype, 'webdriver', { get: () => false, configurable: true });
+  Object.defineProperty(Navigator.prototype, 'userAgentData', { get: () => undefined, configurable: true });
+};
+const TYPES: Record<string, string> = {
+  '.html': 'text/html',
+  '.js': 'text/javascript',
+  '.css': 'text/css',
+  '.svg': 'image/svg+xml',
+  '.webp': 'image/webp',
+  '.woff2': 'font/woff2',
+  '.json': 'application/json',
+};
+
+interface Served {
+  origin: string;
+  close: () => Promise<void>;
+  dir: string;
+}
+
+async function serve(live: boolean): Promise<Served> {
+  const dir = mkdtempSync(join(tmpdir(), 'website-visits-'));
+  execFileSync('pnpm', ['exec', 'tsx', 'apps/website/src/build.ts', dir], {
+    env: { ...process.env, ...ENV, WEBSITE_INDEXABLE: live ? 'true' : 'false' },
+    stdio: 'pipe',
+  });
+  const server: Server = createServer((request, response) => {
+    const path = normalize(decodeURIComponent((request.url ?? '/').split(/[?#]/)[0]!)).replace(
+      /^(\.\.[/\\])+/,
+      '',
+    );
+    let file = join(dir, path);
+    if (existsSync(file) && statSync(file).isDirectory()) file = join(file, 'index.html');
+    if (!existsSync(file)) {
+      response.writeHead(404).end();
+      return;
+    }
+    response
+      .writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream' })
+      .end(readFileSync(file));
+  });
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+  const { port } = server.address() as AddressInfo;
+  return {
+    origin: `http://127.0.0.1:${port}`,
+    dir,
+    close: () =>
+      new Promise((done) => server.close(() => (rmSync(dir, { recursive: true, force: true }), done()))),
+  };
+}
+
+interface Sent {
+  url: URL;
+  events: { event: string; properties: Record<string, unknown> }[];
+}
+
+/** Every request that leaves the site's own address, and what each carried. */
+function watch(context: BrowserContext, origin: string) {
+  const left: URL[] = [];
+  const sent: Sent[] = [];
+  const all: string[] = [];
+  const said: string[] = [];
+  context.on('page', (page) => {
+    page.on('console', (m) => said.push(m.text()));
+    page.on('pageerror', (e) => said.push(e.message));
+  });
+  const local = new URL(origin).host;
+  void context.route('**/*', async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    all.push(request.url());
+    if (url.host === local) return route.continue();
+    left.push(url);
+    if (url.host !== INGEST_HOST) return route.abort();
+    const body = request.postDataBuffer();
+    if (body) sent.push({ url, events: decode(url, body) });
+    return route.fulfill({ status: 200, contentType: 'application/json', body: '{"status":1}' });
+  });
+  return { left, sent, all, said };
+}
+
+/** PostHog posts an event, or a batch, as JSON that is gzipped or base64 coded; read whichever came. */
+function decode(url: URL, body: Buffer): Sent['events'] {
+  const compression = url.searchParams.get('compression');
+  let text: string;
+  if (compression === 'gzip-js') text = gunzipSync(body).toString('utf8');
+  else if (compression === 'base64')
+    text = Buffer.from(decodeURIComponent(body.toString('utf8').replace(/^data=/, '')), 'base64').toString(
+      'utf8',
+    );
+  else text = body.toString('utf8');
+  const parsed: unknown = JSON.parse(text);
+  return (Array.isArray(parsed) ? parsed : [parsed]) as Sent['events'];
+}
+
+/** Waits until a request for the ingestion host has left; the wait is on what the route saw, so one sent before the wait began still counts. */
+const counted = async (seen: ReturnType<typeof watch>, page: Page) => {
+  seen.said.push(
+    await page.evaluate(
+      () =>
+        `state ${JSON.stringify({ given: (window as { hsVisits?: unknown }).hsVisits, cookie: document.cookie, webdriver: navigator.webdriver, dnt: navigator.doNotTrack, gpc: (navigator as { globalPrivacyControl?: boolean }).globalPrivacyControl })}`,
+    ),
+  );
+  return expect
+    .poll(() => seen.left.filter((u) => u.host === INGEST_HOST).length, {
+      timeout: 15_000,
+      message: `no page view left; requests seen: ${seen.all.join(' ')}; page said: ${seen.said.join(' | ')}`,
+    })
+    .toBeGreaterThan(0)
+    .then(() => page);
+};
+
+let live: Served;
+let staging: Served;
+test.beforeAll(async () => {
+  test.setTimeout(400_000);
+  live = await serve(true);
+  staging = await serve(false);
+});
+test.afterAll(async () => {
+  await live?.close();
+  await staging?.close();
+});
+
+test('a visit sends one page view to the EU cloud, with no address detail, and nothing else leaves', async ({
+  browser,
+}) => {
+  const context = await browser.newContext({ userAgent: VISITOR_AGENT });
+  await context.addInitScript(ordinaryBrowser);
+  const seen = watch(context, live.origin);
+  const page = await context.newPage();
+  await page.goto(`${live.origin}/privacy?email=x%40example.invalid&token=secret#private`);
+  await counted(seen, page);
+  await page.waitForTimeout(4000);
+  expect(seen.sent.length).toBeGreaterThan(0);
+  const events = seen.sent.flatMap((s) => s.events);
+  expect(events.map((e) => e.event)).toEqual(['$pageview']);
+  const text = JSON.stringify(events);
+  expect(text).not.toContain('secret');
+  expect(text).not.toContain('x%40example');
+  expect(text).not.toContain('#private');
+  expect(events[0]!.properties.$current_url).toBe(`${live.origin}/privacy`);
+  expect(events[0]!.properties.$session_entry_url).toBe(`${live.origin}/privacy`);
+  // The only address that left is the EU ingestion host's event path.
+  for (const url of seen.left) {
+    expect(url.host, url.href).toBe(INGEST_HOST);
+    expect(url.pathname, url.href).toMatch(/^\/(e|i\/v0\/e)\/?$/);
+  }
+  // The library came from the site itself.
+  expect(seen.all.some((u) => /\/assets\/visits-[0-9a-f]{8}\.js$/.test(u))).toBe(true);
+  await context.close();
+});
+
+test('after Stop counting my visits nothing leaves, and Count my visits again brings it back', async ({
+  browser,
+}) => {
+  const context = await browser.newContext({ userAgent: VISITOR_AGENT });
+  await context.addInitScript(ordinaryBrowser);
+  const seen = watch(context, live.origin);
+  const page = await context.newPage();
+  await page.goto(`${live.origin}/privacy`);
+  await counted(seen, page);
+  await page.locator('.visit-toggle').first().click();
+  expect((await context.cookies()).some((c) => c.name === 'hs_visits_off' && c.value === '1')).toBe(true);
+  // Both switches on the page show the one choice.
+  await expect(page.locator('.visit-toggle')).toHaveText(['Count my visits again', 'Count my visits again']);
+  seen.left.length = 0;
+  seen.all.length = 0;
+  for (const path of ['/', '/privacy', '/nottingham']) {
+    await page.goto(`${live.origin}${path}`);
+    await page.waitForTimeout(4000);
+  }
+  expect(seen.left.map((u) => u.href)).toEqual([]);
+  expect(seen.all.filter((u) => u.includes('/assets/visits-'))).toEqual([]);
+
+  await page.goto(`${live.origin}/privacy`);
+  await page.locator('.visit-toggle').first().click();
+  await expect(page.locator('.visit-toggle').first()).toHaveText('Stop counting my visits');
+  await page.goto(`${live.origin}/`);
+  await counted(seen, page);
+  await context.close();
+});
+
+test('a browser that sends Global Privacy Control loads nothing and is told why on the switch', async ({
+  browser,
+}) => {
+  const context = await browser.newContext({ userAgent: VISITOR_AGENT });
+  await context.addInitScript(() =>
+    Object.defineProperty(navigator, 'globalPrivacyControl', { value: true }),
+  );
+  await context.addInitScript(ordinaryBrowser);
+  const seen = watch(context, live.origin);
+  const page = await context.newPage();
+  await page.goto(`${live.origin}/privacy`);
+  await page.waitForTimeout(4000);
+  expect(seen.left.map((u) => u.href)).toEqual([]);
+  expect(seen.all.filter((u) => u.includes('/assets/visits-'))).toEqual([]);
+  await expect(page.locator('.visit-toggle').first()).toHaveText('Your browser setting is stopping counting');
+  await expect(page.locator('.visit-toggle').first()).toBeDisabled();
+  await context.close();
+});
+
+test('a staging build given a key loads nothing and shows no switch', async ({ browser }) => {
+  const context = await browser.newContext({ userAgent: VISITOR_AGENT });
+  const seen = watch(context, staging.origin);
+  const page = await context.newPage();
+  await page.goto(`${staging.origin}/privacy`);
+  await page.waitForTimeout(4000);
+  expect(seen.left.map((u) => u.href)).toEqual([]);
+  expect(seen.all.filter((u) => u.includes('/assets/visits-'))).toEqual([]);
+  await expect(page.locator('.visit-toggle')).toHaveCount(0);
+  await context.close();
+});

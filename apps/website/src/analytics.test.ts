@@ -1,13 +1,15 @@
 // @vitest-environment jsdom
 // @vitest-environment-options {"url": "https://invented.example.com/privacy"}
 /**
- * HAO-2145 part 1: the website counts into PostHog Cloud EU, and "Stop counting my visits" also sets a
- * cookie on the parent domain that the quote page and the other customer pages read.
+ * HAO-2145 part 1: the website counts page views into PostHog Cloud EU through its own bundled script,
+ * and the visitor's one choice (a cookie, or a browser signal) stops it at load and again at each send.
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { analyticsFooter, analyticsHead } from './analytics';
 import { readSiteConfig, useSiteConfig } from './config';
 import { renderPrivacy } from './pages/privacy';
+import { beforeSend } from './visits';
+import type { CaptureResult } from 'posthog-js';
 
 const ENV = {
   WEBSITE_ADDRESS: 'invented.example.com',
@@ -33,17 +35,19 @@ beforeEach(() => {
   localStorage.clear();
   document.body.innerHTML = '<script></script>';
   clearCookie();
-  delete (window as { posthog?: unknown }).posthog;
+  delete (window as { hsVisits?: unknown }).hsVisits;
+  document.head.innerHTML = '';
 });
 afterEach(() => {
   useSiteConfig(null);
   Object.defineProperty(navigator, 'globalPrivacyControl', { value: undefined, configurable: true });
+  Object.defineProperty(navigator, 'doNotTrack', { value: null, configurable: true });
 });
 
 describe('where the website counts', () => {
   it('sends to PostHog Cloud EU in Frankfurt unless told otherwise', () => {
     expect(readSiteConfig(ENV).posthogHost).toBe('https://eu.i.posthog.com');
-    expect(analyticsHead()).toContain('"api_host":"https://eu.i.posthog.com"');
+    expect(analyticsHead()).toContain('"host":"https://eu.i.posthog.com"');
   });
 });
 
@@ -79,26 +83,63 @@ describe('Stop counting my visits', () => {
     expect(toggles.map((t) => t.textContent)).toEqual(['Stop counting my visits', 'Stop counting my visits']);
   });
 
-  it('stops PostHog at the next event when the choice is made after the page loaded', () => {
-    run(analyticsHead());
-    const [, config] = (
-      window as unknown as { posthog: { _i: [string, { before_send: (e: object) => unknown }][] } }
-    ).posthog._i[0]!;
-    expect(config.before_send({ properties: {} })).not.toBeNull();
+  it('stops the next page view when the choice is made after the page loaded', () => {
+    const view = () => beforeSend({ event: '$pageview', properties: {} } as unknown as CaptureResult);
+    expect(view()).not.toBeNull();
     document.cookie = 'hs_visits_off=1; Path=/';
-    expect(config.before_send({ properties: {} })).toBeNull();
+    expect(view()).toBeNull();
+  });
+
+  it('sends page views only, and keeps no query or fragment in any address the library adds', () => {
+    const send = (event: string, properties: Record<string, unknown>) =>
+      beforeSend({ event, properties } as unknown as CaptureResult);
+    expect(send('$autocapture', {})).toBeNull();
+    expect(send('landing_view', {})).toBeNull();
+    expect(send('$pageleave', {})).toBeNull();
+    const kept = send('$pageview', {
+      $current_url: 'https://invented.example.com/a?email=x#top',
+      $session_entry_url: 'https://invented.example.com/b?q=1',
+      $referrer: 'https://other.example.invalid/c?d=1#e',
+    })!;
+    expect(kept.properties).toEqual({
+      $current_url: 'https://invented.example.com/a',
+      $session_entry_url: 'https://invented.example.com/b',
+      $referrer: 'https://other.example.invalid/c',
+    });
+  });
+
+  it('stops a page view for a browser signal even with no cookie', () => {
+    Object.defineProperty(navigator, 'globalPrivacyControl', { value: true, configurable: true });
+    expect(beforeSend({ event: '$pageview', properties: {} } as unknown as CaptureResult)).toBeNull();
+  });
+
+  it('disables the switch and says why under a browser signal', () => {
+    Object.defineProperty(navigator, 'globalPrivacyControl', { value: true, configurable: true });
+    document.body.innerHTML = analyticsFooter();
+    run(analyticsFooter());
+    const button = document.querySelector<HTMLButtonElement>('.visit-toggle')!;
+    expect(button.disabled).toBe(true);
+    expect(button.textContent).toBe('Your browser setting is stopping counting');
   });
 });
 
 describe('the page loads nothing for a visitor who is out', () => {
-  it('counts a visitor with no choice and no signal', () => {
+  it('loads the counter for a visitor with no choice and no signal', () => {
     run(analyticsHead());
-    expect((window as { posthog?: unknown }).posthog).toBeDefined();
+    expect((window as { hsVisits?: unknown }).hsVisits).toEqual({
+      key: 'phc_invented',
+      host: 'https://eu.i.posthog.com',
+    });
+    expect(document.head.querySelector('script[src^="/assets/visits"]')).not.toBeNull();
   });
   it.each([
     [
       'chose to stop on a customer page, which left only the cookie',
       () => (document.cookie = 'hs_visits_off=1; Path=/'),
+    ],
+    [
+      'sends Do Not Track',
+      () => Object.defineProperty(navigator, 'doNotTrack', { value: '1', configurable: true }),
     ],
     [
       'sends Global Privacy Control',
@@ -107,6 +148,7 @@ describe('the page loads nothing for a visitor who is out', () => {
   ])('when the visitor %s', (_name, out) => {
     out();
     run(analyticsHead());
-    expect((window as { posthog?: unknown }).posthog).toBeUndefined();
+    expect((window as { hsVisits?: unknown }).hsVisits).toBeUndefined();
+    expect(document.head.querySelector('script[src^="/assets/visits"]')).toBeNull();
   });
 });

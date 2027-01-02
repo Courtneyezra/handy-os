@@ -27,6 +27,7 @@
     "db:check": "pnpm --filter @handy-os/db run check",
     "evals:list": "pnpm --filter @handy-os/evals run list",
     "web:build": "pnpm --filter @handy-os/web run build",
+    "e2e:website-visits": "playwright test --config playwright.website.config.ts",
     "e2e:iphone": "playwright test --project=iphone-webkit",
     "e2e:iphone:local": "playwright test --project=iphone-chromium",
     "evals:quality": "tsx tools/v1/quality-live.ts",

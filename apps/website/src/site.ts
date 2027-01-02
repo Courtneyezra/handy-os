@@ -1,4 +1,6 @@
 /** The whole website as files: each page, the sitemap, robots, llms files and the routing list. */
+import { useVisitsScript } from './analytics';
+import { buildVisitsAsset } from './visits-asset';
 import { site } from './config';
 import { BRAND_FACTS, whatsappUrl } from './facts';
 import { RECRUITING_PAGES } from './content/recruiting';
@@ -30,6 +32,10 @@ const LOGO_SVG =
 /** Every file of the website, by its path under the web root. */
 export async function buildSite(): Promise<Map<string, string | Uint8Array>> {
   const files = new Map<string, string | Uint8Array>();
+  // Before any page is drawn: each page's head names the counting script by this address.
+  const visits = await buildVisitsAsset();
+  useVisitsScript(visits.path);
+  files.set(visits.path.slice(1), visits.contents);
   const page = (path: string, html: string): void => {
     files.set(path === '' ? 'index.html' : `${path}/index.html`, html);
   };

@@ -316,7 +316,7 @@ describe('from the founder’s yes to the page on the website, and back', () => 
     expect(shown.status).toBe(200);
     expect(h1(shown)).toBe('Plumbing repairs in Nottingham');
     expect(shown.headers['cache-control']).toBe('public, max-age=0, must-revalidate');
-    expect(shown.body).toContain('posthog.init("phc_invented"');
+    expect(shown.body).toContain('window.hsVisits={"key":"phc_invented"');
     expect((await page('/sitemap.xml')).body).toContain('/nottingham/plumbing</loc>');
     const listed = JSON.parse((await founder('GET', '/v1/growth/pages')).body) as PageRecordsView;
     pageId = listed.live.find((r) => r.path === '/nottingham/plumbing')!.id;
@@ -376,7 +376,7 @@ describe('from the founder’s yes to the page on the website, and back', () => 
     for (const path of ['/', '/nottingham', '/nottingham/handyman']) {
       const shown = await page(path);
       expect(shown.status, path).toBe(200);
-      expect(shown.body, path).toContain('posthog.init("phc_invented"');
+      expect(shown.body, path).toContain('window.hsVisits={"key":"phc_invented"');
     }
   });
 

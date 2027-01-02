@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
 // @vitest-environment-options {"url": "https://invented.example.com/boiler-repair/leeds?utm_source=seo&email=x%40example.invalid#top"}
 /**
- * HAO-2160 engineering call: the website counts visits and sends nothing else. The library is the real
- * posthog-js (the version the page's loader fetches), started with the settings the page gives it; every
+ * HAO-2160 engineering call: the website counts page views and sends nothing else. The library is the real
+ * posthog-js (the bundled build, pinned), started with the settings the page gives it; every
  * request it makes is recorded, and only event capture may leave.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { posthogSettings } from './analytics';
+import { settings } from './visits';
 
 const requests: string[] = [];
 const record = (input: unknown) => {
@@ -52,20 +52,23 @@ describe('what the website lets PostHog send', () => {
   it('sends event capture only: no flags, remote config, surveys, recordings or script loads', async () => {
     // Loaded after the stand-in transports are in place: the library takes its transport when it loads.
     vi.resetModules();
-    const { default: posthog } = await import('posthog-js');
-    const seen: Record<string, unknown>[] = [];
+    const { default: posthog } = await import('posthog-js/dist/module.no-external');
+    const sent: (string | undefined)[] = [];
+    const counted = settings('https://eu.i.posthog.com');
     posthog.init('phc_invented', {
-      ...posthogSettings('https://eu.i.posthog.com'),
+      ...counted,
       before_send: (event) => {
-        if (event) seen.push(event.properties);
-        return event;
+        const kept =
+          counted.before_send && !Array.isArray(counted.before_send) ? counted.before_send(event) : event;
+        if (kept) sent.push(kept.event);
+        return kept;
       },
     });
-    posthog.capture('$pageview');
+    posthog.capture('landing_view');
     posthog.capture('$autocapture');
     posthog.capture('$pageleave');
     await new Promise((resolve) => setTimeout(resolve, 3500));
-    expect(seen.length).toBeGreaterThanOrEqual(3);
+    expect(sent).toEqual(['$pageview']);
     expect(requests.length).toBeGreaterThan(0);
     for (const url of requests) {
       const { host, pathname } = new URL(url);

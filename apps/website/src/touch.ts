@@ -9,7 +9,7 @@
  * The script writes the reference as `touchRef` in the contracts does (`(ref page.source.medium.campaign)`);
  * the intake reads it with `splitTouchRef`, and a test plays the script against that reader.
  */
-import { OPTED_OUT_JS } from './analytics';
+import { OPTED_OUT_JS } from './opt-out';
 
 /** Where the touch is kept, in this browser only. */
 export const TOUCH_KEY = 'hs_touch';
