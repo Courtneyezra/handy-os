@@ -50,6 +50,7 @@ const waiting: GrowthDraftsView = {
         endDay: '2027-03-21',
       },
       snow: false,
+      review: null,
       reason: {
         figures: [
           {
