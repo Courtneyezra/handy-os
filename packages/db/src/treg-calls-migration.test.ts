@@ -1,18 +1,18 @@
 /**
- * Intent: HAO-2147's engineering call on HAO-2134: the treg call record is added after main's last migration,
- * and a database already at the number before it (with events written) upgrades to the new table, its guards
- * and the event subject, keeping what it held.
+ * Intent: HAO-2147's engineering call on HAO-2134: the treg call record is added after main's last migration
+ * (the HandyCam voice migration, 0205), and a database already on main's migrations (with events written)
+ * upgrades to the new table, its guards and the event subject, keeping what it held and main's voice columns.
  */
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { createTestDatabase, type TestDatabase } from './testing';
 
 let t: TestDatabase;
 beforeAll(async () => {
-  t = await createTestDatabase({ before: '0205_treg_calls' });
+  t = await createTestDatabase({ before: '0206_treg_calls' });
 }, 180_000);
 afterAll(() => t.close());
 
-it('upgrades a database at 0204, keeping its events, to the treg call table with its guards and event subject', async () => {
+it('upgrades a database already on the voice migration 0205, keeping its events and the voice columns, to the treg call table with its guards and event subject', async () => {
   const business = '00000000-0000-4000-8000-0000000000a1';
   // One statement, so the business and its event commit together, as the guard requires.
   await t.admin(
@@ -24,12 +24,18 @@ it('upgrades a database at 0204, keeping its events, to the treg call table with
     [business],
   );
   expect(await t.admin(`select to_regclass('public.treg_calls')::text as name`)).toEqual([{ name: null }]);
+  const voice = () =>
+    t.admin(
+      `select column_name from information_schema.columns where table_name = 'extra_work' and column_name like 'voice_%' order by 1`,
+    );
+  expect(await voice()).toEqual([{ column_name: 'voice_id' }, { column_name: 'voice_seconds' }]);
 
   await t.migrate();
 
   expect(await t.admin(`select to_regclass('public.treg_calls')::text as name`)).toEqual([
     { name: 'treg_calls' },
   ]);
+  expect(await voice()).toEqual([{ column_name: 'voice_id' }, { column_name: 'voice_seconds' }]);
   expect(
     await t.admin(`select idempotency_key from events where business_id = $1 and type = 'business.created'`, [
       business,
