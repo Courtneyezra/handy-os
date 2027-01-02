@@ -1,0 +1,5 @@
+ALTER TABLE "documents" DROP CONSTRAINT "documents_kind_check";--> statement-breakpoint
+ALTER TABLE "extra_work" ADD COLUMN "voice_id" uuid;--> statement-breakpoint
+ALTER TABLE "extra_work" ADD COLUMN "voice_seconds" integer;--> statement-breakpoint
+ALTER TABLE "documents" ADD CONSTRAINT "documents_kind_check" CHECK ("documents"."kind" in ('customer_photo', 'customer_video', 'before', 'after', 'signature', 'invoice_pdf', 'certificate', 'quote_pdf', 'call_recording', 'voice_note_transcript', 'receipt', 'price_photo', 'extra_work_photo', 'extra_work_video', 'extra_work_voice', 'profile_photo', 'work_example', 'team_photo', 'visit_photo', 'home_item_photo', 'email_attachment', 'gas_safe_card', 'visit_video'));--> statement-breakpoint
+ALTER TABLE "extra_work" ADD CONSTRAINT "extra_work_voice_check" CHECK (("extra_work"."voice_id" is null) = ("extra_work"."voice_seconds" is null) and "extra_work"."voice_seconds" between 1 and 180);
