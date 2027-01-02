@@ -131,22 +131,23 @@ stage has no nudge.
   in `offeredTo`, once the enquiry is routed to the job, our acknowledgement of that enquiry
   (`answersEnquiry` on the send's record) reads delivered to that address, and the customer then wrote
   after that delivery receipt, by the channel it was delivered on and from that address (an email
-  fallback never qualifies the reserved phone), all in the record's event order; a form never counts
-  for a customer already on record, whose number anyone could have typed, ruling 126). A ticked box on
-  the enquiry the job began from (`reminderRefusedOnEnquiry`, read from the job; a tick holds only the
-  quote its enquiry is routed to) holds both back (without touching a customer's record), and for a
-  customer the form made it is also a marketing-only refusal. The gate puts the line on the desk's
-  first reply to each address and on the router's greeting (`reminderOffer`, in
-  `PRODUCTION_DESK_FLAGS`), and refuses a reminder (`quoteReminder`, naming its quote version) at an
-  address no offer reached in time, the form's box counting for the day-3 reminder's template alone,
-  and sends it by no other channel in WhatsApp's place (@handy-os/comms, "The offer to refuse quote
-  reminders"). They stop for any opt-out and for no marketing consent where the business asks for it,
-  and `mayStillSend` reads all of it, the switch included, again as the message goes. The first
-  follow-up keeps its service treatment: a refusal of reminders (a marketing opt-out marked
-  `reminder.refused`) does not stop it, though any other stop does. It goes marked
-  `firstQuoteCheckIn`, and the sender registry's `passesReminderRefusal` lets only that mark, and the
-  opening invoice's sender, past a refusal at the gate and on a text fallback; the sender's other
-  sends, the second follow-up and a landlord's price reminders, are barred by it.
+  fallback never qualifies the reserved phone), all in the record's event order, on the reminder's own
+  channel and after the address's last change (a number replaced in place keeps its record, but the
+  form proved the old one); a form never counts for a customer already on record, whose number anyone
+  could have typed, ruling 126). A ticked box on the enquiry the job began from
+  (`reminderRefusedOnEnquiry`, read from the job; a tick holds only the quote its enquiry is routed
+  to) holds both back (without touching a customer's record), and for a customer the form made it is
+  also a marketing-only refusal. The gate puts the line on the desk's first reply to each address and
+  on the router's greeting (`reminderOffer`, in `PRODUCTION_DESK_FLAGS`), and refuses a reminder
+  (`quoteReminder`, naming its quote version) at an address no offer reached in time, the form's box
+  counting for the day-3 reminder's template alone, and sends it by no other channel in WhatsApp's
+  place (@handy-os/comms, "The offer to refuse quote reminders"). They stop for any opt-out and for no
+  marketing consent where the business asks for it, and `mayStillSend` reads all of it, the switch
+  included, again as the message goes. The first follow-up keeps its service treatment: a refusal of
+  reminders (a marketing opt-out marked `reminder.refused`) does not stop it, though any other stop
+  does. It goes marked `firstQuoteCheckIn`, and the sender registry's `passesReminderRefusal` lets
+  only that mark, and the opening invoice's sender, past a refusal at the gate and on a text fallback;
+  the sender's other sends, the second follow-up and a landlord's price reminders, are barred by it.
 - A reply of "NO REMINDERS" and nothing else, the words the offer asks for, is the refusal
   (`isBareReminderRefusal`, @handy-os/comms): in any case, with at most a full stop or an exclamation
   mark after it, and by email only with no subject or as a reply under one of ours ("Re: ...").
