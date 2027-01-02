@@ -30,9 +30,9 @@ export async function flexibleSaleAllowed(
       },
     );
     if (!discountPence) return false;
-    // With the charge on, judge the price a sale is made at (the £50 step taken) on the choice's own band.
+    // With the charge on, the price is the one a sale is made at, the £50 step as on main, judged on its own band.
     const sold = letUsPick
-      ? (await steppedCharge(scope, version, accepted, lines, workCount, { routeBandPence, letUsPick })).lines
+      ? (await steppedCharge(scope, version, accepted, lines, workCount, { routeBandPence })).lines
       : lines;
     for (const paymentOption of ['deposit_then_balance', 'pay_in_full'] as const)
       await customerContribution(scope, version, accepted, sold, {

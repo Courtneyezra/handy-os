@@ -345,18 +345,7 @@ export async function stepWhole(
   work: ChargedChoice,
   added: ChargedOptions,
   context: { gift?: EconomicsGift | null; commitment?: EconomicsCommitment | null; probe?: boolean } = {},
-): Promise<{ lines: PricedLine[]; stepPence: number; letUsPick?: ChargedChoice['letUsPick'] }> {
-  // A Let us pick is costed on the work as sold, the options chosen included.
-  const letUsPick =
-    work.letUsPick && added.priced.length
-      ? ((await letUsPickCost(
-          scope,
-          version,
-          work.letUsPick.workLines,
-          context.gift ?? null,
-          added.priced,
-        )) ?? work.letUsPick)
-      : work.letUsPick;
+): Promise<{ lines: PricedLine[]; stepPence: number }> {
   // The evening's fee is added after the step, so the step rounds the daytime price and is judged on
   // the daytime charge and costs, exactly as the same visit by day: Evening is never left unstepped
   // because of its own pay. The fee and the handyman's pay for it are checked on the final charge when the
@@ -371,7 +360,6 @@ export async function stepWhole(
     work.workCount,
     {
       routeBandPence: work.routeBandPence,
-      letUsPick,
       ...context,
       extraLines: optionEconomicsLines(
         added.priced,
@@ -379,7 +367,7 @@ export async function stepWhole(
       ),
     },
   );
-  return { lines: [...stepped.lines, ...evening], stepPence: stepped.stepPence, letUsPick };
+  return { lines: [...stepped.lines, ...evening], stepPence: stepped.stepPence };
 }
 
 export function optionEconomicsLines(
@@ -625,11 +613,21 @@ export async function tiersOnPage(
       context,
     );
     if (rule.premium && days.length === 0 && !today) continue;
-    const charged = await choices.charge(scope, version, { accepted, tier: rule.tier, gift: context.gift });
+    const charged = await choices.charge(scope, version, { accepted, tier: rule.tier });
     const added = await chargeOptions(scope, version, accepted, charged.lines, options);
-    // The gift is part of what a Let us pick costs, so both cost checks below see it; other tiers are as on main.
-    const giftCosted = charged.letUsPick ? { gift: context.gift } : {};
-    const whole = await stepWhole(scope, version, accepted, charged, added, giftCosted);
+    const whole = await stepWhole(scope, version, accepted, charged, added);
+    // The price step is main's; only the offer is judged further, on that price, with the top-up of the work as sold
+    // (the options chosen and the gift included).
+    const costed =
+      charged.letUsPick && (added.priced.length || context.gift)
+        ? ((await letUsPickCost(
+            scope,
+            version,
+            charged.letUsPick.workLines,
+            context.gift ?? null,
+            added.priced,
+          )) ?? charged.letUsPick)
+        : charged.letUsPick;
     let stepPence = whole.stepPence;
     let totals: Awaited<ReturnType<typeof totalsOf>>;
     try {
@@ -638,8 +636,7 @@ export async function tiersOnPage(
         accepted,
         options: added.priced,
         routeBandPence: charged.routeBandPence,
-        letUsPick: whole.letUsPick,
-        ...giftCosted,
+        ...(costed ? { letUsPick: costed, gift: context.gift } : {}),
       });
     } catch (error) {
       if (error instanceof QuoteEconomicsError) continue;
@@ -819,12 +816,7 @@ export async function chargeChoice(
     optionsToAdd(version, request.options ?? []),
   );
   const whole = await stepWhole(scope, version, accepted, work, added, context);
-  const charged = {
-    ...work,
-    lines: whole.lines,
-    stepPence: whole.stepPence,
-    ...(whole.letUsPick ? { letUsPick: whole.letUsPick } : {}),
-  };
+  const charged = { ...work, lines: whole.lines, stepPence: whole.stepPence };
   return { version, declined, accepted, rules, rule, tier, charged, added };
 }
 
