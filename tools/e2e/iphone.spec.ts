@@ -302,7 +302,7 @@ test('customer and handyman: quote, deposit, visit, extra work, photos, receipt,
   // Signal goes before he adds his words and a photo: everything is kept on the phone together.
   await page.context().setOffline(true);
   await page.getByLabel(/Anything to add in words/).fill('The shelf needs two more brackets.');
-  await page.getByLabel(/Photos/).setInputFiles(photo);
+  await page.getByLabel('Photos (optional)').setInputFiles(photo);
   await expect(page.getByText('1 photo added')).toBeVisible();
   await page.getByRole('button', { name: 'Get the price' }).tap();
   await expect(page.getByText('Saved on your phone.')).toBeVisible();
