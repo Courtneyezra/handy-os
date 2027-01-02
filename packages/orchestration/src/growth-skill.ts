@@ -38,6 +38,9 @@ import {
   offerLastMoment,
   offerNameProblem,
   parseWebsiteVersionToken,
+  postHogCampaignKey,
+  postHogCampaignTags,
+  postHogPageKey,
   POSTCODE_DISTRICT_POINTS,
   type Actor,
   type GrowthDrafter,
@@ -79,7 +82,7 @@ import {
 } from '@handy-os/scheduling';
 import { and, desc, eq, gte, inArray, lt, sql } from 'drizzle-orm';
 import { latestSearchConsole } from './search-console';
-import { latestVisits, type RecordCounts } from './posthog';
+import { latestVisits, postHogRefusedFor, type RecordCounts } from './posthog';
 import {
   GrowthDraftRefusedError,
   lockGrowth,
@@ -290,13 +293,9 @@ async function recordCounts(
       return new Map([...groups].map(([name, ids]) => [name, ids.size]));
     };
     return {
-      page: by((row) => websitePageKey(row.page)),
-      campaign: by((row) =>
-        row.source || row.medium || row.campaign
-          ? `${row.source ?? '-'}/${row.medium ?? '-'}/${row.campaign ?? '-'}`
-          : null,
-      ),
-      version: by((row) => row.version),
+      page: by((row) => postHogPageKey(row.page)),
+      campaign: by((row) => postHogCampaignKey(postHogCampaignTags(row))),
+      version: by((row) => (row.version && parseWebsiteVersionToken(row.version) ? row.version : null)),
     };
   };
   const enquiries = keys(began);
@@ -633,7 +632,7 @@ type GrowthImprove = { page: string; visits: number; enquiries: number };
  * decides it from counts alone: a page people reach and do not ask from is worth improving before another
  * page in its city is written.
  */
-export function pagesToImprove(read: GrowthRead, runOn: string): GrowthImprove[] {
+export function pagesToImprove(read: Pick<GrowthRead, 'visits'>, runOn: string): GrowthImprove[] {
   // Only the read made for this week's run counts: an older one is not this week's traffic.
   if (read.visits?.runOn !== runOn) return [];
   return read.visits.byPage
@@ -858,7 +857,16 @@ export async function runGrowthWeek(
 ): Promise<GrowthWeekReport> {
   const { now, runOn, drafter } = input;
   const plan = await withBusiness(db, business, (scope) => planGrowthWeek(scope, now, runOn));
-  if (!plan) return { status: 'off', drafted: [], improve: [], skipped: [] };
+  if (!plan)
+    // Switched off: nothing is drafted or worded, but the week's proposal and PostHog's refusal are still on the record.
+    return withBusiness(db, business, async (scope) => {
+      await lockGrowth(scope);
+      await input.assertCurrent?.(scope);
+      const visits = await latestVisits(scope, (window) => recordCounts(scope, window));
+      const improve = pagesToImprove({ visits }, runOn);
+      if (improve.length) await recordImprovements(scope, improve, runOn, now);
+      return { status: 'off' as const, drafted: [], improve, skipped: await refusalLine(scope, runOn) };
+    });
   const pageWords = plan.page ? await drafter.draftPage(plan.page.brief) : null;
   const offerWords = plan.offer ? await drafter.draftOffer(plan.offer.brief) : null;
 
@@ -872,9 +880,10 @@ export async function runGrowthWeek(
       status: 'ran',
       drafted: [],
       improve: plan.improve,
-      skipped: [...plan.skipped],
+      skipped: [...plan.skipped, ...(await refusalLine(scope, runOn))],
     };
-    if (!(await growthDraftingOn(scope))) return { status: 'off', drafted: [], improve: [], skipped: [] };
+    if (!(await growthDraftingOn(scope)))
+      return { status: 'off', drafted: [], improve: plan.improve, skipped: report.skipped };
     const toPage = plan.page && pageWords && !(await alreadyDrafted(scope, runOn, 'page'));
     const toOffer = plan.offer && offerWords && !(await alreadyDrafted(scope, runOn, 'offer'));
     if (plan.page && !pageWords) report.skipped.push('page: the drafter wrote nothing');
@@ -892,7 +901,7 @@ export async function runGrowthWeek(
       offerDays: plan.offer ? { start: plan.offer.start, end: plan.offer.end } : undefined,
       verdicts: false,
     });
-    if (!fresh) return { status: 'off', drafted: [], improve: [], skipped: [] };
+    if (!fresh) return { status: 'off', drafted: [], improve: plan.improve, skipped: report.skipped };
 
     if (toPage) {
       const chosen = plan.page!;
@@ -940,6 +949,13 @@ export async function runGrowthWeek(
     }
     return report;
   });
+}
+
+/** The one line the week's report carries when PostHog refused the key, so the founder hears of it there. */
+async function refusalLine(scope: BusinessScope, runOn: string): Promise<string[]> {
+  return (await postHogRefusedFor(scope, runOn))
+    ? ['PostHog refused the read key this week, so the visit counts are missing until a working key is added']
+    : [];
 }
 
 async function recordImprovements(

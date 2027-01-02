@@ -5190,9 +5190,8 @@ export const searchConsoleReads = pgTable(
 
 /**
  * One weekly read of PostHog's visit figures for the growth skill (HAO-2145): the 28 days ending `window_end`.
- * `figures` holds visitors, visits and button taps by landing page, campaign and page-test version, checked in
+ * `figures` holds visitors and visits by landing page, campaign and page-test version, checked in
  * @handy-os/contracts (`PostHogFigures`), with no visitor id and no personal data; a refused read has none.
- * `shown_at` is when the founder's panel told them PostHog refused the key; it is set once.
  */
 export const posthogReads = pgTable(
   'posthog_reads',
@@ -5206,7 +5205,6 @@ export const posthogReads = pgTable(
     figures: jsonb('figures')
       .notNull()
       .default(sql`'[]'::jsonb`),
-    shownAt: at('shown_at'),
     createdAt: createdAt(),
   },
   (t) => [

@@ -1537,12 +1537,6 @@ export const EVENT_REGISTRY = {
     version: 1,
     payload: z.strictObject({ state: z.enum(POSTHOG_STATES), rows: z.number().int().min(0) }),
   },
-  /** The founder was shown that PostHog refused the read key. */
-  'posthog.refusal_shown': {
-    subject: 'posthog_reads',
-    version: 1,
-    payload: z.strictObject({}),
-  },
   /** The growth skill proposed improving a page (many visits, few enquiries) before drafting a new one in its city. */
   'growth.page_improvement_proposed': {
     subject: 'posthog_reads',

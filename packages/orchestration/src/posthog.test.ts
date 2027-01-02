@@ -1,12 +1,11 @@
 /**
  * Intent: HAO-2145's growth-posthog-read part. A weekly read calls the saved PostHog Endpoint once per
  * week with a read-only key and keeps figures (no visitor id) by landing page, campaign and page-test
- * version; a key PostHog refuses is kept and told to the founder until seen, not retried; any other failure
+ * version; a key PostHog refuses is kept and named in the week's growth report, not retried; any other failure
  * throws so the queue retries; and one business's figures never reach another's. PostHog is a recorded
  * answer behind a fake `fetch`: no live call is made.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { partyActor } from '@handy-os/contracts';
 import { withBusiness } from '@handy-os/db';
 import {
   createTestDatabase,
@@ -14,13 +13,7 @@ import {
   type SeededBusinesses,
   type TestDatabase,
 } from '@handy-os/db/testing';
-import {
-  markPostHogRefusalSeen,
-  postHogFromEnv,
-  postHogWindow,
-  runPostHogRead,
-  unseenPostHogRefusal,
-} from './index';
+import { postHogFromEnv, postHogRefusedFor, postHogWindow, runPostHogRead } from './index';
 import { fakePostHog } from './testing';
 
 const SUNDAY_EVENING = new Date('2026-12-13T18:00:00Z');
@@ -40,7 +33,6 @@ beforeAll(async () => {
 afterAll(() => t.close());
 
 const clientOn = (posthog: ReturnType<typeof fakePostHog>) => postHogFromEnv(env, posthog.fetchImpl)!;
-const founder = (business: SeededBusinesses['first']) => partyActor(business.parties.owner);
 const figuresOf = (business: SeededBusinesses['first'], runOn: string) =>
   t.admin<{ state: string; figures: unknown[]; window_start: string; window_end: string }>(
     `select state, figures, window_start::text, window_end::text from posthog_reads where business_id = $1 and run_on = $2`,
@@ -132,62 +124,38 @@ describe('the weekly PostHog read', () => {
     expect(await figuresOf(seeded.second, '2026-12-14')).toEqual([]);
   });
 
-  const unseen = (business: SeededBusinesses['first']) =>
-    withBusiness(t.db, business, (scope) => unseenPostHogRefusal(scope));
-  const markSeen = (business: SeededBusinesses['first'], at: string) =>
-    withBusiness(t.db, business, (scope) =>
-      markPostHogRefusalSeen(scope, founder(business), new Date(at), MONDAY),
-    );
-  const weekly = (business: SeededBusinesses['first'], status: number | undefined, runOn: string) =>
-    runPostHogRead(t.db, business, {
-      client: clientOn(fakePostHog({ status })),
-      now: new Date(`${runOn}T05:00:00Z`),
-      runOn,
-    });
+  const refusedFor = (business: SeededBusinesses['first'], runOn: string) =>
+    withBusiness(t.db, business, (scope) => postHogRefusedFor(scope, runOn));
 
   it.each([
     [401, 'first'],
     [403, 'second'],
   ] as const)(
-    'keeps a key PostHog refuses with %i, does not throw, and shows it until the founder has seen it',
+    'keeps a key PostHog refuses with %i and does not throw, so the week’s report can say so',
     async (status, which) => {
       const business = seeded[which];
-      expect(await weekly(business, status, '2026-12-21')).toEqual({ outcome: 'refused' });
+      const run = await runPostHogRead(t.db, business, {
+        client: clientOn(fakePostHog({ status })),
+        now: new Date('2026-12-20T18:00:00Z'),
+        runOn: '2026-12-21',
+      });
+      expect(run).toEqual({ outcome: 'refused' });
       expect(await figuresOf(business, '2026-12-21')).toMatchObject([{ state: 'refused', figures: [] }]);
-      // Looking does not use it up: a reply that never reached the screen leaves it for the next look.
-      const at = '2026-12-21T05:00:00.000Z';
-      expect(await unseen(business)).toEqual({ at });
-      expect(await unseen(business)).toEqual({ at });
-      expect(await markSeen(business, at)).toBe(1);
-      expect(await unseen(business)).toBeNull();
-      expect(await markSeen(business, at)).toBe(0);
+      expect(await refusedFor(business, '2026-12-21')).toBe(true);
+      // Only that week: a good read the week before says nothing of a refusal.
+      expect(await refusedFor(business, '2026-12-14')).toBe(false);
     },
   );
 
-  it('does not tell a seen refusal again when the next week is refused too', async () => {
-    await weekly(seeded.first, 403, '2026-12-28');
-    expect(await unseen(seeded.first)).toBeNull();
-  });
-
-  it('keeps a refusal nobody has seen through a second refusal and a good read, until it is seen', async () => {
-    const business = seeded.second;
-    await weekly(business, undefined, '2027-01-04');
-    await weekly(business, 401, '2027-01-11');
-    await weekly(business, 401, '2027-01-18');
-    await weekly(business, undefined, '2027-01-25');
-    expect(await unseen(business)).toEqual({ at: '2027-01-18T05:00:00.000Z' });
-    // Seeing it marks the earlier refusal too, so nothing of it is left to tell.
-    expect(await markSeen(business, '2027-01-18T05:00:00.000Z')).toBe(2);
-    expect(await unseen(business)).toBeNull();
-  });
-
-  it('tells a refusal after a good read afresh, and leaves one recorded after what the panel drew', async () => {
-    const business = seeded.second;
-    await weekly(business, 403, '2027-02-01');
-    expect(await unseen(business)).toEqual({ at: '2027-02-01T05:00:00.000Z' });
-    expect(await markSeen(business, '2027-01-30T00:00:00.000Z')).toBe(0);
-    expect(await unseen(business)).toEqual({ at: '2027-02-01T05:00:00.000Z' });
-    expect(await markSeen(business, '2027-02-01T05:00:00.000Z')).toBe(1);
+  it('says a week was not refused when its read is good or missing, and another business’s refusal is not its own', async () => {
+    expect(await refusedFor(seeded.first, '2026-12-14')).toBe(false);
+    expect(await refusedFor(seeded.first, '2030-01-01')).toBe(false);
+    await runPostHogRead(t.db, seeded.second, {
+      client: clientOn(fakePostHog({ status: 403 })),
+      now: new Date('2026-12-27T18:00:00Z'),
+      runOn: '2026-12-28',
+    });
+    expect(await refusedFor(seeded.first, '2026-12-28')).toBe(false);
   });
 
   it('throws on a failure that is not a refusal, so the queue tries again, and keeps nothing', async () => {

@@ -10,7 +10,7 @@
  * Pure: the client that asks PostHog is @handy-os/orchestration's `posthog.ts`.
  */
 import { z } from 'zod';
-import { websiteCampaignKey, websitePageKey } from './website-pages';
+import { WEBSITE_PUBLISHED_SERVICES, websiteCampaignKey, websitePageKey } from './website-pages';
 import { parseWebsiteVersionToken } from './website-tests';
 
 /** The saved Endpoint the worker runs: a SQL endpoint over the last 28 days, no variables. */
@@ -104,6 +104,36 @@ export const GrowthVisits = z.strictObject({
 });
 export type GrowthVisits = z.infer<typeof GrowthVisits>;
 
+/**
+ * A page as the growth read keys it, on both sides: the visits' landing page and a job's first-touch page. A
+ * page the website serves (`websitePageKey`) and, beneath a launched city, a service that city publishes, so a
+ * visit and a job on the same page meet on one key and a page the website does not publish has none.
+ */
+export function postHogPageKey(path: string | null): string | null {
+  const key = websitePageKey(path);
+  if (key === null) return null;
+  const [city, service] = key.split('/');
+  if (service === undefined || !Object.hasOwn(WEBSITE_PUBLISHED_SERVICES, city!)) return key;
+  return WEBSITE_PUBLISHED_SERVICES[city!]!.includes(service) ? key : null;
+}
+
+/**
+ * The three campaign tags as the growth read keeps them, on both sides: source and medium only from the
+ * website's own names, the campaign only as `websiteCampaignKey` names it. Free text a visitor's address
+ * could carry is dropped, so a visit and a job from one campaign meet on one key.
+ */
+export function postHogCampaignTags(raw: { source?: unknown; medium?: unknown; campaign?: unknown }): {
+  source: string | null;
+  medium: string | null;
+  campaign: string | null;
+} {
+  return {
+    source: cleanTag(raw.source, POSTHOG_SOURCES),
+    medium: cleanTag(raw.medium, POSTHOG_MEDIUMS),
+    campaign: typeof raw.campaign === 'string' ? websiteCampaignKey(raw.campaign.trim().toLowerCase()) : null,
+  };
+}
+
 /** The campaign a row's three tags name: `source/medium/campaign`, any missing part `-`; null with none. */
 export function postHogCampaignKey(row: Pick<PostHogRow, 'source' | 'medium' | 'campaign'>): string | null {
   if (!row.source && !row.medium && !row.campaign) return null;
@@ -172,15 +202,13 @@ export function parsePostHogEndpoint(answer: unknown): PostHogRow[] {
     const [visitors, visits] = counts as number[];
     const version =
       typeof get('page_test_version') === 'string' ? (get('page_test_version') as string) : null;
-    const campaign =
-      typeof get('utm_campaign') === 'string'
-        ? websiteCampaignKey((get('utm_campaign') as string).trim().toLowerCase())
-        : null;
     const row: PostHogRow = {
-      page: websitePageKey(path),
-      source: cleanTag(get('utm_source'), POSTHOG_SOURCES),
-      medium: cleanTag(get('utm_medium'), POSTHOG_MEDIUMS),
-      campaign,
+      page: postHogPageKey(path),
+      ...postHogCampaignTags({
+        source: get('utm_source'),
+        medium: get('utm_medium'),
+        campaign: get('utm_campaign'),
+      }),
       version: version && parseWebsiteVersionToken(version) ? version : null,
       visitors: visitors!,
       visits: visits!,

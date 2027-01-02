@@ -21,7 +21,6 @@ const DRAFT_ID = '5b1c0f4e-7d1e-4a55-9a52-1f6f3f1c2a10';
 const waiting: GrowthDraftsView = {
   max: 3,
   searchConsoleRefused: null,
-  postHogRefused: null,
   jobs: [{ jobId: job(1).jobId, title: 'Hang a door' }],
   waiting: [
     {
@@ -111,53 +110,6 @@ describe('Waiting for your yes', () => {
     expect(await within(panel).findByRole('alert')).toHaveTextContent(
       /Google refused the key the agent reads your website.s search figures with/,
     );
-  });
-
-  it('says once that PostHog refused the key, and says nothing of Google when only PostHog did', async () => {
-    renderApp({
-      answers: {
-        ...answer('me', meAs('owner', 'Test Owner')),
-        ...answer('founderView', emptyFounderView()),
-        ...answer('growthDrafts', {
-          ...waiting,
-          waiting: [],
-          postHogRefused: { at: '2026-12-21T06:00:00.000Z' },
-        }),
-      },
-    });
-    const panel = await screen.findByRole('region', { name: 'Waiting for your yes' });
-    const alert = await within(panel).findByRole('alert');
-    expect(alert).toHaveTextContent(
-      /PostHog refused the key the agent reads your website.s visit counts with/,
-    );
-    expect(within(panel).getAllByRole('alert')).toHaveLength(1);
-  });
-
-  // HAO-2161's repair: the notice is told until the panel marks it seen, and only after it has drawn it.
-  it('marks the PostHog refusal seen through the server once the notice is drawn, and only once', async () => {
-    const at = '2026-12-21T06:00:00.000Z';
-    const { calls } = renderApp({
-      answers: {
-        ...answer('me', meAs('owner', 'Test Owner')),
-        ...answer('founderView', emptyFounderView()),
-        ...answer('growthDrafts', { ...waiting, waiting: [], postHogRefused: { at } }),
-        ...answer('growthPostHogRefusalSeen', { seen: 1 }),
-      },
-    });
-    const panel = await screen.findByRole('region', { name: 'Waiting for your yes' });
-    await within(panel).findByRole('alert');
-    await vi.waitFor(() =>
-      expect(calls.filter((c) => c.method === 'POST' && c.path.endsWith('/posthog-refusal/seen'))).toEqual([
-        expect.objectContaining({ body: { at } }),
-      ]),
-    );
-  });
-
-  it('marks nothing seen when no refusal is waiting', async () => {
-    const { calls } = setup();
-    const panel = await screen.findByRole('region', { name: 'Waiting for your yes' });
-    await within(panel).findByText('Spring tidy-up');
-    expect(calls.some((c) => c.path.endsWith('/posthog-refusal/seen'))).toBe(false);
   });
 
   it('approves, changes then approves, and rejects only with a reason', async () => {

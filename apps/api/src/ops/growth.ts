@@ -32,8 +32,6 @@ import {
   rejectGrowthDraft,
   savePagePreviewEdit,
   signPagePreview,
-  markPostHogRefusalSeen,
-  unseenPostHogRefusal,
   takeSearchConsoleRefusal,
   unpublishPageRecord,
 } from '@handy-os/orchestration';
@@ -80,8 +78,6 @@ async function viewOf(
     max: MAX_WAITING_GROWTH_DRAFTS,
     // Told here and marked told in the same transaction, so the founder sees a refused key once.
     searchConsoleRefused: await takeSearchConsoleRefusal(scope, by, now),
-    // Only read here: the panel marks it seen once it has drawn it (`growthPostHogRefusalSeen`).
-    postHogRefused: await unseenPostHogRefusal(scope),
   };
 }
 
@@ -136,15 +132,6 @@ export function mountGrowth(ctx: OpsContext): void {
   opsRead(ctx, 'growthDrafts', ({ scope, principal, now }) =>
     viewOf(scope, now, partyActor(principal.partyId)),
   );
-
-  opsWrite(ctx, 'growthPostHogRefusalSeen', async ({ scope, principal, now, body }) => ({
-    seen: await markPostHogRefusalSeen(
-      scope,
-      partyActor(principal.partyId),
-      new Date((body as { at: string }).at),
-      now,
-    ),
-  }));
 
   opsRead(ctx, 'pageRecords', ({ scope }) => readPageRecords(scope));
 

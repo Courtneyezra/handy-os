@@ -8,6 +8,8 @@ import {
   paidPer100Visits,
   parsePostHogEndpoint,
   postHogCampaignKey,
+  postHogCampaignTags,
+  postHogPageKey,
   POSTHOG_MAX_ROWS,
   POSTHOG_MEDIUMS,
   POSTHOG_SOURCES,
@@ -152,5 +154,29 @@ describe('paid jobs per 100 visits', () => {
   it('names a campaign by source, medium and campaign, any missing part a dash', () => {
     expect(postHogCampaignKey({ source: 'google', medium: 'cpc', campaign: null })).toBe('google/cpc/-');
     expect(postHogCampaignKey({ source: null, medium: null, campaign: null })).toBeNull();
+  });
+});
+
+describe('the keys a visit and a job meet on', () => {
+  it('keeps a page only when the website publishes it: Derby has no tiler page, Nottingham has', () => {
+    expect(postHogPageKey('/nottingham/tiler')).toBe('nottingham/tiler');
+    expect(postHogPageKey('/derby/tiler')).toBeNull();
+    expect(postHogPageKey('/derby/plasterer/mickleover')).toBe('derby/plasterer/mickleover');
+    expect(postHogPageKey('/')).toBe('home');
+    expect(postHogPageKey('/tree-surgeon/beeston')).toBe('tree-surgeon/beeston');
+    expect(postHogPageKey('/made-up')).toBeNull();
+  });
+
+  it('drops a source, medium or campaign the website’s links never carry, the same for a job as for a visit', () => {
+    expect(
+      postHogCampaignTags({
+        source: 'jo-smith-07700900123',
+        medium: 'cpc',
+        campaign: 'call-me-on-01632960123',
+      }),
+    ).toEqual({ source: null, medium: 'cpc', campaign: null });
+    expect(
+      postHogCampaignTags({ source: ' Google ', medium: 'CPC', campaign: 'Painter-Decorator-Nottingham' }),
+    ).toEqual({ source: 'google', medium: 'cpc', campaign: 'painter-decorator-nottingham' });
   });
 });

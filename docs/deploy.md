@@ -1075,8 +1075,7 @@ Save the SQL Endpoint `handy_growth_visits` in the project first: one row per la
 `utm_source`, `utm_medium`, `utm_campaign` and `page_test_version` over the UK days from `{variables.date_from}` to
 `{variables.date_to}` inclusive (both string variables, `YYYY-MM-DD`), with columns
 `page_path`, `utm_source`, `utm_medium`, `utm_campaign`, `page_test_version`, `visitors` and `visits`; every column is needed. Button taps are not read: pageviews carry none. Set the two variables on the production worker alone with
-`railway variables` (a production variable needs a person's yes). When PostHog refuses the key the founder's panel says so
-until the founder has seen it; nothing else changes.
+`railway variables` (a production variable needs a person's yes). When PostHog refuses the key the week's growth report says so in one line; nothing else changes.
 
 ## Search Console read
 

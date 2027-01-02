@@ -375,4 +375,126 @@ describe('improving a page before drafting a new one', () => {
       ),
     ).toEqual([]);
   });
+
+  it('meets a job and a visit on one campaign and one published page, whatever free text the job’s tags held', async () => {
+    const business = seeded.second;
+    const inside = new Date('2026-12-16T10:00:00Z');
+    await job(
+      business,
+      inside,
+      { page: '/derby/plasterer', source: 'neighbour-app', medium: 'cpc', campaign: 'plasterer-derby' },
+      inside,
+    );
+    await withBusiness(t.db, business, async (scope) => {
+      const [read] = await scope.tx
+        .insert(schema.posthogReads)
+        .values({
+          businessId: scope.businessId,
+          runOn: '2026-12-21',
+          windowStart: '2026-11-22',
+          windowEnd: '2026-12-19',
+          state: 'read',
+          figures: [row({ page: 'derby/plasterer', visits: 50, medium: 'cpc', campaign: 'plasterer-derby' })],
+        })
+        .returning({ id: schema.posthogReads.id });
+      await appendEvent(scope, {
+        type: 'posthog.read',
+        actor: systemActor('test'),
+        subjectId: read!.id,
+        payload: { state: 'read', rows: 1 },
+        idempotencyKey: `test:visits:read:2:${scope.businessId}`,
+      });
+    });
+    const { visits } = await withBusiness(t.db, business, (scope) =>
+      readGrowth(scope, new Date('2026-12-21T07:00:00Z')),
+    );
+    // The job's source is not one of the website's names, so it is dropped on both sides and the keys agree.
+    expect(visits!.byCampaign).toEqual([
+      expect.objectContaining({ group: '-/cpc/plasterer-derby', visits: 50, enquiries: 1, paid: 1 }),
+    ]);
+    expect(visits!.byPage).toEqual([
+      expect.objectContaining({ group: 'derby/plasterer', visits: 50, enquiries: 1, paid: 1 }),
+    ]);
+  });
+
+  async function readFor(
+    business: SeededBusinesses['first'],
+    runOn: string,
+    state: 'read' | 'refused',
+    figures: PostHogRow[],
+  ) {
+    await withBusiness(t.db, business, async (scope) => {
+      const [made] = await scope.tx
+        .insert(schema.posthogReads)
+        .values({
+          businessId: scope.businessId,
+          runOn,
+          windowStart: '2026-11-29',
+          windowEnd: '2026-12-26',
+          state,
+          figures,
+        })
+        .returning({ id: schema.posthogReads.id });
+      await appendEvent(scope, {
+        type: 'posthog.read',
+        actor: systemActor('test'),
+        subjectId: made!.id,
+        payload: { state, rows: figures.length },
+        idempotencyKey: `test:visits:read:${runOn}:${scope.businessId}`,
+      });
+    });
+  }
+
+  it('records the week’s proposal even when drafting is switched off, and still says nothing is drafted', async () => {
+    const business = seeded.second;
+    await withBusiness(t.db, business, (scope) =>
+      setGrowthDrafting(scope, false, partyActor(business.parties.owner), MONDAY),
+    );
+    await readFor(business, '2026-12-28', 'read', [row({ page: 'nottingham/fencing', visits: 300 })]);
+    const week = await runGrowthWeek(t.db, business, {
+      now: new Date('2026-12-28T07:00:00Z'),
+      runOn: '2026-12-28',
+      drafter: drafter().made,
+    });
+    expect(week).toEqual({
+      status: 'off',
+      drafted: [],
+      improve: [{ page: 'nottingham/fencing', visits: 300, enquiries: 0 }],
+      skipped: [],
+    });
+    expect(
+      await t.admin(
+        `select payload from events where business_id = $1 and type = 'growth.page_improvement_proposed' and idempotency_key like '%2026-12-28%'`,
+        [business.businessId],
+      ),
+    ).toEqual([{ payload: { page: 'nottingham/fencing', visits: 300, enquiries: 0 } }]);
+  });
+
+  it('carries PostHog’s refusal as one line in that week’s report, drafting on or off', async () => {
+    const business = seeded.second;
+    await readFor(business, '2027-01-04', 'refused', []);
+    const line = /PostHog refused the read key this week/;
+    const off = await runGrowthWeek(t.db, business, {
+      now: new Date('2027-01-04T07:00:00Z'),
+      runOn: '2027-01-04',
+      drafter: drafter().made,
+    });
+    expect(off.skipped.filter((text) => line.test(text))).toHaveLength(1);
+    await withBusiness(t.db, business, (scope) =>
+      setGrowthDrafting(scope, true, partyActor(business.parties.owner), MONDAY),
+    );
+    const on = await runGrowthWeek(t.db, business, {
+      now: new Date('2027-01-04T07:00:00Z'),
+      runOn: '2027-01-04',
+      drafter: drafter().made,
+    });
+    expect(on.skipped.filter((text) => line.test(text))).toHaveLength(1);
+    // A week whose read was good carries no such line.
+    const good = await runGrowthWeek(t.db, business, {
+      now: new Date('2026-12-28T07:00:00Z'),
+      runOn: '2026-12-28',
+      drafter: drafter().made,
+    });
+    expect(good.skipped.filter((text) => line.test(text))).toEqual([]);
+  });
 });

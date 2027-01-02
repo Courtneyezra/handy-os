@@ -353,7 +353,7 @@ describe('the growth skill’s weekly run', () => {
     expect(refused.skipped.join(' ')).toMatch(/offer: the drafter repeated an earlier offer/);
 
     const fresh = scripted({ offerName: 'Spring catch-up jobs' });
-    const again = await weekOn(business, fresh.drafter, 63, 'second-wake');
+    const again = await weekOn(business, fresh.drafter, 63, '2030-04-01');
     expect(again.drafted.map((d) => d.kind)).toContain('offer');
     // The same wake delivered again, after its offer is no longer waiting, still drafts no second offer.
     await withBusiness(t.db, business, (scope) =>
@@ -366,7 +366,7 @@ describe('the growth skill’s weekly run', () => {
       ),
     );
     const replay = scripted({ offerName: 'Another spring offer' });
-    const replayed = await weekOn(business, replay.drafter, 63, 'second-wake');
+    const replayed = await weekOn(business, replay.drafter, 63, '2030-04-01');
     expect(replay.calls.offer).toHaveLength(0);
     expect(replayed.skipped.join(' ')).toMatch(/offer: already drafted this week/);
   });
@@ -473,11 +473,11 @@ describe('the growth skill’s weekly run', () => {
     const now = new Date(MONDAY.getTime() + day * DAY);
     const first = scripted();
     // Two places used by the first wake; one left for the next, which takes the page and not the offer.
-    const wake1 = await weekOn(business, first.drafter, day, 'wake-1');
+    const wake1 = await weekOn(business, first.drafter, day, '2030-03-01');
     expect(wake1).toMatchObject({ drafted: [{ kind: 'page' }, { kind: 'offer' }], skipped: [] });
     expect([first.calls.page.length, first.calls.offer.length]).toEqual([1, 1]);
     const second = scripted();
-    const one = await weekOn(business, second.drafter, day, 'wake-2');
+    const one = await weekOn(business, second.drafter, day, '2030-03-02');
     expect([second.calls.page.length, second.calls.offer.length]).toEqual([1, 0]);
     expect(one.skipped.join(' ')).toMatch(/offer: no place is left/);
     // Three wait now: nothing is asked of the drafter.
@@ -485,7 +485,7 @@ describe('the growth skill’s weekly run', () => {
       3,
     );
     const third = scripted();
-    const none = await weekOn(business, third.drafter, day, 'wake-3');
+    const none = await weekOn(business, third.drafter, day, '2030-03-03');
     expect([third.calls.page.length, third.calls.offer.length]).toEqual([0, 0]);
     expect(none.skipped.join(' ')).toMatch(/page: three drafts already wait/);
   });
@@ -811,13 +811,13 @@ describe('the growth skill’s weekly run', () => {
     ];
     for (const [i, name] of names.entries()) {
       const { drafter, calls } = scripted({ offerName: name });
-      const week = await run(business, drafter, now, `names-${i}`);
+      const week = await run(business, drafter, now, `2030-01-${String(i + 1).padStart(2, '0')}`);
       expect(calls.offer).toHaveLength(1);
       expect(week.drafted.filter((d) => d.kind === 'offer')).toEqual([]);
       expect(week.skipped.join(' ')).toMatch(/offer: the drafter's name was refused/);
     }
     const plain = scripted({ season: 'frosty' });
-    const week = await run(business, plain.drafter, now, 'plain');
+    const week = await run(business, plain.drafter, now, '2030-01-31');
     const offerId = week.drafted.find((x) => x.kind === 'offer')!.id;
     const [saved] = await withBusiness(t.db, business, (scope) =>
       scope.tx
@@ -851,7 +851,7 @@ describe('the growth skill’s weekly run', () => {
         draftPage: async (brief) => ({ lead: ['We replace broken sockets', brief.jobs[1]!] }),
       },
       now,
-      'bound-0',
+      '2030-02-01',
     );
     const page = week.drafted.find((d) => d.kind === 'page')!;
     const stored = (

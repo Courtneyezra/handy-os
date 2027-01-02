@@ -620,14 +620,11 @@ the website's (`websiteCampaignKey`) and a version that is not a page test's bec
 count that is not a number, or more than 500 keys, fails the read. One row a week in `posthog_reads`. With no key, on
 staging, or when PostHog fails nothing is told: a failure (including a missing Endpoint, 404) throws so the queue
 retries and, past its attempts, the week has no read, while the Search Console read and the week's drafts run as
-before. A refused key (401 or 403) is kept as a `refused` read and shown on the founder's panel until the panel marks it seen
-(`unseenPostHogRefusal` only reads; the panel posts `growthPostHogRefusalSeen` after it has drawn the notice, which
-marks it with `markPostHogRefusalSeen`). A refusal not yet seen stays, whatever later reads did; a refusal after one
-that was seen is not told again until a good read has come between. `read_growth` returns `visits` for the latest good read: by page, campaign (`source/medium/campaign`) and
+before. A refused key (401 or 403) is kept as a `refused` read and named in one line of that week's growth report (`postHogRefusedFor`), drafting on or off; nothing is added to the founder's panel. `read_growth` returns `visits` for the latest good read: by page, campaign (`source/medium/campaign`) and
 page-test version, each with visitors, visits, `taps: null` (pageviews carry no button taps, so taps are unavailable, never zero), and the record's enquiries (jobs begun) and paid jobs on the same
 first-touch keys over the read's own window, and paid jobs per 100 visits. Code decides first: `pagesToImprove` names a
 city's own page (or one beneath it) with 100 visits or more and fewer than two enquiries per hundred visits, from the
-read made for this week's run only. The weekly run reports it in `improve`, records it as a
+read made for this week's run only. The weekly run reports it in `improve`, records it, drafting switched off or on, as a
 `growth.page_improvement_proposed` event, and drafts no new page in that city that week. Proved in `src/posthog.test.ts`,
 `src/growth-visits.test.ts` and `apps/worker/src/posthog-weekly.test.ts`.
 
