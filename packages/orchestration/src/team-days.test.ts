@@ -3,7 +3,7 @@
  * single handyman can do the job in the customer's time frame, with the switch off until the captain
  * turns it on. Invented handymen, jobs and places; a tiler and a plumber, and a job that needs both.
  */
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { systemActor } from '@handy-os/contracts';
 import { schema, withBusiness, type BusinessScope } from '@handy-os/db';
 import {
@@ -37,6 +37,21 @@ import {
 import { suggestTeamTierDays } from './quote-visit';
 import { setAllocationSetting } from './settings';
 import { addTestHandyman, addTestJob } from './testing';
+
+// Every diary lock this package takes, in order, so a test can read the order they were taken in.
+const locked = vi.hoisted(() => ({ calls: [] as string[] }));
+vi.mock('@handy-os/scheduling', async (original) => {
+  const real = await original<
+    Record<string, unknown> & { lockDiary: (scope: never, partyId: string) => Promise<void> }
+  >();
+  return {
+    ...real,
+    lockDiary: async (scope: never, partyId: string) => {
+      locked.calls.push(partyId);
+      return real.lockDiary(scope, partyId);
+    },
+  };
+});
 
 let t: TestDatabase;
 let seeded: SeededBusinesses;
@@ -301,6 +316,66 @@ describe('team days', () => {
 
     expect(await hold(jobId)).toBeNull();
     expect(await partRows(jobId)).toEqual([]);
+  });
+
+  // Intent: HAO-913 review: every diary a flexible booking may write is locked once, sorted, at the start.
+  it('locks every diary a flexible team booking may write once and in sorted order, before any is read', async () => {
+    await turnOn();
+    const tiler = await vetted(['tiling']);
+    const plumber = await vetted(['plumbing']);
+    // A handyman with both trades whose id sorts last, and who has no day at all, so no single can do the
+    // job but his diary is still one the booking looks at first.
+    let both: string;
+    do {
+      both = await addTestHandyman(t.db, seeded.first, { skills: ['tiling', 'plumbing'], now: NOW });
+    } while (both < tiler || both < plumber);
+    await inFirst((scope) =>
+      vetHandyman(scope, { partyId: both, approved: true, insuredUntil: '2027-11-01', by: BY }, NOW),
+    );
+    for (let day = 0; day < 120; day++) {
+      const date = new Date(Date.UTC(2026, 9, 7 + day)).toISOString().slice(0, 10);
+      await inFirst((scope) =>
+        setTypedDay(scope, { partyId: both, day: date, isAvailable: false, by: BY }, NOW),
+      );
+    }
+    const jobId = await addTestJob(t.db, seeded.first, {
+      customerPartyId: seeded.first.parties.customer,
+      skills: [],
+      minutes: 60,
+      postcode: 'NG1 1AA',
+    });
+    const quote = await inFirst((scope) =>
+      draftTestQuote(
+        scope,
+        jobId,
+        [
+          { title: 'Tile the bathroom floor', category: 'tiling', pricePence: 60_000, minutes: 300 },
+          { title: 'Swap a tap', category: 'plumbing_minor', pricePence: 9_000, minutes: 60 },
+        ],
+        NOW,
+      ),
+    );
+    await inFirst((scope) => overrideInstantPrice(scope, { jobId, instant: true, by: BY }, NOW));
+
+    locked.calls.length = 0;
+    await inFirst((scope) =>
+      startInstantBooking(
+        scope,
+        {
+          jobId,
+          flexible: { notDays: [] },
+          by: BY,
+          minutes: 360,
+          holdMinutes: 60,
+          quoteVersionId: quote.versionId,
+        },
+        NOW,
+      ),
+    );
+
+    const firstSeen = [...new Set(locked.calls)];
+    expect(firstSeen).toEqual([...firstSeen].sort());
+    expect(firstSeen).toEqual(expect.arrayContaining([tiler, plumber, both]));
   });
 
   it('takes a team day from the page’s dates through payment to a confirmed booking', async () => {

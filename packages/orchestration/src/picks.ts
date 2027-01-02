@@ -990,6 +990,12 @@ async function holdFlexiblePlace(
   /** The allocation settings the caller decided with; read here only when not given. */
   snapshot?: Awaited<ReturnType<typeof packerSettings>>,
 ): Promise<{ day: string; slot: DiarySlot } | null> {
+  // Every diary this may write, a team's too, is locked once here in the one sorted order, before any is read,
+  // so the single and the team attempts below take no lock that a later one waits on.
+  const diaries = new Set((await eligibleHandymen(scope, terms.jobId, now)).map((h) => h.partyId));
+  for (const plan of (await teamPlansFor(scope, terms.jobId, now)) ?? [])
+    diaries.add(plan.leadPartyId).add(plan.partnerPartyId);
+  for (const partyId of [...diaries].sort()) await lockDiary(scope, partyId);
   const single = await holdSingleFlexiblePlace(scope, terms, by, until, now, paid, snapshot);
   if (single) return single;
   // No single handyman has a place: a team day, soonest first, on the days she left open.

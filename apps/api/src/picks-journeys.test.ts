@@ -2165,9 +2165,6 @@ describe('a paid instant job keeps its day', () => {
     wait(2);
 
     const page = QuotePageView.parse(await (await job.app.request(`${API}${job.quotePath('view')}`)).json());
-    const picks = QuotePicksView.parse(
-      await (await job.app.request(`${API}${job.quotePath('picks')}`)).json(),
-    );
     const offered = page.dates[0];
     expect(offered).toBeDefined();
     const started = await job.book({
