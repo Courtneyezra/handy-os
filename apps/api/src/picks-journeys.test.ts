@@ -109,6 +109,7 @@ import {
   recordEarlyStartRequest,
   setAllocationSetting,
   recheckLonePay,
+  assignLead,
 } from '@handy-os/orchestration';
 import { addTestHandyman, addTestJob } from '@handy-os/orchestration/testing';
 import {
@@ -3966,18 +3967,30 @@ describe('a paid instant job keeps its day', () => {
       const back = { day: PICKED, isAvailable: true, startTime: '09:00', endTime: '17:00' };
       expect(await job.changeOwnDiary('Dev', { days: [back] })).toMatchObject({ saved: true });
 
+      // A lead is already on the paid undated job, so the route books through him (`bookForLead`).
+      const assignmentId = await scoped((scope) =>
+        assignLead(
+          scope,
+          { jobId: job.jobId, contractorPartyId: job.handymanId('Dev'), by: BY },
+          new Date(),
+          { tellCustomer: false },
+        ),
+      );
       const picked = await job.publicPost(job.quotePath('pickDay'), { day: PICKED, slot: 'am' });
       expect(picked.status).toBe(200);
       await job.runQueue();
 
-      const claims = await t.admin<{ flex_through: string | null }>(
-        'select flex_through from job_claims where job_id = $1',
+      const claims = await t.admin<{ id: string; status: string; flex_through: string | null }>(
+        'select id, status, flex_through from job_claims where job_id = $1 order by created_at',
         [job.jobId],
       );
-      expect(claims.filter((claim) => claim.flex_through !== null)).toHaveLength(1);
-      expect(claims.length).toBeGreaterThan(1);
+      const sold = claims.filter((claim) => claim.flex_through !== null);
+      const booked = claims.filter((claim) => claim.status === 'claimed');
+      expect(sold).toHaveLength(1);
+      expect(booked).toHaveLength(1);
+      expect(booked[0]!.id).not.toBe(sold[0]!.id);
       const row = (await scoped((scope) => liveAgreedPayOf(scope, job.jobId)))!;
-      expect(row).toMatchObject({ floorPence: FLOOR, totalPence: FLOOR });
+      expect(row).toMatchObject({ assignmentId, floorPence: FLOOR, totalPence: FLOOR });
     }, 300_000);
 
     it('counts the booking and the day picked in the founder’s week', async () => {

@@ -134,6 +134,47 @@ it('queues nothing while the charge is off, and still books the day', async () =
   expect(await rechecks()).toEqual([]);
 });
 
+it('queues nothing on a move, a release or a handyman transfer while the charge is off, though each event is still written', async () => {
+  const moving = await heldBooking();
+  await inFirst((scope) => confirmBooking(scope, { bookingId: moving.bookingId, by: TEST }, NOW));
+  const other = await handymanOfTest();
+  await inFirst((scope) =>
+    transferBooking(scope, { bookingId: moving.bookingId, toContractorPartyId: other, by: TEST }, NOW),
+  );
+  await inFirst((scope) =>
+    placeBooking(
+      scope,
+      {
+        jobId: moving.jobId,
+        contractorPartyId: other,
+        day: '2026-10-08',
+        slot: 'am',
+        minutes: 240,
+        by: TEST,
+      },
+      NOW,
+    ),
+  );
+  const released = await heldBooking();
+  await inFirst((scope) =>
+    releaseHold(scope, { bookingId: released.bookingId, reason: 'replaced', by: TEST }, NOW),
+  );
+
+  const written = await t.admin<{ type: string }>(
+    "select distinct type from events where type like 'booking.%' and subject_id = any($1::uuid[])",
+    [[moving.bookingId, released.bookingId]],
+  );
+  expect(written.map((row) => row.type).sort()).toEqual(
+    expect.arrayContaining([
+      'booking.confirmed',
+      'booking.handyman_changed',
+      'booking.moved',
+      'booking.released',
+    ]),
+  );
+  expect(await rechecks()).toEqual([]);
+});
+
 it('queues a recheck when a confirmed booking passes to another handyman', async () => {
   await charge();
   const { jobId, bookingId } = await heldBooking();

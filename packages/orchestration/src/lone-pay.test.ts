@@ -24,7 +24,12 @@ import {
   settleCheckout,
 } from '@handy-os/money';
 import { confirmBooking, holdSlot, loadJobBooking, transferBooking, type LatLng } from '@handy-os/scheduling';
-import { overrideInstantPrice, setLoneVisitSetting } from '@handy-os/quoting';
+import {
+  acceptOfferedQuote,
+  approveOrEditQuote,
+  overrideInstantPrice,
+  setLoneVisitSetting,
+} from '@handy-os/quoting';
 import { draftTestQuote } from '@handy-os/quoting/testing';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -181,7 +186,7 @@ async function paidLetsPick(deskLead?: string, flexible = true, pricePence = 30_
   const [claim] = (
     await t.db.select().from(schema.jobClaims).where(eq(schema.jobClaims.jobId, jobId))
   ).filter((row) => row.status === 'open' || row.status === 'awaiting_payment' || row.flexThrough);
-  return { jobId, claim: claim! };
+  return { jobId, claim: claim!, versionId: quote.versionId };
 }
 
 /** A paid job is accepted: payment moves the stage, which this fixture's direct checkout settle does not. */
@@ -205,16 +210,19 @@ describe('a Let us pick visit confirmed alone at its deadline', () => {
       (
         await t.admin<{ amount_pence: number }>('select amount_pence from checkouts where job_id = $1', [id])
       )[0]!.amount_pence;
-    const priceOn = await settled(jobId);
     await bookAtDeadline(claim);
     expect(await drain()).toEqual(['granted']);
     const row = (await live(jobId))!;
     expect(row.totalPence).toBe(FLOOR);
     expect(row.floorPence).toBe(FLOOR);
     expect(row.labourPence + row.giftPence + row.topUpPence).toBe(FLOOR);
+    const priceOn = await settled(jobId);
 
+    // The same sale through its own checkout and deadline with the switch off: the customer paid the same.
     await switchOn(false);
     const off = await paidLetsPick();
+    await bookAtDeadline(off.claim);
+    expect(await drain()).toEqual([]);
     expect(await settled(off.jobId)).toBe(priceOn);
   });
 });
@@ -274,6 +282,12 @@ describe('a granted visit', () => {
     const first = (await live(jobId))!;
     expect(first.totalPence).toBe(FLOOR);
     const booking = (await inBusiness((scope) => loadJobBooking(scope, jobId)))!;
+    const oldRows = () =>
+      t.admin(
+        'select id, revision, floor_pence, labour_pence from agreed_pay where assignment_id = $1 order by revision',
+        [first.assignmentId],
+      );
+    const rowsBefore = await oldRows();
     await inBusiness(async (scope) => {
       await releaseLead(scope, jobId, BY, NOW, 'reassigned');
       await assignLead(scope, { jobId, contractorPartyId: people.bea, by: BY }, NOW, { tellCustomer: false });
@@ -290,6 +304,18 @@ describe('a granted visit', () => {
     );
     expect(released).toMatchObject({ floor_pence: FLOOR, labour_pence: first.labourPence });
     expect(released!.released_at).not.toBeNull();
+    // The old agreement is the row captured before the move, never rewritten, and the live one is the new lead's.
+    expect(next.id).not.toBe(first.id);
+    const [before] = await t.admin<{ route_band_pence: number; gift_pence: number; revision: number }>(
+      'select route_band_pence, gift_pence, revision from agreed_pay where id = $1',
+      [first.id],
+    );
+    expect(before).toEqual({
+      route_band_pence: first.routeBandPence,
+      gift_pence: first.giftPence,
+      revision: first.revision,
+    });
+    expect(await oldRows()).toEqual(rowsBefore);
   });
 
   it('keeps its floor when another job joins the day', async () => {
@@ -334,9 +360,45 @@ describe('a granted visit', () => {
       await confirmBooking(scope, { bookingId: held.bookingId, by: BY }, NOW);
     });
     await drain();
+    // A later recheck of the original granted assignment, with the day now shared, leaves the grant as it is.
+    expect(await inBusiness((scope) => recheckLonePay(scope, { jobId, now: NOW }))).toBe('kept');
     const row = (await live(jobId))!;
     expect(row.floorPence).toBe(FLOOR);
     expect(row.totalPence).toBe(FLOOR);
+  });
+
+  // HAO-1908 acceptance 6: extra work accepted on a settled job that earned its floor lowers the top-up.
+  it('pays less top-up once the customer accepts extra work, and keeps the floor', async () => {
+    await switchOn();
+    const { jobId, claim, versionId } = await paidLetsPick();
+    await bookAtDeadline(claim);
+    await drain();
+    const first = (await live(jobId))!;
+    expect(first.topUpPence).toBeGreaterThan(0);
+    const offered = await approveOrEditQuote(t.db, business, {
+      versionId,
+      byPartyId: first.contractorPartyId,
+      kind: 'extra_work',
+      edit: {
+        lines: [
+          {
+            lineKey: 'extra-1',
+            add: { title: 'Board over the hole', category: 'general_fixing', minutes: 30 },
+          },
+        ],
+      },
+    });
+    await acceptOfferedQuote(t.db, business, {
+      versionId: offered.versionId,
+      byPartyId: business.parties.customer,
+    });
+    const after = (await live(jobId))!;
+    expect(after.assignmentId).toBe(first.assignmentId);
+    expect(after.floorPence).toBe(FLOOR);
+    expect(after.labourPence).toBeGreaterThan(first.labourPence);
+    expect(after.topUpPence).toBeLessThan(first.topUpPence);
+    // The floor less the labour and gift the row now pays, never below nothing.
+    expect(after.topUpPence).toBe(Math.max(0, FLOOR - after.labourPence - after.giftPence));
   });
 
   it('is not granted to a visit that shares its day when it is confirmed', async () => {
