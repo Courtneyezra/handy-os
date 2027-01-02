@@ -36,6 +36,7 @@ import {
 import { callerSide, fullPostcodeIn, fullPostcodesIn, partHeldBy } from './lexicon';
 import type { HeldAsk, HoldException, RouteContinuity, RoutedParty } from './route-types';
 import type { CallOffer } from './call-offer';
+import type { ScopingCallRecord } from './scoping-call-route';
 import type { CustomerContextBlock } from './customer-context';
 import { writtenWords } from './sign-off';
 import { noteHold } from './trace-notes';
@@ -1089,6 +1090,11 @@ export interface CaseFile {
    * could ring. Ben's callback list reads it until a call connects (`callbackOwedAt` in ./call-situation).
    */
   callbackOwedAt?: string;
+  /**
+   * Set once, when scoping took the staff-call route for this case (`scopingCallRoute`): the trigger, the
+   * turn and the one gap the quote gate named. Absent until then, and while the switch is off.
+   */
+  scopingCall?: ScopingCallRecord | null;
   /**
    * The quoter's questions put back on the gate (WP4, `reopenCaseGate` in ./gate.ts): the quote
    * agent's draft that asked them, and the fields it put back. Absent or null while nothing is reopened.

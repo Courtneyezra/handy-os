@@ -127,6 +127,8 @@ import {
   questionsOf,
   scopedReady,
   quoteReadiness,
+  scopingCallRoute,
+  type ScopingCallSignals,
   recordedScope,
   isTurnOf,
   jobConfirmedOnConversation,
@@ -412,6 +414,11 @@ export interface DeskDeps extends CaseFileDeps {
    * the signed limits (rulebook S16); bounded assumptions carry price and duration unknowns.
    */
   evidenceFirstAsks?: boolean;
+  /**
+   * Off by default. On, an explicit call request, an accepted call offer or an owed callback puts the
+   * case on the staff-call route once, recording the one gap the quote gate names for whoever rings.
+   */
+  scopingCallRoute?: boolean;
   finishScopeRead?: (
     file: CaseFile,
     turn: Turn,
@@ -885,6 +892,13 @@ export class Desk implements DeskLike {
     return { read, live: false };
   }
 
+  /** The staff-call route (`scopingCallRoute`), taken once a case and only while its switch is on. */
+  private routeScopingCall(file: CaseFile, party: Party, turn: Turn, signals: ScopingCallSignals): void {
+    if (!this.deps.scopingCallRoute) return;
+    const decision = scopingCallRoute(file, party, turn, signals, this.now());
+    if (decision.route === 'call') file.scopingCall = decision.record;
+  }
+
   /**
    * A customer who asks us to ring them, with no offer standing, is rung (ruling 270: "a customer who
    * asks for a call is always rung"; golden conversation 129) where a call can ring now. A time they
@@ -932,6 +946,7 @@ export class Desk implements DeskLike {
       stillListing: false,
       busy: false,
     });
+    if (taken.line) this.routeScopingCall(file, party, turn, { explicitRequest: true, acceptedOffer: false });
     return taken.line ? { answer, line: taken.line, note: taken.note } : null;
   }
 
@@ -976,7 +991,10 @@ export class Desk implements DeskLike {
       const inChat = (text: string | null, why: string, owes = false) => {
         recordDeclined(offer, at, `carried on in the chat: ${why}`, turn.id);
         // What they asked for and did not get is owed: Ben's callback list holds it until a call connects.
-        if (owes) recordCallbackOwed(file, at);
+        if (owes) {
+          recordCallbackOwed(file, at);
+          this.routeScopingCall(file, party, turn, { explicitRequest: false, acceptedOffer: true });
+        }
         return {
           line: text === null ? null : callOfferLine('call_offer_pick', text),
           pending: null,
@@ -1006,6 +1024,7 @@ export class Desk implements DeskLike {
       if (!rung.ok) return inChat(CALL_UNCONNECTED_LINE, `a call now could not ring (${rung.detail})`, true);
       recordRungNow(offer, at, rung.bridgeId, turn.id);
       this.recordCallAction(file, turn, rung.bridgeId);
+      this.routeScopingCall(file, party, turn, { explicitRequest: false, acceptedOffer: true });
       // No "now" until a person has accepted the leg (the founder, 19 Nov 2026): their phone
       // ringing is the confirmation.
       return {
@@ -2765,6 +2784,8 @@ export class Desk implements DeskLike {
     // any lane runs, so Scoping scopes from photos on this very turn.
     const offerDeps = (await this.callOfferSwitch()).deps;
     const offerChannel = turn.channel === 'whatsapp' || turn.channel === 'sms';
+    // A callback already owed is a commitment made; scoping takes it as the call route without waiting on an offer.
+    if (offerDeps) this.routeScopingCall(file, party, turn, { explicitRequest: false, acceptedOffer: false });
     if (
       offerDeps &&
       callFirstConversation(file, party, turn) &&
