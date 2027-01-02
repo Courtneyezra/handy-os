@@ -750,6 +750,12 @@ export async function refundAttemptKey(scope: BusinessScope, exceptionId: string
   return `refund:${exceptionId}:${(await refundFailures(scope, exceptionId)).failed}`;
 }
 
+/** Every key a refund on this card was asked under before its current one, oldest first. */
+export async function pastRefundAttemptKeys(scope: BusinessScope, exceptionId: string): Promise<string[]> {
+  const { failed } = await refundFailures(scope, exceptionId);
+  return Array.from({ length: failed }, (_, tried) => `refund:${exceptionId}:${tried}`);
+}
+
 /** The job's row lock, which a refund on the job, a closing of its card and the cancel all take first. */
 const lockJob = (scope: BusinessScope, jobId: string) =>
   scope.tx

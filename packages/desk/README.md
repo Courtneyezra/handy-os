@@ -187,7 +187,9 @@ a release from before the refund claim still runs"). A first send, and a lookup 
 read every paid payment of the job as it holds them at that read. Whether it spent a held payment is read from the
 provider, not from these (`askRefundDraws` in
 `@handy-os/orchestration`, proved by `apps/api/src/held-payment.test.ts`). A definitive
-provider refusal, every part refused on those payments, permits a new attempt and reason. Proved by
+provider refusal, every part refused on those payments, permits a new attempt and reason; nothing is
+sent under the new attempt's key while a key before it (`pastRefundAttemptKeys`) holds a part made or
+not yet settled. Proved by
 `apps/api/src/quote-page.test.ts` ("keeps the first refund reason…"),
 `src/exceptions.test.ts` ("records why a refund was given…") and `apps/api/src/routes.test.ts`.
 

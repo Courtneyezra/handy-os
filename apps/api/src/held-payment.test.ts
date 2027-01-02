@@ -33,6 +33,7 @@ import {
   type TestDatabase,
 } from '@handy-os/db/testing';
 import {
+  noteRefundFailed,
   prepareRefundAttempt,
   raiseException,
   raiseRefund,
@@ -1354,6 +1355,79 @@ describe('a refund while a release from before the refund claim still runs', () 
       ]);
     },
   );
+
+  // The first mate's call at that review, on the cutover boundary: this release does not trust a move to
+  // a new key it did not make. A press of that release that looked up the booking payment alone reads
+  // the refund there as refused and notes that on the card, which moves it to a new key, though the
+  // part on the late payment was made. A press here under the new key reads the keys before it on every
+  // payment of the job first, and sends nothing.
+  it('sends nothing under a key that release moved the card to while a part under the key before it was made', async () => {
+    const { jobId, first, second } = await paidTwice({ tellFirst: false });
+    await askedFor(jobId, 1500);
+    const cardId = await idOf('refund:asked');
+    // One press of that release records the attempt from the booking payment, the one the job holds.
+    const early = await olderReleaseRecords(
+      'refund:asked',
+      'customer_request',
+      await olderReleaseLooksUp(jobId),
+    );
+    expect(early.paymentReferences).toEqual([second]);
+    expect(await tell(first)).toMatchObject({ outcome: 'unallocated' });
+    // Another asks under the same attempt from both payments: the provider makes the part on the late
+    // payment and refuses the part on the booking payment.
+    const request = await olderReleaseRecords(
+      'refund:asked',
+      'customer_request',
+      await olderReleaseLooksUp(jobId),
+    );
+    expect(request).toMatchObject({
+      idempotencyKey: early.idempotencyKey,
+      paymentReferences: [second, first],
+    });
+    refundsPending = true;
+    expect(await refundOnce(t.db, seeded.first, payments, request, clock, TEST)).toMatchObject({
+      status: 'pending',
+    });
+    refundsPending = false;
+    split = new Map([
+      [first, 'made'],
+      [second, 'refused'],
+    ]);
+    // The first press reads the refund on the booking payment alone as refused, and notes that on the card.
+    expect(await refundOnce(t.db, seeded.first, payments, early, clock, TEST)).toMatchObject({
+      status: 'failed',
+      failure: 'insufficient_funds',
+    });
+    await inside((scope) =>
+      noteRefundFailed(scope, {
+        key: 'refund:asked',
+        id: cardId,
+        attempt: early.idempotencyKey,
+        reason: 'insufficient_funds',
+        amountPence: 1500,
+        by: TEST,
+        at: clock,
+      }),
+    );
+    const moved = await inside((scope) => refundAttemptKey(scope, cardId));
+    expect(moved).toBe(`refund:${cardId}:1`);
+
+    expect((await resolve('refund:asked', 'refunded')).status).toBe(502);
+    expect((await resolve('refund:asked', 'refunded')).status).toBe(502);
+
+    // The provider was asked for the £15 once, nothing is recorded under the new key, and the card stays
+    // with Ben under it, the refund pending.
+    expect(asked).toEqual([request]);
+    expect(
+      await t.admin('select count(*)::int as n from effect_intents where effect_key = $1', [
+        `refund:${moved}`,
+      ]),
+    ).toEqual([{ n: 0 }]);
+    expect(await inside((scope) => refundAttemptKey(scope, cardId))).toBe(moved);
+    expect(await refunds(jobId)).toContainEqual(
+      expect.objectContaining({ id: 'refund:asked', refundFailed: 'refund_pending', pendingPence: 1500 }),
+    );
+  });
 
   it("asks nothing when that release hears of this release's refund from the provider, and books it once", async () => {
     const { jobId, second, first } = await paidTwice();

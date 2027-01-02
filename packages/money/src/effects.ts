@@ -218,18 +218,27 @@ export const refundEffectKey = (request: Pick<RefundRequest, 'idempotencyKey'>) 
  * held. With it too, a refusal no read of those payments gave here (the provider's answer to a send,
  * or one recorded before) is answered only once a read of them now finds no part under the key that
  * the provider has not refused; otherwise it is null, so the caller keeps the attempt and its key.
+ * `pastKeys` are the keys the same refund was asked under before this one: a key nobody here has
+ * claimed is sent under only once none of them holds a part made or not yet settled on any of those
+ * payments (`refundDrewOn`). One that does, or a read that fails, sends nothing and answers null.
  */
 export async function refundOnce(
   db: Database,
   business: BusinessContext,
-  payments: Pick<PaymentProvider, 'name' | 'refundPayment' | 'findRefund' | 'refundAsked'>,
+  payments: Pick<PaymentProvider, 'name' | 'refundPayment' | 'findRefund' | 'refundAsked' | 'refundDrewOn'>,
   request: RefundRequest,
   at: Date,
   by?: Actor,
   {
     lookFrom,
+    pastKeys = [],
     ...options
-  }: { askAfterInFlight?: boolean; readOnly?: boolean; lookFrom?: () => Promise<string[]> } = {},
+  }: {
+    askAfterInFlight?: boolean;
+    readOnly?: boolean;
+    lookFrom?: () => Promise<string[]>;
+    pastKeys?: string[];
+  } = {},
 ): Promise<ProviderRefund | null> {
   const looked = async () => (lookFrom ? { ...request, paymentReferences: await lookFrom() } : request);
   // A lookup reads every payment of the job at that moment, so a refusal it reads needs no second read.
@@ -245,6 +254,24 @@ export async function refundOnce(
       return found && refused(found) ? answer : null;
     } catch {
       return null;
+    }
+  };
+  // Whether no earlier key holds a part made or not yet settled on any payment of the job, read now.
+  const pastUntouched = async (): Promise<boolean> => {
+    if (!payments.refundDrewOn || !request.businessId) return false;
+    try {
+      for (const paymentReference of (await looked()).paymentReferences ?? []) {
+        const drew = await payments.refundDrewOn({
+          businessId: request.businessId,
+          jobId: request.jobId,
+          paymentReference,
+          idempotencyKeys: pastKeys,
+        });
+        if (!drew || drew.length) return false;
+      }
+      return true;
+    } catch {
+      return false;
     }
   };
   const refund: Once<ProviderRefund> = {
@@ -287,6 +314,9 @@ export async function refundOnce(
             lookup: lookup && (() => lookup().catch(() => null)),
           }),
         );
+      // Another release may have moved the card past an earlier key on a read of fewer payments, with a
+      // part of that refund made: a send under this key could give back more than was approved.
+      if (pastKeys.length && !(await pastUntouched())) return null;
     }
   }
   return confirmed(await once(db, business, { ...refund, ...options }));

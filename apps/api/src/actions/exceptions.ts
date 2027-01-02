@@ -41,6 +41,7 @@ import {
   isRefundReason,
   REFUND_PENDING,
   lockedRefundCard,
+  pastRefundAttemptKeys,
   prepareRefundAttempt,
   refundedOnJob,
   refundOut,
@@ -729,11 +730,12 @@ async function paymentsOfJob(scope: BusinessScope, jobId: string, provider: stri
  * to the ledger and closes the card. A refusal, or one still pending or whose answer never came,
  * stays on the card with its reason; a retry asks after the same refund, from the payments its claim
  * names, unless the provider refused every part of it on the payments the job holds when that is read.
- * One a release from before the claim recorded is not asked after here. While another card's refund on
- * the job is out unsettled, none is tried and the card says why. A guarantee refund the provider made only in part,
- * and will make no more of, has what went back posted, and the rest is asked for once, as a new refund
- * of what is left (`settlePartialRefund`). `refundedPence` is what the provider confirmed it gave back
- * now.
+ * Nothing is sent under a card's later key while a key before it holds a part made or not yet settled
+ * on any of those payments: the card keeps the refund pending. One a release from before the claim
+ * recorded is not asked after here. While another card's refund on the job is out unsettled, none is
+ * tried and the card says why. A guarantee refund the provider made only in part, and will make no more
+ * of, has what went back posted, and the rest is asked for once, as a new refund of what is left
+ * (`settlePartialRefund`). `refundedPence` is what the provider confirmed it gave back now.
  */
 export async function refundThroughProvider(
   db: Database,
@@ -759,10 +761,8 @@ export async function refundThroughProvider(
     | { outcome: 'resolved' | 'reassigned'; heldPayment?: 'held' | 'gone' }
     | { outstanding: true }
     | { unnamed: true }
-    | { attempt: string; paymentReferences: string[]; amountPence: number } = await withBusiness(
-    db,
-    principal,
-    async (scope) => {
+    | { attempt: string; pastKeys: string[]; paymentReferences: string[]; amountPence: number } =
+    await withBusiness(db, principal, async (scope) => {
       // The card as it is now: another session may have asked the provider for a refund on it since.
       const card = await lockedRefundCard(scope, { jobId, key: open.key, id: open.id });
       if (!card) throw new DeskActionError(404, 'not_found');
@@ -889,9 +889,13 @@ export async function refundThroughProvider(
       if (!attempt) throw new DeskActionError(404, 'not_found');
       // A retry asks from exactly the payments its attempt's claim names, never those the job holds now:
       // a held payment that attempt left out stays out of it.
-      return { attempt, paymentReferences: out?.paymentReferences ?? paymentReferences, amountPence: amount };
-    },
-  );
+      return {
+        attempt,
+        pastKeys: await pastRefundAttemptKeys(scope, card.id),
+        paymentReferences: out?.paymentReferences ?? paymentReferences,
+        amountPence: amount,
+      };
+    });
   if ('outcome' in step)
     return {
       id: open.key,
@@ -924,6 +928,9 @@ export async function refundThroughProvider(
           ...new Set([...recorded, ...unallocated].flatMap((row) => (row.reference ? [row.reference] : []))),
         ];
       }),
+    // The card may have moved to this key on another release's refusal: the keys before it are read
+    // first, so the total given back under all of them stays within what was approved.
+    pastKeys: step.pastKeys,
   });
   // Only a guarantee refund asks for what is left when it is tried; a fixed amount asked again after
   // a part went back would give that part back twice, so it stays held.
