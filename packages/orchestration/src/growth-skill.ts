@@ -64,7 +64,7 @@ import {
   vettedHandymen,
   type VettedHandyman,
 } from '@handy-os/scheduling';
-import { and, desc, eq, gte, inArray, lt, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, inArray, lt, ne, sql } from 'drizzle-orm';
 import { latestMapsRank } from './maps-rank';
 import { latestPageIndexing } from './page-indexing';
 import { latestSearchConsole } from './search-console';
@@ -342,6 +342,8 @@ async function recentVerdicts(scope: BusinessScope): Promise<GrowthVerdictLine[]
     .where(
       and(
         eq(growthDrafts.businessId, scope.businessId),
+        // A reply to a review is no page or offer: its verdicts stay out of the weekly plan's history.
+        ne(growthDrafts.kind, 'review_reply'),
         inArray(growthDrafts.state, ['approved', 'changed', 'rejected']),
       ),
     )

@@ -19,10 +19,12 @@ import {
   readReviewList,
   REVIEW_GROWTH_MIN_STARS,
   GOOGLE_REVIEW_CARD_REASON,
+  MAX_REVIEW_PAGES,
   TREG_REVIEWS_MAX_COST_USD,
   TREG_REVIEWS_TOOL,
   type Actor,
   type KeptReview,
+  type ReviewList,
 } from '@handy-os/contracts';
 import {
   appendEvent,
@@ -32,14 +34,14 @@ import {
   type BusinessScope,
   type Database,
 } from '@handy-os/db';
-import { raiseException } from '@handy-os/desk';
-import { and, eq } from 'drizzle-orm';
-import { GrowthDraftRefusedError, lockGrowth, saveGrowthDraft } from './growth-drafts';
+import { raiseException, resolveException } from '@handy-os/desk';
+import { and, desc, eq, gt, isNotNull, isNull } from 'drizzle-orm';
+import { GrowthDraftRefusedError, lockGrowth, retireReplyDraft, saveGrowthDraft } from './growth-drafts';
 import { GOOGLE_REVIEWS_ACTOR, moveReview } from './google-review-store';
 import { GROWTH_AGENT } from './growth-skill';
-import type { TregCaller } from './treg';
+import { markTregStopsShown, type TregCaller } from './treg';
 
-const { googleReviews, settings } = schema;
+const { exceptions, googleReviews, settings, tregCalls } = schema;
 
 export const GROWTH_REVIEW_REPLIES_SETTING = 'growth.review_replies';
 
@@ -111,6 +113,16 @@ async function keepAndRoute(
         })
         .returning()
     )[0]!;
+  // The kept row and its event are one transaction, so a review that cannot be drafted yet is still kept.
+  if (!found)
+    await appendEvent(scope, {
+      type: 'google_review.kept',
+      actor: GOOGLE_REVIEWS_ACTOR,
+      subjectId: row.id,
+      payload: { state: 'new', stars: review.stars },
+      idempotencyKey: `google_review.kept:${row.id}`,
+      occurredAt: now,
+    });
   const reply = composeReviewReply({
     reviewKey: review.reviewKey,
     stars: review.stars,
@@ -143,11 +155,11 @@ async function keepAndRoute(
       return 'waiting';
     }
     await appendEvent(scope, {
-      type: 'google_review.kept',
+      type: 'google_review.moved',
       actor: GOOGLE_REVIEWS_ACTOR,
       subjectId: row.id,
-      payload: { state: 'drafted', stars: review.stars },
-      idempotencyKey: `google_review.kept:${row.id}`,
+      payload: { state: 'drafted' },
+      idempotencyKey: `google_review.moved:${row.id}:drafted`,
       occurredAt: now,
     });
     return 'drafted';
@@ -166,14 +178,111 @@ async function keepAndRoute(
     .set({ state: 'with_seat', reply })
     .where(and(eq(googleReviews.businessId, scope.businessId), eq(googleReviews.id, row.id)));
   await appendEvent(scope, {
-    type: 'google_review.kept',
+    type: 'google_review.moved',
     actor: GOOGLE_REVIEWS_ACTOR,
     subjectId: row.id,
-    payload: { state: 'with_seat', stars: review.stars },
-    idempotencyKey: `google_review.kept:${row.id}`,
+    payload: { state: 'with_seat' },
+    idempotencyKey: `google_review.moved:${row.id}:with_seat`,
     occurredAt: now,
   });
   return 'to_seat';
+}
+
+/**
+ * A refusal the founder has already been shown is still the same refusal on the next day: while no read has
+ * worked since, a new refused record of it is marked shown as it is written, so it is told once however many
+ * days treg keeps refusing, and told again only after a read that worked.
+ */
+async function quietOngoingRefusal(scope: BusinessScope, now: Date): Promise<void> {
+  const mine = and(eq(tregCalls.businessId, scope.businessId), eq(tregCalls.job, 'growth.reviews'));
+  const [worked] = await scope.tx
+    .select({ at: tregCalls.createdAt })
+    .from(tregCalls)
+    .where(and(mine, eq(tregCalls.outcome, 'ok')))
+    .orderBy(desc(tregCalls.createdAt))
+    .limit(1);
+  const since = worked ? [gt(tregCalls.createdAt, worked.at)] : [];
+  const fresh = await scope.tx
+    .select({ id: tregCalls.id, refusal: tregCalls.refusal })
+    .from(tregCalls)
+    .where(and(mine, eq(tregCalls.outcome, 'refused'), isNull(tregCalls.shownAt), ...since));
+  const told = await scope.tx
+    .select({ refusal: tregCalls.refusal })
+    .from(tregCalls)
+    .where(and(mine, eq(tregCalls.outcome, 'refused'), isNotNull(tregCalls.shownAt), ...since));
+  const already = new Set(told.map((row) => row.refusal));
+  const quiet = fresh.filter((row) => already.has(row.refusal)).map((row) => row.id);
+  if (quiet.length) await markTregStopsShown(scope, quiet, GOOGLE_REVIEWS_ACTOR, now);
+}
+
+/**
+ * Closes what a person or Google already settled: a with-seat review whose card was closed is declined (its
+ * reply was not used) or approved, and a review Google shows answered retires its waiting or approved draft
+ * and closes its card, so nothing is left to approve or to post for it.
+ */
+async function settleReviews(
+  db: Database,
+  business: { businessId: string },
+  answeredKeys: readonly string[],
+  now: Date,
+  assertCurrent?: (scope: BusinessScope) => Promise<void>,
+): Promise<number> {
+  const closedCards = await withBusiness(db, business, (scope) =>
+    scope.tx
+      .select({ id: googleReviews.id, resolution: exceptions.resolution })
+      .from(googleReviews)
+      .innerJoin(
+        exceptions,
+        and(
+          eq(exceptions.businessId, googleReviews.businessId),
+          eq(exceptions.googleReviewId, googleReviews.id),
+        ),
+      )
+      .where(
+        and(
+          eq(googleReviews.businessId, scope.businessId),
+          eq(googleReviews.state, 'with_seat'),
+          isNotNull(exceptions.resolvedAt),
+        ),
+      ),
+  );
+  for (const card of closedCards)
+    await withBusiness(db, business, async (scope) => {
+      await assertCurrent?.(scope);
+      await moveReview(
+        scope,
+        card.id,
+        card.resolution === 'approved' ? 'approved' : 'declined',
+        GOOGLE_REVIEWS_ACTOR,
+        now,
+      );
+    });
+  let answered = 0;
+  for (const key of answeredKeys) {
+    const closed = await withBusiness(db, business, async (scope) => {
+      await assertCurrent?.(scope);
+      const [row] = await scope.tx
+        .select({
+          id: googleReviews.id,
+          growthDraftId: googleReviews.growthDraftId,
+          state: googleReviews.state,
+        })
+        .from(googleReviews)
+        .where(and(eq(googleReviews.businessId, scope.businessId), eq(googleReviews.reviewKey, key)));
+      if (!row) return false;
+      if (row.growthDraftId) await retireReplyDraft(scope, row.growthDraftId, now);
+      if (row.state === 'with_seat')
+        await resolveException(scope, {
+          key: `google_review:${row.id}`,
+          resolution: 'cleared',
+          by: GOOGLE_REVIEWS_ACTOR,
+          at: now,
+        });
+      return moveReview(scope, row.id, 'answered', GOOGLE_REVIEWS_ACTOR, now);
+    });
+    if (closed) answered += 1;
+  }
+  return answered;
 }
 
 /** The queue's `growth.reviews` for `runOn`. The caller is null (treg is off) where the handler returns before this. */
@@ -188,20 +297,35 @@ export async function runGoogleReviewsRead(
   },
 ): Promise<GoogleReviewsReport> {
   const { config, now, runOn, assertCurrent } = input;
+  // Closing what is settled is the business's own record, so it goes on whether or not the switch is on.
+  await settleReviews(db, business, [], now, assertCurrent);
   if (!(await withBusiness(db, business, growthReviewRepliesOn))) return { status: 'off' };
-  const result = await config.caller.call(db, business, {
-    job: 'growth.reviews',
-    runOn,
-    request: 'list',
-    tool: TREG_REVIEWS_TOOL,
-    path: TREG_REVIEWS_TOOL,
-    body: { location: config.location },
-    maxCostUsd: TREG_REVIEWS_MAX_COST_USD,
-    ...(assertCurrent ? { assertCurrent } : {}),
-  });
-  if (result.kind === 'stopped') return { status: 'stopped', reason: result.reason };
-  const list = readReviewList(result.json);
-  if (!list) return { status: 'unreadable' };
+  const list: ReviewList = { unanswered: [], answeredKeys: [], nextPageToken: null };
+  let pageToken: string | null = null;
+  let pages = 0;
+  do {
+    const result = await config.caller.call(db, business, {
+      job: 'growth.reviews',
+      runOn,
+      request: pages === 0 ? 'list' : `list:${pages}`,
+      tool: TREG_REVIEWS_TOOL,
+      path: TREG_REVIEWS_TOOL,
+      body: { location: config.location, ...(pageToken ? { pageToken } : {}) },
+      maxCostUsd: TREG_REVIEWS_MAX_COST_USD,
+      ...(assertCurrent ? { assertCurrent } : {}),
+    });
+    if (result.kind === 'stopped') {
+      if (result.reason === 'refused')
+        await withBusiness(db, business, (scope) => quietOngoingRefusal(scope, now));
+      return { status: 'stopped', reason: result.reason };
+    }
+    const page = readReviewList(result.json);
+    if (!page) return { status: 'unreadable' };
+    list.unanswered.push(...page.unanswered);
+    list.answeredKeys.push(...page.answeredKeys);
+    pageToken = page.nextPageToken;
+    pages += 1;
+  } while (pageToken && pages < MAX_REVIEW_PAGES);
   const report = { kept: 0, drafted: 0, toSeat: 0, waiting: 0, answered: 0 };
   for (const review of list.unanswered) {
     const routed = await withBusiness(db, business, (scope) =>
@@ -215,16 +339,6 @@ export async function runGoogleReviewsRead(
     else report.waiting += 1;
   }
   // A review somebody answered on Google needs no reply of ours; its words start their retention period.
-  for (const key of list.answeredKeys) {
-    const closed = await withBusiness(db, business, async (scope) => {
-      await assertCurrent?.(scope);
-      const [row] = await scope.tx
-        .select({ id: googleReviews.id })
-        .from(googleReviews)
-        .where(and(eq(googleReviews.businessId, scope.businessId), eq(googleReviews.reviewKey, key)));
-      return row ? moveReview(scope, row.id, 'answered', GOOGLE_REVIEWS_ACTOR, now) : false;
-    });
-    if (closed) report.answered += 1;
-  }
+  report.answered = await settleReviews(db, business, list.answeredKeys, now, assertCurrent);
   return { status: 'read', ...report };
 }

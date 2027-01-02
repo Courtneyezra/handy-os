@@ -7,6 +7,7 @@
  */
 import {
   cardKindOwner,
+  cardOwner,
   EXCEPTION_KINDS,
   LOOP_STAGES,
   OverseeLoop,
@@ -137,7 +138,7 @@ export async function overseeLoop(
           .orderBy(desc(events.occurredAt), desc(events.seq))
           .limit(1);
     const cards = open.filter((c) => {
-      const owner = cardKindOwner(c.kind);
+      const owner = cardOwner({ kind: c.kind, reason: c.reason });
       return owner.skill === stage.skill;
     });
     raw.push({

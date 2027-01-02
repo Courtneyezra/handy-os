@@ -176,11 +176,13 @@ describe('treg’s review list', () => {
         { reviewKey: 'r-2', stars: 2, reviewedOn: '2027-01-02', reviewerName: 'Tom Example', words: '' },
       ],
       answeredKeys: ['r-3'],
+      nextPageToken: null,
     });
   });
 
   it('reads an empty profile as no reviews, and anything that is not a list as unreadable', () => {
-    expect(readReviewList({})).toEqual({ unanswered: [], answeredKeys: [] });
+    expect(readReviewList({})).toEqual({ unanswered: [], answeredKeys: [], nextPageToken: null });
+    expect(readReviewList({ reviews: [], nextPageToken: 'page-2' })?.nextPageToken).toBe('page-2');
     expect(readReviewList({ reviews: 'none' })).toBeNull();
     expect(readReviewList('<html>')).toBeNull();
     expect(readReviewList(null)).toBeNull();

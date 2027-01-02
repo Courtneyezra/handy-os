@@ -10,6 +10,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { cardOwner, partyActor } from '@handy-os/contracts';
 import { withBusiness } from '@handy-os/db';
+import { resolveException } from '@handy-os/desk';
 import {
   createTestDatabase,
   seedTestBusinesses,
@@ -22,6 +23,7 @@ import {
   countWaitingGrowthDrafts,
   GrowthDraftRefusedError,
   markTregStopsShown,
+  readGrowth,
   readWaitingGrowthDrafts,
   rejectGrowthDraft,
   lapseGrowthDrafts,
@@ -323,5 +325,199 @@ describe('a read that does not work', () => {
       ),
     );
     expect(await stops(business)).toEqual([]);
+  });
+});
+
+describe('a full queue of replies', () => {
+  const many = Array.from({ length: 21 }, (_, i) =>
+    review(
+      `rv-full-${String(i).padStart(2, '0')}`,
+      'FIVE',
+      `Guest${'abcdefghijklmnopqrstu'[i]} Example`,
+      'Lovely.',
+    ),
+  );
+  const fullRows = async (business: Business) =>
+    (await kept(business)).filter((r) => String(r.review_key).startsWith('rv-full-'));
+
+  it('keeps the twenty-first review as kept and not yet drafted, rather than losing it', async () => {
+    const business = seeded.second;
+    await switchOn(business);
+    const report = await read(business, treg(listing(many)), '2027-05-01');
+    expect(report).toMatchObject({ status: 'read', kept: 21, drafted: 20, waiting: 1 });
+    const rows = await fullRows(business);
+    expect(rows).toHaveLength(21);
+    expect(rows.filter((r) => r.state === 'new')).toHaveLength(1);
+  });
+
+  it('drafts it on a later read once the founder has cleared a place', async () => {
+    const business = seeded.second;
+    const [oldest] = await withBusiness(t.db, business, (scope) => readWaitingGrowthDrafts(scope, clock));
+    await withBusiness(t.db, business, (scope) =>
+      rejectGrowthDraft(scope, oldest!.id, 'Not needed', founder(business), clock),
+    );
+    expect(await read(business, treg(listing(many)), '2027-05-02')).toMatchObject({ kept: 1, drafted: 1 });
+    expect((await fullRows(business)).filter((r) => r.state === 'new')).toHaveLength(0);
+  });
+});
+
+describe('a review somebody already answered, or a complaint the seat closed', () => {
+  const card = (business: Business, key: string) =>
+    t.admin<{ resolved_at: Date | null; resolution: string | null }>(
+      `select e.resolved_at, e.resolution from exceptions e join google_reviews g
+         on g.business_id = e.business_id and g.id = e.google_review_id
+        where e.business_id = $1 and g.review_key = $2`,
+      [business.businessId, key],
+    );
+  const draftOf = (business: Business, key: string) =>
+    t.admin<{ state: string }>(
+      `select d.state from growth_drafts d join google_reviews g
+         on g.business_id = d.business_id and g.growth_draft_id = d.id
+        where d.business_id = $1 and g.review_key = $2`,
+      [business.businessId, key],
+    );
+
+  it('retires its waiting draft and closes its seat card when Google shows it answered', async () => {
+    const business = seeded.first;
+    const fresh = [
+      review('rv-ans-hi', 'FIVE', 'Ada Example', 'Lovely.'),
+      review('rv-ans-lo', 'ONE', 'Bo Example', 'Poor.'),
+    ];
+    await read(business, treg(listing(fresh)), '2027-06-01');
+    expect(await card(business, 'rv-ans-lo')).toMatchObject([{ resolved_at: null }]);
+    const answered = fresh.map((r) => ({ ...r, reviewReply: { comment: 'Thanks' } }));
+    await read(business, treg(listing(answered)), '2027-06-02');
+    expect(await draftOf(business, 'rv-ans-hi')).toEqual([{ state: 'lapsed' }]);
+    expect((await card(business, 'rv-ans-lo'))[0]!.resolved_at).not.toBeNull();
+    const rows = await kept(business);
+    expect(rows.filter((r) => String(r.review_key).startsWith('rv-ans-')).map((r) => r.state)).toEqual([
+      'answered',
+      'answered',
+    ]);
+  });
+
+  it('starts the review’s ninety days when the seat closes its card, with the switch on or off', async () => {
+    const business = seeded.second;
+    await read(business, treg(listing([review('rv-seat', 'TWO', 'Cy Example', 'Slow.')])), '2027-06-03');
+    const [row] = await kept(business).then((rows) => rows.filter((r) => r.review_key === 'rv-seat'));
+    const [id] = await t.admin<{ id: string }>(
+      "select id from google_reviews where business_id = $1 and review_key = 'rv-seat'",
+      [business.businessId],
+    );
+    expect(row).toMatchObject({ state: 'with_seat' });
+    await withBusiness(t.db, business, (scope) =>
+      resolveException(scope, {
+        key: `google_review:${id!.id}`,
+        resolution: 'declined',
+        by: founder(business),
+        at: new Date('2027-06-04T09:00:00Z'),
+      }),
+    );
+    await switchOn(business, false);
+    expect(await read(business, treg(listing([])), '2027-06-05')).toEqual({ status: 'off' });
+    expect((await kept(business)).find((r) => r.review_key === 'rv-seat')).toMatchObject({
+      state: 'declined',
+    });
+  });
+});
+
+describe('an edit and the weekly history', () => {
+  it('refuses an edit that names another review, so a reply stays the answer to its own', async () => {
+    const business = seeded.first;
+    await read(
+      business,
+      treg(
+        listing([
+          review('rv-own', 'FIVE', 'Di Example', 'Lovely.'),
+          review('rv-own-2', 'FIVE', 'Ed Example', 'Lovely.'),
+        ]),
+      ),
+      '2027-07-01',
+    );
+    const drafts = await withBusiness(t.db, business, (scope) => readWaitingGrowthDrafts(scope, clock));
+    const draft = drafts.find((d) => d.review?.reviewerName === 'Di Example')!;
+    const other = drafts.find((d) => d.id !== draft.id)!;
+    await expect(
+      withBusiness(t.db, business, (scope) =>
+        changeGrowthDraft(
+          scope,
+          draft.id,
+          {
+            kind: 'review_reply',
+            fields: {
+              reviewId: (other.fields as { reviewId: string }).reviewId,
+              reply: 'Hi Di, thank you for the kind words.',
+            },
+          },
+          founder(business),
+          clock,
+        ),
+      ),
+    ).rejects.toBeInstanceOf(GrowthDraftRefusedError);
+  });
+
+  it('keeps a reply’s verdict out of the weekly page and offer history', async () => {
+    const business = seeded.first;
+    const [draft] = await withBusiness(t.db, business, (scope) => readWaitingGrowthDrafts(scope, clock));
+    await withBusiness(t.db, business, (scope) =>
+      rejectGrowthDraft(scope, draft!.id, 'Not needed', founder(business), clock),
+    );
+    const read_ = await withBusiness(t.db, business, (scope) => readGrowth(scope, clock));
+    expect(read_.verdicts.map((v) => v.draftId)).not.toContain(draft!.id);
+  });
+});
+
+describe('a long list, and a refusal that goes on', () => {
+  it('follows every page of the list', async () => {
+    const business = seeded.first;
+    const pages: Record<string, unknown> = {
+      '': { reviews: [review('rv-p1', 'FIVE', 'Ed Example', 'Lovely.')], nextPageToken: 'page-2' },
+      'page-2': { reviews: [review('rv-p2', 'FIVE', 'Flo Example', 'Lovely.')] },
+    };
+    const asked: string[] = [];
+    const caller = tregFromEnv(
+      { TREG_KEY: 'test-treg-key' },
+      async (_input, init) => {
+        const token = (JSON.parse(String(init?.body)) as { pageToken?: string }).pageToken ?? '';
+        asked.push(token);
+        return Response.json(pages[token], {
+          headers: { 'x-treg-call-id': `c-${token}`, 'x-treg-cost-micro': '0' },
+        });
+      },
+      () => clock,
+    )!;
+    expect(await read(business, caller, '2027-08-01')).toMatchObject({ status: 'read', kept: 2 });
+    expect(asked).toEqual(['', 'page-2']);
+    expect((await kept(business)).map((r) => r.review_key)).toEqual(
+      expect.arrayContaining(['rv-p1', 'rv-p2']),
+    );
+  });
+
+  it('tells a refusal once while it goes on, and again only after a read that worked', async () => {
+    const business = seeded.second;
+    const refusing = () =>
+      treg(() =>
+        Response.json(
+          { detail: { error: 'not_authenticated', reason: 'needs_connection' } },
+          { status: 401, headers: { 'x-treg-error': '1' } },
+        ),
+      );
+    await switchOn(business);
+    await read(business, refusing(), '2027-09-01');
+    const told = await stops(business);
+    expect(told).toHaveLength(1);
+    await withBusiness(t.db, business, (scope) =>
+      markTregStopsShown(
+        scope,
+        told.flatMap((s) => s.ids),
+        founder(business),
+        clock,
+      ),
+    );
+    await read(business, refusing(), '2027-09-02');
+    expect(await stops(business)).toEqual([]);
+    await read(business, treg(listing([])), '2027-09-03');
+    await read(business, refusing(), '2027-09-04');
+    expect(await stops(business)).toHaveLength(1);
   });
 });

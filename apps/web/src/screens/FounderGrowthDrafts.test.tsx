@@ -95,7 +95,7 @@ describe('Waiting for your yes', () => {
       },
     });
     const panel = await screen.findByRole('region', { name: 'Waiting for your yes' });
-    expect(within(panel).getByText('No page or offer is waiting for you.')).toBeInTheDocument();
+    expect(await within(panel).findByText('No page or offer is waiting for you.')).toBeInTheDocument();
     expect(within(panel).queryByRole('alert')).not.toBeInTheDocument();
   });
 
@@ -782,6 +782,49 @@ describe('previewing a page and taking a live page down', () => {
     await userEvent.click(within(panel).getByRole('button', { name: 'Preview on the website' }));
     expect(await within(panel).findAllByText(/That page draft is no longer there/)).not.toHaveLength(0);
     expect(within(panel).queryByText(/offer is no longer there/)).toBeNull();
+  });
+
+  // HAO-2130 (review-drafts): a failed load is never drawn as an empty week, and a reply shows its review.
+  it('says the drafts could not be loaded, and not that none wait, when the read fails', async () => {
+    renderApp({
+      answers: {
+        ...answer('me', meAs('owner', 'Test Owner')),
+        ...answer('founderView', emptyFounderView()),
+        [API_ROUTES.growthDrafts.path]: refusal(500, 'failed'),
+      },
+    });
+    const panel = await screen.findByRole('region', { name: 'Waiting for your yes' });
+    expect(await within(panel).findByText('The drafts could not be loaded.')).toBeInTheDocument();
+    expect(within(panel).queryByText('No page or offer is waiting for you.')).toBeNull();
+  });
+
+  it('shows a reply to a review beside the review’s stars, reviewer and words', async () => {
+    const reply = {
+      ...waiting.waiting[0]!,
+      kind: 'review_reply' as const,
+      fields: {
+        reviewId: '7c3e1a52-0b44-4f0e-9c1d-5a2b3c4d5e6f',
+        reply: 'Hi Priya, thank you for the kind words.',
+      },
+      reason: {
+        figures: [
+          { source: 'google_review' as const, label: 'A 5-star Google review', value: 5, jobIds: [] },
+        ],
+      },
+      gift: null,
+      review: {
+        stars: 5,
+        reviewedOn: '2027-01-30',
+        reviewerName: 'Priya Example',
+        words: 'Lovely work on the shelves.',
+      },
+    };
+    setup({ ...waiting, waiting: [reply] });
+    const panel = await screen.findByRole('region', { name: 'Waiting for your yes' });
+    expect(await within(panel).findByText('Hi Priya, thank you for the kind words.')).toBeInTheDocument();
+    expect(within(panel).getByText(/Priya Example/)).toBeInTheDocument();
+    expect(within(panel).getByText(/Lovely work on the shelves\./)).toBeInTheDocument();
+    expect(within(panel).getByText(/Nothing is sent to Google yet\./)).toBeInTheDocument();
   });
 
   it('says so, with a way to try again, when the live pages cannot be loaded', async () => {

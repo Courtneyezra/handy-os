@@ -64,7 +64,7 @@ const DOCUMENT_KINDS_BY_RETENTION: ReadonlyArray<[RetentionKind, readonly Docume
 ];
 
 export interface RetentionReport {
-  /** False when the policy is switched off and nothing was looked at. */
+  /** False when the policy is switched off: nothing but the kept Google reviews, which have their own period, was looked at. */
   ran: boolean;
   documents: number;
   turns: number;
@@ -94,18 +94,29 @@ export async function sweepRetention(
   const limit = deps.limit ?? 500;
   const found = await withBusiness(db, context, async (scope) => {
     const policy = deps.policy ?? (await loadRetentionPolicy(scope));
-    return policy.enabled
-      ? {
-          ...(await due(scope, policy, deps.now, limit)),
-          transcriptCutoff: retentionCutoff(policy, 'transcript', deps.now),
-          reviewCutoff: retentionCutoff(policy, 'google_review', deps.now),
-        }
-      : null;
+    const reviewCutoff = retentionCutoff(policy, 'google_review', deps.now);
+    return {
+      reviewCutoff,
+      all: policy.enabled
+        ? {
+            ...(await due(scope, policy, deps.now, limit)),
+            transcriptCutoff: retentionCutoff(policy, 'transcript', deps.now),
+          }
+        : null,
+    };
   });
-  if (!found) return { ran: false, documents: 0, turns: 0, caseFiles: 0 };
+  // A reviewer's name and words are deleted on their own 90 days even while the wider policy is switched off:
+  // that switch gates every other kind, and a review's period was agreed on its own.
+  if (!found.all) {
+    await withBusiness(db, context, (scope) =>
+      redactGoogleReviews(scope, found.reviewCutoff, deps.now, limit),
+    );
+    return { ran: false, documents: 0, turns: 0, caseFiles: 0 };
+  }
+  const all = found.all;
 
   const transcriptCount = await withBusiness(db, context, async (scope) => {
-    const cutoff = found.transcriptCutoff.toISOString();
+    const cutoff = all.transcriptCutoff.toISOString();
     const records = await scope.tx
       .select()
       .from(caseFiles)
@@ -113,7 +124,7 @@ export async function sweepRetention(
         and(
           eq(caseFiles.businessId, scope.businessId),
           isNull(caseFiles.redactedAt),
-          found.caseFiles.length ? notInArray(caseFiles.id, found.caseFiles) : undefined,
+          all.caseFiles.length ? notInArray(caseFiles.id, all.caseFiles) : undefined,
           sql`exists (
         select 1 from jsonb_array_elements(coalesce(${caseFiles.record}->'turns', '[]'::jsonb)) as t
         where t->>'channel' = 'call' and (t->>'at')::timestamptz < ${cutoff}::timestamptz
@@ -134,7 +145,7 @@ export async function sweepRetention(
         ),
       )
       .orderBy(asc(caseFiles.id))
-      .limit(Math.max(0, limit - found.caseFiles.length))
+      .limit(Math.max(0, limit - all.caseFiles.length))
       .for('update', { skipLocked: true });
     let count = 0;
     for (const file of records) {
@@ -146,7 +157,7 @@ export async function sweepRetention(
             turn &&
             typeof turn === 'object' &&
             turn.channel === 'call' &&
-            new Date(turn.at) < found.transcriptCutoff
+            new Date(turn.at) < all.transcriptCutoff
           )
             expired.add(turn.id);
         }
@@ -201,7 +212,7 @@ export async function sweepRetention(
     let documentCount = 0;
     let turnCount = 0;
     let fileCount = transcriptCount;
-    for (const file of found.documents) {
+    for (const file of all.documents) {
       const [current] = await scope.tx
         .select()
         .from(documents)
@@ -217,10 +228,10 @@ export async function sweepRetention(
         if (await markDocumentErased(scope, file.id, how)) documentCount += 1;
       }
     }
-    for (const id of found.turns) if (await redactTurn(scope, id, how)) turnCount += 1;
-    for (const id of found.receipts) if (await redactInboundReceipt(scope, id, how)) turnCount += 1;
-    for (const id of found.emails) if (await redactEmailLog(scope, id, how)) turnCount += 1;
-    for (const id of found.caseFiles) if (await redactCaseFile(scope, id, how)) fileCount += 1;
+    for (const id of all.turns) if (await redactTurn(scope, id, how)) turnCount += 1;
+    for (const id of all.receipts) if (await redactInboundReceipt(scope, id, how)) turnCount += 1;
+    for (const id of all.emails) if (await redactEmailLog(scope, id, how)) turnCount += 1;
+    for (const id of all.caseFiles) if (await redactCaseFile(scope, id, how)) fileCount += 1;
     await redactGoogleReviews(scope, found.reviewCutoff, how.now, limit);
     return { ran: true, documents: documentCount, turns: turnCount, caseFiles: fileCount };
   });

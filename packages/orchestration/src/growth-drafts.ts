@@ -165,6 +165,35 @@ async function declineReplyReview(scope: BusinessScope, draftId: string, now: Da
 }
 
 /**
+ * Retires a reply whose review Google shows answered: a waiting, approved or changed draft becomes lapsed, so
+ * nothing is left for the founder to approve or for a later step to post. Returns whether one was retired.
+ */
+export async function retireReplyDraft(scope: BusinessScope, draftId: string, now: Date): Promise<boolean> {
+  const moved = await scope.tx
+    .update(growthDrafts)
+    .set({ state: 'lapsed', decidedAt: now, decidedBy: LAPSER, previewEdit: null })
+    .where(
+      and(
+        eq(growthDrafts.businessId, scope.businessId),
+        eq(growthDrafts.id, draftId),
+        eq(growthDrafts.kind, 'review_reply'),
+        inArray(growthDrafts.state, ['waiting', 'approved', 'changed']),
+      ),
+    )
+    .returning({ id: growthDrafts.id });
+  if (!moved.length) return false;
+  await appendEvent(scope, {
+    type: 'growth_draft.lapsed',
+    actor: LAPSER,
+    subjectId: draftId,
+    payload: {},
+    idempotencyKey: `growth_draft.lapsed:${draftId}`,
+    occurredAt: now,
+  });
+  return true;
+}
+
+/**
  * The content checks' view of what a draft may speak of: the business's coverage, and for a reply the
  * words of the review it answers.
  */
@@ -541,6 +570,11 @@ async function decide(
     if (edit.kind !== row.kind)
       throw new GrowthDraftRefusedError('content', [
         { check: 'shape', message: 'a draft keeps its kind when changed' },
+      ]);
+    // A reply stays the answer to the review it was drafted for, whatever an edit names.
+    if (edit.kind === 'review_reply' && edit.fields.reviewId !== (row.fields as ReviewReplyFields).reviewId)
+      throw new GrowthDraftRefusedError('content', [
+        { check: 'shape', message: 'a reply stays the answer to its own review when changed' },
       ]);
     const problems = checkGrowthDraft(edit, await coverageFor(scope, now, edit));
     if (problems.length) throw new GrowthDraftRefusedError('content', problems);

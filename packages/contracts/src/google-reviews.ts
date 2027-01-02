@@ -38,6 +38,9 @@ export const GOOGLE_REVIEW_RETENTION_DAYS = 90;
 /** The `held` card the complaints seat keeps for a 1 to 3 star review and its draft. */
 export const GOOGLE_REVIEW_CARD_REASON = 'google_review_reply';
 
+/** Most pages one daily read follows; Google returns up to fifty reviews a page. */
+export const MAX_REVIEW_PAGES = 20;
+
 /** The reviews' path on treg and what a read costs at most: the tool is free on the business's own account. */
 export const TREG_REVIEWS_TOOL = 'google-business-profile.reviews';
 export const TREG_REVIEWS_MAX_COST_USD = 0.001;
@@ -61,6 +64,8 @@ const STAR_WORDS: Readonly<Record<string, number>> = { ONE: 1, TWO: 2, THREE: 3,
 export interface ReviewList {
   unanswered: KeptReview[];
   answeredKeys: string[];
+  /** Google's token for the next page of a long list, or null on the last page. */
+  nextPageToken: string | null;
 }
 
 /**
@@ -72,9 +77,11 @@ export interface ReviewList {
 export function readReviewList(json: unknown): ReviewList | null {
   if (json === null || typeof json !== 'object') return null;
   const list = (json as { reviews?: unknown }).reviews;
-  if (list === undefined) return { unanswered: [], answeredKeys: [] };
+  const token = (json as { nextPageToken?: unknown }).nextPageToken;
+  const nextPageToken = typeof token === 'string' && token ? token : null;
+  if (list === undefined) return { unanswered: [], answeredKeys: [], nextPageToken };
   if (!Array.isArray(list)) return null;
-  const result: ReviewList = { unanswered: [], answeredKeys: [] };
+  const result: ReviewList = { unanswered: [], answeredKeys: [], nextPageToken };
   for (const item of list) {
     const review = (item ?? {}) as {
       reviewId?: unknown;

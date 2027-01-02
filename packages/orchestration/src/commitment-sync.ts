@@ -5,7 +5,7 @@
  * stage change or a card raised anywhere reaches the record without each writer remembering to say so.
  */
 import {
-  cardKindOwner,
+  cardOwner,
   commitmentEvidence,
   commitmentNextAction,
   commitmentSource,
@@ -80,13 +80,18 @@ async function holderOf(scope: BusinessScope, row: CardRow): Promise<JobOwner> {
     const owner = await jobOwnerOf(scope, row.jobId);
     if (owner) return owner;
   }
-  const owner = cardKindOwner(row.kind as ExceptionKind);
+  const owner = cardOwner({ kind: row.kind as ExceptionKind, reason: row.reason });
   if (owner.seat) return `seat:${owner.seat}`;
   return SKILLS[owner.skill].built ? owner.skill : `seat:${SKILLS[owner.skill].seat}`;
 }
 
-/** The card is a note: it asks nothing of a person, so it is no commitment. */
+/**
+ * The card is a note, which asks nothing of a person, or is about a Google review: a commitment is about a
+ * job, a conversation or a home visit, and a review is none of them, so the complaints seat keeps its card in
+ * its own queue and no commitment is opened or closed for it.
+ */
 const isNote = (row: CardRow) =>
+  row.googleReviewId !== null ||
   isNoteItem({
     kind: row.kind,
     reason: row.reason,

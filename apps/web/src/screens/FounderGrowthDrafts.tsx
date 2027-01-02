@@ -763,12 +763,12 @@ export function GrowthDrafts({ waiting }: { waiting: number }) {
       ))}
       {view?.mapsRank ? <MapsRank read={view.mapsRank} /> : null}
       {indexing ? <IndexingNews news={indexing} /> : null}
-      {waiting === 0 && (view?.waiting.length ?? 0) === 0 ? (
-        <p className="hs-mut">No page or offer is waiting for you.</p>
-      ) : drafts.isPending ? (
+      {drafts.isPending ? (
         <p className="hs-mut">Loading the drafts…</p>
       ) : drafts.isError ? (
         <p role="alert">The drafts could not be loaded.</p>
+      ) : waiting === 0 && (view?.waiting.length ?? 0) === 0 ? (
+        <p className="hs-mut">No page or offer is waiting for you.</p>
       ) : (
         <ul className="hs-stack" style={{ listStyle: 'none', padding: 0 }}>
           {(view?.waiting ?? []).map((draft) => (

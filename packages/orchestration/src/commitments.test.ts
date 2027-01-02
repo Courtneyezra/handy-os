@@ -348,6 +348,41 @@ describe('Ben’s queue and the commitments are one list', () => {
     expect((await first(readCommitments)).map((r) => r.sourceKey)).not.toContain(`card:${note.id}`);
   });
 
+  // HAO-2130 (review-drafts): a low-star review's card is about no job, conversation or home visit, so the
+  // record takes no commitment for it, and the sweep still opens the others.
+  it('opens nothing for a Google review’s card, and the sweep goes on to the cards after it', async () => {
+    const [review] = await t.admin<{ id: string }>(
+      'select id from google_reviews where business_id = $1 limit 1',
+      [seeded.first.businessId],
+    );
+    const card = await first((scope) =>
+      raiseException(scope, {
+        kind: 'held',
+        reason: 'google_review_reply',
+        context: { googleReviewId: review!.id },
+        googleReviewId: review!.id,
+        key: `held:google_review:${randomUUID()}`,
+        by: BY,
+        at: T0,
+      }),
+    );
+    const job = await first((scope) =>
+      raiseException(scope, {
+        jobId: seeded.first.jobId,
+        kind: 'held',
+        reason: 'lead_flag_x',
+        context: {},
+        key: `held:after-review:${randomUUID()}`,
+        by: BY,
+        at: minutes(1),
+      }),
+    );
+    await first((scope) => syncCommitments(scope, minutes(2)));
+    const sources = (await first(readCommitments)).map((r) => r.sourceKey);
+    expect(sources).not.toContain(`card:${card.id}`);
+    expect(sources).toContain(`card:${job.id}`);
+  });
+
   it('a call card is a callback due when the card says, and keeps that time as a review target', async () => {
     const conversationId = seeded.second.conversationId;
     const due = minutes(30);

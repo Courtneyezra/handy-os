@@ -550,6 +550,23 @@ describe('a retention pass over kept Google reviews', () => {
     expect(JSON.stringify(events)).not.toMatch(/Priya|shelves/);
   });
 
+  it('deletes a closed review’s words on their own 90 days while the wider policy is switched off, and nothing else', async () => {
+    const off = { enabled: false, days: { ...DEFAULT_RETENTION_DAYS } } satisfies RetentionPolicy;
+    const seededAt = (key: string) =>
+      t.admin<{ reviewer_name: string | null; redacted_at: Date | null }>(
+        'select reviewer_name, redacted_at from google_reviews where business_id = $1 and review_key = $2',
+        [seeded.second.businessId, key],
+      );
+    const report = await sweepRetention(t.db, seeded.second, {
+      files: new Files(),
+      now: new Date('2027-03-01T00:00:00Z'),
+      policy: off,
+    });
+    expect(report).toEqual({ ran: false, documents: 0, turns: 0, caseFiles: 0 });
+    expect((await seededAt('seed-review-0001'))[0]).toMatchObject({ reviewer_name: null });
+    expect((await seededAt('seed-review-0001'))[0]!.redacted_at).not.toBeNull();
+  });
+
   it('counts the kind among the periods the policy names, at 90 days', () => {
     expect(DEFAULT_RETENTION_DAYS.google_review).toBe(90);
   });
