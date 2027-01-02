@@ -351,6 +351,7 @@ async function recentVerdicts(scope: BusinessScope): Promise<GrowthVerdictLine[]
     .limit(GROWTH_VERDICTS_READ);
   const lines: GrowthVerdictLine[] = [];
   for (const row of rows) {
+    if (row.kind === 'review_reply') continue;
     const fields = row.fields as Partial<PageDraftFields & OfferDraftFields>;
     // Only a no has a cause, so only a no's note is read.
     const note =
