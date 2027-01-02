@@ -19,6 +19,7 @@ import {
   openCheckout,
   paymentTermsOf,
   pricedLine,
+  reconcileAgreedPay,
   recordPaymentRequested,
   settleCheckout,
 } from '@handy-os/money';
@@ -95,9 +96,11 @@ const switchOn = (on = true, floorPence = FLOOR) =>
 
 /** The rechecks the booking events queued, run as the worker runs them; what is queued is what ran. */
 async function drain(): Promise<string[]> {
-  const queued = await t.admin<{ id: string; payload: { jobId: string } }>(
-    "select id, payload from queue.jobs where type = 'lone_pay.recheck' and status = 'pending' order by created_at",
+  const queued = await t.admin<{ id: string; payload: { jobId: string }; dedupe_key: string }>(
+    "select id, payload, dedupe_key from queue.jobs where type = 'lone_pay.recheck' and status = 'pending' order by created_at",
   );
+  // HAO-1908: the four booking events are the only trigger, so no recheck is queued under any other key.
+  expect(queued.filter((job) => !job.dedupe_key.startsWith('lone_pay.recheck:booking.'))).toEqual([]);
   const outcomes: string[] = [];
   for (const job of queued) {
     outcomes.push(await inBusiness((scope) => recheckLonePay(scope, { jobId: job.payload.jobId, now: NOW })));
@@ -204,8 +207,7 @@ describe('a Let us pick visit confirmed alone at its deadline', () => {
       )[0]!.amount_pence;
     const priceOn = await settled(jobId);
     await bookAtDeadline(claim);
-    // The assignment and the booking each queue a recheck; the second finds the grant and keeps it.
-    expect((await drain()).filter((outcome) => outcome !== 'kept')).toEqual(['granted']);
+    expect(await drain()).toEqual(['granted']);
     const row = (await live(jobId))!;
     expect(row.totalPence).toBe(FLOOR);
     expect(row.floorPence).toBe(FLOOR);
@@ -228,6 +230,26 @@ describe('with routing.lone_visit_charge off', () => {
     expect(row.floorPence).toBe(0);
     expect(row.topUpPence).toBe(0);
     expect(row.totalPence).toBe(row.labourPence + row.routeBandPence + row.giftPence);
+  });
+});
+
+// HAO-1908 review: sign-off backfills a lead's missing row before it checks the grant, so the payout it then
+// stores is the final agreement, never base pay waiting for a later worker pass.
+describe('a lead who has no agreed pay row yet', () => {
+  it('is granted the floor once his row is backfilled, and not before', async () => {
+    await switchOn(false);
+    const { jobId, claim } = await paidLetsPick();
+    await bookAtDeadline(claim);
+    await t.admin('set session_replication_role = replica');
+    await t.admin('delete from agreed_pay where job_id = $1', [jobId]);
+    await t.admin('set session_replication_role = origin');
+    await switchOn();
+    expect(await inBusiness((scope) => recheckLonePay(scope, { jobId, now: NOW }))).toBe('no_lead');
+
+    const brought = await inBusiness((scope) => reconcileAgreedPay(scope, { jobId, by: BY, at: NOW }));
+    expect(brought?.written).toBe(true);
+    expect(await inBusiness((scope) => recheckLonePay(scope, { jobId, now: NOW }))).toBe('granted');
+    expect((await live(jobId))!.totalPence).toBe(FLOOR);
   });
 });
 

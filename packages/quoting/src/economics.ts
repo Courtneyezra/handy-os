@@ -365,13 +365,21 @@ export function contributionBasis(context: EconomicsContext, choice: EconomicsCh
     netSalesPence: sales.netSalesPence,
     ...context.assumptions,
   });
+  const receiptMaterialsPence = choice.costLines.reduce(
+    (sum, line) =>
+      sum + line.materials.reduce((n, m) => n + (m.receiptDocumentId ? m.quantity * m.unitCostPence : 0), 0),
+    0,
+  );
   const agreedContractorPayPence =
-    (choice.labourPayPence ??
-      (context.payRateCard
+    (choice.labourPayPence !== undefined
+      ? // A settled agreement's labour pays no receipts: the receipts of the same work are repaid on top, as the
+        // estimated pay below already includes them.
+        choice.labourPayPence + receiptMaterialsPence
+      : context.payRateCard
         ? payAtRateCard(choice.costLines, context.payRateCard)
         : context.payTiers
           ? payAtTiers(choice.costLines, context.payTiers)
-          : handymanPayOf(choice.costLines, context.sharePercent))) +
+          : handymanPayOf(choice.costLines, context.sharePercent)) +
     (context.committedRoutePayPence ?? 0) +
     (context.committedGiftPayPence ?? 0) +
     (choice.routePayPence ?? 0) +
@@ -384,11 +392,6 @@ export function contributionBasis(context: EconomicsContext, choice: EconomicsCh
         (n, m) => n + (m.receiptDocumentId || m.customerSupplies ? 0 : m.quantity * m.unitCostPence),
         0,
       ),
-    0,
-  );
-  const receiptMaterialsPence = choice.costLines.reduce(
-    (sum, line) =>
-      sum + line.materials.reduce((n, m) => n + (m.receiptDocumentId ? m.quantity * m.unitCostPence : 0), 0),
     0,
   );
   const contractorCost = contractorContributionCost(

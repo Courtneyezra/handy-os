@@ -74,6 +74,12 @@ const ONE_BOOKING_EVENT_UNREADABLE = [
   },
   {
     selector:
+      "Program:has(Literal[value=/^booking\\.(confirmed|moved|handyman_changed|released)$/]) CallExpression[callee.name='appendEvent'][arguments.1.type!='ObjectExpression'], Program:has(Literal[value=/^booking\\.(confirmed|moved|handyman_changed|released)$/]) CallExpression[callee.name='appendEvent'] > ObjectExpression > SpreadElement, Program:has(Literal[value=/^booking\\.(confirmed|moved|handyman_changed|released)$/]) CallExpression[callee.name='appendEvent'] > ObjectExpression > Property[key.name='type'][value.type=/^(Identifier|MemberExpression|TemplateLiteral|CallExpression)$/]",
+    message:
+      'An event is appended with its type written in the call, as a plain object: in a file that names one of the four booking events, a type held in a name, a spread or a held object could be one of them, which only appendBookingEvent (@handy-os/scheduling) may write.',
+  },
+  {
+    selector:
       'CallExpression[callee.name=/^(record|append)$/] > Literal:first-child[value=/^booking\\.(confirmed|moved|handyman_changed|released)$/]',
     message:
       'A booking confirmed, moved, handyman_changed or released event is written only by appendBookingEvent (@handy-os/scheduling), never through another writer.',

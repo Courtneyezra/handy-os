@@ -43,6 +43,7 @@ import {
   memoryObjectStore,
   setMoneySetting,
 } from '@handy-os/money';
+import { appendBookingEvent } from '@handy-os/scheduling';
 import { refreshQuoteFlex } from '@handy-os/worker';
 import {
   confirmProfilePhoto,
@@ -859,7 +860,7 @@ const server = serve({
           )
           .returning();
         if (!booking) return null;
-        await appendEvent(scope, {
+        await appendBookingEvent(scope, {
           type: 'booking.moved',
           actor: systemActor('iphone-fixture'),
           subjectId: booking.id,

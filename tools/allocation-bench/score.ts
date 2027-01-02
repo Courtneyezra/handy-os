@@ -368,9 +368,9 @@ export function score(
     daysUnderAim: pay.filter((p) => p < DAY_AIM_PENCE).length,
     loneVisits: lone.length,
     loneVisitPremiumPounds: round(lone.reduce((sum, [v]) => sum + v!.premiumPence, 0) / 100)!,
-    loneTopUpsPounds: round(
+    // Whole pence summed, then pounds: a rounded figure would lose a top-up that is not a whole number of pence tens.
+    loneTopUpsPounds:
       Object.values(outcome.readouts).reduce((sum, r) => sum + (r.agreed?.topUpPence ?? 0), 0) / 100,
-    )!,
     movedAfterSickness: outcome.movedAfterSickness,
     movedByCustomer: outcome.movedByCustomer,
     handedBackLate: outcome.handedBackLate,

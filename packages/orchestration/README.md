@@ -784,7 +784,8 @@ that row pays (`topUpOf`, money), so extra work shrinks it. A grant is never wit
 job joins the day, and a new lead after a move is checked afresh. Before a grant the contribution check costs the top-up
 on the work `workOutAgreement` selects (money's export, the same selection `agreePay` pays) with
 `customerContribution`'s `topUpPence`, `settledRoutePayPence`, `settledLabourPence` and `contractorPartyId`, over the
-invoice's current lines without its fees. Desk sign-off runs the recheck first, under the job's lock, so the payout
+invoice's current lines without its fees; the settled labour pays no receipts, so the work's receipts are added to the
+cost once. Desk sign-off backfills a lead's missing pay row, then runs the recheck under the job's lock, so the payout
 pays the floor whichever of sign-off and the worker gets there first. A refusal follows the captain's
 answer on small jobs (`price_in`): Handy never tops up at a loss, so the pay stays as agreed and Ben gets a
 `lone_top_up_refused` card that holds neither completion nor the invoice and clears when a later recheck grants the

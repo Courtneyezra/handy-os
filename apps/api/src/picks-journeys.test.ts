@@ -107,6 +107,8 @@ import {
   offerGap,
   placeVisit,
   recordEarlyStartRequest,
+  setAllocationSetting,
+  recheckLonePay,
 } from '@handy-os/orchestration';
 import { addTestHandyman, addTestJob } from '@handy-os/orchestration/testing';
 import {
@@ -121,6 +123,7 @@ import {
   overrideInstantPrice,
   retryApprovedQuoteLink,
   setOffers,
+  setLoneVisitSetting,
   setQuotingSetting,
   QUOTE_LINK_RETRY_DELAY_MS,
   tagJobWithOffer,
@@ -345,6 +348,10 @@ function picksDoor(
         const now = new Date();
         const p = work.payload;
         switch (work.type) {
+          // The worker's own handler for it is this call (apps/worker/src/handlers.ts).
+          case 'lone_pay.recheck':
+            await scoped((scope) => recheckLonePay(scope, { jobId: p.jobId!, now }));
+            break;
           case 'feed.post_job':
             if (p.jobId !== jobId) break;
             await scoped(async (scope) => {
@@ -3937,6 +3944,40 @@ describe('a paid instant job keeps its day', () => {
       vi.setSystemTime(new Date('2026-12-01T09:00:00Z'));
       const { week } = await scoped((scope) => founderView(scope, new Date()));
       expect(week.flexible.booked).toMatchObject({ count: 1, jobs: [{ jobId: job.jobId }] });
+    }, 300_000);
+
+    // HAO-1908 acceptance 2 (part lets-pick-top-up): a paid undated Let us pick sale, dated by the customer on
+    // the paid-day route, is paid the floor through the queued recheck, on a dated claim beside the sold one.
+    it('pays the lead the floor once the customer picks her paid day', async () => {
+      const PICKED = '2026-12-02';
+      const FLOOR = 14_900;
+      await scoped(async (scope) => {
+        await setAllocationSetting(scope, 'allocation.strategy', 'full_days', BY);
+        await setLoneVisitSetting(scope, 'routing.lone_visit_charge', true, BY);
+        await setLoneVisitSetting(scope, 'routing.lone_visit_floor_pence', FLOOR, BY);
+      });
+      const job = await herJob({ only: 'Dev', drafted: true });
+      const reference = await job.settle(await job.book(FLEXIBLE));
+      await takesOff(job, 'Dev', everyDay('2026-11-24', DONE_BY));
+      await job.deliver(reference);
+      await job.runQueue();
+      expect(await openCards(job.jobId)).toContain('paid_without_date');
+      wait(1);
+      const back = { day: PICKED, isAvailable: true, startTime: '09:00', endTime: '17:00' };
+      expect(await job.changeOwnDiary('Dev', { days: [back] })).toMatchObject({ saved: true });
+
+      const picked = await job.publicPost(job.quotePath('pickDay'), { day: PICKED, slot: 'am' });
+      expect(picked.status).toBe(200);
+      await job.runQueue();
+
+      const claims = await t.admin<{ flex_through: string | null }>(
+        'select flex_through from job_claims where job_id = $1',
+        [job.jobId],
+      );
+      expect(claims.filter((claim) => claim.flex_through !== null)).toHaveLength(1);
+      expect(claims.length).toBeGreaterThan(1);
+      const row = (await scoped((scope) => liveAgreedPayOf(scope, job.jobId)))!;
+      expect(row).toMatchObject({ floorPence: FLOOR, totalPence: FLOOR });
     }, 300_000);
 
     it('counts the booking and the day picked in the founder’s week', async () => {

@@ -543,16 +543,15 @@ const JOB_BLOCKERS = ['job_not_done', 'balance_unpaid', 'completion_not_validate
 export async function signOffFromDesk(scope: BusinessScope, principal: Principal, jobId: string, now: Date) {
   if (!can(principal, 'approvals.decide'))
     throw new PermissionDeniedError(principal.partyId, 'approvals.decide');
-  // A top-up still waiting in the queue is settled first, under the job's lock, so the payout below pays the
-  // floor whichever of sign-off and the worker gets there first.
-  await recheckLonePay(scope, { jobId, by: partyActor(principal.partyId), now });
   let f = await facts(scope, jobId, now, true);
   if (!f.payout) {
     // A lead with no row yet, or one an older build left behind a change it accepted, is brought up to date
-    // now, so the payout always pays a stored figure that says what was agreed.
+    // first: the top-up is granted on a row that exists. A top-up still waiting in the queue is then settled
+    // under the job's lock, so the payout below pays the floor whichever of sign-off and the worker gets there first.
     if (f.lead) {
-      const brought = await reconcileAgreedPay(scope, { jobId, by: partyActor(principal.partyId), at: now });
-      if (brought?.written) f = await facts(scope, jobId, now, true);
+      await reconcileAgreedPay(scope, { jobId, by: partyActor(principal.partyId), at: now });
+      await recheckLonePay(scope, { jobId, by: partyActor(principal.partyId), now });
+      f = await facts(scope, jobId, now, true);
     }
     if (f.blockers.length || !f.lead || f.labourPence === null)
       throw new MoneyRuleError(`payout approval is waiting: ${f.blockers.join(', ')}`);
