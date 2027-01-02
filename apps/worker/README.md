@@ -132,9 +132,17 @@ stage has no nudge.
   opening invoice's sender, past a refusal at the gate and on a text fallback; the sender's other sends,
   the second follow-up and a landlord's price reminders, are barred by it.
 - No refusal of reminders is written without the communication model: every message, a bare "NO
-  REMINDERS" included, is read like any other, and only that reading may record a refusal. The model
-  has no kind for one yet, so none is recorded. `isStandaloneReminderRefusal` (@handy-os/comms) writes
-  nothing; it and its labelled set are kept as the outcomes that reading is to meet.
+  REMINDERS" included, is read like any other. A reading of a refusal (`marketing_only`), sure or
+  unsure, records a marketing-only opt-out marked `reminder.refused` (`recordClassifiedOptOut`), with
+  no fixed line to confirm it; a stop, an erasure or a no-calls request beside it is read as that
+  instead. It stands only on words that name a reminder: on any other words it is asked about once
+  as an unsure stop (`withPreferenceEvidence`). The reading is held to a labelled set of its own,
+  `tools/v1/reminder-refusal-fixtures.json`, played by
+  `pnpm exec tsx tools/v1/communication-eval.ts --live --reminders`: no refusal, stop or no-calls
+  request is read as anything that lets the send go, 95% of the messages that ask something and of
+  those that ask nothing are read as labelled, and no message that asks nothing is recorded as a stop
+  or a wish about calls. `isStandaloneReminderRefusal` (@handy-os/comms) writes nothing; every
+  message it takes for a bare refusal is labelled one there.
 - A follow-up waits 30 minutes, once, when the customer was on the quote page in the last 30 minutes
   or was sent anything in the last hour. One of the first two more than 12 hours late is dropped; the
   night it waits for the morning does not count.

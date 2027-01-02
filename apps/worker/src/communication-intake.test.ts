@@ -553,7 +553,7 @@ it('bypasses the model for an exact carrier keyword even with production intake 
 
 // The engineering call at the review's last stop: no refusal of reminders is written without the
 // model. A bare NO REMINDERS, with one line break after it or two, is read as any message is, and only
-// that reading may write consent.
+// that reading may write consent: read as none here, nothing is.
 it.each([
   ['whatsapp', 'NO REMINDERS\n'],
   ['whatsapp', 'NO REMINDERS\n\n'],
@@ -569,8 +569,89 @@ it.each([
   expect(await consents(source.partyId)).toEqual([]);
 });
 
+// Rule A14: the communication model's reading records a refusal of quote reminders as a marketing-only
+// opt-out marked reminder.refused, with no fixed line to confirm it, and the desk answers the words. An
+// unsure reading is recorded too: less contact is the safe way to be wrong. The lane router is never
+// asked for the kind, so only the communication reading names it here.
+const readsRefusal = (confidence: number) =>
+  new FakeModelClient({
+    router: ({ system }) =>
+      system === CASE_ROUTER_SYSTEM
+        ? {
+            intent: 'new_enquiry',
+            case_id: null,
+            urgency: 'none',
+            confidence: 0.99,
+            entities: { job: null, location: null, when: null },
+          }
+        : system === COMMUNICATION_SYSTEM
+          ? { communication: { kind: 'marketing_only', confidence } }
+          : routerReading(),
+    specialist: () => scopingReading({ facts: [], answeredSubjects: [] }),
+    composer: () => composerWrites('No problem, we will not send you reminders.'),
+  });
+
+it.each([
+  ['whatsapp', 'NO REMINDERS', '', 0.98],
+  ['sms', 'No more reminders please', '', 0.98],
+  ['email', 'NO REMINDERS', 'Re: Quote update', 0.98],
+  ['whatsapp', 'No reminders?', '', 0.6],
+] as const)(
+  'records %s %j (subject %j) read as a refusal of reminders at %s as a marketing-only opt-out',
+  async (channel, body, subject, confidence) => {
+    const source = await inbound(channel, body, undefined, subject);
+    const client = readsRefusal(confidence);
+    await run(client, { caseRouter: true });
+    expect(readByModel(client, body)).toBe(true);
+    expect(await consents(source.partyId)).toEqual([
+      { scope: 'marketing', channel, recorded_from_turn_id: source.turnId },
+    ]);
+    const marked = await db.admin<{ payload: { turnId: string } }>(
+      `select payload from events where type = 'reminder.refused' and subject_id in
+         (select id from consents where recorded_from_turn_id = $1)`,
+      [source.turnId],
+    );
+    expect(marked.map((row) => row.payload.turnId)).toEqual([source.turnId]);
+    expect(
+      await db.admin(
+        "select id from queue.jobs where type = 'communication.confirm_preference' and payload->>'turnId' = $1",
+        [source.turnId],
+      ),
+    ).toEqual([]);
+    await withBusiness(db.db, business, async (scope) => {
+      expect(await communicationOf(scope, source.turnId)).toMatchObject({
+        verdict: { kind: 'marketing_only', confidence },
+        blocked: false,
+      });
+      expect((await conversationControl(scope, source.conversationId)).control).not.toBe('human');
+      expect(await optOutBarring(scope, source.partyId, 'marketing', { channel })).toMatchObject({
+        scope: 'marketing',
+      });
+      expect(
+        await optOutBarring(scope, source.partyId, 'marketing', { channel, passesReminderRefusal: true }),
+      ).toBeNull();
+    });
+  },
+);
+
+// A refusal of reminders stands only on words naming a reminder: on any other words it is a stop the
+// model cut down, asked about once as an unsure stop (ruling 277), and no opt-out is written.
+it.each([0.98, 0.6])(
+  'writes no opt-out for "Opt me out please" read as a refusal of reminders at %s, and asks about it as an unsure stop',
+  async (confidence) => {
+    const source = await inbound('whatsapp', 'Opt me out please');
+    await run(readsRefusal(confidence), { caseRouter: true });
+    expect(await consents(source.partyId)).toEqual([]);
+    await withBusiness(db.db, business, async (scope) => {
+      const read = await communicationOf(scope, source.turnId);
+      expect(read).toMatchObject({ verdict: { kind: 'all_contact' }, blocked: false, unsure: true });
+      expect(read!.verdict!.confidence).toBeLessThan(0.9);
+    });
+  },
+);
+
 // HAO-1956 engineering call: a refusal put as a question, or beside anything else, is read by the model
-// like any other message and writes no refusal.
+// like any other message, and nothing is written that the reading did not find: read as none here.
 const readByModel = (client: FakeModelClient, words: string) =>
   client.calls.some((call) => call.system === COMMUNICATION_SYSTEM && call.user.includes(words));
 
@@ -581,7 +662,7 @@ it.each([
   'Can I have no reminders',
   'No more reminders?',
   'NO REMINDERS？',
-])('has the model read the question %j and writes no refusal', async (body) => {
+])('has the model read the question %j, and writes nothing it reads as none', async (body) => {
   const source = await inbound('whatsapp', body);
   const client = clientFor('none', 1);
   await run(client, { caseRouter: true });
@@ -589,7 +670,7 @@ it.each([
   expect(await consents(source.partyId)).toEqual([]);
 });
 
-it('has the model read an email that refuses reminders under a subject of its own, and writes no refusal', async () => {
+it('has the model read an email that refuses reminders under a subject of its own, and writes nothing it reads as none', async () => {
   const source = await inbound('email', 'NO REMINDERS', undefined, 'Re: Quote update');
   const client = clientFor('none', 1);
   await run(client, { caseRouter: true });
@@ -647,7 +728,7 @@ it('records only the no-calls wish that comes with a refusal of reminders in one
 });
 
 // The review's stops: a refusal beside a mark or symbol of any kind, listed or not, is read by the model
-// like any other message and writes no consent.
+// like any other message, and nothing is written that the reading did not find: read as none here.
 it.each([
   'NO REMINDERS❓',
   'No reminders՞',
@@ -656,7 +737,7 @@ it.each([
   '‘NO REMINDERS’',
   "'NO REMINDERS'",
 ])(
-  'has the model read %j, a refusal beside a character outside the plain set, and writes no consent',
+  'has the model read %j, a refusal beside a character outside the plain set, and writes nothing it reads as none',
   async (body) => {
     const source = await inbound('whatsapp', body);
     const client = clientFor('none', 1);
@@ -666,7 +747,7 @@ it.each([
   },
 );
 
-it('has the model read a refusal of reminders beside words in another script, and writes no refusal', async () => {
+it('has the model read a refusal of reminders beside words in another script, and writes nothing it reads as none', async () => {
   const source = await inbound('whatsapp', 'NO REMINDERS. 不要打电话');
   const client = clientFor('none', 1);
   await run(client, { caseRouter: true });
@@ -674,7 +755,7 @@ it('has the model read a refusal of reminders beside words in another script, an
   expect(await consents(source.partyId)).toEqual([]);
 });
 
-it('has the model read a refusal that sits among other words, and writes no refusal', async () => {
+it('has the model read a refusal that sits among other words, and writes nothing it reads as none', async () => {
   const source = await inbound(
     'whatsapp',
     'Thanks for the quote. No reminders please. Friday suits me for the job.',

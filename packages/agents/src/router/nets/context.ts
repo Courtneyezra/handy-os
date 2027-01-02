@@ -4,15 +4,15 @@
  * `nets`; it never removes what another put there.
  */
 import type { Belts, CaseFile, Intent, Turn } from '@handy-os/desk';
-import type { RawRouterOutput } from '../schema';
+import type { CommunicationVerdict, RawRouterOutput } from '../schema';
 import { netLine, type NetName } from '../types';
 
 export interface NetContext {
   file: CaseFile;
   turn: Turn;
   belts: Belts;
-  /** The model's reading; null when it failed. */
-  reading: RawRouterOutput | null;
+  /** The model's reading, with the intake's communication reading where it read the turn; null when it failed. */
+  reading: (Omit<RawRouterOutput, 'communication'> & { communication: CommunicationVerdict }) | null;
   asks: Array<{ intent: Intent; asked: string }>;
   nets: string[];
   /** No customer subject on the turn: nothing is sent, and no net adds a subject. */

@@ -2,11 +2,26 @@
 import { z } from 'zod';
 import { CONTINUITIES, EXCEPTIONS, INTENTS, PARTIES, STAGES, TURN_KINDS } from '@handy-os/desk';
 
+const confidence = z.number().finite().min(0).max(1);
+
+/**
+ * The intake's communication reading (`classifyCommunication`). `marketing_only` is a refusal of quote
+ * reminders and nothing broader (rule A14); only this reading is asked for it.
+ */
 export const communicationSchema = z.object({
-  kind: z.enum(['none', 'call_only', 'calls_allowed', 'all_contact', 'delivery_status']),
-  confidence: z.number().finite().min(0).max(1),
+  kind: z.enum(['none', 'call_only', 'calls_allowed', 'all_contact', 'delivery_status', 'marketing_only']),
+  confidence,
 });
 export type CommunicationVerdict = z.infer<typeof communicationSchema>;
+
+/**
+ * The lane router's own communication reading, without `marketing_only`: the router's instructions
+ * never name it, and the intake's reading replaces the router's wherever the intake read the turn.
+ */
+const routerCommunicationSchema = z.object({
+  kind: z.enum(['none', 'call_only', 'calls_allowed', 'all_contact', 'delivery_status']),
+  confidence,
+});
 
 /**
  * The installed Anthropic SDK's zod helper sends each enum to the model only as a description, so the model
@@ -18,7 +33,7 @@ export type CommunicationVerdict = z.infer<typeof communicationSchema>;
  * fails for other reasons too, and the hold stands for all of them.
  */
 export const routerOutputSchema = z.object({
-  communication: communicationSchema,
+  communication: routerCommunicationSchema,
   continuity: z.enum(CONTINUITIES),
   /** The conversation's intent after this turn; null when the turn cannot be classified. */
   intent: z.enum(INTENTS).nullable(),
