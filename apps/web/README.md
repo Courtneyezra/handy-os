@@ -21,8 +21,15 @@ tracker and the web form:
   reached asks "I'm at <address>", which sends today's on-my-way and arrived taps; a later job says
   "Amend on the day" and opens no camera. While he is on site at one job the list is skipped. The
   camera is the Found Work form full screen, already recording with sound for up to 3 minutes, and a
-  find goes through `jobExtraWork` on that job, after which his job page shows its found-work steps.
-  With the setting off the bar and the job day are as they were.
+  find goes through `jobExtraWork` on that job and lands on `/jobs/:jobId/handycam`
+  (`screens/HandyCamFind.tsx`), the drawn HandyCam screens in the Headline band look in place of Found
+  Work's steps: Handy reading or asking, Handy's read to confirm, waiting, approved and declined. They
+  draw the find's screen-contract view from `GET /v1/jobs/:jobId/handycam`, which the API checks for
+  the handyman's role (no price, no unapproved copy) and refuses when it fails; agreed lines carry on
+  and only changed or added lines wait. Confirm and send, Record again and Handy's questions call
+  `jobExtraWorkSend`, `jobExtraWorkNotRight` and `jobExtraWorkReplies`, unchanged. A find Handy never
+  prices (gas, asbestos) keeps Found Work's words, for their safety steps. With the setting off the
+  bar and the job day, Found Work included, are as they were.
 - **The job card** (`screens/feed/JobCard.tsx`), the Feed's post for such a job. One card of fixed
   height: the photo or video fills it (`CardMedia.tsx`; a job with none says so over a drawn plan,
   never a blank) and the rest floats over it. A sheet rests low at one height, and a tap on the

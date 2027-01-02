@@ -283,16 +283,21 @@ test('customer and handyman: quote, deposit, visit, extra work, photos, receipt,
   await page.getByRole('button', { name: 'Stop recording' }).tap();
   await expect(page.getByText('Video added', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Get the price' }).tap();
-  await expect(page).toHaveURL(`/jobs/${fixture.quote.jobId}`);
-  await expect(page.getByText('Handy is pricing it', { exact: true })).toBeVisible();
+  // After the recording the drawn HandyCam screens take over from Found Work's steps.
+  await expect(page).toHaveURL(`/jobs/${fixture.quote.jobId}/handycam`);
+  await expect(page.getByText('Handy is reading it. Carry on.', { exact: true })).toBeVisible();
+  await shot(page, info, '06d-handycam-reading');
   const door = () => request.post('/__e2e/extra/price').then((response) => response.json());
   expect(await door()).toEqual({ standings: ['asking'] });
   await page.getByLabel('Which wall is the shelf to go on?').fill('The one by the door');
+  await shot(page, info, '06e-handycam-asking');
   await page.getByRole('button', { name: 'Get the price' }).tap();
-  await expect(page.getByText('Handy is pricing it', { exact: true })).toBeVisible();
+  await expect(page.getByText('Handy is reading it. Carry on.', { exact: true })).toBeVisible();
   expect(await door()).toEqual({ standings: ['checking'] });
-  await page.getByRole('button', { name: 'Send to customer' }).tap();
-  await expect(page.getByText('Sent. She has a fixed price to accept.')).toBeVisible();
+  await expect(page.getByText('Is this right? Check the changes.', { exact: true })).toBeVisible();
+  await shot(page, info, '06f-handycam-read');
+  await page.getByRole('button', { name: 'Confirm and send' }).tap();
+  await expect(page.getByText('Sent to the customer. Carry on.', { exact: true })).toBeVisible();
   await shot(page, info, '07-handyman-extra-work');
   await page.goto(`/quote/${fixture.quote.token}`);
   await expect(page.getByText('At yours', { exact: true })).toBeVisible();
@@ -303,6 +308,9 @@ test('customer and handyman: quote, deposit, visit, extra work, photos, receipt,
   // The record of the answer stays on the page, with its video.
   await expect(page.getByRole('region', { name: 'Changes to your job' })).toContainText('You said yes');
   await shot(page, info, '08-customer-extra-work-accepted');
+  await page.goto(`/jobs/${fixture.quote.jobId}/handycam`);
+  await expect(page.getByText('Approved. Do the extra work.', { exact: true })).toBeVisible();
+  await shot(page, info, '08b-handycam-approved');
   await page.goto(`/jobs/${fixture.quote.jobId}`);
   // Generated single-pixel PNG: no customer photograph or external image host.
   const photo = {
