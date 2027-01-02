@@ -302,8 +302,8 @@ async function callTreg(
     await event(scope, row!, 'reserved', ceilingMicro, now);
     return { row: row! };
   });
-  if ('stop' in gate) return { kind: 'stopped', reason: gate.stop };
-  const reserved = gate.row;
+  if (gate.stop) return { kind: 'stopped', reason: gate.stop };
+  const reserved = gate.row!;
 
   /** Settles the row: its state, and what it now holds of the month's spend (a held call keeps its ceiling). */
   const settle = (
