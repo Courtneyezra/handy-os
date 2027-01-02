@@ -79,7 +79,12 @@ import {
   revokeRole,
   type AuthIdentity,
 } from '@handy-os/identity';
-import { growthDraftingOn, readReviewUrl, setGrowthDrafting } from '@handy-os/orchestration';
+import {
+  growthDraftingOn,
+  readReviewUrl,
+  setGooglePlaceId,
+  setGrowthDrafting,
+} from '@handy-os/orchestration';
 import { addTestHandyman, addTestJob } from '@handy-os/orchestration/testing';
 import {
   DEFAULT_QUOTE_PAGE,
@@ -3268,6 +3273,12 @@ describe('the 8am brief, the handymen, and the founder’s week', () => {
     expect(previewed.notes[0]).toContain(
       `If you have a minute, a short review helps other people find us: ${link}`,
     );
+    // With no place id set, the preview claims nothing about a Google profile and nothing is prepared.
+    expect(previewed.notes.join(' ')).not.toContain('Google profile');
+    const otherView = await read('founderSettings', { as: 'owner', in: business });
+    expect(
+      otherView.groups.flatMap((g) => g.settings).find((x) => x.id === 'review_link')?.prepared,
+    ).toBeNull();
     expect(await withBusiness(t.db, business, (scope) => readReviewUrl(scope))).toBeNull();
 
     const saved = await post(
@@ -3286,6 +3297,50 @@ describe('the 8am brief, the handymen, and the founder’s week', () => {
       source: 'set',
       edit: { url: link },
     });
+  });
+
+  // HAO-725 part review-ask: a business is offered its Google address only once its own place id is set.
+  it('prepares the write-a-review address of the business’s own place id only, and says when a link is not recognized', async () => {
+    const business = seeded.first;
+    const profile = 'https://search.google.com/local/writereview?placeid=ChIJQa8rVwLBeUgRpMFt67kxqHE';
+    await withBusiness(t.db, business, (scope) =>
+      setGooglePlaceId(scope, 'ChIJQa8rVwLBeUgRpMFt67kxqHE', partyActor(business.parties.owner)),
+    );
+    const preview = async (url: string) =>
+      API_ROUTES.founderSettingPreview.response.parse(
+        await (
+          await ask('/v1/founder/settings/review_link/preview', {
+            as: 'owner',
+            in: business,
+            method: 'POST',
+            body: { url },
+          })
+        ).json(),
+      );
+    const prepared = async () =>
+      (await read('founderSettings', { as: 'owner', in: business })).groups
+        .flatMap((g) => g.settings)
+        .find((x) => x.id === 'review_link')?.prepared;
+    expect(await prepared()).toEqual({ url: profile });
+    expect((await preview('https://g.page/r/CaTBbeu5MahxEBM/review')).notes.join(' ')).toContain(
+      'not recognized as this business’s Google profile write-a-review address',
+    );
+    expect((await preview(`${profile}&placeid=other`)).notes.join(' ')).toContain('not recognized');
+    const own = await preview(profile);
+    expect(own.notes.join(' ')).not.toContain('not recognized');
+    const saved = await ask('/v1/founder/settings/review_link', {
+      as: 'owner',
+      in: business,
+      method: 'POST',
+      body: { edit: { url: profile }, previewKey: own.previewKey, reason: 'Our Google profile' },
+    });
+    expect(saved.status).toBe(200);
+    expect(await withBusiness(t.db, business, (scope) => readReviewUrl(scope))).toBe(profile);
+    const history = await withBusiness(t.db, business, (scope) =>
+      readSettingHistory(scope, 'aftercare.review_url'),
+    );
+    expect(history[0]).toMatchObject({ value: profile, changedBy: partyActor(business.parties.owner) });
+    expect(await prepared()).toBeNull();
   });
 
   it('changes a setting only as previewed, held to its guardrails, and keeps who changed it and why', async () => {

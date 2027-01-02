@@ -281,10 +281,11 @@ describe('the founder’s settings', () => {
     ).toMatchObject({ edit: { enabled: true }, previewKey: 'key-growth' });
   });
 
-  // HAO-1940 milestone 7: the founder sets the review link, and sees the message it goes in, before it is live.
-  it('previews the Review link with the message it goes in, and saves only what was previewed', async () => {
-    const link = 'https://g.page/r/CaTBbeu5MahxEBM/review';
-    const entry = (url: string) => ({
+  // HAO-1940 milestone 7 and HAO-725 part review-ask: the server prepares the profile's own address for the
+  // business that owns it, so the founder opens the form, sees its preview and confirms once.
+  describe('the Review link', () => {
+    const link = 'https://search.google.com/local/writereview?placeid=ChIJQa8rVwLBeUgRpMFt67kxqHE';
+    const entry = (url: string, prepared?: { url: string }) => ({
       id: 'review_link',
       label: 'Review link',
       source: 'default' as const,
@@ -292,10 +293,9 @@ describe('the founder’s settings', () => {
       summary: 'No link set: the agent asks for no review',
       facts: [],
       edit: { url },
+      ...(prepared ? { prepared } : {}),
       lastChange: null,
     });
-    const view = settings();
-    view.groups[0]!.settings.push(entry(''));
     const preview = {
       previewKey: 'key-review',
       changes: [{ label: 'Review link', before: 'None', after: link }],
@@ -304,26 +304,73 @@ describe('the founder’s settings', () => {
         `Thanks for letting us know, Sam. If you have a minute, a short review helps other people find us: ${link}`,
       ],
     };
-    const { calls } = renderApp({
-      at: '/founder/settings',
-      answers: {
-        ...owner,
-        ...answer('founderSettings', view),
-        ...answer('founderSettingPreview', preview, { settingId: 'review_link' }),
-        ...answer('founderSettingSave', entry(link), { settingId: 'review_link' }),
-      },
+    const open = (prepared?: { url: string }) => {
+      const view = settings();
+      view.groups[0]!.settings.push(entry('', prepared));
+      return renderApp({
+        at: '/founder/settings',
+        answers: {
+          ...owner,
+          ...answer('founderSettings', view),
+          ...answer('founderSettingPreview', preview, { settingId: 'review_link' }),
+          ...answer('founderSettingSave', entry(link), { settingId: 'review_link' }),
+        },
+      });
+    };
+
+    it('opens already previewed with the prepared address, and saves it with one confirmation', async () => {
+      const { calls } = open({ url: link });
+      await userEvent.click(await screen.findByRole('button', { name: 'Show review link' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Change review link' }));
+      const form = screen.getByRole('form', { name: 'Change review link' });
+      expect(within(form).getByRole('textbox', { name: /Where happy customers/ })).toHaveValue(link);
+      expect(await within(form).findByText(/a short review helps other people find us/)).toBeInTheDocument();
+      await userEvent.click(within(form).getByRole('button', { name: 'Make it live' }));
+      expect(
+        calls
+          .filter((call) => call.method === 'POST' && call.path.endsWith('/v1/founder/settings/review_link'))
+          .map((call) => call.body),
+      ).toMatchObject([{ edit: { url: link }, previewKey: 'key-review' }]);
     });
-    await userEvent.click(await screen.findByRole('button', { name: 'Show review link' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Change review link' }));
-    const form = screen.getByRole('form', { name: 'Change review link' });
-    await userEvent.type(within(form).getByRole('textbox'), link);
-    await userEvent.click(within(form).getByRole('button', { name: 'Preview the change' }));
-    expect(await within(form).findByText(/a short review helps other people find us/)).toBeInTheDocument();
-    await userEvent.click(within(form).getByRole('button', { name: 'Make it live' }));
-    expect(
-      calls.find((call) => call.method === 'POST' && call.path.endsWith('/v1/founder/settings/review_link'))
-        ?.body,
-    ).toMatchObject({ edit: { url: link }, previewKey: 'key-review' });
+
+    it('previews and saves a different link typed by hand over the prepared one, unchanged', async () => {
+      const typed = 'https://reviews.example.invalid/handy';
+      const { calls } = open({ url: link });
+      await userEvent.click(await screen.findByRole('button', { name: 'Show review link' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Change review link' }));
+      const form = screen.getByRole('form', { name: 'Change review link' });
+      const field = within(form).getByRole('textbox', { name: /Where happy customers/ });
+      await within(form).findByRole('button', { name: 'Make it live' });
+      await userEvent.clear(field);
+      await userEvent.type(field, typed);
+      // Editing drops the preview of the prepared link; the typed one is previewed before it can go live.
+      expect(within(form).queryByRole('button', { name: 'Make it live' })).toBeNull();
+      await userEvent.click(within(form).getByRole('button', { name: 'Preview the change' }));
+      await userEvent.click(await within(form).findByRole('button', { name: 'Make it live' }));
+      const posts = calls.filter(
+        (call) => call.method === 'POST' && call.path.includes('/v1/founder/settings/review_link'),
+      );
+      expect(posts.map((call) => call.body)).toMatchObject([
+        { url: link },
+        { url: typed },
+        { edit: { url: typed }, previewKey: 'key-review' },
+      ]);
+    });
+
+    it('opens empty and unpreviewed for a business with no prepared address, and previews what is typed', async () => {
+      const { calls } = open();
+      await userEvent.click(await screen.findByRole('button', { name: 'Show review link' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Change review link' }));
+      const form = screen.getByRole('form', { name: 'Change review link' });
+      expect(within(form).getByRole('textbox')).toHaveValue('');
+      expect(within(form).queryByRole('button', { name: 'Make it live' })).toBeNull();
+      expect(calls.some((call) => call.path.endsWith('/v1/founder/settings/review_link/preview'))).toBe(
+        false,
+      );
+      await userEvent.type(within(form).getByRole('textbox'), link);
+      await userEvent.click(within(form).getByRole('button', { name: 'Preview the change' }));
+      expect(await within(form).findByRole('button', { name: 'Make it live' })).toBeInTheDocument();
+    });
   });
 
   it('shows Growth drafts with no change button when the viewer may not turn it on', async () => {
