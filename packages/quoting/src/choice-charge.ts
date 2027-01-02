@@ -250,6 +250,19 @@ export async function steppedCharge(
   const exact = { lines: [...lines], stepPence: 0 };
   const dropPence = priceStepDropPence(sumPence(lines.map((line) => line.grossPence)));
   if (dropPence === 0) return exact;
+  const saved = choice.commitment?.lines;
+  const sameAsSaved = (candidate: readonly PricedLine[]) =>
+    saved !== undefined &&
+    saved.length === candidate.length &&
+    saved.every(
+      (line, i) =>
+        line.category === candidate[i]!.category &&
+        line.kind === candidate[i]!.kind &&
+        line.grossPence === candidate[i]!.grossPence &&
+        line.vatRateBps === candidate[i]!.vatRateBps,
+    );
+  // A payment in progress keeps the charge it saved: the unstepped lines where it did not take the step.
+  if (sameAsSaved(lines)) return exact;
   const work = lines.slice(0, workCount);
   const labour = work.map((line) => (line.kind === 'labour' ? line.grossPence : 0));
   if (sumPence(labour) < dropPence) return exact;
@@ -258,6 +271,8 @@ export async function steppedCharge(
     ...work.map((line, i) => ({ ...line, grossPence: line.grossPence - off[i]! })),
     ...lines.slice(workCount),
   ];
+  // Or the stepped lines where it did, without judging the step again under today's costs.
+  if (sameAsSaved(stepped)) return { lines: stepped, stepPence: dropPence };
   try {
     for (const paymentOption of choice.commitment
       ? [choice.commitment.paymentOption]
