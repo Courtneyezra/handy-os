@@ -28,6 +28,8 @@
  *          taken down before anything was sold. The lines keep their ids and categories.
  *   goes   a quote version's explanation, open questions, messaging and the handyman's
  *          clarification: prose about the customer's situation, which no amount depends on.
+ *   goes   what a handyman said and typed about work he quoted on site (a site quote's description); the
+ *          quote's lines stay.
  *   goes   a completion's reason (the customer's own words on why they were not happy) and its
  *          access notes (how to get into their home, as the property's own access notes go).
  *   goes   their jobs' posts in the handymen's Feed: taken down, with the title, lines and media
@@ -100,6 +102,7 @@ import {
   redactHomePlace,
   redactProperty,
   redactQuoteWords,
+  redactSiteQuoteWords,
   redactTenantDays,
   redactTurn,
   redactInboundReceipt,
@@ -594,6 +597,13 @@ async function completeRequest(
         .where(and(eq(quoteVersions.businessId, businessId), inArray(quotes.jobId, theirJobs)))
     : [];
   await count('quote_versions', ids(versions), (id) => redactQuoteWords(scope, id, how));
+  const siteQuoteRows = theirJobs.length
+    ? await tx
+        .select({ id: schema.siteQuotes.id })
+        .from(schema.siteQuotes)
+        .where(and(eq(schema.siteQuotes.businessId, businessId), inArray(schema.siteQuotes.jobId, theirJobs)))
+    : [];
+  await count('site_quotes', ids(siteQuoteRows), (id) => redactSiteQuoteWords(scope, id, how));
   // Their jobs' posts in the handymen's Feed come down, with their title, lines and media.
   const posts = await tx
     .select({ id: feedPosts.id })

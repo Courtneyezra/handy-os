@@ -337,6 +337,19 @@ Handy will be in touch, and Ben has a `late_visit` card; the visit itself is nev
 cannot go to a tenant who has not opted out is a `late_visit_untold` card. Proved by
 `src/progress.test.ts`, `apps/worker/src/home-visits.test.ts` and `apps/api/src/home-visits.test.ts`.
 
+## A quote made on site (`site-quote.ts`, HAO-2059 part new-quote)
+
+HandyCam's New quote. Opening its form writes nothing. `sendSiteQuote` takes his typed words for a customer of
+one of his jobs booked this week (never a tenant's repair) and, in one transaction, makes the separate job at
+their home, the `site_quotes` row with his words and their `regulated` classification, and Ben's `held`
+exception: `site_quote_unpriced` (the Price it card) or, where the note names gas work or asbestos,
+`site_quote_gas` or `site_quote_asbestos`, which offer no pricing; the price writer refuses every manual
+price of that job (K6) and the manual-quote card reports it as not priceable. A customer whose data has been
+erased is refused. The same words sent twice give the same job. Nothing else is written: no quote version,
+queue row, Feed post or message, and no drafter, agent or engine is called. With `handyman.handycam` off the
+write answers not found. An erasure takes the typed words (`site_quote.redacted`). Drafting a price from site
+notes, recordings, photos, job offers and alerts are not built. Proved by `site-quote.test.ts`.
+
 ## The quote wait
 
 What a customer hears between the desk saying it has everything and their quote, when a handyman

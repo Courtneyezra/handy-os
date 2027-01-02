@@ -9,6 +9,7 @@ import {
   ExtraWorkAnswerRequest,
   ExtraWorkRepliesRequest,
   ExtraWorkRequest,
+  SiteQuoteRequest,
   isUuid,
   JobCompleteRequest,
   JobFileStoredRequest,
@@ -23,6 +24,7 @@ import {
   answerFoundQuestions,
   correctFoundWork,
   reportFoundWork,
+  sendSiteQuote,
   sendFoundWork,
   acceptExtraWork,
   completeJob,
@@ -210,6 +212,22 @@ export async function postExtraWork(
       ...(parsed.description ? { description: parsed.description } : {}),
       ...(parsed.photoIds ? { photoIds: parsed.photoIds } : {}),
     },
+    deps.notices?.now?.() ?? new Date(),
+  );
+}
+
+/** HandyCam's New quote: his words for the customer of this job of his make the new job and Ben's card. */
+export async function postSiteQuote(
+  deps: CommandDeps,
+  principal: Principal,
+  jobId: string,
+  request: Request,
+) {
+  const parsed = SiteQuoteRequest.parse(await body(request));
+  return sendSiteQuote(
+    deps.db,
+    principal,
+    { fromJobId: jobOf(jobId), byPartyId: principal.partyId, description: parsed.description },
     deps.notices?.now?.() ?? new Date(),
   );
 }

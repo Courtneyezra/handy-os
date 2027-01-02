@@ -14,7 +14,7 @@ import {
 import { and, eq, ne } from 'drizzle-orm';
 import { areaOf } from './jobs';
 
-const { jobs, parties, properties } = schema;
+const { jobs, parties, properties, siteQuotes } = schema;
 
 export async function manualQuoteStart(
   scope: BusinessScope,
@@ -61,7 +61,12 @@ export async function manualQuoteStart(
   const standing = await loadManualStanding(scope, jobId);
   const version = standing?.version ?? null;
   const town = (row.address as { town?: unknown } | null)?.town;
-  const open = manualQuoteOpen(row);
+  // K6: the price writer refuses a regulated quote made on site, so the card must not offer to price it.
+  const [regulated] = await scope.tx
+    .select({ regulated: siteQuotes.regulated })
+    .from(siteQuotes)
+    .where(and(eq(siteQuotes.businessId, scope.businessId), eq(siteQuotes.jobId, jobId)));
+  const open = manualQuoteOpen(row) && !regulated?.regulated;
   const scoped = (row.scope as { lines?: unknown[] } | null)?.lines?.length;
   const file = handy && open && !version && !scoped ? (await caseFileOfJob(scope, jobId))?.file : null;
   return {

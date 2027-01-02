@@ -39,6 +39,7 @@ const {
   homeIssues,
   homeVisitChecks,
   spamTags,
+  siteQuotes,
 } = schema;
 
 /** The name an erased person is shown under. */
@@ -62,6 +63,7 @@ async function record(
     | 'party.identifier_erased'
     | 'job.redacted'
     | 'objective.redacted'
+    | 'site_quote.redacted'
     | 'job.completion_redacted'
     | 'property.redacted'
     | 'turn.redacted'
@@ -458,6 +460,24 @@ export async function redactObjectiveTitle(
   if (!row || !isWords(row.title) || row.title === UNTITLED) return false;
   await scope.tx.update(objectives).set({ title: ERASED_WORDS }).where(mine);
   await record(scope, 'objective.redacted', objectiveId, how, true);
+  return true;
+}
+
+/** A quote made on site loses the words the handyman typed about the customer's home and wishes. */
+export async function redactSiteQuoteWords(
+  scope: BusinessScope,
+  siteQuoteId: string,
+  how: Redaction,
+): Promise<boolean> {
+  const mine = and(eq(siteQuotes.businessId, scope.businessId), eq(siteQuotes.id, siteQuoteId));
+  const [row] = await scope.tx
+    .select({ description: siteQuotes.description })
+    .from(siteQuotes)
+    .where(mine)
+    .for('update');
+  if (!row || !isWords(row.description)) return false;
+  await scope.tx.update(siteQuotes).set({ description: ERASED_WORDS }).where(mine);
+  await record(scope, 'site_quote.redacted', siteQuoteId, how, true);
   return true;
 }
 

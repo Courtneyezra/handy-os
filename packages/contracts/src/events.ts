@@ -219,6 +219,7 @@ export const DOMAIN_TABLES = [
   'checkouts',
   'job_completions',
   'extra_work',
+  'site_quotes',
   'estimate_adjustments',
   'erasure_requests',
   'decision_rationales',
@@ -3203,6 +3204,12 @@ export const EVENT_REGISTRY = {
       feePence: z.literal(0),
     }),
   },
+  /** He sent his words: the new job, its site note and Ben's card were made together. */
+  'site_quote.briefed': {
+    subject: 'site_quotes',
+    version: 1,
+    payload: z.strictObject({ jobId: id }),
+  },
   /** The handyman described extra work on site: Handy is asked to price it. */
   'extra.work_found': {
     subject: 'extra_work',
@@ -3369,6 +3376,8 @@ export const EVENT_REGISTRY = {
   'job.redacted': { subject: 'jobs', version: 1, payload: redaction },
   /** The words of the job's title went under erasure; the objective and what points at it stay. */
   'objective.redacted': { subject: 'objectives', version: 1, payload: redaction },
+  /** The words a handyman typed for a quote made on site went under erasure. */
+  'site_quote.redacted': { subject: 'site_quotes', version: 1, payload: redaction },
   /** The customer's reason and the access notes went from a completion; its verdict and the work record stay. */
   'job.completion_redacted': { subject: 'job_completions', version: 1, payload: redaction },
   /** A quote version's prose went under erasure; every amount, line and status stays. */

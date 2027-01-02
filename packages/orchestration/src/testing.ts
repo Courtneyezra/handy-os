@@ -3,7 +3,15 @@
  */
 import { generateKeyPairSync, randomUUID } from 'node:crypto';
 import { systemActor, type JobCategory } from '@handy-os/contracts';
-import { appendEvent, schema, withBusiness, type BusinessContext, type Database } from '@handy-os/db';
+import {
+  appendEvent,
+  schema,
+  withBusiness,
+  type BusinessContext,
+  type BusinessScope,
+  type Database,
+} from '@handy-os/db';
+import { and, eq } from 'drizzle-orm';
 import { priceTestJob } from '@handy-os/quoting/testing';
 import { assignRole } from '@handy-os/identity';
 import { setStandingDay, type LatLng } from '@handy-os/scheduling';
@@ -101,6 +109,22 @@ export interface TestJob {
   location?: LatLng | null;
   /** `district` for a job placed at its postcode district's centre, not its own postcode. */
   locationSource?: 'postcode' | 'district';
+}
+
+/** A job as it stands once its visit is booked: the stage HandyCam's lists read. */
+export async function markTestJobScheduled(scope: BusinessScope, jobId: string): Promise<void> {
+  await scope.tx
+    .update(schema.jobs)
+    .set({ stage: 'scheduled' })
+    .where(and(eq(schema.jobs.businessId, scope.businessId), eq(schema.jobs.id, jobId)));
+  await appendEvent(scope, {
+    type: 'job.stage_changed',
+    actor: FIXTURE,
+    subjectId: jobId,
+    payload: { from: 'scoping', to: 'scheduled' },
+    idempotencyKey: `test:scheduled:${jobId}`,
+    jobId,
+  });
 }
 
 /** An invented job: an objective, a job at a property, and one task that names what it needs. */

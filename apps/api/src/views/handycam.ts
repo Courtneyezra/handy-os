@@ -3,10 +3,10 @@
  * when and never a price, so the button and its list cannot show what the customer pays. The setting
  * `handyman.handycam` gates it: off, the list is empty and the app draws no button.
  */
-import type { HandycamJob, HandycamView } from '@handy-os/contracts';
+import { type HandycamCustomer, type HandycamJob, type HandycamView } from '@handy-os/contracts';
 import { schema, type BusinessScope } from '@handy-os/db';
 import { serviceAddressOf } from '@handy-os/desk';
-import { readHandycamEnabled } from '@handy-os/orchestration';
+import { bookedCustomerJobs, readHandycamEnabled } from '@handy-os/orchestration';
 import { ukDay } from '@handy-os/scheduling';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { loadJobs } from './jobs';
@@ -21,7 +21,7 @@ export async function handymanHandycam(
   partyId: string,
   now: Date = new Date(),
 ): Promise<HandycamView> {
-  if (!(await readHandycamEnabled(scope))) return { enabled: false, jobs: [] };
+  if (!(await readHandycamEnabled(scope))) return { enabled: false, jobs: [], customers: [] };
   const today = ukDay(now);
   const rows = await scope.tx
     .select({
@@ -29,6 +29,9 @@ export async function handymanHandycam(
       days: bookings.days,
       slot: bookings.slot,
       progressStep: jobs.progressStep,
+      propertyId: jobs.propertyId,
+      customerPartyId: jobs.customerPartyId,
+      tenantPartyId: jobs.tenantPartyId,
     })
     .from(bookings)
     .innerJoin(jobs, and(eq(jobs.businessId, bookings.businessId), eq(jobs.id, bookings.jobId)))
@@ -74,5 +77,19 @@ export async function handymanHandycam(
     });
   }
   list.sort((a, b) => a.day.localeCompare(b.day) || a.slot.localeCompare(b.slot));
-  return { enabled: true, jobs: list };
+
+  // Whose quote New quote can be is the one policy the write that opens it reads too.
+  const customers: HandycamCustomer[] = [];
+  for (const booked of await bookedCustomerJobs(scope, partyId, now)) {
+    const job = list.find((candidate) => candidate.jobId === booked.jobId);
+    if (!job?.address) continue;
+    customers.push({
+      fromJobId: job.jobId,
+      customerName: job.customerName,
+      address: job.address,
+      day: booked.day,
+      today: booked.day === today,
+    });
+  }
+  return { enabled: true, jobs: list, customers };
 }
